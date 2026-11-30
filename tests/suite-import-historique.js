@@ -198,6 +198,16 @@
       assertEqual(m.status, 'maybe'); assertEqual(m.rung, 3); assertEqual(m.projectId, 12);
       assertTrue(m.candidates[0].score >= 0.6);
     });
+    it('un acronyme passe-partout (« [projet] », « test ») ne rapproche jamais : #155 « Projet 24 heures… » n\'est plus attiré par le projet test, mais un vrai acronyme dans le nom rapproche toujours', function () {
+      const entry = { key: 'projet 24 heures de l innovation x keolis', name: 'Projet 24 heures de l\'innovation X Keolis', opes: [{ key: 'X', ope: 'X' }], decisions: [] };
+      const withTest = L().buildContext({ projets: [{ id: 1, Projet: 'NomProjetTest', Acronyme: '[projet]' }], lignes: [], programmes: [], structures: [] });
+      assertEqual(L().matchEntry(entry, withTest).status, 'new', 'le mot « projet » du nom ne suffit pas');
+      const real = L().buildContext({ projets: [{ id: 1, Projet: 'NomProjetTest', Acronyme: '[projet]' }, { id: 2, Projet: 'Navettes', Acronyme: 'KEOLIS' }], lignes: [], programmes: [], structures: [] });
+      const m = L().matchEntry(entry, real);
+      assertEqual(m.status, 'maybe'); assertEqual(m.projectId, 2, 'l\'acronyme KEOLIS, lui, est dans le nom');
+      ['[projet]', ' [Nom du projet] ', 'Test', 'PROJET', 'Acronyme', 'TBD'].forEach(acr => assertTrue(L().isGenericAcronym(acr), acr + ' est passe-partout'));
+      ['GAMMA', 'KEOLIS', 'FIC-MODIF', ''].forEach(acr => assertFalse(L().isGenericAcronym(acr), acr + ' est un vrai acronyme'));
+    });
     it('4 · rien ne correspond : nouveau projet', function () {
       const m = matches().by(FICTIF);
       assertEqual(m.status, 'new'); assertEqual(m.projectId, null);
@@ -307,6 +317,46 @@
       assertTrue(row.match.candidates[0].best === true && !row.match.candidates[1].best, 'seul le premier est signalé');
       const flat = build({ journal: [Object.assign({ id: 1 }, epsilon, { Projet: 'Quelque chose de différent' })], projets }).rows[0];
       assertFalse(flat.match.candidates.some(c => c.best), 'aucun nom ne ressemble : aucune piste n\'est signalée');
+    });
+
+    // Renommer un programme de Grist comme UB Invest l'appelle (30/11/2026).
+    const renameJournal = (...labels) => labels.map((label, i) => Object.assign({ id: i + 1 }, alpha, { Projet: 'Projet ' + (i + 1), N_OPE: 'N-' + (i + 1), Programme: label, Structure: 'LAB1' }));
+    const keyOf = i => 'projet ' + i;
+
+    it('renommer un programme comme UB Invest : la cellule et toutes celles qui disent pareil deviennent valides, le plan renomme Programmes.Programme (avec l\'ancien nom pour l\'annulation)', function () {
+      const journal = renameJournal('CTO Innovations', 'CTO Innovations');
+      const base = { journal, projets: [], lignes: [] };
+      const t0 = build(base), cell0 = t0.rows[0].cells.prog;
+      assertEqual(cell0.state, 'bad'); assertEqual(cell0.hint, 'CTO Innovation', 'la suggestion proche');
+      assertDeepEqual(t0.renames, []); assertEqual(t0.plan.counts.programmesRenommes, 0);
+      const edits = new Map();
+      assertTrue(L().renameProgramme(t0, edits, keyOf(1) + '|prog', 2));
+      assertEqual(edits.get('rename-programme|2'), 'CTO Innovations', 'le nom d\'UB Invest devient celui du programme');
+      assertFalse(L().renameProgramme(t0, edits, 'inconnue|prog', 2), 'cellule inconnue : rien');
+      assertFalse(L().renameProgramme(t0, edits, keyOf(1) + '|start', 2), 'seulement une cellule de programme');
+      const t1 = build(Object.assign({ edits }, base));
+      assertEqual(t1.rows[0].cells.prog.state, 'add'); assertEqual(t1.rows[1].cells.prog.state, 'add', 'sans « appliquer aux autres » : le programme porte déjà le nom');
+      assertEqual(t1.rows[0].anomalies, 0);
+      assertDeepEqual(t1.renames, [{ id: 2, from: 'CTO Innovation', to: 'CTO Innovations' }]);
+      const op = t1.plan.phase1.find(o => o.table === 'Programmes');
+      assertDeepEqual({ kind: op.kind, id: op.id, fields: op.fields, before: op.before }, { kind: 'update', id: 2, fields: { Programme: 'CTO Innovations' }, before: { Programme: 'CTO Innovation' } });
+      assertEqual(t1.plan.counts.programmesRenommes, 1);
+      assertEqual(addOfPlan(t1.plan, 'Projets').every(o => o.fields.Programme === 2), true, 'les projets créés pointent le programme renommé (même identifiant)');
+      // Conséquence : une ligne qui dit encore l'ancien nom devient inconnue.
+      const t2 = build({ journal: renameJournal('CTO Innovations', 'CTO Innovation'), projets: [], lignes: [], edits });
+      assertEqual(t2.rows[1].cells.prog.state, 'bad', 'l\'ancien nom n\'existe plus dans Grist');
+      // Un nom déjà pris par un autre programme ne renomme rien ; un programme déjà au bon nom non plus.
+      assertDeepEqual(build({ journal, projets: [], lignes: [], edits: new Map([['rename-programme|2', 'FARE']]) }).renames, []);
+      assertDeepEqual(build({ journal, projets: [], lignes: [], edits: new Map([['rename-programme|2', 'CTO Innovation']]) }).renames, []);
+    });
+    const addOfPlan = (plan, table) => plan.phase1.concat(plan.phase2).filter(op => op.kind === 'add' && op.table === table);
+
+    it('annuler un lot défait le renommage d\'un programme, sauf si quelqu\'un l\'a renommé depuis', function () {
+      const row = { id: 1, Lot: 'LOT-X', Table_modifiee: 'Programmes', Ligne: 2, Operation: 'modif', Apres: JSON.stringify({ Programme: 'CTO Innovations' }), Avant: JSON.stringify({ Programme: 'CTO Innovation' }), Annule: false };
+      const undone = L().planUndo([row], 'LOT-X', { Programmes: [{ id: 2, Programme: 'CTO Innovations' }] });
+      assertDeepEqual(undone.actions, [['UpdateRecord', 'Programmes', 2, { Programme: 'CTO Innovation' }]]);
+      const changed = L().planUndo([row], 'LOT-X', { Programmes: [{ id: 2, Programme: 'Autre nom' }] });
+      assertEqual(changed.actions.length, 0); assertEqual(changed.skipped[0].why, 'modifiée depuis l\'import');
     });
 
     it('une valeur choisie remplace celle de l\'export et lève l\'anomalie ; « ne pas renseigner » aussi', function () {
@@ -1197,6 +1247,54 @@
       td.click();
       const options = Array.from(document.querySelectorAll('select[data-ih-type="status"] option')).map(o => o.textContent);
       assertTrue(options.some(o => o.includes('Projet Epsilon') && o.includes('nom le plus proche')), 'option signalée : ' + options.join(' | '));
+    });
+
+    it('le statut d\'un projet qui existe déjà dans Grist est signalé « valeur de Grist, inchangée » : l\'import ne propose un statut que pour un projet créé', async function () {
+      const projets = PROJETS.map(p => (p.id === 10 ? Object.assign({}, p, { Statut_operationnel_projet: 'En attente des dispo des fonds' }) : p));
+      await setup({ projets });
+      const cell = cellEl(KEY.alpha + '|stat');
+      assertIncludes(cell.textContent, 'En attente des dispo des fonds');
+      assertIncludes(cell.querySelector('small.src').textContent, 'valeur de Grist, inchangée');
+      assertIncludes(cell.title, 'jamais changé par l\'import');
+      assertTrue(!cellEl(KEY.fictif + '|stat').querySelector('small.src'), 'le statut d\'un projet créé est celui que l\'import propose : pas de mention');
+      const t = P().state.table, alpha10 = t.rows.find(r => r.key === KEY.alpha);
+      assertEqual(alpha10.cells.stat.state, 'same'); assertEqual(t.plan.phase2.filter(op => op.fields && op.fields.Statut_operationnel_projet !== undefined && op.kind === 'update').length, 0, 'jamais écrit pour un projet existant');
+    });
+
+    it('programme inconnu avec un libellé proche : la suggestion est EN HAUT de la liste, suivie de « Renommer comme UB Invest » ; Valider renomme le programme dans Grist à l\'écriture, journalisé', async function () {
+      const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innovations', Structure: 'LAB1' });
+      await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2)], projets: [], lignes: [] });
+      openCell('projet un|prog');
+      const select = inEl('projet un|prog');
+      const groups = Array.from(select.querySelectorAll('optgroup')).map(g => [g.label, Array.from(g.querySelectorAll('option')).map(o => o.value)]);
+      assertDeepEqual(groups[0], ['Suggestion', ['CTO Innovation', '__rename:2']], 'la suggestion d\'abord, puis le renommage');
+      assertDeepEqual(groups[1], ['Tous les autres', ['FARE', '__none']]);
+      assertEqual(select.selectedIndex, -1, 'rien n\'est présélectionné');
+      assertIncludes(select.querySelector('option[value="__rename:2"]').textContent, 'Renommer « CTO Innovation » en « CTO Innovations », comme UB Invest');
+      pickIn('projet un|prog', '__rename:2'); okEdit();
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les deux projets sont réglés d\'un coup : le programme porte le nom d\'UB Invest');
+      assertIncludes(document.querySelector('.ih-actions-bar .ih-note').textContent, 'sera renommé');
+      assertEqual((await grist('Programmes')).find(p => p.id === 2).Programme, 'CTO Innovation', 'rien n\'est écrit avant « Écrire »');
+      assertEqual(P().state.hist.past.length, 1, 'une étape annulable');
+      click('ih-write-open');
+      assertIncludes(byId('ih-write-modal').textContent, '1 programme renommé comme UB Invest');
+      assertIncludes(byId('ih-write-modal').textContent, '« CTO Innovation » → « CTO Innovations »');
+      const ack = byId('ih-ack'); ack.checked = true; fire(ack, 'change');
+      click('ih-write');
+      await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+      assertEqual((await grist('Programmes')).find(p => p.id === 2).Programme, 'CTO Innovations', 'le programme de Grist porte le nom d\'UB Invest');
+      const update = window.__TEST_CALLS__.find(call => call.type === 'UpdateRecord' && call.table === 'Programmes');
+      assertDeepEqual(update.fields, { Programme: 'CTO Innovations' });
+      const journal = (await grist('Import_Journal')).find(row => row.Table_modifiee === 'Programmes');
+      assertEqual(journal.Operation, 'modif'); assertEqual(JSON.parse(journal.Avant).Programme, 'CTO Innovation', 'l\'ancien nom est gardé pour l\'annulation');
+      const created = (await grist('Projets')).filter(p => /^Projet (Un|Deux)$/.test(p.Projet));
+      assertEqual(created.length, 2); assertTrue(created.every(p => p.Programme === 2), 'les projets créés pointent ce programme');
+    });
+
+    it('la recherche trouve aussi un projet par son nom dans Grist (celui du projet rapproché), pas seulement par celui de l\'export', async function () {
+      await setup();
+      const search = byId('ih-search'); search.value = 'Projet Delta'; fire(search, 'input');
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 1, 'DELTA : « Un tout autre libellé » dans l\'export, « Projet Delta » dans Grist');
     });
 
     it('le statut du projet créé manque à la liste de choix de Grist : il n\'est pas rouge, la confirmation le dit, et l\'écriture l\'ajoute à la liste (couleurs conservées)', async function () {
