@@ -248,10 +248,10 @@
   const epochOf = iso => Math.floor(Date.parse(`${iso}T00:00:00Z`) / 1000);
 
   describe('Administratif — Conventions : 4 étapes et glisser-déposer entre volets', function () {
-    it('affiche les 4 nouvelles étapes, dans l\'ordre, sans bouton "Suivant" (Notifications garde le sien)', async function () {
+    it('affiche les 4 étapes, dans l\'ordre, puis « Convention en cours » (volet calculé), sans bouton "Suivant" (Notifications garde le sien)', async function () {
       await loadFixtureState();
       const labels = Array.from(document.querySelectorAll('#admin-col-conv .admin-panel-header h4')).map(h => h.textContent);
-      assertDeepEqual(labels, ['Convention en redaction', 'Convention en relecture', 'Convention en signature', 'Convention signée de toutes les parties']);
+      assertDeepEqual(labels, ['Convention en redaction', 'Convention en relecture', 'Convention en signature', 'Convention signée de toutes les parties', 'Convention en cours']);
       assertEqual(document.querySelectorAll('#admin-col-conv .admin-advance-btn').length, 0, 'plus aucun bouton "Suivant" côté Conventions');
       assertTrue(document.querySelectorAll('#admin-col-notif .admin-advance-btn').length > 0, 'le bouton "Suivant" reste côté Notifications');
     });
@@ -328,7 +328,7 @@
       await loadFixtureState();
       assertEqual(document.querySelectorAll('#admin-col-notif [data-drop-panel]').length, 0);
       assertEqual(document.querySelectorAll('#admin-col-notif [data-drag-project]').length, 0);
-      assertEqual(document.querySelectorAll('#admin-col-conv [data-drop-panel]').length, 4);
+      assertEqual(document.querySelectorAll('#admin-col-conv [data-drop-panel]').length, 5, '4 étapes + « Convention en cours »');
     });
 
     it('un échec d\'écriture Grist laisse la carte à sa place', async function () {
@@ -1135,6 +1135,99 @@
     it('n\'apparaît pas sur les cartes Notifications', async function () {
       await loadFixtureState();
       assertEqual(document.querySelectorAll('#admin-col-notif .admin-tags').length, 0);
+    });
+  });
+
+  // ── Volet « Convention en cours » : signée de toutes les parties ET transmise par e-mail ET sur papier ──
+  describe('Administratif — Conventions : volet « Convention en cours » (signée, transmise par e-mail et sur papier)', function () {
+    const SIGNED = 'Convention signée de toutes les parties', ACTIVE = 'Convention en cours';
+    const inPanel = (label, acronym) => cardByAcronym(panelIn('admin-col-conv', label), acronym);
+    async function withTransmissions(acronym, { mail, paper, stage }) {
+      const tables = await loadTables();
+      const project = tables.Projets.find(p => p.Acronyme === acronym);
+      if (mail !== undefined) project.Transmise_signee_au_porteur_le = mail ? epochOf(mail) : null;
+      if (paper !== undefined) project.Transmise_signee_au_porteur_papier_le = paper ? epochOf(paper) : null;
+      if (stage) project.Conventions_statut = stage;
+      Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+      window.renderAdministratif();
+    }
+
+    it('une convention signée mais pas (ou à moitié) transmise reste dans « signée de toutes les parties »', async function () {
+      await loadFixtureState(); // SIGNEX : signée, aucune date de transmission
+      assertTrue(!!inPanel(SIGNED, 'SIGNEX'), 'aucune transmission');
+      assertFalse(!!inPanel(ACTIVE, 'SIGNEX'));
+      await withTransmissions('SIGNEX', { mail: '2026-10-20' });
+      assertTrue(!!inPanel(SIGNED, 'SIGNEX'), 'seulement l\'e-mail : reste signée');
+      await withTransmissions('SIGNEX', { mail: null, paper: '2026-10-22' });
+      assertTrue(!!inPanel(SIGNED, 'SIGNEX'), 'seulement le papier : reste signée');
+    });
+
+    it('e-mail ET papier datés : la carte passe dans « Convention en cours », sans rien écrire dans Grist', async function () {
+      await loadFixtureState();
+      await withTransmissions('SIGNEX', { mail: '2026-10-20', paper: '2026-10-22' });
+      const card = inPanel(ACTIVE, 'SIGNEX');
+      assertTrue(!!card, 'la carte est dans « Convention en cours »');
+      assertFalse(!!inPanel(SIGNED, 'SIGNEX'), 'et plus dans « signée de toutes les parties »');
+      assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord').length, 0, 'volet calculé : aucune écriture');
+      assertTrue(!!card.querySelector('.admin-done-badge'), 'le badge « Signée » reste');
+      assertTrue(transmitBtn(card, 'mail').classList.contains('is-set') && transmitBtn(card, 'paper').classList.contains('is-set'), 'les deux dates restent modifiables sur la carte');
+    });
+
+    it('seule une convention SIGNÉE passe en cours : deux dates sur une convention encore en signature ne la déplacent pas', async function () {
+      await loadFixtureState();
+      await withTransmissions('CONVENTIX', { mail: '2026-10-20', paper: '2026-10-22' });
+      assertTrue(!!inPanel('Convention en signature', 'CONVENTIX'));
+      assertFalse(!!inPanel(ACTIVE, 'CONVENTIX'));
+    });
+
+    it('saisir la seconde date depuis la carte la fait passer en cours (une seule écriture : la date), avec un message', async function () {
+      await loadFixtureState();
+      await withTransmissions('SIGNEX', { mail: '2026-10-20' });
+      window.__TEST_CALLS__.length = 0;
+      clearToast();
+      fireMouse(transmitBtn(inPanel(SIGNED, 'SIGNEX'), 'paper'), 'click');
+      await pickDate('2026-10-22');
+      assertTrue(!!inPanel(ACTIVE, 'SIGNEX'), 'la carte a changé de volet');
+      assertEqual(projectWrites('Transmise_signee_au_porteur_papier_le').length, 1);
+      assertEqual(convWrites().length, 0, 'Conventions_statut n\'est pas écrit');
+      assertIncludes(document.getElementById('toast').textContent, 'SIGNEX → Convention en cours');
+    });
+
+    it('effacer une des deux dates ramène la carte dans « signée de toutes les parties »', async function () {
+      await loadFixtureState();
+      await withTransmissions('SIGNEX', { mail: '2026-10-20', paper: '2026-10-22' });
+      clearToast();
+      fireMouse(transmitBtn(inPanel(ACTIVE, 'SIGNEX'), 'mail'), 'click');
+      fireMouse(popoverEl().querySelector('[data-pop-clear]'), 'click');
+      await wait(0);
+      assertTrue(!!inPanel(SIGNED, 'SIGNEX'), 'retour dans « signée de toutes les parties »');
+      assertFalse(!!inPanel(ACTIVE, 'SIGNEX'));
+      assertIncludes(document.getElementById('toast').textContent, 'SIGNEX → Convention signée de toutes les parties');
+    });
+
+    it('glisser une carte vers « Convention en cours » (ou en revenir vers « signée ») explique la règle et n\'écrit rien', async function () {
+      await loadFixtureState();
+      await withTransmissions('SIGNEX', { mail: '2026-10-20' });
+      window.__TEST_CALLS__.length = 0;
+      clearToast();
+      await dragCardTo(inPanel(SIGNED, 'SIGNEX'), panelIn('admin-col-conv', ACTIVE));
+      assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord').length, 0, 'rien écrit');
+      assertIncludes(document.getElementById('toast').textContent, 'se remplit toute seule');
+      assertTrue(!!inPanel(SIGNED, 'SIGNEX'), 'la carte reste en place');
+      await withTransmissions('SIGNEX', { mail: '2026-10-20', paper: '2026-10-22' }); // les deux dates : la carte est « en cours »
+      clearToast();
+      await dragCardTo(inPanel(ACTIVE, 'SIGNEX'), panelIn('admin-col-conv', SIGNED));
+      assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord').length, 0, 'rien écrit non plus dans ce sens');
+      assertIncludes(document.getElementById('toast').textContent, 'effacez la date de transmission');
+      assertTrue(!!inPanel(ACTIVE, 'SIGNEX'));
+    });
+
+    it('glisser une carte « en cours » vers une étape plus ancienne écrit cette étape, comme avant', async function () {
+      await loadFixtureState();
+      await withTransmissions('SIGNEX', { mail: '2026-10-20', paper: '2026-10-22' });
+      await dragCardTo(inPanel(ACTIVE, 'SIGNEX'), panelIn('admin-col-conv', 'Convention en signature'));
+      assertEqual(convWrites()[0].fields.Conventions_statut, '3) Convention en signature');
+      assertTrue(!!inPanel('Convention en signature', 'SIGNEX'));
     });
   });
 
