@@ -18,6 +18,15 @@
 (function () {
   'use strict';
 
+  // Les deux boutons d'une confirmation sont distincts : rouge pour retirer ou défaire, vert pour garder (classes ; les couleurs et l'écart sont dans
+  // css/import-historique.css, que la page de tests ne charge pas).
+  const assertDistinctButtons = (yes, no, what) => {
+    assertTrue(!!yes && !!no, what + ' : les deux boutons existent');
+    assertTrue(yes.tagName === 'BUTTON' && no.tagName === 'BUTTON', what + ' : de vrais boutons, pas des liens');
+    assertTrue(yes.classList.contains('is-danger') && no.classList.contains('is-keep'), what + ' : « oui » en rouge, « garder » en vert');
+    assertTrue(yes.parentElement === no.parentElement && yes.parentElement.classList.contains('ih-confirm-btns'), what + ' : groupés');
+  };
+
   const L = () => window.ImportHistoriqueLogic;
   const P = () => window.ImportHistoriquePage;
   const byId = id => document.getElementById(id);
@@ -868,6 +877,7 @@
       assertTrue(lot.Valide_le > 0, 'date de validation');
       document.querySelector('[data-ih-undo]').click();
       await waitFor(() => document.querySelector('[data-ih-undo-confirm]'), 'aperçu de l\'annulation');
+      assertDistinctButtons(document.querySelector('[data-ih-undo-confirm]'), document.querySelector('[data-ih-undo-cancel]'), 'annuler un lot');
       document.querySelector('[data-ih-undo-confirm]').click();
       await waitFor(() => /Lot annulé/.test(byId('ih-root').textContent), 'annulation faite');
       lot = (await grist('Import_Lots'))[0];
@@ -1164,6 +1174,7 @@
       await P().flushDraft();
       click('ih-draft-clear');
       assertTrue(!!byId('ih-draft-clear-confirm'), 'la confirmation apparaît');
+      assertDistinctButtons(byId('ih-draft-clear-confirm'), byId('ih-draft-clear-cancel'), 'repartir de zéro');
       assertEqual(P().state.edits.size, 1, 'rien n\'est encore oublié');
       click('ih-draft-clear-cancel');
       assertTrue(!!byId('ih-draft-clear') && !byId('ih-draft-clear-confirm'));

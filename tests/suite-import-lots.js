@@ -450,6 +450,14 @@
       rows.forEach(r => { r.Lignes_du_lot = rows.length; });
       return rows;
     };
+  // Les deux boutons d'une confirmation sont distincts : rouge pour retirer ou défaire, vert pour garder (classes ; les couleurs et l'écart sont dans
+  // css/import-historique.css, que la page de tests ne charge pas).
+  const assertDistinctButtons = (yes, no, what) => {
+    assertTrue(!!yes && !!no, what + ' : les deux boutons existent');
+    assertTrue(yes.tagName === 'BUTTON' && no.tagName === 'BUTTON', what + ' : de vrais boutons, pas des liens');
+    assertTrue(yes.classList.contains('is-danger') && no.classList.contains('is-keep'), what + ' : « oui » en rouge, « garder » en vert');
+    assertTrue(yes.parentElement === no.parentElement && yes.parentElement.classList.contains('ih-confirm-btns'), what + ' : groupés');
+  };
     const flagged = async () => (await grist('Import_Financements')).filter(r => r.Retire_de_la_file).map(r => r.Projet);
 
     it('un chargement antérieur marqué « Validé » à tort (un seul projet écrit au journal) repasse à valider à l\'ouverture : la file d\'attente peut alors le vider', async function () {
@@ -494,7 +502,8 @@
       assertTrue(!!byId('ih-queue-clear-bar').closest('.ih-actions-bar'));
       click(byId('ih-queue-clear-bar'));
       assertTrue(!!byId('ih-queue-clear-confirm-bar').closest('.ih-actions-bar'), 'la confirmation s\'affiche dans la barre, là où on a cliqué');
-      assertIncludes(byId('ih-queue-clear-confirm-bar').parentElement.textContent, '1 envoi, 2 projets');
+      assertDistinctButtons(byId('ih-queue-clear-confirm-bar'), byId('ih-queue-clear-cancel-bar'), 'vider la file (barre du bas)');
+      assertIncludes(byId('ih-queue-clear-confirm-bar').closest('.ih-actions-bar').textContent, '1 envoi, 2 projets');
       assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider', 'rien n\'a changé avant la confirmation');
       click(byId('ih-queue-clear-cancel-bar'));
       assertTrue(!byId('ih-queue-clear-confirm-bar') && !!byId('ih-queue-clear-bar'));
@@ -510,6 +519,7 @@
       await setup(twoProjects(T2));
       click(byId('ih-queue-clear'));
       assertTrue(!!byId('ih-queue-clear-confirm'), 'la confirmation s\'affiche');
+      assertDistinctButtons(byId('ih-queue-clear-confirm'), byId('ih-queue-clear-cancel'), 'vider la file (ligne de résumé)');
       assertIncludes(byId('ih-root').textContent, '1 envoi, 2 projets');
       assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider', 'rien n\'a changé avant la confirmation');
       click(byId('ih-queue-clear-cancel'));
@@ -535,6 +545,7 @@
       assertTrue(Array.from(select.options).some(o => o.value === 'remove'), 'l\'option de retrait est proposée');
       select.value = 'remove'; fire(select, 'change');
       assertTrue(!!document.querySelector('[data-ih-remove-yes="autre projet"]'), 'la confirmation remplace la cellule');
+      assertDistinctButtons(document.querySelector('[data-ih-remove-yes="autre projet"]'), document.querySelector('[data-ih-remove-no]'), 'retirer un projet');
       assertEqual((await flagged()).length, 0, 'rien n\'est retiré avant la confirmation');
       click(document.querySelector('[data-ih-remove-no]'));
       assertTrue(!document.querySelector('[data-ih-remove-yes]'));
