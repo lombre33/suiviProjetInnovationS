@@ -265,13 +265,45 @@
       const t = build({ statusChoices: ['en cours', 'En retard'] });
       const fictif = rowOf(t, KEY.fictif);
       assertEqual(fictif.cells.prog.state, 'bad'); assertEqual(fictif.cells.prog.err, 'Programme inconnu dans Grist'); assertEqual(fictif.cells.prog.v, 'Programme fictif (test)');
-      assertEqual(fictif.cells.stat.state, 'bad'); assertEqual(fictif.cells.stat.err, 'Absent de la liste de choix', 'le statut « supposé clôturé » n\'est pas dans les choix de la colonne');
+      assertEqual(fictif.cells.stat.state, 'add', 'le statut que l\'import propose n\'est pas une anomalie, même absent de la liste : l\'écriture l\'y ajoute');
+      assertTrue(fictif.cells.stat.willAdd, 'et la cellule sait qu\'il sera ajouté à la liste de choix');
       assertEqual(rowOf(t, KEY.delta).lines[0].state, 'bad'); assertEqual(rowOf(t, KEY.delta).lines[0].cell.err, 'Structure inconnue dans Grist');
-      assertEqual(fictif.anomalies, 2);
+      assertEqual(fictif.anomalies, 1, 'seul le programme reste à régler');
+      const typed = build({ statusChoices: ['en cours', 'En retard'], edits: new Map([[KEY.fictif + '|stat', 'Statut inventé']]) });
+      assertEqual(rowOf(typed, KEY.fictif).cells.stat.state, 'bad', 'une valeur choisie à la main hors de la liste reste refusée');
+      assertEqual(rowOf(typed, KEY.fictif).cells.stat.err, 'Absent de la liste de choix');
+      assertFalse(rowOf(typed, KEY.fictif).cells.stat.willAdd);
       const near = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-DEL-1' ? Object.assign({}, r, { Structure: 'Laboratoire fictiv' }) : r)) });
       assertEqual(rowOf(near, KEY.delta).lines[0].cell.hint, 'LAB1');
       const reversed = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-GAMMA-1' ? Object.assign({}, r, { Date_fin: UTC(2020, 1, 1) }) : r)) });
       assertEqual(rowOf(reversed, KEY.gamma).cells.end.state, 'bad'); assertEqual(rowOf(reversed, KEY.gamma).cells.end.err, 'Fin avant le début');
+    });
+
+    it('statut proposé : écrit comme l\'option RÉELLE de la colonne de Grist (faute, accent, numéro devant), et seulement à défaut ajouté à la liste', function () {
+      const past = UTC(2020, 1, 1), future = UTC(2030, 1, 1), now = UTC(2026, 11, 18), propose = (end, list) => L().proposeStatus(end, now, list);
+      assertDeepEqual(propose(past, ['en cours', L().STATUS_CLOSED]), { value: L().STATUS_CLOSED, missing: false }, 'libellé identique : tel quel');
+      assertDeepEqual(propose(past, ['en cours', 'Supposé clôturé, sans information']), { value: 'Supposé clôturé, sans information', missing: false }, 'autre orthographe : celle de Grist');
+      assertDeepEqual(propose(past, ['2) En cours', '6) Suposé cloturé sans information sur ...']), { value: '6) Suposé cloturé sans information sur ...', missing: false }, 'numéro devant');
+      assertDeepEqual(propose(future, ['2) En cours', 'En retard']), { value: '2) En cours', missing: false }, 'en cours aussi');
+      assertDeepEqual(propose(past, ['en cours', 'En retard', 'Cloturé et reliquat traités']), { value: L().STATUS_CLOSED, missing: true }, 'aucun statut de ce sens dans la liste : à ajouter');
+      assertDeepEqual(propose(past, []), { value: L().STATUS_CLOSED, missing: false }, 'liste inconnue : aucun contrôle, rien à ajouter');
+      const t = build({ statusChoices: ['en cours', 'Supposé clôturé, sans information'] });
+      assertEqual(rowOf(t, KEY.fictif).cells.stat.v, 'Supposé clôturé, sans information'); assertEqual(rowOf(t, KEY.fictif).cells.stat.state, 'add'); assertFalse(rowOf(t, KEY.fictif).cells.stat.willAdd);
+    });
+
+    it('un N° décision cité par plusieurs projets : les projets sont rangés par ressemblance de nom, le plus proche est signalé, aucun n\'est choisi à la place de l\'utilisateur', function () {
+      const epsilon = Object.assign({}, delta, { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
+      const decided = text => ({ numero_descisions_OLD: text });
+      const projets = [
+        Object.assign({ id: 20, Acronyme: 'ZZZ', Projet: 'Autre sujet', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045')),
+        Object.assign({ id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045 CTO'))
+      ];
+      const row = build({ journal: [Object.assign({ id: 1 }, epsilon)], projets }).rows[0];
+      assertEqual(row.state, 'tbd'); assertEqual(row.match.status, 'conflict'); assertEqual(row.match.rung, 2);
+      assertDeepEqual(row.match.candidates.map(c => c.id), [21, 20], 'le nom le plus proche en premier');
+      assertTrue(row.match.candidates[0].best === true && !row.match.candidates[1].best, 'seul le premier est signalé');
+      const flat = build({ journal: [Object.assign({ id: 1 }, epsilon, { Projet: 'Quelque chose de différent' })], projets }).rows[0];
+      assertFalse(flat.match.candidates.some(c => c.best), 'aucun nom ne ressemble : aucune piste n\'est signalée');
     });
 
     it('une valeur choisie remplace celle de l\'export et lève l\'anomalie ; « ne pas renseigner » aussi', function () {
@@ -342,6 +374,13 @@
       assertEqual(p.counts.opesCompletees, 1, 'la structure de OPE001');
       assertEqual(p.counts.opesCreees, 0);
       assertTrue(p.phase1.concat(p.phase2).every(op => op.entry === KEY.alpha));
+    });
+
+    it('le plan dit quels statuts ajouter à la liste de choix (une fois chacun), et rien quand la liste a déjà l\'option', function () {
+      const stat = list => plan(Object.assign(settled(), { ctx: { statusChoices: list } })).neededChoices;
+      assertDeepEqual(stat(['en cours', 'En retard']), [L().STATUS_CLOSED], 'le statut fabriqué par l\'import manque');
+      assertDeepEqual(stat(['en cours', 'Supposé clôturé, sans information']), [], 'l\'option réelle existe : rien à ajouter');
+      assertDeepEqual(stat([]), [], 'liste inconnue : rien à ajouter');
     });
 
     it('anomalies réglées : crée le projet fictif et ses 2 lignes OPE, relie GAMMA, complète ALPHA et DELTA', function () {
@@ -770,7 +809,7 @@
     it('le statut d\'un projet : choisir un projet de Grist, en créer un, ou l\'écarter ; « Autre projet… » attend le choix', async function () {
       await setup();
       openCell(KEY.gamma + '|status');
-      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['Choisir…', '→ GAMMA (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
+      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['Choisir…', '→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
       pickIn(KEY.gamma + '|status', 'p:12');
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'mod', 'confirmé : le projet est complété');
       openCell(KEY.fictif + '|status');
@@ -1077,6 +1116,89 @@
 
   describe('Import historique — écriture, journal, annulation', function () {
     const GRIST_INITIAL = () => ({ projets: PROJETS.length, lignes: LIGNES.length });
+
+    // Statut proposé vs liste de choix de Grist (30/11/2026) : l'import fabrique le statut, il doit coller à la colonne Choice (ou y être ajouté).
+    // La liste de choix de Grist est simulée au niveau de CoreGrist (columnChoices / ensureChoices) : les métadonnées du mock ne décrivent pas tout le document.
+    const STATUS_COL = ['Projets', 'Statut_operationnel_projet'];
+    function stubStatusChoices(initial, options = {}) {
+      const real = { columnChoices: CoreGrist.columnChoices, ensureChoices: CoreGrist.ensureChoices }, calls = [];
+      let list = initial.slice();
+      CoreGrist.columnChoices = (table, col) => (table === STATUS_COL[0] && col === STATUS_COL[1] ? list.slice() : real.columnChoices.call(CoreGrist, table, col));
+      CoreGrist.ensureChoices = async (table, col, choices) => {
+        calls.push({ table, col, choices: choices.slice() });
+        if (options.refuse) throw new Error('droits insuffisants');
+        list = choices.slice();
+        return true;
+      };
+      return { calls, restore() { CoreGrist.columnChoices = real.columnChoices; CoreGrist.ensureChoices = real.ensureChoices; } };
+    }
+
+    it('ligne « À confirmer » : la case Statut nomme les projets de Grist en cause, dit quoi faire, et la liste déroulante signale le nom le plus proche', async function () {
+      const epsilon = Object.assign({ id: 1 }, JOURNAL[5], { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
+      const projets = [
+        { id: 20, Acronyme: 'ZZZ', Projet: 'Autre sujet', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045' },
+        { id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045 CTO' }
+      ];
+      await setup({ journal: [epsilon], projets });
+      const td = document.querySelector('tr[data-ih-entry] td.s1.st');
+      assertIncludes(td.textContent, 'N° décision cité par 2 projets');
+      assertIncludes(td.textContent, '« Projet Epsilon » (nom le plus proche)');
+      assertIncludes(td.textContent, '« Autre sujet »');
+      assertIncludes(td.textContent, 'Clique pour choisir');
+      assertIncludes(td.title, 'DEC-2023-045', 'l\'info-bulle redit le N° décision en cause');
+      assertIncludes(td.title, 'créer un nouveau projet');
+      td.click();
+      const options = Array.from(document.querySelectorAll('select[data-ih-type="status"] option')).map(o => o.textContent);
+      assertTrue(options.some(o => o.includes('Projet Epsilon') && o.includes('nom le plus proche')), 'option signalée : ' + options.join(' | '));
+    });
+
+    it('le statut du projet créé manque à la liste de choix de Grist : il n\'est pas rouge, la confirmation le dit, et l\'écriture l\'ajoute à la liste (couleurs conservées)', async function () {
+      const stub = stubStatusChoices(['en cours', 'En retard']);
+      try {
+        await setup();
+        assertTrue(!cellEl(KEY.fictif + '|stat').classList.contains('c-bad'), 'pas de « Absent de la liste de choix »');
+        assertIncludes(cellEl(KEY.fictif + '|stat').title, 'l\'écriture l\'y ajoutera');
+        fixAll();
+        click('ih-write-open');
+        assertIncludes(byId('ih-write-modal').textContent, 'ajouté à la liste de choix du statut du projet');
+        assertIncludes(byId('ih-write-modal').textContent, L().STATUS_CLOSED);
+        assertEqual(stub.calls.length, 0, 'rien n\'est touché avant le clic d\'écriture');
+        const ack = byId('ih-ack'); ack.checked = true; fire(ack, 'change');
+        click('ih-write');
+        await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+        assertEqual(stub.calls.length, 1, 'la liste est mise à jour une seule fois');
+        assertDeepEqual(stub.calls[0], { table: 'Projets', col: 'Statut_operationnel_projet', choices: ['en cours', 'En retard', L().STATUS_CLOSED] }, 'la valeur est ajoutée à la fin, les autres options restent');
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED);
+        assertIncludes(document.querySelector('.ih-banner').textContent, 'Statut ajouté à la liste de choix');
+        assertDeepEqual(CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'), ['en cours', 'En retard', L().STATUS_CLOSED]);
+      } finally { stub.restore(); }
+    });
+
+    it('la liste de Grist a déjà l\'option sous une autre orthographe : c\'est CELLE-LÀ qui est écrite, la liste n\'est pas modifiée', async function () {
+      const stub = stubStatusChoices(['en cours', 'Supposé clôturé, sans information']);
+      try {
+        await setup();
+        assertEqual(rowEl(KEY.fictif).querySelector(`[data-ih-cell="${KEY.fictif}|stat"] .v`).textContent, 'Supposé clôturé, sans information');
+        await fixAndWrite();
+        assertEqual(stub.calls.length, 0, 'aucune option à ajouter');
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, 'Supposé clôturé, sans information');
+      } finally { stub.restore(); }
+    });
+
+    it('Grist refuse d\'ajouter l\'option : le projet est écrit quand même et le bandeau dit d\'ajouter le statut à la main', async function () {
+      const stub = stubStatusChoices(['en cours', 'En retard'], { refuse: true });
+      try {
+        await setup();
+        await fixAndWrite();
+        const banner = document.querySelector('.ih-banner').textContent;
+        assertIncludes(banner, 'n\'a pas pu ajouter');
+        assertIncludes(banner, L().STATUS_CLOSED);
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED, 'la valeur est écrite quand même');
+      } finally { stub.restore(); }
+    });
 
     it('écrit seulement Projets, Lignes_OPE et le journal ; Ligne_OPE au format liste Grist ; les montants seulement dans les colonnes simples de l\'outil', async function () {
       await setup();

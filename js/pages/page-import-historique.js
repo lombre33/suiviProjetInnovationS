@@ -498,17 +498,17 @@
   }
 
   // Éditeur d'une cellule (un champ du projet, ou la structure d'une ligne OPE) : choix dans la liste de Grist, date, ou texte.
-  function optionsOf(kind) {
+  function optionsOf(kind, cell) {
     if (kind === 'prog') return state.ctx.programmeList.map(p => p.label);
     if (kind === 's') return state.ctx.structureList.map(s => s.label);
-    if (kind === 'stat') return state.ctx.statusChoices || [];
+    if (kind === 'stat') { const list = state.ctx.statusChoices || []; return cell && cell.willAdd && !list.includes(cell.v) ? list.concat([cell.v]) : list; }
     return null;
   }
   function editorHtml(cell) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
     let control;
-    const options = optionsOf(cell.kind);
+    const options = optionsOf(cell.kind, cell);
     if (cell.state === 'conf') {
       control = `<select ${attrs}><option value="">Choisir…</option><option value="${esc(cell.g)}">Garder Grist : ${esc(shownValue(cell.kind, cell.g))}</option><option value="${esc(cell.alt)}">Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}</option></select>`;
     } else if (options && options.length) {
@@ -529,7 +529,8 @@
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.hint)}</small>` : ''}`;
     return html;
   }
-  const cellTitle = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`;
+  const cellTitle = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
+    + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '');
 
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id;
@@ -549,7 +550,7 @@
       const picked = state.ctx.projects.find(p => p.id === d.projectId);
       candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, score: 1 });
     }
-    candidates.forEach(c => options.push(option('p:' + c.id, `→ ${esc(c.label)}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}`)));
+    candidates.forEach(c => options.push(option('p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`)));
     options.push(option('new', 'Créer un nouveau projet'), option('other', 'Autre projet…'), option('skip', 'Écarter ce projet'));
     if (pendingOf(row).length) options.push(option('remove', 'Retirer de la file d\'attente…'));
     let html = `<select class="ih-in" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}">${options.join('')}</select>`;
@@ -561,6 +562,26 @@
   // Lignes d'un projet encore dans la file d'attente (envois à valider) : celles qu'on peut retirer.
   const pendingOf = row => K.pendingRowsOf(state.rows, state.lots, row.key);
 
+  // « À confirmer » (30/11/2026, Antoine : « quelle est la problématique d'une ligne qui affiche ça ? ») : le widget ne sait pas QUEL projet de Grist est
+  // celui de cette ligne de l'export (le sien, pour le compléter, ou aucun, pour en créer un). Le message nomme les projets en cause et dit quoi faire.
+  const shortLabel = (label, max = 26) => (label.length > max ? label.slice(0, max - 1).trimEnd() + '…' : label);
+  const candidateName = c => c.name || c.label; // le nom du projet (l'acronyme, `label`, ne parle qu'à ceux qui le connaissent)
+  function tbdHow(row) {
+    const m = row.match, cands = m.candidates || [];
+    const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${c.best ? ' (nom le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
+    if (m.status === 'conflict') {
+      const lead = m.rung === 1 ? 'N° OPE déjà dans' : m.rung === 2 ? 'N° décision cité par' : 'Même nom que';
+      return `${lead} ${plural(cands.length, 'projet', 'projets')} : ${names}. Clique pour choisir.`;
+    }
+    return `${m.reason}${names ? ' : ' + names : ''}. Clique pour confirmer.`;
+  }
+  function tbdTitle(row) {
+    const m = row.match, cands = (m.candidates || []).map(c => `« ${candidateName(c)}${c.name && c.label && c.name !== c.label ? ' (' + c.label + ')' : ''} »${c.best ? ' (nom le plus proche)' : ''}`).join(', ');
+    const decisions = m.rung === 2 && row.entry.decisions && row.entry.decisions.length ? ` (${row.entry.decisions.join(', ')})` : '';
+    const why = m.status === 'conflict' ? m.reason.replace('Ce N° décision', 'Ce N° décision' + decisions) : m.reason;
+    return `${why}${cands ? ' : ' + cands : ''}. Cliquer pour dire quel projet de Grist est celui de cette ligne, créer un nouveau projet, ou écarter celle-ci.`;
+  }
+
   function statusTd(row) {
     if (state.removing === row.key) {
       const n = pendingOf(row).length;
@@ -571,10 +592,10 @@
     let how;
     if (row.state === 'skip') how = row.reason;
     else if (row.state === 'add') how = 'absent de Grist';
-    else if (row.state === 'tbd') how = row.match.reason;
+    else if (row.state === 'tbd') how = tbdHow(row);
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? 'N° décision' : row.match.reason);
     const inner = editing ? statusEditorHtml(row) : `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
-    return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.match.reason)} : cliquer pour changer"`}>${inner}</td>`;
+    return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
   function linesTd(row) {
@@ -664,7 +685,7 @@
 
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : 'Rien à écrire';
@@ -952,7 +973,7 @@
       const e = r.value;
       const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
       if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
-      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
+      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
@@ -1189,6 +1210,20 @@
     return missing.map(col => col.id);
   }
 
+  // Statut proposé (30/11/2026) : la liste de choix de Projets.Statut_operationnel_projet n'avait pas la valeur que l'import fabrique. Comme la modale d'un projet,
+  // le widget l'ajoute à la liste avant d'écrire (les autres choix et leurs couleurs restent). Rend { added, failed } ; un refus de Grist (droits) ne bloque pas l'écriture :
+  // la valeur s'écrit quand même, et le message dit qu'il faut l'ajouter à la main.
+  async function ensureStatusChoices(plan) {
+    const wanted = plan.neededChoices || [];
+    if (!wanted.length) return { added: [], failed: [] };
+    const have = CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet');
+    const missing = wanted.filter(value => !have.includes(value));
+    if (!missing.length) return { added: [], failed: [] };
+    try { await CoreGrist.ensureChoices('Projets', 'Statut_operationnel_projet', have.concat(missing)); } catch (err) { console.warn('Statut du projet : liste de choix non mise à jour', err.message); }
+    const now = CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet');
+    return { added: missing.filter(value => now.includes(value)), failed: missing.filter(value => !now.includes(value)) };
+  }
+
   async function write() {
     const t = state.table;
     if (state.writing || !t || t.left || !t.plan.actionCount) return;
@@ -1206,8 +1241,10 @@
       await ensureJournal();
       const createdColumns = await ensureSlotColumns(t.plan);
       const amountColumns = await ensureAmountColumns(t.plan);
+      const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       state.result = { kind: 'written', value: result };
       written = !result.error;
       if (written) {
