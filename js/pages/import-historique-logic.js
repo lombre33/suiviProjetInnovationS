@@ -764,6 +764,9 @@
       const id = (ctx.ligneIdsByKey.get(ope.key) || [])[0] || 0, slot = id ? slots.find(item => item.ids.includes(id)) : null;
       return slot ? slot.rank : 0;
     }, ctx.rankMode || DEFAULT_RANK_MODE, slots.filter(slot => slot.ids.length).map(slot => slot.rank));
+    // Les lignes OPE du projet de Grist, par rang (30/11/2026, Antoine, projet « AMI Science Po » : deux lignes, OPE-2026-0258 et OPE-2026-0259, toutes deux « OPE 1 ») : un rang est une colonne
+    // de Projets (Ligne_OPE, Ligne_OPE_2…) qui peut recevoir PLUSIEURS lignes ; le panneau les liste pour savoir quelle structure va avec quelle OPE.
+    const gristLines = slots.flatMap(slot => slot.ids.map(id => { const l = ctx.ligneById.get(id); return { id, rank: slot.rank, ope: l ? text(l.N_OPE) : '#' + id, structure: l ? structureLabelOf(ctx, l.installe_chez) : null }; }));
     entry.opes.forEach(ope => {
       const existingId = (ctx.ligneIdsByKey.get(ope.key) || [])[0] || 0, ligne = existingId ? ctx.ligneById.get(existingId) : null;
       // Ligne de reversement : « Installé chez » (g) et « Reversé à » (reverseLabel) valent tous deux pour l'export. Structure d'export différente des deux, avec « Reversé à » vide :
@@ -793,7 +796,7 @@
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ reverse, comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ reverse, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).

@@ -158,4 +158,63 @@
       assertIncludes(byId('ih-edit').textContent, 'Reversé à'); assertIncludes(byId('ih-edit').textContent, 'sera renseigné');
     });
   });
+
+  // Antoine (30/11/2026), projet « AMI Science Po - Entreprendre aux Suds » : OPE-2026-0258 (Science Po) et OPE-2026-0259 (BSA dans Grist, Science Po dans l'export) apparaissaient
+  // toutes deux « OPE 1 ». C'est exact (les deux lignes sont dans la colonne Ligne_OPE du projet), mais rien ne le disait : « OPE 2 à rajouter, ou structure affectée à la mauvaise OPE ? ».
+  describe('Import — plusieurs lignes dans le même rang OPE (cas « AMI Science Po »)', function () {
+    const STRUCT = STRUCTURES.concat([{ id: 4, Acronyme: 'Science Po', Nom_Complet: 'Sciences Po Bordeaux' }]);
+    const journal = () => [exportLine({ Projet: 'AMI Science Po - Entreprendre aux Suds', N_OPE: 'OPE-2026-0258', Structure: 'Science Po' }), exportLine({ id: 2, Projet: 'AMI Science Po - Entreprendre aux Suds', N_OPE: 'OPE-2026-0259', Structure: 'Science Po' })];
+    const projets = () => [projet({ Projet: 'AMI Science Po - Entreprendre aux Suds', Acronyme: 'AMISP', Ligne_OPE: ['L', 1, 2] })];
+    const lignes = () => [ligne({ id: 1, N_OPE: 'OPE-2026-0258', installe_chez: 4, Type_ligne_OPE: 'Projet' }), ligne({ id: 2, N_OPE: 'OPE-2026-0259', installe_chez: 3, Type_ligne_OPE: 'Projet' })];
+    const buildIt = () => {
+      const rows = journal().map((row, i) => Object.assign({ id: i + 1 }, row, { id: i + 1 }));
+      const lines = L().latestVersions(rows).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+      const ctx = L().buildContext({ projets: projets(), lignes: lignes(), programmes: PROGRAMMES, structures: STRUCT });
+      const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
+      return L().buildTable({ entries: grouped.entries, matches, decisions: new Map(), edits: new Map(), ctx, now: NOW });
+    };
+
+    it('les deux lignes sont rangées dans le même rang (OPE 1) du projet : chacune connaît sa camarade ; seule la structure de la 0259 (BSA / Science Po) est un écart', function () {
+      const table = buildIt(), row = table.rows[0];
+      assertEqual(row.lines.length, 2);
+      assertDeepEqual(row.lines.map(l => l.rank), [1, 1]);
+      assertDeepEqual(row.lines[0].slotMates.map(m => m.ope), ['OPE-2026-0259']); assertDeepEqual(row.lines[1].slotMates.map(m => m.ope), ['OPE-2026-0258']);
+      assertDeepEqual(row.lines.map(l => l.cell.state), ['same', 'conf']);
+      assertDeepEqual(row.lines[1].gristLines.map(g => [g.rank, g.ope, g.structure]), [[1, 'OPE-2026-0258', 'Science Po'], [1, 'OPE-2026-0259', 'BSA']]);
+    });
+
+    it('la page : « OPE 1 · 2 lignes » sur chaque puce (au lieu de deux « OPE 1 » identiques) ; le panneau liste les OPE du projet dans Grist ET dans l\'export', async function () {
+      window.__mockSetTable('Import_Financements', columnar(journal().map((row, i) => Object.assign({}, row, { id: i + 1 }))));
+      window.__mockSetTable('Projets', columnar(projets()));
+      window.__mockSetTable('Lignes_OPE', columnar(lignes()));
+      window.__mockSetTable('Programmes', columnar(PROGRAMMES));
+      window.__mockSetTable('Structures', columnar(STRUCT));
+      P().resetState();
+      await P().open();
+      const same = document.querySelector('[data-ih-filter="same"]'); if (same) same.click(); // un projet sans cellule à corriger est dans « Inchangés »
+      const ranks = Array.from(document.querySelectorAll('.ih-ln .ih-rank')).map(el => el.textContent.trim());
+      assertDeepEqual(ranks, ['OPE 1 · 2 lignes', 'OPE 1 · 2 lignes']);
+      assertIncludes(document.querySelector('.ih-ln .ih-rank').title, 'même colonne « Ligne OPE » de Projets'); assertIncludes(document.querySelector('.ih-ln .ih-rank').title, 'OPE-2026-0259');
+      document.querySelectorAll('.ih-ln')[1].click();
+      const panel = byId('ih-edit').textContent;
+      assertIncludes(panel, 'OPE du projet dans Grist'); assertIncludes(panel, 'OPE 1 · OPE-2026-0258 · Science Po'); assertIncludes(panel, 'OPE 1 · OPE-2026-0259 · BSA');
+      assertIncludes(panel, 'OPE du projet dans l\'export'); assertIncludes(panel, 'OPE-2026-0258 · Science Po'); assertIncludes(panel, 'OPE-2026-0259 · Science Po');
+      assertEqual(byId('ih-edit').querySelectorAll('.ih-edit-fact dd b').length, 2, 'la ligne ouverte est en gras, côté Grist et côté export');
+    });
+
+    it('un projet à une seule OPE ne montre ni « N lignes » ni la liste des OPE (rien de plus qu\'avant)', async function () {
+      window.__mockSetTable('Import_Financements', columnar([exportLine()]));
+      window.__mockSetTable('Projets', columnar([projet()]));
+      window.__mockSetTable('Lignes_OPE', columnar([ligne({ Type_ligne_OPE: 'Projet', installe_chez: 3 })]));
+      window.__mockSetTable('Programmes', columnar(PROGRAMMES));
+      window.__mockSetTable('Structures', columnar(STRUCT));
+      P().resetState();
+      await P().open();
+      const same = document.querySelector('[data-ih-filter="same"]'); if (same) same.click();
+      assertEqual(document.querySelectorAll('.ih-ln').length, 1);
+      assertEqual(document.querySelectorAll('.ih-ln .ih-rank').length, 0);
+      document.querySelector('.ih-ln').click();
+      assertFalse(byId('ih-edit').textContent.includes('OPE du projet dans Grist'));
+    });
+  });
 }());
