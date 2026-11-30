@@ -418,7 +418,7 @@
       assertTrue(!!q('.in-panel') && !!q('.in-pt[data-pt="5"]'), 'l\'ordre du jour de la séance');
       const p = lastFields('UpdateRecord', 'Preferences_Widget');
       assertEqual(p.Inst_etape, 'odj');
-      assertEqual(p.Inst_instance, '2');
+      assertEqual(p.Inst_instance, 2, 'la dernière instance est retenue comme référence (le numéro de sa ligne)');
       assertEqual(JSON.parse(p.Inst_seances)['2'], 3);
       assertEqual(JSON.parse(p.Inst_recap).actif, false);
     });

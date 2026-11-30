@@ -385,10 +385,13 @@
   const PREFS_TABLE = 'Preferences_Widget';
   const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
+  // « C'est moi » : une RÉFÉRENCE vers la fiche de l'Annuaire (30/11/2026, règle d'Antoine : une colonne qui désigne une entité n'est jamais du texte). Un document où elle avait
+  // été créée en texte (le numéro de la fiche en toutes lettres) la voit convertie en place au chargement, valeur gardée.
+  const TODO_PERSON_PREF = { id: 'Todo_personne', type: 'Ref:Annuaire', display: { column: 'nom_et_Prenom' } };
   const TODO_PREFS_COLUMNS = [
     { id: 'Todo_onglet_actif', type: 'Text' },
     { id: 'Todo_vue', type: 'Text' },
-    { id: 'Todo_personne', type: 'Text' },
+    TODO_PERSON_PREF,
     { id: 'Todo_email', type: 'Text' },
     { id: 'Todo_notif_repliees', type: 'Text' },
     { id: 'Todo_conv_repliees', type: 'Text' },
@@ -507,7 +510,7 @@
     manualPersonId = personId ? String(personId) : '';
     resolveCurrentPerson(detectedEmail, manualPersonId);
     window.renderTodo();
-    if (prefsRowId) await writeOwnPrefs({ Todo_personne: manualPersonId });
+    if (prefsRowId) await writeOwnPrefs({ Todo_personne: manualPersonId ? Number(manualPersonId) : 0 }); // référence : le numéro de la fiche, 0 pour « personne »
   }
 
   async function loadTodoUserPreferences() {
@@ -517,6 +520,7 @@
       // Email_utilisateur aussi : ensureTable ne crée que les tables absentes, une table de préférences
       // antérieure à cette colonne ne l'aurait jamais reçue.
       await CoreGrist.ensureColumns(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...TODO_PREFS_COLUMNS]);
+      await CoreGrist.convertToReference(PREFS_TABLE, TODO_PERSON_PREF, { lenient: true, match: CoreGrist.matchById });
       let rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
       const cachedId = getCachedPrefsRowId();
       let row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
@@ -545,7 +549,7 @@
       } else if (email && !validEmail(row.Email_utilisateur)) {
         await writeOwnPrefs({ Email_utilisateur: email });
       }
-      manualPersonId = text(row.Todo_personne).trim();
+      manualPersonId = Number(row.Todo_personne) > 0 ? String(Number(row.Todo_personne)) : ''; // référence (nombre) ou ancien texte « 12 » ; 0 / vide : personne
       resolveCurrentPerson(email, manualPersonId);
       if (createdNow) return; // ligne neuve : aucune préférence enregistrée à appliquer
       // Ligne déjà là (créée par le Kanban au tout premier lancement) mais sans préférence To Do : même règle qu'Administratif

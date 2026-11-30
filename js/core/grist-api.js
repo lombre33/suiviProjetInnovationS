@@ -121,6 +121,10 @@
     catch (err) { console.warn(`Colonne affichée des colonnes référence de ${tableId} non réglée :`, err.message); }
   }
 
+  // Colonnes « table.colonne » dont la conversion en référence a déjà été essayée pendant cette session (réussie, bloquée ou refusée) : une seule tentative.
+  const conversionTried = new Set();
+  const isEmptyCell = value => value == null || value === '' || value === 0 || value === '0';
+
   let gristInstance = null;
   let readyPromise = null;
   // Descriptions de colonnes (bulles d'aide) : {tableId: {colId: description}},
@@ -277,6 +281,66 @@
       await displayNewColumns(tableId, [{ id: colId, type: info.type, display }]);
       return true;
     },
+    // La table existe-t-elle dans le document ? Schéma déjà lu d'abord (aucun appel) ; une absence ne prouve rien (métadonnées illisibles, table créée depuis) : on interroge alors
+    // Grist. `trustSchema` : au démarrage, quand le schéma a été lu, une table qui n'y figure pas est absente (aucun appel de plus, voir la suite « Démarrage du widget »).
+    async tableExists(tableId, options) {
+      if (knownSchema.has(tableId)) return true;
+      if (options && options.trustSchema && knownSchema.size) return false;
+      if (!gristInstance) return false;
+      try { return (await gristInstance.docApi.listTables()).includes(tableId); }
+      catch (err) { return false; }
+    },
+    // Le type de cette colonne, tel que Grist le connaît ('Ref:Instances', 'Text'…), ou '' quand les métadonnées n'ont pas pu être lues.
+    columnType(tableId, colId) { return (columnTypeMap && columnTypeMap[tableId] && columnTypeMap[tableId][colId]) || ''; },
+    // Vrai quand la colonne est connue comme une référence (Ref:…) ; faux pour du texte ou quand le type est inconnu.
+    isReferenceColumn(tableId, colId) { return /^Ref:/.test(this.columnType(tableId, colId)); },
+    // Rapprochement par identifiant (un numéro de ligne écrit en texte) : l'identifiant s'il existe dans la table cible, sinon 0. Pour convertToReference.
+    matchById(value, target) { const id = Number(value); return target.ids.has(id) ? id : 0; },
+    // Convertit EN PLACE une colonne Texte déjà créée par le widget en référence (règle d'Antoine du 30/11/2026 : une colonne qui désigne une entité est une
+    // référence, jamais un libellé). `spec` = {id, type: 'Ref:Table', display?} comme pour ensureColumns. Chaque valeur est rapprochée de la ligne de la table cible par
+    // `options.match(valeur, cible)` (cible = {rows, ids}) : l'identifiant de la ligne, ou 0 quand rien ne correspond.
+    //  - Par défaut une valeur sans correspondance BLOQUE la conversion (rien n'est écrit, `unmatched` les liste) : une référence ne peut pas garder un texte inconnu.
+    //  - `options.lenient` : la valeur sans correspondance est vidée (préférences d'écran : l'oubli est sans conséquence).
+    // Une seule tentative par colonne et par session ; jamais d'exception (le widget retombe sur le texte, que tout le code sait encore lire).
+    // Rend { status: 'converted' | 'already' | 'blocked' | 'failed' | 'skipped', unmatched?, rows?, error? }.
+    async convertToReference(tableId, spec, options = {}) {
+      if (!gristInstance) throw new Error('CoreGrist not ready - call ready() first');
+      const key = `${tableId}.${spec.id}`;
+      if (!isRefType(spec.type)) return { status: 'skipped', reason: 'le type visé n\'est pas une référence' };
+      const current = this.columnType(tableId, spec.id);
+      if (current === spec.type) return { status: 'already' };
+      if (!current) return { status: 'skipped', reason: 'colonne ou métadonnées inconnues' };
+      if (!/^(Text|Any)$/.test(current)) return { status: 'skipped', reason: `type ${current} non converti` };
+      if (conversionTried.has(key)) return { status: 'skipped', reason: 'déjà essayé dans cette session' };
+      conversionTried.add(key);
+      try {
+        const docApi = gristInstance.docApi;
+        const [data, targetData] = await Promise.all([docApi.fetchTable(tableId), docApi.fetchTable(refTarget(spec.type))]);
+        const rows = toRecords(data);
+        const targetRows = toRecords(targetData);
+        const target = { rows: targetRows, ids: new Set(targetRows.map(row => row.id)) };
+        const match = options.match || (() => 0);
+        const values = [], unmatched = [];
+        rows.forEach(row => {
+          const old = row[spec.id];
+          if (isEmptyCell(old)) { values.push(0); return; }
+          const id = Number(match(old, target)) || 0;
+          if (!id && !options.lenient && !unmatched.includes(String(old))) unmatched.push(String(old));
+          values.push(id);
+        });
+        if (unmatched.length) return { status: 'blocked', unmatched };
+        const actions = [['ModifyColumn', tableId, spec.id, { type: spec.type }]];
+        if (rows.length) actions.push(['BulkUpdateRecord', tableId, rows.map(row => row.id), { [spec.id]: values }]);
+        await docApi.applyUserActions(actions);
+        columnTypeMap[tableId][spec.id] = spec.type;
+        sharedFetches.delete(tableId);
+        await displayNewColumns(tableId, [spec]);
+        return { status: 'converted', rows: values.filter(Boolean).length };
+      } catch (err) {
+        console.warn(`Conversion de ${key} en référence impossible (droits de structure ?) :`, err.message);
+        return { status: 'failed', error: err };
+      }
+    },
     // Règle l'affichage des colonnes référence DÉJÀ créées qui n'en ont pas (créées avant la règle, ou à la main sans « colonne affichée »). Une fois par
     // session et par colonne ; rend les colId réglés ; lève si Grist refuse (l'appelant fait au mieux).
     async ensureReferenceDisplay(tableId, specs) {
@@ -321,6 +385,7 @@
         formulaMap = formulas;
         knownSchema.clear(); seenColumns.clear(); // le schéma lu fait foi
         displayChecked.clear();
+        conversionTried.clear();
         schema.forEach((set, tableId) => knownSchema.set(tableId, set));
       } catch (err) {
         console.warn('Chargement des descriptions de colonnes a échoué :', err.message);
@@ -329,6 +394,7 @@
         choiceOptionsMap = null;
         formulaMap = null;
         knownSchema.clear(); seenColumns.clear(); // schéma illisible : retour aux vérifications d'origine
+        conversionTried.clear();
       }
     },
     // Met la liste de choix d'une colonne Choice existante à jour (libellé d'étape renommé) : remplace `choices`

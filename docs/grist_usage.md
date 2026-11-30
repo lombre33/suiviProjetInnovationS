@@ -408,7 +408,7 @@ références sont écrites en identifiants (`['L', …]` pour les RefList) ; les
 
 | Table | Colonnes |
 | --- | --- |
-| `Instances` (ajouts) | `Heure_debut` (Text, HH:MM), `Duree_min` (Int), `Etapes_actives` (ChoiceList, vide = toutes), `Relecteurs_CR` / `Invites_permanents` (RefList → `Annuaire`), `Modele_invitation` / `Modele_invitation_specifique` / `Modele_CR` (Text) — chacune avec une description (bulles d'aide du paramétrage) |
+| `Instances` (ajouts) | `Heure_debut` (Text, HH:MM), `Duree_min` (Int), `Etapes_actives` (ChoiceList, vide = toutes), `Relecteurs_CR` / `Invites_permanents` (RefList → `Annuaire`), `Modele_invitation` / `Modele_invitation_specifique` / `Modele_CR` / `Modele_notification` / `Modele_courrier_notification` (**références** vers la table des modèles de Publipostage+ depuis le 30/11/2026, voir « Références plutôt que texte » ; Text tant que cette table n'existe pas) — chacune avec une description (bulles d'aide du paramétrage) |
 | `Instance_Points` | `Seance` (→ `Suivi_Instance`), `Ordre`, `Titre`, `Nature` (Validation / Discussion / Information), `Duree_min`, `Projets` (RefList → `Projets`), `Invites` (RefList → `Instance_Invites`), `Presentateurs` (RefList → `Annuaire` : qui présente le point, indépendant des invités ; ajoutée à la table existante par `ensureColumns`), `Parent` (Ref → `Instance_Points`, vide pour un point ; ajoutée par `ensureColumns` : fait de la ligne un sous-point), `Lien_type`, `Lien` |
 | `Instance_Invites` | `Seance`, `Personne` (→ `Annuaire`), `Origine` (Liste permanente / Ajouté sur un point), `Ecrit_le`, `Passage_envoye_le`, `Passage_envoye_heure`, `Reponse` (À confirmer / Viendra / Excusé(e)), `Dispo_de`, `Dispo_a`, `Commentaire`, `Appel` (Présent(e) / Absent(e)) |
 | `Instance_Relectures` | `Seance`, `Personne`, `Statut` (Modifs demandées / Validée ; pas de ligne = à relire), `Relu_le` |
@@ -418,7 +418,7 @@ références sont écrites en identifiants (`['L', …]` pour les RefList) ; les
 Le bouton « Mettre à disposition du VP » n'est jamais automatique : il demande confirmation puis
 écrit `Export_VP` ; il **ne modifie pas** `Notifications.notifications_Statut`, et le widget
 n'ouvre jamais `PDF_signe`. Préférences par utilisateur dans `Preferences_Widget` :
-`Inst_instance`, `Inst_seances` (JSON), `Inst_etape`, `Inst_vue_ensemble` (variante de la vue d'ensemble, `C` par défaut ; l'ancienne colonne `Inst_vue` n'est plus lue), `Inst_odj_vue` (`timing` par défaut
+`Inst_instance` (référence vers `Instances` depuis le 30/11/2026), `Inst_seances` (JSON), `Inst_etape`, `Inst_vue_ensemble` (variante de la vue d'ensemble, `C` par défaut ; l'ancienne colonne `Inst_vue` n'est plus lue), `Inst_odj_vue` (`timing` par défaut
 ou `type` : affichage de l'ordre du jour), `Inst_cadre` (JSON : `bandeau`, `cr`, `plein`, `hauteur` — voir
 ci-dessous). Les deux dernières colonnes sont ajoutées à la table existante par `ensureColumns`.
 
@@ -614,7 +614,7 @@ n'est pas le bon modèle qui se lance ». L'étape reprend donc la vue à deux v
 - **à droite**, le mail **lu par Publipostage+ lui-même** (lecture épurée, même iframe pilotée que le courrier des
   notifications : `js/components/pp-reader.js`, un « dock » posé sur le volet), le modèle étant ouvert **par son nom** :
   `Instances.Modele_invitation` pour le bloc des habituels (la ligne présentée est la séance, `Suivi_Instance`),
-  `Instances.Modele_invitation_specifique` (colonne Text créée par le widget, réglée dans le paramétrage de l'instance)
+  `Instances.Modele_invitation_specifique` (colonne créée par le widget, réglée dans le paramétrage de l'instance)
   pour un invité (la ligne présentée est `Instance_Invites`, dont partent les variables). Publipostage+ ne connaît
   qu'une table par chargement : deux iframes au plus (séance, invité) ; passer d'un invité à l'autre n'envoie que la
   ligne (`select by`), revenir aux habituels ne recharge rien. Si la lecture échoue (modèle absent de la liste,
@@ -1265,6 +1265,30 @@ s'ouvre dans un nouvel onglet du navigateur, sans quitter la page de l'onglet co
 - Non vérifié en réel (pas d'accès à Grist) : l'adresse déduite (forme `/_/p/<n>`, numéro de page = id de la vue) et l'envoi du
   referrer complet par le navigateur.
 
+## Références plutôt que texte (30/11/2026)
+
+Règle d'Antoine : une colonne qui désigne une entité (instance, personne, modèle, programme, structure…) est une **référence**, jamais un libellé ni un numéro écrit en texte.
+L'inventaire des colonnes encore en texte est dans `audit-grist/references-vs-texte/inventaire-2026-11-30.md` (dossier du projet) ; trois groupes simples sont faits.
+
+| Colonne | Avant | Maintenant |
+| --- | --- | --- |
+| `Preferences_Widget.Inst_instance` (dernière instance ouverte) | Text : le numéro de la ligne écrit en toutes lettres | `Ref:Instances` (colonne affichée `Instances`), écrite comme un nombre (0 : aucune) |
+| `Preferences_Widget.Todo_personne` (« C'est moi » de la page To Do) | Text : le numéro de la fiche | `Ref:Annuaire` (colonne affichée `nom_et_Prenom`), écrite comme un nombre (0 : personne) |
+| `Instances.Modele_invitation`, `Modele_invitation_specifique`, `Modele_CR`, `Modele_notification`, `Modele_courrier_notification` | Text : le nom d'un modèle Publipostage+ | `Ref:Publipostage_Templates` ou `Ref:Publipostage_Modeles` (selon la version de Publipostage+ : la table qui existe, la nouvelle d'abord), colonne affichée `Name` / `Nom` |
+
+**Conversion en place** (`CoreGrist.convertToReference`) : une colonne déjà créée en texte est convertie au chargement (préférences, au démarrage) ou à l'ouverture de la page Instances (modèles), sans perdre sa valeur
+(`ModifyColumn` du type puis `BulkUpdateRecord` des valeurs rapprochées, puis réglage de la colonne affichée). Une seule tentative par colonne et par session ; jamais d'exception.
+- **Préférences** (`lenient`) : un identifiant qui ne correspond plus à aucune ligne est vidé (l'oubli est sans conséquence).
+- **Modèles** : un nom qui ne correspond à **aucun** modèle (exact, sinon sans tenir compte des majuscules quand un seul convient) **bloque la conversion de sa colonne** : rien n'est écrit, un message dit quel nom corriger, la colonne reste du texte
+  et la conversion se refait à l'ouverture suivante. Les autres colonnes sont converties.
+- Sans droit de structure (ou métadonnées illisibles), la colonne reste du texte et **tout le code sait encore la lire et l'écrire** : lecture par la forme de la valeur (un nombre est un identifiant), écriture selon le type connu (`CoreGrist.columnType`).
+- Le reste de la page Instances manipule toujours des **noms** de modèle : `InstancesData.buildModel` traduit l'identifiant en nom (la table des modèles est lue avec les autres quand une colonne est une référence),
+  `InstancesData.modelWriteValue` traduit le nom en identifiant à l'écriture (un nom qui n'est aucun modèle est refusé par un message : une référence ne retient pas un texte inconnu).
+- Une colonne créée par le widget quand la table cible existe est **directement** une référence ; la colonne affichée est réglée à la création.
+
+Restent volontairement en texte : la zone de transit `Import_Financements` et les clés `Lot` (écrites par le script d'envoi), `Depenses_OPE.Code_operation`, la table plate `Export_VP` (lue par Sync+), les préférences de filtres (qui retiennent
+des libellés). `Lignes_OPE.Bailleur` et `Projets.Bailleur[_n]` suivent le fil de l'import UB Invest. Voir l'inventaire pour les raisons.
+
 ## Écarts entre le code et le schéma
 
 L'export `docs/grist_structure` est conforme : les huit tables existent et toutes les
@@ -1434,8 +1458,8 @@ n'est pas ouvert). Code : `js/pages/visa-mail.js` (logique) et `js/pages/page-ad
   `Subject`, `To`, `Cc`, `Bcc` — les deux sont lus, voir « Noms de Publipostage+ » plus haut) et table des règles de
   liaison (`Publipostage_LiensTables` ou `Publipostage_TableLinks`). Rien n'y est écrit ; elles ne sont
   lues qu'au clic (aucun appel de plus au démarrage).
-- **Modèle retenu par utilisateur** : `Preferences_Widget.Mail_visa_modele` (nom du modèle, pas un identifiant ;
-  même principe que `Instances.Modele_invitation`) et `Mail_visa_client` (`zimbra` ou vide), colonnes auto-créées.
+- **Modèle retenu par utilisateur** : `Preferences_Widget.Mail_visa_modele` (nom du modèle, pas un identifiant :
+  préférence d'écran gardée en texte, à la différence de `Instances.Modele_invitation`, devenue une référence) et `Mail_visa_client` (`zimbra` ou vide), colonnes auto-créées.
   Sans modèle retenu, le premier clic ouvre le choix ; le lien « Mail de demande de visa » de la fenêtre de date de
   *Visa* permet de le changer.
 - **Contexte de résolution** : la ligne `Notifications` du projet, puis la ligne `Projets`. Les variables suivent

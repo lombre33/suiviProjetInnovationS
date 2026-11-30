@@ -26,7 +26,7 @@
   const values = map => Object.keys(map).map(k => map[k]);
 
   // --- Colonnes ajoutées aux tables existantes (description = bulle d'aide, voir HelpTooltip) ---
-  const INSTANCES_COLUMNS = [
+  const BASE_INSTANCES_COLUMNS = [
     col('Heure_debut', 'Text', { description: "Heure de début habituelle des séances de cette instance (HH:MM). Préremplie dans chaque nouvelle séance." }),
     col('Duree_min', 'Int', { description: "Durée habituelle d'une séance, en minutes. L'heure de fin se calcule à partir de l'heure de début et sert aux créneaux de présence des invités." }),
     col('Etapes_actives', 'ChoiceList', { description: "Étapes suivies par cette instance dans la page Instances (ordre du jour, invités, mail d'invitation, compte rendu, envoi du compte rendu, notifications liées). Vide : toutes les étapes.", widgetOptions: JSON.stringify({ choices: L.STEPS.map(s => s.stored) }) }),
@@ -38,6 +38,18 @@
     col('Modele_notification', 'Text', { description: "Nom du modèle de mail des notifications de cette instance (modèle de type e-mail de Publipostage+). La vue « Relecture & envoi » de l'étape Notifications le remplit pour chaque projet." }),
     col('Modele_courrier_notification', 'Text', { description: "Nom du modèle du courrier de notification (modèle de type document de Publipostage+). La vue « Relecture & envoi » l'affiche en lecture tant que la notification signée n'est pas déposée dans le projet." })
   ];
+  // Modèles de mail et de courrier de l'instance (30/11/2026, règle d'Antoine : une colonne qui désigne une entité est une référence) : une RÉFÉRENCE vers la table des modèles de
+  // Publipostage+ (colonne affichée : le nom), plus le nom en texte. Renommer un modèle ne casse plus rien. La table porte l'un de deux noms selon la version de Publipostage+
+  // (js/pages/visa-mail.js lit les deux) ; sans aucune des deux, les colonnes restent du texte. Un document où elles existent déjà en texte les voit converties en place
+  // (convertModelColumns) ; le reste du widget continue de manipuler des NOMS : seuls la lecture (buildModel) et l'écriture (modelWriteValue) traduisent.
+  const MODEL_COLUMN_IDS = ['Modele_invitation', 'Modele_invitation_specifique', 'Modele_CR', 'Modele_notification', 'Modele_courrier_notification'];
+  const MODELS_TABLES = ['Publipostage_Templates', 'Publipostage_Modeles'];
+  const MODEL_NAME_COLUMN = { Publipostage_Templates: 'Name', Publipostage_Modeles: 'Nom' };
+  const modelNameOf = row => text(row && row.Name != null && row.Name !== '' ? row.Name : row && row.Nom).trim();
+  const modelRefColumn = (def, table) => col(def.id, 'Ref:' + table, { description: text(def.description).replace(/^Nom du modèle/, 'Modèle'), display: { column: MODEL_NAME_COLUMN[table] } });
+  // Les colonnes ajoutées à Instances : les modèles en référence quand la table de Publipostage+ existe (`modelsTable`), en texte sinon.
+  const instancesColumns = modelsTable => BASE_INSTANCES_COLUMNS.map(def => (modelsTable && MODEL_COLUMN_IDS.includes(def.id) ? modelRefColumn(def, modelsTable) : def));
+  const INSTANCES_COLUMNS = instancesColumns('');
   const SEANCE_COLUMNS = [
     col('Mail_invitation_le', 'Date', { description: "Date d'envoi du mail d'invitation à la séance. Une date renseignée vaut validation de l'étape « Mail d'invitation »." }),
     col('CR_V0_le', 'Date', { description: "Date à laquelle la première version (V0) du compte rendu a été rédigée." }),
@@ -45,8 +57,11 @@
     col('CR_PDF', 'Attachments', { description: "Version PDF du compte rendu, exportée à la main depuis GFS une fois le texte bien relu. Alimente le bouton « Télécharger le CR » de la page Instances (c'est le dernier fichier de la cellule qui est proposé)." }),
     col('Mail_CR_le', 'Date', { description: "Date d'envoi du mail du compte rendu. Une date renseignée vaut validation de l'étape « Envoi du compte rendu »." })
   ];
+  // Dernière instance ouverte : une RÉFÉRENCE vers Instances (30/11/2026, règle d'Antoine : une colonne qui désigne une entité n'est jamais du texte). Les documents où elle
+  // avait été créée en texte (l'identifiant en toutes lettres) la voient convertie en place par convertPrefs, sans perdre la valeur.
+  const INSTANCE_PREF = col('Inst_instance', 'Ref:Instances', { display: { column: 'Instances' } });
   const PREFS_COLUMNS = [
-    col('Inst_instance', 'Text'), col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_vue_ensemble', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text')
+    INSTANCE_PREF, col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_vue_ensemble', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text')
   ];
 
   // --- Tables propres à la page (ordre = ordre de création : les références doivent exister) ---
@@ -93,8 +108,62 @@
       const created = await api.ensureTable(table.id, table.cols.map(c => { const { description, ...info } = c; return info; }));
       if (!created) await api.ensureColumns(table.id, table.cols);
     }
-    await api.ensureColumns('Instances', INSTANCES_COLUMNS);
+    const modelsTable = await findModelsTable();
+    await api.ensureColumns('Instances', instancesColumns(modelsTable));
     await api.ensureColumns('Suivi_Instance', SEANCE_COLUMNS);
+    return { models: await convertModelColumns(modelsTable) };
+  }
+
+  // La table des modèles de Publipostage+ de ce document ('' quand elle n'existe pas).
+  async function findModelsTable() {
+    for (const table of MODELS_TABLES) { if (await global.CoreGrist.tableExists(table)) return table; }
+    return '';
+  }
+  // Nom d'un modèle → identifiant de sa ligne : le nom exact (espaces de bord écartés), sinon le même nom sans tenir compte des majuscules quand un seul modèle le porte.
+  function matchModel(value, target) {
+    const wanted = text(value).trim();
+    const exact = target.rows.find(row => modelNameOf(row) === wanted);
+    if (exact) return exact.id;
+    const loose = target.rows.filter(row => modelNameOf(row).toLowerCase() === wanted.toLowerCase());
+    return loose.length === 1 ? loose[0].id : 0;
+  }
+  // Convertit en place celles des colonnes de modèles encore en texte. Un nom qui ne correspond à aucun modèle BLOQUE la colonne (une référence ne peut pas garder un texte inconnu) :
+  // rien n'est écrit et le message dit lequel corriger. Rend { converted: [colId], blocked: [{id, unmatched}] } ; un message d'information prévient une fois.
+  async function convertModelColumns(modelsTable) {
+    const out = { converted: [], blocked: [] };
+    if (!modelsTable) return out;
+    for (const def of BASE_INSTANCES_COLUMNS.filter(item => MODEL_COLUMN_IDS.includes(item.id))) {
+      const result = await global.CoreGrist.convertToReference('Instances', modelRefColumn(def, modelsTable), { match: matchModel });
+      if (result.status === 'converted') out.converted.push(def.id);
+      else if (result.status === 'blocked') out.blocked.push({ id: def.id, unmatched: result.unmatched });
+    }
+    const note = global.CoreUtils && global.CoreUtils.showToast;
+    if (note && out.converted.length) note(`Colonnes de modèles de Instances converties en références vers ${modelsTable} (${out.converted.join(', ')}) : renommer un modèle ne les casse plus.`, false);
+    if (note && out.blocked.length) {
+      note(`Colonnes de modèles de Instances laissées en texte : ${out.blocked.map(item => `${item.id} (« ${item.unmatched.join(' », « ')} » introuvable dans ${modelsTable})`).join(' ; ')}. Corrigez le nom dans Grist : la conversion se fera à la prochaine ouverture.`, true);
+    }
+    return out;
+  }
+  // Colonnes de préférences de la page : « dernière instance ouverte » en référence quand la table Instances existe (sinon, en texte comme avant : une référence vers une table absente
+  // ferait refuser toute la création).
+  const hasInstancesTable = () => global.CoreGrist.tableExists('Instances', { trustSchema: true });
+  async function prefsColumns() {
+    return (await hasInstancesTable()) ? PREFS_COLUMNS : PREFS_COLUMNS.map(def => (def === INSTANCE_PREF ? col('Inst_instance', 'Text') : def));
+  }
+  // Texte d'origine converti en référence vers Instances, valeur gardée (une instance disparue est oubliée). Appelée une fois les colonnes créées.
+  async function convertPrefs() {
+    if (!(await hasInstancesTable())) return 'skipped';
+    const result = await global.CoreGrist.convertToReference('Preferences_Widget', INSTANCE_PREF, { lenient: true, match: global.CoreGrist.matchById });
+    return result.status;
+  }
+  // Valeur à ÉCRIRE dans Instances.<colonne de modèle> pour le modèle nommé : l'identifiant de sa ligne quand la colonne est une référence (0 pour « aucun »), le nom quand elle
+  // est encore du texte. null : aucun modèle de ce nom (une référence ne peut pas le retenir). `raw` : les tables lues par fetchAll.
+  function modelWriteValue(raw, field, name) {
+    const match = /^Ref:(.+)$/.exec(global.CoreGrist.columnType('Instances', field));
+    if (!match) return name;
+    if (!text(name).trim()) return 0;
+    const id = matchModel(name, { rows: (raw && raw[match[1]]) || [] });
+    return id || null;
   }
 
   // Lit les tables de la page ; une table absente (Lieux, GFS_Fichiers) donne [] plutôt qu'une erreur.
@@ -102,8 +171,10 @@
   // schéma déjà connu (aucun appel), elle n'a donc pas à attendre la fin des autres lectures (avant : 2 à 3 allers-retours en série).
   async function fetchAll() {
     const raw = {};
+    // Une colonne de modèle devenue référence : on lit aussi la table des modèles, pour retrouver leur nom (le reste de la page ne manipule que des noms).
+    const modelsTable = (() => { for (const id of MODEL_COLUMN_IDS) { const m = /^Ref:(.+)$/.exec(global.CoreGrist.columnType('Instances', id)); if (m) return m[1]; } return ''; })();
     await Promise.all([
-      ...READ_TABLES.map(async name => {
+      ...READ_TABLES.concat(modelsTable && READ_TABLES.indexOf(modelsTable) < 0 ? [modelsTable] : []).map(async name => {
         try { raw[name] = await global.CoreGrist.getTable(name); } catch (err) { raw[name] = []; if (name === 'Instances' || name === 'Suivi_Instance') { raw[name + '__error'] = err.message; raw[name + '__errorObj'] = err; } }
       }),
       fetchComposition(raw)
@@ -245,6 +316,10 @@
     // Composition des instances : colonnes retrouvées par leurs valeurs (voir L.detectComposition).
     const composition = L.detectComposition(raw.Composition || [], { instances: (raw.Instances || []).map(row => ({ id: row.id, nom: instanceName(row) })), people, types: raw.Composition__types || {}, refNames: raw.Composition__refNames || {} });
     composition.tableId = raw.Composition__id || '';
+    // Colonnes de modèle en référence : un identifiant (nombre) dont le nom se lit dans la table des modèles ; en texte : le nom lui-même. Un modèle supprimé se lit « vide ».
+    const modelNames = {};
+    MODELS_TABLES.forEach(table => (raw[table] || []).forEach(row => { const name = modelNameOf(row); if (name && modelNames[row.id] == null) modelNames[row.id] = name; }));
+    const modelCell = value => (typeof value === 'number' ? (modelNames[value] || '') : text(value));
     const everyInstance = (raw.Instances || []).map(row => {
       const steps = choiceList(row.Etapes_actives).map(label => keyOfStep[label]).filter(Boolean);
       const nom = instanceName(row), rule = L.instanceRule(nom);
@@ -255,7 +330,7 @@
         steps: steps.length ? L.ALL_STEP_KEYS.filter(k => k === 'odj' || steps.indexOf(k) >= 0) : (rule ? rule.steps.slice() : L.ALL_STEP_KEYS.slice()),
         relecteurs: refList(row.Relecteurs_CR), permanents: refList(row.Invites_permanents),
         composition: (composition.byInstance[row.id] || []).slice(),
-        modInvitation: text(row.Modele_invitation), modInvitationSpec: text(row.Modele_invitation_specifique), modCr: text(row.Modele_CR), modNotif: text(row.Modele_notification), modCourrier: text(row.Modele_courrier_notification),
+        modInvitation: modelCell(row.Modele_invitation), modInvitationSpec: modelCell(row.Modele_invitation_specifique), modCr: modelCell(row.Modele_CR), modNotif: modelCell(row.Modele_notification), modCourrier: modelCell(row.Modele_courrier_notification),
         heuresChoix: rule && rule.heures ? rule.heures.slice() : [] // heures de début proposées d'un clic (CTO : 9h00 ou 10h45)
       };
       return { id: row.id, nom, cfg, seances: [], known: !!rule, principal: !!(rule && rule.principal) };
@@ -321,7 +396,7 @@
   }
 
   global.InstancesData = {
-    INSTANCES_COLUMNS, SEANCE_COLUMNS, PREFS_COLUMNS, NEW_TABLES, READ_TABLES,
+    INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
     ensureSchema, fetchAll, createStore, buildModel, refId, refList, toList, text
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.InstancesData;

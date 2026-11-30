@@ -60,6 +60,16 @@
     return null;
   }
 
+  // Comme Grist : une écriture groupée (même colonnes, plusieurs lignes) ; le journal de test garde une trace par ligne, comme UpdateRecord.
+  function bulkUpdateRecord(tableName, ids, columns) {
+    (ids || []).forEach((id, at) => {
+      const fields = {};
+      Object.keys(columns || {}).forEach(key => { fields[key] = columns[key][at]; });
+      updateRecord(tableName, id, fields);
+    });
+    return null;
+  }
+
   function removeRecord(tableName, id) {
     const table = store[tableName];
     if (!table) throw new Error(`Mock Grist: table ${tableName} does not exist`);
@@ -153,6 +163,7 @@
           const type = action[0];
           if (type === 'AddRecord') return addRecord(action[1], action[3]);
           if (type === 'UpdateRecord') return updateRecord(action[1], action[2], action[3]);
+          if (type === 'BulkUpdateRecord') return bulkUpdateRecord(action[1], action[2], action[3]);
           if (type === 'RemoveRecord') return removeRecord(action[1], action[2]);
           if (type === 'AddTable') return addTable(action[1], action[2]);
           if (type === 'AddColumn') return addColumn(action[1], action[2], action[3]);
