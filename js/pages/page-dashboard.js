@@ -53,12 +53,13 @@
   });
   let model = null;
   let alerts = null;
+  let control = null; // contrôle des montants OPE / Projets (OpeControlLogic)
   let datasetCache = null;
   let statusRefresh = null;
 
   function resetState() {
     Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 });
-    model = null; alerts = null; datasetCache = null;
+    model = null; alerts = null; control = null; datasetCache = null;
     dropBi(); biFailure = null;
     clearTimeout(statusRefresh); statusRefresh = null;
   }
@@ -504,6 +505,7 @@
     renderBand(model);
     renderCharts(model);
     alerts = global.AlertsLogic ? global.AlertsLogic.compute(getDataset(), { today: new Date(), horizon: state.alertsHorizon, bailleur: { innovations: state.innovations !== false, idex: !!state.idex } }) : null;
+    control = global.OpeControlLogic ? global.OpeControlLogic.compute(getDataset()) : null;
     const list = $('db-list');
     if (list) list.innerHTML = listHtml(model);
     renderAlerts();
@@ -521,7 +523,7 @@
   function alertChipHtml(project) {
     const chip = alerts && global.AlertsLogic ? global.AlertsLogic.chipFor(alerts, project.id) : null;
     if (!chip) return '';
-    const title = chip.tab === 'ope' ? 'OPE à renseigner : ouvrir les alertes' : (chip.kind === 'late' ? 'Date limite de financement dépassée : ouvrir les alertes' : `Date limite de financement dans ${chip.label} : ouvrir les alertes`);
+    const title = chip.tab === 'ope' ? 'OPE à renseigner : ouvrir les alertes' : chip.tab === 'conso' ? (chip.label === 'dépassé' ? 'Engagé ou consommé au-dessus de l\'attribué : ouvrir les alertes' : 'Paiements (CP) en retard sur le temps écoulé : ouvrir les alertes') : (chip.kind === 'late' ? 'Date limite de financement dépassée : ouvrir les alertes' : `Date limite de financement dans ${chip.label} : ouvrir les alertes`);
     return `<button type="button" class="db-chip is-${esc(chip.kind)}" data-db-alert-tab="${esc(chip.tab)}" title="${esc(title)}">${esc(chip.label)}</button>`;
   }
   function porteurOf(project) {
@@ -577,6 +579,67 @@
       `<p class="db-aleg">Projets au statut « cloturé avec Reliquat à traiter » : attribué − consommé (CP).</p>` + (rel || '<div class="db-aempty">Plus aucun reliquat à traiter.</div>') +
       (conf ? `<h3 class="db-agt">À CONFIRMER · SUPPOSÉS CLOS</h3>${conf}` : '');
   }
+  // Consommation (30/11/2026, Antoine : « les alertes c'est à la fois sur les engagements, et sur les CP, sous- et sur-consommation »).
+  const CONSO_KINDS = { aeOver: 'Engagé au-dessus de l\'attribué', cpOver: 'Consommé (CP) au-dessus de l\'attribué', cpUnder: 'Paiements (CP) en retard' };
+  function consoBar(label, value, total, kind, tick, over) {
+    const ratio = total > 0 ? value / total : 0;
+    const cls = over ? 'is-high' : kind;
+    return `<div class="db-apb"><div class="db-ab"><i class="${cls}" style="width:${barW(ratio)}"></i>${tick === null ? '' : `<i class="db-tick" style="left:${barW(tick)}"></i>`}</div><span class="db-an">${pctOf(ratio)}</span><span class="db-apj">${esc(label)}</span><span class="db-ak">${esc(L.compact(value))}</span></div>`;
+  }
+  function consoSub(item) {
+    const m = item.metrics;
+    const lines = item.flags.map(flag => {
+      if (flag.kind === 'aeOver') return `Engagé ${L.eur(m.ae)} pour ${L.eur(m.total)} attribués : ${L.eur(flag.over)} de trop`;
+      if (flag.kind === 'cpOver') return `Consommé (CP) ${L.eur(m.cp)} pour ${L.eur(m.total)} attribués : ${L.eur(flag.over)} de trop`;
+      return m.days !== null && m.days < 0 ? `Échéance dépassée depuis ${plural(-m.days, 'jour')} : ${L.eur(Math.max(0, m.total - m.cp))} attribués non consommés (CP)` : `${pctOf(m.cpPct)} payés (CP) pour ${pctOf(m.elapsed)} du temps écoulé depuis l'instance`;
+    });
+    lines.push(m.source === 'ope' ? 'Attribué d\'après l\'OPE (import UB Invest)' : 'Attribué d\'après le budget saisi dans Projets (aucun montant importé sur l\'OPE)');
+    return lines.map(line => `<span class="db-asub">${esc(line)}</span>`).join('');
+  }
+  function alertsConsoTab(a) {
+    const items = a.conso.items, shown = state.alertsMore ? items : items.slice(0, 6);
+    const cards = shown.map(item => {
+      const m = item.metrics, over = item.flags.some(flag => flag.kind !== 'cpUnder');
+      const under = item.flags.find(flag => flag.kind === 'cpUnder');
+      const badge = over ? '<span class="db-rk is-high">Dépassé</span>' : `<span class="db-rk is-${under.risk}">${RISK_LABELS[under.risk]}</span>`;
+      const aeOver = item.flags.some(flag => flag.kind === 'aeOver'), cpOver = item.flags.some(flag => flag.kind === 'cpOver');
+      return `<div class="db-acard">${cardHead(item, badge)}${consoBar('engagé (AE)', m.ae, m.total, 'is-blue', null, aeOver)}${consoBar('consommé (CP)', m.cp, m.total, under ? `is-${under.risk}` : 'is-blue', m.elapsed, cpOver)}` +
+        `<div class="db-acr-row"><div class="db-astack">${consoSub(item)}</div></div></div>`;
+    }).join('');
+    const more = items.length > 6 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${items.length - 6} autres`}</button>` : '';
+    return `<div class="db-asum"><div><div class="db-asl">Au-dessus de l'attribué</div><div class="db-asv">${esc(L.eur(a.conso.overAmount))}</div></div><div class="db-asr"><span>Projets en dépassement</span><b>${a.conso.over}</b></div>` +
+      `<div class="db-asr"><span>CP en retard</span><b>${a.conso.under}</b></div></div>` +
+      `<p class="db-aleg">Engagements (AE) et paiements (CP) face à l'attribué de l'OPE. <b>Dépassé</b> : engagé ou consommé au-dessus de l'attribué. <b>CP en retard</b> : part payée en retard sur le temps écoulé depuis la date de l'instance (mêmes seuils que les échéances, même horizon) ; échéance passée : attribué non consommé. Le sous-engagement (AE) est dans les Échéances.</p>` +
+      (cards || '<div class="db-aempty">Aucun dépassement ni retard de paiement sur cet horizon.</div>') + more;
+  }
+
+  // Écarts (30/11/2026, Antoine : « vérifier que les montants attribués (AE) de l'export UB Invest sur la table OPE correspondent au montant attribué au total dans Projet »).
+  const ECART_TONES = { diff: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
+  function ecartCard(item) {
+    const codes = item.codes.map(code => `<b>${esc(code)}</b>`).join(' + ');
+    const bailleurs = item.bailleurs.length ? `<span class="db-acs"> · ${esc(item.bailleurs.join(', '))}</span>` : '';
+    const projects = item.projects.slice(0, 3).map(project => `<button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.label)}</button><span class="db-acs"> ${esc(L.compact(project.amount))}</span>`).join('<span class="db-acs"> · </span>') +
+      (item.projects.length > 3 ? `<span class="db-acs"> · +${item.projects.length - 3}</span>` : '');
+    const years = item.yearsDiffer ? `<span class="db-asub">Par année, OPE / projets : ${esc(item.years.filter(year => Math.abs(year.diff) > 1).map(year => `${year.year} ${L.compact(year.ope)} / ${L.compact(year.project)}`).join(' · '))}</span>` : '';
+    const notes = [];
+    if (item.bailleurs.length > 1) notes.push('OPE à plusieurs financeurs : l\'écart peut venir de la part de l\'autre financeur.');
+    if (item.multi) notes.push('Plusieurs lignes OPE sur un même rang : comparées ensemble.');
+    if (item.status === 'noope') notes.push('Montant à importer : « Écrire » dans l\'import UB Invest.');
+    if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
+    return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
+      `<div class="db-acr-row db-agap"><div class="db-astack"><span class="db-asub">UB Invest (AE)</span><span class="db-al1">${esc(L.eur(item.ope))}</span></div><div class="db-astack"><span class="db-asub">Projets</span><span class="db-al1">${esc(L.eur(item.project))}</span></div>` +
+      `<div class="db-astack"><span class="db-asub">Écart</span><span class="db-al1">${esc(item.diff > 0 ? '+' : '')}${esc(L.eur(item.diff))}</span></div></div>` +
+      `<div class="db-astack"><span class="db-asub">${projects}</span>${years}${notes.map(note => `<span class="db-asub">${esc(note)}</span>`).join('')}</div></div>`;
+  }
+  function alertsEcartTab(c) {
+    if (!c) return '<div class="db-aempty">Contrôle indisponible.</div>';
+    if (!c.available) return `<p class="db-aleg">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import les écrit (colonne <code>Montant_attribue</code>) au premier « Écrire » avec les montants.</p><div class="db-aempty">Rien à comparer.</div>`;
+    const gaps = c.items.filter(item => item.status !== 'ok'), shown = state.alertsMore ? gaps : gaps.slice(0, 8);
+    const more = gaps.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${gaps.length - 8} autres`}</button>` : '';
+    return `<div class="db-asum is-gap"><div><div class="db-asl">Écart cumulé (OPE différentes)</div><div class="db-asv">${esc(L.eur(c.diffTotal))}</div></div><div class="db-asr"><span>OPE à vérifier</span><b>${gaps.length}</b></div><div class="db-asr"><span>OPE égales</span><b>${c.counts.ok}</b></div></div>` +
+      `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets.</p>` +
+      (shown.map(ecartCard).join('') || '<div class="db-aempty">Les montants de toutes les OPE concordent.</div>') + more;
+  }
   function renderAlerts() {
     const view = $('view-dashboard');
     if (!view || !alerts) return;
@@ -596,13 +659,14 @@
     }
     drawer.hidden = scrim.hidden = !state.alertsOpen;
     if (!state.alertsOpen) return;
-    const tab = ['ope', 'ech', 'clo'].includes(state.alertsTab) ? state.alertsTab : (alerts.counts.ech || !alerts.counts.ope ? 'ech' : 'ope');
-    const tabs = [['ope', 'À compléter', alerts.counts.ope], ['ech', 'Échéances', alerts.counts.ech], ['clo', 'Clôtures', alerts.counts.clo]]
+    const gapCount = control && control.available ? control.counts.total - control.counts.ok : 0;
+    const tab = ['ope', 'ech', 'conso', 'ecart', 'clo'].includes(state.alertsTab) ? state.alertsTab : (alerts.counts.ech || !alerts.counts.ope ? 'ech' : 'ope');
+    const tabs = [['ope', 'À compléter', alerts.counts.ope], ['ech', 'Échéances', alerts.counts.ech], ['conso', 'Consommation', alerts.counts.conso], ['ecart', 'Écarts', gapCount], ['clo', 'Clôtures', alerts.counts.clo]]
       .map(([key, label, n]) => `<button type="button" class="db-ptab${tab === key ? ' is-on' : ''}" role="tab" aria-selected="${tab === key}" data-db-alert-tab="${key}">${label}<span class="db-ptn">${n}</span></button>`).join('');
-    const body = tab === 'ope' ? alertsOpeTab(alerts) : (tab === 'ech' ? alertsEchTab(alerts) : alertsCloTab(alerts));
+    const body = tab === 'ope' ? alertsOpeTab(alerts) : (tab === 'ech' ? alertsEchTab(alerts) : (tab === 'conso' ? alertsConsoTab(alerts) : (tab === 'ecart' ? alertsEcartTab(control) : alertsCloTab(alerts))));
     const scroll = drawer.querySelector('.db-drb') ? drawer.querySelector('.db-drb').scrollTop : 0;
     drawer.innerHTML = `<div class="db-drh"><div><h2><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4"></path><path d="M4 4h13l-2 4 2 4H4"></path></svg>Alertes de dépense</h2>` +
-      `<p>OPE à renseigner, engagements trop lents avant la date limite, puis clôtures</p></div><button type="button" class="db-dx" data-db-alert-close aria-label="Fermer le panneau">&times;</button></div>` +
+      `<p>OPE à renseigner, engagements et paiements, écarts avec l'import UB Invest, clôtures</p></div><button type="button" class="db-dx" data-db-alert-close aria-label="Fermer le panneau">&times;</button></div>` +
       `<div class="db-ptabs" role="tablist">${tabs}</div><div class="db-drb">${body}</div>`;
     const bodyEl = drawer.querySelector('.db-drb');
     if (bodyEl) bodyEl.scrollTop = scroll;

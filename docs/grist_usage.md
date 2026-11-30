@@ -944,18 +944,37 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   reste sur le projet d'origine** : une ligne OPE partagée est portée par le premier projet **sans parent** (avant : le premier dans l'ordre de `Projets`), et le
   consommé cumulé « Sans année » d'une ligne OPE n'est plus recompté par un second projet qui la partage (correction : il l'était en double). Une réattribution dont
   le projet d'origine n'est pas dans la liste (autre programme, filtre) reste seule, marquée « réattribution ».
-- **Alertes de dépense (26/11/2026, maquette v3 validée, non validé dans un vrai Grist)** : bouton « Alertes » (avec le nombre à compléter + échéances) dans le
-  bandeau, tiroir à droite à trois onglets, lecture seule (aucun envoi, aucune écriture ; on ouvre la fiche du projet). Calcul : `js/pages/alerts-logic.js`
+- **Alertes de dépense (26/11/2026, maquette v3 validée, non validé dans un vrai Grist)** : bouton « Alertes » (avec le nombre de projets en alerte) dans le
+  bandeau, tiroir à droite (À compléter, Échéances, Consommation, Écarts, Clôtures), lecture seule (aucun envoi, aucune écriture ; on ouvre la fiche du projet). Calcul : `js/pages/alerts-logic.js`
   (`AlertsLogic.compute`), tests `tests/suite-alerts.js` et `tests/suite-dashboard-alerts-page.js`. **À compléter** : projet en cours, en retard ou en attente des
   fonds dont l'OPE n'est pas exploitable (aucune ligne OPE, ligne sans numéro, montants sur l'OPE 2 à 4 sans ligne reliée) ; « Compléter la fiche » ouvre la
   fiche sur l'onglet Budget et OPE. Le motif « N° OPE inconnu de l'export » n'existe pas encore (il faut les N° vus dans un envoi validé : `knownCodes`, non
   branché). **Échéances** : projet en cours / en retard avec une `Date_limite_financement` ; rythme = part engagée (AE) de l'attribué (toutes années, toutes OPE)
-  comparée à la part du temps écoulé depuis `Date_debut_Projet` (à défaut `prolongation_DateCTOInitial`, `Instance_ratache_date`, 1er janvier de la 1re année du
-  budget) ; retard ≥ 30 points = risque élevé, ≥ 15 = moyen (seuils proposés, à valider) ; les échues restent ; horizon 3, 6 (défaut) ou 12 mois, **retenu par
+  comparée à la part du temps écoulé depuis **la date de l'instance** (`prolongation_DateCTOInitial` pour une prolongation / réattribution, sinon
+  `Instance_ratache_date` ; **décision d'Antoine du 30/11/2026** : l'instance fait foi, `Date_debut_Projet` = démarrage opérationnel optionnel, dernier recours ;
+  la date de création de la ligne OPE n'est pas dans le Dashboard), à défaut le 1er janvier de la 1re année du budget ; retard ≥ 30 points = risque élevé, ≥ 15 = moyen (seuils proposés, à valider) ; les échues restent ; horizon 3, 6 (défaut) ou 12 mois, **retenu par
   personne** (`Dash_horizon`). **Clôtures** : « cloturé avec Reliquat à traiter » (reliquat = attribué − consommé CP) puis « supposé clos » à confirmer. Mêmes
   bailleurs comptés que la liste (un projet tout Idex n'alerte pas par défaut) ; une réattribution n'alerte pas seule, son attribué s'ajoute à celui de son projet
   d'origine. Chaque projet en alerte porte aussi un repère dans la liste (« 30 j », « échue », « OPE ? ») qui ouvre le tiroir sur le bon onglet. Pas de bouton
   « Relancer » ni « Marquer traité » : rien n'est envoyé ni écrit depuis le tiroir.
+- **Montants de l'OPE, Consommation et Écarts (30/11/2026, demande d'Antoine ; non validé dans un vrai Grist)**. Les montants de l'import UB Invest vivent dans
+  `Lignes_OPE` (`Montant_attribue` = attribué AE, `Attribue_2022…2026`, `Consomme_AE`, `totalCPConsomme`) : c'est le **contrôle de gestion**, et rien ne les remonte
+  dans les colonnes budget de Projets (`cAAAA_M10/M20/M30`, saisies). Aucune écriture dans Grist ici : tout est lu.
+  - **Attribué de référence des alertes** : celui de l'OPE (`AlertsLogic.metrics`, `source: 'ope'`) quand **toutes** les lignes OPE du projet portent un
+    `Montant_attribue` (une ligne posée sur deux rangs ne compte qu'une fois ; le complément d'une réattribution y est déjà, il n'est pas recompté) ; sinon repli sur
+    le budget saisi du projet (`source: 'projet'`, mentionné sous chaque carte). Les totaux et graphiques du Dashboard lisent encore les colonnes budget de Projets
+    (la répartition par année et par masse n'existe pas dans UB Invest) : l'harmonisation en une seule colonne liée à l'OPE reste à décider avec Antoine.
+  - **Consommation** (5e onglet, `AlertsLogic` → `conso`) : projets en cours / en retard, engagements (AE) **et** paiements (CP). *Dépassé* : engagé (AE) ou consommé
+    (CP) au-dessus de l'attribué (tolérance 1 €) ; *CP en retard* : part payée en retard sur le temps écoulé depuis l'instance (mêmes seuils 30 / 15 points et même
+    horizon que les échéances) ; échéance passée : attribué non consommé. Le sous-engagement (AE) reste dans Échéances. Une barre AE, une barre CP (repère noir =
+    temps écoulé). Le nombre du bouton compte des **projets distincts** (un projet dans deux familles compte une fois). Puce de la liste : « dépassé » ou « CP lents ».
+  - **Écarts** (`js/pages/ope-control-logic.js`, `OpeControlLogic.compute`, tests `tests/suite-ope-control.js`) : par N° OPE, `Lignes_OPE.Montant_attribue` comparé à la
+    somme saisie dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4 ; une réattribution ajoute son complément, une OPE RH partagée additionne ses
+    projets). Statuts : égale (écart ≤ 1 €), différente, montant OPE absent (à importer), montant projet absent. Détail par année (2023-2026) quand les colonnes
+    `Attribue_AAAA` existent, financeurs de la ligne, remarque pour une OPE à plusieurs financeurs (une seule ligne, montants additionnés : l'écart peut venir de la
+    part de l'autre financeur). Sans colonne `Montant_attribue`, l'onglet dit que l'import ne les a pas encore écrits. Pas compté dans le nombre du bouton.
+  - **Bailleur** : lu sur `Lignes_OPE.Bailleur` (ChoiceList notée par l'import) ; `Projets.Bailleur[_n]` ne sert plus que tant qu'aucune ligne de l'OPE n'a de bailleur.
+    Une OPE InnovationS + Idex reste côté InnovationS (la part Idex n'est pas séparable).
 - Pas dans cette version : export.
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)

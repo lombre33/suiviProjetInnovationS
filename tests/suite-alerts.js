@@ -100,13 +100,15 @@
       assertTrue(!acrs(result.ech.items).includes('BROUILLON') && !acrs(result.ech.items).includes('CLOS'));
     });
 
-    it('début du financement : Date_debut_Projet, sinon prolongation_DateCTOInitial, sinon Instance_ratache_date, sinon 1er janvier de la 1re année du budget', function () {
+    it('début du financement : la date de l\'instance fait foi (prolongation_DateCTOInitial puis Instance_ratache_date), Date_debut_Projet en dernier recours, sinon 1er janvier de la 1re année du budget', function () {
       const row = { id: 1, Acronyme: 'X', Statut_operationnel_projet: 'en cours', Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: 1000, Date_limite_financement: UTC(2027, 1, 1) };
       const start = extra => A().metrics(dataset({ projets: [Object.assign({}, row, extra)] }).projects[0], TODAY).start;
       assertEqual(start({}), '2025-01-01', '1re année du budget');
+      assertEqual(start({ Date_debut_Projet: UTC(2025, 3, 1) }), '2025-03-01', 'démarrage opérationnel : seulement faute de date d\'instance');
       assertEqual(start({ Instance_ratache_date: UTC(2025, 6, 1) }), '2025-06-01');
+      assertEqual(start({ Instance_ratache_date: UTC(2025, 6, 1), Date_debut_Projet: UTC(2025, 3, 1) }), '2025-06-01', 'la date d\'instance passe avant Date_debut_Projet (Antoine, 30/11/2026)');
       assertEqual(start({ Instance_ratache_date: UTC(2025, 6, 1), prolongation_DateCTOInitial: UTC(2025, 9, 1) }), '2025-09-01');
-      assertEqual(start({ Instance_ratache_date: UTC(2025, 6, 1), prolongation_DateCTOInitial: UTC(2025, 9, 1), Date_debut_Projet: UTC(2025, 3, 1) }), '2025-03-01');
+      assertEqual(start({ Instance_ratache_date: UTC(2025, 6, 1), prolongation_DateCTOInitial: UTC(2025, 9, 1), Date_debut_Projet: UTC(2025, 3, 1) }), '2025-09-01');
     });
 
     it('l\'engagé d\'une ligne OPE est le plus élevé du macro (Consomme_AE) et du détail FD02 (Depenses_OPE), jamais les deux additionnés', function () {
