@@ -100,6 +100,23 @@
       });
     });
 
+    it('une carte à trois signataires dont l\'UB n\'a pas de sous-étapes (tous signés) garde la même hauteur que les autres', async function () {
+      await withLayout(async () => {
+        await load({ mutate: tables => { // tous signés, étape « signée » : plus de sous-étapes sous l'UB (cas d'une carte déjà vue plus haute que les autres)
+          Object.assign(tables.Projets.find(p => p.Acronyme === 'CONVENTIX'), { convention_statut_UB: 'Signé', convention_statut_partenaire_1: 'Signé', convention_statut_partenaire_2: 'Signé', Conventions_statut: '4) Convention signée de toutes les parties' });
+        } });
+        assertEqual(cardOf('CONVENTIX').querySelectorAll('.admin-partner-pill').length, 3, 'UB + 2 partenaires');
+        assertEqual(cardOf('CONVENTIX').querySelectorAll('.admin-steps').length, 0, 'sans sous-étapes');
+        // Le bloc des statuts fait la hauteur de ses deux lignes (UB à gauche, deux partenaires empilés), pas plus : une
+        // colonne UB qui occupait 6 lignes de grille y ajoutait 4 × 5 px d'interlignes vides.
+        const partners = cardOf('CONVENTIX').querySelector('.admin-partners');
+        const pill = partners.querySelector('.admin-partner-pill');
+        assertTrue(box(partners).height <= 2 * box(pill).height + 5 + 1, `bloc des statuts trop haut : ${round(box(partners).height)} px pour deux lignes de ${round(box(pill).height)} px`);
+        const heights = allCards().map(card => ({ a: card.querySelector('.project-acronym').textContent, h: round(box(card).height) }));
+        heights.forEach(item => assertEqual(item.h, heights[0].h, `hauteur de ${item.a} (${item.h}) ≠ ${heights[0].h}`));
+      });
+    });
+
     it('chaque colonne commence au même x sur toutes les cartes : identité, statuts, commentaire, next step, dernière action, responsables, pièce/lien', async function () {
       await withLayout(async () => {
         await load();
