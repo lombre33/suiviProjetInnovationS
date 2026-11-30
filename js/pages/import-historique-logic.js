@@ -400,6 +400,12 @@
   // 4. Contexte Grist et rapprochement
   // ---------------------------------------------------------------------------------------------------------------
 
+  // Acronyme « passe-partout » (30/11/2026, Antoine : la ligne #155 « Projet 24 heures de l'innovation X Keolis » était rapprochée de « NomProjetTest » à 90 %, parce que
+  // l'acronyme du projet test est « [projet] » et que le mot « projet » est dans le nom de l'export) : un acronyme entre crochets (modèle non rempli) ou réduit à un mot
+  // courant ne désigne aucun projet, il ne sert donc jamais à rapprocher. Le projet reste retrouvé par ses N° OPE, ses N° de décision ou son nom.
+  const GENERIC_ACRONYMS = new Set(['projet', 'test', 'nom', 'nom projet', 'acronyme', 'exemple', 'sans nom', 'a definir', 'tbd', 'xxx']);
+  const isGenericAcronym = raw => /^\s*\[[^\]]*\]\s*$/.test(text(raw)) || GENERIC_ACRONYMS.has(normalize(raw));
+
   function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, rankMode, withAmounts }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
@@ -413,7 +419,7 @@
       const acronyme = text(project.Acronyme), name = text(project.Projet);
       return {
         id: Number(project.id), name, acronyme, label: acronyme || name || `Projet #${project.id}`,
-        nName: normalize(name), nAcr: normalize(acronyme),
+        nName: normalize(name), nAcr: isGenericAcronym(acronyme) ? '' : normalize(acronyme),
         decisionText: opeKey(`${text(project.numero_descisions_OLD)} ${text(project.prolongation_numeroDecisionInitial)}`)
       };
     });
@@ -426,7 +432,8 @@
       withAmounts: !!withAmounts, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
-      isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true)
+      isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true),
+      canRename: !isFormula || !isFormula('Programmes', 'Programme') // le libellé d'un programme peut être réécrit tant que sa colonne n'est pas une formule
     };
   }
 
@@ -682,8 +689,37 @@
     return row;
   }
 
+  // Renommer un programme de Grist comme UB Invest l'appelle (30/11/2026, Antoine : « me proposer de renommer mon programme comme UB Invest, directement l'objet est
+  // modifié ») : « CTO Innovation » devient « CTO Innov. 2024 ». Le choix est une correction comme les autres (`edits`, annulable, dans le brouillon) ; le tableau voit
+  // aussitôt le programme sous son nouveau nom, et l'écriture ajoute une modification de Programmes.Programme au lot (annulable avec lui).
+  const RENAME_PREFIX = 'rename-programme|';
+  const renameKey = programmeId => RENAME_PREFIX + programmeId;
+  function applyRenames(ctx, edits) {
+    const renames = [];
+    edits.forEach((to, key) => {
+      if (!key.startsWith(RENAME_PREFIX) || to == null || to === '') return;
+      const programme = ctx.programmeById.get(Number(key.slice(RENAME_PREFIX.length)));
+      if (programme && programme.label !== to && !ctx.programmeList.some(p => p.id !== programme.id && p.label === to)) renames.push({ id: programme.id, from: programme.label, to: String(to) });
+    });
+    if (!renames.length) return { ctx, renames };
+    const byId = new Map(renames.map(r => [r.id, r]));
+    const programmeList = ctx.programmeList.map(p => (byId.has(p.id) ? Object.assign({}, p, { label: byId.get(p.id).to, n: normalize(byId.get(p.id).to), renamedFrom: p.label }) : p));
+    return { ctx: Object.assign({}, ctx, { programmeList, programmeById: new Map(programmeList.map(p => [p.id, p])) }), renames };
+  }
+  // Choisit « renommer le programme `programmeId` comme l'export » pour la cellule `cellId` : le nom de l'export (UB Invest) devient celui du programme, et la cellule
+  // reprend la valeur de l'export (désormais connue). `edits` est modifié. Faux quand la cellule n'existe pas ou n'a pas de valeur d'export.
+  function renameProgramme(table, edits, cellId, programmeId) {
+    const cell = table.cellIndex.get(cellId);
+    if (!cell || cell.kind !== 'prog' || cell.e == null || cell.e === '') return false;
+    edits.set(renameKey(programmeId), cell.e);
+    edits.delete(cellId);
+    return true;
+  }
+
   function buildTable({ entries, matches, decisions, edits, ctx, now }) {
     const nowSeconds = Math.floor((now || Date.now()) / 1000), editMap = edits || new Map(), decisionMap = decisions || new Map();
+    const renamed = applyRenames(ctx, editMap);
+    ctx = renamed.ctx;
     const rows = entries.map(entry => buildRow(entry, matches.get(entry.key), decisionMap.get(entry.key), editMap, ctx, nowSeconds));
     // add / mod / same / tbd / skip : l'état de chaque projet (un projet à régler garde son état). todo : les projets qui ont au moins une anomalie.
     // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + okAdd + okMod + okSame + skip = nombre de projets
@@ -703,7 +739,7 @@
         if (line.cell.state === 'conf') count.ecarts++;
       });
     });
-    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod }, count);
+    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
     table.plan = planFromTable(table, ctx);
     return table;
   }
@@ -764,7 +800,11 @@
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    (table.renames || []).forEach(rename => {
+      phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
+      counts.programmesRenommes++;
+    });
     const opeRef = new Map(); // N° OPE (clé) -> id existant ou { tmp }
     const programmeId = label => { const p = ctx.programmeList.find(item => item.label === label); return p ? p.id : 0; };
     const structureId = label => { const s = ctx.structureList.find(item => item.label === label); return s ? s.id : 0; };
@@ -1117,7 +1157,7 @@
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
-    buildTable, similarBad, applyChoice, planFromTable, buildPlan,
+    isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
