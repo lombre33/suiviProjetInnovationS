@@ -372,3 +372,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 
 /* Un bouton inactif doit se voir inactif (30/11/2026, Antoine : « je clique sur Écrire 186 projets, ça ne fait rien ? ») : le bleu plein d'« Écrire » restait identique grisé. */
 .ih-root .btn:disabled { opacity:.45; cursor:not-allowed; }
+
+/* Ligne de reversement : « installé chez → reversé à » (30/11/2026). */
+.ih-rev { margin-left:2px; font-weight:700; color:var(--text-muted); white-space:nowrap; }
+.ih-rev.is-fill { color:var(--ih-new, #2563eb); }
