@@ -1067,6 +1067,14 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   redonne le N° décision et les trois issues (choisir un projet, créer un nouveau projet, écarter la ligne). Quand plusieurs projets citent le même N° décision, ils
   sont rangés par ressemblance de nom (`nameScore`, partagé avec l'échelon « nom ») et le premier est signalé `best` s'il se détache d'au moins 0,15 ; **rien
   n'est choisi à la place de l'utilisateur**. La liste déroulante montre le nom du projet puis son acronyme.
+- **Panneau d'édition d'une case** (30/11/2026, Antoine : « quand on travaille sur une case il faudrait que ça s'agrandisse, et ça s'applique dès qu'on sélectionne
+  un élément du dropdown… il faudrait que ce soit à valider après un clic »). Cliquer une case du tableau (y compris Statut et les lignes OPE) n'ouvre plus un menu
+  dans la cellule mais un **panneau** (`#ih-edit`, `position:fixed`, sous la case, au-dessus s'il n'y a pas la place, hors du tableau : la ligne ne grandit plus) :
+  titre, ce que dit Grist et l'export, le problème en rouge, une **liste ouverte** (`<select size>`) ou un champ de saisie / de date, « Appliquer aussi aux N autres »,
+  puis **Valider / Annuler**. **Rien n'est appliqué avant Valider** (Entrée, ou double-clic sur une valeur) ; Échap, Annuler, ✕ ou un clic ailleurs abandonnent,
+  ouvrir une autre case aussi. Le choix en cours est gardé dans `state.editDraft` (rendu intermédiaire) ; « Autre projet… » ne montre la liste de tous les projets
+  qu'une fois retenu, et Valider reste grisé jusqu'à ce qu'un projet soit choisi. Un choix validé reste une étape de l'historique (Ctrl+Z). Les listes de nature des
+  décisions (`data-ih-type="kind"`), qui ne sont pas des cases à ouvrir, restent immédiates. Tests : `okEdit()` / `fixCell()` dans `suite-import-historique.js`.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date
