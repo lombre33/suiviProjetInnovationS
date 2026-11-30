@@ -121,6 +121,8 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-edit-body select.ih-list option { padding:8px 10px; border-radius:6px; line-height:1.35; white-space:normal; }
 .ih-edit-body .ih-in:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px var(--accent-soft); }
 .ih-edit-body [data-dp-wrap] { display:block; }
+.ih-edit-create { display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin:0 0 12px; }
+.ih-edit-create .ih-muted { font-size:12px; line-height:1.4; }
 .ih-edit-other { margin-top:12px; }
 .ih-edit-other[hidden] { display:none; }
 .ih-edit-sub { margin:0 0 4px; font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; }

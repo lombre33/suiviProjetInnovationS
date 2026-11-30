@@ -1090,6 +1090,12 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   refuse si le nom a changé depuis). Pas proposé si la colonne `Programmes.Programme` est une formule (`ctx.canRename`). **Noms de programmes en dur : aucun** dans le code (le libellé ne
   sert qu'à l'affichage ; les liens passent par l'identifiant) ; seuls les filtres Programme enregistrés par utilisateur gardent des libellés (un ancien nom n'y correspond plus : à
   re-choisir), et d'éventuelles formules ou filtres écrits côté Grist qui testeraient le texte du programme.
+- **Structure inconnue : « + Créer la structure »** (30/11/2026, Antoine : « un moyen de créer la structure, quitte à faire apparaître une modale dédiée »). Dans le panneau d'édition
+  d'une structure inconnue de Grist, le bouton ouvre la fenêtre de l'Annuaire (`StructureModal.ask({ initialName, tutelle })`, `js/components/structure-modal.js`) préremplie avec le libellé de
+  l'export (un mot court = acronyme, sinon nom complet) et la tutelle retrouvée par la colonne Établissement de l'export (`ope.etablissement`, comparée à `Etablissements`). La structure est
+  enregistrée dans `Structures` par la fenêtre elle-même, à son bouton « Créer la structure » (seule écriture immédiate de la page, voulue) ; puis `readGrist()` + `analyse()` relisent Grist, la
+  case retrouve la structure (ou, si le libellé saisi diffère, prend l'acronyme créé comme choix annulable) et le message « Créé dans Grist : structure « X » » s'affiche. Fenêtre fermée
+  sans enregistrer : le panneau reste ouvert, rien n'est écrit.
 - **Rapprochement : un acronyme passe-partout ne rapproche jamais** (30/11/2026, ligne #155 « Projet 24 heures de l'innovation X Keolis » rapprochée du projet test « NomProjetTest » à
   90 % parce que son acronyme est « [projet] » et que le mot « projet » est dans le nom de l'export). `isGenericAcronym` : un acronyme entre crochets (modèle non rempli) ou réduit à un
   mot courant (`projet`, `test`, `nom`, `acronyme`, `exemple`, `tbd`…) est ignoré (`nAcr` vide) ; le projet reste retrouvé par ses N° OPE, ses N° de décision ou son nom.

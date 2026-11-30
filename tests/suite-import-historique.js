@@ -1261,6 +1261,36 @@
       assertEqual(alpha10.cells.stat.state, 'same'); assertEqual(t.plan.phase2.filter(op => op.fields && op.fields.Statut_operationnel_projet !== undefined && op.kind === 'update').length, 0, 'jamais écrit pour un projet existant');
     });
 
+    it('structure inconnue : « + Créer la structure » ouvre la fenêtre de l\'Annuaire préremplie ; fermée sans enregistrer rien ne change ; enregistrée, la case retrouve la structure', async function () {
+      await setup();
+      const tables = await CoreGrist.loadAllTables();
+      Object.entries(tables).forEach(([name, data]) => CoreState.setTable(name, data));
+      const id = KEY.delta + '|s|OPE-DEL-1', modal = () => document.getElementById('cp-structure-modal'), q = sel => modal().querySelector(sel);
+      const before = (await grist('Structures')).length;
+      openCell(id);
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'Structure inconnue dans Grist');
+      assertTrue(!!byId('ih-edit').querySelector('[data-ih-edit-create-structure]'), 'le bouton est proposé sur une structure inconnue');
+      assertIncludes(byId('ih-edit').querySelector('[data-ih-edit-create-structure]').textContent, 'Structure inconnue');
+      byId('ih-edit').querySelector('[data-ih-edit-create-structure]').click();
+      await waitFor(() => modal(), 'la fenêtre de création');
+      assertEqual(q('#cps-nom').value, 'Structure inconnue', 'plusieurs mots : le libellé de l\'export devient le nom complet');
+      q('[data-cp-cancel]').click();
+      await waitFor(() => !modal(), 'fenêtre fermée');
+      assertEqual((await grist('Structures')).length, before, 'rien n\'est écrit tant que la fenêtre n\'est pas enregistrée');
+      assertTrue(!!byId('ih-edit'), 'fenêtre fermée sans enregistrer : le panneau reste ouvert');
+      byId('ih-edit').querySelector('[data-ih-edit-create-structure]').click();
+      await waitFor(() => modal(), 'la fenêtre de création');
+      setValue(q('#cps-acronyme'), 'STRI'); fire(q('#cps-acronyme'), 'input');
+      q('#cps-tutelle').value = '1'; fire(q('#cps-tutelle'), 'change');
+      q('[data-cp-save]').onclick();
+      await waitFor(() => !modal() && !byId('ih-edit'), 'structure enregistrée, panneau refermé');
+      assertEqual((await grist('Structures')).length, before + 1);
+      const line = P().state.table.rows.find(r => r.key === KEY.delta).lines[0];
+      assertTrue(line.cell.state !== 'bad', 'la case retrouve la structure créée : ' + line.cell.state + ' ' + line.cell.err);
+      assertEqual(line.cell.v, 'STRI');
+      assertIncludes(document.querySelector('.ih-prepared').textContent, 'structure « STRI »');
+    });
+
     it('programme inconnu avec un libellé proche : la suggestion est EN HAUT de la liste, suivie de « Renommer comme UB Invest » ; Valider renomme le programme dans Grist à l\'écriture, journalisé', async function () {
       const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innovations', Structure: 'LAB1' });
       await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2)], projets: [], lignes: [] });

@@ -652,7 +652,7 @@
     const target = findEditTarget(state.editing);
     if (!target) return '';
     const { row } = target;
-    let title, facts = '', problem = '', body;
+    let title, facts = '', problem = '', extra = '', body;
     if (target.kind === 'status') {
       title = 'Quel projet de Grist ?';
       facts = editFact('Ligne de l\'export', esc(row.entry.name));
@@ -671,6 +671,9 @@
         + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)));
       if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.hint}` : ''}`;
+      if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
+        extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
+      }
       else if (cell.state === 'conf') problem = 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
       body = editorHtml(cell);
@@ -679,6 +682,7 @@
       <div class="ih-edit-head"><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
       <dl class="ih-edit-facts">${facts}</dl>
       ${problem ? `<p class="ih-edit-problem">${esc(problem)}</p>` : ''}
+      ${extra}
       <div class="ih-edit-body">${body}</div>
       <p class="ih-edit-hint" role="status"></p>
       <div class="ih-edit-foot"><span class="ih-edit-keys">Entrée valide · Échap annule</span><button type="button" class="btn btn-secondary" data-ih-edit-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ih-edit-ok>Valider</button></div>
@@ -739,6 +743,32 @@
     syncEditOk();
     placeEditPanel();
   }
+  // « + Créer la structure » (30/11/2026, Antoine : « moyen de créer la structure, quitte à faire apparaître une modale dédiée ») : ouvre la fenêtre de l'Annuaire
+  // (StructureModal) préremplie avec le libellé de l'export et la tutelle trouvée d'après la colonne Établissement ; une fois la structure enregistrée dans Grist (action
+  // explicite de la fenêtre), le tableau est relu et la case la retrouve. Fermer la fenêtre sans enregistrer ne change rien.
+  async function createStructureFromEdit() {
+    const target = findEditTarget(state.editing);
+    if (!target || !target.cell || target.cell.kind !== 's' || !global.StructureModal) return;
+    const cellId = target.cell.id, name = target.cell.e || '';
+    const wanted = L.normalize(target.line && target.line.etablissement);
+    const etabs = (global.CoreState && global.CoreState.getTable ? global.CoreState.getTable('Etablissements') : []) || [];
+    const etab = wanted ? etabs.find(row => [row.Acronyme, row.Nom_complet, row.Nom_Complet].some(v => v && L.normalize(v) === wanted)) : null;
+    let saved = null;
+    try { saved = await global.StructureModal.ask({ initialName: name, tutelle: etab ? etab.id : 0 }); }
+    catch (err) { state.result = { kind: 'error', message: 'La fenêtre de création de la structure n\'a pas pu s\'ouvrir : ' + CoreUtils.failureReason(err, { what: 'création d\'une structure', table: 'Structures' }) }; render(); return; }
+    if (!saved) return; // fenêtre fermée sans enregistrer : le panneau reste ouvert, rien n'a changé
+    const label = String(saved.Acronyme || '').trim() || String(saved.Nom_Complet || '').trim() || name;
+    try {
+      CoreGrist.invalidateTable('Structures');
+      await readGrist(); analyse();
+      const cell = state.table.cellIndex.get(cellId);
+      if (cell && cell.state === 'bad') { recordChoices('structure créée', () => L.applyChoice(state.table, state.edits, cellId, label, false)); recompute(); }
+    } catch (err) { state.result = { kind: 'error', message: 'La structure est créée, mais Grist n\'a pas pu être relu : ' + CoreUtils.failureReason(err, { op: 'read', table: 'Structures' }) + ' Recharge la page.' }; }
+    state.prepared = state.prepared.concat([`structure « ${label} »`]); state.preparedHidden = false; clearTimeout(state.preparedTimer); state.preparedTimer = null;
+    state.editing = null; state.editDraft = null;
+    render();
+  }
+
   // Valider : applique le choix (une étape de l'historique, annulable avec Ctrl+Z), referme le panneau et recalcule le tableau.
   function applyEdit() {
     const panel = editPanel(); if (!panel || !state.editing) return;
@@ -1599,6 +1629,7 @@
     const button = target.closest('button, summary');
     if (!button) return;
     if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
+    else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
     else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
     else if (button.id === 'ih-reload') load();

@@ -375,7 +375,7 @@
       const opes = Array.from(opeMap.values()).map(ope => {
         const starts = ope.lines.map(l => toNumber(l.Date_debut)).filter(v => v != null);
         return Object.assign(ope, {
-          structure: mostCommon(ope.structures), structureCount: unique(ope.structures).length,
+          structure: mostCommon(ope.structures), structureCount: unique(ope.structures).length, etablissement: mostCommon(ope.lines.map(l => text(l.Etablissement)).filter(Boolean)),
           financeur: mostCommon(ope.lines.map(l => text(l.Financeur)).filter(Boolean)), innovations: ope.lines.some(l => normalize(l.Financeur) === 'innovations'),
           dateDebut: starts.length ? Math.min(...starts) : null, shared: sharedOpes.has(ope.key), sharedBy: sharedOpes.get(ope.key) || 1,
           amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
