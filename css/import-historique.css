@@ -383,4 +383,11 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 /* Ligne de reversement : « installé chez → reversé à » (30/11/2026). */
 .ih-rev { margin-left:2px; font-weight:700; color:var(--text-muted); white-space:nowrap; }
 .ih-rev.is-fill { color:var(--ih-new, #2563eb); }
+/* Bailleur de la ligne OPE : dans la même ligne que le N° OPE (30/11/2026). InnovationS discret, tout autre financeur ressort, bleu quand il sera écrit. */
+.ih-ln small.ih-bail { display:inline-block; margin-left:.3rem; padding:0 .35rem; border-radius:4px; background:rgba(0,0,0,.07); color:var(--text-muted); font-weight:700; font-size:.68rem; white-space:nowrap; }
+.ih-ln small.ih-bail.is-other { background:var(--ih-maybe-soft, #fff4e5); color:var(--ih-maybe, #b45309); }
+.ih-ln small.ih-bail.is-fill { box-shadow:inset 0 0 0 1px var(--ih-new, #2563eb); }
+.ih-bar .ih-fin { flex:0 1 150px; min-width:110px; }
+.ih-bar .ih-fin select { width:100%; min-width:0; }
+.ih-bar .ih-fin.is-on select { border-color:var(--ih-new, #2563eb); font-weight:700; }
 .ih-ln small.ih-rank.is-many { background:rgba(0,0,0,.16); }

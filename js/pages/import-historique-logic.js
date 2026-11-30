@@ -47,10 +47,12 @@
 
   // Plusieurs OPE par projet (24/11/2026) : un projet porte jusqu'à quatre « rangs », chacun une liste de lignes OPE (Projets.Ligne_OPE, puis
   // Ligne_OPE_2, _3, _4, créées par le widget). L'import les lit tous pour retrouver un projet par son N° OPE, et range chaque N° OPE du projet
-  // de l'export dans un rang. Ordre de rangement (réglable) : `innovations` = les OPE financées par InnovationS d'abord, puis par date de début ;
-  // `date` = par date de début seulement ; `single` = tout dans l'OPE 1 (comportement d'avant les OPE multiples).
+  // de l'export dans un rang. Un rang n'a AUCUNE signification (30/11/2026, Antoine : « OPE 1, 2 etc. ce ne sont pas des types d'OPE, c'est juste la première qui est
+  // l'OPE 1 (le cas général) […] aucun élément par défaut, l'ordre est globalement random ») : ni le financeur ni autre chose ne fait « l'OPE 1 ». Par défaut, le premier rang
+  // libre va à l'OPE la plus ancienne (date de début, puis N° OPE) : un ordre neutre et stable, qui ne dit rien de l'OPE. Le financeur se note à part (Projets.Bailleur[_n]).
+  // Autres ordres (non utilisés par la page) : `innovations` = les OPE financées par InnovationS d'abord ; `single` = tout dans l'OPE 1 (comportement d'avant les OPE multiples).
   const RANK_MODES = ['innovations', 'date', 'single'];
-  const DEFAULT_RANK_MODE = 'innovations';
+  const DEFAULT_RANK_MODE = 'date';
   const SLOT_MAX = () => (global.CoreOpes ? global.CoreOpes.MAX : 4);
   const slotColumn = rank => (global.CoreOpes ? global.CoreOpes.ligneColumn(rank) : (rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE'));
   const slotRanks = () => Array.from({ length: SLOT_MAX() }, (_, i) => i + 1);
@@ -116,6 +118,23 @@
   const reverseColumnDef = () => ({
     id: REVERSE_COLUMN, label: 'Reversé à', type: 'Ref:Structures', isFormula: false, display: { like: 'installe_chez', column: 'Acronyme' },
     description: 'Partenaire à qui la ligne OPE est reversée (convention de reversement). La ligne est installée chez « Installé chez » (souvent la DR ou la DIESE) puis versée à ce partenaire. Remplie par l\'import financier quand UB Invest cite le partenaire.'
+  });
+
+  // Bailleur de l'OPE (30/11/2026, Antoine : « il faut noter le bailleur sur l'OPE, c'est super important, et j'en ferai un champ rapporté sur Projet » ; le programme commence en 2022-2023
+  // et l'export contient aussi des OPE plus anciennes, sans doute Idex). Colonne de Lignes_OPE créée par le widget : une liste de choix (ChoiceList), parce qu'une même OPE peut avoir
+  // plusieurs financeurs dans l'export. Valeur = le « Financeur » de l'export (InnovationS et Idex écrits comme dans Projets.Bailleur, tout autre financeur tel quel). L'import AJOUTE
+  // des bailleurs, il n'en retire jamais : un bailleur saisi à la main reste.
+  const BAILLEUR_COLUMN = 'Bailleur';
+  const BAILLEUR_DEFAULTS = ['InnovationS', 'Idex'];
+  const bailleurLabel = value => { const n = normalize(value); return !n ? '' : n === 'innovations' ? 'InnovationS' : n === 'idex' ? 'Idex' : text(value); };
+  const bailleursOfLines = lines => unique(lines.map(line => bailleurLabel(line.Financeur)).filter(Boolean));
+  // Valeur d'une cellule ChoiceList lue dans Grist : ['L', 'a', 'b'] (repère réel), un tableau simple ou un texte séparé par des virgules.
+  const choiceListOf = value => (Array.isArray(value) ? value.filter((item, i) => typeof item === 'string' && item && !(i === 0 && item === 'L'))
+    : typeof value === 'string' ? value.split(',').map(item => item.trim()).filter(Boolean) : []);
+  const bailleurColumnDef = (choices) => ({
+    id: BAILLEUR_COLUMN, label: 'Bailleur', type: 'ChoiceList', isFormula: false,
+    widgetOptions: JSON.stringify({ choices: unique(BAILLEUR_DEFAULTS.concat(choices || [])) }),
+    description: 'Bailleur de l\'OPE : le financeur indiqué par UB Invest (InnovationS, Idex…). Une OPE peut en avoir plusieurs. Rempli par l\'import financier, qui ajoute des bailleurs sans jamais en retirer : à reporter dans Projets par un champ rapporté.'
   });
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -411,6 +430,7 @@
         return Object.assign(ope, {
           structure: mostCommon(ope.structures), structureCount: unique(ope.structures).length, etablissement: mostCommon(ope.lines.map(l => text(l.Etablissement)).filter(Boolean)),
           financeur: mostCommon(ope.lines.map(l => text(l.Financeur)).filter(Boolean)), innovations: ope.lines.some(l => normalize(l.Financeur) === 'innovations'),
+          bailleurs: bailleursOfLines(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           dateDebut: starts.length ? Math.min(...starts) : null, shared: sharedOpes.has(ope.key), sharedBy: sharedOpes.get(ope.key) || 1,
           amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           decisions: ope.lines.flatMap(l => parseDecisions(l.Detail_decisions)), comment: commentOfOpe(ope.lines)
@@ -422,7 +442,7 @@
         key, name: mostCommon(group.map(l => text(l.Projet))), lines: group, opes,
         description: mostCommon(group.map(l => text(l.Description_du_projet)).filter(Boolean)), comment: commentOfProject(opes),
         programme: mostCommon(group.map(l => text(l.Programme)).filter(Boolean)), programmes: unique(group.map(l => text(l.Programme)).filter(Boolean)),
-        financeurs: unique(group.map(l => text(l.Financeur)).filter(Boolean)), decisions: unique(group.map(l => text(l.N_decision)).filter(Boolean)),
+        financeurs: unique(group.map(l => text(l.Financeur)).filter(Boolean)), bailleurs: bailleursOfLines(group), decisions: unique(group.map(l => text(l.N_decision)).filter(Boolean)),
         dateDebut: starts.length ? Math.min(...starts) : null, dateFin: ends.length ? Math.max(...ends) : null,
         attribue: sum(group, l => l.Montant_attribue), consommeAE: sum(group, l => l.Consomme_AE), consommeCP: sum(group, l => l.Consomme_CP),
         blocked
@@ -462,7 +482,7 @@
   const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
   // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
   const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts }) {
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -486,7 +506,7 @@
       names: unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean))
     })).filter(s => s.label);
     return {
-      withAmounts: !!withAmounts, withTexts: !!withTexts, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
+      withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
       typeChoices: typeChoices && typeChoices.length ? typeChoices : DEFAULT_TYPE_CHOICES, // valeurs du Choice Projets.Type_projet (celles de Grist ; à défaut, les valeurs connues)
@@ -794,6 +814,10 @@
         same: reverseLike ? (base, cur) => cur === base || cur === reverseLabel || (proposeReverse && cur === exportLabel) : undefined
       });
       const reverse = { column: REVERSE_COLUMN, like: reverseLike, g: reverseLabel, e: proposeReverse ? exportLabel : null, write: proposeReverse && structure.state === 'same' };
+      // Bailleur de l'OPE : ceux de l'export qui manquent à la ligne de Grist s'ajoutent (jamais retirés). Une ligne à créer reçoit tous ceux de l'export.
+      const bailleurNow = ligne ? choiceListOf(ligne[BAILLEUR_COLUMN]) : [], nowKeys = bailleurNow.map(normalize);
+      const bailleurAdd = (ope.bailleurs || []).filter(b => !nowKeys.includes(normalize(b)));
+      const bailleur = { column: BAILLEUR_COLUMN, g: bailleurNow, e: ope.bailleurs || [], add: bailleurAdd, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && bailleurAdd.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
       const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => !shownProject || pid !== shownProject.id) : [];
       const conflictId = key + '|c|' + ope.key;
@@ -804,11 +828,12 @@
       let state = structure.state;
       if (conflict && !conflict.resolved) state = 'bad';
       else if (reverse.write && state === 'same') state = 'fill'; // « Reversé à » à renseigner : la ligne OPE sera complétée
+      else if (bailleur.write && state === 'same') state = 'fill'; // bailleur à noter sur la ligne OPE déjà dans Grist : elle sera complétée
       else if (!existingId && state !== 'bad') state = 'add';
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ reverse, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -916,7 +941,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
   function writable(ctx, table, fields) {
     const out = {};
     Object.keys(fields).forEach(col => { if ((isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -956,9 +981,10 @@
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
     let neededTexts = false; // le plan écrit la description ou le commentaire finance : leurs colonnes de Projets sont à créer avant l'écriture
     let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
+    const neededBailleurs = []; // bailleurs écrits par ce plan : la colonne « Bailleur » de Lignes_OPE (et ces choix) sont à créer avant l'écriture
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -997,6 +1023,16 @@
               counts.reversesEcrits++; neededReverse = true; changed = true;
             }
           }
+          // Bailleur : ajouté à ceux déjà notés (ChoiceList = ['L', ...]) ; la valeur d'avant est gardée pour l'annulation du lot.
+          if (line.bailleur && line.bailleur.write) {
+            const fields = writable(ctx, 'Lignes_OPE', { [BAILLEUR_COLUMN]: ['L', ...line.bailleur.g, ...line.bailleur.add] });
+            if (Object.keys(fields).length) {
+              if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
+              Object.assign(op.fields, fields); op.before[BAILLEUR_COLUMN] = line.ligne[BAILLEUR_COLUMN] === undefined ? null : line.ligne[BAILLEUR_COLUMN];
+              line.bailleur.add.forEach(b => { if (!neededBailleurs.includes(b)) neededBailleurs.push(b); });
+              counts.bailleursEcrits++; changed = true;
+            }
+          }
           if (amount) {
             const fields = writable(ctx, 'Lignes_OPE', amount.fields);
             if (Object.keys(fields).length) {
@@ -1009,7 +1045,9 @@
         } else {
           const tmp = 'ope:' + line.key;
           refs.push({ tmp }); opeRef.set(line.key, { tmp });
-          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}));
+          const bailleurs = ctx.withBailleur && line.bailleur ? line.bailleur.e : [];
+          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, bailleurs.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurs] } : {}));
+          if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; bailleurs.forEach(b => { if (!neededBailleurs.includes(b)) neededBailleurs.push(b); }); }
           if (amount && Object.keys(amount.fields).some(col => col in fields)) { counts.montantsEcrits++; neededAmounts = true; }
           phase1.push({ table: 'Lignes_OPE', kind: 'add', tmp, fields, label: `OPE ${line.ope}`, entry: entry.key });
           counts.opesCreees++; changed = true;
@@ -1070,7 +1108,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededTexts, neededChoices };
+    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleurs, neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1354,6 +1392,8 @@
       if (line.conflict && !line.conflict.resolved) causes.push(`N° OPE ${line.ope} déjà dans « ${line.conflict.owner} »`);
       else if (line.state === 'bad') causes.push(`structure de ${line.ope}${line.cell.raw == null || line.cell.raw === '' ? '' : ' « ' + line.cell.raw + ' »'} : ${line.cell.err}`);
     });
+    const bailleurs = row.lines.filter(line => line.bailleur && line.bailleur.write).map(line => `bailleur de ${line.ope} (${line.bailleur.add.join(', ')}) non noté sur la ligne OPE`);
+    if (!causes.length && bailleurs.length) causes.push(...bailleurs);
     if (!causes.length && row.state === 'add') causes.push('ce projet n\'est pas retrouvé dans Grist après l\'écriture (il serait créé à nouveau)');
     if (!causes.length && row.state !== 'same') causes.push('encore des écritures à faire');
     return causes.join(' ; ');
@@ -1386,7 +1426,7 @@
     const count = list => (list ? list.length : 0);
     const made = result ? {
       projetsCrees: count(result.ajouts.Projets), projetsCompletes: count(result.modifs.Projets), opesCreees: count(result.ajouts.Lignes_OPE), opesCompletees: count(result.modifs.Lignes_OPE),
-      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, textesEcrits: plan.counts.textesEcrits
+      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, bailleursEcrits: plan.counts.bailleursEcrits || 0, textesEcrits: plan.counts.textesEcrits
     } : null;
     const items = [], problems = [];
     let clean = 0, montantsVerifies = 0, montantsAbsents = 0;
@@ -1419,7 +1459,7 @@
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_DEFAULTS, bailleurLabel, choiceListOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

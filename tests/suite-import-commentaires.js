@@ -35,7 +35,7 @@
   const NOW = Date.UTC(2026, 10, 30);
   const GRIST_PROJECT = { id: 10, Acronyme: 'COM', Projet: NAME, Programme: 1, Ligne_OPE: ['L', 1], Commentaire_ligne_OPE: 'ancien commentaire', comentaire_general_Suivi_projet: 'suivi actuel', Type_projet: 'Projet',
     Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' };
-  const LIGNES = [{ id: 1, N_OPE: 'COM-1', installe_chez: 1 }];
+  const LIGNES = [{ id: 1, N_OPE: 'COM-1', installe_chez: 1, Bailleur: ['L', 'InnovationS'] }]; // bailleur déjà noté : l'import n'a rien d'autre à compléter sur la ligne
 
   function build({ journal, projets = [GRIST_PROJECT], lignes = LIGNES, edits = new Map(), decisions = new Map() }) {
     const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));

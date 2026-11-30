@@ -127,8 +127,16 @@
   describe('Import OPE multiples — ce qui est écrit : chaque N° OPE dans son rang', function () {
     const journal = [line('OPE-1', 'IDEX', 2022), line('OPE-2', 'InnovationS', 2024), line('OPE-3', 'InnovationS', 2023)];
 
-    it('un projet créé : InnovationS par date en OPE 1 et 2, IDEX en OPE 3, une liste par colonne de rang', function () {
+    // 30/11/2026 (Antoine : « OPE 1, 2 etc. ce ne sont pas des types d'OPE […] aucun élément par défaut, l'ordre est globalement random ») : par défaut, la plus ancienne d'abord,
+    // sans regarder le financeur ; l'ordre « innovations » existe encore mais la page ne l'utilise plus.
+    it('par défaut, le rang suit la date de début (la plus ancienne en OPE 1), jamais le financeur', function () {
       const { table } = build({ journal });
+      assertDeepEqual(table.rows[0].lines.map(l => [l.ope, l.rank]), [['OPE-1', 1], ['OPE-2', 3], ['OPE-3', 2]], 'OPE-1 (IDEX, 2022) est en OPE 1 : le financeur ne compte pas');
+      assertEqual(L().DEFAULT_RANK_MODE, 'date');
+    });
+
+    it('ordre « innovations » (non utilisé par défaut) : InnovationS par date en OPE 1 et 2, IDEX en OPE 3, une liste par colonne de rang', function () {
+      const { table } = build({ journal, rankMode: 'innovations' });
       assertEqual(table.rows[0].state, 'add');
       assertDeepEqual(table.rows[0].lines.map(l => [l.ope, l.rank, l.column]), [['OPE-1', 3, 'Ligne_OPE_3'], ['OPE-2', 2, 'Ligne_OPE_2'], ['OPE-3', 1, 'Ligne_OPE']]);
       const projet = addOf(table.plan, 'Projets')[0].fields;
@@ -139,7 +147,7 @@
     });
 
     it('chaque ligne OPE créée est rangée sous la référence temporaire qui lui correspond (la bonne OPE dans le bon rang)', function () {
-      const { table } = build({ journal });
+      const { table } = build({ journal, rankMode: 'innovations' });
       const projet = addOf(table.plan, 'Projets')[0].fields;
       assertEqual(projet.Ligne_OPE[1].tmp, 'ope:OPE-3', 'OPE-3 (InnovationS, 2023) est l\'OPE 1');
       assertEqual(projet.Ligne_OPE_2[1].tmp, 'ope:OPE-2');
@@ -275,7 +283,7 @@
       const types = window.__TEST_CALLS__.map(call => call.type + ':' + call.table);
       const modifies = window.__TEST_CALLS__.filter(call => call.type === 'ModifyColumn' && call.table === 'Projets');
       assertEqual(modifies.length, 8, 'les huit formules de totaux');
-      assertTrue(window.__TEST_CALLS__.map(call => call.type).lastIndexOf('AddColumn') < types.findIndex(type => type === 'ModifyColumn:Projets'), 'les colonnes de l\'OPE 2 existent avant');
+      assertTrue(types.lastIndexOf('AddColumn:Projets') < types.findIndex(type => type === 'ModifyColumn:Projets'), 'les colonnes de l\'OPE 2 existent avant');
       assertTrue(types.findIndex(type => type === 'ModifyColumn:Projets') < types.findIndex(type => type === 'AddRecord:Lignes_OPE'), 'les totaux sont adaptés avant la première écriture');
       assertIncludes(await window.TestOpeTotals.formulaOf('Total_2026'), '(rec.c2026_M10_Fonctionnement_2 or 0)');
     });
