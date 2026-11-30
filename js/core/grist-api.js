@@ -254,6 +254,8 @@
         return ['AddColumn', tableId, id, colInfo];
       }));
       missing.forEach(col => existingIds.add(col.id));
+      // Une colonne Choice créée avec ses choix : la liste est connue tout de suite (ensureChoices / columnChoices la voient sans relire le schéma).
+      if (choiceOptionsMap) missing.forEach(col => { if (/^Choice/.test(String(col.type)) && col.widgetOptions) (choiceOptionsMap[tableId] = choiceOptionsMap[tableId] || {})[col.id] = String(col.widgetOptions); });
       knownSchema.set(tableId, existingIds);
       seenColumns.delete(tableId);
       sharedFetches.delete(tableId);
