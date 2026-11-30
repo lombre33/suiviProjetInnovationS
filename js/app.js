@@ -278,7 +278,7 @@ function viewProject(projectId) {
   if (!project) { showError('Projet non trouvé'); return; }
   CoreState.setCurrentProject(projectId);
   const holder = project.Porteur_1 && (project.Porteur_1.NOM || project.Porteur_1.nom_et_Prenom || project.Porteur_1.name) || project.Porteur_1 || 'N/A';
-  document.getElementById('project-title').textContent = project.Acronyme || project.Projet || 'Projet';
+  document.getElementById('project-title').textContent = window.CoreProjectType ? CoreProjectType.withType(project.Acronyme || project.Projet || 'Projet', project) : (project.Acronyme || project.Projet || 'Projet');
   document.getElementById('project-status').textContent = project.Statut_Macro || 'N/A';
   document.getElementById('project-owner').textContent = holder;
   document.getElementById('project-description').textContent = project.Description_rapide_projet || 'Aucune description';

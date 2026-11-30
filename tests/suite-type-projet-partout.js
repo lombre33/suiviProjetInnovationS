@@ -529,4 +529,36 @@
       assertTrue(note().hidden);
     });
   });
+
+  describe('Type de la ligne — Rédaction et Annuaire', function () {
+    const byId = id => document.getElementById(id);
+
+    it('Rédaction : le fil d\'ariane dit quelle ligne est ouverte (« INNOVX · Prolongation »)', async function () {
+      await loadWithHomonyms({ notification: true });
+      window.renderAdministratif();
+      window.PageRedaction.reset(); window.PageRedaction.forgetTable(); window.PageRedaction.setTable('Projets');
+      try {
+        fireMouse(document.querySelector(`#admin-col-notif .admin-card[data-project-id="${EXT}"] [data-redact-notif]`), 'click');
+        assertEqual(byId('redaction-project').textContent, 'INNOVX · Prolongation');
+        try { await window.PageRedaction.opening; } catch (err) { /* pas de widget à imbriquer dans ce test */ }
+      } finally {
+        window.PageRedaction.reset(); window.PageRedaction.forgetTable();
+        byId('view-administratif').classList.remove('hidden'); byId('view-redaction').classList.add('hidden');
+      }
+    });
+
+    it('Annuaire : les projets d\'une personne sont listés avec leur type (deux lignes de même nom ne se confondent pas)', async function () {
+      await loadWithHomonyms();
+      const person = window.CoreState.getTable('Annuaire')[0];
+      window.CoreState.getTable('Projets').forEach(project => { project.Porteur_1 = person.id; });
+      window.AnnuaireTesting.resetState(); window.AnnuaireTesting.resetPrefsRow();
+      const view = byId('view-annuaire'); view.classList.remove('hidden');
+      try {
+        window.renderAnnuaire();
+        fireMouse(Array.from(document.querySelectorAll('#annu-content .annu-name[data-id]')).find(el => Number(el.dataset.id) === person.id), 'click');
+        const chips = Array.from(document.querySelectorAll('#annu-drawer-root .annu-pj')).map(chip => chip.textContent);
+        assertTrue(chips.includes('INNOVX · Initiale') && chips.includes('INNOVX · Prolongation'), 'les deux lignes sont distinguées : ' + chips.join(' | '));
+      } finally { view.classList.add('hidden'); window.AnnuaireTesting.resetState(); }
+    });
+  });
 })();
