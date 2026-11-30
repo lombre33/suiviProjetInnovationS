@@ -664,11 +664,17 @@
   function buildTable({ entries, matches, decisions, edits, ctx, now }) {
     const nowSeconds = Math.floor((now || Date.now()) / 1000), editMap = edits || new Map(), decisionMap = decisions || new Map();
     const rows = entries.map(entry => buildRow(entry, matches.get(entry.key), decisionMap.get(entry.key), editMap, ctx, nowSeconds));
-    const count = { add: 0, mod: 0, same: 0, tbd: 0, skip: 0, todo: 0, left: 0, ecarts: 0 };
+    // add / mod / same / tbd / skip : l'état de chaque projet (un projet à régler garde son état). todo : les projets qui ont au moins une anomalie.
+    // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + okAdd + okMod + okSame + skip = nombre de projets
+    // (30/11/2026 : « projets OK + à régler = total » ; les compteurs par état, qui comptent aussi les projets à régler, ne s'additionnent pas).
+    const count = { add: 0, mod: 0, same: 0, tbd: 0, skip: 0, todo: 0, left: 0, ecarts: 0, okAdd: 0, okMod: 0, okSame: 0 };
     const cellIndex = new Map(), lineIndex = new Map();
     rows.forEach(row => {
       count[row.state]++;
       if (row.anomalies) { count.todo++; count.left += row.anomalies; }
+      else if (row.state === 'add') count.okAdd++;
+      else if (row.state === 'mod') count.okMod++;
+      else if (row.state === 'same') count.okSame++;
       Object.keys(row.cells).forEach(k => { const c = row.cells[k]; cellIndex.set(c.id, c); if (c.state === 'conf') count.ecarts++; });
       row.lines.forEach(line => {
         cellIndex.set(line.cell.id, line.cell); lineIndex.set(line.cell.id, { row, line });
@@ -676,7 +682,7 @@
         if (line.cell.state === 'conf') count.ecarts++;
       });
     });
-    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap }, count);
+    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod }, count);
     table.plan = planFromTable(table, ctx);
     return table;
   }

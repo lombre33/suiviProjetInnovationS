@@ -311,9 +311,8 @@
 
   function rowMatches(row) {
     const f = state.filter;
-    if (f === 'add' && row.state !== 'add') return false;
-    if (f === 'mod' && row.state !== 'mod') return false;
-    if (f === 'same' && row.state !== 'same') return false;
+    // Chaque projet est dans une seule case (comme les compteurs) : « À régler » = au moins une anomalie ; Ajouts, Modifications, Inchangés = les projets prêts ; Écartés.
+    if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
     if (f === 'skip' && row.state !== 'skip') return false;
     if (f === 'todo' && !row.anomalies) return false;
     const needle = L.normalize(state.search);
@@ -357,7 +356,7 @@
 
   function barHtml() {
     const t = state.table;
-    const counts = { all: t.rows.length, add: t.add, mod: t.mod, same: t.same, todo: t.todo, skip: t.skip };
+    const counts = { all: t.projects, todo: t.todo, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
     const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}">${label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
@@ -565,14 +564,25 @@
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
   // « Écrire N actions… », qui ouvre le récapitulatif avec la case « J'ai relu le tableau » et le bouton d'écriture.
+  // Pied de page (30/11/2026, Antoine : « OK + à régler devrait retomber sur le total ») : tout est compté en PROJETS, une seule fois chacun :
+  // N projets = R à régler + K à écrire + J déjà à jour + E écartés. Le nombre d'ACTIONS (écritures dans Grist) n'est que dans la fenêtre de confirmation.
+  function tallyHtml() {
+    const t = state.table, ready = t.ready, parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>` : '<span class="is-ok">rien à régler</span>'];
+    if (ready) parts.push(`${ready} à écrire`);
+    if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
+    if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
+    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
+    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
+  }
+
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire :</b> ${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
-    const left = t.todo ? `<b title="${plural(t.left, 'anomalie', 'anomalies')} (cellules rouges)">${plural(t.todo, 'projet à régler', 'projets à régler')}</b>` : '<b>Rien à régler</b>';
     const note = t.left ? 'Écriture possible quand plus rien n\'est à régler.' : !plan.actionCount ? 'Rien à écrire : tout est déjà à jour dans Grist.' : 'Prêt à écrire.';
-    return `<div class="ih-actions-bar"><div class="ih-left">${left}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button></div>
-      <div class="ih-right"><span class="ih-note">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')}…</button></div></div>
+    const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : 'Rien à écrire';
+    return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button></div>
+      <div class="ih-right"><span class="ih-note">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
         <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
         <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
@@ -945,8 +955,9 @@
   // les puces Contrôles et Totaux ; les commandes dans le menu ⋯ Outils.
   function summaryHtml() {
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
-    const n = state.entries.length;
-    return `<p class="ih-summary" title="${esc(long)}"><strong>${state.lines.length}</strong> lignes · <strong>${n}</strong> ${n > 1 ? 'projets' : 'projet'} · <strong>${state.entries.reduce((sum, e) => sum + e.opes.length, 0)}</strong> N° OPE${draftNoteHtml()}</p>`;
+    // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
+    const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
+    return `<p class="ih-summary" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${draftNoteHtml()}</p>`;
   }
 
   function stripHtml() {
