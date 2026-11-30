@@ -564,11 +564,16 @@
   // Les modales Personne / Poste préviennent la page (`directory-changed`) : l'Annuaire et les Postes sont relus dans Grist
   // (le nom calculé nom_et_Prenom, la formule du nom de poste… ne sont connus que de lui), puis la page est redessinée.
   let refreshing = null, refreshAgain = false, pendingSelect = 0;
+  // Une structure créée ou renommée change le nom calculé de ses postes (acronyme dans Nom_du_poste) : la table Structures est relue seulement alors.
+  let structuresChanged = false;
   async function reloadDirectoryTables() {
     if (!window.CoreGrist || !CoreGrist.gristInstance) return;
-    const [annuaire, postes] = await Promise.all([CoreGrist.getTable('Annuaire'), CoreGrist.getTable('Postes2')]);
+    const withStructures = structuresChanged;
+    structuresChanged = false;
+    const [annuaire, postes, structures] = await Promise.all([CoreGrist.getTable('Annuaire'), CoreGrist.getTable('Postes2'), withStructures ? CoreGrist.getTable('Structures') : null]);
     CoreState.setTable('Annuaire', annuaire);
     CoreState.setTable('Postes2', postes);
+    if (structures) CoreState.setTable('Structures', structures);
   }
   async function refreshDirectory() {
     if (refreshing) { refreshAgain = true; return refreshing; }
@@ -584,6 +589,7 @@
     const detail = (event && event.detail) || {};
     // La fiche de la personne créée s'ouvre — seulement depuis cette page (une personne créée depuis la modale projet n'ouvre rien).
     if (detail.table === 'Annuaire' && detail.created && detail.id && isVisible()) pendingSelect = Number(detail.id);
+    if (detail.table === 'Structures') structuresChanged = true;
     return refreshDirectory();
   }
 
