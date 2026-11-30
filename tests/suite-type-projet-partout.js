@@ -260,4 +260,62 @@
       });
     });
   });
+
+  describe('Type de la ligne — Installation des fonds', function () {
+    const installCards = () => Array.from(document.querySelectorAll('#install-zones .install-card')).filter(card => card.querySelector('.install-acronym').firstChild.textContent === 'INNOVX');
+    const reset = () => { document.querySelectorAll('[data-install-lieu]:not(.is-on)').forEach(btn => btn.click()); };
+
+    it('deux lignes INNOVX = deux cartes, chacune avec son étiquette ; chaque carte garde son propre sélecteur d\'étape (écrit sur sa ligne)', async function () {
+      await loadWithHomonyms();
+      window.renderInstallation(); reset();
+      const cards = installCards();
+      assertEqual(cards.length, 2, 'la prolongation n\'est pas fusionnée avec la ligne initiale');
+      assertDeepEqual(cards.map(card => tagsIn(card)).sort(), [['Initiale'], ['Prolongation']]);
+      assertEqual(document.querySelectorAll('#install-zones .type-tag').length, 2);
+      const selects = cards.map(card => card.querySelector('[data-install-status]'));
+      assertDeepEqual(selects.map(select => select.dataset.installStatus).sort(), ['10', String(EXT)].sort());
+      assertTrue(selects.some(select => select.getAttribute('aria-label') === 'Étape de INNOVX · Prolongation'), 'le nom accessible dit de quelle ligne il s\'agit');
+    });
+
+    it('changer l\'étape de la prolongation écrit sur SA ligne ; le message dit « INNOVX · Prolongation → … »', async function () {
+      await loadWithHomonyms();
+      window.renderInstallation(); reset();
+      document.getElementById('toast').textContent = '';
+      window.__TEST_CALLS__.length = 0;
+      const select = document.querySelector(`#install-zones [data-install-status="${EXT}"]`);
+      select.value = Array.from(select.options).find(option => option.value && option.value !== select.value).value;
+      fire(select, 'change');
+      await wait(0);
+      const write = window.__TEST_CALLS__.find(c => c.type === 'UpdateRecord' && c.table === 'Projets');
+      assertTrue(!!write && write.id === EXT, 'la ligne de la prolongation, pas celle de la ligne initiale');
+      assertIncludes(document.getElementById('toast').textContent, 'INNOVX · Prolongation →');
+    });
+
+    it('la recherche trouve par le type', async function () {
+      await loadWithHomonyms();
+      const search = document.getElementById('install-filter-search');
+      const ids = () => Array.from(document.querySelectorAll('#install-zones .install-card [data-install-status]')).map(el => el.dataset.installStatus).filter(id => id === '10' || id === String(EXT)).sort();
+      try {
+        window.renderInstallation(); reset();
+        search.value = 'innovx'; fire(search, 'input');
+        assertDeepEqual(ids(), ['10', String(EXT)].sort());
+        search.value = 'prolong'; fire(search, 'input');
+        assertDeepEqual(ids(), [String(EXT)]);
+      } finally { search.value = ''; fire(search, 'input'); }
+    });
+
+    it('l\'étiquette reste sur la ligne de l\'acronyme : les cartes ne grandissent pas', async function () {
+      await withLayout('view-installation-fonds', ['../css/installation.css', '../kanban.css'], async () => {
+        const heightOf = id => document.querySelector(`#install-zones [data-install-status="${id}"]`).closest('.install-card').getBoundingClientRect().height;
+        await window.CoreGrist.loadAllTables().then(tables => Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data)));
+        window.renderInstallation(); reset();
+        const before = heightOf('10');
+        assertTrue(before > 0, 'carte mesurable : ' + before);
+        await loadWithHomonyms();
+        window.renderInstallation(); reset();
+        assertTrue(!!document.querySelector('#install-zones [data-install-status="10"]').closest('.install-card').querySelector('.type-tag'));
+        assertTrue(Math.abs(heightOf('10') - before) < 1, `hauteur inchangée (${before} → ${heightOf('10')})`);
+      });
+    });
+  });
 })();

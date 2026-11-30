@@ -122,6 +122,11 @@
 
   function getProjects() { return (window.CoreState && CoreState.getTable('Projets')) || []; }
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
+  // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : colonne Type_projet, demande d'Antoine du 30/11/2026). Nom dans les messages :
+  // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
+  function projectName(project) { const name = project.Acronyme || project.Projet || project.id; return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
+  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search)); }
 
   // Une seule ligne OPE par projet en pratique, malgré le schéma ReferenceList
   // (même lecture que refreshInstalleChez() dans project-modal.js).
@@ -229,7 +234,7 @@
     return getProjects().filter(project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
-      return !filters.search || normalized(text(project.Acronyme)).includes(filters.search);
+      return !filters.search || matchesSearch(project, filters.search);
     });
   }
   function options(fieldNames) {
@@ -280,7 +285,7 @@
       project.Commentaire_ligne_OPE = value;
       return true;
     } catch (err) {
-      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du commentaire', { what: `commentaire de la ligne OPE du projet ${project.Acronyme || project.Projet || project.id}` });
+      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du commentaire', { what: `commentaire de la ligne OPE du projet ${projectName(project)}` });
       return false;
     }
   }
@@ -297,20 +302,20 @@
     try {
       await writeFields('Projets', project.id, { [JALON_COLUMN.id]: nextValue });
       project[JALON_COLUMN.id] = nextValue;
-      CoreUtils.showToast(`${project.Acronyme || project.Projet} → ${zone.labels[targetIdx]}`);
+      CoreUtils.showToast(`${projectName(project)} → ${zone.labels[targetIdx]}`);
       if (targetIdx >= FIRST_HIDDEN_INDEX && !expandedZones.has(zoneKey)) {
         expandedZones.add(zoneKey);
         saveInstallationUserPreferences();
       }
       render();
     } catch (err) {
-      CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement d'étape d'installation du projet ${project.Acronyme || project.Projet || project.id}` });
+      CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement d'étape d'installation du projet ${projectName(project)}` });
       render(); // le menu de la carte revient au jalon réellement enregistré
     }
   }
 
   function jalonSelect(project, zone, current) {
-    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(project.Acronyme || project.Projet || 'ce projet')}">` +
+    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(project.Acronyme || project.Projet ? projectName(project) : 'ce projet')}">` +
       zone.labels.map((label, idx) => `<option value="${idx}"${idx === current ? ' selected' : ''}>${idx + 1} · ${escape(label)}</option>`).join('') + `</select>`;
   }
 
@@ -338,7 +343,7 @@
     return `<div class="install-card is-${lieu}${alert ? ' is-alert' : ''}" data-project-id="${escape(project.id)}" data-lieu="${lieu}">` +
       `<span class="install-drag-handle" draggable="true" data-drag-project="${escape(project.id)}" title="Glisser vers une autre étape">${ICON_GRIP}</span>` +
       cardTop(project) +
-      `<button type="button" class="install-card-identity" data-open-project="${escape(project.id)}"><span class="install-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}</span></button>` +
+      `<button type="button" class="install-card-identity" data-open-project="${escape(project.id)}"><span class="install-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}${typeTag(project)}</span></button>` +
       `<div class="install-badges">` +
       (ope.id != null
         ? `<button type="button" class="${opeClasses}" data-open-ope="${escape(ope.id)}" title="${escape(ope.title ? 'Ouvrir la ligne OPE — ' + ope.title : 'Ouvrir la ligne OPE')}">${escape(ope.label)}</button>`
