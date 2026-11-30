@@ -625,6 +625,56 @@
       } finally { visa.restore(); }
     });
 
+    // Colonnes de modèles en RÉFÉRENCE vers la table des modèles de Publipostage+ (30/11/2026) : la page continue de manipuler des noms, Grist garde les identifiants.
+    const referenceModels = async () => {
+      const ref = 'Ref:Publipostage_Templates';
+      await window.__installColumnMeta({
+        Instances: { Instances: 'Text', Heure_debut: 'Text', Duree_min: 'Int', Etapes_actives: 'ChoiceList', Relecteurs_CR: 'RefList:Annuaire', Invites_permanents: 'RefList:Annuaire',
+          Modele_invitation: ref, Modele_invitation_specifique: ref, Modele_CR: ref, Modele_notification: ref, Modele_courrier_notification: ref },
+        Publipostage_Templates: { Name: 'Text' }
+      });
+      window.__mockSetTable('Publipostage_Templates', { id: [7, 8, 9], Name: ['Notification mail', 'Autre mail', 'Courrier notification'], TemplateType: ['email', 'email', 'document'] });
+    };
+    const referenceRows = d => d.Instances.forEach(r => { r.Modele_invitation = 0; r.Modele_invitation_specifique = 0; r.Modele_CR = 0; r.Modele_notification = 0; r.Modele_courrier_notification = 0; });
+
+    it('paramétrage, colonnes de modèles en référence : la liste montre les NOMS retenus, un choix s\'écrit comme l\'identifiant du modèle (0 pour « aucun »)', async function () {
+      const visa = stubVisa();
+      try {
+        await referenceModels();
+        await setup(relectureOpts({ models: false, rows: d => { referenceRows(d); d.Instances[0].Modele_notification = 7; d.Instances[0].Modele_courrier_notification = 9; } }));
+        click('settings-open');
+        await waitFor(() => q('select[data-f="Modele_notification"]'), 'listes de modèles');
+        assertEqual(q('select[data-f="Modele_notification"]').value, 'Notification mail', 'le nom du modèle 7, pas son numéro');
+        assertEqual(q('select[data-f="Modele_courrier_notification"]').value, 'Courrier notification');
+        assertEqual(q('select[data-f="Modele_CR"]').value, '', 'référence vide : aucun modèle');
+        const choose = (f, value) => { const el = q('select[data-f="' + f + '"]'); el.value = value; fire(el, 'change'); };
+        choose('Modele_notification', 'Autre mail');
+        assertEqual(lastFields('UpdateRecord', 'Instances', 1).Modele_notification, 8, 'le numéro de la ligne « Autre mail » dans la table des modèles');
+        choose('Modele_CR', 'Notification mail');
+        assertEqual(lastFields('UpdateRecord', 'Instances', 1).Modele_CR, 7);
+        choose('Modele_notification', '');
+        assertEqual(lastFields('UpdateRecord', 'Instances', 1).Modele_notification, 0, '« aucun » = référence vide');
+        assertEqual(q('select[data-f="Modele_CR"]').value, 'Notification mail', 'la page relit le nom après l\'écriture');
+      } finally { visa.restore(); }
+    });
+
+    it('paramétrage, colonnes de modèles en référence : un nom tapé qui n\'est aucun modèle est refusé (message), rien n\'est écrit', async function () {
+      const visa = stubVisa({ modelOverview: async () => { throw Object.assign(new Error('x'), { code: 'models-table-missing', detail: 'illisible' }); } });
+      try {
+        await referenceModels();
+        await setup(relectureOpts({ models: false, rows: referenceRows }));
+        click('settings-open');
+        await waitFor(() => q('input[type="text"][data-f="Modele_notification"]'), 'champ libre');
+        const writes = () => window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Instances' && 'Modele_notification' in c.fields).length;
+        const input = q('input[data-f="Modele_notification"]');
+        setValue(input, 'Modèle imaginaire'); fire(input, 'change');
+        assertEqual(writes(), 0, 'une référence ne retient pas un texte inconnu');
+        assertIncludes(toastText(), 'Modèle imaginaire');
+        setValue(q('input[data-f="Modele_notification"]'), 'Autre mail'); fire(q('input[data-f="Modele_notification"]'), 'change');
+        assertEqual(lastFields('UpdateRecord', 'Instances', 1).Modele_notification, 8, 'un nom qui existe est retrouvé');
+      } finally { visa.restore(); }
+    });
+
     it('paramétrage : les macro-modèles de Publipostage+ sont proposés pour le courrier, rangés à part des documents', async function () {
       const visa = stubVisa({ modelOverview: async () => ({ mail: ['Notification mail'], letter: ['Courrier notification', 'Dossier complet'], macros: ['Dossier complet'], total: 4, counts: { email: 1, document: 2, macro: 1 } }) });
       try {

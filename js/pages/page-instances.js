@@ -188,8 +188,10 @@
   async function loadInstancesUserPreferences() {
     if (!global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
-      await global.CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...D.PREFS_COLUMNS]);
-      await global.CoreGrist.ensureColumns(PREFS_TABLE, D.PREFS_COLUMNS);
+      const prefsColumns = await D.prefsColumns();
+      await global.CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...prefsColumns]);
+      await global.CoreGrist.ensureColumns(PREFS_TABLE, prefsColumns);
+      await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
       const cachedId = getCachedPrefsRowId();
       const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
@@ -224,7 +226,7 @@
     if (!S.prefsRowId || !global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
       await global.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, S.prefsRowId, {
-        Inst_instance: S.prefs.instanceId ? String(S.prefs.instanceId) : '', Inst_seances: JSON.stringify(S.prefs.seances),
+        Inst_instance: S.prefs.instanceId || 0, Inst_seances: JSON.stringify(S.prefs.seances),
         Inst_etape: S.prefs.etape, Inst_vue_ensemble: S.prefs.vue, Inst_odj_vue: S.prefs.odjVue, Inst_cadre: JSON.stringify(S.prefs.cadre), Inst_tri_invites: S.prefs.invTri,
         Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs), Inst_recap: RC.serialize(S.prefs.recap)
       }]]);
@@ -2035,6 +2037,13 @@
     return ops;
   }
   function cfgWrite(V, fields) { return write([upd('Instances', V.inst.id, fields)]); }
+  // Modèle de mail ou de courrier de l'instance : le nom choisi s'écrit comme l'identifiant de la ligne du modèle quand la colonne est une référence (30/11/2026), comme le nom quand elle
+  // est encore du texte. Un nom qui n'est aucun modèle de Publipostage+ ne peut pas être retenu par une référence : message, et le champ retrouve sa valeur.
+  function cfgModel(V, field, name) {
+    const value = D.modelWriteValue(S.raw, field, name);
+    if (value === null) { toast('« ' + name + ' » n\'est aucun modèle de Publipostage+ : choisissez-le dans la liste.', true); render(); return Promise.resolve(); }
+    return cfgWrite(V, { [field]: value });
+  }
 
   const CLICK = {
     'menu': (el) => setMenu(el.dataset.v),
@@ -2247,7 +2256,7 @@
       if (!iso) return;
       write([upd('Suivi_Instance', V.s.id, { date: gristDay(iso), Heure: L.parisToEpoch(iso, V.s.heure) })], { defer: true });
     },
-    'cfg-mod': (el, V) => cfgWrite(V, { [el.dataset.f]: el.value.trim() }),
+    'cfg-mod': (el, V) => cfgModel(V, el.dataset.f, el.value.trim()),
     'rev-check': el => { S.ui.rev.checked[Number(el.dataset.id)] = el.checked; S.ui.rev.focusSel = '[data-chg="rev-check"][data-id="' + Number(el.dataset.id) + '"]'; render(); },
     'rev-all': (el, V) => { if (!V.rev) return; V.rev.drafts.forEach(i => { S.ui.rev.checked[i.id] = el.checked; }); S.ui.rev.focusSel = '[data-chg="rev-all"]'; render(); },
     'rev-zimbra': el => { S.prefs.messagerie = el.checked ? 'zimbra' : ''; S.ui.rev.focusSel = '[data-chg="rev-zimbra"]'; render(); savePrefs(); }

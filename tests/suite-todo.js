@@ -380,7 +380,7 @@
       assertTrue(notice.hidden, 'Alice est identifiée après son choix');
       setTab('notif');
       assertTrue(!!cardByAcronym(panel('Information projet saisies'), 'INNOVX'));
-      assertEqual((await prefsRows())[0].Todo_personne, '1', 'le choix doit être retenu dans Preferences_Widget');
+      assertEqual((await prefsRows())[0].Todo_personne, 1, 'le choix doit être retenu dans Preferences_Widget, comme le numéro de la fiche (référence)');
 
       window.__TEST_CALLS__.length = 0;
       await window.loadTodoUserPreferences(); // rechargement
