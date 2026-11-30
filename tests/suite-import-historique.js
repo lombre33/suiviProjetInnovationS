@@ -955,6 +955,37 @@
       assertFalse(!!rowOfName(FICTIF).querySelector('.c-bad'), 'un projet écarté n\'a plus d\'anomalie');
     });
 
+    it('« À confirmer » avec une piste (nom proche) : corriger la case Projet confirme la piste, le Statut passe au vert sans second clic (ligne #49 d\'Antoine) ; Ctrl+Z rend les deux', async function () {
+      await setup();
+      const status = () => rowOfName('GAMMA - Projet Gamma financé').querySelector('td.s1.st');
+      assertTrue(status().classList.contains('c-bad'), 'au départ : « À confirmer »'); assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd');
+      assertEqual(P().state.decisions.get(KEY.gamma), undefined, 'aucune décision au départ');
+      fixCell(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé'); // il corrige le nom dans la colonne Projet : « Prendre l'export »
+      assertEqual(P().state.table.rows.find(r => r.key === KEY.gamma).cells.name.v, 'GAMMA - Projet Gamma financé');
+      assertFalse(status().classList.contains('c-bad'), 'le Statut n\'est plus rouge');
+      assertTrue(rowState('GAMMA - Projet Gamma financé') !== 'tbd', 'plus « à confirmer »');
+      assertDeepEqual({ mode: P().state.decisions.get(KEY.gamma).mode, projectId: P().state.decisions.get(KEY.gamma).projectId, confirmed: P().state.decisions.get(KEY.gamma).confirmed }, { mode: 'project', projectId: 12, confirmed: true });
+      assertIncludes(status().textContent, 'trouvé par');
+      const todoBefore = P().state.table.todo;
+      byId('ih-hist-undo').click();
+      assertTrue(status().classList.contains('c-bad'), 'Ctrl+Z : le Statut redevient à confirmer, avec la case Projet');
+      assertEqual(P().state.decisions.get(KEY.gamma), undefined);
+      assertEqual(P().state.table.todo, todoBefore + 1);
+    });
+
+    it('sans piste (plusieurs projets de Grist en conflit), corriger une case ne devine rien : le Statut reste à régler', async function () {
+      const jumeaux = [
+        { id: 40, Acronyme: 'EPA', Projet: 'Projet Epsilon A', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045' },
+        { id: 41, Acronyme: 'EPB', Projet: 'Projet Epsilon B', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045' }
+      ];
+      await setup({ journal: [Object.assign({ id: 1 }, delta, { Projet: 'Quelque chose de différent' })], projets: jumeaux });
+      const key = 'quelque chose de different';
+      assertEqual(P().state.table.rows[0].state, 'tbd'); assertEqual(P().state.table.rows[0].match.status, 'conflict');
+      fixCell(key + '|s|OPE-DEL-1', '__none');
+      assertEqual(P().state.table.rows[0].state, 'tbd', 'toujours à confirmer : aucune piste à valider');
+      assertEqual(P().state.decisions.get(key), undefined);
+    });
+
     it('le bouton d\'écriture reste grisé tant qu\'il reste une anomalie, puis tant que le tableau n\'est pas relu ; rien n\'est écrit avant le clic', async function () {
       await setup();
       assertTrue(byId('ih-write').disabled); assertTrue(byId('ih-ack').disabled, 'la case « relu » attend la fin des anomalies');
