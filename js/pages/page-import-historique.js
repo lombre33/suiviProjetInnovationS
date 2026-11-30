@@ -41,13 +41,13 @@
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
-      prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
+      prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
   function resetState() {
     clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
-    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); } catch (err) { /* stockage bloqué */ }
+    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
 
@@ -366,6 +366,7 @@
       await restoreDraft();
       analyse();
       state.phase = 'ready';
+      if (!state.bilan) state.bilan = readBilan();   // le bilan de la dernière écriture survit au rechargement de la page
     } catch (err) {
       console.error('Import historique :', err);
       state.phase = 'error'; state.error = CoreUtils.failureReason(err, { what: 'ouverture de l\'import de l\'historique' });
@@ -1352,14 +1353,20 @@
     return boxHtml('lots', tab === 'bo' ? 'Lots BO écrits' : 'Lots UB Invest écrits et fichiers chargés', plural(lots.length, 'lot', 'lots'), `<ul class="ih-lots">${rows}</ul>`, !!undo);
   }
 
+  // Le résultat de la dernière action, puis (onglet UB Invest) le bilan de la dernière écriture quand le résultat ne le contient pas déjà.
   function resultHtml() {
+    const r = state.result, b = state.tab === 'ubinvest' ? state.bilan : null;
+    const inside = !!(b && r && r.kind === 'written' && r.value && r.value.lot === b.lot);
+    return resultMainHtml(inside ? b : null) + (b && !inside ? bilanBannerHtml(b) : '');
+  }
+  function resultMainHtml(bilan) {
     const r = state.result;
     if (!r || (r.tab || 'ubinvest') !== state.tab) return '';   // le résultat d'un import ne s'affiche pas dans l'onglet de l'autre
     if (r.kind === 'written') {
       const e = r.value;
       const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
       if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
-      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.projetsRestants ? ` <b>${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')}</b> : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.` : ''}${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonneReversement && e.colonneReversement.length ? ' Colonne « Reversé à » créée dans Lignes_OPE.' : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
+      return `<div class="ih-banner ${bilan && bilan.problems.length ? 'is-warn' : 'is-ok'}" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.projetsRestants ? ` <b>${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')}</b> : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.` : ''}${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonneReversement && e.colonneReversement.length ? ' Colonne « Reversé à » créée dans Lignes_OPE.' : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}${bilan ? ' ' + bilanTailHtml(bilan) : ''}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
@@ -1659,6 +1666,58 @@
     return { added: missing.filter(value => now.includes(value)), failed: missing.filter(value => !now.includes(value)) };
   }
 
+  // Décisions qui font CRÉER un projet : une fois écrit, le projet existe ; garder la décision le recréerait à la relecture (voir write()).
+  const CREATING_MODES = ['new', 'child'];
+
+  // ----------------------------------------------------------------------------------------------------------
+  // Bilan de l'écriture (30/11/2026, Antoine : « je n'ai pas de bilan… que quand ça reload ça me fasse un feedback des ajouts, réussite, échec, soucis en plus »).
+  // Construit APRÈS la relecture de Grist (ImportHistoriqueLogic.buildBilan) : chaque projet écrit doit revenir « déjà à jour », ses montants doivent être dans Lignes_OPE ;
+  // sinon la cause est dite. Gardé dans ce navigateur (une préférence d'affichage, rien à écrire dans Grist) : il se retrouve après un rechargement, jusqu'à la croix ou la
+  // prochaine écriture.
+  // ----------------------------------------------------------------------------------------------------------
+  const BILAN_KEY = 'suiviProjetInnovationS:importBilan';
+  function readBilan() { try { const raw = JSON.parse(localStorage.getItem(BILAN_KEY) || 'null'); return raw && raw.v === 1 ? raw : null; } catch (err) { return null; } }
+  function saveBilan(bilan) { try { if (bilan) localStorage.setItem(BILAN_KEY, JSON.stringify(bilan)); else localStorage.removeItem(BILAN_KEY); } catch (err) { /* stockage bloqué : le bilan reste affiché jusqu'au rechargement */ } }
+  function makeBilan(tableBefore, plan) {
+    const r = state.result;
+    if (!r || !state.table || state.phase !== 'ready' || (r.kind !== 'written' && r.kind !== 'error')) return;
+    try {
+      const bilan = L.buildBilan({ plan, tableBefore, tableAfter: state.table, result: r.kind === 'written' ? r.value : null, error: r.kind === 'error' ? r.message : '' });
+      if (r.kind === 'written' && r.value.error) bilan.error = CoreUtils.failureReason(r.value.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE });
+      state.bilan = bilan; state.bilanOpen = false; saveBilan(bilan);
+    } catch (err) { console.warn('Import : bilan de l\'écriture impossible :', err); }
+    render();
+  }
+  const clockFr = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+  const moneyFr = value => (typeof value === 'number' ? money(value) : esc(String(value)));
+  // Ce que la page dit du bilan : une phrase de vérification (relu depuis Grist), les montants, ce qui reste ; « détail » ouvre les listes.
+  function bilanTailHtml(b) {
+    const written = b.problems.filter(p => p.kind === 'ecrit'), fresh = b.problems.filter(p => p.kind === 'nouveau');
+    const out = [];
+    if (b.written) out.push(written.length ? `Relu depuis Grist : <b>${b.clean} sur ${b.written}</b> projets écrits sont « déjà à jour », <b>⚠ ${plural(written.length, 'ne l\'est pas', 'ne le sont pas')}</b>.`
+      : `Relu depuis Grist : <b>${b.written > 1 ? `les ${b.written} projets écrits sont` : 'le projet écrit est'}</b> bien « déjà à jour ».`);
+    if (fresh.length) out.push(`<b>⚠ ${plural(fresh.length, 'autre projet est devenu', 'autres projets sont devenus')} « à régler »</b> sans avoir été écrit${fresh.length > 1 ? 's' : ''}.`);
+    if (b.montants && b.montants.ecrits) out.push(b.montants.absents ? `<b>⚠ Montants : ${plural(b.montants.absents, 'N° OPE sans', 'N° OPE sans')} ses montants dans Lignes_OPE</b> après l'écriture.` : `Montants : ${plural(b.montants.verifies, 'N° OPE retrouvé', 'N° OPE retrouvés')} dans Lignes_OPE.`);
+    out.push(`${b.left ? `<b>${plural(b.left, 'projet reste à régler', 'projets restent à régler')}</b>` : 'Plus aucun projet à régler'} sur ${b.total}.`);
+    return `${out.join(' ')} <button type="button" class="ih-linkbtn" data-ih-bilan-detail aria-expanded="${!!state.bilanOpen}">${state.bilanOpen ? 'réduire' : 'détail'}</button>`
+      + `<button type="button" class="ih-toast-x" data-ih-bilan-close aria-label="Fermer le bilan">✕</button>${state.bilanOpen ? bilanDetailHtml(b) : ''}`;
+  }
+  function bilanDetailHtml(b) {
+    const list = (title, rows) => (rows.length ? `<p class="ih-bilan-h">${title}</p><ul class="ih-bilan-list">${rows.join('')}</ul>` : '');
+    const problems = b.problems.map(p => `<li><b>${esc(p.name)}</b> <span class="ih-muted">(${p.kind === 'ecrit' ? 'écrit, mais pas relu à l\'identique' : 'devenu à régler, non écrit'})</span> : ${esc(p.cause)}</li>`);
+    const items = b.items.map(it => `<li><b>${esc(it.name)}</b> : ${[it.projet ? `projet ${it.projet}` : '', it.opesCreees ? plural(it.opesCreees, 'ligne OPE créée', 'lignes OPE créées') : '', it.opesCompletees ? plural(it.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées') : ''].filter(Boolean).join(', ') || 'rien à écrire'}${it.ok ? '' : ' ⚠'}`
+      + `${it.montants.map(m => `<br><span class="ih-muted">${esc(m.ope)} : ${m.valeurs.map(([label, value]) => `${esc(label)} ${moneyFr(value)}`).join(' · ')}</span>`).join('')}</li>`);
+    return `<div class="ih-bilan-detail"><p class="ih-bilan-h">Où sont les montants ?</p><p>Dans la table <b>Lignes_OPE</b> (une ligne par N° OPE) : « Montant attribué », « Attribué 2022 » à « Attribué 2026 », « Consommé AE », « Total CP consommé », « Disponible AE », « Disponible CP » et « Données UB Invest au ». Ils ne sont pas copiés dans Projets (colonnes de budget c2026_…).</p>`
+      + `${list('À vérifier', problems)}${list(`Projets écrits (${b.written})`, items)}${b.itemsCut ? `<p class="ih-muted">… et ${b.itemsCut} autres.</p>` : ''}</div>`;
+  }
+  // Après un rechargement : le bilan seul (le message « Écrit » n'est plus là).
+  function bilanBannerHtml(b) {
+    const m = b.made;
+    const done = m ? `Lot ${esc(b.lot)} : ${plural(m.projetsCrees, 'projet créé', 'projets créés')}, ${plural(m.projetsCompletes, 'projet complété', 'projets complétés')}, ${plural(m.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(m.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}.` : '';
+    const failed = b.error ? `<b>${m ? 'Écriture interrompue' : 'Écriture impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'} ` : '';
+    return `<div class="ih-banner ${b.error ? 'is-error' : b.problems.length ? 'is-warn' : 'is-ok'} ih-bilan" role="status"><strong>Dernière écriture (${esc(clockFr(b.at))}).</strong> ${failed}${done} ${bilanTailHtml(b)}</div>`;
+  }
+
   async function write() {
     const t = state.table;
     if (state.writing || !t || !t.plan.actionCount) return;
@@ -1670,6 +1729,7 @@
       return;
     }
     state.writing = true;
+    const plan = t.plan;
     const writeBtn = $('ih-write'); if (writeBtn) { writeBtn.disabled = true; writeBtn.textContent = 'Écriture en cours…'; }
     let written = false;
     try {
@@ -1694,9 +1754,18 @@
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.
     // Écriture partielle : seuls les projets réellement écrits oublient leur « nouveau projet » ; un projet resté à régler garde son choix.
-    if (written) { const kept = new Set(t.rows.filter(row => row.state !== 'skip' && (row.state === 'tbd' || row.anomalies)).map(row => row.key)); state.decisions = new Map(Array.from(state.decisions).filter(([key, d]) => d.mode !== 'new' || kept.has(key))); state.hist = histEmpty(); }
+    // 30/11/2026 (Antoine : « 25 bugs sont apparus d'un coup ») : « nouveau projet » ET « ligne fille » (qui créent aussi un projet) sont oubliés une fois le projet écrit ; un « nouveau »
+    // gardé aurait recréé le projet à la relecture (ses N° OPE sont désormais pris : « déjà dans… », anomalie). Le brouillon est réécrit TOUT DE SUITE : sans cela, la relecture
+    // (qui reprend le brouillon quand plus rien n'est en mémoire) ressuscitait les anciens choix.
+    if (written) {
+      const kept = new Set(t.rows.filter(row => row.state !== 'skip' && (row.state === 'tbd' || row.anomalies)).map(row => row.key));
+      state.decisions = new Map(Array.from(state.decisions).filter(([key, d]) => !CREATING_MODES.includes(d.mode) || kept.has(key)));
+      state.hist = histEmpty();
+      scheduleDraft(); await flushDraft();
+    }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE);
     await load();
+    await makeBilan(t, plan);
     notifyChanged();
   }
 
@@ -1952,6 +2021,8 @@
       render();
     }
     else if (button.hasAttribute('data-ih-dismiss-info')) { if (state.result && state.result.kind === 'info') { state.result.hidden = true; clearTimeout(state.result.timer); } const el = button.closest('.ih-info-toast'); if (el) el.remove(); }
+    else if (button.hasAttribute('data-ih-bilan-detail')) { state.bilanOpen = !state.bilanOpen; render(); }
+    else if (button.hasAttribute('data-ih-bilan-close')) { state.bilan = null; state.bilanOpen = false; saveBilan(null); render(); }
     else if (button.hasAttribute('data-ih-prepared-detail')) { state.preparedDetail = !state.preparedDetail; render(); }
     else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }

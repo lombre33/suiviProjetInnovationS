@@ -180,6 +180,13 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-banner.is-ok, .ih-prepared { background:var(--ih-sure-soft); color:var(--ih-sure); }
 .ih-prepared { padding:10px 14px; border-radius:10px; font-size:13px; }
 .ih-banner.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
+.ih-banner.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
+/* Bilan de l'écriture : une phrase d'un bandeau, le détail s'ouvre dessous (hauteur bornée, défilement) sans pousser le tableau. */
+.ih-bilan .ih-toast-x { margin-left:8px; vertical-align:middle; }
+.ih-bilan-detail { margin-top:8px; padding-top:6px; border-top:1px solid currentColor; max-height:40vh; overflow:auto; color:var(--text); }
+.ih-bilan-detail p { margin:6px 0; }
+.ih-bilan-h { font-weight:800; margin:8px 0 4px; }
+.ih-bilan-list { margin:0; padding-left:18px; display:flex; flex-direction:column; gap:3px; }
 .ih-lots { list-style:none; margin:4px 0; padding:0; display:flex; flex-direction:column; gap:8px; font-size:13px; }
 .ih-undo { margin:6px 0 0 8px; padding:8px 12px; border-left:3px solid var(--ih-maybe); background:var(--ih-maybe-soft); border-radius:6px; }
 .ih-undo p { margin:0 0 6px; }
