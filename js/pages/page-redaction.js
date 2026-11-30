@@ -91,7 +91,9 @@
   // Fil d'ariane : l'acronyme du projet (ou son nom).
   function setCrumb(project) {
     const crumb = byId('redaction-project');
-    if (crumb) crumb.textContent = project.Acronyme || project.Projet || 'Sans acronyme';
+    // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : js/core/project-type.js) : le fil d'ariane dit laquelle est ouverte.
+    const name = project.Acronyme || project.Projet || 'Sans acronyme';
+    if (crumb) crumb.textContent = window.CoreProjectType && project.id != null ? window.CoreProjectType.withType(name, project) : name;
   }
 
   // --- Table présentée à publipostage+ (lue dans le document, jamais écrite d'ici) ---
@@ -756,7 +758,7 @@
     try {
       const data = await readTable(PROJECT_TABLE);
       const at = (data.id || []).findIndex(id => String(id) === String(ui.projectId));
-      if (at !== -1) setCrumb({ Acronyme: (data.Acronyme || [])[at], Projet: (data.Projet || [])[at] });
+      if (at !== -1) setCrumb({ id: ui.projectId, Acronyme: (data.Acronyme || [])[at], Projet: (data.Projet || [])[at], Type_projet: (data.Type_projet || [])[at] });
     } catch (err) { console.warn('Fil d\'ariane non rafraîchi après l\'enregistrement du projet :', err.message); }
   }
 
