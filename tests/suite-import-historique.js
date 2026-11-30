@@ -111,8 +111,11 @@
     fixCell(KEY.delta + '|s|OPE-DEL-1', '__none');
   };
   const ackWrite = async () => {
+    click('ih-write-open');
+    assertFalse(byId('ih-write-modal').hidden, 'la fenêtre de confirmation s\'ouvre');
     const ack = byId('ih-ack'); ack.checked = true; fire(ack, 'change');
     click('ih-write');
+    assertTrue(byId('ih-write-modal') === null || byId('ih-write-modal').hidden, 'la fenêtre se referme dès le clic');
     await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
   };
   const fixAndWrite = async () => { fixAll(); await ackWrite(); };
@@ -668,10 +671,14 @@
       assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'export : Projet Alpha (export)');
       assertIncludes(cellEl(KEY.fictif + '|prog').textContent, 'Programme inconnu dans Grist');
       const counts = Array.from(document.querySelectorAll('[data-ih-filter]')).reduce((acc, b) => Object.assign(acc, { [b.dataset.ihFilter]: b.querySelector('.kanban-count').textContent }), {});
-      assertDeepEqual(counts, { all: '4', add: '1', mod: '2', same: '0', todo: '3', skip: '0' });
+      assertDeepEqual(counts, { all: '4', todo: '3', mod: '2', add: '1', same: '0', skip: '0' });
+      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter]')).map(b => b.dataset.ihFilter), ['all', 'todo', 'mod', 'add', 'same', 'skip'], 'les filtres qui servent le plus d\'abord');
+      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
       assertEqual(document.querySelectorAll('.ih-legend .ih-sw').length, 4, 'légende : ajouté, modifié, écart, anomalie');
-      assertIncludes(byId('ih-root').querySelector('.ih-summary').textContent, '5 lignes de financement');
-      assertIncludes(byId('ih-root').querySelector('.ih-summary').textContent, 'sur 6 reçues');
+      const summary = byId('ih-root').querySelector('.ih-summary');
+      assertIncludes(summary.textContent, '5 lignes'); assertIncludes(summary.textContent, '4 projets');
+      assertTrue(summary.title.includes('5 lignes de financement') && summary.title.includes('sur 6 reçues'), 'la phrase complète est dans l\'infobulle');
+      assertTrue(!!byId('ih-root').querySelector('.ih-strip [data-ih-box="legende"] .ih-legend'), 'la légende est dans le volet « Couleurs »');
       assertEqual(byId('ih-root').querySelector('[data-ih-box="checks"] summary').textContent.includes('7 sur 7'), true);
     });
 
@@ -689,7 +696,7 @@
 
     it('cliquer une valeur l\'ouvre ; le choix la colore, enlève l\'anomalie et fait baisser le compteur ; Échap annule', async function () {
       await setup();
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 anomalies restent à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler');
       openCell(KEY.fictif + '|prog');
       const select = inEl(KEY.fictif + '|prog');
       assertEqual(select.tagName, 'SELECT');
@@ -701,7 +708,7 @@
       fixCell(KEY.fictif + '|prog', 'FARE');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'));
       assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 anomalies restent à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 projets à régler');
       assertEqual(writeCalls().length, 0, 'une correction n\'écrit rien dans Grist');
     });
 
@@ -806,7 +813,104 @@
     it('le contrôle des totaux s\'affiche sous le bandeau quand le détail des dépenses existe', async function () {
       await setup({ depenses: [{ Code_operation: 'FICTIF-0001', AE_consomme: 1, CP_consomme: 1 }] });
       assertIncludes(byId('ih-root').querySelector('[data-ih-box="totals"]').textContent, 'OPE en écart');
-      assertEqual(byId('ih-root').querySelector('[data-ih-box="totals"]').open, true, 'ouvert d\'office quand il y a un écart');
+      assertTrue(byId('ih-root').querySelector('[data-ih-box="totals"]').classList.contains('is-bad'), 'la puce passe en rouge quand il y a un écart (le volet reste fermé : rien ne pousse le tableau)');
+      assertFalse(byId('ih-root').querySelector('[data-ih-box="totals"]').open);
+    });
+
+    it('page allégée : une barre (filtres, recherche, ⋯ Outils), un bandeau de puces, aucune phrase de commandes dans la page', async function () {
+      await setup();
+      const root = byId('ih-root');
+      const bar = root.querySelector('.ih-bar');
+      assertTrue(!!bar.querySelector('#ih-search') && !!bar.querySelector('#ih-tools-btn') && !!bar.querySelector('.ih-chips'), 'filtres, recherche et Outils dans la même barre');
+      assertTrue(byId('ih-tools-menu').hidden, 'le menu est fermé au départ');
+      const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-pill')).map(el => el.getAttribute('data-ih-box'));
+      assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » n\'a pas de puce (son résumé est caché par le style, il s\'ouvre depuis Outils)');
+      assertFalse(root.querySelector('.ih-pill[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
+      assertTrue(!!byId('ih-write').closest('#ih-write-modal'), 'le bouton final de l\'écriture est dans la fenêtre de confirmation, pas dans la barre');
+      assertTrue(byId('ih-write-modal').hidden, 'fenêtre fermée au départ');
+      const menu = Array.from(byId('ih-tools-menu').querySelectorAll('.ih-item')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      assertTrue(menu.some(text => text.startsWith('Charger un autre fichier')), 'charger un autre fichier est dans le menu');
+      assertTrue(menu.some(text => text.startsWith('Formulaire du script')), 'le formulaire du script est dans le menu');
+    });
+
+    it('le menu ⋯ Outils s\'ouvre au clic, se referme au clic ailleurs et sur Échap', async function () {
+      await setup();
+      click('ih-tools-btn');
+      assertFalse(byId('ih-tools-menu').hidden); assertTrue(P().state.tools); assertEqual(byId('ih-tools-btn').getAttribute('aria-expanded'), 'true');
+      click('ih-tools-btn');
+      assertTrue(byId('ih-tools-menu').hidden, 'un second clic le referme'); assertEqual(byId('ih-tools-btn').getAttribute('aria-expanded'), 'false');
+      click('ih-tools-btn');
+      document.querySelector('.ih-t').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertTrue(byId('ih-tools-menu').hidden, 'un clic dans le tableau le referme'); assertFalse(P().state.tools);
+      click('ih-tools-btn');
+      byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertTrue(byId('ih-tools-menu').hidden, 'Échap le referme');
+    });
+
+    it('« Formulaire du script » (menu Outils) ouvre son volet ; un volet à la fois ; ✕, Échap et un clic ailleurs le ferment ; le tableau ne bouge pas', async function () {
+      await setup();
+      const box = id => byId('ih-root').querySelector(`[data-ih-box="${id}"]`);
+      click('ih-tools-btn');
+      document.querySelector('[data-ih-open-box="formulaire"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertTrue(box('formulaire').open, 'le volet du formulaire s\'ouvre'); assertTrue(byId('ih-tools-menu').hidden, 'le menu se referme');
+      const rows = document.querySelectorAll('.ih-tr').length;
+      box('checks').open = true; fire(box('checks'), 'toggle');
+      assertTrue(box('checks').open); assertFalse(box('formulaire').open, 'un seul volet à la fois');
+      assertEqual(document.querySelectorAll('.ih-tr').length, rows, 'les volets ne changent pas le tableau');
+      document.querySelector('[data-ih-close-box="checks"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertFalse(box('checks').open, 'la croix ferme le volet');
+      box('legende').open = true; fire(box('legende'), 'toggle');
+      byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertFalse(box('legende').open, 'Échap ferme le volet');
+      box('totals').open = true; fire(box('totals'), 'toggle');
+      document.querySelector('.ih-t').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertFalse(box('totals').open, 'un clic dans le tableau ferme le volet');
+    });
+
+    it('« Écrire N actions… » ouvre une fenêtre de confirmation (récapitulatif + case « relu ») ; Retour la ferme sans rien écrire ; seule la case débloque l\'écriture', async function () {
+      await setup();
+      assertTrue(byId('ih-write-open').disabled, 'grisé tant qu\'il reste des projets à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Écriture possible quand plus rien n\'est à régler');
+      fixAll();
+      assertFalse(byId('ih-write-open').disabled);
+      assertIncludes(byId('ih-write-open').textContent, 'Écrire 9 actions…');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Rien à régler');
+      assertTrue(byId('ih-write-modal').hidden, 'la fenêtre n\'est pas ouverte avant le clic');
+      click('ih-write-open');
+      assertFalse(byId('ih-write-modal').hidden); assertTrue(P().state.confirmWrite);
+      assertIncludes(byId('ih-write-modal').textContent, 'Prêt à écrire'); assertIncludes(byId('ih-write-modal').textContent, '1 projet créé');
+      assertTrue(byId('ih-write').disabled, 'l\'écriture attend la case « J\'ai relu le tableau »');
+      document.querySelector('[data-ih-write-cancel]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertTrue(byId('ih-write-modal').hidden); assertFalse(P().state.confirmWrite);
+      click('ih-write-open');
+      byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertTrue(byId('ih-write-modal').hidden, 'Échap ferme la fenêtre');
+      click('ih-write-open');
+      byId('ih-write-modal').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertTrue(byId('ih-write-modal').hidden, 'un clic sur le fond la ferme');
+      assertEqual(writeCalls().length, 0, 'rien n\'a été écrit');
+      click('ih-write-open');
+      const ack = byId('ih-ack'); ack.checked = true; fire(ack, 'change');
+      assertFalse(byId('ih-write').disabled);
+      click('ih-write');
+      await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+      assertEqual(writeCalls().length, 9, 'l\'écriture a bien eu lieu après la confirmation');
+      assertTrue(byId('ih-write-modal') === null || byId('ih-write-modal').hidden);
+    });
+
+    it('le message « Créé dans Grist » est un bandeau flottant qui se ferme d\'un clic et disparaît seul (il ne pousse pas le tableau)', async function () {
+      await setup();
+      const state = P().state;
+      state.prepared = ['colonne Test']; state.preparedHidden = false; state.preparedTimer = null;
+      P().render();
+      const toast = document.querySelector('.ih-prepared');
+      assertTrue(!!toast && toast.classList.contains('ih-toast'), 'bandeau flottant');
+      assertTrue(!!state.preparedTimer, 'un minuteur le fait disparaître');
+      toast.querySelector('[data-ih-dismiss-prepared]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertTrue(!document.querySelector('.ih-prepared'), 'la croix le retire');
+      assertEqual(state.preparedTimer, null, 'minuteur arrêté');
+      P().render();
+      assertTrue(!document.querySelector('.ih-prepared'), 'il ne revient pas au rendu suivant');
     });
   });
 

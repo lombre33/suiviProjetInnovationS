@@ -174,3 +174,51 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-cbtn:disabled { opacity:.45; cursor:not-allowed; }
 .ih-cbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .ih-remove-confirm .ih-confirm-btns { margin:6px 0 0; }
+
+/* ---------- Page allégée (maquette validée par Antoine le 30/11/2026) : le tableau garde l'écran ---------- */
+.ih-bar { margin-bottom:0; }
+.ih-chip.is-zero:not(.is-on) { display:none; }
+.ih-tools { position:relative; }
+.ih-menu { position:absolute; right:0; top:calc(100% + 6px); z-index:120; min-width:320px; display:flex; flex-direction:column; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:0 8px 28px rgba(20,28,46,.18); }
+.ih-menu[hidden] { display:none; }
+.ih-item { appearance:none; border:0; background:transparent; display:flex; justify-content:space-between; align-items:baseline; gap:14px; padding:8px 10px; border-radius:8px; font:inherit; font-size:13px; font-weight:600; color:var(--text); text-align:left; cursor:pointer; }
+.ih-item:hover { background:var(--surface-sunken); }
+.ih-menu-sep { height:1px; margin:5px 4px; background:var(--border); }
+.ih-menu-confirm { display:flex; flex-direction:column; gap:8px; padding:8px 10px; font-size:13px; }
+.ih-menu-confirm .ih-confirm-btns { margin:0; }
+
+/* Bandeau d'état : une ligne de puces ; chaque puce ouvre son contenu dans un volet sur le côté */
+.ih-strip { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.ih-strip .ih-summary { margin-left:auto; font-size:12.5px; }
+.ih-pill { border:0; border-radius:0; background:none; }
+.ih-pill > summary { height:28px; padding:0 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface); display:inline-flex; align-items:center; gap:7px; font-size:12.5px; }
+.ih-pill > summary:hover { border-color:var(--accent); }
+.ih-pill > summary::before, .ih-pill[open] > summary::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ih-sure); }
+.ih-pill.is-warn > summary::before { background:var(--ih-maybe); }
+.ih-pill.is-bad > summary::before { background:var(--ih-bad); }
+.ih-pill.is-info > summary::before { background:var(--ih-new); }
+.ih-pill.is-off > summary::before { background:var(--text-faint); }
+.ih-pill[open] > summary { border-color:var(--accent); background:var(--accent-soft); }
+.ih-pill[data-ih-box="formulaire"] > summary { display:none; }
+.ih-pill[open] > .ih-box-body { position:fixed; top:0; right:0; bottom:0; z-index:130; width:min(480px,94vw); overflow:auto; padding:18px 20px 28px; border-left:1px solid var(--border); background:var(--surface); box-shadow:-12px 0 32px rgba(20,28,46,.2); }
+.ih-drawer-title { margin:0 36px 12px 0; font-size:15px; font-weight:800; }
+.ih-drawer-x { position:absolute; top:10px; right:12px; width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font-size:16px; cursor:pointer; }
+.ih-drawer-x:hover { background:var(--surface-sunken); color:var(--text); }
+
+/* Message d'une seule fois : flottant, se ferme d'un clic */
+.ih-toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); z-index:140; display:flex; align-items:center; gap:10px; max-width:min(720px,92vw); padding:9px 8px 9px 14px; border-radius:10px; background:#1f2937; color:#f3f4f6; box-shadow:0 8px 28px rgba(0,0,0,.28); font-size:13px; }
+.ih-toast strong { color:#fff; }
+.ih-toast-x { appearance:none; flex:none; width:28px; height:28px; border:0; border-radius:8px; background:transparent; color:#f3f4f6; font-size:15px; cursor:pointer; }
+.ih-toast-x:hover { background:rgba(255,255,255,.16); }
+
+/* Pied de page : un chiffre, Prochaine, Écrire (récapitulatif et case « J'ai relu » dans une confirmation) */
+.ih-actions-bar .ih-left { display:flex; align-items:center; gap:10px; font-size:13px; }
+.ih-actions-bar .ih-right { margin-left:auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.ih-actions-bar .ih-right .ih-note { flex:none; }
+.ih-modal-back { position:fixed; inset:0; z-index:160; display:grid; place-items:center; padding:16px; background:rgba(10,14,24,.45); }
+.ih-modal-back[hidden] { display:none; }
+.ih-modal { width:min(520px,100%); display:flex; flex-direction:column; gap:12px; padding:18px 20px; border:1px solid var(--border); border-radius:14px; background:var(--surface); box-shadow:0 12px 40px rgba(0,0,0,.3); }
+.ih-modal h3 { margin:0; font-size:16px; font-weight:800; }
+.ih-modal p { margin:0; }
+.ih-modal .ih-note { flex:none; }
+.ih-modal-acts { display:flex; justify-content:flex-end; gap:8px; }
