@@ -277,6 +277,13 @@
 .cp-error:empty { display:none; }
 .cp-warning-banner { margin:10px 22px 0; padding:8px 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:var(--radius-sm,7px); background:var(--warning-soft,#fff4e5); color:var(--warning,#b45309); font-size:13px; font-weight:600; }
 .cp-warning-banner:empty { display:none; }
+/* Même nom qu'une autre ligne de Projets (prolongation, réattribution : pas un doublon) : note sous le « Type de projet », visible seulement s'il y a doute. */
+.cp-homonym { margin:0; padding:8px 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:var(--radius-sm,7px); background:var(--warning-soft,#fff4e5); color:var(--warning,#b45309); font-size:13px; }
+.cp-homonym[hidden] { display:none; }
+.cp-homonym p { margin:0; }
+.cp-homonym-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+.cp-homonym-actions button { height:28px; padding:0 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:999px; background:var(--surface,#fff); color:var(--warning,#b45309); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.cp-homonym-actions button:hover { background:var(--warning,#b45309); border-color:var(--warning,#b45309); color:#fff; }
 .cp-person-modal { z-index:1010; }
 .cp-hidden { display:none!important; }
 
