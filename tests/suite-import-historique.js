@@ -1272,6 +1272,27 @@
       P().render();
       assertTrue(!document.querySelector('.ih-prepared'), 'il ne revient pas au rendu suivant');
     });
+
+    it('« Créé dans Grist » : bande discrète tout en bas, plusieurs structures résumées (« 11 structures créées »), détail au survol ou au clic sur « détail » (Antoine : « vraiment tout en bas »)', async function () {
+      await setup();
+      const state = P().state;
+      const names = ['UF SE', 'UF STAPs', 'UF CHIMIE', 'UF Physique', 'UF SDI', 'DSPEG', 'TechnoShop', 'Département Droit', 'Service RH', 'Département Sciences', 'LAMC'];
+      state.prepared = names.map(name => `structure « ${name} »`); state.preparedHidden = false; state.preparedDetail = false; state.preparedTimer = null;
+      P().render();
+      const strip = document.querySelector('.ih-prepared');
+      assertTrue(strip.classList.contains('ih-strip-bottom'), 'une bande tout en bas de l\'écran, pas une carte au-dessus du pied de page');
+      assertIncludes(strip.textContent, '11 structures créées'); assertFalse(strip.textContent.includes('UF STAPs'), 'la liste est résumée');
+      assertIncludes(strip.title, 'structure « UF STAPs »'); assertIncludes(strip.title, 'structure « LAMC »'); // détail au survol
+      const more = strip.querySelector('[data-ih-prepared-detail]');
+      assertTrue(!!more, 'un lien « détail »'); more.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const open = document.querySelector('.ih-prepared');
+      assertTrue(open.classList.contains('is-open')); assertIncludes(open.textContent, 'structure « UF STAPs »'); assertIncludes(open.textContent, 'réduire');
+      document.querySelector('[data-ih-prepared-detail]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      assertFalse(document.querySelector('.ih-prepared').classList.contains('is-open'), 'se réduit de nouveau');
+      // Une seule structure ou un autre message : dit tel quel, sans lien « détail ».
+      state.prepared = ['structure « STRI »', 'colonne Test']; state.preparedDetail = false; P().render();
+      assertIncludes(document.querySelector('.ih-prepared').textContent, 'structure « STRI », colonne Test'); assertEqual(document.querySelector('[data-ih-prepared-detail]'), null);
+    });
   });
 
   describe('Import historique — écriture, journal, annulation', function () {

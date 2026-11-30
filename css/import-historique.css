@@ -335,7 +335,14 @@ body:has(#view-import-historique.is-compact:not(.hidden)) .header { display:none
 body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padding-top:12px; }
 #view-import-historique.is-compact .ih-strip > .ih-vol:not([data-ih-box="formulaire"]) { display:none; }
 #view-import-historique.is-compact .ih-strip > .ih-summary:not(.has-warn) { display:none; }
-.ih-info-toast:has(~ .ih-prepared) { bottom:150px; }
+/* « Créé dans Grist » (30/11/2026) : une bande d'une ligne tout en bas de l'écran, discrète ; le pied de page et le tableau remontent de sa hauteur au lieu d'être recouverts. */
+.ih-toast.ih-strip-bottom { left:0; right:0; bottom:0; transform:none; max-width:none; width:100%; box-sizing:border-box; justify-content:flex-start; gap:8px; padding:2px 6px 2px 14px; border-radius:0; box-shadow:none; background:rgba(31,41,55,.92); font-size:12px; line-height:1.4; }
+.ih-strip-bottom .ih-prepared-text { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ih-strip-bottom.is-open .ih-prepared-text { white-space:normal; max-height:30vh; overflow:auto; }
+.ih-strip-bottom .ih-prepared-more { flex:none; color:#bfdbfe; font-weight:600; }
+.ih-strip-bottom .ih-toast-x { width:22px; height:22px; font-size:12px; }
+#view-import-historique:has(.ih-strip-bottom) { padding-bottom:30px; }
+#view-import-historique:has(.ih-strip-bottom:not(.is-open)) .ih-actions-bar { bottom:28px; }
 
 /* Bulle « Description et commentaire UB Invest » (30/11/2026) : ⓘ en haut à droite de la cellule du projet, bulle fixe sous lui. */
 .ih-t td.has-bubble { padding-right:30px; } /* la cellule du projet est déjà « sticky » : elle sert de repère au ⓘ, ne pas lui donner position:relative */
