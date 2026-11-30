@@ -1018,7 +1018,7 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   masqué tant qu'il n'est pas choisi), recherche et **⋯ Outils** (Charger un autre fichier, Vider la file d'attente / Remettre les projets retirés,
   brouillon « Repartir de zéro », Masquer/Afficher les réattributions, Formulaire du script). Sous la barre, **un bandeau d'une ligne** : puces **Envois,
   Montants, Contrôles, Totaux, Couleurs** (point vert = tout va bien, orange = à relire, rouge = écart, gris = sans objet) et le compteur « N lignes · N projets · N N° OPE »
-  (la phrase complète est dans l'infobulle). Une puce ouvre son contenu dans un **volet à droite** (un seul à la fois ; ✕, Échap ou un clic ailleurs le ferme) : rien ne
+  (la phrase complète est dans l'infobulle). Une puce ouvre son contenu dans un **volet** (`.ih-vol`, carte flottante à droite de la hauteur de son contenu, en-tête titre + ✕, texte qui passe à la ligne, chemins et N° OPE qui se coupent au lieu de déborder ; un seul à la fois ; ✕, Échap ou un clic ailleurs le ferme). Ne pas nommer une classe `ih-pill` : elle appartient aux pastilles de statut du tableau (`white-space:nowrap`, gras) et coupait le texte des volets (30/11) : rien ne
   pousse le tableau vers le bas, et plus aucun volet ne s'ouvre d'office. Le message « Créé dans Grist » est un **bandeau flottant** qui disparaît seul après 15 s
   (ou d'un clic sur ✕). **Pied de page** : « N projets à régler » + « Prochaine ↓ » à gauche ; à droite, la note et **« Écrire N actions… »**, qui ouvre une
   **fenêtre de confirmation** (récapitulatif, case « J'ai relu le tableau », puis « Écrire N actions dans Grist ») ; Retour, Échap ou un clic sur le fond la

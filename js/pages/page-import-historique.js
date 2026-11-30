@@ -368,9 +368,10 @@
     </div>`;
   }
 
+  // Légende du volet « Couleurs » : une ligne par couleur, avec ce qu'elle veut dire pour l'écriture.
   function legendHtml() {
-    const sw = (cls, label) => `<span><i class="ih-sw c-${cls}"></i>${label}</span>`;
-    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté')}${sw('fill', 'Modifié')}${sw('conf', 'Écart : Grist garde sa valeur')}${sw('bad', 'Anomalie à régler')}<span class="ih-muted">Clique sur une valeur pour la changer.</span></div>`;
+    const sw = (cls, label, hint) => `<span><i class="ih-sw c-${cls}"></i><span><b>${label}</b><em>${hint}</em></span></span>`;
+    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté', 'Ce qui sera créé dans Grist (projet, ligne OPE ou valeur).')}${sw('fill', 'Modifié', 'Valeur de l\'export prise : elle complète une cellule vide ou remplace celle de Grist.')}${sw('conf', 'Écart', 'L\'export et Grist ne sont pas d\'accord : Grist garde sa valeur, sauf si tu choisis celle de l\'export.')}${sw('bad', 'Anomalie à régler', 'Bloque l\'écriture tant qu\'elle n\'est pas réglée.')}<span class="ih-hint">Clique sur une valeur du tableau pour la changer.</span></div>`;
   }
 
   // Boutons d'une confirmation (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair du tout ») : le geste qui retire ou
@@ -393,7 +394,7 @@
   }
   function boxHtml(id, title, summary, body, open) {
     if (PILLS.has(id)) {
-      return `<details class="ih-box ih-pill ${toneOf(id)}" data-ih-box="${id}"${state.openBoxes.has(id) ? ' open' : ''}><summary title="${esc(title)}"><strong>${PILL_SHORT[id] || title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body"><button type="button" class="ih-drawer-x" data-ih-close-box="${id}" aria-label="Fermer">✕</button><h3 class="ih-drawer-title">${title}</h3>${body}</div></details>`;
+      return `<details class="ih-box ih-vol ${toneOf(id)}" data-ih-box="${id}"${state.openBoxes.has(id) ? ' open' : ''}><summary title="${esc(title)}"><strong>${PILL_SHORT[id] || title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body"><div class="ih-drawer-head"><h3 class="ih-drawer-title">${title}</h3><button type="button" class="ih-drawer-x" data-ih-close-box="${id}" aria-label="Fermer">✕</button></div>${body}</div></details>`;
     }
     const isOpen = open || state.openBoxes.has(id);
     return `<details class="ih-box" data-ih-box="${id}"${isOpen ? ' open' : ''}><summary><strong>${title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body">${body}</div></details>`;
@@ -607,9 +608,9 @@
       const source = card.source === 'Fichier' ? `fichier ${esc(card.file || '')}` : 'script';
       const action = card.status === 'A valider' ? `<button type="button" class="btn btn-secondary" data-ih-refuse="${esc(card.lot)}">Refuser</button>`
         : card.status === 'Refuse' ? `<button type="button" class="btn btn-secondary" data-ih-restore="${esc(card.lot)}">Rétablir</button>` : '';
-      return `<li><span class="ih-mono">${esc(whenFr(card.time))}</span> <span class="ih-tag ${cls}">${label}</span>
-        <span class="ih-muted">· ${source} · ${plural(card.count, 'ligne', 'lignes')}${diffText(card) ? ' · ' + diffText(card) : ''}${photo ? ' · ' + photo : ''}</span>
-        ${card.excluded ? `<span class="ih-warn-inline">${esc(card.excluded)}</span>` : ''}${card.note && !card.excluded ? `<span class="ih-muted">· ${esc(card.note)}</span>` : ''} ${action}</li>`;
+      return `<li><div class="ih-lot-head"><span class="ih-mono">${esc(whenFr(card.time))}</span> <span class="ih-tag ${cls}">${label}</span>${action}</div>
+        <div class="ih-muted">${source} · ${plural(card.count, 'ligne', 'lignes')}${diffText(card) ? ' · ' + diffText(card) : ''}${photo ? ' · ' + photo : ''}</div>
+        ${card.excluded ? `<div class="ih-warn-inline">${esc(card.excluded)}</div>` : ''}${card.note && !card.excluded ? `<div class="ih-muted">${esc(card.note)}</div>` : ''}</li>`;
     }).join('');
     return boxHtml('envois', 'Envois reçus', review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
       `<ul class="ih-lots">${items}</ul>${K.queueSummary(state.rows, state.lots).lots ? '<p><button type="button" class="btn btn-secondary" data-ih-clear-from-drawer>Vider la file d\'attente</button></p>' : ''}<p class="ih-muted">Un envoi n'écrit rien dans Grist tant que tu ne l'as pas validé : relis le tableau et les montants ci-dessous, puis « Écrire ». Un envoi refusé ne compte plus.</p>`, review > 0);
@@ -665,9 +666,9 @@
       summary = 'publié';
       body = `<p><span class="ih-tag is-ok">Publié</span> Le script peut envoyer. Il reste une seule chose à faire à la main, car seul Grist connaît le lien :</p>
         <ol class="ih-steps"><li>Dans Grist, ouvre la page « ${esc(f.pageName)} », puis <strong>Partager</strong> → <strong>Copier le lien</strong> du formulaire.</li>
-        <li>Colle-le seul sur une ligne dans <span class="ih-mono">C:\Users\&lt;toi&gt;\.secrets\innovations\grist.txt</span> (jamais dans un message ni dans le code).</li>
-        <li>Teste : <span class="ih-mono">py src\envoyer_grist.py --essai</span>, puis <span class="ih-mono">--envoyer</span>.</li></ol>
-        <p><button type="button" class="btn btn-secondary" id="ih-form-unpublish"${state.formBusy ? ' disabled' : ''}>Dépublier le formulaire</button> <span class="ih-muted">Dépublié, le lien cesse de fonctionner ; rien ne se perd.</span></p>`;
+        <li>Colle-le seul sur une ligne dans <span class="ih-mono">C:\\Users\\&lt;toi&gt;\\.secrets\\innovations\\grist.txt</span> (jamais dans un message ni dans le code).</li>
+        <li>Teste : <span class="ih-mono">py src\\envoyer_grist.py --essai</span>, puis <span class="ih-mono">--envoyer</span>.</li></ol>
+        <p><button type="button" class="btn btn-secondary" id="ih-form-unpublish"${state.formBusy ? ' disabled' : ''}>Dépublier le formulaire</button></p><p class="ih-muted">Dépublié, le lien cesse de fonctionner ; rien ne se perd.</p>`;
     }
     const sync = f && f.exists && state.formSync;
     if (sync && (sync.skipped.length || sync.error)) {
@@ -1254,7 +1255,7 @@
   function closeDrawers(except) {
     const root = $('ih-root');
     if (!root) return;
-    root.querySelectorAll('.ih-pill[open]').forEach(box => { if (box.getAttribute('data-ih-box') !== except) box.open = false; });
+    root.querySelectorAll('.ih-vol[open]').forEach(box => { if (box.getAttribute('data-ih-box') !== except) box.open = false; });
   }
   function closeWriteModal() {
     state.confirmWrite = false;
@@ -1264,7 +1265,7 @@
   function onClick(event) {
     const target = event.target;
     if (state.tools && !target.closest('.ih-tools')) closeTools();
-    if (!target.closest('.ih-pill')) closeDrawers();
+    if (!target.closest('.ih-vol')) closeDrawers();
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.closest('select, input, label, [data-dp-open]')) return;
     const cell = target.closest('[data-ih-cell]');
@@ -1321,7 +1322,7 @@
   }
 
   function onKeydown(event) {
-    if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-pill[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
+    if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
     else if (event.key === 'Escape' && state.editing) { state.editing = null; render(); }
     else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
   }

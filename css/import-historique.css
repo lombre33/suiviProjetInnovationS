@@ -190,23 +190,61 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 /* Bandeau d'état : une ligne de puces ; chaque puce ouvre son contenu dans un volet sur le côté */
 .ih-strip { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .ih-strip .ih-summary { margin-left:auto; font-size:12.5px; }
-.ih-pill { border:0; border-radius:0; background:none; }
-.ih-pill > summary { height:28px; padding:0 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface); display:inline-flex; align-items:center; gap:7px; font-size:12.5px; }
-.ih-pill > summary:hover { border-color:var(--accent); }
-.ih-pill > summary::before, .ih-pill[open] > summary::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ih-sure); }
-.ih-pill.is-warn > summary::before { background:var(--ih-maybe); }
-.ih-pill.is-bad > summary::before { background:var(--ih-bad); }
-.ih-pill.is-info > summary::before { background:var(--ih-new); }
-.ih-pill.is-off > summary::before { background:var(--text-faint); }
-.ih-pill[open] > summary { border-color:var(--accent); background:var(--accent-soft); }
-.ih-pill[data-ih-box="formulaire"] > summary { display:none; }
-.ih-pill[open] > .ih-box-body { position:fixed; top:0; right:0; bottom:0; z-index:130; width:min(480px,94vw); overflow:auto; padding:18px 20px 28px; border-left:1px solid var(--border); background:var(--surface); box-shadow:-12px 0 32px rgba(20,28,46,.2); }
-.ih-drawer-title { margin:0 36px 12px 0; font-size:15px; font-weight:800; }
-.ih-drawer-x { position:absolute; top:10px; right:12px; width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font-size:16px; cursor:pointer; }
+.ih-vol { border:0; border-radius:0; background:none; }
+.ih-vol > summary { height:28px; padding:0 11px; border:1px solid var(--border); border-radius:999px; background:var(--surface); display:inline-flex; align-items:center; gap:7px; font-size:12.5px; }
+.ih-vol > summary:hover { border-color:var(--accent); }
+.ih-vol > summary::before, .ih-vol[open] > summary::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ih-sure); }
+.ih-vol.is-warn > summary::before { background:var(--ih-maybe); }
+.ih-vol.is-bad > summary::before { background:var(--ih-bad); }
+.ih-vol.is-info > summary::before { background:var(--ih-new); }
+.ih-vol.is-off > summary::before { background:var(--text-faint); }
+.ih-vol[open] > summary { border-color:var(--accent); background:var(--accent-soft); }
+/* Dans le bandeau, le formulaire s'ouvre depuis ⋯ Outils (pas de puce) ; sur la page vide, sans tableau ni menu, sa puce reste visible. */
+.ih-strip .ih-vol[data-ih-box="formulaire"] > summary { display:none; }
+
+/* Volet : une carte flottante à droite, de la hauteur de son contenu (défilement dedans si besoin), jamais plus large que l'écran ;
+   le texte passe à la ligne, les chemins et les identifiants se coupent plutôt que de déborder. */
+.ih-vol[open] > .ih-box-body { position:fixed; top:12px; right:12px; z-index:130; box-sizing:border-box; width:min(var(--vol-w,460px),calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-x:hidden; overflow-y:auto; padding:0 20px 20px; border:1px solid var(--border); border-radius:14px; background:var(--surface); box-shadow:0 14px 44px rgba(20,28,46,.26); font-size:13.5px; font-weight:500; line-height:1.55; color:var(--text); overflow-wrap:anywhere; }
+.ih-vol[data-ih-box="envois"] { --vol-w:580px; }
+.ih-vol[data-ih-box="checks"] { --vol-w:640px; }
+.ih-vol[data-ih-box="montants"], .ih-vol[data-ih-box="totals"] { --vol-w:780px; }
+.ih-vol .ih-box-body > * { min-width:0; max-width:100%; }
+.ih-vol .ih-box-body > .ih-drawer-head { max-width:none; }
+.ih-vol .ih-box-body p { margin:0 0 12px; }
+.ih-vol .ih-box-body p.ih-muted, .ih-vol .ih-box-body .ih-muted { font-size:12.5px; font-weight:500; line-height:1.5; }
+.ih-vol .ih-box-body strong { font-weight:700; }
+.ih-drawer-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 -20px 14px; padding:14px 14px 12px 20px; border-bottom:1px solid var(--border); background:var(--surface); }
+.ih-drawer-title { margin:0; font-size:15px; font-weight:800; line-height:1.3; }
+.ih-drawer-x { flex:none; width:30px; height:30px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font-size:16px; cursor:pointer; }
 .ih-drawer-x:hover { background:var(--surface-sunken); color:var(--text); }
+.ih-vol span.ih-mono { display:inline-block; max-width:100%; padding:1px 6px; border-radius:6px; background:var(--surface-sunken); font-size:12px; line-height:1.5; overflow-wrap:anywhere; vertical-align:baseline; }
+.ih-vol .ih-table span.ih-mono { display:inline; padding:0; background:none; }
+.ih-vol .ih-table .ih-num, .ih-vol .ih-table th.ih-num { white-space:nowrap; overflow-wrap:normal; }
+.ih-vol .ih-table th { white-space:nowrap; overflow-wrap:normal; }
+.ih-vol .ih-steps { margin:4px 0 16px; padding:0 0 0 20px; gap:10px; font-size:13.5px; }
+.ih-vol .ih-steps li { padding-left:2px; }
+.ih-vol .ih-ack { display:flex; align-items:flex-start; gap:9px; margin:0 0 14px; padding:10px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-sunken); font-size:13px; font-weight:500; line-height:1.5; }
+.ih-vol .ih-ack input { flex:none; margin-top:3px; }
+.ih-vol .ih-checks { grid-template-columns:1fr; gap:6px; margin:0 0 16px; }
+.ih-vol .ih-lots { gap:0; margin:0 0 14px; }
+.ih-vol .ih-lots li { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:11px 0; border-bottom:1px solid var(--border); line-height:1.5; }
+.ih-lot-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; width:100%; }
+.ih-lot-head .btn { margin-left:auto; }
+.ih-vol .ih-lots li:last-child { border-bottom:0; }
+.ih-vol .ih-table { table-layout:auto; font-size:12.5px; }
+.ih-vol .ih-table td, .ih-vol .ih-table th { overflow-wrap:anywhere; }
+.ih-vol .ih-table, .ih-vol .ih-money { margin-bottom:12px; }
+.ih-vol .ih-money { max-height:none; overflow:visible; border:0; border-radius:0; }
+.ih-vol .ih-chg { white-space:normal; }
+.ih-vol .ih-legend { flex-direction:column; align-items:stretch; gap:12px; font-size:13px; color:var(--text); }
+.ih-vol .ih-legend > span { display:flex; align-items:flex-start; gap:12px; }
+.ih-vol .ih-legend .ih-sw { flex:none; width:22px; height:22px; margin-top:1px; border-radius:6px; }
+.ih-vol .ih-legend b { display:block; font-weight:700; }
+.ih-vol .ih-legend em { display:block; font-style:normal; font-size:12.5px; color:var(--text-muted); line-height:1.45; }
+.ih-vol .ih-legend > .ih-hint { display:block; margin-top:2px; padding-top:12px; border-top:1px solid var(--border); font-size:12.5px; color:var(--text-muted); }
 
 /* Message d'une seule fois : flottant, se ferme d'un clic */
-.ih-toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); z-index:140; display:flex; align-items:center; gap:10px; max-width:min(720px,92vw); padding:9px 8px 9px 14px; border-radius:10px; background:#1f2937; color:#f3f4f6; box-shadow:0 8px 28px rgba(0,0,0,.28); font-size:13px; }
+.ih-toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); z-index:120; display:flex; align-items:center; gap:10px; max-width:min(720px,92vw); padding:9px 8px 9px 14px; border-radius:10px; background:#1f2937; color:#f3f4f6; box-shadow:0 8px 28px rgba(0,0,0,.28); font-size:13px; }
 .ih-toast strong { color:#fff; }
 .ih-toast-x { appearance:none; flex:none; width:28px; height:28px; border:0; border-radius:8px; background:transparent; color:#f3f4f6; font-size:15px; cursor:pointer; }
 .ih-toast-x:hover { background:rgba(255,255,255,.16); }

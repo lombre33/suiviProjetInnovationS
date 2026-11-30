@@ -823,14 +823,28 @@
       const bar = root.querySelector('.ih-bar');
       assertTrue(!!bar.querySelector('#ih-search') && !!bar.querySelector('#ih-tools-btn') && !!bar.querySelector('.ih-chips'), 'filtres, recherche et Outils dans la même barre');
       assertTrue(byId('ih-tools-menu').hidden, 'le menu est fermé au départ');
-      const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-pill')).map(el => el.getAttribute('data-ih-box'));
+      const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-vol')).map(el => el.getAttribute('data-ih-box'));
       assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » n\'a pas de puce (son résumé est caché par le style, il s\'ouvre depuis Outils)');
-      assertFalse(root.querySelector('.ih-pill[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
+      assertFalse(root.querySelector('.ih-vol[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
       assertTrue(!!byId('ih-write').closest('#ih-write-modal'), 'le bouton final de l\'écriture est dans la fenêtre de confirmation, pas dans la barre');
       assertTrue(byId('ih-write-modal').hidden, 'fenêtre fermée au départ');
       const menu = Array.from(byId('ih-tools-menu').querySelectorAll('.ih-item')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
       assertTrue(menu.some(text => text.startsWith('Charger un autre fichier')), 'charger un autre fichier est dans le menu');
       assertTrue(menu.some(text => text.startsWith('Formulaire du script')), 'le formulaire du script est dans le menu');
+    });
+
+    it('les volets n\'ont pas la classe des pastilles de statut (« ih-pill » : texte gras, sans retour à la ligne) et la légende explique chaque couleur', async function () {
+      await setup();
+      const root = byId('ih-root');
+      assertEqual(root.querySelectorAll('.ih-strip details.ih-pill').length, 0, 'la classe des volets est « ih-vol » : « ih-pill » force white-space:nowrap et font-weight:800, ce qui coupait le texte du volet');
+      assertTrue(root.querySelectorAll('.ih-strip details.ih-vol').length >= 5);
+      root.querySelectorAll('.ih-strip details.ih-vol').forEach(box => {
+        assertTrue(!!box.querySelector('.ih-drawer-head > .ih-drawer-title') && !!box.querySelector('.ih-drawer-head > [data-ih-close-box]'), 'en-tête (titre + croix) : ' + box.getAttribute('data-ih-box'));
+      });
+      const items = Array.from(root.querySelectorAll('[data-ih-box="legende"] .ih-legend .ih-sw'));
+      assertEqual(items.length, 4);
+      items.forEach(sw => assertTrue(sw.parentElement.querySelector('b').textContent.length > 2 && sw.parentElement.querySelector('em').textContent.length > 10, 'chaque couleur a un nom et une explication'));
+      assertIncludes(root.querySelector('[data-ih-box="legende"] .ih-legend').textContent, 'Anomalie à régler');
     });
 
     it('le menu ⋯ Outils s\'ouvre au clic, se referme au clic ailleurs et sur Échap', async function () {
