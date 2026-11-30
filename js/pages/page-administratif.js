@@ -223,7 +223,7 @@
   // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
   function projectName(project) { const name = project.Acronyme || project.Projet || project.id; return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
-  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search)); }
+  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search, undefined, { title: false })); } // recherche sur l'acronyme (et le type), pas sur le titre du projet
   function getNotifications() { return (window.CoreState && CoreState.getTable('Notifications')) || []; }
   function notifRowFor(projectId) { return CoreUtils.indexBy(getNotifications(), 'projet', row => refId(row.Projet)).get(String(projectId)); }
   function notifStageIndex(projectId) {

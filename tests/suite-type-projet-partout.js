@@ -93,6 +93,15 @@
       assertDeepEqual(found(''), [1, 2, 3, 4]);
     });
 
+    it('les pages dont la recherche ne porte que sur l\'acronyme (Administratif, Installation) gardent cette règle : le type se cherche, pas le titre', function () {
+      const pool = [row(1), row(2, { Type_projet: 'prolongation' })];
+      const found = query => pool.filter(r => T().matches(r, query, pool, { title: false })).map(r => r.id);
+      assertDeepEqual(found('innovx'), [1, 2]);
+      assertDeepEqual(found('innovation'), [], 'le titre « Innovation X » n\'est pas cherché');
+      assertDeepEqual(found('prolong'), [2]);
+      assertDeepEqual(found('innovx prolong'), [2]);
+    });
+
     it('tri : à nom égal la ligne initiale passe avant ses prolongations / réattributions', function () {
       const list = [row(3, { Type_projet: 'reattribution' }), row(2, { Type_projet: 'prolongation' }), row(1), row(4, { Type_projet: 'Ingenierie_creation' })];
       assertDeepEqual(list.slice().sort(T().compare).map(r => r.id), [1, 4, 3, 2]);
@@ -245,6 +254,16 @@
         search.value = 'prolong'; fire(search, 'input');
         assertDeepEqual(ids(), [String(EXT)]);
       } finally { search.value = ''; fire(search, 'input'); await reloadPlain(); window.renderAdministratif(); }
+    });
+
+    it('la recherche reste sur l\'acronyme (et le type) : le titre du projet n\'est pas cherché', async function () {
+      await adminState();
+      const search = document.getElementById('admin-filter-search');
+      const count = () => document.querySelectorAll('#admin-col-notif .admin-card').length;
+      try {
+        search.value = 'instruction'; fire(search, 'input'); // « Projet Instruction » est le titre d'INNOVX
+        assertEqual(count(), 0);
+      } finally { search.value = ''; fire(search, 'input'); }
     });
 
     it('l\'étiquette reste sur la ligne de l\'acronyme : les cartes ne grandissent pas', async function () {
