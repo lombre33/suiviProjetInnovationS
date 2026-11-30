@@ -926,6 +926,20 @@
     return { actions, skipped, done };
   }
 
+  // Ce que l'annulation d'un lot peut faire (30/11/2026 : « Confirmer l'annulation » restait grisé sans un mot quand il n'y avait plus rien à défaire).
+  //  - 'undo' : des actions sont prévues ;
+  //  - 'close' : rien à défaire parce que les lignes écrites n'existent plus (supprimées à la main) ou que le fichier n'a plus de lignes : le lot peut être
+  //    clos, c'est-à-dire marqué annulé au journal, sans toucher à Projets ni Lignes_OPE (`ids` = lignes du journal à marquer) ;
+  //  - 'blocked' : des lignes existent encore mais ont changé depuis (ou servent à un autre projet) : l'outil n'y touche pas ;
+  //  - 'empty' : rien dans le journal.
+  function undoMode(plan, kind) {
+    if (plan.actions.length) return { mode: 'undo', ids: [] };
+    if (kind === 'chargement') return plan.done.length ? { mode: 'close', ids: plan.done.slice() } : { mode: 'empty', ids: [] };
+    if (!plan.skipped.length) return { mode: 'empty', ids: [] };
+    if (plan.skipped.every(item => item.why === 'ligne disparue')) return { mode: 'close', ids: plan.skipped.map(item => item.row.id) };
+    return { mode: 'blocked', ids: [] };
+  }
+
   // Annuler un chargement de fichier : retire les lignes de Import_Financements ajoutées par ce chargement (même Exporte_le).
   // Les projets déjà écrits à partir d'elles ne sont pas défaits : ils ont leur propre lot.
   function planUnload(journalRows, lot, sourceRows) {
@@ -1082,6 +1096,6 @@
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     buildTable, similarBad, applyChoice, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, aggregateOpe, lotSeconds, convertCell,
-    execute, planUndo, planUnload, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
+    execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);
