@@ -474,7 +474,7 @@
     });
     const programmeList = (programmes || []).map(p => ({ id: Number(p.id), label: text(p.Programme), n: normalize(p.Programme) })).filter(p => p.label);
     const structureList = (structures || []).map(s => ({
-      id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet),
+      id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet), full: text(s.Nom_Complet),
       names: unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean))
     })).filter(s => s.label);
     return {
