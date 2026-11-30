@@ -494,13 +494,29 @@
 
   // Un libellé de l'export (programme, structure) retrouvé dans une liste de Grist : `exact` quand l'égalité tient (sans accents ni
   // majuscules), sinon `suggestion` quand un libellé est très proche (à relire), sinon rien.
-  function matchLabel(label, items, namesOf) {
+  // 30/11/2026 (Antoine : « la suggestion n'est pas en haut ») : « Nouveaux espaces d'apprentissage (ex Salles de créativité) » (export) et « … (NEA) » (Grist)
+  // ne se ressemblaient pas assez lettre à lettre. Quand `rawsOf` est donné (les libellés tels qu'écrits), deux libellés qui ne diffèrent que par leur
+  // parenthèse, ou dont l'un est le début de l'autre (au moins deux mots), sont aussi proposés.
+  const stripNote = value => normalize(text(value).replace(/\([^)]*\)|\[[^\]]*\]/g, ' '));
+  function looseLabelScore(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 0.9;
+    const wa = a.split(' '), wb = b.split(' ');
+    let shared = 0;
+    while (shared < wa.length && shared < wb.length && wa[shared] === wb[shared]) shared++;
+    return shared >= 2 && shared === Math.min(wa.length, wb.length) ? 0.8 : 0; // l'un est le début de l'autre
+  }
+  function matchLabel(label, items, namesOf, rawsOf) {
     const n = normalize(label);
     if (!n) return { item: null, exact: false, suggestion: null };
     const exact = items.find(item => namesOf(item).includes(n));
     if (exact) return { item: exact, exact: true, suggestion: null };
+    const stripped = rawsOf ? stripNote(label) : '';
     let best = null, bestScore = 0;
-    items.forEach(item => namesOf(item).forEach(name => { const s = dice(n, name); if (s > bestScore) { bestScore = s; best = item; } }));
+    items.forEach(item => {
+      namesOf(item).forEach(name => { const s = dice(n, name); if (s > bestScore) { bestScore = s; best = item; } });
+      if (rawsOf) rawsOf(item).forEach(raw => { const s = looseLabelScore(stripped, stripNote(raw)); if (s > bestScore) { bestScore = s; best = item; } });
+    });
     return { item: null, exact: false, suggestion: best && bestScore >= MIN_LABEL_SIMILARITY ? best : null };
   }
 
@@ -620,7 +636,7 @@
     const canonStructure = label => { const m = matchLabel(label, ctx.structureList, s => s.names); return m.exact ? m.item.label : label; };
     const programmeCheck = value => {
       if (!ctx.programmeList.length || ctx.programmeList.some(p => p.label === value)) return null;
-      const near = matchLabel(value, ctx.programmeList, p => [p.n]).suggestion;
+      const near = matchLabel(value, ctx.programmeList, p => [p.n], p => [p.label]).suggestion;
       return { err: 'Programme inconnu dans Grist', hint: near ? near.label : '' };
     };
     const structureCheck = value => {

@@ -1090,6 +1090,18 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   refuse si le nom a changé depuis). Pas proposé si la colonne `Programmes.Programme` est une formule (`ctx.canRename`). **Noms de programmes en dur : aucun** dans le code (le libellé ne
   sert qu'à l'affichage ; les liens passent par l'identifiant) ; seuls les filtres Programme enregistrés par utilisateur gardent des libellés (un ancien nom n'y correspond plus : à
   re-choisir), et d'éventuelles formules ou filtres écrits côté Grist qui testeraient le texte du programme.
+  **Suggestion plus large + liste fermée** (30/11/2026, Antoine : « trop long d'avoir la dropdown déjà ouverte, pas d'option pour harmoniser, et la suggestion n'est pas en haut »,
+  exemple « Nouveaux espaces d'apprentissage (NEA) » dans Grist / « … (ex Salles de créativité) » dans l'export) : pour un programme, `matchLabel(…, rawsOf)` propose aussi un libellé de Grist
+  qui ne diffère que par sa **parenthèse** ou dont l'un est le **début** de l'autre (au moins deux mots ; `looseLabelScore`, 0,9 et 0,8) ; les structures gardent l'ancienne règle.
+  Les longues listes du panneau (programmes, structures, statuts) sont une **liste fermée** (une ligne, invite grisée « Choisir dans la liste (N)… », Valider indisponible tant que rien
+  n'est choisi) ; la suggestion et le renommage sont en plus de **grands boutons** (`data-ih-quick`) AU-DESSUS de la liste : cliquer l'un choisit la valeur dans la liste (rien n'est
+  appliqué avant Valider ; double-clic = Valider).
+- **Zone au-dessus du tableau réduite** (30/11/2026, Antoine : « ça prend 1/3 de l'écran avant d'accéder au tableau quand je fais mes reprises »). Toujours : l'en-tête du widget tient sur une ligne
+  tant que cette page est affichée (`body:has(#view-import-historique…)`, la pastille « S » seule sous 1300 px), les précisions des onglets (« totaux par OPE ») passent en infobulle sous
+  1400 px, et le message vert **« Brouillon retrouvé »** devient un message flottant (`result.floating`, `.ih-info-toast`, 12 s, ✕) au lieu d'un bandeau qui pousse le tableau. À la
+  demande : bouton **▴ Réduire / ▾ Afficher** dans la barre (`#ih-compact`, classe `is-compact` sur `#view-import-historique`) : plus d'en-tête du widget, de puces ni de compteurs
+  (sauf l'avertissement « non enregistré dans Grist »), il ne reste que la barre et le tableau. Retenu dans **ce navigateur** (`localStorage`, `suiviProjetInnovationS:importReduit`),
+  pas par utilisateur Grist ; sans effet sur l'onglet BO ni avant l'arrivée des lignes (le bouton n'y est pas).
 - **Structure inconnue : « + Créer la structure »** (30/11/2026, Antoine : « un moyen de créer la structure, quitte à faire apparaître une modale dédiée »). Dans le panneau d'édition
   d'une structure inconnue de Grist, le bouton ouvre la fenêtre de l'Annuaire (`StructureModal.ask({ initialName, tutelle })`, `js/components/structure-modal.js`) préremplie avec le libellé de
   l'export (un mot court = acronyme, sinon nom complet) et la tutelle retrouvée par la colonne Établissement de l'export (`ope.etablissement`, comparée à `Etablissements`). La structure est
