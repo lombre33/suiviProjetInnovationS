@@ -1,0 +1,101 @@
+/**
+ * Non-regression suite : le type de la ligne (Projets.Type_projet) pris en compte partout dans le widget — 30/11/2026.
+ *
+ * Antoine : « un projet pourra avoir plusieurs lignes, avec le même nom, lors d'une réattribution ou d'une prolongation ; il faudra bien
+ * prendre en compte la case type partout dans le widget et dans les recherches », puis « si même nom et un doute, il peut me l'indiquer et me
+ * proposer d'indiquer si prolongation / réattribution ».
+ *
+ * Une prolongation / réattribution est une ligne de plus du même projet, pas un doublon :
+ *  - le type s'affiche à côté du nom (étiquette), les lignes de même nom se distinguent ;
+ *  - le type se cherche avec le nom ;
+ *  - aucun écran ne fusionne deux lignes de même nom (tout passe par l'id).
+ * Ce fichier regroupe le module commun (js/core/project-type.js) puis, écran par écran, la même règle.
+ */
+(function () {
+  'use strict';
+
+  const T = () => window.CoreProjectType;
+  const row = (id, extra = {}) => Object.assign({ id, Acronyme: 'INNOVX', Projet: 'Innovation X', Type_projet: 'Projet' }, extra);
+
+  describe('Type de la ligne — module commun (CoreProjectType)', function () {
+    it('mêmes libellés que l\'outil d\'import : ils ne divergent pas', function () {
+      assertDeepEqual(Object.assign({}, T().LABELS), Object.assign({}, window.ImportHistoriqueLogic.TYPE_LABELS));
+    });
+
+    it('type autre que « Projet » : son libellé, toujours ; « Projet » ou vide sans homonyme : aucune étiquette', function () {
+      const pool = [row(1, { Acronyme: 'A', Projet: 'Alpha' }), row(2, { Acronyme: 'B', Projet: 'Beta', Type_projet: 'prolongation' }), row(3, { Acronyme: 'C', Projet: 'Gamma', Type_projet: 'reattribution' }),
+        row(4, { Acronyme: 'D', Projet: 'Delta', Type_projet: 'Ingenierie_creation' }), row(5, { Acronyme: 'E', Projet: 'Epsilon', Type_projet: null }), row(6, { Acronyme: 'F', Projet: 'Phi', Type_projet: 'myphd+' }),
+        row(7, { Acronyme: 'G', Projet: 'Gee', Type_projet: 'valeur ajoutée dans Grist' })];
+      assertDeepEqual(pool.map(r => T().tagOf(r, pool)), ['', 'Prolongation', 'Réattribution', 'Ingénierie création', '', 'MyPhD+', 'valeur ajoutée dans Grist']);
+      assertDeepEqual(pool.map(r => T().describe(r, pool).kind), ['', 'derived', 'derived', 'typed', '', 'typed', 'typed']);
+    });
+
+    it('même nom : la ligne initiale est « Initiale », la prolongation et la réattribution portent leur libellé ; aucune ne disparaît', function () {
+      const pool = [row(1), row(2, { Type_projet: 'prolongation' }), row(3, { Type_projet: 'reattribution' })];
+      assertDeepEqual(pool.map(r => T().tagOf(r, pool)), ['Initiale', 'Prolongation', 'Réattribution']);
+      assertDeepEqual(pool.map(r => T().describe(r, pool).homonyms), [2, 2, 2]);
+    });
+
+    it('même nom ET même type (aucune ligne ne dit laquelle est la prolongation) : « À qualifier » sur les deux, le doute est signalé', function () {
+      const pool = [row(1), row(2), row(3, { Acronyme: 'AUTRE', Projet: 'Un autre projet' })];
+      assertDeepEqual(pool.map(r => T().tagOf(r, pool)), ['À qualifier', 'À qualifier', '']);
+      assertEqual(T().describe(pool[0], pool).kind, 'check');
+      assertTrue(/prolongation ou d'une réattribution/.test(T().describe(pool[0], pool).title), 'l\'infobulle dit quoi faire');
+      // un type vide compte comme « Projet » : même doute
+      const withEmpty = [row(1, { Type_projet: null }), row(2, { Type_projet: 'Projet' })];
+      assertEqual(T().tagOf(withEmpty[0], withEmpty), 'À qualifier');
+    });
+
+    it('les homonymes se reconnaissent par l\'acronyme OU par le titre, sans casse ni accents ni espaces en trop', function () {
+      const byTitle = [row(1, { Acronyme: 'X1', Projet: 'Élan  du Sud' }), row(2, { Acronyme: 'X2', Projet: 'elan du sud', Type_projet: 'prolongation' })];
+      assertDeepEqual(byTitle.map(r => T().tagOf(r, byTitle)), ['Initiale', 'Prolongation']);
+      const byAcro = [row(1, { Acronyme: 'diese', Projet: 'Titre 1' }), row(2, { Acronyme: 'DIESE', Projet: 'Titre 2', Type_projet: 'reattribution' })];
+      assertDeepEqual(byAcro.map(r => T().tagOf(r, byAcro)), ['Initiale', 'Réattribution']);
+      const none = [row(1, { Acronyme: 'A', Projet: 'Alpha' }), row(2, { Acronyme: 'B', Projet: 'Beta' })];
+      assertDeepEqual(none.map(r => T().tagOf(r, none)), ['', '']);
+      // des noms vides ne sont jamais des homonymes
+      const blanks = [row(1, { Acronyme: '', Projet: '' }), row(2, { Acronyme: null, Projet: null })];
+      assertDeepEqual(blanks.map(r => T().tagOf(r, blanks)), ['', '']);
+    });
+
+    it('sans pool donné, lit la table Projets du widget ; une table remplacée en bloc est relue (pas de résultat périmé)', function () {
+      const before = window.CoreState.getTable('Projets');
+      try {
+        window.CoreState.setTable('Projets', [row(1), row(2, { Type_projet: 'prolongation' })]);
+        assertEqual(T().tagOf(window.CoreState.getTable('Projets')[0]), 'Initiale');
+        window.CoreState.setTable('Projets', [row(1)]);
+        assertEqual(T().tagOf(window.CoreState.getTable('Projets')[0]), '', 'une seule ligne : plus d\'homonyme');
+      } finally { window.CoreState.setTable('Projets', before); }
+    });
+
+    it('étiquette HTML échappée (classe selon le type, infobulle) ; texte « nom · type » pour les toasts et les listes', function () {
+      const pool = [row(1, { Acronyme: 'A<b>', Projet: 'A<b>' }), row(2, { Acronyme: 'A<b>', Projet: 'A<b>', Type_projet: 'prolongation' })];
+      assertEqual(T().html(pool[1], pool).indexOf('<small class="type-tag is-derived" title="'), 0);
+      assertTrue(T().html(pool[1], pool).includes('>Prolongation</small>'));
+      assertTrue(T().html(pool[0], pool).includes('is-initial') && T().html(pool[0], pool).includes('>Initiale</small>'));
+      assertEqual(T().html(row(9, { Acronyme: 'Z', Projet: 'Zz' }), [row(9, { Acronyme: 'Z', Projet: 'Zz' })]), '');
+      assertEqual(T().withType('A<b>', pool[1], pool), 'A<b> · Prolongation');
+      assertEqual(T().withType('Alpha', row(5, { Acronyme: 'Q', Projet: 'Q' }), []), 'Alpha');
+    });
+
+    it('la recherche trouve aussi par le type : libellé (sans accent ni casse), valeur du Choice, « initiale » ; le nom reste cherché comme avant', function () {
+      const pool = [row(1), row(2, { Type_projet: 'prolongation' }), row(3, { Type_projet: 'reattribution' }), row(4, { Acronyme: 'ING', Projet: 'Poste', Type_projet: 'Ingenierie_renouvellement' })];
+      const found = query => pool.filter(r => T().matches(r, query, pool)).map(r => r.id);
+      assertDeepEqual(found('innov'), [1, 2, 3], 'le nom : les trois lignes du même projet');
+      assertDeepEqual(found('PROLONG'), [2]);
+      assertDeepEqual(found('réattribution'), [3]);
+      assertDeepEqual(found('reattrib'), [3]);
+      assertDeepEqual(found('ingénierie renouvel'), [4]);
+      assertDeepEqual(found('ingenierie_renouvellement'), [4], 'la valeur brute du Choice');
+      assertDeepEqual(found('initiale'), [1]);
+      assertDeepEqual(found('innov prolong'), [2], 'nom + type dans la même saisie : « INNOVX prolongation » trouve la prolongation de INNOVX');
+      assertDeepEqual(found('innov ingenierie'), [], 'tous les mots doivent être trouvés');
+      assertDeepEqual(found(''), [1, 2, 3, 4]);
+    });
+
+    it('tri : à nom égal la ligne initiale passe avant ses prolongations / réattributions', function () {
+      const list = [row(3, { Type_projet: 'reattribution' }), row(2, { Type_projet: 'prolongation' }), row(1), row(4, { Type_projet: 'Ingenierie_creation' })];
+      assertDeepEqual(list.slice().sort(T().compare).map(r => r.id), [1, 4, 3, 2]);
+    });
+  });
+})();
