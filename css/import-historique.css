@@ -264,3 +264,10 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-modal p { margin:0; }
 .ih-modal .ih-note { flex:none; }
 .ih-modal-acts { display:flex; justify-content:flex-end; gap:8px; }
+
+/* Annuler / rétablir (30/11/2026) : deux petits boutons à côté de « Prochaine » ; le message d'annulation prend la place de la note du pied de page */
+.ih-hist { display:inline-flex; gap:4px; }
+.ih-hbtn { appearance:none; width:30px; height:30px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:17px; line-height:1; cursor:pointer; }
+.ih-hbtn:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
+.ih-hbtn:disabled { opacity:.38; cursor:default; }
+.ih-actions-bar .ih-note.is-flash { color:var(--text); font-weight:700; }

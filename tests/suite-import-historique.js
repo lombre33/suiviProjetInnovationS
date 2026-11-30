@@ -845,6 +845,125 @@
       check('un projet déjà à jour ou à compléter', {});
     });
 
+    // Annuler / rétablir (30/11/2026, demande urgente d'Antoine : un mauvais clic l'a obligé à tout vider).
+    const press = (key, extra, target) => {
+      const event = new KeyboardEvent('keydown', Object.assign({ key, ctrlKey: true, bubbles: true, cancelable: true }, extra || {}));
+      (target || document).dispatchEvent(event);
+      return event;
+    };
+    const stat = () => document.querySelector('.ih-actions-bar .ih-tally').textContent;
+
+    it('Ctrl+Z annule la dernière correction, Ctrl+Y et Ctrl+Maj+Z la rétablissent, sur plusieurs étapes ; une nouvelle correction vide « rétablir »', async function () {
+      await setup();
+      assertTrue(byId('ih-hist-undo').disabled && byId('ih-hist-redo').disabled, 'au départ, rien à annuler ni à rétablir');
+      fixCell(KEY.fictif + '|prog', 'FARE');
+      fixCell(KEY.fictif + '|end', '2030-06-30');
+      fixCell(KEY.gamma + '|status', 'p:12');
+      assertEqual(P().state.hist.past.length, 3, 'trois corrections, trois étapes');
+      assertIncludes(stat(), '1 à régler');
+      assertFalse(byId('ih-hist-undo').disabled);
+      assertIncludes(byId('ih-hist-undo').title, 'Annuler : statut de « GAMMA - Projet Gamma financé »');
+      const first = press('z');
+      assertTrue(first.defaultPrevented, 'le navigateur ne fait pas son propre annuler');
+      assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'le projet relié par erreur redevient « à confirmer »');
+      assertIncludes(stat(), '2 à régler');
+      press('z');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'la date de fin retrouve la valeur de l\'export');
+      press('z');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'le programme est de nouveau en anomalie');
+      assertIncludes(stat(), '3 à régler');
+      assertEqual(P().state.edits.size + P().state.decisions.size, 0, 'tout est revenu au départ');
+      assertTrue(byId('ih-hist-undo').disabled, 'plus rien à annuler');
+      assertEqual(writeCalls().length, 0, 'annuler n\'écrit rien dans Grist');
+      press('y');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'), 'Ctrl+Y rétablit le programme');
+      press('z', { shiftKey: true });
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'Ctrl+Maj+Z rétablit la date');
+      click('ih-hist-undo');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'le bouton ↶ fait la même chose que Ctrl+Z');
+      click('ih-hist-redo');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'le bouton ↷ aussi');
+      click('ih-hist-undo');
+      fixCell(KEY.fictif + '|acr', 'FIC');
+      assertTrue(byId('ih-hist-redo').disabled, 'une nouvelle correction vide les étapes à rétablir');
+      press('y');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC', 'rétablir ne fait plus rien');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025');
+    });
+
+    it('un message de quelques secondes dit ce qui a été annulé (ou qu\'il n\'y a rien) ; les champs de texte gardent leur propre Ctrl+Z', async function () {
+      await setup();
+      const note = () => document.querySelector('.ih-actions-bar .ih-note');
+      press('z');
+      assertEqual(note().textContent, 'Rien à annuler.'); assertTrue(note().classList.contains('is-flash'));
+      fixCell(KEY.fictif + '|prog', 'FARE');
+      press('z');
+      assertIncludes(note().textContent, 'Annulé : programme de « PROJET FICTIF - exemple de format »');
+      press('y');
+      assertIncludes(note().textContent, 'Rétabli : programme de');
+      const search = byId('ih-search');
+      const typed = press('z', null, search);
+      assertFalse(typed.defaultPrevented, 'dans la recherche, Ctrl+Z reste celui du champ de texte');
+      assertEqual(P().state.hist.past.length, 1, 'l\'historique n\'a pas bougé');
+      assertFalse(press('z', { ctrlKey: false }).defaultPrevented, 'sans Ctrl, rien');
+      assertFalse(press('z', { altKey: true }).defaultPrevented, 'avec Alt, rien (autre raccourci)');
+    });
+
+    it('« appliquer aux autres » (une valeur posée sur plusieurs projets) s\'annule d\'un seul Ctrl+Z', async function () {
+      const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innov. 2024', Structure: 'LAB1' });
+      await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2), twin('Projet Trois', 'N-3', 3)], projets: [], lignes: [] });
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3);
+      openCell('projet un|prog'); pickIn('projet un|prog', 'FARE');
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les trois réglées d\'un coup');
+      assertEqual(P().state.hist.past.length, 1, 'une seule étape');
+      press('z');
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3, 'un Ctrl+Z défait les trois');
+      press('y');
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0);
+    });
+
+    it('un projet écarté ou relié à tort se récupère : le statut est une étape comme une cellule', async function () {
+      await setup();
+      assertEqual(rowState(FICTIF), 'add');
+      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      assertEqual(rowState(FICTIF), 'skip');
+      press('z');
+      assertEqual(rowState(FICTIF), 'add', 'le projet écarté par un mauvais clic est de nouveau dans le tableau');
+      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'other');
+      assertTrue(!!inEl(KEY.fictif + '|other'));
+      pickIn(KEY.fictif + '|other', '12');
+      assertEqual(rowState(FICTIF), 'mod', 'relié à GAMMA');
+      press('z');
+      assertEqual(rowState(FICTIF), 'tbd', 'l\'étape « relié à GAMMA » est annulée, il reste « autre projet… » à choisir');
+      press('z');
+      assertEqual(rowState(FICTIF), 'add', 'puis le choix « autre projet » lui-même');
+    });
+
+    it('« Repartir de zéro » n\'est plus définitif : Ctrl+Z rend tous les choix, et le brouillon est de nouveau enregistré', async function () {
+      await setup();
+      fixAll();
+      assertEqual(P().state.edits.size + P().state.decisions.size, 3);
+      click('ih-tools-btn'); click('ih-draft-clear'); click('ih-draft-clear-confirm');
+      await waitFor(() => P().state.edits.size + P().state.decisions.size === 0, 'choix oubliés');
+      assertIncludes(stat(), '3 à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar .ih-note').textContent, 'Ctrl+Z les rétablit');
+      press('z');
+      assertEqual(P().state.edits.size + P().state.decisions.size, 3, 'les trois choix sont revenus');
+      assertIncludes(stat(), 'rien à régler');
+      await P().flushDraft();
+      const rows = await grist('Import_Brouillon');
+      assertEqual(Number(rows[rows.length - 1].Nb_choix), 3, 'le brouillon de Grist suit');
+    });
+
+    it('après « Écrire », la pile d\'étapes est vidée (les choix écrits ne s\'annulent plus)', async function () {
+      await setup();
+      fixAll();
+      assertTrue(P().state.hist.past.length >= 3);
+      await ackWrite();
+      assertEqual(P().state.hist.past.length, 0); assertEqual(P().state.hist.future.length, 0);
+      assertTrue(byId('ih-hist-undo').disabled);
+    });
+
     it('page allégée : une barre (filtres, recherche, ⋯ Outils), un bandeau de puces, aucune phrase de commandes dans la page', async function () {
       await setup();
       const root = byId('ih-root');
