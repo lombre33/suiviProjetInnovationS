@@ -113,11 +113,14 @@
   }
   // La recherche d'un projet par texte : un morceau de l'acronyme, du titre ou du type, ou plusieurs mots (« INNOVX prolongation ») dont chacun est trouvé quelque
   // part dans le nom ou le type. Plus permissive que la recherche sur le nom seul, jamais moins : ce qui était trouvé l'est toujours.
-  function matches(row, query, pool) {
+  // `options.title: false` : les pages dont le champ de recherche ne porte que sur l'acronyme (Administratif, Installation des fonds : « Acronyme… ») gardent cette règle,
+  // le type s'y cherche en plus de l'acronyme mais le titre du projet reste hors recherche.
+  function matches(row, query, pool, options) {
     const needle = fold(query);
     if (!needle) return true;
-    const acro = fold(row && row.Acronyme), title = fold(row && row.Projet), type = searchText(row, pool);
-    if (acro.includes(needle) || title.includes(needle) || type.includes(needle)) return true;
+    const withTitle = !options || options.title !== false;
+    const acro = fold(row && row.Acronyme), title = withTitle ? fold(row && row.Projet) : '', type = searchText(row, pool);
+    if (acro.includes(needle) || (title && title.includes(needle)) || type.includes(needle)) return true;
     const words = needle.split(' ');
     if (words.length < 2) return false;
     const all = `${acro} ${title} ${type}`;
