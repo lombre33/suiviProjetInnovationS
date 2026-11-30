@@ -376,3 +376,4 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 /* Ligne de reversement : « installé chez → reversé à » (30/11/2026). */
 .ih-rev { margin-left:2px; font-weight:700; color:var(--text-muted); white-space:nowrap; }
 .ih-rev.is-fill { color:var(--ih-new, #2563eb); }
+.ih-ln small.ih-rank.is-many { background:rgba(0,0,0,.16); }

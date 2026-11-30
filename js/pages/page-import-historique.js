@@ -683,6 +683,16 @@
     return `<div class="ih-edit-child"${shown ? '' : ' hidden'}><p class="ih-edit-sub">Projet parent</p><p class="ih-edit-note">La nouvelle ligne est créée à part, reliée à ce projet (colonne « Projet parent »). Le projet de Grist n'est pas modifié.</p>`
       + closedList(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|parent" data-ih-type="parent" data-ih-row="${esc(row.key)}" aria-label="Projet parent"`, all, lead && all.some(([value]) => value === lead) ? lead : null, `Choisir le projet parent (${all.length})…`) + '</div>';
   }
+  // Les OPE du projet, côté Grist et côté export (30/11/2026, projet « AMI Science Po ») : sans cela, une structure « Science Po » dans l'export face à « BSA » dans Grist ne dit pas de quelle OPE il s'agit.
+  // Affichée seulement quand le projet a plusieurs OPE ; la ligne ouverte est en gras.
+  function opesFact(row, line) {
+    const grist = (line.gristLines || []).filter(item => item), exp = row.entry.opes || [];
+    if (exp.length < 2 && grist.length < 2) return '';
+    const bold = (text, on) => (on ? `<b>${esc(text)}</b>` : esc(text));
+    const inGrist = grist.length ? grist.map(item => bold(`OPE ${item.rank} · ${item.ope} · ${item.structure || '—'}`, item.id === line.existingId)).join('<br>') : '<span class="ih-faint">aucune ligne OPE</span>';
+    const inExport = exp.map(ope => bold(`${ope.ope} · ${ope.structure || '—'}`, ope.key === line.key)).join('<br>');
+    return editFact('OPE du projet dans Grist', inGrist) + editFact('OPE du projet dans l\'export', inExport);
+  }
   function statusEditorHtml(row) {
     const match = row.match, d = decisionOf(row.key);
     let current = null;
@@ -747,6 +757,14 @@
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
+  // Rang de la ligne OPE (OPE 1 à 4 = une colonne de Projets). Plusieurs lignes dans la même colonne (projet « AMI Science Po » : OPE-2026-0258 et -0259, toutes deux « OPE 1 ») :
+  // « OPE 1 · 2 lignes » avec l'explication au survol, pour ne pas croire à un doublon de rang.
+  const rankTag = (row, line) => {
+    const mates = line.slotMates || [];
+    const many = mates.length ? ` · ${mates.length + 1} lignes` : '';
+    const title = mates.length ? `Rang ${line.rank} du projet : ${mates.length + 1} lignes OPE sont rangées dans la même colonne « ${line.rank > 1 ? 'Ligne OPE ' + line.rank : 'Ligne OPE'} » de Projets (avec ${mates.map(item => item.ope).join(', ')}).` : 'Rang de la ligne dans le projet';
+    return `<small class="ih-rank${mates.length ? ' is-many' : ''}" title="${esc(title)}">OPE ${line.rank}${many}</small>`;
+  };
   // Ligne de reversement (30/11/2026, Antoine) : « installé chez → reversé à », dans la même ligne que la structure (la hauteur de la puce ne change pas).
   const reverseTag = line => {
     const r = line.reverse;
@@ -758,7 +776,7 @@
     const chips = row.lines.map(line => {
       const editing = state.editing === line.id;
       const c = line.cell, conflict = line.conflict && !line.conflict.resolved;
-      const inner = `${row.lines.length > 1 || line.rank > 1 ? `<small class="ih-rank" title="Rang de la ligne dans le projet">OPE ${line.rank}</small> ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}`
+      const inner = `${row.lines.length > 1 || line.rank > 1 ? `${rankTag(row, line)} ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}`
           + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.edit)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
@@ -808,6 +826,7 @@
       facts = editFact('Projet', esc(row.entry.name))
         + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
+        + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '');
       if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.kind === 's' ? structureShown(cell.hint) : cell.hint}` : ''}`;
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
