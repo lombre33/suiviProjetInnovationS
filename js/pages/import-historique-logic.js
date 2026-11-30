@@ -109,6 +109,14 @@
     { key: 'comment', id: 'Commentaire_financement_UB_Invest', label: 'Commentaire financement UB Invest', type: 'Text', description: 'Commentaire de la partie finance du projet dans UB Invest (un par OPE ; précédé du N° OPE quand le projet en a plusieurs). Rempli par l\'import financier (remplacé à chaque import) : ne pas le modifier ici. Le commentaire saisi à la main est la colonne « Commentaire ligne OPE ».' }
   ];
   const TEXT_IDS = new Set(TEXT_COLUMNS.map(col => col.id));
+  // « Reversé à » (30/11/2026, Antoine : « tous les OPE liés à des conventions de reversement auront deux valeurs : installées à la DR (ou à la DIESE), puis versées au partenaire de la
+  // convention, normalement une OPE par partenaire »). Colonne de Lignes_OPE créée par le widget (Ref:Structures, colonne affichée = Acronyme) : `installe_chez` n'est jamais touchée, le partenaire
+  // va dans `Reverse_a`. L'export (UB Invest) ne connaît que ce partenaire : sur une ligne de reversement, une structure d'export égale à l'une des deux valeurs n'est pas un écart.
+  const REVERSE_COLUMN = 'Reverse_a';
+  const reverseColumnDef = () => ({
+    id: REVERSE_COLUMN, label: 'Reversé à', type: 'Ref:Structures', isFormula: false, display: { like: 'installe_chez', column: 'Acronyme' },
+    description: 'Partenaire à qui la ligne OPE est reversée (convention de reversement). La ligne est installée chez « Installé chez » (souvent la DR ou la DIESE) puis versée à ce partenaire. Remplie par l\'import financier quand UB Invest cite le partenaire.'
+  });
 
   // ---------------------------------------------------------------------------------------------------------------
   // Lecture de l'export Excel (lignes déjà extraites du classeur par XlsxReader) -> lignes prêtes pour Import_Financements.
@@ -615,6 +623,13 @@
   const unixOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(iso)); return m ? unixOf(Number(m[1]), Number(m[2]), Number(m[3])) : null; };
   const programmeLabelOf = (ctx, id) => { if (isEmptyRef(id)) return null; const p = ctx.programmeById.get(Number(id)); return p ? p.label : '#' + id; };
   const structureLabelOf = (ctx, id) => { if (isEmptyRef(id)) return null; const s = ctx.structureById.get(Number(id)); return s ? s.label : '#' + id; };
+  // Une ligne OPE est « de reversement » quand Grist le dit (Lignes_OPE.Type_ligne_OPE = Reversement), ou, sans type, quand son projet a une convention de reversement : sa structure d'installation
+  // (DR, DIESE) n'est alors pas celle que cite l'export, qui parle du partenaire. Un type RH ou Projet n'est jamais un reversement.
+  const isReversementLine = (ligne, project) => {
+    const type = ligne ? text(ligne.Type_ligne_OPE) : '';
+    if (type) return type === 'Reversement';
+    return !!project && !!project.Convention_de_reversement;
+  };
 
   function evalCell({ id, kind, g, e, neu, edits, check, same }) {
     const edited = edits.has(id), cur = edited ? edits.get(id) : e, base = neu ? null : (g == null || g === '' ? null : g);
@@ -751,10 +766,19 @@
     }, ctx.rankMode || DEFAULT_RANK_MODE, slots.filter(slot => slot.ids.length).map(slot => slot.rank));
     entry.opes.forEach(ope => {
       const existingId = (ctx.ligneIdsByKey.get(ope.key) || [])[0] || 0, ligne = existingId ? ctx.ligneById.get(existingId) : null;
+      // Ligne de reversement : « Installé chez » (g) et « Reversé à » (reverseLabel) valent tous deux pour l'export. Structure d'export différente des deux, avec « Reversé à » vide :
+      // ce n'est pas un écart mais le partenaire, à renseigner (bleu) dans « Reversé à » ; « Installé chez » n'est pas touchée.
+      const structureId = key + '|s|' + ope.key;
+      const installeLabel = ligne ? structureLabelOf(ctx, ligne.installe_chez) : null, exportLabel = ope.structure ? canonStructure(ope.structure) : null;
+      const reverseLabel = ligne ? structureLabelOf(ctx, ligne[REVERSE_COLUMN]) : null;
+      const reverseLike = !!ligne && isReversementLine(ligne, shownProject);
+      const proposeReverse = reverseLike && !reverseLabel && !!installeLabel && !!exportLabel && exportLabel !== installeLabel && !structureCheck(exportLabel) && !edits.has(structureId);
       const structure = evalCell({
-        id: key + '|s|' + ope.key, kind: 's', g: ligne ? structureLabelOf(ctx, ligne.installe_chez) : null, e: ope.structure ? canonStructure(ope.structure) : null,
-        neu: !existingId, edits, check: structureCheck
+        id: structureId, kind: 's', g: installeLabel, e: exportLabel,
+        neu: !existingId, edits, check: structureCheck,
+        same: reverseLike ? (base, cur) => cur === base || cur === reverseLabel || (proposeReverse && cur === exportLabel) : undefined
       });
+      const reverse = { column: REVERSE_COLUMN, like: reverseLike, g: reverseLabel, e: proposeReverse ? exportLabel : null, write: proposeReverse && structure.state === 'same' };
       const sharedOpe = isSharedOpe(ope, ctx);
       const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => !shownProject || pid !== shownProject.id) : [];
       const conflictId = key + '|c|' + ope.key;
@@ -764,11 +788,12 @@
       const needsLink = !inProject && !(conflict && !conflict.resolved);
       let state = structure.state;
       if (conflict && !conflict.resolved) state = 'bad';
+      else if (reverse.write && state === 'same') state = 'fill'; // « Reversé à » à renseigner : la ligne OPE sera complétée
       else if (!existingId && state !== 'bad') state = 'add';
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ reverse, comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -876,7 +901,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && AMOUNT_IDS.has(col));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN));
   function writable(ctx, table, fields) {
     const out = {};
     Object.keys(fields).forEach(col => { if ((isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -915,9 +940,10 @@
     const phase1 = [], phase2 = [], skipped = [], notReady = [];
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
     let neededTexts = false; // le plan écrit la description ou le commentaire finance : leurs colonnes de Projets sont à créer avant l'écriture
+    let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -944,6 +970,16 @@
             if (Object.keys(fields).length) {
               op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields, before: { installe_chez: isEmptyRef(line.ligne.installe_chez) ? 0 : line.ligne.installe_chez }, label: `OPE ${line.ope}`, entry: entry.key };
               counts.opesCompletees++; changed = true;
+            }
+          }
+          // « Reversé à » : le partenaire cité par l'export sur une ligne de reversement (« Installé chez » n'est pas touchée). Le widget crée la colonne juste avant d'écrire.
+          if (line.reverse && line.reverse.write) {
+            const rid = structureId(line.reverse.e);
+            const fields = rid ? writable(ctx, 'Lignes_OPE', { [REVERSE_COLUMN]: rid }) : {};
+            if (Object.keys(fields).length) {
+              if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
+              Object.assign(op.fields, fields); op.before[REVERSE_COLUMN] = isEmptyRef(line.ligne[REVERSE_COLUMN]) ? 0 : line.ligne[REVERSE_COLUMN];
+              counts.reversesEcrits++; neededReverse = true; changed = true;
             }
           }
           if (amount) {
@@ -1019,7 +1055,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededTexts, neededChoices };
+    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1289,7 +1325,7 @@
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);
