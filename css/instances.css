@@ -559,3 +559,86 @@ select.in-inp{padding-right:28px}
 .in-sheetwrap{box-sizing:border-box;overflow-x:hidden}
 .in-rfile{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .in-rdocview .pdfv-pages{padding:12px}
+
+/* Récap des instances à venir (Antoine, 30/11/2026 ; maquette A « Colonnes » + liens) : une seule grille — colonne de gauche (CTO Innovation) | gouttière
+   de 5 × 10 px (voies des traits pointillés) | colonne de droite (Comité innovation) ; une ligne = un point, un en-tête ou un pied de séance, les deux
+   colonnes partagent les lignes (deux points reliés se font face). Les emplacements (grid-column / grid-row) sont posés en ligne par le JS. */
+.in-inst-badge,.in-inst-opt{gap:6px}
+.in-rcscroll{overflow-x:auto}
+.in-rcgrid{--link:#8fa0bf;display:grid;grid-template-columns:minmax(0,1fr) repeat(5,10px) minmax(0,1fr);min-width:880px;align-items:stretch}
+.in-rcc{min-width:0;box-sizing:border-box}
+.in-rchead{display:flex;padding-bottom:10px}
+.in-rchd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%;box-sizing:border-box;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:8px 12px}
+.in-rcname{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--accent);color:#fff;font-weight:800;font-size:12.5px}
+.in-rcstat{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;font-weight:700}
+.in-rcm{display:flex;align-items:center;gap:10px;padding:16px 4px 8px;color:var(--muted);font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.in-rcm i{flex:1 1 auto;height:1px;background:#d9dfe9}
+/* carte d'une séance : cellules aux bordures latérales (la prochaine séance a des bordures bleutées) */
+.in-rcard{background:var(--surface);border-left:1px solid var(--border);border-right:1px solid var(--border)}
+.in-rcard.in-nx{border-left-color:var(--accent-sb);border-right-color:var(--accent-sb)}
+.in-rcard.in-rch{display:flex;align-items:center;gap:10px;padding:10px 12px 6px;border-top:1px solid var(--border);border-radius:16px 16px 0 0}
+.in-rcard.in-rch.in-nx{border-top-color:var(--accent-sb)}
+.in-rcard.in-rcf{min-height:12px;margin-bottom:10px;border-bottom:1px solid var(--border);border-radius:0 0 16px 16px}
+.in-rcard.in-rcf.in-nx{border-bottom-color:var(--accent-sb)}
+.in-rcard.in-rcr{display:flex;align-items:center;padding:3px 12px}
+.in-rcard.in-rcr.in-sub{padding-left:34px}
+.in-rcopen{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;background:none;border:0;padding:2px;margin:-2px;text-align:left;border-radius:12px;cursor:pointer}
+.in-rcopen:hover{background:var(--bg)}
+.in-rctile{width:46px;height:52px;flex:none;box-sizing:border-box;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:var(--sunken);color:var(--text)}
+.in-rctile.in-nx{background:var(--accent);color:#fff}
+.in-rctile span{font-size:10.5px;font-weight:700;text-transform:uppercase;line-height:1}
+.in-rctile b{font-size:20px;font-weight:800;line-height:1.05}
+.in-rcinfo{display:flex;flex-direction:column;gap:4px;min-width:0}
+.in-rcl1{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.in-rcl1 strong{font-size:14px}
+.in-rctag{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;background:var(--accent-s);color:var(--accent-h);font-size:10.5px;font-weight:800}
+.in-rcl2{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:var(--muted);font-size:12px;font-weight:600}
+.in-rcck{display:inline-flex;align-items:center;gap:5px}
+.in-rcload{display:inline-flex;align-items:center;gap:6px}
+.in-rcgauge{display:inline-block;width:46px;height:5px;border-radius:99px;background:var(--border);overflow:hidden}
+.in-rcgauge i{display:block;height:100%;border-radius:99px;background:var(--accent)}
+.in-rcgauge i.in-over{background:#e07b12}
+.in-rcprog{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;font-size:12px;font-weight:700;flex:none;box-sizing:border-box;border:1px solid var(--border);background:var(--bg);color:var(--muted)}
+.in-rcprog.in-part{border-color:var(--accent-sb);background:var(--accent-s);color:var(--accent-h)}
+.in-rcprog.in-ok{border-color:var(--ok-sb);background:var(--ok-s);color:var(--ok)}
+.in-root .in-rcfold{width:28px;height:28px;flex:none;border:0;border-radius:999px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.in-root .in-rcfold:hover{background:var(--sunken);color:var(--text)}
+.in-rcfold svg{transition:transform .15s}
+.in-rcfold.in-shut svg{transform:rotate(-90deg)}
+/* points et sous-points : teinte de la nature (validation bleu franc, discussion lavande, information neutre), comme l'ordre du jour */
+.in-rcp{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:7px 12px 7px 8px;border:1px solid var(--rcbd);border-left:4px solid var(--rctone);border-radius:12px;background:var(--rcbg);text-align:left;cursor:pointer}
+.in-rcp:hover{box-shadow:0 0 0 2px var(--accent-sb)}
+.in-rcp.in-n-validation{--rctone:var(--accent);--rcbg:#e8f0ff;--rcbd:#c7dbfd}
+.in-rcp.in-n-discussion{--rctone:#c4b5ea;--rcbg:#faf8ff;--rcbd:#e6def8}
+.in-rcp.in-n-information{--rctone:#c9d0db;--rcbg:var(--surface);--rcbd:var(--border)}
+.in-rct{display:flex;flex-direction:column;align-items:flex-start;width:40px;flex:none;line-height:1.2}
+.in-rct strong{font-size:12.5px}
+.in-rct span{font-size:11px;color:var(--muted);font-weight:600}
+.in-rctt{flex:1 1 auto;min-width:0;font-size:13px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
+.in-rctt.in-ph,.in-rclt.in-ph{color:var(--muted);font-weight:500;font-style:italic}
+.in-rctags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 1 auto}
+.in-rctg{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;flex:none}
+.in-rcpres{background:var(--viol-s);color:var(--viol);letter-spacing:.02em}
+.in-rcproj{background:var(--accent-s);color:var(--accent-h)}
+.in-rcd{font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap;flex:none;min-width:44px;text-align:right}
+.in-rcp.in-rcl{gap:6px;padding:4px 10px 4px 8px;border-radius:9px}
+.in-rcp.in-rcl .in-rctg{height:18px;padding:0 6px;font-size:10.5px}
+.in-rcp.in-rcl .in-rcd{min-width:0;font-size:11px}
+.in-rclt{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.in-rcnone{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 6px 6px 12px;border:1px dashed var(--border2);border-radius:12px;color:var(--muted);font-size:12px;font-weight:600}
+.in-rcnone.in-all{display:block;padding:18px 14px;border-radius:14px;font-size:12.5px;text-align:center}
+.in-rcadd{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;cursor:pointer}
+.in-root .in-rcadd{color:var(--text)}
+.in-rcadd:hover{background:var(--sunken)}
+/* liens : en face (même ligne), ou par une des 4 voies de la gouttière ; trait pointillé discret */
+.in-rcface{align-self:center;height:0;border-top:2px dotted var(--link)}
+.in-rcend{display:grid;grid-template-rows:1fr 1fr}
+.in-rcend i{display:block}
+.in-rce1{border-bottom:2px dotted var(--link)}
+.in-rcardar0{border-right:2px dotted var(--link)}
+.in-rcardar1{border-left:2px dotted var(--link)}
+.in-rclane{border-left:2px dotted var(--link)}
+/* interrupteurs du bandeau du récap (séances vides, liens) */
+.in-root .in-pillbtn.in-ghost.in-tog{background:var(--surface);border-color:var(--border2);color:var(--muted);padding:0 12px}
+.in-root .in-pillbtn.in-ghost.in-tog:hover{color:var(--text)}
+.in-root .in-pillbtn.in-ghost.in-tog.in-on{background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}

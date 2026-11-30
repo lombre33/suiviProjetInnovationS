@@ -26,7 +26,7 @@
  */
 (function (global) {
   'use strict';
-  const L = global.InstancesLogic, D = global.InstancesData;
+  const L = global.InstancesLogic, D = global.InstancesData, RC = global.InstancesRecap;
   const C = L.CHOICES;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const text = D.text;
@@ -76,8 +76,8 @@
 
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
-    prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [] }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv() }
+    prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }, prefsRowId: null, personId: 0,
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0 }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -108,6 +108,12 @@
     pencil: '<path d="M4 20h4L19 9a2.1 2.1 0 00-3-3L5 17z"/><path d="M14 7l3 3"/>', reopen: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>',
     hourglass: '<path d="M7 3h10M7 21h10M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>',
+    calRange: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M7 15h4M13 15h4"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+    rows: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/>', lines: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    eyeOff: '<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.1 4.1M6.3 7.3C3.6 9 2 12 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    grid4: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    checklist: '<path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
     download: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', upload: '<path d="M12 16V5M7.5 9L12 4.5 16.5 9M5 20h14"/>', pushpin: '<path d="M9 3.5h6l-1 6 3 3.5v2H7v-2l3-3.5zM12 15v5.5"/>', tick: '<circle cx="12" cy="12" r="9"/><path class="ck" d="M8 12l3 3 5-6"/>'
   };
   const ic = (name, size, extra) => '<svg class="ic' + (size ? ' ' + size : '') + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + SVG[name] + '</svg>';
@@ -209,6 +215,7 @@
       S.prefs.messagerie = text(row.Inst_messagerie) === 'zimbra' ? 'zimbra' : '';
       S.prefs.notifLarge = NOTIF_LARGE.indexOf(text(row.Inst_notif_large)) >= 0 ? text(row.Inst_notif_large) : '';
       try { const list = JSON.parse(text(row.Inst_notif_programmes) || '[]'); S.prefs.notifProgs = Array.isArray(list) ? list.filter(x => typeof x === 'string' && x) : []; } catch (err) { S.prefs.notifProgs = []; }
+      S.prefs.recap = RC.parse(text(row.Inst_recap));
     } catch (err) {
       console.warn('Chargement des préférences Instances a échoué :', err.message);
     }
@@ -219,7 +226,7 @@
       await global.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, S.prefsRowId, {
         Inst_instance: S.prefs.instanceId ? String(S.prefs.instanceId) : '', Inst_seances: JSON.stringify(S.prefs.seances),
         Inst_etape: S.prefs.etape, Inst_vue_ensemble: S.prefs.vue, Inst_odj_vue: S.prefs.odjVue, Inst_cadre: JSON.stringify(S.prefs.cadre), Inst_tri_invites: S.prefs.invTri,
-        Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs)
+        Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs), Inst_recap: RC.serialize(S.prefs.recap)
       }]]);
     } catch (err) { console.warn('Enregistrement des préférences Instances a échoué :', err.message); }
   }
@@ -339,9 +346,13 @@
   function instSwitchHtml(V) {
     const { m, inst } = V;
     const shown = m.instancesMain.concat(m.instancesOthers.indexOf(inst) >= 0 ? [inst] : []);
-    let h = '<div class="instsw" role="radiogroup" aria-label="Instance">' + shown.map(i => i.id === inst.id
+    const rc = recapOn(); // « Récap » prend le badge bleu : aucune instance n'est alors cochée
+    let h = '<div class="instsw" role="radiogroup" aria-label="Instance">' + shown.map(i => i.id === inst.id && !rc
       ? '<button type="button" role="radio" aria-checked="true" class="inst-badge" data-instopt tabindex="0" title="Instance affichée">' + esc(i.nom) + '</button>'
       : '<button type="button" role="radio" aria-checked="false" class="inst-opt" data-instopt tabindex="-1" ' + da('inst-pick', { id: i.id }) + '>' + esc(i.nom) + '</button>').join('');
+    h += rc
+      ? '<button type="button" role="radio" aria-checked="true" class="inst-badge" data-instopt tabindex="0" title="Récap : les séances à venir des deux instances">' + ic('calRange', 's') + 'Récap</button>'
+      : '<button type="button" role="radio" aria-checked="false" class="inst-opt" data-instopt tabindex="-1" title="Récap : les séances à venir des deux instances" ' + da('recap-open') + '>' + ic('calRange', 's') + 'Récap</button>';
     h += '<div class="rel"><button type="button" class="ibtn instmore' + (isOpen('inst') ? ' on' : '') + '" title="Autres instances" aria-label="Autres instances" aria-haspopup="menu" aria-expanded="' + (isOpen('inst') ? 'true' : 'false') + '" ' + da('menu', { v: 'inst' }) + '>' + ic('more') + '</button>';
     if (isOpen('inst')) {
       h += '<div class="menu" data-inst-menu style="min-width:230px">' + (m.instancesOthers.length
@@ -398,6 +409,95 @@
       + '<button type="button" class="rbtn ghost" title="Paramétrage de l\'instance" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
     return h;
   }
+
+  // ---------------------------------------------------------------------------------------------
+  // Rendu — récap des instances à venir (Antoine, 30/11/2026 ; maquette A « Colonnes » + liens)
+  // ---------------------------------------------------------------------------------------------
+  // « Récap » est le 3e segment du choix d'instance du bandeau ; il remplace la ligne des étapes par l'horizon, la densité et deux interrupteurs
+  // (aucune ligne de plus). La page montre les séances à venir de CTO Innovation (colonne de gauche) et de Comité innovation (colonne de droite) sur
+  // une grille commune, avec les points déjà inscrits à l'ordre du jour ; la logique (cartes, liens, grille) est dans instances-recap.js.
+  // Les réglages (actif, horizon, densité, séances vides, liens) sont retenus par utilisateur : Preferences_Widget.Inst_recap.
+  function recapOn() { return !!S.prefs.recap.actif; }
+  const recapProgress = (inst, se) => {
+    const active = L.STEPS.filter(x => inst.cfg.steps.indexOf(x.key) >= 0);
+    return { done: active.filter(x => L.isValid(x.key, { seance: se, validations: se.validations })).length, total: active.length };
+  };
+  function recapView() {
+    const inst = currentInstance();
+    return { m: S.model, inst, cfg: inst && inst.cfg, s: null, today: todayIso(), recap: true };
+  }
+  function recapBandHtml(V) {
+    const o = S.prefs.recap;
+    const seg = (act, v, on, label, icon, title) => '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (title ? ' title="' + esc(title) + '"' : '') + ' ' + da(act, { v }) + '>' + (icon ? ic(icon, 's') : '') + label + '</button>';
+    const tog = (act, on, label, icon, title) => '<button type="button" class="pillbtn ghost tog' + (on ? ' on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(title) + '" ' + da(act) + '>' + ic(icon, 's') + label + '</button>';
+    return '<section class="band" aria-label="Instances et horizon">' + instSwitchHtml(V)
+      + '<div class="seg" role="group" aria-label="Horizon">' + seg('recap-hz', '6', o.horizon === 6, '6 mois') + seg('recap-hz', '12', o.horizon === 12, '12 mois') + '</div>'
+      + '<div class="seg" role="group" aria-label="Densité des séances">' + seg('recap-dens', 'detail', o.dens === 'detail', 'Détail', 'rows') + seg('recap-dens', 'compact', o.dens === 'compact', 'Compact', 'lines') + '</div>'
+      + tog('recap-vides', o.vides, 'Séances vides', o.vides ? 'eye' : 'eyeOff', 'Afficher ou masquer les séances sans point inscrit')
+      + tog('recap-liens', o.liens, 'Liens', 'link', 'Relier les points qui partagent un projet : face à face dans le même mois, trait pointillé sinon')
+      + '<span class="sp"></span><button type="button" class="rbtn ghost" title="Paramétrage de l\'instance ' + esc(V.inst.nom) + '" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
+  }
+  function recapCellHtml(c, dens) {
+    const at = (col, row, extra) => ' style="grid-column:' + col + ';grid-row:' + row + (extra || '') + '"';
+    if (c.t === 'month') return '<div class="rcm"' + at('1 / 8', c.row) + '><span>' + esc(c.label) + '</span><i></i></div>';
+    if (c.t === 'face') return '<i class="rcface"' + at('2 / 7', c.row) + '></i>';
+    if (c.t === 'lane') return '<i class="rclane"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
+    if (c.t === 'end') {
+      const bar = c.side === 0 ? 'rcbar0' : 'rcbar1';
+      return '<div class="rcend"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
+    }
+    const card = c.card, nx = card.isNext ? ' nx' : '', col = RC.COLS[c.side];
+    const go = (extra) => da('recap-go', Object.assign({ inst: card.instId, id: card.seanceId }, extra || {}));
+    const num = esc(card.num || '?');
+    if (c.t === 'fill') return '<div class="rcc rcard' + nx + '"' + at(col, c.row) + '></div>';
+    if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + '"' + at(col, c.row) + '></div>';
+    if (c.t === 'none') {
+      return '<div class="rcc rcard rcr' + nx + '"' + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
+    }
+    if (c.t === 'hdr') {
+      const p = card.prog, st = p.total > 0 && p.done >= p.total ? ' ok' : (p.done > 0 ? ' part' : '');
+      return '<div class="rcc rcard rch' + nx + '"' + at(col, c.row) + '>'
+        + '<button type="button" class="rcopen" title="Ouvrir la séance" aria-label="Ouvrir ' + esc(card.instName) + ' n°' + num + ', ' + esc(card.dateLong) + '" ' + go() + '>'
+        + '<span class="rctile' + nx + '"><span>' + esc(card.dow) + '</span><b>' + card.day + '</b><span>' + esc(card.mon) + '</span></span>'
+        + '<span class="rcinfo"><span class="rcl1"><strong>n°' + num + '</strong>' + (card.isNext ? '<span class="rctag">Prochaine</span>' : '') + '</span>'
+        + '<span class="rcl2"><span class="rcck">' + ic('clock', 's') + esc(card.hours) + '</span>'
+        + '<span class="rcload" title="Temps occupé par les points inscrits"><span class="rcgauge"><i class="' + (card.load.over ? 'over' : '') + '" style="width:' + card.load.pct + '%"></i></span>' + esc(card.load.txt) + '</span></span></span></button>'
+        + '<span class="rcprog' + st + '" title="Étapes validées">' + ic('grid4', 's') + p.done + '/' + p.total + '</span>'
+        + (card.hasPts ? '<button type="button" class="rcfold' + (card.expanded ? '' : ' shut') + '" aria-expanded="' + (card.expanded ? 'true' : 'false') + '" aria-label="' + (card.expanded ? 'Replier' : 'Déplier') + ' l\'ordre du jour" title="' + (card.expanded ? 'Replier' : 'Déplier') + ' l\'ordre du jour" ' + da('recap-fold', { id: card.key }) + '>' + ic('chevron') + '</button>' : '') + '</div>';
+    }
+    // point ou sous-point
+    const r = c.r, title = r.title || 'Titre du point';
+    const tip = (r.sub ? 'Sous-point · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.acro).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
+    const projs = r.projs.map(x => '<span class="rctg rcproj">' + esc(x.acro) + '</span>').join('');
+    const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
+    const body = dens === 'compact'
+      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
+      : '<button type="button" class="rcp n-' + esc(r.nature) + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
+        + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
+        + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + projs + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
+    return '<div class="rcc rcard rcr' + nx + (r.sub ? ' sub' : '') + '"' + at(col, c.row) + '>' + body + '</div>';
+  }
+  function recapGridHtml(V) {
+    const o = S.prefs.recap, sides = V.m.instancesMain.slice(0, 2);
+    const cards = RC.buildCards(V.m, { today: V.today, horizon: o.horizon, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
+    const grid = RC.layout(cards, { liens: o.liens });
+    const head = side => {
+      const list = cards.filter(c => c.side === side), inst = sides[side];
+      return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
+        + (inst ? '<span class="rcstat" title="Séances à venir sur l\'horizon">' + ic('cal', 's') + plural(list.length, 'séance', 'séances') + '</span>'
+          + '<span class="rcstat" title="Points inscrits à l\'ordre du jour, sous-points compris">' + ic('checklist', 's') + plural(list.reduce((n, c) => n + c.nPts, 0), 'point', 'points') + '</span>' : '') + '</header></div>';
+    };
+    return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="Séances à venir de ' + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
+      + (cards.length ? grid.cells.map(c => recapCellHtml(c, o.dens)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">Aucune séance sur cet horizon</div>') + '</div></div>';
+  }
+  // Ouvre une séance de l'une des deux instances à l'étape « Ordre du jour » (le point cliqué est amené à l'écran, sous-points dépliés).
+  function recapOpenSeance(instId, seanceId, ptId, parentId) {
+    S.prefs.recap.actif = false; S.prefs.instanceId = Number(instId); S.prefs.seances[Number(instId)] = Number(seanceId); S.prefs.etape = 'odj'; S.ui.menu = null;
+    if (parentId) S.ui.subs[Number(parentId)] = true;
+    S.ui.recapScroll = Number(ptId) || 0;
+    render(); savePrefs();
+  }
+  function recapSet(patch) { Object.assign(S.prefs.recap, patch); S.ui.menu = null; render(); savePrefs(); }
 
   // ---------------------------------------------------------------------------------------------
   // Rendu — vue d'ensemble
@@ -1429,6 +1529,12 @@
   function buildMain() {
     if (!S.loaded) return withPrefix('<div class="loading">' + (S.errorHtml || esc(S.error || 'Chargement…')) + '</div>');
     if (!S.model.instances.length) return withPrefix('<div class="loading">Aucune instance dans la table Instances de Grist.</div>');
+    if (recapOn()) {
+      // Récap : ni séance affichée ni visionneuse (S.view.s vide : GFS, la relecture et l'invitation sont libérés) ; tout vient du modèle
+      const RV = S.view = recapView();
+      return fillHelp(withPrefix('<div class="wrap" style="display:flex;flex-direction:column;gap:12px">' + recapBandHtml(RV) + recapGridHtml(RV)
+        + (S.ui.menu && MODAL_MENUS.indexOf(S.ui.menu) < 0 ? '<div class="backdrop" ' + da('menu-close') + '></div>' : '') + (S.ui.settings ? settingsHtml(RV) : '') + '</div>'));
+    }
     const V = computeView();
     S.view = V;
     let h = '<div class="wrap" style="display:flex;flex-direction:column;gap:12px">' + bandHtml(V);
@@ -1460,6 +1566,10 @@
     if (focus && active && !main.contains(active)) focus.focus();
     const again = back && main.querySelector(back); if (again) again.focus();
     autosizeTitles();
+    if (S.ui.recapScroll) { // arrivée depuis le récap : le point cliqué est amené à l'écran (une seule fois)
+      const pt = main.querySelector('.in-pt[data-pt="' + S.ui.recapScroll + '"]');
+      if (pt) { S.ui.recapScroll = 0; if (pt.scrollIntoView) pt.scrollIntoView({ block: 'center' }); }
+    }
     renderViewer();
     syncReviewDoc();
     syncInvitation();
@@ -1930,7 +2040,16 @@
     'step': (el) => setStep(el.dataset.v),
     'vue': (el) => { S.prefs.vue = el.dataset.v; render(); savePrefs(); },
     'odj-vue': (el) => { if (ODJ_VUES.indexOf(el.dataset.v) < 0) return; S.prefs.odjVue = el.dataset.v; render(); savePrefs(); },
-    'inst-pick': el => { const id = Number(el.dataset.id); S.ui.menu = null; if (S.prefs.instanceId !== id) { S.prefs.instanceId = id; render(); savePrefs(); } else render(); },
+    'inst-pick': el => { const id = Number(el.dataset.id), fromRecap = recapOn(); S.ui.menu = null; S.prefs.recap.actif = false; if (S.prefs.instanceId !== id || fromRecap) { S.prefs.instanceId = id; render(); savePrefs(); } else render(); },
+    // récap des instances à venir
+    'recap-open': () => recapSet({ actif: true }),
+    'recap-hz': el => { const n = Number(el.dataset.v); if (RC.HORIZONS.indexOf(n) >= 0) recapSet({ horizon: n }); },
+    'recap-dens': el => { if (RC.DENSITIES.indexOf(el.dataset.v) >= 0) recapSet({ dens: el.dataset.v }); },
+    'recap-vides': () => recapSet({ vides: !S.prefs.recap.vides }),
+    'recap-liens': () => recapSet({ liens: !S.prefs.recap.liens }),
+    'recap-fold': el => { const k = el.dataset.id; S.ui.recapFolded[k] = !S.ui.recapFolded[k]; S.ui.menu = null; render(); },
+    'recap-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
+    'recap-add': el => { recapOpenSeance(el.dataset.inst, el.dataset.id, 0, 0); if (S.view && S.view.s) addPoint(S.view, null); },
     'seance-pick': (el, V) => { S.prefs.seances[V.inst.id] = Number(el.dataset.id); S.prefs.etape = 'macro'; S.ui.menu = null; render(); savePrefs(); },
     'seance-new': (el, V) => newSeance(V),
     'time-pick': (el, V) => {
@@ -2139,7 +2258,7 @@
     const handler = CLICK[el.dataset.act]; if (!handler) return;
     const V = currentView(); if (!V || !V.inst) return;
     if (el.disabled) return;
-    if (V.s || el.dataset.act === 'inst-pick' || (el.dataset.act === 'menu' && el.dataset.v === 'inst') || el.dataset.act === 'seance-new' || el.dataset.act.indexOf('settings') === 0 || el.dataset.act.indexOf('cfg-') === 0 || el.dataset.act === 'menu-close') handler(el, V);
+    if (V.s || el.dataset.act === 'inst-pick' || (el.dataset.act === 'menu' && el.dataset.v === 'inst') || el.dataset.act === 'seance-new' || el.dataset.act.indexOf('recap-') === 0 || el.dataset.act.indexOf('settings') === 0 || el.dataset.act.indexOf('cfg-') === 0 || el.dataset.act === 'menu-close') handler(el, V);
   }
   function onChange(e) {
     const el = e.target.closest('[data-chg]');
@@ -2298,8 +2417,8 @@
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
-      S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [] }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv() };
+      S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }; S.prefsRowId = null; S.personId = 0;
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0 };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
