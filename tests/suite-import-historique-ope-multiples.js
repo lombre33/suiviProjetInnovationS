@@ -348,13 +348,14 @@
       });
     });
 
-    it('l\'OPE déjà rangée dans un projet de Grist ne fait pas retrouver ce projet à un autre projet qui la partage : nouveau, pas « sûr »', function () {
+    it('l\'OPE déjà rangée dans un projet de Grist ne fait pas retrouver ce projet à un autre projet qui la partage : nouveau, pas « sûr » (seul celui de même nom la porte)', function () {
       const projets = [{ id: 10, Projet: 'Encadrement doctoral', Programme: 1, Ligne_OPE: ['L', 1] }];
       const b = build({ journal: THREE(), projets, lignes: [{ id: 1, N_OPE: 'OPE-RH' }] });
       const by = name => b.matches.get(b.entries.find(e => e.name === name).key);
       assertEqual(by('Plateforme de calcul').status, 'new', 'B n\'est pas fusionné dans A à cause de l\'OPE partagée');
       assertEqual(by('Veille réglementaire').status, 'new');
-      assertEqual(by('Encadrement doctoral').status, 'maybe', 'A est retrouvé par son nom, à confirmer');
+      // 30/11/2026 : A porte déjà la ligne partagée ET a le même nom exact : « sûr » (à la relecture d'un projet écrit, c'était « à confirmer » par le seul nom : voir suite-import-relecture.js).
+      assertEqual(by('Encadrement doctoral').status, 'sure', 'A est retrouvé par son nom exact ET son OPE déjà rattachée');
       assertEqual(by('Encadrement doctoral').projectId, 10);
     });
 

@@ -526,6 +526,18 @@
       const candidates = Array.from(byOpe.keys()).map(id => candidateOf(ctx.projects.find(p => p.id === id), 1, 'N° OPE'));
       return { status: 'conflict', rung: 1, projectId: null, candidates, reason: 'Les N° OPE de ce projet sont déjà dans plusieurs projets de Grist' };
     }
+    // 1 bis. Aucune OPE propre au projet (OPE RH ou partagées seulement) : son nom exact suffit quand TOUTES les OPE de l'export sont déjà dans ce même projet de Grist.
+    // 30/11/2026 (Antoine : « 25 projets "à régler" sont apparus d'un coup » après l'écriture de 186) : un projet créé par l'import avec seulement des OPE partagées n'était
+    // retrouvé, à la relecture, que par son nom : « à confirmer » alors qu'il venait d'être écrit. Nom exact + OPE déjà rattachées = deux indices, pas un seul.
+    if (entry.opes.length) {
+      const holds = (project, ope) => (ctx.ligneIdsByKey.get(ope.key) || []).some(id => (ctx.projectsByLigne.get(id) || []).includes(project.id));
+      const exactName = normalize(entry.name);
+      const holders = exactName ? ctx.projects.filter(p => p.nName && p.nName === exactName && entry.opes.every(ope => holds(p, ope))) : [];
+      if (holders.length === 1) {
+        return { status: 'sure', rung: 1, byName: true, projectId: holders[0].id, candidates: [candidateOf(holders[0], 1, 'même nom + N° OPE')], project: ctx.projectById.get(holders[0].id),
+          reason: `Même nom et N° OPE ${unique(entry.opes.map(ope => ope.ope)).join(', ')} (partagé) déjà dans ce projet` };
+      }
+    }
     // 2. N° décision déjà cité par un projet
     const decisions = entry.decisions.map(opeKey).filter(key => key.length >= 5);
     if (decisions.length) {
@@ -1322,7 +1334,86 @@
     return { available: true, rows, projects, extra, gaps, projectGaps: projects.filter(p => p.status !== 'ok').length, total: { export: totalExport, detail: totalDetail, diffAE: totalExport.ae - totalDetail.ae, diffCP: totalExport.cp - totalDetail.cp } };
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  // Bilan d'une écriture (30/11/2026, Antoine : « je n'ai pas de bilan… que quand ça reload ça me fasse un feedback des ajouts, réussite, échec, soucis en plus »).
+  // Construit APRÈS la relecture de Grist : pour chaque projet écrit, le tableau relu doit le montrer « déjà à jour » (rien d'autre à écrire, aucune anomalie, montants
+  // retrouvés dans Lignes_OPE) ; sinon la cause est dite. Les projets devenus « à régler » sans avoir été écrits (et qui ne l'étaient pas avant) sont listés à part.
+  // Pur et sérialisable (JSON) : la page le garde dans le navigateur pour le montrer encore après un rechargement.
+  // ---------------------------------------------------------------------------------------------------------------
+  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin', stat: 'statut' };
+  const amountOnly = fields => Object.keys(fields || {}).filter(col => AMOUNT_IDS.has(col) && !AMOUNT_META.includes(col));
+  const amountLabel = col => (AMOUNT_COLUMNS.find(item => item.id === col) || { label: col }).label;
+
+  // Pourquoi un projet du tableau est « à régler » ou n'est pas « déjà à jour » : les causes, en une phrase.
+  function rowCause(row) {
+    if (!row) return 'projet introuvable dans le tableau relu';
+    const causes = [];
+    if (row.state === 'tbd') causes.push((row.match.status === 'conflict' ? 'à trancher : ' : 'à confirmer : ') + (row.match.reason || 'rapprochement avec un projet de Grist'));
+    Object.keys(row.cells).forEach(k => { const c = row.cells[k]; if (c.state === 'bad') causes.push(`${CELL_LABEL[k] || k}${c.raw == null || c.raw === '' ? '' : ' « ' + c.raw + ' »'} : ${c.err}`); });
+    row.lines.forEach(line => {
+      if (line.conflict && !line.conflict.resolved) causes.push(`N° OPE ${line.ope} déjà dans « ${line.conflict.owner} »`);
+      else if (line.state === 'bad') causes.push(`structure de ${line.ope}${line.cell.raw == null || line.cell.raw === '' ? '' : ' « ' + line.cell.raw + ' »'} : ${line.cell.err}`);
+    });
+    if (!causes.length && row.state === 'add') causes.push('ce projet n\'est pas retrouvé dans Grist après l\'écriture (il serait créé à nouveau)');
+    if (!causes.length && row.state !== 'same') causes.push('encore des écritures à faire');
+    return causes.join(' ; ');
+  }
+
+  // Ce que le plan écrit, projet par projet (clé de l'export) : action sur le projet, lignes OPE créées / complétées, montants par N° OPE.
+  function writtenByEntry(plan, table) {
+    const names = new Map(table.rows.map(row => [row.key, row.entry.name]));
+    const byKey = new Map();
+    plan.phase1.concat(plan.phase2).forEach(op => {
+      if (!op.entry) return;
+      if (!byKey.has(op.entry)) byKey.set(op.entry, { key: op.entry, name: names.get(op.entry) || op.entry, projet: '', opesCreees: 0, opesCompletees: 0, montants: [] });
+      const item = byKey.get(op.entry);
+      if (op.table === 'Projets') item.projet = op.kind === 'add' ? 'créé' : 'complété';
+      else if (op.table === 'Lignes_OPE') {
+        if (op.kind === 'add') item.opesCreees++; else item.opesCompletees++;
+        const cols = amountOnly(op.fields);
+        if (cols.length) item.montants.push({ ope: String(op.label || '').replace(/^OPE /, ''), valeurs: cols.map(col => [amountLabel(col), op.fields[col]]) });
+      }
+    });
+    return byKey;
+  }
+
+  function buildBilan({ plan, tableBefore, tableAfter, result, error, at }) {
+    const written = result ? writtenByEntry(plan, tableBefore) : new Map(); // sans résultat d'écriture (échec avant d'écrire), rien n'a été écrit
+    const failure = result && result.error ? result.error : error;
+    const isRed = row => row.state !== 'skip' && (row.state === 'tbd' || !!row.anomalies);
+    const redBefore = new Set(tableBefore.rows.filter(isRed).map(row => row.key));
+    const after = new Map(tableAfter.rows.map(row => [row.key, row]));
+    const count = list => (list ? list.length : 0);
+    const made = result ? {
+      projetsCrees: count(result.ajouts.Projets), projetsCompletes: count(result.modifs.Projets), opesCreees: count(result.ajouts.Lignes_OPE), opesCompletees: count(result.modifs.Lignes_OPE),
+      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, textesEcrits: plan.counts.textesEcrits
+    } : null;
+    const items = [], problems = [];
+    let clean = 0, montantsVerifies = 0, montantsAbsents = 0;
+    written.forEach(item => {
+      const row = after.get(item.key);
+      const pending = row ? row.lines.map(line => ({ ope: line.ope, fields: amountFields(line.amounts, line.ligne) })).filter(x => x.fields && amountOnly(x.fields.fields).length) : [];
+      const wanted = item.montants.length;
+      montantsVerifies += Math.max(0, wanted - pending.length); montantsAbsents += Math.min(wanted, pending.length);
+      const fine = !!row && row.state === 'same' && !row.anomalies && !pending.length;
+      if (fine) clean++;
+      else {
+        const why = row && (row.state !== 'same' || row.anomalies) ? rowCause(row) : `montants de ${pending.map(x => x.ope).join(', ')} absents de Lignes_OPE après l'écriture`;
+        problems.push({ kind: 'ecrit', name: item.name, cause: why });
+      }
+      items.push({ name: item.name, projet: item.projet, opesCreees: item.opesCreees, opesCompletees: item.opesCompletees, montants: item.montants, ok: fine });
+    });
+    // Devenus « à régler » sans avoir été écrits, alors qu'ils ne l'étaient pas avant l'écriture.
+    tableAfter.rows.filter(row => isRed(row) && !redBefore.has(row.key) && !written.has(row.key)).forEach(row => problems.push({ kind: 'nouveau', name: row.entry.name, cause: rowCause(row) }));
+    return {
+      v: 1, at: at || new Date().toISOString(), lot: result ? result.lot : '', error: failure ? String(failure.message || failure) : '', journalError: !!(result && result.journalError), made,
+      written: written.size, clean, montants: { ecrits: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), verifies: montantsVerifies, absents: montantsAbsents },
+      problems, left: tableAfter.todo, total: tableAfter.projects, items: items.slice(0, 400), itemsCut: Math.max(0, items.length - 400)
+    };
+  }
+
   global.ImportHistoriqueLogic = {
+    rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
