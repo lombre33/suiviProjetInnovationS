@@ -937,7 +937,7 @@
     it('le statut d\'un projet : choisir un projet de Grist, en créer un, ou l\'écarter ; « Autre projet… » attend le choix', async function () {
       await setup();
       openCell(KEY.gamma + '|status');
-      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
+      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Créer une ligne fille (prolongation, réattribution) d\'un projet de Grist…', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
       assertTrue(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets reste cachée');
       pickIn(KEY.gamma + '|status', 'p:12'); okEdit();
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'mod', 'confirmé : le projet est complété');

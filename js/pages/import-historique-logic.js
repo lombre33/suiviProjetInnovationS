@@ -437,6 +437,7 @@
   // prendre en compte la case type partout ») : Projets.Type_projet (Projet par défaut, Ingénierie création / renouvellement, Réattribution, Prolongation, MyPhD+). Une
   // réattribution ou une prolongation est une ligne de plus du même projet : ce n'est PAS un doublon, elle n'est jamais fusionnée avec la ligne initiale. `typeTag` est le
   // libellé montré à côté du nom pour les distinguer (vide pour un « Projet » ordinaire) ; une ligne « dérivée » ne passe jamais avant la ligne initiale à égalité de nom.
+  const PARENT_COLUMN = 'Projet_Parent_le_cas_echeant_'; // colonne Ref:Projets du Grist d'Antoine : la ligne mère d'une prolongation ou d'une réattribution
   const TYPE_LABELS = { 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+' };
   const DERIVED_TYPES = ['reattribution', 'prolongation'];
   const typeKey = value => text(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
@@ -630,6 +631,8 @@
     if (match.status === 'blocked') return { action: 'skip', reason: 'blocked', confirmed: true };
     if (d.mode === 'skip') return { action: 'skip', reason: 'skipped', confirmed: true };
     if (d.mode === 'new') return { action: 'create', confirmed: true };
+    // Ligne fille (30/11/2026, Antoine : « pouvoir rattacher à un projet parent/fils ») : un projet créé comme prolongation / réattribution d'un projet de Grist, relié par Projets.Projet_Parent_le_cas_echeant_.
+    if (d.mode === 'child') return d.parentId ? { action: 'create', confirmed: true, parentId: Number(d.parentId) } : { action: 'pending', confirmed: false };
     if (d.mode === 'other' && !d.projectId) return { action: 'pending', confirmed: false }; // « Autre projet… » choisi, projet pas encore désigné
     if (d.mode === 'project' && d.projectId) return { action: 'link', projectId: Number(d.projectId), confirmed: d.confirmed !== false };
     if (match.status === 'sure') return { action: 'link', projectId: match.projectId, confirmed: true };
@@ -696,6 +699,9 @@
     const shownProject = target || (unresolved && match.projectId ? ctx.projectById.get(match.projectId) || null : null);
     const isNewHere = !shownProject;
     const typeEdit = text(edits.get(key + '|type')), typeNow = shownProject ? text(shownProject.Type_projet) : '';
+    const parent = decision.parentId ? ctx.projectById.get(Number(decision.parentId)) : null;
+    row.parentId = parent ? Number(parent.id) : null;
+    row.parent = parent ? ctx.projects.find(p => p.id === Number(parent.id)) || null : null;
     row.type = { edit: typeEdit || null, g: typeNow, write: !skip && !!typeEdit && (!shownProject || typeEdit !== typeNow) };
     const g = shownProject ? {
       name: text(shownProject.Projet) || null, acr: text(shownProject.Acronyme) || null, prog: programmeLabelOf(ctx, shownProject.Programme),
@@ -959,6 +965,7 @@
         const texts = ctx.withTexts ? textFields(row) : null;
         if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
         if (row.type.write) fields.Type_projet = row.type.edit;
+        if (row.parentId) fields[PARENT_COLUMN] = row.parentId;
         fields.comentaire_general_Suivi_projet = CREATED_NOTE;
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
@@ -1263,7 +1270,7 @@
 
   global.ImportHistoriqueLogic = {
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
-    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES,
+    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
