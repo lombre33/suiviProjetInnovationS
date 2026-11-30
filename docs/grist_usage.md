@@ -1075,6 +1075,23 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   ouvrir une autre case aussi. Le choix en cours est gardé dans `state.editDraft` (rendu intermédiaire) ; « Autre projet… » ne montre la liste de tous les projets
   qu'une fois retenu, et Valider reste grisé jusqu'à ce qu'un projet soit choisi. Un choix validé reste une étape de l'historique (Ctrl+Z). Les listes de nature des
   décisions (`data-ih-type="kind"`), qui ne sont pas des cases à ouvrir, restent immédiates. Tests : `okEdit()` / `fixCell()` dans `suite-import-historique.js`.
+- **Programme inconnu : suggestion en haut, ou renommer le programme de Grist comme UB Invest** (30/11/2026, demande d'Antoine). Quand la valeur d'une case est inconnue
+  de Grist mais qu'un libellé proche existe (`matchLabel`, ≥ 0,75), le panneau d'édition met la **suggestion en tête de liste** (groupe « Suggestion », rien de présélectionné),
+  puis, pour un programme, **« Renommer « X » en « Y », comme UB Invest »** (`__rename:<id>`), puis tous les autres. Choisir le renommage + Valider range un choix
+  `rename-programme|<id>` → nom de l'export dans `state.edits` (annulable, dans le brouillon) : le tableau voit aussitôt le programme sous son nouveau nom (`applyRenames` :
+  toutes les cellules qui disent pareil deviennent valides, sans « appliquer aux autres » ; celles qui disent encore l'ancien nom deviennent inconnues), et `planFromTable`
+  ajoute en tête de `phase1` une modification de **`Programmes.Programme`** avec l'ancien nom en `before` (`counts.programmesRenommes`, rappelée dans la fenêtre « Écrire dans
+  Grist »). Rien n'est écrit avant « Écrire » ; le journal (`Table_modifiee = Programmes`) permet d'annuler le lot (`state.tables.Programmes` est lu pour `planUndo`, qui
+  refuse si le nom a changé depuis). Pas proposé si la colonne `Programmes.Programme` est une formule (`ctx.canRename`). **Noms de programmes en dur : aucun** dans le code (le libellé ne
+  sert qu'à l'affichage ; les liens passent par l'identifiant) ; seuls les filtres Programme enregistrés par utilisateur gardent des libellés (un ancien nom n'y correspond plus : à
+  re-choisir), et d'éventuelles formules ou filtres écrits côté Grist qui testeraient le texte du programme.
+- **Rapprochement : un acronyme passe-partout ne rapproche jamais** (30/11/2026, ligne #155 « Projet 24 heures de l'innovation X Keolis » rapprochée du projet test « NomProjetTest » à
+  90 % parce que son acronyme est « [projet] » et que le mot « projet » est dans le nom de l'export). `isGenericAcronym` : un acronyme entre crochets (modèle non rempli) ou réduit à un
+  mot courant (`projet`, `test`, `nom`, `acronyme`, `exemple`, `tbd`…) est ignoré (`nAcr` vide) ; le projet reste retrouvé par ses N° OPE, ses N° de décision ou son nom.
+  La recherche de la page porte aussi sur le nom du projet de Grist rapproché (taper « NomProjetTest » liste tout ce qu'il attire).
+- **Statut d'un projet existant : « valeur de Grist, inchangée »** (30/11/2026, Antoine s'étonnait d'un « En attente des dispo des fonds » sur un projet de 2024). L'import ne propose un
+  statut que pour un projet CRÉÉ (selon la date de fin) ; sur un projet de Grist, la case montre la valeur de Grist (« En attente des dispo des fonds » est le statut par défaut de la
+  modale projet) avec la mention et l'info-bulle, et ne l'écrit jamais.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date
