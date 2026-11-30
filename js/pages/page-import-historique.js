@@ -61,7 +61,7 @@
     await CoreGrist.ready();
     const [projets, lignes, programmes, structures, detail, journal, lots] = await Promise.all(
       ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE].map(readTable));
-    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], [L.DETAIL_TABLE]: detail || [] };
+    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], [L.DETAIL_TABLE]: detail || [] };
     state.detail = detail || [];
     state.journal = journal || [];
     state.lots = lots || [];
@@ -393,7 +393,7 @@
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
     const entry = row.entry;
-    return L.normalize([entry.name, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
+    return L.normalize([entry.name, row.cells.name.v, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -506,7 +506,12 @@
   }
   // Un choix dans une liste est montré en LISTE OUVERTE (toutes les valeurs d'un coup, grande, lisible) dans le panneau d'édition : il ne s'applique qu'au clic sur Valider
   // (ou Entrée, ou double-clic sur une valeur). Rien n'est sélectionné d'avance quand la case n'a pas de valeur déjà choisie.
-  const listbox = (attrs, options, selected) => `<select size="${Math.min(Math.max(options.length, 3), 8)}" ${attrs}>${options.map(([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
+  // Les entrées sont [valeur, libellé HTML], ou { group: 'titre', items: [...] } pour un groupe titré (suggestion, puis tous les autres).
+  const listbox = (attrs, options, selected) => {
+    const rows = options.reduce((n, o) => n + (o.group ? o.items.length + 1 : 1), 0);
+    const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
+    return `<select size="${Math.min(Math.max(rows, 3), 9)}" ${attrs}>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
+  };
   function editorHtml(cell) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
@@ -515,7 +520,15 @@
     if (cell.state === 'conf') {
       control = listbox(attrs, [[cell.g, `Garder Grist : ${esc(shownValue(cell.kind, cell.g))}`], [cell.alt, `Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}`]], null);
     } else if (options && options.length) {
-      control = listbox(attrs, options.map(o => [o, esc(o) + (o === cell.hint ? ' · suggestion' : '')]).concat([['__none', 'Ne pas renseigner']]), cell.v);
+      const all = options.map(o => [o, esc(o)]), near = cell.state === 'bad' && cell.hint ? options.find(o => o === cell.hint) : null;
+      if (near) {
+        // Valeur inconnue avec un libellé proche (30/11/2026) : la suggestion passe EN HAUT de la liste ; pour un programme, on propose aussi de renommer celui de Grist
+        // comme UB Invest l'appelle. Rien n'est présélectionné : choisir la suggestion reste un geste, puis Valider.
+        const programme = cell.kind === 'prog' && state.ctx.canRename ? state.ctx.programmeList.find(p => p.label === near) : null;
+        const top = [[near, `${esc(near)} · suggestion`]];
+        if (programme && cell.e) top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(cell.e)} », comme UB Invest`]);
+        control = listbox(attrs, [{ group: programme ? 'Suggestion' : 'Suggestion (libellé proche)', items: top }, { group: 'Tous les autres', items: all.filter(([value]) => value !== near).concat([['__none', 'Ne pas renseigner']]) }], null);
+      } else control = listbox(attrs, all.concat([['__none', 'Ne pas renseigner']]), cell.v);
     } else if (cell.kind === 'start' || cell.kind === 'end') {
       control = DateInput.markup({ cls: 'ih-in ih-big', iso: cell.v || '', aria: L.KIND_LABEL[cell.kind], attrs: `data-ih-in="${id}" data-ih-type="cell"` });
     } else {
@@ -529,11 +542,14 @@
     if (cell.v == null || cell.v === '') return '<span class="v ih-faint">—</span>';
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>`;
     if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
+    // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
+    if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.hint)}</small>` : ''}`;
     return html;
   }
   const cellTitle = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
-    + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '');
+    + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
+    + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
 
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id;
@@ -734,8 +750,11 @@
       if (!editor || !editor.value) { editHint('Choisis le projet dans la liste.'); return; }
     } else if (editor.tagName === 'SELECT' && !editor.value) { editHint('Choisis une valeur dans la liste, ou Annule.'); return; }
     if (editor.hasAttribute('data-dp') && DateInput.iso(editor) === null) { editHint('Date incomplète : jj/mm/aaaa.'); return; }
+    const renaming = editor.value.startsWith && editor.value.startsWith('__rename:') ? state.ctx.programmeById.get(Number(editor.value.slice(9))) : null;
+    const exportName = renaming ? (state.table.cellIndex.get(editor.getAttribute('data-ih-in')) || {}).e : '';
     if (recordChoices(choiceLabel(editor), () => commit(editor))) { state.editing = null; state.editDraft = null; }
     recompute(); render();
+    if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
 
   // Réattributions regroupées sous leur projet (26/11/2026) : la première décision d'une OPE (la plus ancienne) est l'initiale, les suivantes
@@ -805,10 +824,10 @@
 
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
     const note = state.flash || footNote();
-    const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : 'Rien à écrire';
+    const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
       <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
@@ -1500,6 +1519,7 @@
     } else {
       if (value === '' && editor.tagName === 'SELECT') return false;
       if (value === '') state.edits.delete(id); // champ vidé : retour à la valeur de l'export
+      else if (value.startsWith('__rename:')) { if (!L.renameProgramme(state.table, state.edits, id, Number(value.slice(9)))) return false; } // le programme de Grist prend le nom d'UB Invest à l'écriture
       else L.applyChoice(state.table, state.edits, id, value, state.applyAll);
     }
     state.ack = false;

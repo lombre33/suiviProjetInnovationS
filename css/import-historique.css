@@ -93,6 +93,7 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 @keyframes ih-flash { 0%,60% { outline:3px solid var(--ih-bad); outline-offset:-3px; } 100% { outline-color:transparent; } }
 .ih-t td.c .v { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
 .ih-t td.c-bad .v { color:var(--ih-bad); font-weight:700; }
+.ih-t td small.src { color:var(--text-faint); font-weight:500; }
 .ih-t td small.err, .ih-ln small.err { color:var(--ih-bad); font-weight:700; }
 .ih-t td small.alt, .ih-ln small.alt, .ih-t td small.hint, .ih-ln small.hint { color:var(--ih-maybe); font-weight:700; }
 .ih-t td small, .ih-ln small { display:block; font-size:11px; line-height:1.25; margin-top:1px; }
