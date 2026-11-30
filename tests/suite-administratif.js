@@ -97,7 +97,12 @@
     });
   });
 
-  describe('Administratif — partenaires (barres de progression par statut)', function () {
+  describe('Administratif — partenaires (barre de signature en 3 segments étiquetés)', function () {
+    // Segment `segment` (1 = Relu, 2 = Signature, 3 = Signé) de la barre du signataire n° `partner` (0 = UB).
+    const segs = (card, partner) => Array.from(card.querySelectorAll('.admin-partner-pill')[partner].querySelectorAll('[data-partner-seg]'));
+    const partnerWrite = column => window.__TEST_CALLS__.find(c => c.type === 'UpdateRecord' && c.table === 'Projets' && column in c.fields);
+    const states = (card, partner) => segs(card, partner).map(btn => btn.getAttribute('aria-pressed') === 'true');
+
     it('affiche l\'UB en premier puis un partenaire par référence Etablissement, pas de progression = "Non relu"', async function () {
       await loadFixtureState();
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
@@ -105,20 +110,77 @@
       assertEqual(pills.length, 3, 'CONVENTIX doit avoir 3 pastilles : UB + CNRS + INSERM');
       assertEqual(pills[0].querySelector('.admin-partner-name').textContent, 'UB', 'UB doit être la première pastille');
       // partenaire_2 (INSERM) n'a pas de colonne renseignée → doit retomber sur
-      // "Non relu" par défaut (barre à 0%), pas planter.
+      // "Non relu" par défaut (aucun segment rempli), pas planter.
       assertTrue(pills[2].title.includes('Non relu'), 'INSERM sans statut renseigné doit afficher "Non relu"');
-      assertEqual(pills[2].querySelector('.admin-partner-fill').style.width, '0%', 'barre de progression vide pour "Non relu"');
+      assertDeepEqual(states(card, 2), [false, false, false], 'barre vide pour "Non relu"');
     });
 
-    it('un clic sur une pastille fait avancer le statut du partenaire et écrit la colonne Grist exacte', async function () {
+    it('chaque signataire a une barre de 3 segments étiquetés Relu / Signature / Signé, remplis jusqu\'à son statut', async function () {
+      await loadFixtureState(); // CONVENTIX : UB « Relu », CNRS « en cours de signature », INSERM sans statut
+      const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
+      [0, 1, 2].forEach(partner => assertDeepEqual(segs(card, partner).map(btn => btn.textContent), ['Relu', 'Signature', 'Signé'], 'libellés des segments'));
+      assertDeepEqual(states(card, 0), [true, false, false], 'UB « Relu » : 1 segment');
+      assertDeepEqual(states(card, 1), [true, true, false], 'CNRS « en cours de signature » : 2 segments');
+      assertDeepEqual(states(card, 2), [false, false, false], 'INSERM « Non relu » : aucun');
+      assertEqual(segs(card, 0)[0].tagName, 'BUTTON', 'un vrai bouton : atteignable au clavier');
+      assertEqual(card.querySelectorAll('.admin-partner-pill')[1].getAttribute('role'), 'group');
+      assertIncludes(card.querySelectorAll('.admin-partner-pill')[1].getAttribute('aria-label'), 'en cours de signature');
+      assertIncludes(segs(card, 1)[1].title, 'retirer', 'un segment rempli annonce qu\'on peut le retirer');
+      assertIncludes(segs(card, 1)[2].title, 'passer à', 'un segment vide annonce qu\'on peut y passer');
+    });
+
+    it('règle du clic : un segment vide se remplit avec ceux d\'avant ; un segment rempli se retire avec tous ceux à sa droite', function () {
+      const after = window.AdministratifConv.statusAfterSegmentClick;
+      // [statut actuel, segment cliqué] → nouveau statut (0 = Non relu, 1 = Relu, 2 = en cours de signature, 3 = Signé)
+      [[0, 1, 1], [0, 2, 2], [0, 3, 3], [1, 2, 2], [1, 3, 3], [2, 3, 3],
+        [1, 1, 0], [2, 2, 1], [2, 1, 0], [3, 3, 2], [3, 2, 1], [3, 1, 0]].forEach(([current, segment, expected]) =>
+        assertEqual(after(current, segment), expected, `statut ${current}, clic sur le segment ${segment}`));
+    });
+
+    it('un clic sur le segment « Relu » d\'un partenaire non relu écrit la valeur Grist exacte « Relu »', async function () {
       await loadFixtureState();
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
-      const insermPill = card.querySelectorAll('.admin-partner-pill')[2];
-      fireMouse(insermPill, 'click');
+      fireMouse(segs(card, 2)[0], 'click');
       await wait(0);
-      const call = window.__TEST_CALLS__.find(c => c.type === 'UpdateRecord' && c.table === 'Projets' && c.fields.convention_statut_partenaire_2);
+      const call = partnerWrite('convention_statut_partenaire_2');
       assertTrue(!!call, 'doit écrire convention_statut_partenaire_2 dans Projets');
-      assertEqual(call.fields.convention_statut_partenaire_2, 'Relu', 'Non relu → Relu au premier clic');
+      assertEqual(call.fields.convention_statut_partenaire_2, 'Relu', 'Non relu → Relu');
+      const updated = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
+      assertDeepEqual(states(updated, 2), [true, false, false], 'la barre se remplit tout de suite');
+    });
+
+    it('cliquer au fur et à mesure : Relu → Signature → Signé, une valeur Grist exacte à chaque clic', async function () {
+      await loadFixtureState();
+      const card = () => cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
+      const written = () => window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && 'convention_statut_partenaire_2' in c.fields).map(c => c.fields.convention_statut_partenaire_2);
+      for (const segment of [0, 1, 2]) { fireMouse(segs(card(), 2)[segment], 'click'); await wait(0); }
+      assertDeepEqual(written(), ['Relu', 'en cours de signature', 'Signé']);
+      assertDeepEqual(states(card(), 2), [true, true, true]);
+    });
+
+    it('recliquer un segment rempli le retire avec tous ceux à sa droite', async function () {
+      await withStatuses('CONVENTIX', { ub: 'Signé', p1: 'Signé', p2: 'Signé', stage: '4) Convention signée de toutes les parties' });
+      const card = () => lastStageCard('CONVENTIX');
+      const written = () => window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && 'convention_statut_partenaire_2' in c.fields).map(c => c.fields.convention_statut_partenaire_2);
+      assertDeepEqual(states(card(), 2), [true, true, true]);
+      fireMouse(segs(card(), 2)[1], 'click'); // « Signature » : retire Signature et Signé
+      await wait(0);
+      assertEqual(written()[0], 'Relu');
+      const reopened = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX'); // plus signée de toutes les parties : la carte recule d'un volet
+      assertDeepEqual(states(reopened, 2), [true, false, false]);
+      fireMouse(segs(reopened, 2)[0], 'click'); // « Relu » : retire tout
+      await wait(0);
+      assertEqual(written()[1], 'Non relu', 'le premier segment retiré ramène à « Non relu »');
+      assertDeepEqual(states(cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX'), 2), [false, false, false]);
+    });
+
+    it('cliquer directement sur « Signé » remplit aussi les segments d\'avant', async function () {
+      await loadFixtureState();
+      const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
+      fireMouse(segs(card, 2)[2], 'click');
+      await wait(0);
+      assertEqual(partnerWrite('convention_statut_partenaire_2').fields.convention_statut_partenaire_2, 'Signé');
+      assertDeepEqual(states(cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX'), 2), [true, true, true]);
     });
   });
 
@@ -457,6 +519,17 @@
   const clearToast = () => { document.getElementById('toast').textContent = ''; };
   const closePopover = () => window.AdministratifConv.closePopover();
   const lastStageCard = acronym => cardByAcronym(panelIn('admin-col-conv', 'Convention signée de toutes les parties'), acronym);
+  // Pose les statuts de signature (et l'étape) d'un projet puis réaffiche la page.
+  async function withStatuses(acronym, { ub, p1, p2, stage }) {
+    const tables = await loadTables();
+    const project = tables.Projets.find(p => p.Acronyme === acronym);
+    if (ub !== undefined) project.convention_statut_UB = ub;
+    if (p1 !== undefined) project.convention_statut_partenaire_1 = p1;
+    if (p2 !== undefined) project.convention_statut_partenaire_2 = p2;
+    if (stage) project.Conventions_statut = stage;
+    Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+    window.renderAdministratif();
+  }
   const transmitBtn = (card, kind) => card.querySelector(`[data-pop-anchor^="${kind}:"]`);
   const projectWrites = column => window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && column in c.fields);
   // Fige « aujourd'hui » (jour calendaire local) le temps d'un test.
@@ -1066,18 +1139,9 @@
   });
 
   describe('Administratif — Conventions : le volet suit les statuts de signature', function () {
-    const pill = (card, index) => card.querySelectorAll('.admin-partner-pill')[index];
+    // Segment `segment` (1 = Relu, 2 = Signature, 3 = Signé) de la barre du signataire n° `index` (0 = UB).
+    const pill = (card, index, segment) => card.querySelectorAll('.admin-partner-pill')[index].querySelectorAll('[data-partner-seg]')[segment - 1];
     const stageWrites = () => convWrites();
-    async function withStatuses(acronym, { ub, p1, p2, stage }) {
-      const tables = await loadTables();
-      const project = tables.Projets.find(p => p.Acronyme === acronym);
-      if (ub !== undefined) project.convention_statut_UB = ub;
-      if (p1 !== undefined) project.convention_statut_partenaire_1 = p1;
-      if (p2 !== undefined) project.convention_statut_partenaire_2 = p2;
-      if (stage) project.Conventions_statut = stage;
-      Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
-      window.renderAdministratif();
-    }
 
     it('règle : tous signés → signée ; sinon le signataire le plus avancé (relu → relecture, en cours de signature ou signé → signature) ; rien → rédaction', function () {
       const stage = window.AdministratifConv.stageFromStatuses;
@@ -1095,7 +1159,7 @@
     it('faire passer un statut de « Non relu » à « Relu » déplace la carte en relecture, en une seule écriture qui porte les deux colonnes', async function () {
       await loadFixtureState();
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en redaction'), 'INNOVX');
-      fireMouse(pill(card, 0), 'click');
+      fireMouse(pill(card, 0, 1), 'click');
       await wait(0);
       const writes = window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && 'convention_statut_UB' in c.fields);
       assertEqual(writes.length, 1, 'une seule écriture');
@@ -1109,7 +1173,7 @@
     it('« en cours de signature » place la carte en signature', async function () {
       await withStatuses('INNOVX', { ub: 'Relu', stage: '2) Convention en relecture' });
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en relecture'), 'INNOVX');
-      fireMouse(pill(card, 0), 'click'); // Relu → en cours de signature
+      fireMouse(pill(card, 0, 2), 'click'); // Relu → en cours de signature
       await wait(0);
       assertEqual(stageWrites()[0].fields.Conventions_statut, '3) Convention en signature');
       assertTrue(!!cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'INNOVX'));
@@ -1118,7 +1182,7 @@
     it('dès que tous les signataires ont signé, la carte passe en « signée de toutes les parties » et les icônes de transmission apparaissent', async function () {
       await withStatuses('CONVENTIX', { ub: 'Signé', p1: 'Signé', p2: 'en cours de signature' });
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
-      fireMouse(pill(card, 2), 'click'); // INSERM : en cours de signature → Signé
+      fireMouse(pill(card, 2, 3), 'click'); // INSERM : en cours de signature → Signé
       await wait(0);
       assertEqual(stageWrites()[0].fields.Conventions_statut, '4) Convention signée de toutes les parties');
       assertTrue(!!transmitBtn(lastStageCard('CONVENTIX'), 'mail'));
@@ -1126,7 +1190,7 @@
 
     it('défaire une signature fait revenir la carte d\'une étape (signée → signature)', async function () {
       await loadFixtureState();
-      fireMouse(pill(lastStageCard('SIGNEX'), 1), 'click'); // UBX : Signé → Non relu (retour au début du cycle)
+      fireMouse(pill(lastStageCard('SIGNEX'), 1, 3), 'click'); // UBX : Signé → en cours de signature (le segment « Signé » est retiré)
       await wait(0);
       assertEqual(stageWrites()[0].fields.Conventions_statut, '3) Convention en signature', 'l\'UB a encore signé : toujours en signature');
       assertTrue(!!cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'SIGNEX'));
@@ -1135,7 +1199,7 @@
     it('un clic qui ne change pas l\'étape implicite n\'écrit que le statut (pas de Conventions_statut)', async function () {
       await loadFixtureState();
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
-      fireMouse(pill(card, 2), 'click'); // INSERM : Non relu → Relu, l'UB / le CNRS sont déjà plus loin
+      fireMouse(pill(card, 2, 1), 'click'); // INSERM : Non relu → Relu, l'UB / le CNRS sont déjà plus loin
       await wait(0);
       const write = window.__TEST_CALLS__.find(c => c.type === 'UpdateRecord' && 'convention_statut_partenaire_2' in c.fields);
       assertFalse('Conventions_statut' in write.fields, 'étape inchangée, rien d\'autre écrit');
@@ -1145,7 +1209,7 @@
     it('une carte rangée plus loin à la main n\'est pas ramenée en arrière par un statut qui avance (statuts jamais renseignés)', async function () {
       await withStatuses('INNOVX', { stage: '3) Convention en signature' }); // glissée en signature, statuts tous « Non relu »
       const card = cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'INNOVX');
-      fireMouse(pill(card, 0), 'click'); // UB : Non relu → Relu
+      fireMouse(pill(card, 0, 1), 'click'); // UB : Non relu → Relu
       await wait(0);
       assertEqual(stageWrites().length, 0, 'l\'étape n\'est pas réécrite');
       assertTrue(!!cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'INNOVX'), 'la carte reste en signature');
@@ -1164,8 +1228,8 @@
       window.grist.docApi.applyUserActions = actions => new Promise(resolve => releases.push(() => resolve(original(actions))));
       try {
         const card = () => cardByAcronym(panelIn('admin-col-conv', 'Convention en signature'), 'CONVENTIX');
-        fireMouse(pill(card(), 1), 'click'); // CNRS → Signé
-        fireMouse(pill(card(), 2), 'click'); // INSERM → Signé, avant que Grist ait répondu au premier clic
+        fireMouse(pill(card(), 1, 3), 'click'); // CNRS → Signé
+        fireMouse(pill(card(), 2, 3), 'click'); // INSERM → Signé, avant que Grist ait répondu au premier clic
         releases.forEach(release => release());
         await wait(10);
       } finally { window.grist.docApi.applyUserActions = original; }
@@ -1181,7 +1245,7 @@
       window.grist.docApi.applyUserActions = async () => { throw new Error('boom'); };
       clearToast();
       try {
-        fireMouse(pill(cardByAcronym(panelIn('admin-col-conv', 'Convention en redaction'), 'INNOVX'), 0), 'click');
+        fireMouse(pill(cardByAcronym(panelIn('admin-col-conv', 'Convention en redaction'), 'INNOVX'), 0, 1), 'click');
         await wait(0);
       } finally { window.grist.docApi.applyUserActions = original; }
       assertTrue(!!cardByAcronym(panelIn('admin-col-conv', 'Convention en redaction'), 'INNOVX'), 'toujours en rédaction');
@@ -1284,6 +1348,7 @@
     const anyCard = acronym => Array.from(document.querySelectorAll('#admin-col-conv .admin-card'))
       .find(card => card.querySelector('.admin-card-identity .project-acronym')?.textContent === acronym);
     const ubPill = card => card.querySelectorAll('.admin-partner-pill')[0];
+    const ubSegment = (card, segment) => ubPill(card).querySelectorAll('[data-partner-seg]')[segment - 1]; // 1 = Relu, 2 = Signature, 3 = Signé
     const stepBtn = (card, key) => card.querySelector(`[data-pop-anchor^="step-${key}:"]`);
     const stepKeys = card => Array.from(card.querySelectorAll('.admin-step')).map(btn => btn.dataset.popAnchor.split(':')[0].replace('step-', ''));
     const projectIdOf = btn => btn.dataset.popAnchor.split(':')[1];
@@ -1483,17 +1548,17 @@
       assertFalse(stepBtn(anyCard('CONVENTIX'), 'v1').classList.contains('is-set'), 'toujours grise');
     });
 
-    it('changer le statut de l\'UB avec la pastille remplace les sous-étapes (relecture → signature → plus rien) sans toucher aux dates déjà saisies', async function () {
+    it('changer le statut de l\'UB avec la barre de signature remplace les sous-étapes (relecture → signature → plus rien) sans toucher aux dates déjà saisies', async function () {
       await withUb('INNOVX', 'Non relu', { convention_UB_v1_le: epochOf('2026-11-02'), convention_UB_relu_le: epochOf('2026-11-03') });
       assertEqual(anyCard('INNOVX').querySelectorAll('.admin-step').length, 0);
-      fireMouse(ubPill(anyCard('INNOVX')), 'click'); // Non relu → Relu
+      fireMouse(ubSegment(anyCard('INNOVX'), 1), 'click'); // Non relu → Relu
       await wait(0);
       assertDeepEqual(stepKeys(anyCard('INNOVX')), ['v1', 'relu']);
       assertEqual(anyCard('INNOVX').querySelectorAll('.admin-step.is-set').length, 2, 'les dates déjà saisies sont reprises');
-      fireMouse(ubPill(anyCard('INNOVX')), 'click'); // Relu → en cours de signature
+      fireMouse(ubSegment(anyCard('INNOVX'), 2), 'click'); // Relu → en cours de signature
       await wait(0);
       assertDeepEqual(stepKeys(anyCard('INNOVX')), ['visa', 'parapheur']);
-      fireMouse(ubPill(anyCard('INNOVX')), 'click'); // → Signé
+      fireMouse(ubSegment(anyCard('INNOVX'), 3), 'click'); // → Signé
       await wait(0);
       assertEqual(anyCard('INNOVX').querySelectorAll('.admin-step').length, 0);
       const stepColumnWrites = window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && Object.keys(STEP_COLUMNS).some(key => STEP_COLUMNS[key] in c.fields));
@@ -1504,7 +1569,7 @@
       await withUb('INNOVX', 'Relu');
       fireMouse(stepBtn(anyCard('INNOVX'), 'v1'), 'click');
       assertTrue(!!popoverEl());
-      fireMouse(ubPill(anyCard('INNOVX')), 'click'); // Relu → en cours de signature : V1 n'existe plus
+      fireMouse(ubSegment(anyCard('INNOVX'), 2), 'click'); // Relu → en cours de signature : V1 n'existe plus
       await wait(0);
       assertFalse(!!popoverEl(), 'plus d\'ancre : popover refermé');
     });
@@ -1672,7 +1737,7 @@
     it('sortir du champ ne reconstruit que la cellule du lien : les autres cartes et champs restent en place (le clic suivant n\'est pas perdu)', async function () {
       await loadFixtureState();
       const otherField = convCard('NOTIFY').querySelector('[data-nextstep-project]');
-      const partnerPill = convCard('NOTIFY').querySelector('[data-cycle-partner]');
+      const partnerPill = convCard('NOTIFY').querySelector('[data-partner-seg]');
       const input = await openEditor('INNOVX');
       leave(input);
       await wait(0);

@@ -1150,7 +1150,14 @@ le Kanban Projets et la formule `Statut_Macro`. Décocher la case retire le proj
 
 ### 7. Onglet Conventions : volet automatique, transmission au porteur, responsables, dernière action (3 novembre 2026)
 
-**Volet automatique.** Chaque clic sur la pastille d'un signataire (UB, partenaire 1, partenaire 2)
+**Barre de signature (30 novembre 2026).** Chaque signataire (UB, partenaire 1, partenaire 2) a une barre
+découpée en 3 segments étiquetés, **Relu / Signature / Signé**, à la place de l'ancienne pastille qu'il fallait
+cliquer trois fois. Un clic sur un segment vide le remplit (avec ceux d'avant, si on saute une étape) ; recliquer
+un segment rempli le retire avec tous ceux à sa droite. Les valeurs Choice écrites restent celles de Grist, sans
+reformulation : `Non relu` (barre vide), `Relu`, `en cours de signature`, `Signé` (colonnes
+`convention_statut_UB`, `convention_statut_partenaire_1/2`).
+
+**Volet automatique.** Chaque clic sur un segment de la barre d'un signataire
 écrit le statut de signature ET `Projets.Conventions_statut` dans la même `UpdateRecord` ; la carte
 change donc de volet sans glisser-déposer. Règle : tous les signataires « Signée » → « 4) Convention
 signée de toutes les parties » ; sinon le volet suit le signataire le plus avancé (relecture, puis

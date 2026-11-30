@@ -71,9 +71,9 @@
       column: 'Conventions_statut', acronym: 'INNOVX',
       act: () => dragCardTo(convCard('INNOVX'), panelIn('admin-col-conv', 'Convention en relecture'))
     },
-    'cliquer sur la pastille de statut d\'un signataire': {
+    'cliquer sur un segment de la barre de signature d\'un signataire': {
       column: 'convention_statut_UB', acronym: 'INNOVX',
-      act: async () => { fireMouse(convCard('INNOVX').querySelectorAll('.admin-partner-pill')[0], 'click'); await wait(0); }
+      act: async () => { fireMouse(convCard('INNOVX').querySelector('[data-partner-seg]'), 'click'); await wait(0); }
     },
     'modifier le next step': {
       column: 'next_step', acronym: 'INNOVX',
@@ -344,7 +344,7 @@
       const api = window.grist.docApi, original = api.applyUserActions;
       api.applyUserActions = async () => { throw new Error('boom'); };
       try {
-        await withClock(async () => { fireMouse(convCard('INNOVX').querySelectorAll('.admin-partner-pill')[0], 'click'); await wait(0); });
+        await withClock(async () => { fireMouse(convCard('INNOVX').querySelector('[data-partner-seg]'), 'click'); await wait(0); });
       } finally { api.applyUserActions = original; }
       assertEqual(dateIso(stampInput('INNOVX')), '2026-10-05');
       assertEqual(projectRow('INNOVX')[STAMP], epochOf('2026-10-05'));
