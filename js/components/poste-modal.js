@@ -129,8 +129,17 @@
       const q = input.value.trim().toLowerCase();
       const matches = rows(table).filter(row => displayValue(row).toLowerCase().includes(q)).slice(0, 30);
       list.innerHTML = matches.map(row => `<button type="button" data-id="${esc(row.id)}">${esc(displayValue(row))}</button>`).join('');
+      // Structure introuvable : « + Créer la structure » (modale Structure, 30/11/2026), qui renvoie la structure créée dans ce champ.
+      if (!matches.length && q && table === 'Structures' && typeof global.openCreateStructureModal === 'function') {
+        list.innerHTML = `<button type="button" data-create-structure="${esc(input.value.trim())}">+ Créer la structure "${esc(input.value.trim())}"</button>`;
+      }
       list.classList.toggle('cp-hidden', !list.innerHTML);
       list.querySelectorAll('button').forEach(b => b.onclick = () => {
+        if (b.dataset.createStructure !== undefined) {
+          list.classList.add('cp-hidden');
+          global.openCreateStructureModal(b.dataset.createStructure, null, { onSaved: row => { render(rows(table), row.id); selectRow(row); } });
+          return;
+        }
         selectRow(rows(table).find(row => String(row.id) === b.dataset.id));
         list.classList.add('cp-hidden');
       });

@@ -317,21 +317,26 @@ par le code actuel.
 
 ## Structures
 
-Lecture seule.
+Lecture, et écriture par la seule modale « Créer / modifier une structure »
+(`js/components/structure-modal.js`, 30/11/2026) : `Acronyme`, `Nom_Complet`, `Type`,
+`Directon_Structure_mere` et les cinq colonnes de tutelle. Jamais les formules.
+Un acronyme déjà pris est refusé ; la tutelle gestionnaire est exigée à la création seulement.
 
 | Colonne | Type | Usage |
 | --- | --- | --- |
-| `Acronyme` | Text | étiquette de la structure, et des tutelles dans le nom de poste calculé |
-| `Nom_Complet` | Text | repli d'étiquette |
-| `Directon_Structure_mere` | Reference → `Structures` | acronyme de la direction dans le nom de poste calculé (orthographe réelle, sans `i`) |
-| `Toutes_les_tutelles` | Formule (ReferenceList → `Etablissements`) | liste des employeurs proposés pour un poste |
-| `Etablissement_Tutuelle_gestionaire` | Reference → `Etablissements` | tutelle présélectionnée, et complément de la liste ci-dessus |
+| `Acronyme` | Text | étiquette de la structure, et des tutelles dans le nom de poste calculé (écrite) |
+| `Nom_Complet` | Text | repli d'étiquette (écrite) |
+| `Type` | Choice | type de la structure ; choix lus dans Grist (écrite) |
+| `Directon_Structure_mere` | Reference → `Structures` | acronyme de la direction dans le nom de poste calculé (orthographe réelle, sans `i`) (écrite) |
+| `Toutes_les_tutelles` | Formule (ReferenceList → `Etablissements`) | liste des employeurs proposés pour un poste (jamais écrite) |
+| `Etablissement_Tutuelle_gestionaire` | Reference → `Etablissements` | tutelle présélectionnée, et complément de la liste ci-dessus (écrite) |
+| `Co_tutuelle_1_Principale`, `Co_tutuelle_2_principales`, `Tutuelle_Secondaire_1`, `Tutuelle_Secondaire_2` | Reference → `Etablissements` | autres tutelles, volet replié « Autres tutelles » (écrites) |
 
-Le filtrage des employeurs repose désormais sur la formule `Toutes_les_tutelles`. Les
-cinq colonnes de tutelle listées dans `docs/SPEC.mdd` (`Co_tutuelle_1_Principale`,
-`Co_tutuelle_2_principales`, `Tutuelle_Secondaire_1`, `Tutuelle_Secondaire_2` et la
-tutelle gestionnaire) ne sont plus lues une à une par le widget : elles alimentent la
-formule côté Grist. Les fixtures de test les fournissent encore pour rester fidèles au
+Le filtrage des employeurs repose sur la formule `Toutes_les_tutelles`. Les cinq colonnes
+de tutelle ne sont lues une à une par le widget que par la modale Structure ; elles
+alimentent la formule côté Grist. Après une écriture, la modale relit la ligne dans Grist
+(à défaut, elle refait la liste des tutelles côté widget pour que la modale Poste propose
+tout de suite les employeurs). Les fixtures de test les fournissent pour rester fidèles au
 schéma.
 
 ## Programmes
