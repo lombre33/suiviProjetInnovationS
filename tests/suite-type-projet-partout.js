@@ -101,14 +101,21 @@
 
   // ---------------------------------------------------------------------------------------------------------------------------------
   // Les écrans : une même base — le projet INNOVX (fixtures) et sa prolongation, même acronyme, même titre, même statut (donc même colonne / même carte).
-  async function loadWithHomonyms(mutate) {
-    const tables = await window.CoreGrist.loadAllTables();
+  // La prolongation est ajoutée dans le magasin du mock (comme une vraie ligne de Grist : les écritures qui la visent trouvent leur ligne) ; EXT = son id.
+  let EXT = 0;
+  const act = actions => window.grist.docApi.applyUserActions(actions);
+  // `extra` : { notification : une ligne Notifications pour la prolongation, convention : Convention_de_reversement coché pour tous }.
+  async function loadWithHomonyms(extra = {}) {
+    let tables = await window.CoreGrist.loadAllTables();
     const mother = tables.Projets.find(p => p.Acronyme === 'INNOVX');
-    const extension = Object.assign({}, mother, { id: 900, Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: mother.id });
-    tables.Projets.push(extension);
-    if (mutate) mutate(tables, mother, extension);
+    const fields = Object.assign({}, mother); delete fields.id;
+    fields.Type_projet = 'prolongation'; fields.Projet_Parent_le_cas_echeant_ = mother.id;
+    EXT = (await act([['AddRecord', 'Projets', null, fields]])).retValues[0];
+    if (extra.notification) await act([['AddRecord', 'Notifications', null, { Projet: EXT, notifications_Statut: '1) Information projet saisies' }]]);
+    tables = await window.CoreGrist.loadAllTables();
+    if (extra.convention) tables.Projets.forEach(project => { project.Convention_de_reversement = true; });
     Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
-    return { tables, mother, extension };
+    return { tables, mother: tables.Projets.find(p => p.id === mother.id), extension: tables.Projets.find(p => p.id === EXT) };
   }
   async function reloadPlain() {
     const tables = await window.CoreGrist.loadAllTables();
@@ -160,7 +167,7 @@
         window.renderProjectsKanban();
         assertTrue(!!cardOf('10').querySelector('.type-tag'), 'la carte porte maintenant son étiquette');
         assertTrue(Math.abs(cardOf('10').getBoundingClientRect().height - before) < 1, `hauteur de carte inchangée (${before} → ${cardOf('10').getBoundingClientRect().height})`);
-        assertTrue(Math.abs(cardOf('900').getBoundingClientRect().height - before) < 1, 'la prolongation a la même hauteur');
+        assertTrue(Math.abs(cardOf(String(EXT)).getBoundingClientRect().height - before) < 1, 'la prolongation a la même hauteur');
         await reloadPlain();
         window.renderProjectsKanban();
       });
@@ -172,11 +179,11 @@
       const shownIds = () => Array.from(document.querySelectorAll('#projects-kanban .project-card')).map(card => card.dataset.projectId).sort();
       try {
         search.value = 'innovx'; fire(search, 'input');
-        assertDeepEqual(shownIds(), ['10', '900']);
+        assertDeepEqual(shownIds(), ['10', String(EXT)].sort());
         search.value = 'PROLONGATION'; fire(search, 'input');
-        assertDeepEqual(shownIds(), ['900']);
+        assertDeepEqual(shownIds(), [String(EXT)]);
         search.value = 'innovx prolong'; fire(search, 'input');
-        assertDeepEqual(shownIds(), ['900']);
+        assertDeepEqual(shownIds(), [String(EXT)]);
         search.value = 'initiale'; fire(search, 'input');
         assertDeepEqual(shownIds(), ['10']);
         search.value = 'zzz'; fire(search, 'input');
@@ -186,6 +193,71 @@
         await reloadPlain();
         window.renderProjectsKanban();
       }
+    });
+  });
+
+  describe('Type de la ligne — Administratif', function () {
+    const adminState = () => loadWithHomonyms({ notification: true, convention: true });
+    const identities = col => Array.from(document.querySelectorAll(`#${col} .admin-card-identity .project-acronym`)).filter(el => el.firstChild.textContent === 'INNOVX');
+
+    it('notifications : les deux lignes INNOVX sont deux cartes, chacune avec son étiquette ; une carte sans homonyme n\'en a pas', async function () {
+      await adminState();
+      window.renderAdministratif();
+      const innovx = identities('admin-col-notif');
+      assertEqual(innovx.length, 2);
+      assertDeepEqual(innovx.map(el => tagsIn(el)).sort(), [['Initiale'], ['Prolongation']]);
+      assertEqual(document.querySelectorAll('#admin-col-notif .type-tag').length, 2);
+      await reloadPlain(); window.renderAdministratif();
+    });
+
+    it('conventions : même règle sur les cartes de l\'onglet Conventions', async function () {
+      await adminState();
+      window.renderAdministratif();
+      const innovx = identities('admin-col-conv');
+      assertEqual(innovx.length, 2);
+      assertDeepEqual(innovx.map(el => tagsIn(el)).sort(), [['Initiale'], ['Prolongation']]);
+      await reloadPlain(); window.renderAdministratif();
+    });
+
+    it('« Étape suivante » sur la prolongation écrit sur SA ligne Notifications ; le message dit de laquelle il s\'agit (« INNOVX · Prolongation → … »)', async function () {
+      await adminState();
+      window.renderAdministratif();
+      document.getElementById('toast').textContent = '';
+      window.__TEST_CALLS__.length = 0;
+      const button = document.querySelector(`#admin-col-notif [data-advance-notif="${EXT}"]`);
+      assertTrue(!!button, 'la prolongation a son propre bouton');
+      fireMouse(button, 'click');
+      await wait(0);
+      const call = window.__TEST_CALLS__.find(c => c.type === 'UpdateRecord' && c.table === 'Notifications');
+      const motherNotif = window.CoreState.getTable('Notifications').find(n => n.Projet === 10), extNotif = window.CoreState.getTable('Notifications').find(n => n.Projet === EXT);
+      assertTrue(!!call && Number(call.id) === extNotif.id && call.id !== motherNotif.id, 'la ligne Notifications de la prolongation, pas celle de la ligne initiale');
+      assertIncludes(document.getElementById('toast').textContent, 'INNOVX · Prolongation →');
+      await reloadPlain(); window.renderAdministratif();
+    });
+
+    it('la recherche trouve par le type', async function () {
+      await adminState();
+      const search = document.getElementById('admin-filter-search');
+      const ids = () => Array.from(document.querySelectorAll('#admin-col-notif .admin-card')).map(card => card.dataset.projectId).filter(id => id === '10' || id === String(EXT)).sort();
+      try {
+        search.value = 'innovx'; fire(search, 'input');
+        assertDeepEqual(ids(), ['10', String(EXT)].sort());
+        search.value = 'prolong'; fire(search, 'input');
+        assertDeepEqual(ids(), [String(EXT)]);
+      } finally { search.value = ''; fire(search, 'input'); await reloadPlain(); window.renderAdministratif(); }
+    });
+
+    it('l\'étiquette reste sur la ligne de l\'acronyme : les cartes ne grandissent pas', async function () {
+      await withLayout('view-administratif', ['../kanban.css', '../css/administratif.css', '../css/date-input.css'], async () => {
+        const heightOf = (col, id) => document.querySelector(`#${col} .admin-card[data-project-id="${id}"]`).getBoundingClientRect().height;
+        await reloadPlain(); window.renderAdministratif();
+        const before = heightOf('admin-col-notif', '10');
+        assertTrue(before > 0, 'carte mesurable : ' + before);
+        await adminState(); window.renderAdministratif();
+        assertTrue(!!document.querySelector('#admin-col-notif .admin-card[data-project-id="10"] .type-tag'));
+        assertTrue(Math.abs(heightOf('admin-col-notif', '10') - before) < 1, `hauteur inchangée (${before} → ${heightOf('admin-col-notif', '10')})`);
+        await reloadPlain(); window.renderAdministratif();
+      });
     });
   });
 })();
