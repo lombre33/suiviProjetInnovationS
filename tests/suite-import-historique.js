@@ -102,8 +102,11 @@
   // Ouvre une cellule du tableau, y choisit une valeur (ou en tape une) comme le ferait l'utilisateur.
   const openCell = id => { const el = cellEl(id); assertTrue(!!el, 'cellule ' + id); el.click(); };
   const inEl = id => document.querySelector(`[data-ih-in="${id}"]`);
+  // Panneau d'édition (30/11/2026) : choisir une valeur ne l'applique pas, il faut Valider.
   const pickIn = (id, value) => { const el = inEl(id); assertTrue(!!el, 'éditeur ' + id); setValue(el, value); fire(el, 'change'); };
-  const fixCell = (id, value) => { openCell(id); pickIn(id, value); };
+  const okBtn = () => document.querySelector('[data-ih-edit-ok]');
+  const okEdit = () => { const ok = okBtn(); assertTrue(!!ok && !ok.disabled, 'Valider est disponible'); ok.click(); };
+  const fixCell = (id, value) => { openCell(id); pickIn(id, value); okEdit(); };
   // Règle les 3 anomalies de départ : GAMMA confirmé, programme fictif non renseigné, structure inconnue non renseignée.
   const fixAll = () => {
     fixCell(KEY.gamma + '|status', 'p:12');
@@ -733,22 +736,59 @@
       assertIncludes(document.querySelector('.ih-tr').textContent, 'Un tout autre libellé');
     });
 
-    it('cliquer une valeur l\'ouvre ; le choix la colore, enlève l\'anomalie et fait baisser le compteur ; Échap annule', async function () {
+    it('cliquer une case ouvre un panneau d\'édition sous elle ; le choix ne s\'applique qu\'au clic sur Valider ; Échap, Annuler ou un clic ailleurs abandonnent', async function () {
       await setup();
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertFalse(!!byId('ih-edit'), 'aucun panneau avant le clic');
       openCell(KEY.fictif + '|prog');
+      const panel = byId('ih-edit');
+      assertTrue(!!panel, 'le panneau s\'ouvre');
+      assertTrue(!panel.closest('td'), 'hors du tableau : la ligne ne grandit pas');
+      assertIncludes(panel.textContent, 'Programme');
+      assertIncludes(panel.textContent, 'Programme fictif (test)', 'ce que dit l\'export');
+      assertIncludes(panel.querySelector('.ih-edit-problem').textContent, 'Programme inconnu dans Grist', 'le problème est dit');
       const select = inEl(KEY.fictif + '|prog');
       assertEqual(select.tagName, 'SELECT');
-      assertDeepEqual(Array.from(select.options).map(o => o.value), ['', 'FARE', 'CTO Innovation', '__none'], 'les programmes de Grist, et « ne pas renseigner »');
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertTrue(select.size > 1, 'une liste ouverte, pas un menu replié');
+      assertDeepEqual(Array.from(select.options).map(o => o.value), ['FARE', 'CTO Innovation', '__none'], 'les programmes de Grist, et « ne pas renseigner »');
+      assertTrue(okBtn().disabled, 'Valider attend un choix');
+      pickIn(KEY.fictif + '|prog', 'FARE');
+      assertFalse(okBtn().disabled, 'un choix fait, Valider est possible');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'choisir n\'applique RIEN');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertEqual(P().state.hist.past.length, 0, 'aucune étape annulable : rien n\'a changé');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      assertFalse(!!inEl(KEY.fictif + '|prog'), 'Échap referme sans rien changer');
+      assertFalse(!!byId('ih-edit'), 'Échap referme sans rien changer');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
-      fixCell(KEY.fictif + '|prog', 'FARE');
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      byId('ih-edit').querySelector('[data-ih-edit-cancel]').click();
+      assertFalse(!!byId('ih-edit'), 'Annuler referme');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      byId('ih-root').querySelector('.ih-actions-bar').click();
+      assertFalse(!!byId('ih-edit'), 'un clic ailleurs abandonne la saisie');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      okBtn().click();
+      assertFalse(!!byId('ih-edit'), 'Valider referme');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'));
       assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 à régler');
+      assertEqual(P().state.hist.past.length, 1, 'une étape annulable');
       assertEqual(writeCalls().length, 0, 'une correction n\'écrit rien dans Grist');
+    });
+
+    it('Entrée valide, double-clic sur une valeur aussi ; ouvrir une autre case laisse la première intacte', async function () {
+      await setup();
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'CTO Innovation');
+      byId('ih-edit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      assertFalse(!!byId('ih-edit')); assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'CTO Innovation', 'Entrée valide');
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      inEl(KEY.fictif + '|prog').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      assertFalse(!!byId('ih-edit')); assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE', 'le double-clic sur une valeur valide');
+      openCell(KEY.fictif + '|acr'); inEl(KEY.fictif + '|acr').value = 'ZZ'; fire(inEl(KEY.fictif + '|acr'), 'input');
+      openCell(KEY.fictif + '|name');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'PROJET FICTIF', 'ouvrir une autre case abandonne la saisie de la première');
     });
 
     it('une date ou un texte se change au clavier ; une cellule orange propose de garder Grist ou de prendre l\'export', async function () {
@@ -759,11 +799,12 @@
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
-      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent), ['Choisir…', 'Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)']);
-      pickIn(KEY.alpha + '|name', 'Projet Alpha (export)');
+      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent), ['Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)']);
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'laquelle garder');
+      pickIn(KEY.alpha + '|name', 'Projet Alpha (export)'); okEdit();
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-fill'), 'valeur de l\'export prise : cellule bleue');
       assertEqual(cellEl(KEY.alpha + '|name').textContent.trim(), 'Projet Alpha (export)');
-      openCell(KEY.alpha + '|name'); pickIn(KEY.alpha + '|name', 'Projet Alpha');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha');
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-same'), 'Grist gardé : plus d\'écart');
     });
 
@@ -774,10 +815,15 @@
       assertEqual(editor.type, 'text', 'plus de champ date natif');
       assertEqual(editor.placeholder, 'jj/mm/aaaa');
       editor.value = '30/06'; fire(editor, 'input'); fire(editor, 'change');
+      okBtn().click();
       assertTrue(!!inEl(KEY.fictif + '|end'), 'l\'éditeur reste ouvert sur une saisie incomplète');
       assertEqual(inEl(KEY.fictif + '|end').value, '30/06', 'ce qui est tapé n\'est pas effacé');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-hint').textContent, 'Date incomplète');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'rien n\'a changé');
       editor.value = '30062030'; fire(editor, 'input'); fire(editor, 'change');
-      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'date complète : jour 30, mois 06');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'taper la date complète ne l\'applique pas non plus');
+      okBtn().click();
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'date complète validée : jour 30, mois 06');
     });
 
     it('la même valeur invalide sur plusieurs projets : la case « appliquer aux autres » règle tout, ou une seule cellule', async function () {
@@ -786,14 +832,14 @@
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3);
       openCell('projet un|prog');
       assertIncludes(document.querySelector('.ih-all').textContent, 'Appliquer aussi aux 2 autres « CTO Innov. 2024 »');
-      pickIn('projet un|prog', 'FARE');
+      pickIn('projet un|prog', 'FARE'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les trois sont réglées');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Prêt à écrire');
       await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2)], projets: [], lignes: [] });
       openCell('projet un|prog');
       assertIncludes(document.querySelector('.ih-all').textContent, 'Appliquer aussi à l\'autre « CTO Innov. 2024 »', 'au singulier quand il n\'y en a qu\'un');
       const box = document.querySelector('[data-ih-all]'); box.checked = false; fire(box, 'change');
-      pickIn('projet un|prog', 'FARE');
+      pickIn('projet un|prog', 'FARE'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 1, 'case décochée : une seule cellule change');
     });
 
@@ -809,17 +855,20 @@
     it('le statut d\'un projet : choisir un projet de Grist, en créer un, ou l\'écarter ; « Autre projet… » attend le choix', async function () {
       await setup();
       openCell(KEY.gamma + '|status');
-      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['Choisir…', '→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
-      pickIn(KEY.gamma + '|status', 'p:12');
+      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
+      assertTrue(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets reste cachée');
+      pickIn(KEY.gamma + '|status', 'p:12'); okEdit();
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'mod', 'confirmé : le projet est complété');
       openCell(KEY.fictif + '|status');
       pickIn(KEY.fictif + '|status', 'other');
-      assertEqual(rowState(FICTIF), 'tbd', 'en attente tant que le projet n\'est pas choisi');
-      assertTrue(!!inEl(KEY.fictif + '|other'), 'la liste de tous les projets de Grist apparaît');
+      assertEqual(rowState(FICTIF), 'add', 'rien ne change tant qu\'on n\'a pas validé');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets de Grist apparaît');
+      assertTrue(okBtn().disabled, 'Valider attend le projet choisi');
       pickIn(KEY.fictif + '|other', '12');
+      assertFalse(okBtn().disabled); okEdit();
       assertEqual(rowState(FICTIF), 'mod', 'relié à GAMMA');
       assertIncludes(rowOfName(FICTIF).querySelector('.s1').textContent, 'trouvé par');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       assertEqual(rowState(FICTIF), 'skip');
       assertFalse(!!rowOfName(FICTIF).querySelector('.c-bad'), 'un projet écarté n\'a plus d\'anomalie');
     });
@@ -834,7 +883,7 @@
       assertFalse(byId('ih-write').disabled);
       assertIncludes(byId('ih-write').textContent, 'Écrire 9 actions');
       assertEqual(writeCalls().length, 0, 'aucune écriture');
-      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      fixCell(KEY.fictif + '|prog', 'FARE');
       assertFalse(byId('ih-ack').checked, 'une correction demande de relire');
       assertTrue(byId('ih-write').disabled);
     });
@@ -875,7 +924,7 @@
       const tip = document.querySelector('.ih-actions-bar .ih-tally').title;
       assertIncludes(tip, 'compté une seule fois : 4 = 3 à régler'); assertIncludes(tip, '3 anomalies en tout'); assertIncludes(tip, '+ 1 à écrire'); assertIncludes(tip, '+ 0 déjà à jour');
       assertIncludes(byId('ih-write-open').textContent, 'Écrire 1 projet…');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       t = check('un projet écarté', { aRegler: '2 à régler', aEcrire: '1 à écrire', ecarte: '1 écarté' });
       fixAll();
       t = check('tout réglé', { aEcrire: '3 à écrire', ecarte: '1 écarté', rien: 'rien à régler' });
@@ -952,7 +1001,7 @@
       const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innov. 2024', Structure: 'LAB1' });
       await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2), twin('Projet Trois', 'N-3', 3)], projets: [], lignes: [] });
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3);
-      openCell('projet un|prog'); pickIn('projet un|prog', 'FARE');
+      fixCell('projet un|prog', 'FARE');
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les trois réglées d\'un coup');
       assertEqual(P().state.hist.past.length, 1, 'une seule étape');
       press('z');
@@ -964,18 +1013,16 @@
     it('un projet écarté ou relié à tort se récupère : le statut est une étape comme une cellule', async function () {
       await setup();
       assertEqual(rowState(FICTIF), 'add');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       assertEqual(rowState(FICTIF), 'skip');
       press('z');
       assertEqual(rowState(FICTIF), 'add', 'le projet écarté par un mauvais clic est de nouveau dans le tableau');
       openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'other');
       assertTrue(!!inEl(KEY.fictif + '|other'));
-      pickIn(KEY.fictif + '|other', '12');
+      pickIn(KEY.fictif + '|other', '12'); okEdit();
       assertEqual(rowState(FICTIF), 'mod', 'relié à GAMMA');
       press('z');
-      assertEqual(rowState(FICTIF), 'tbd', 'l\'étape « relié à GAMMA » est annulée, il reste « autre projet… » à choisir');
-      press('z');
-      assertEqual(rowState(FICTIF), 'add', 'puis le choix « autre projet » lui-même');
+      assertEqual(rowState(FICTIF), 'add', 'une seule étape : relié à GAMMA (choisir « autre projet » sans valider n\'en est pas une)');
     });
 
     it('« Repartir de zéro » n\'est plus définitif : Ctrl+Z rend tous les choix, et le brouillon est de nouveau enregistré', async function () {
