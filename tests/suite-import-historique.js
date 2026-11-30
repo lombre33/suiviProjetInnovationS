@@ -1556,8 +1556,34 @@
       assertEqual(P().state.table.plan.counts.projetsCrees, 0);
       assertEqual(P().state.table.plan.counts.dejaAJour, 4);
       assertEqual(P().state.table.left, 0, 'les corrections de l\'utilisateur sont gardées : pas de nouvelle anomalie');
+      document.querySelector('[data-ih-filter="same"]').click();
       assertEqual(rowState(FICTIF), 'same', 'le projet créé est maintenant retrouvé par son N° OPE');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Rien à écrire');
+    });
+
+    it('après un import validé, un nouvel envoi du script ne repropose pas les projets sans différence : « À voir » est vide, « Inchangés » les garde un clic plus loin, la recherche les retrouve', async function () {
+      await setup();
+      await fixAndWrite();
+      const chip = id => document.querySelector(`[data-ih-filter="${id}"]`);
+      assertEqual(P().state.table.okSame, 4); assertEqual(P().state.table.projects, 4);
+      assertIncludes(chip('all').textContent, 'À voir'); assertIncludes(chip('all').textContent, '0', 'plus rien à voir');
+      assertIncludes(chip('all').getAttribute('title'), 'sauf les 4 déjà à jour');
+      assertIncludes(chip('same').textContent, '4');
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 0, 'aucun projet proposé d\'office');
+      assertIncludes(document.querySelector('.ih-grid').textContent, 'Tout est à jour');
+      document.querySelector('.ih-grid [data-ih-filter="same"]').click();
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 4, '« Voir les inchangés » les montre');
+      document.querySelector('[data-ih-filter="same"]').click();   // le même clic revient à la puce de départ
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 0);
+      const search = byId('ih-search'); search.value = 'Projet Alpha'; fire(search, 'input');
+      assertTrue(document.querySelectorAll('tr[data-ih-entry]').length >= 1, 'la recherche trouve un projet inchangé même sans filtre');
+    });
+
+    it('sans projet inchangé (première reprise), la première puce reste « Tous » avec tous les projets', async function () {
+      await setup();
+      assertEqual(P().state.table.okSame, 0);
+      assertIncludes(document.querySelector('[data-ih-filter="all"]').textContent, 'Tous');
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, P().state.table.rows.length);
     });
 
     it('annuler un lot : remet les champs d\'avant, supprime ce qui a été créé, marque le journal', async function () {

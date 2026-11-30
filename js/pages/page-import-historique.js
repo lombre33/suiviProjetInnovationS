@@ -393,6 +393,7 @@
     if (f === 'skip' && row.state !== 'skip') return false;
     if (f === 'todo' && !row.anomalies) return false;
     const needle = L.normalize(state.search);
+    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle) return false; // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
@@ -433,8 +434,10 @@
 
   function barHtml() {
     const t = state.table;
-    const counts = { all: t.projects, todo: t.todo, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
-    const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}">${label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
+    // Après un import validé, un nouvel envoi du script ramène TOUS les projets : ceux qui n'ont aucune différence avec Grist (« Inchangés ») ne sont plus proposés d'office
+    // (30/11/2026, Antoine) ; la première puce devient « À voir » (tout sauf eux) et ils restent un clic plus loin (puce « Inchangés »), ou trouvés par la recherche.
+    const counts = { all: t.projects - t.okSame, todo: t.todo, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
+    const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${id === 'all' && t.okSame ? ` title="${esc(`Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)`)}"` : ''}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
       ${tabsHtml()}
@@ -887,7 +890,8 @@
   function tableHtml() {
     const visible = state.table.rows.filter(rowMatches);
     const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${COLUMNS.slice(1).map(([, label]) => `<th>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
-    const body = visible.length ? visible.map(rowHtml).join('') : `<tr><td colspan="8" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="8" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="8" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 

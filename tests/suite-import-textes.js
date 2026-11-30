@@ -204,6 +204,8 @@
       assertEqual(created.Description_UB_Invest, 'Décrit le projet.');
       assertEqual(created.Commentaire_financement_UB_Invest, 'OPE-1 : Solde à verser.\n\nOPE-2 : Second texte.');
       assertFalse('Description_rapide_projet' in created && !!created.Description_rapide_projet, 'la description rapide reste vide');
+      assertEqual(document.querySelectorAll('[data-ih-info]').length, 0, 'le projet est maintenant sans différence : plus proposé d\'office');
+      document.querySelector('[data-ih-filter="same"]').click();
       click(infoBtn('projet textes'));
       assertIncludes(byId('ih-bubble').textContent, 'Déjà dans Projets, identique');
     });
