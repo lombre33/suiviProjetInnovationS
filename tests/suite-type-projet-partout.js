@@ -473,4 +473,60 @@
       assertDeepEqual(ids, ['10', '900']);
     });
   });
+
+  describe('Type de la ligne — modale projet (doute « prolongation / réattribution ? »)', function () {
+    const modal = () => document.getElementById('cp-project-modal');
+    const note = () => modal().querySelector('#cp-homonyms');
+    const typeValue = () => modal().querySelector('#cp-Type_projet').value;
+    const typeIn = (field, value) => { const el = modal().querySelector(`#cp-${field}`); setValue(el, value); fire(el, 'input'); };
+
+    it('création : aucun homonyme = aucune note (aucune place prise) ; un nom déjà pris la fait apparaître, avec les lignes existantes', async function () {
+      await loadWithHomonyms();
+      window.ProjectModal.open();
+      assertTrue(note().hidden, 'rien à signaler au départ');
+      typeIn('Acronyme', 'NOUVEAU'); typeIn('Projet', 'Un projet tout neuf');
+      assertTrue(note().hidden, 'aucun homonyme');
+      typeIn('Acronyme', 'innovx');
+      assertFalse(note().hidden, 'même acronyme (sans casse) qu\'une ligne existante');
+      assertIncludes(note().textContent, 'Des lignes portent déjà ce nom');
+      assertIncludes(note().textContent, '(Projet)');
+      assertIncludes(note().textContent, '(Prolongation)');
+      assertEqual(note().querySelectorAll('[data-homonym-type]').length, 2, 'prolongation / réattribution en un clic');
+      typeIn('Acronyme', 'NOUVEAU');
+      assertTrue(note().hidden, 'le nom change : la note disparaît');
+    });
+
+    it('« C\'est une prolongation » règle le type de la ligne (le choix reste libre et annulable) et la note devient une simple information', async function () {
+      await loadWithHomonyms();
+      window.ProjectModal.open();
+      typeIn('Acronyme', 'INNOVX');
+      assertEqual(typeValue(), 'Projet');
+      note().querySelector('[data-homonym-type="prolongation"]').click();
+      assertEqual(typeValue(), 'prolongation');
+      assertEqual(modal().querySelector('#cp-Type_projet').parentElement.querySelector('.cp-chip.active').textContent, 'Prolongation', 'la puce suit');
+      assertFalse(note().hidden);
+      assertIncludes(note().textContent, 'Cette ligne est une prolongation : ce n\'est pas un doublon.');
+      assertEqual(note().querySelectorAll('[data-homonym-type]').length, 0, 'plus de bouton : le doute est levé');
+      modal().querySelector('.cp-chip[data-value="reattribution"]').click();
+      assertIncludes(note().textContent, 'une réattribution');
+    });
+
+    it('édition d\'une ligne : elle ne se compte pas elle-même ; sa prolongation, si', async function () {
+      const { mother, extension } = await loadWithHomonyms();
+      window.ProjectModal.open(mother);
+      assertFalse(note().hidden, 'INNOVX a une prolongation du même nom');
+      assertIncludes(note().textContent, '(Prolongation)');
+      assertFalse(note().textContent.includes('(Projet)'), 'la ligne ouverte n\'est pas citée comme homonyme d\'elle-même');
+      modal().remove();
+      window.ProjectModal.open(extension);
+      assertIncludes(note().textContent, '(Projet)');
+      assertIncludes(note().textContent, 'Cette ligne est une prolongation');
+    });
+
+    it('un projet sans homonyme s\'ouvre sans note', async function () {
+      await loadWithHomonyms();
+      window.ProjectModal.open(window.CoreState.getTable('Projets').find(p => p.Acronyme === 'NOTIFY'));
+      assertTrue(note().hidden);
+    });
+  });
 })();

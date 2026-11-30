@@ -560,6 +560,7 @@
     field(panels.general, 'Projet', 'cp-Projet', 'text', true);
     field(panels.general, 'Acronyme', 'cp-Acronyme', 'text', true);
     refs.type = chipGroup(panels.general, 'cp-Type_projet', 'Type de projet', TYPE_OPTIONS, 'Projet', true);
+    wireHomonymNote(m, refs, panels.general);
 
     const statusWrap = document.createElement('div');
     statusWrap.className = 'cp-field';
@@ -1577,6 +1578,49 @@
     return checks.filter(c => !c.ok);
   }
 
+  // Même nom qu'une autre ligne de Projets (demande d'Antoine du 30/11/2026) : un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution), ce n'est pas un
+  // doublon. Sous le « Type de projet », une note n'apparaît que s'il y a doute (une autre ligne porte le même nom ou le même acronyme) : elle dit quelles lignes existent et, si la
+  // ligne est de type « Projet », propose d'indiquer en un clic qu'il s'agit d'une prolongation ou d'une réattribution. Aucune place prise sans homonyme ; rien n'est bloqué.
+  function wireHomonymNote(m, refs, panel) {
+    const PT = global.CoreProjectType;
+    const note = document.createElement('div');
+    note.className = 'cp-field cp-full cp-homonym';
+    note.id = 'cp-homonyms';
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    panel.appendChild(note);
+    const refresh = () => {
+      note.hidden = true; note.textContent = '';
+      if (!PT) return;
+      const self = m._projectRecord;
+      const probe = { id: self ? self.id : 0, Projet: m.querySelector('#cp-Projet').value, Acronyme: m.querySelector('#cp-Acronyme').value, Type_projet: refs.type.input.value };
+      const pool = (global.CoreState && global.CoreState.getTable('Projets') || []).filter(row => !self || String(row.id) !== String(self.id));
+      const others = PT.homonyms(probe, pool);
+      if (!others.length) return;
+      const kinds = others.map(other => `« ${text(other.Acronyme || other.Projet)} » (${PT.label(other.Type_projet) || 'Projet'})`);
+      const intro = document.createElement('p');
+      const plain = PT.isPlain(probe.Type_projet);
+      intro.textContent = `${others.length > 1 ? 'Des lignes portent' : 'Une ligne porte'} déjà ce nom : ${kinds.join(', ')}. ` +
+        (plain ? 'Ce n\'est pas un doublon s\'il s\'agit d\'une prolongation ou d\'une réattribution : indiquez-le.' : `Cette ligne est ${PT.label(probe.Type_projet) === 'Prolongation' ? 'une prolongation' : (PT.label(probe.Type_projet) === 'Réattribution' ? 'une réattribution' : `de type « ${PT.label(probe.Type_projet)} »`)} : ce n'est pas un doublon.`);
+      note.appendChild(intro);
+      if (plain) {
+        const row = document.createElement('div');
+        row.className = 'cp-homonym-actions';
+        [['prolongation', 'C\'est une prolongation'], ['reattribution', 'C\'est une réattribution']].forEach(([value, label]) => {
+          const button = document.createElement('button');
+          button.type = 'button'; button.dataset.homonymType = value; button.textContent = label;
+          button.onclick = () => { refs.type.input.value = value; refs.type.input.dispatchEvent(new Event('change')); };
+          row.appendChild(button);
+        });
+        note.appendChild(row);
+      }
+      note.hidden = false;
+    };
+    m._refreshHomonyms = refresh;
+    ['#cp-Projet', '#cp-Acronyme'].forEach(selector => m.querySelector(selector).addEventListener('input', refresh));
+    refs.type.input.addEventListener('change', refresh);
+  }
+
   // Édition d'un projet ancien incomplet (demande d'Antoine du 22/10/2026) : contrairement
   // à la création, l'enregistrement n'est jamais bloqué, mais un bandeau orange (non
   // bloquant, distinct du message d'erreur rouge) rappelle ce qu'il manque encore.
@@ -1727,6 +1771,7 @@
       } else {
         renderMissingBanner(m, m._refs);
       }
+      m._refreshHomonyms();
       m.classList.remove('cp-hidden');
       m._setActiveTab(options && TABS.some(t => t.key === options.tab) ? options.tab : 'general');
       m.querySelector('#cp-project-form').scrollTop = 0;
