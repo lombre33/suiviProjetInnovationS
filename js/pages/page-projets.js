@@ -221,7 +221,8 @@
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
       if (filters.bailleurs && !CoreOpes.bailleurs(project).some(value => filters.bailleurs.includes(value))) return false;
-      return !filters.search || normalized(text(project.Acronyme)).includes(filters.search) || normalized(text(project.Projet)).includes(filters.search);
+      // Nom (acronyme, titre) OU type de la ligne : « prolongation » retrouve les prolongations (demande d'Antoine du 30/11/2026).
+      return !filters.search || normalized(text(project.Acronyme)).includes(filters.search) || normalized(text(project.Projet)).includes(filters.search) || matchesType(project, filters.search);
     });
   }
   // Un filtre est actif dès qu'un programme / une instance est coché ou qu'une recherche est saisie.
@@ -434,6 +435,9 @@
   // Frappe dans la recherche : écriture différée (une seule, après la dernière lettre) plutôt qu'à chaque touche.
   const saveUserPreferencesSoon = CoreUtils.debounce(() => saveUserPreferences(), 600);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveUserPreferencesSoon.flush(); }); // page masquée : on n'attend plus
+  // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier…) : js/core/project-type.js. Sans ce module (page chargée seule), rien.
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
+  function matchesType(project, search) { return !!window.CoreProjectType && CoreProjectType.matches(project, search) && !!CoreProjectType.fold(search); }
   function card(project) {
     const holderValue = field(project, ['Porteur_1', 'Porteur', 'porteur_1']);
     const accompanistValue = field(project, ['Accompagnateur']);
@@ -447,7 +451,7 @@
     const programmeTip = tip(refTips(programmeValue, 'Programmes', 'Programme'));
     const substatus = valueLabel(field(project, ['Statut_operationnel_projet', 'Conventions_statut', 'Statut_Financier'])) || 'Statut macro non renseigné';
     const convention = !!project.Convention_de_reversement || !!project.Convention_de_reversement_le_cas_echeant;
-    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(project.Acronyme || 'Sans acronyme')}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span><span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
+    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(project.Acronyme || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span><span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
   }
   // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets qu'aucune colonne du Kanban n'accueille. Sans Statut_Macro (colonne masquée par une règle
   // d'accès par colonne, ou renommée) ou avec un statut inconnu, classifyStatus() renvoie null et le projet n'apparaît nulle part, sans erreur.

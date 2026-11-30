@@ -98,4 +98,94 @@
       assertDeepEqual(list.slice().sort(T().compare).map(r => r.id), [1, 4, 3, 2]);
     });
   });
+
+  // ---------------------------------------------------------------------------------------------------------------------------------
+  // Les écrans : une même base — le projet INNOVX (fixtures) et sa prolongation, même acronyme, même titre, même statut (donc même colonne / même carte).
+  async function loadWithHomonyms(mutate) {
+    const tables = await window.CoreGrist.loadAllTables();
+    const mother = tables.Projets.find(p => p.Acronyme === 'INNOVX');
+    const extension = Object.assign({}, mother, { id: 900, Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: mother.id });
+    tables.Projets.push(extension);
+    if (mutate) mutate(tables, mother, extension);
+    Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+    return { tables, mother, extension };
+  }
+  async function reloadPlain() {
+    const tables = await window.CoreGrist.loadAllTables();
+    Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+  }
+  const tagsIn = el => Array.from(el.querySelectorAll('.type-tag')).map(tag => tag.textContent);
+
+  // Mise en page réelle (pour mesurer des hauteurs) : les feuilles de style du widget, l'ossature affichée à `width` px, une seule vue visible.
+  async function withLayout(viewId, sheets, fn, width = 1200) {
+    const styles = [];
+    for (const href of ['../style.css'].concat(sheets)) {
+      const style = document.createElement('style');
+      style.textContent = await (await fetch(href, { cache: 'no-store' })).text();
+      document.head.appendChild(style); styles.push(style);
+    }
+    const host = document.getElementById('app-dom'), before = host.getAttribute('style');
+    host.style.cssText = `display:block;position:absolute;left:0;top:0;width:${width}px`;
+    const views = Array.from(document.querySelectorAll('.view')), wasHidden = views.map(view => view.classList.contains('hidden'));
+    views.forEach(view => view.classList.toggle('hidden', view.id !== viewId));
+    try { await fn(); } finally {
+      views.forEach((view, i) => view.classList.toggle('hidden', wasHidden[i]));
+      if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
+      styles.forEach(style => style.remove());
+    }
+  }
+
+  describe('Type de la ligne — Kanban Projets', function () {
+    it('deux lignes de même nom = deux cartes distinguées par leur étiquette (Initiale / Prolongation) ; les autres cartes restent sans étiquette', async function () {
+      await loadWithHomonyms();
+      window.renderProjectsKanban();
+      const cards = Array.from(document.querySelectorAll('#projects-kanban .project-card'));
+      const innovx = cards.filter(card => card.querySelector('.project-acronym').firstChild.textContent === 'INNOVX');
+      assertEqual(innovx.length, 2, 'la prolongation n\'est pas fusionnée avec la ligne initiale');
+      assertDeepEqual(innovx.map(card => tagsIn(card)).sort(), [['Initiale'], ['Prolongation']]);
+      assertEqual(document.querySelectorAll('#projects-kanban .type-tag').length, 2, 'seules ces deux lignes portent une étiquette');
+      assertEqual(new Set(innovx.map(card => card.dataset.projectId)).size, 2, 'chaque carte ouvre sa propre ligne');
+      await reloadPlain();
+      window.renderProjectsKanban();
+    });
+
+    it('l\'étiquette reste sur la ligne de l\'acronyme : la carte ne grandit pas', async function () {
+      await withLayout('view-projects', ['../kanban.css'], async () => {
+        await reloadPlain();
+        window.renderProjectsKanban();
+        const cardOf = id => Array.from(document.querySelectorAll('#projects-kanban .project-card')).find(card => card.dataset.projectId === id);
+        const before = cardOf('10').getBoundingClientRect().height;
+        assertTrue(before > 0, 'carte mesurable : ' + before);
+        await loadWithHomonyms();
+        window.renderProjectsKanban();
+        assertTrue(!!cardOf('10').querySelector('.type-tag'), 'la carte porte maintenant son étiquette');
+        assertTrue(Math.abs(cardOf('10').getBoundingClientRect().height - before) < 1, `hauteur de carte inchangée (${before} → ${cardOf('10').getBoundingClientRect().height})`);
+        assertTrue(Math.abs(cardOf('900').getBoundingClientRect().height - before) < 1, 'la prolongation a la même hauteur');
+        await reloadPlain();
+        window.renderProjectsKanban();
+      });
+    });
+
+    it('la recherche trouve par le type : « prolongation » ne garde que la prolongation, « innovx » garde les deux lignes, « innovx prolong » la prolongation', async function () {
+      await loadWithHomonyms();
+      const search = document.getElementById('filter-search');
+      const shownIds = () => Array.from(document.querySelectorAll('#projects-kanban .project-card')).map(card => card.dataset.projectId).sort();
+      try {
+        search.value = 'innovx'; fire(search, 'input');
+        assertDeepEqual(shownIds(), ['10', '900']);
+        search.value = 'PROLONGATION'; fire(search, 'input');
+        assertDeepEqual(shownIds(), ['900']);
+        search.value = 'innovx prolong'; fire(search, 'input');
+        assertDeepEqual(shownIds(), ['900']);
+        search.value = 'initiale'; fire(search, 'input');
+        assertDeepEqual(shownIds(), ['10']);
+        search.value = 'zzz'; fire(search, 'input');
+        assertDeepEqual(shownIds(), []);
+      } finally {
+        search.value = ''; fire(search, 'input');
+        await reloadPlain();
+        window.renderProjectsKanban();
+      }
+    });
+  });
 })();
