@@ -543,7 +543,7 @@
     it('vider la file d\'attente n\'est pas définitif pour les choix de tri : Ctrl+Z les rend, et « Rétablir » l\'envoi remet le projet avec son choix', async function () {
       await setup(twoProjects(T2));
       click(document.querySelector('[data-ih-cell="autre projet|status"]'));
-      const select = document.querySelector('[data-ih-in="autre projet|status"]'); select.value = 'skip'; fire(select, 'change');
+      const select = document.querySelector('[data-ih-in="autre projet|status"]'); select.value = 'skip'; fire(select, 'change'); document.querySelector('[data-ih-edit-ok]').click();
       assertEqual(P().state.decisions.size, 1, 'un projet écarté à la main');
       click(byId('ih-queue-clear')); click(byId('ih-queue-clear-confirm'));
       await waitFor(() => document.querySelector('[data-ih-restore]'), 'file vidée');
@@ -563,7 +563,7 @@
       click(document.querySelector('[data-ih-cell="autre projet|status"]'));
       const select = document.querySelector('[data-ih-in="autre projet|status"]');
       assertTrue(Array.from(select.options).some(o => o.value === 'remove'), 'l\'option de retrait est proposée');
-      select.value = 'remove'; fire(select, 'change');
+      select.value = 'remove'; fire(select, 'change'); document.querySelector('[data-ih-edit-ok]').click();
       assertTrue(!!document.querySelector('[data-ih-remove-yes="autre projet"]'), 'la confirmation remplace la cellule');
       assertDistinctButtons(document.querySelector('[data-ih-remove-yes="autre projet"]'), document.querySelector('[data-ih-remove-no]'), 'retirer un projet');
       assertEqual((await flagged()).length, 0, 'rien n\'est retiré avant la confirmation');
@@ -571,7 +571,7 @@
       assertTrue(!document.querySelector('[data-ih-remove-yes]'));
       assertEqual((await flagged()).length, 0);
       click(document.querySelector('[data-ih-cell="autre projet|status"]'));
-      const again = document.querySelector('[data-ih-in="autre projet|status"]'); again.value = 'remove'; fire(again, 'change');
+      const again = document.querySelector('[data-ih-in="autre projet|status"]'); again.value = 'remove'; fire(again, 'change'); document.querySelector('[data-ih-edit-ok]').click();
       click(document.querySelector('[data-ih-remove-yes="autre projet"]'));
       await waitFor(() => document.querySelector('.ih-banner'), 'projet retiré');
       assertIncludes(document.querySelector('.ih-banner').textContent, 'retiré de la file d\'attente');
@@ -588,7 +588,7 @@
       P().state.decisions.set('autre projet', { mode: 'new', projectId: null });
       P().state.decisions.set('projet fictif', { mode: 'new', projectId: null });
       click(document.querySelector('[data-ih-cell="autre projet|status"]'));
-      const select = document.querySelector('[data-ih-in="autre projet|status"]'); select.value = 'remove'; fire(select, 'change');
+      const select = document.querySelector('[data-ih-in="autre projet|status"]'); select.value = 'remove'; fire(select, 'change'); document.querySelector('[data-ih-edit-ok]').click();
       click(document.querySelector('[data-ih-remove-yes="autre projet"]'));
       await waitFor(() => document.querySelector('.ih-banner'), 'projet retiré');
       assertFalse(P().state.decisions.has('autre projet'));

@@ -1054,6 +1054,27 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   servent à un autre projet : « Rien ne peut être défait automatiquement », une phrase par raison, la suite à faire, bouton « Fermer » seul ; une seule
   ligne modifiée empêche la clôture) ou **empty**. Chaque lot et chaque chargement de ce volet portent **date et heure** (Europe/Paris, tirées de
   `Horodatage` ou, à défaut, de l'identifiant `LOT-AAAAMMJJTHHMMSS` en UTC), l'identifiant restant en petit à côté.
+- **Statut du projet proposé = l'option réelle de la colonne Choice** (30/11/2026, Antoine : la case affichait « Absent de la liste de choix » alors que la valeur
+  est fabriquée par l'import). `proposeStatus(dateFin, now, choices)` cherche d'abord le libellé exact (`STATUS_CLOSED` « Suposé cloturé sans information sur ... »
+  ou `en cours`), puis l'option **de même sens** dans `Projets.Statut_operationnel_projet` (accents, casse, ponctuation et numéro devant ignorés : « Supposé
+  clôturé, sans information », « 6) Suposé cloturé… », « 2) En cours »), et écrit CELLE-LÀ. Aucune option de ce sens : la valeur est proposée quand même, **ce n'est
+  pas une anomalie** (`cell.willAdd`, info-bulle), le plan la liste dans `plan.neededChoices`, la fenêtre « Écrire dans Grist » le dit, et `write()` appelle
+  `CoreGrist.ensureChoices` **avant** l'écriture (ajout en fin de liste, couleurs et autres options conservées, comme la modale projet). Si Grist refuse
+  (droits), l'écriture a lieu quand même et le bandeau dit d'ajouter le statut à la main. Une valeur choisie à la main hors de la liste reste refusée.
+- **Ligne « À confirmer » : la case Statut dit quoi faire** (30/11/2026, Antoine : « quelle est la problématique d'une ligne qui affiche ça ? »). La première
+  colonne (Statut) dit comment la ligne de l'export est reliée à Grist ; « À confirmer » = le widget ne sait pas QUEL projet de Grist c'est. Le texte nomme
+  maintenant les projets en cause (« N° décision cité par 2 projets : « Projet Epsilon » (nom le plus proche) · « Autre sujet ». Clique pour choisir. »), l'info-bulle
+  redonne le N° décision et les trois issues (choisir un projet, créer un nouveau projet, écarter la ligne). Quand plusieurs projets citent le même N° décision, ils
+  sont rangés par ressemblance de nom (`nameScore`, partagé avec l'échelon « nom ») et le premier est signalé `best` s'il se détache d'au moins 0,15 ; **rien
+  n'est choisi à la place de l'utilisateur**. La liste déroulante montre le nom du projet puis son acronyme.
+- **Panneau d'édition d'une case** (30/11/2026, Antoine : « quand on travaille sur une case il faudrait que ça s'agrandisse, et ça s'applique dès qu'on sélectionne
+  un élément du dropdown… il faudrait que ce soit à valider après un clic »). Cliquer une case du tableau (y compris Statut et les lignes OPE) n'ouvre plus un menu
+  dans la cellule mais un **panneau** (`#ih-edit`, `position:fixed`, sous la case, au-dessus s'il n'y a pas la place, hors du tableau : la ligne ne grandit plus) :
+  titre, ce que dit Grist et l'export, le problème en rouge, une **liste ouverte** (`<select size>`) ou un champ de saisie / de date, « Appliquer aussi aux N autres »,
+  puis **Valider / Annuler**. **Rien n'est appliqué avant Valider** (Entrée, ou double-clic sur une valeur) ; Échap, Annuler, ✕ ou un clic ailleurs abandonnent,
+  ouvrir une autre case aussi. Le choix en cours est gardé dans `state.editDraft` (rendu intermédiaire) ; « Autre projet… » ne montre la liste de tous les projets
+  qu'une fois retenu, et Valider reste grisé jusqu'à ce qu'un projet soit choisi. Un choix validé reste une étape de l'historique (Ctrl+Z). Les listes de nature des
+  décisions (`data-ih-type="kind"`), qui ne sont pas des cases à ouvrir, restent immédiates. Tests : `okEdit()` / `fixCell()` dans `suite-import-historique.js`.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date

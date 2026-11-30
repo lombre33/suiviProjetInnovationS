@@ -102,8 +102,11 @@
   // Ouvre une cellule du tableau, y choisit une valeur (ou en tape une) comme le ferait l'utilisateur.
   const openCell = id => { const el = cellEl(id); assertTrue(!!el, 'cellule ' + id); el.click(); };
   const inEl = id => document.querySelector(`[data-ih-in="${id}"]`);
+  // Panneau d'édition (30/11/2026) : choisir une valeur ne l'applique pas, il faut Valider.
   const pickIn = (id, value) => { const el = inEl(id); assertTrue(!!el, 'éditeur ' + id); setValue(el, value); fire(el, 'change'); };
-  const fixCell = (id, value) => { openCell(id); pickIn(id, value); };
+  const okBtn = () => document.querySelector('[data-ih-edit-ok]');
+  const okEdit = () => { const ok = okBtn(); assertTrue(!!ok && !ok.disabled, 'Valider est disponible'); ok.click(); };
+  const fixCell = (id, value) => { openCell(id); pickIn(id, value); okEdit(); };
   // Règle les 3 anomalies de départ : GAMMA confirmé, programme fictif non renseigné, structure inconnue non renseignée.
   const fixAll = () => {
     fixCell(KEY.gamma + '|status', 'p:12');
@@ -265,13 +268,45 @@
       const t = build({ statusChoices: ['en cours', 'En retard'] });
       const fictif = rowOf(t, KEY.fictif);
       assertEqual(fictif.cells.prog.state, 'bad'); assertEqual(fictif.cells.prog.err, 'Programme inconnu dans Grist'); assertEqual(fictif.cells.prog.v, 'Programme fictif (test)');
-      assertEqual(fictif.cells.stat.state, 'bad'); assertEqual(fictif.cells.stat.err, 'Absent de la liste de choix', 'le statut « supposé clôturé » n\'est pas dans les choix de la colonne');
+      assertEqual(fictif.cells.stat.state, 'add', 'le statut que l\'import propose n\'est pas une anomalie, même absent de la liste : l\'écriture l\'y ajoute');
+      assertTrue(fictif.cells.stat.willAdd, 'et la cellule sait qu\'il sera ajouté à la liste de choix');
       assertEqual(rowOf(t, KEY.delta).lines[0].state, 'bad'); assertEqual(rowOf(t, KEY.delta).lines[0].cell.err, 'Structure inconnue dans Grist');
-      assertEqual(fictif.anomalies, 2);
+      assertEqual(fictif.anomalies, 1, 'seul le programme reste à régler');
+      const typed = build({ statusChoices: ['en cours', 'En retard'], edits: new Map([[KEY.fictif + '|stat', 'Statut inventé']]) });
+      assertEqual(rowOf(typed, KEY.fictif).cells.stat.state, 'bad', 'une valeur choisie à la main hors de la liste reste refusée');
+      assertEqual(rowOf(typed, KEY.fictif).cells.stat.err, 'Absent de la liste de choix');
+      assertFalse(rowOf(typed, KEY.fictif).cells.stat.willAdd);
       const near = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-DEL-1' ? Object.assign({}, r, { Structure: 'Laboratoire fictiv' }) : r)) });
       assertEqual(rowOf(near, KEY.delta).lines[0].cell.hint, 'LAB1');
       const reversed = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-GAMMA-1' ? Object.assign({}, r, { Date_fin: UTC(2020, 1, 1) }) : r)) });
       assertEqual(rowOf(reversed, KEY.gamma).cells.end.state, 'bad'); assertEqual(rowOf(reversed, KEY.gamma).cells.end.err, 'Fin avant le début');
+    });
+
+    it('statut proposé : écrit comme l\'option RÉELLE de la colonne de Grist (faute, accent, numéro devant), et seulement à défaut ajouté à la liste', function () {
+      const past = UTC(2020, 1, 1), future = UTC(2030, 1, 1), now = UTC(2026, 11, 18), propose = (end, list) => L().proposeStatus(end, now, list);
+      assertDeepEqual(propose(past, ['en cours', L().STATUS_CLOSED]), { value: L().STATUS_CLOSED, missing: false }, 'libellé identique : tel quel');
+      assertDeepEqual(propose(past, ['en cours', 'Supposé clôturé, sans information']), { value: 'Supposé clôturé, sans information', missing: false }, 'autre orthographe : celle de Grist');
+      assertDeepEqual(propose(past, ['2) En cours', '6) Suposé cloturé sans information sur ...']), { value: '6) Suposé cloturé sans information sur ...', missing: false }, 'numéro devant');
+      assertDeepEqual(propose(future, ['2) En cours', 'En retard']), { value: '2) En cours', missing: false }, 'en cours aussi');
+      assertDeepEqual(propose(past, ['en cours', 'En retard', 'Cloturé et reliquat traités']), { value: L().STATUS_CLOSED, missing: true }, 'aucun statut de ce sens dans la liste : à ajouter');
+      assertDeepEqual(propose(past, []), { value: L().STATUS_CLOSED, missing: false }, 'liste inconnue : aucun contrôle, rien à ajouter');
+      const t = build({ statusChoices: ['en cours', 'Supposé clôturé, sans information'] });
+      assertEqual(rowOf(t, KEY.fictif).cells.stat.v, 'Supposé clôturé, sans information'); assertEqual(rowOf(t, KEY.fictif).cells.stat.state, 'add'); assertFalse(rowOf(t, KEY.fictif).cells.stat.willAdd);
+    });
+
+    it('un N° décision cité par plusieurs projets : les projets sont rangés par ressemblance de nom, le plus proche est signalé, aucun n\'est choisi à la place de l\'utilisateur', function () {
+      const epsilon = Object.assign({}, delta, { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
+      const decided = text => ({ numero_descisions_OLD: text });
+      const projets = [
+        Object.assign({ id: 20, Acronyme: 'ZZZ', Projet: 'Autre sujet', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045')),
+        Object.assign({ id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045 CTO'))
+      ];
+      const row = build({ journal: [Object.assign({ id: 1 }, epsilon)], projets }).rows[0];
+      assertEqual(row.state, 'tbd'); assertEqual(row.match.status, 'conflict'); assertEqual(row.match.rung, 2);
+      assertDeepEqual(row.match.candidates.map(c => c.id), [21, 20], 'le nom le plus proche en premier');
+      assertTrue(row.match.candidates[0].best === true && !row.match.candidates[1].best, 'seul le premier est signalé');
+      const flat = build({ journal: [Object.assign({ id: 1 }, epsilon, { Projet: 'Quelque chose de différent' })], projets }).rows[0];
+      assertFalse(flat.match.candidates.some(c => c.best), 'aucun nom ne ressemble : aucune piste n\'est signalée');
     });
 
     it('une valeur choisie remplace celle de l\'export et lève l\'anomalie ; « ne pas renseigner » aussi', function () {
@@ -342,6 +377,13 @@
       assertEqual(p.counts.opesCompletees, 1, 'la structure de OPE001');
       assertEqual(p.counts.opesCreees, 0);
       assertTrue(p.phase1.concat(p.phase2).every(op => op.entry === KEY.alpha));
+    });
+
+    it('le plan dit quels statuts ajouter à la liste de choix (une fois chacun), et rien quand la liste a déjà l\'option', function () {
+      const stat = list => plan(Object.assign(settled(), { ctx: { statusChoices: list } })).neededChoices;
+      assertDeepEqual(stat(['en cours', 'En retard']), [L().STATUS_CLOSED], 'le statut fabriqué par l\'import manque');
+      assertDeepEqual(stat(['en cours', 'Supposé clôturé, sans information']), [], 'l\'option réelle existe : rien à ajouter');
+      assertDeepEqual(stat([]), [], 'liste inconnue : rien à ajouter');
     });
 
     it('anomalies réglées : crée le projet fictif et ses 2 lignes OPE, relie GAMMA, complète ALPHA et DELTA', function () {
@@ -694,22 +736,59 @@
       assertIncludes(document.querySelector('.ih-tr').textContent, 'Un tout autre libellé');
     });
 
-    it('cliquer une valeur l\'ouvre ; le choix la colore, enlève l\'anomalie et fait baisser le compteur ; Échap annule', async function () {
+    it('cliquer une case ouvre un panneau d\'édition sous elle ; le choix ne s\'applique qu\'au clic sur Valider ; Échap, Annuler ou un clic ailleurs abandonnent', async function () {
       await setup();
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertFalse(!!byId('ih-edit'), 'aucun panneau avant le clic');
       openCell(KEY.fictif + '|prog');
+      const panel = byId('ih-edit');
+      assertTrue(!!panel, 'le panneau s\'ouvre');
+      assertTrue(!panel.closest('td'), 'hors du tableau : la ligne ne grandit pas');
+      assertIncludes(panel.textContent, 'Programme');
+      assertIncludes(panel.textContent, 'Programme fictif (test)', 'ce que dit l\'export');
+      assertIncludes(panel.querySelector('.ih-edit-problem').textContent, 'Programme inconnu dans Grist', 'le problème est dit');
       const select = inEl(KEY.fictif + '|prog');
       assertEqual(select.tagName, 'SELECT');
-      assertDeepEqual(Array.from(select.options).map(o => o.value), ['', 'FARE', 'CTO Innovation', '__none'], 'les programmes de Grist, et « ne pas renseigner »');
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertTrue(select.size > 1, 'une liste ouverte, pas un menu replié');
+      assertDeepEqual(Array.from(select.options).map(o => o.value), ['FARE', 'CTO Innovation', '__none'], 'les programmes de Grist, et « ne pas renseigner »');
+      assertTrue(okBtn().disabled, 'Valider attend un choix');
+      pickIn(KEY.fictif + '|prog', 'FARE');
+      assertFalse(okBtn().disabled, 'un choix fait, Valider est possible');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'choisir n\'applique RIEN');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertEqual(P().state.hist.past.length, 0, 'aucune étape annulable : rien n\'a changé');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      assertFalse(!!inEl(KEY.fictif + '|prog'), 'Échap referme sans rien changer');
+      assertFalse(!!byId('ih-edit'), 'Échap referme sans rien changer');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
-      fixCell(KEY.fictif + '|prog', 'FARE');
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      byId('ih-edit').querySelector('[data-ih-edit-cancel]').click();
+      assertFalse(!!byId('ih-edit'), 'Annuler referme');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      byId('ih-root').querySelector('.ih-actions-bar').click();
+      assertFalse(!!byId('ih-edit'), 'un clic ailleurs abandonne la saisie');
+      assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'));
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      okBtn().click();
+      assertFalse(!!byId('ih-edit'), 'Valider referme');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'));
       assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 à régler');
+      assertEqual(P().state.hist.past.length, 1, 'une étape annulable');
       assertEqual(writeCalls().length, 0, 'une correction n\'écrit rien dans Grist');
+    });
+
+    it('Entrée valide, double-clic sur une valeur aussi ; ouvrir une autre case laisse la première intacte', async function () {
+      await setup();
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'CTO Innovation');
+      byId('ih-edit').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      assertFalse(!!byId('ih-edit')); assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'CTO Innovation', 'Entrée valide');
+      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      inEl(KEY.fictif + '|prog').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      assertFalse(!!byId('ih-edit')); assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE', 'le double-clic sur une valeur valide');
+      openCell(KEY.fictif + '|acr'); inEl(KEY.fictif + '|acr').value = 'ZZ'; fire(inEl(KEY.fictif + '|acr'), 'input');
+      openCell(KEY.fictif + '|name');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'PROJET FICTIF', 'ouvrir une autre case abandonne la saisie de la première');
     });
 
     it('une date ou un texte se change au clavier ; une cellule orange propose de garder Grist ou de prendre l\'export', async function () {
@@ -720,11 +799,12 @@
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
-      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent), ['Choisir…', 'Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)']);
-      pickIn(KEY.alpha + '|name', 'Projet Alpha (export)');
+      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent), ['Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)']);
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'laquelle garder');
+      pickIn(KEY.alpha + '|name', 'Projet Alpha (export)'); okEdit();
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-fill'), 'valeur de l\'export prise : cellule bleue');
       assertEqual(cellEl(KEY.alpha + '|name').textContent.trim(), 'Projet Alpha (export)');
-      openCell(KEY.alpha + '|name'); pickIn(KEY.alpha + '|name', 'Projet Alpha');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha');
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-same'), 'Grist gardé : plus d\'écart');
     });
 
@@ -735,10 +815,15 @@
       assertEqual(editor.type, 'text', 'plus de champ date natif');
       assertEqual(editor.placeholder, 'jj/mm/aaaa');
       editor.value = '30/06'; fire(editor, 'input'); fire(editor, 'change');
+      okBtn().click();
       assertTrue(!!inEl(KEY.fictif + '|end'), 'l\'éditeur reste ouvert sur une saisie incomplète');
       assertEqual(inEl(KEY.fictif + '|end').value, '30/06', 'ce qui est tapé n\'est pas effacé');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-hint').textContent, 'Date incomplète');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'rien n\'a changé');
       editor.value = '30062030'; fire(editor, 'input'); fire(editor, 'change');
-      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'date complète : jour 30, mois 06');
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'taper la date complète ne l\'applique pas non plus');
+      okBtn().click();
+      assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '30/06/2030', 'date complète validée : jour 30, mois 06');
     });
 
     it('la même valeur invalide sur plusieurs projets : la case « appliquer aux autres » règle tout, ou une seule cellule', async function () {
@@ -747,14 +832,14 @@
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3);
       openCell('projet un|prog');
       assertIncludes(document.querySelector('.ih-all').textContent, 'Appliquer aussi aux 2 autres « CTO Innov. 2024 »');
-      pickIn('projet un|prog', 'FARE');
+      pickIn('projet un|prog', 'FARE'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les trois sont réglées');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Prêt à écrire');
       await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2)], projets: [], lignes: [] });
       openCell('projet un|prog');
       assertIncludes(document.querySelector('.ih-all').textContent, 'Appliquer aussi à l\'autre « CTO Innov. 2024 »', 'au singulier quand il n\'y en a qu\'un');
       const box = document.querySelector('[data-ih-all]'); box.checked = false; fire(box, 'change');
-      pickIn('projet un|prog', 'FARE');
+      pickIn('projet un|prog', 'FARE'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 1, 'case décochée : une seule cellule change');
     });
 
@@ -770,17 +855,20 @@
     it('le statut d\'un projet : choisir un projet de Grist, en créer un, ou l\'écarter ; « Autre projet… » attend le choix', async function () {
       await setup();
       openCell(KEY.gamma + '|status');
-      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['Choisir…', '→ GAMMA (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
-      pickIn(KEY.gamma + '|status', 'p:12');
+      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
+      assertTrue(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets reste cachée');
+      pickIn(KEY.gamma + '|status', 'p:12'); okEdit();
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'mod', 'confirmé : le projet est complété');
       openCell(KEY.fictif + '|status');
       pickIn(KEY.fictif + '|status', 'other');
-      assertEqual(rowState(FICTIF), 'tbd', 'en attente tant que le projet n\'est pas choisi');
-      assertTrue(!!inEl(KEY.fictif + '|other'), 'la liste de tous les projets de Grist apparaît');
+      assertEqual(rowState(FICTIF), 'add', 'rien ne change tant qu\'on n\'a pas validé');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets de Grist apparaît');
+      assertTrue(okBtn().disabled, 'Valider attend le projet choisi');
       pickIn(KEY.fictif + '|other', '12');
+      assertFalse(okBtn().disabled); okEdit();
       assertEqual(rowState(FICTIF), 'mod', 'relié à GAMMA');
       assertIncludes(rowOfName(FICTIF).querySelector('.s1').textContent, 'trouvé par');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       assertEqual(rowState(FICTIF), 'skip');
       assertFalse(!!rowOfName(FICTIF).querySelector('.c-bad'), 'un projet écarté n\'a plus d\'anomalie');
     });
@@ -795,7 +883,7 @@
       assertFalse(byId('ih-write').disabled);
       assertIncludes(byId('ih-write').textContent, 'Écrire 9 actions');
       assertEqual(writeCalls().length, 0, 'aucune écriture');
-      openCell(KEY.fictif + '|prog'); pickIn(KEY.fictif + '|prog', 'FARE');
+      fixCell(KEY.fictif + '|prog', 'FARE');
       assertFalse(byId('ih-ack').checked, 'une correction demande de relire');
       assertTrue(byId('ih-write').disabled);
     });
@@ -836,7 +924,7 @@
       const tip = document.querySelector('.ih-actions-bar .ih-tally').title;
       assertIncludes(tip, 'compté une seule fois : 4 = 3 à régler'); assertIncludes(tip, '3 anomalies en tout'); assertIncludes(tip, '+ 1 à écrire'); assertIncludes(tip, '+ 0 déjà à jour');
       assertIncludes(byId('ih-write-open').textContent, 'Écrire 1 projet…');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       t = check('un projet écarté', { aRegler: '2 à régler', aEcrire: '1 à écrire', ecarte: '1 écarté' });
       fixAll();
       t = check('tout réglé', { aEcrire: '3 à écrire', ecarte: '1 écarté', rien: 'rien à régler' });
@@ -913,7 +1001,7 @@
       const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innov. 2024', Structure: 'LAB1' });
       await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2), twin('Projet Trois', 'N-3', 3)], projets: [], lignes: [] });
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 3);
-      openCell('projet un|prog'); pickIn('projet un|prog', 'FARE');
+      fixCell('projet un|prog', 'FARE');
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les trois réglées d\'un coup');
       assertEqual(P().state.hist.past.length, 1, 'une seule étape');
       press('z');
@@ -925,18 +1013,16 @@
     it('un projet écarté ou relié à tort se récupère : le statut est une étape comme une cellule', async function () {
       await setup();
       assertEqual(rowState(FICTIF), 'add');
-      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      fixCell(KEY.fictif + '|status', 'skip');
       assertEqual(rowState(FICTIF), 'skip');
       press('z');
       assertEqual(rowState(FICTIF), 'add', 'le projet écarté par un mauvais clic est de nouveau dans le tableau');
       openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'other');
       assertTrue(!!inEl(KEY.fictif + '|other'));
-      pickIn(KEY.fictif + '|other', '12');
+      pickIn(KEY.fictif + '|other', '12'); okEdit();
       assertEqual(rowState(FICTIF), 'mod', 'relié à GAMMA');
       press('z');
-      assertEqual(rowState(FICTIF), 'tbd', 'l\'étape « relié à GAMMA » est annulée, il reste « autre projet… » à choisir');
-      press('z');
-      assertEqual(rowState(FICTIF), 'add', 'puis le choix « autre projet » lui-même');
+      assertEqual(rowState(FICTIF), 'add', 'une seule étape : relié à GAMMA (choisir « autre projet » sans valider n\'en est pas une)');
     });
 
     it('« Repartir de zéro » n\'est plus définitif : Ctrl+Z rend tous les choix, et le brouillon est de nouveau enregistré', async function () {
@@ -1077,6 +1163,89 @@
 
   describe('Import historique — écriture, journal, annulation', function () {
     const GRIST_INITIAL = () => ({ projets: PROJETS.length, lignes: LIGNES.length });
+
+    // Statut proposé vs liste de choix de Grist (30/11/2026) : l'import fabrique le statut, il doit coller à la colonne Choice (ou y être ajouté).
+    // La liste de choix de Grist est simulée au niveau de CoreGrist (columnChoices / ensureChoices) : les métadonnées du mock ne décrivent pas tout le document.
+    const STATUS_COL = ['Projets', 'Statut_operationnel_projet'];
+    function stubStatusChoices(initial, options = {}) {
+      const real = { columnChoices: CoreGrist.columnChoices, ensureChoices: CoreGrist.ensureChoices }, calls = [];
+      let list = initial.slice();
+      CoreGrist.columnChoices = (table, col) => (table === STATUS_COL[0] && col === STATUS_COL[1] ? list.slice() : real.columnChoices.call(CoreGrist, table, col));
+      CoreGrist.ensureChoices = async (table, col, choices) => {
+        calls.push({ table, col, choices: choices.slice() });
+        if (options.refuse) throw new Error('droits insuffisants');
+        list = choices.slice();
+        return true;
+      };
+      return { calls, restore() { CoreGrist.columnChoices = real.columnChoices; CoreGrist.ensureChoices = real.ensureChoices; } };
+    }
+
+    it('ligne « À confirmer » : la case Statut nomme les projets de Grist en cause, dit quoi faire, et la liste déroulante signale le nom le plus proche', async function () {
+      const epsilon = Object.assign({ id: 1 }, JOURNAL[5], { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
+      const projets = [
+        { id: 20, Acronyme: 'ZZZ', Projet: 'Autre sujet', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045' },
+        { id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045 CTO' }
+      ];
+      await setup({ journal: [epsilon], projets });
+      const td = document.querySelector('tr[data-ih-entry] td.s1.st');
+      assertIncludes(td.textContent, 'N° décision cité par 2 projets');
+      assertIncludes(td.textContent, '« Projet Epsilon » (nom le plus proche)');
+      assertIncludes(td.textContent, '« Autre sujet »');
+      assertIncludes(td.textContent, 'Clique pour choisir');
+      assertIncludes(td.title, 'DEC-2023-045', 'l\'info-bulle redit le N° décision en cause');
+      assertIncludes(td.title, 'créer un nouveau projet');
+      td.click();
+      const options = Array.from(document.querySelectorAll('select[data-ih-type="status"] option')).map(o => o.textContent);
+      assertTrue(options.some(o => o.includes('Projet Epsilon') && o.includes('nom le plus proche')), 'option signalée : ' + options.join(' | '));
+    });
+
+    it('le statut du projet créé manque à la liste de choix de Grist : il n\'est pas rouge, la confirmation le dit, et l\'écriture l\'ajoute à la liste (couleurs conservées)', async function () {
+      const stub = stubStatusChoices(['en cours', 'En retard']);
+      try {
+        await setup();
+        assertTrue(!cellEl(KEY.fictif + '|stat').classList.contains('c-bad'), 'pas de « Absent de la liste de choix »');
+        assertIncludes(cellEl(KEY.fictif + '|stat').title, 'l\'écriture l\'y ajoutera');
+        fixAll();
+        click('ih-write-open');
+        assertIncludes(byId('ih-write-modal').textContent, 'ajouté à la liste de choix du statut du projet');
+        assertIncludes(byId('ih-write-modal').textContent, L().STATUS_CLOSED);
+        assertEqual(stub.calls.length, 0, 'rien n\'est touché avant le clic d\'écriture');
+        const ack = byId('ih-ack'); ack.checked = true; fire(ack, 'change');
+        click('ih-write');
+        await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+        assertEqual(stub.calls.length, 1, 'la liste est mise à jour une seule fois');
+        assertDeepEqual(stub.calls[0], { table: 'Projets', col: 'Statut_operationnel_projet', choices: ['en cours', 'En retard', L().STATUS_CLOSED] }, 'la valeur est ajoutée à la fin, les autres options restent');
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED);
+        assertIncludes(document.querySelector('.ih-banner').textContent, 'Statut ajouté à la liste de choix');
+        assertDeepEqual(CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'), ['en cours', 'En retard', L().STATUS_CLOSED]);
+      } finally { stub.restore(); }
+    });
+
+    it('la liste de Grist a déjà l\'option sous une autre orthographe : c\'est CELLE-LÀ qui est écrite, la liste n\'est pas modifiée', async function () {
+      const stub = stubStatusChoices(['en cours', 'Supposé clôturé, sans information']);
+      try {
+        await setup();
+        assertEqual(rowEl(KEY.fictif).querySelector(`[data-ih-cell="${KEY.fictif}|stat"] .v`).textContent, 'Supposé clôturé, sans information');
+        await fixAndWrite();
+        assertEqual(stub.calls.length, 0, 'aucune option à ajouter');
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, 'Supposé clôturé, sans information');
+      } finally { stub.restore(); }
+    });
+
+    it('Grist refuse d\'ajouter l\'option : le projet est écrit quand même et le bandeau dit d\'ajouter le statut à la main', async function () {
+      const stub = stubStatusChoices(['en cours', 'En retard'], { refuse: true });
+      try {
+        await setup();
+        await fixAndWrite();
+        const banner = document.querySelector('.ih-banner').textContent;
+        assertIncludes(banner, 'n\'a pas pu ajouter');
+        assertIncludes(banner, L().STATUS_CLOSED);
+        const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+        assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED, 'la valeur est écrite quand même');
+      } finally { stub.restore(); }
+    });
 
     it('écrit seulement Projets, Lignes_OPE et le journal ; Ligne_OPE au format liste Grist ; les montants seulement dans les colonnes simples de l\'outil', async function () {
       await setup();
