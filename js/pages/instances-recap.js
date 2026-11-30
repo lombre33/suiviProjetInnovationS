@@ -72,7 +72,7 @@
         id: key + ':' + idx, pointId: p.id, parentId: r.sub ? r.parentId : 0, sub: !!r.sub, nature: p.nature, natureLabel: L.CHOICES.nature[p.nature] || '',
         title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
         projKeys: (p.projets || []).slice(),
-        projs: (p.projets || []).map(id => ({ id, acro: (m.projectsById[id] || { acro: '?' }).acro })),
+        projs: (p.projets || []).map(id => { const pr = m.projectsById[id] || { acro: '?' }; return { id, acro: pr.acro, label: pr.label || pr.acro }; }),
         pres: (p.presentateurs || []).map(id => { const name = (m.peopleById[id] || { name: '?' }).name; return { id, name, ini: L.initials(name) }; })
       };
     });
