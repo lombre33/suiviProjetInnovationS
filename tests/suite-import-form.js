@@ -266,6 +266,18 @@
       } finally { restore(); }
     });
 
+    it('page sans aucune ligne reçue : pas de menu Outils, donc la puce « Formulaire du script » reste dans la page (hors du bandeau dont le style cache son intitulé)', async function () {
+      const fake = fakeGrist(); const restore = await open(fake);
+      try {
+        window.__mockSetTable('Import_Financements', columnar([]));
+        P().resetState(); await P().open();
+        assertTrue(!!box(), 'le formulaire est atteignable sur une page vide');
+        assertFalse(!!box().closest('.ih-strip'), 'hors du bandeau');
+        assertTrue(!!byId('ih-form-create'));
+        assertFalse(!!byId('ih-tools-btn'), 'pas de menu Outils sans tableau');
+      } finally { restore(); }
+    });
+
     it('créer : formulaire non publié ; la page demande l\'accord avant de le publier', async function () {
       const fake = fakeGrist(); const restore = await open(fake);
       try {
@@ -290,6 +302,9 @@
         assertDeepEqual(JSON.parse(sectionOf(fake).shareOptions), { publish: true, form: true });
         const text = box().textContent;
         assertIncludes(text, 'Partager'); assertIncludes(text, 'Copier le lien'); assertIncludes(text, 'grist.txt');
+        // Les chemins Windows gardent leurs antislash (30/11/2026 : « C:Users<toi>.secretsinnovationsgrist.txt » s'affichait sans, un antislash non doublé disparaît dans une chaîne JavaScript).
+        assertIncludes(text, 'C:\\Users\\<toi>\\.secrets\\innovations\\grist.txt'); assertIncludes(text, 'py src\\envoyer_grist.py --essai');
+        assertTrue(!!box().querySelector('.ih-drawer-head [data-ih-close-box="formulaire"]'), 'le volet a son titre et sa croix dans un en-tête');
         assertFalse(/https?:\/\//.test(text), 'aucune adresse de formulaire n\'est affichée : le widget ne la connaît pas');
       } finally { restore(); }
     });
