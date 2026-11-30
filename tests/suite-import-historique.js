@@ -85,7 +85,7 @@
     window.__mockSetTable('Import_Financements', toTable(options.journal || JOURNAL));
     window.__mockSetTable('Projets', toTable(options.projets || PROJETS));
     window.__mockSetTable('Lignes_OPE', toTable(options.lignes || LIGNES));
-    window.__mockSetTable('Programmes', toTable(PROGRAMMES));
+    window.__mockSetTable('Programmes', toTable(options.programmes || PROGRAMMES));
     window.__mockSetTable('Structures', toTable(STRUCTURES));
     if (options.depenses) window.__mockSetTable('Depenses_OPE', toTable(options.depenses));
     P().resetState();
@@ -234,6 +234,20 @@
       assertEqual(struct('Structure inconnue').item, null);
       const close = struct('Laboratoire fictiv');
       assertFalse(close.exact); assertEqual(close.suggestion.id, 1, 'un libellé très proche est suggéré, à relire');
+    });
+    it('programme : la parenthèse ou la fin du libellé ne masque plus la suggestion (« … (ex Salles de créativité) » ↔ « … (NEA) »)', function () {
+      const ctx = L().buildContext({ projets: [], lignes: [], programmes: [
+        { id: 1, Programme: 'Nouveaux espaces d\'apprentissage (NEA)' }, { id: 2, Programme: 'Prématuration' }, { id: 3, Programme: 'Premat-société' }, { id: 4, Programme: 'Chaires Innovations' }
+      ], structures: [] });
+      const prog = label => L().matchLabel(label, ctx.programmeList, p => [p.n], p => [p.label]);
+      const nea = prog('Nouveaux espaces d\'apprentissage (ex Salles de créativité)');
+      assertFalse(nea.exact); assertEqual(nea.suggestion && nea.suggestion.id, 1, 'même début, parenthèses différentes : suggéré');
+      assertEqual(prog('Nouveaux espaces d\'apprentissage').suggestion.id, 1, 'sans la parenthèse : suggéré aussi');
+      assertEqual(prog('Nouveaux espaces numériques (NEA)').suggestion, null, 'deux mots en commun, mais ni la même base ni un début : rien');
+      assertEqual(prog('Nouveaux espaces d\'apprentissage connectés').suggestion.id, 1, 'le libellé de Grist est le début de celui de l\'export : suggéré');
+      assertEqual(prog('Chaires').suggestion, null, 'un seul mot en commun : rien');
+      assertEqual(prog('Prématuration (2024)').suggestion.id, 2, 'seule la parenthèse diffère');
+      assertEqual(L().matchLabel('Nouveaux espaces d\'apprentissage (ex Salles de créativité)', ctx.programmeList, p => [p.n]).suggestion, null, 'sans libellés bruts, l\'ancienne règle seule s\'applique (structures inchangées)');
     });
   });
 
@@ -799,8 +813,9 @@
       assertIncludes(panel.querySelector('.ih-edit-problem').textContent, 'Programme inconnu dans Grist', 'le problème est dit');
       const select = inEl(KEY.fictif + '|prog');
       assertEqual(select.tagName, 'SELECT');
-      assertTrue(select.size > 1, 'une liste ouverte, pas un menu replié');
-      assertDeepEqual(Array.from(select.options).map(o => o.value), ['FARE', 'CTO Innovation', '__none'], 'les programmes de Grist, et « ne pas renseigner »');
+      assertFalse(select.size > 1, 'une liste FERMÉE (une ligne) : le panneau ne devient pas long');
+      assertDeepEqual(Array.from(select.options).map(o => o.value), ['', 'FARE', 'CTO Innovation', '__none'], 'une invite, les programmes de Grist, et « ne pas renseigner »');
+      assertEqual(select.value, '', 'rien n\'est choisi d\'avance');
       assertTrue(okBtn().disabled, 'Valider attend un choix');
       pickIn(KEY.fictif + '|prog', 'FARE');
       assertFalse(okBtn().disabled, 'un choix fait, Valider est possible');
@@ -1299,7 +1314,15 @@
       const groups = Array.from(select.querySelectorAll('optgroup')).map(g => [g.label, Array.from(g.querySelectorAll('option')).map(o => o.value)]);
       assertDeepEqual(groups[0], ['Suggestion', ['CTO Innovation', '__rename:2']], 'la suggestion d\'abord, puis le renommage');
       assertDeepEqual(groups[1], ['Tous les autres', ['FARE', '__none']]);
-      assertEqual(select.selectedIndex, -1, 'rien n\'est présélectionné');
+      assertEqual(select.value, '', 'rien n\'est présélectionné');
+      assertFalse(select.size > 1, 'liste fermée');
+      const quick = Array.from(byId('ih-edit').querySelectorAll('[data-ih-quick]'));
+      assertDeepEqual(quick.map(b => b.getAttribute('data-ih-quick')), ['CTO Innovation', '__rename:2'], 'la suggestion et le renommage sont aussi en grands boutons AU-DESSUS de la liste');
+      assertTrue(byId('ih-edit').querySelector('.ih-quick').compareDocumentPosition(select) & Node.DOCUMENT_POSITION_FOLLOWING, 'les boutons précèdent la liste');
+      quick[1].click();
+      assertEqual(select.value, '__rename:2', 'cliquer un raccourci choisit la valeur dans la liste');
+      assertEqual(quick[1].getAttribute('aria-pressed'), 'true'); assertEqual(quick[0].getAttribute('aria-pressed'), 'false');
+      assertEqual(P().state.hist.past.length, 0, 'rien n\'est appliqué avant Valider');
       assertIncludes(select.querySelector('option[value="__rename:2"]').textContent, 'Renommer « CTO Innovation » en « CTO Innovations », comme UB Invest');
       pickIn('projet un|prog', '__rename:2'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les deux projets sont réglés d\'un coup : le programme porte le nom d\'UB Invest');
@@ -1319,6 +1342,49 @@
       assertEqual(journal.Operation, 'modif'); assertEqual(JSON.parse(journal.Avant).Programme, 'CTO Innovation', 'l\'ancien nom est gardé pour l\'annulation');
       const created = (await grist('Projets')).filter(p => /^Projet (Un|Deux)$/.test(p.Projet));
       assertEqual(created.length, 2); assertTrue(created.every(p => p.Programme === 2), 'les projets créés pointent ce programme');
+    });
+
+    it('exemple d\'Antoine : « Nouveaux espaces d\'apprentissage (ex Salles de créativité) » (export) pour « … (NEA) » (Grist) : suggestion et renommage en haut, liste fermée', async function () {
+      const NEA = 'Nouveaux espaces d\'apprentissage (NEA)', EXPORT = 'Nouveaux espaces d\'apprentissage (ex Salles de créativité)';
+      const row = Object.assign({ id: 1 }, alpha, { Projet: 'AMI ESTIA - Créativ\'Lab', N_OPE: 'N-1', Programme: EXPORT, Structure: 'LAB1' });
+      await setup({ journal: [row], projets: [], lignes: [], programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'Prématuration' }, { id: 3, Programme: NEA }, { id: 4, Programme: 'OpenLab' }] });
+      const id = 'ami estia creativ lab|prog';
+      assertEqual(P().state.table.rows[0].cells.prog.hint, NEA, 'le libellé de Grist le plus proche est retrouvé malgré la parenthèse');
+      openCell(id);
+      const panel = byId('ih-edit'), select = inEl(id);
+      assertFalse(select.size > 1, 'la liste est fermée : le panneau reste court');
+      assertDeepEqual(Array.from(panel.querySelectorAll('[data-ih-quick]')).map(b => b.getAttribute('data-ih-quick')), [NEA, '__rename:3'], 'suggestion puis renommage, en grands boutons');
+      assertIncludes(panel.querySelector('.ih-quick').textContent, 'Renommer comme UB Invest');
+      assertIncludes(panel.querySelector('.ih-quick').textContent, '« ' + NEA + ' » devient « ' + EXPORT + ' »');
+      assertEqual(select.querySelector('optgroup').label, 'Suggestion', 'et le premier groupe de la liste');
+      assertEqual(select.querySelector('optgroup option').value, NEA, 'la suggestion est la première valeur de la liste');
+      panel.querySelector('[data-ih-quick="__rename:3"]').click(); okEdit();
+      assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0);
+      assertEqual(P().state.table.plan.counts.programmesRenommes, 1);
+    });
+
+    it('mode réduit : un bouton de la barre masque l\'en-tête, les puces et les compteurs ; retenu dans ce navigateur, annulable', async function () {
+      const KEYC = 'suiviProjetInnovationS:importReduit', view = () => byId('view-import-historique');
+      localStorage.removeItem(KEYC);
+      try {
+        await setup();
+        assertFalse(view().classList.contains('is-compact'), 'par défaut : tout est montré');
+        assertEqual(byId('ih-compact').getAttribute('aria-pressed'), 'false');
+        click('ih-compact');
+        assertTrue(view().classList.contains('is-compact'), 'réduit');
+        assertEqual(byId('ih-compact').getAttribute('aria-pressed'), 'true');
+        assertEqual(localStorage.getItem(KEYC), '1', 'retenu');
+        assertTrue(!!document.querySelector('.ih-bar') && !!document.querySelector('.ih-grid'), 'la barre et le tableau restent');
+        await setup();
+        assertTrue(view().classList.contains('is-compact'), 'retrouvé à la réouverture');
+        click('ih-compact');
+        assertFalse(view().classList.contains('is-compact'), 'ré-affiché');
+        assertEqual(localStorage.getItem(KEYC), '0');
+        click('ih-compact');
+        document.querySelector('[data-ih-tab="bo"]').click();
+        assertFalse(view().classList.contains('is-compact'), 'sur l\'onglet BO (sans le bouton pour en sortir), rien n\'est masqué');
+        assertEqual(document.querySelector('[data-ih-tab="ubinvest"]').getAttribute('title').includes('totaux par OPE'), true, 'les précisions des onglets restent en infobulle');
+      } finally { localStorage.removeItem(KEYC); P().resetState(); }
     });
 
     it('la recherche trouve aussi un projet par son nom dans Grist (celui du projet rapproché), pas seulement par celui de l\'export', async function () {
@@ -1803,9 +1869,24 @@
       await reload(false);
       assertEqual(P().state.edits.get(KEY.fictif + '|prog'), 'FARE');
       assertEqual(P().state.decisions.get(KEY.gamma).projectId, 12);
-      assertIncludes(document.querySelector('.ih-banner').textContent, 'Brouillon retrouvé');
+      assertFalse(!!document.querySelector('.ih-banner'), 'plus de bandeau vert qui pousse le tableau');
+      assertIncludes(document.querySelector('.ih-info-toast').textContent, 'Brouillon retrouvé');
       assertIncludes(byId('ih-root').textContent, '2 choix enregistrés automatiquement');
       assertEqual(draftWrites().length, 0, 'le brouillon retrouvé n\'est pas réécrit à l\'identique');
+    });
+
+    it('« Brouillon retrouvé » flotte au lieu de pousser le tableau : il se ferme d\'un clic et ne revient pas au rendu suivant', async function () {
+      await setup();
+      fixCell(KEY.fictif + '|prog', 'FARE');
+      await P().flushDraft();
+      await reload(false);
+      const toast = document.querySelector('.ih-info-toast');
+      assertTrue(!!toast, 'le message est un message flottant');
+      assertFalse(!!document.querySelector('.ih-banner'));
+      toast.querySelector('[data-ih-dismiss-info]').click();
+      assertFalse(!!document.querySelector('.ih-info-toast'), 'fermé d\'un clic');
+      P().render();
+      assertFalse(!!document.querySelector('.ih-info-toast'), 'il ne revient pas quand la page est redessinée');
     });
 
     it('un envoi coupé avant d\'atteindre Grist : la copie locale, plus récente, fait foi', async function () {

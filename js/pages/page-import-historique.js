@@ -29,10 +29,14 @@
   const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet']];
   const TABLE_MAX_AGE_MS = 10 * 60 * 1000;
 
+  // Mode réduit (30/11/2026, Antoine : « que ça ne prenne pas 1/3 de l'écran avant le tableau quand je fais mes reprises ») : en-tête du widget, puces et ligne de comptage
+  // disparaissent, il ne reste que la barre et le tableau. Retenu dans ce navigateur (une préférence d'affichage, rien à écrire dans Grist).
+  const COMPACT_KEY = 'suiviProjetInnovationS:importReduit';
+  const readCompact = () => { try { return localStorage.getItem(COMPACT_KEY) === '1'; } catch (err) { return false; } };
   const state = freshState();
   function freshState() {
     return {
-      phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -145,7 +149,7 @@
       const data = JSON.parse(chosen.json);
       if (!data || !Array.isArray(data.edits) || !Array.isArray(data.decisions)) return;
       state.edits = new Map(data.edits); state.decisions = new Map(data.decisions);
-      state.result = { kind: 'info', message: `Brouillon retrouvé : ${plural(draftCount(), 'choix ou correction', 'choix ou corrections')} de ta dernière séance. Rien n'est écrit dans Projets ni Lignes_OPE tant que tu n'as pas cliqué sur « Écrire ».` };
+      state.result = { kind: 'info', floating: true, message: `Brouillon retrouvé : ${plural(draftCount(), 'choix ou correction', 'choix ou corrections')} de ta dernière séance. Rien n'est écrit dans Projets ni Lignes_OPE tant que tu n'as pas cliqué sur « Écrire ».` };
     } catch (err) { console.warn('Import : brouillon illisible, ignoré :', err); }
   }
   async function clearDraft() {
@@ -405,7 +409,7 @@
   //  - BO : le fichier FD02, détail par OPE (une ligne par engagement) -> Depenses_OPE, jamais Lignes_OPE.
   const TABS = [['ubinvest', 'UB Invest', 'totaux par OPE'], ['bo', 'BO', 'détail par OPE']];
   function tabsHtml() {
-    return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
+    return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}" title="${esc(name + ' : ' + hint)}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
   }
   const backHtml = '<button type="button" class="btn btn-secondary" id="ih-back">← Retour</button>';
   const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}</div>`;
@@ -436,6 +440,7 @@
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Projet, N° OPE, financeur…" autocomplete="off" value="${esc(state.search)}"></label>
+      <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
       <div class="ih-tools"><button type="button" class="btn btn-secondary" id="ih-tools-btn" aria-haspopup="true" aria-expanded="${state.tools}">⋯ Outils</button>${toolsMenuHtml()}</div>
     </div>`;
   }
@@ -512,6 +517,14 @@
     const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
     return `<select size="${Math.min(Math.max(rows, 3), 9)}" ${attrs}>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
   };
+  // Liste FERMÉE (30/11/2026, Antoine : « trop long d'avoir la dropdown déjà ouverte ») : pour les longues listes (programmes, structures, statuts), le panneau ne montre qu'une
+  // ligne ; un clic l'ouvre. Le premier choix est une invite grisée : tant qu'on n'a rien choisi, Valider reste indisponible.
+  const closedList = (attrs, options, selected, placeholder) => {
+    const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
+    return `<select ${attrs}><option value=""${selected == null ? ' selected' : ''} disabled hidden>${esc(placeholder)}</option>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
+  };
+  // Raccourcis de la suggestion : de grands boutons au-dessus de la liste fermée ; cliquer l'un choisit la valeur correspondante dans la liste (rien n'est appliqué avant Valider).
+  const quickPicks = quicks => `<div class="ih-quick" role="group" aria-label="Suggestions">${quicks.map(q => `<button type="button" class="ih-quick-btn" data-ih-quick="${esc(q.value)}" aria-pressed="false"><b>${q.title}</b><small>${q.note}</small></button>`).join('')}</div>`;
   function editorHtml(cell) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
@@ -521,14 +534,19 @@
       control = listbox(attrs, [[cell.g, `Garder Grist : ${esc(shownValue(cell.kind, cell.g))}`], [cell.alt, `Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}`]], null);
     } else if (options && options.length) {
       const all = options.map(o => [o, esc(o)]), near = cell.state === 'bad' && cell.hint ? options.find(o => o === cell.hint) : null;
+      const placeholder = `Choisir dans la liste (${options.length})…`;
       if (near) {
-        // Valeur inconnue avec un libellé proche (30/11/2026) : la suggestion passe EN HAUT de la liste ; pour un programme, on propose aussi de renommer celui de Grist
-        // comme UB Invest l'appelle. Rien n'est présélectionné : choisir la suggestion reste un geste, puis Valider.
+        // Valeur inconnue avec un libellé proche (30/11/2026) : la suggestion passe EN HAUT (boutons, puis premier groupe de la liste) ; pour un programme, on propose aussi de renommer
+        // celui de Grist comme UB Invest l'appelle. Rien n'est présélectionné : choisir la suggestion reste un geste, puis Valider.
         const programme = cell.kind === 'prog' && state.ctx.canRename ? state.ctx.programmeList.find(p => p.label === near) : null;
-        const top = [[near, `${esc(near)} · suggestion`]];
-        if (programme && cell.e) top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(cell.e)} », comme UB Invest`]);
-        control = listbox(attrs, [{ group: programme ? 'Suggestion' : 'Suggestion (libellé proche)', items: top }, { group: 'Tous les autres', items: all.filter(([value]) => value !== near).concat([['__none', 'Ne pas renseigner']]) }], null);
-      } else control = listbox(attrs, all.concat([['__none', 'Ne pas renseigner']]), cell.v);
+        const top = [[near, `${esc(near)} · suggestion`]], quicks = [{ value: near, title: esc(near), note: programme ? 'Suggestion : le libellé le plus proche dans Grist' : 'Suggestion : le libellé le plus proche' }];
+        if (programme && cell.e) {
+          top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(cell.e)} », comme UB Invest`]);
+          quicks.push({ value: `__rename:${programme.id}`, title: 'Renommer comme UB Invest', note: `Le programme de Grist « ${esc(near)} » devient « ${esc(cell.e)} » (annulable)` });
+        }
+        control = quickPicks(quicks) + '<p class="ih-edit-sub">Ou une autre valeur de la liste</p>'
+          + closedList(attrs, [{ group: programme ? 'Suggestion' : 'Suggestion (libellé proche)', items: top }, { group: 'Tous les autres', items: all.filter(([value]) => value !== near).concat([['__none', 'Ne pas renseigner']]) }], null, placeholder);
+      } else control = closedList(attrs, all.concat([['__none', 'Ne pas renseigner']]), options.includes(cell.v) ? cell.v : null, placeholder);
     } else if (cell.kind === 'start' || cell.kind === 'end') {
       control = DateInput.markup({ cls: 'ih-in ih-big', iso: cell.v || '', aria: L.KIND_LABEL[cell.kind], attrs: `data-ih-in="${id}" data-ih-type="cell"` });
     } else {
@@ -713,6 +731,12 @@
     }
     ok.disabled = !ready;
   }
+  // Les raccourcis de suggestion reflètent la valeur de la liste fermée : celui dont la valeur est choisie est « enfoncé ».
+  function syncQuick(panel) {
+    const select = panel && panel.querySelector('select[data-ih-in]');
+    if (!select) return;
+    panel.querySelectorAll('[data-ih-quick]').forEach(btn => { const on = select.value === btn.getAttribute('data-ih-quick'); btn.classList.toggle('is-on', on); btn.setAttribute('aria-pressed', String(on)); });
+  }
   const editHint = text => { const el = editPanel() && editPanel().querySelector('.ih-edit-hint'); if (el) { el.textContent = text; el.classList.toggle('is-warn', !!text); } };
   // Après un rendu : le brouillon d'édition (ce qui a été choisi sans valider) est remis, le premier champ prend le focus, le panneau est placé.
   function openedEditPanel() {
@@ -724,7 +748,7 @@
     });
     const status = panel.querySelector('[data-ih-type="status"]'), other = panel.querySelector('.ih-edit-other');
     if (status && other) other.hidden = status.value !== 'other';
-    syncEditOk();
+    syncEditOk(); syncQuick(panel);
     const first = panel.querySelector('[data-ih-in]');
     if (first) first.focus({ preventScroll: true });
     placeEditPanel();
@@ -740,7 +764,7 @@
     const panel = editPanel();
     if (panel && control.getAttribute('data-ih-type') === 'status') { const other = panel.querySelector('.ih-edit-other'); if (other) other.hidden = control.value !== 'other'; }
     editHint('');
-    syncEditOk();
+    syncEditOk(); syncQuick(panel);
     placeEditPanel();
   }
   // « + Créer la structure » (30/11/2026, Antoine : « moyen de créer la structure, quitte à faire apparaître une modale dédiée ») : ouvre la fenêtre de l'Annuaire
@@ -1152,8 +1176,19 @@
     if (r.kind === 'loaded') return `<div class="ih-banner is-ok" role="status"><strong>✓ Fichier chargé.</strong> ${plural(r.count, 'ligne ajoutée', 'lignes ajoutées')} à ${L.SOURCE_TABLE} (lot ${esc(r.lotId)} « A valider », annulable plus bas).${r.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(r.lotError)}.` : ''} Relis le tableau, corrige les anomalies, puis écris.</div>`;
     if (r.kind === 'undone' && r.closed) return `<div class="ih-banner is-ok" role="status"><strong>✓ ${r.unit ? 'Chargement clos' : 'Lot clos'}.</strong> Il n'y avait plus rien à défaire : il est marqué annulé au journal, rien n'a changé dans Projets ni Lignes_OPE.</div>`;
     if (r.kind === 'undone') return `<div class="ih-banner is-ok" role="status"><strong>${r.unit ? '✓ Chargement annulé.' : '✓ Lot annulé.'}</strong> ${r.unit ? plural(r.done, 'ligne retirée', 'lignes retirées') : plural(r.done, 'action défaite', 'actions défaites')}${r.skipped ? `, ${plural(r.skipped, 'ligne laissée', 'lignes laissées')} car modifiée${r.skipped > 1 ? 's' : ''} depuis` : ''}.</div>`;
+    if (r.kind === 'info' && r.floating) return infoToastHtml(r);
     if (r.kind === 'info') return `<div class="ih-banner is-ok" role="status">${esc(r.message)}</div>`;
     return `<div class="ih-banner is-error" role="alert">${esc(r.message)}</div>`;
+  }
+
+  // Message d'information de l'ouverture (« Brouillon retrouvé… », `floating`) : comme le message ci-dessous, il flotte, se ferme d'un clic et s'efface seul au lieu de pousser le tableau vers le bas.
+  const INFO_MS = 12000;
+  function infoToastHtml(r) {
+    if (r.hidden) return '';
+    if (!r.timer && typeof setTimeout === 'function') {
+      r.timer = setTimeout(() => { r.hidden = true; const el = root$().querySelector('.ih-info-toast'); if (el) el.remove(); }, INFO_MS);
+    }
+    return `<div class="ih-toast ih-info-toast" role="status"><span>${esc(r.message)}</span><button type="button" class="ih-toast-x" data-ih-dismiss-info aria-label="Fermer le message">✕</button></div>`;
   }
 
   // Message d'une seule fois (« Créé dans Grist : … ») : un message flottant qui se ferme d'un clic et s'efface seul, au lieu de deux lignes permanentes
@@ -1272,7 +1307,7 @@
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${draftNoteHtml()}</p>`;
   }
 
   function stripHtml() {
@@ -1286,6 +1321,9 @@
   function render() {
     const root = $('ih-root');
     if (!root) return;
+    // Le mode réduit ne s'applique qu'au tableau (c'est lui qui porte le bouton pour en sortir).
+    const view = $('view-import-historique');
+    if (view) view.classList.toggle('is-compact', !!state.compact && state.phase === 'ready' && !!state.total && state.tab !== 'bo');
     if (state.phase === 'loading' || state.phase === 'idle') { root.innerHTML = '<p class="ih-empty" role="status">Lecture du journal et des projets…</p>'; return; }
     if (state.phase === 'missing') {
       root.innerHTML = `${plainHeaderHtml()}
@@ -1628,7 +1666,11 @@
     }
     const button = target.closest('button, summary');
     if (!button) return;
-    if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
+    if (button.hasAttribute('data-ih-quick')) {
+      const select = button.closest('.ih-edit') && button.closest('.ih-edit').querySelector('select[data-ih-in]');
+      if (select) { select.value = button.getAttribute('data-ih-quick'); editChanged(select); }
+    }
+    else if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
     else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
@@ -1641,6 +1683,12 @@
     else if (button.id === 'ih-pick') { closeTools(); ensureFileInput().click(); }
     else if (button.hasAttribute('data-ih-open-box')) { const id = button.getAttribute('data-ih-open-box'); state.tools = false; closeDrawers(); state.openBoxes.add(id); render(); }
     else if (button.hasAttribute('data-ih-close-box')) { const box = button.closest('[data-ih-box]'); if (box) box.open = false; }
+    else if (button.id === 'ih-compact') {
+      state.compact = !state.compact;
+      try { localStorage.setItem(COMPACT_KEY, state.compact ? '1' : '0'); } catch (err) { /* stockage bloqué : valable pour cette séance seulement */ }
+      render();
+    }
+    else if (button.hasAttribute('data-ih-dismiss-info')) { if (state.result && state.result.kind === 'info') { state.result.hidden = true; clearTimeout(state.result.timer); } const el = button.closest('.ih-info-toast'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
     else if (button.id === 'ih-hist-undo') stepHistory('undo');
@@ -1703,7 +1751,7 @@
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKeydown);
     root.addEventListener('toggle', onToggle, true);
-    root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select')) applyEdit(); });
+    root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select, .ih-edit [data-ih-quick]')) applyEdit(); });
     root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); }, true);
     global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); });
   }
