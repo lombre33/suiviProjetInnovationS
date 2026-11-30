@@ -333,4 +333,101 @@
       assertEqual(new Set(innovx().map(el => el.closest('.admin-card').querySelector('[data-open-project]').dataset.openProject)).size, 2, 'chaque tâche ouvre sa propre ligne');
     });
   });
+
+  describe('Type de la ligne — Dashboard', function () {
+    const L = () => window.DashboardLogic, P = () => window.DashboardPage;
+    const byId = id => document.getElementById(id);
+    const list = () => byId('db-list');
+    const click = el => fireMouse(el, 'click');
+    const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+    const PROG = [{ id: 1, Programme: 'P' }];
+    const proj = (id, acr, extra) => Object.assign({ id, Acronyme: acr, Projet: acr + ' (titre)', Programme: 1, Statut_operationnel_projet: 'en cours', Type_projet: 'Projet', c2026_M10_Fonctionnement: 100 }, extra);
+    const columnar = rows => {
+      const columns = Array.from(new Set(rows.flatMap(row => Object.keys(row)).filter(key => key !== 'id')));
+      const out = { id: rows.map(row => row.id) };
+      columns.forEach(col => { out[col] = rows.map(row => (row[col] === undefined ? null : row[col])); });
+      return out;
+    };
+    async function loadPage(projets) {
+      window.__mockSetTable('Projets', columnar(projets));
+      window.__mockSetTable('Programmes', columnar(PROG));
+      window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: 'OPE-R', totalCPConsomme: 0 }]));
+      window.__mockSetTable('Depenses_OPE', columnar([]));
+      window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
+      window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
+      await window.CoreGrist.loadColumnDescriptions();
+      const tables = await window.CoreGrist.loadAllTables();
+      Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+      P().resetState(); P().resetPrefsRow();
+      P().state.engine = 'maison'; P().state.years = [2026];
+      byId('view-dashboard').classList.remove('hidden');
+      window.renderDashboard();
+      await waitFor(() => P().state.expensesState === 'ready', 'dépenses lues');
+      click(list().querySelector('.db-vhead')); // déplie le volet du programme
+    }
+    const unload = () => { byId('view-dashboard').classList.add('hidden'); P().resetState(); P().resetPrefsRow(); };
+    const rows = () => Array.from(list().querySelectorAll('.db-prow:not(.db-kid)'));
+    const SAME = () => [proj(1, 'INNOVX'), proj(2, 'INNOVX', { Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 1, prolongation_DateCTOInitial: UTC(2026, 5, 18) }), proj(3, 'AUTRE')];
+
+    it('le modèle porte le type : étiquette, nom avec son type, texte de recherche ; une ligne sans homonyme n\'a rien', function () {
+      const dataset = L().buildDataset({ projets: SAME(), programmes: PROG, lignes: [], depenses: [] });
+      const by = id => dataset.projects.find(project => project.id === id);
+      assertDeepEqual([1, 2, 3].map(id => by(id).type.tag), ['Initiale', 'Prolongation', '']);
+      assertEqual(by(2).label, 'INNOVX · Prolongation');
+      assertEqual(by(3).label, 'AUTRE');
+    });
+
+    it('la recherche du Dashboard trouve par le type, ou par nom + type', function () {
+      const dataset = L().buildDataset({ projets: SAME(), programmes: PROG, lignes: [], depenses: [] });
+      const acronyms = search => L().compute(dataset, { years: [2026], search, reattrib: 'flat' }).groups.flatMap(group => group.projects.map(entry => entry.project.id)).sort();
+      assertDeepEqual(acronyms('innovx'), [1, 2]);
+      assertDeepEqual(acronyms('prolong'), [2]);
+      assertDeepEqual(acronyms('innovx prolong'), [2]);
+      assertDeepEqual(acronyms('initiale'), [1]);
+      assertDeepEqual(acronyms('autre'), [3]);
+    });
+
+    it('à plat, deux lignes de même nom restent côte à côte, la ligne initiale d\'abord (quel que soit l\'ordre dans Grist)', function () {
+      const projets = [proj(2, 'INNOVX', { Type_projet: 'prolongation' }), proj(3, 'AUTRE'), proj(1, 'INNOVX')];
+      const dataset = L().buildDataset({ projets, programmes: PROG, lignes: [], depenses: [] });
+      const model = L().compute(dataset, { years: [2026], reattrib: 'flat' });
+      assertDeepEqual(model.groups[0].projects.map(entry => entry.project.id), [3, 1, 2]);
+    });
+
+    it('page, à plat : l\'étiquette « Prolongation » remplace le badge « réattribution » (la ligne est une prolongation) ; la ligne initiale est « Initiale »', async function () {
+      await loadPage(SAME());
+      try {
+        click(list().querySelector('[data-db-reattrib="flat"]'));
+        const [first, second] = rows().filter(row => row.querySelector('.db-acr').textContent === 'INNOVX');
+        assertEqual(rows().length, 3);
+        assertEqual(tagsIn(first).join(), 'Initiale');
+        assertIncludes(first.textContent, 'initial');
+        assertEqual(tagsIn(second).length, 0, 'une seule mention du type sur la ligne liée (le badge de rôle)');
+        assertIncludes(second.querySelector('.db-reat').textContent, 'prolongation');
+        assertTrue(!/réattribution/i.test(second.querySelector('.db-acrline').textContent), 'ce n\'est pas une réattribution');
+        assertTrue(second.querySelector('[data-db-status]').getAttribute('aria-label').includes('INNOVX · Prolongation'));
+      } finally { unload(); }
+    });
+
+    it('page, regroupé : « + 1 prolongation » (et non « réattribution ») et la ligne dépliée s\'appelle « Prolongation »', async function () {
+      await loadPage(SAME());
+      try {
+        const mother = rows().find(row => row.querySelector('.db-acr').textContent === 'INNOVX');
+        const button = mother.querySelector('[data-db-kids]');
+        assertEqual(button.textContent.replace(/\s+/g, ' ').trim(), '+ 1 prolongation');
+        click(button);
+        const kid = list().querySelector('.db-kid');
+        assertEqual(kid.querySelector('.db-acr').textContent, 'Prolongation');
+      } finally { unload(); }
+    });
+
+    it('page : les lignes de même nom sans lien de parenté se distinguent par leur étiquette (« À qualifier » si le type ne les distingue pas)', async function () {
+      await loadPage([proj(1, 'JUMEAU'), proj(2, 'JUMEAU')]);
+      try {
+        const twins = rows();
+        assertEqual(twins.length, 2, 'les deux lignes restent deux lignes');
+        assertDeepEqual(twins.map(row => tagsIn(row).join()), ['À qualifier', 'À qualifier']);
+      } finally { unload(); }
+    });
+  });
 })();

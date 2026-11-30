@@ -155,7 +155,7 @@
   function gapBadgeHtml(project) {
     const gap = project.gap;
     if (!gap) return '';
-    return `<button type="button" class="db-gap is-${gap.kind}" data-db-exp="${esc(project.id)}" title="${esc(gapTitle(gap))}" aria-expanded="${state.openExpenses.has(project.id)}" aria-label="${esc(`${project.acronyme} : ${gapTitle(gap)}`)}">${gap.kind === 'nodetail' ? 'sans détail' : 'écart'}</button>`;
+    return `<button type="button" class="db-gap is-${gap.kind}" data-db-exp="${esc(project.id)}" title="${esc(gapTitle(gap))}" aria-expanded="${state.openExpenses.has(project.id)}" aria-label="${esc(`${project.label} : ${gapTitle(gap)}`)}">${gap.kind === 'nodetail' ? 'sans détail' : 'écart'}</button>`;
   }
 
   function expensesHtml(list, extra, gap) {
@@ -240,7 +240,7 @@
     const bailleur = L.bailleurClass(ope.bailleur) === 'idx' ? `<span class="db-idex" title="Bailleur de cette OPE">${esc(ope.bailleur)}</span>` : '';
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
-      `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.acronyme}`)}">${ICON_CHEVRON}</button>` +
+      `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
       `<span class="db-opn">OPE ${ope.rank}</span><span class="db-ocode">${esc(ope.codes.join(', ') || '(sans numéro)')}</span>${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
@@ -256,15 +256,26 @@
   const frDate = iso => String(iso || '').split('-').reverse().join('/');
   const staticPill = status => `<span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${L.statusColors(status).dot}"></i><span class="db-stlabel">${esc(status || '—')}</span></span>`;
   // Repères d'une ligne projet : plusieurs actions (liste par action), « initial » / « réattribution » (mode À plat), « + N réattributions » (dépliable).
+  // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier… : js/core/project-type.js, demande d'Antoine du 30/11/2026). Une ligne rattachée à son projet
+  // d'origine (mode « À plat ») a déjà son badge de rôle : il porte alors le type (voir roleBadgesHtml), pas de doublon.
+  function typeTagHtml(project, entry) {
+    const type = project.type;
+    if (!type || !type.tag || (entry && entry.role === 'reattrib' && type.kind === 'derived')) return '';
+    return `<small class="type-tag is-${esc(type.kind)}" title="${esc(type.title)}">${esc(type.tag)}</small>`;
+  }
+  // Le nom d'une ligne liée à son projet d'origine : son type quand il est renseigné (prolongation), « réattribution » sinon (c'est le cas historique de cette page).
+  const linkedNoun = project => (project.type && project.type.kind === 'derived' ? project.type.tag : 'Réattribution');
+  const lcFirst = word => word.charAt(0).toLowerCase() + word.slice(1);
   function roleBadgesHtml(entry) {
     const project = entry.project;
     let html = '';
     if (entry.multi) html += `<span class="db-tag db-multi" title="Le programme de ce projet a plusieurs actions : il est compté dans chacune (la somme des actions peut dépasser l'axe)">${entry.multi} actions</span>`;
     if (entry.kids && entry.kids.length) {
       const open = state.openKids.has(project.id), n = entry.kids.length;
-      html += `<button type="button" class="db-tag db-kidsbtn${open ? ' is-open' : ''}" data-db-kids="${esc(project.id)}" aria-expanded="${open}" title="Lignes de réattribution rattachées à ce projet (montants additionnés dans ce total)">+ ${n} réattribution${n > 1 ? 's' : ''}</button>`;
+      const nouns = new Set(entry.kids.map(kid => linkedNoun(kid.project))), noun = nouns.size === 1 ? lcFirst(Array.from(nouns)[0]) : 'ligne liée';
+      html += `<button type="button" class="db-tag db-kidsbtn${open ? ' is-open' : ''}" data-db-kids="${esc(project.id)}" aria-expanded="${open}" title="Lignes de ${nouns.size === 1 ? noun : 'prolongation ou de réattribution'} rattachées à ce projet (montants additionnés dans ce total)">+ ${n} ${noun}${n > 1 ? 's' : ''}</button>`;
     } else if (entry.role === 'initial') html += '<span class="db-tag" title="Ce projet a des réattributions, affichées sur leur propre ligne (mode « À plat »)">initial</span>';
-    else if (entry.role === 'reattrib') html += `<span class="db-tag db-reat" title="Réattribution : même OPE que son projet d'origine, le consommé est compté sur le projet d'origine">réattribution</span>`;
+    else if (entry.role === 'reattrib') html += `<span class="db-tag db-reat" title="${esc(linkedNoun(project))} : même OPE que son projet d'origine, le consommé est compté sur le projet d'origine">${esc(lcFirst(linkedNoun(project)))}</span>`;
     return html;
   }
   function kidRowsHtml(entry) {
@@ -272,11 +283,12 @@
     if (!kids.length || !state.openKids.has(entry.project.id)) return '';
     return kids.map((kid, index) => {
       const p = kid.project;
-      const label = kids.length > 1 ? `Réattribution ${index + 1}` : 'Réattribution';
+      const noun = linkedNoun(p), same = kids.filter(other => linkedNoun(other.project) === noun);
+      const label = same.length > 1 ? `${noun} ${same.indexOf(kid) + 1}` : noun;
       const when = p.decisionDate ? `le ${frDate(p.decisionDate)}` : '';
       const cons = kid.cons ? esc(L.eur(kid.cons)) : '—';
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
-        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette réattribution">${esc(label)}</button>${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
+        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
         `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
         `<span class="db-att">${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
@@ -286,13 +298,13 @@
     const project = entry.project, open = state.openExpenses.has(project.id);
     const status = project.statut;
     const options = (status && !statuses.includes(status) ? [status].concat(statuses) : statuses);
-    const select = `<select class="db-sel" data-db-status="${esc(project.id)}" aria-label="${esc(`Statut du projet ${project.acronyme}`)}">${status ? '' : '<option value="" selected>—</option>'}` +
+    const select = `<select class="db-sel" data-db-status="${esc(project.id)}" aria-label="${esc(`Statut du projet ${project.label}`)}">${status ? '' : '<option value="" selected>—</option>'}` +
       options.map(value => `<option value="${esc(value)}"${value === status ? ' selected' : ''}>${esc(value)}</option>`).join('') + '</select>';
     const dot = L.statusColors(status).dot;
     const n = entry.expenses.length;
     return `<div class="db-row db-prow${open ? ' is-open' : ''}" data-project-id="${esc(project.id)}">` +
-      `<span class="db-name db-pj"><button type="button" class="db-exp-toggle" data-db-exp="${esc(project.id)}" aria-expanded="${open}" title="Dépenses détaillées" aria-label="${esc(`Dépenses de ${project.acronyme}`)}">${ICON_CHEVRON}<span class="db-n${n ? '' : ' is-zero'}">${n}</span></button>` +
-      `<span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.acronyme)}</button>${roleBadgesHtml(entry)}${idexBadgeHtml(entry)}${alertChipHtml(project)}${gapBadgeHtml(project)}</span>` +
+      `<span class="db-name db-pj"><button type="button" class="db-exp-toggle" data-db-exp="${esc(project.id)}" aria-expanded="${open}" title="Dépenses détaillées" aria-label="${esc(`Dépenses de ${project.label}`)}">${ICON_CHEVRON}<span class="db-n${n ? '' : ' is-zero'}">${n}</span></button>` +
+      `<span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.acronyme)}</button>${typeTagHtml(project, entry)}${roleBadgesHtml(entry)}${idexBadgeHtml(entry)}${alertChipHtml(project)}${gapBadgeHtml(project)}</span>` +
       `${project.titre ? `<span class="db-cap" title="${esc(project.titre)}">${esc(project.titre)}</span>` : ''}</span></span>` +
       `<span class="db-st"><span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${dot}"></i>${select}<svg class="db-stchev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><span class="db-saved" data-db-saved="${esc(project.id)}" hidden>${ICON_CHECK}Enregistré</span></span>` +
       `<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
@@ -517,7 +529,7 @@
     const person = ids.length ? table('Annuaire').find(row => row.id === ids[0]) : null;
     return person ? text(person.nom_et_Prenom) : '';
   }
-  const cardHead = (item, badge) => `<div class="db-acr-row"><span class="db-acp">${esc(item.project.programme)}</span><span class="db-acn"><button type="button" class="db-acr" data-db-open-project="${esc(item.project.id)}" title="Ouvrir la fiche projet">${esc(item.project.acronyme)}</button>${porteurOf(item.project) ? `<span class="db-acs"> · ${esc(porteurOf(item.project))}</span>` : ''}</span>${badge}</div>`;
+  const cardHead = (item, badge) => `<div class="db-acr-row"><span class="db-acp">${esc(item.project.programme)}</span><span class="db-acn"><button type="button" class="db-acr" data-db-open-project="${esc(item.project.id)}" title="Ouvrir la fiche projet">${esc(item.project.acronyme)}</button>${typeTagHtml(item.project)}${porteurOf(item.project) ? `<span class="db-acs"> · ${esc(porteurOf(item.project))}</span>` : ''}</span>${badge}</div>`;
   function opeSubText(item) {
     const issue = item.issues[0];
     if (issue.kind === 'none') return `Action prévue : ${item.action || 'à définir'} · sans ligne, aucune dépense ne peut être rattachée`;
