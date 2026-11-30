@@ -501,12 +501,18 @@
       const hits = ctx.projects.filter(project => project.decisionText && decisions.some(key => project.decisionText.includes(key)));
       if (hits.length === 1) return { status: 'sure', rung: 2, projectId: hits[0].id, candidates: [candidateOf(hits[0], 1, 'N° décision')], reason: `N° décision ${entry.decisions.join(', ')} déjà cité par ce projet` };
       if (hits.length > 1) {
-        // 30/11/2026 (Antoine : « quelle est la problématique de cette ligne ? ») : les projets qui citent ce N° décision sont rangés par ressemblance
-        // de leur nom avec celui de l'export, et le premier est signalé (`best`) quand il se détache nettement : c'est la piste à suivre.
-        const ranked = hits.map(p => ({ p, s: nameScore(normalize(entry.name), p).score })).sort((a, b) => b.s - a.s);
+        // 30/11/2026 (Antoine : « il est normal qu'un numéro de décision puisse porter sur plusieurs projets, ce n'est pas un souci ») : plusieurs projets qui citent le même N° décision
+        // ne sont pas une anomalie. On les départage par le nom (ou l'acronyme) de l'export : si l'un ressemble nettement plus que les autres, c'est lui, sans rien demander ;
+        // la confirmation n'est demandée que lorsque le nom ne permet vraiment pas de choisir (aucun ne ressemble, ou plusieurs autant).
+        const ranked = hits.map(p => ({ p, s: nameScore(normalize(entry.name), p) })).sort((a, b) => b.s.score - a.s.score);
+        const numbers = entry.decisions.join(', ');
+        if (ranked[0].s.score >= MIN_SIMILARITY && ranked[0].s.score - ranked[1].s.score >= 0.15) {
+          const pct = Math.round(ranked[0].s.score * 100);
+          return { status: 'sure', rung: 2, byName: true, projectId: ranked[0].p.id, candidates: [candidateOf(ranked[0].p, ranked[0].s.score, 'N° décision + nom')],
+            reason: `N° décision ${numbers} partagé par ${hits.length} projets : celui-ci par son nom (${pct} %)` };
+        }
         const candidates = ranked.map(({ p }) => candidateOf(p, 1, 'N° décision'));
-        if (ranked[0].s >= MIN_SIMILARITY && ranked[0].s - ranked[1].s >= 0.15) candidates[0].best = true;
-        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist' };
+        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le nom de l\'export ne permet pas de choisir' };
       }
     }
     // 3. nom
