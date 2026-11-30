@@ -223,8 +223,13 @@
       const raw = p.Programme != null && p.Programme !== '' && p.Programme !== 0 ? p.Programme : p.Programme_Axe_InnovationS, id = refId(raw);
       return (id && programmeById.get(id)) || (typeof raw === 'string' ? raw.trim() : '');
     };
-    const projects = (env.projets || []).filter(p => text(p.Acronyme).trim()).map(p => ({ id: p.id, acro: text(p.Acronyme).trim(), titre: text(p.Projet).trim(), notif: notifByProject[p.id] || text(p.Statut_Macro), signees: refList(p.Notifications_Signees), porteurId: refId(p.Porteur_1), programme: programmeOf(p) }))
-      .sort((a, b) => a.acro.localeCompare(b.acro, 'fr'));
+    // Type de la ligne (Projets.Type_projet, demande d'Antoine du 30/11/2026) : un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution). `typeTag` / `typeKind` /
+    // `typeTitle` : l'étiquette à côté du nom (js/core/project-type.js) ; `label` : le nom avec son type (« INNOVX · Prolongation »), pour les listes, les messages et l'accessibilité ;
+    // `typeText` : ce que la recherche du menu trouve en plus du nom ; `typeRank` : à nom égal, la ligne initiale avant ses prolongations.
+    const PT = global.CoreProjectType;
+    const typeOf = p => (PT ? PT.describe(p, env.projets) : { tag: '', kind: '', title: '' });
+    const projects = (env.projets || []).filter(p => text(p.Acronyme).trim()).map(p => { const type = typeOf(p); return ({ id: p.id, acro: text(p.Acronyme).trim(), label: type.tag ? text(p.Acronyme).trim() + ' · ' + type.tag : text(p.Acronyme).trim(), typeTag: type.tag, typeKind: type.kind, typeTitle: type.title, typeText: PT ? PT.searchText(p, env.projets) : '', typeRank: PT ? PT.sortRank(p) : 0, titre: text(p.Projet).trim(), notif: notifByProject[p.id] || text(p.Statut_Macro), signees: refList(p.Notifications_Signees), porteurId: refId(p.Porteur_1), programme: programmeOf(p) }); })
+      .sort((a, b) => a.acro.localeCompare(b.acro, 'fr') || a.typeRank - b.typeRank);
     const projectsById = {}; projects.forEach(p => { projectsById[p.id] = p; });
     const lieux = (raw.Lieux || []).map(r => ({ id: r.id, nom: lieuLabel(r), sub: lieuSub(r) })).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const lieuxById = {}; lieux.forEach(l => { lieuxById[l.id] = l; });

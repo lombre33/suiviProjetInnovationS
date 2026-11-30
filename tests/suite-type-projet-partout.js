@@ -430,4 +430,47 @@
       } finally { unload(); }
     });
   });
+
+  describe('Type de la ligne — Instances (ordre du jour)', function () {
+    const root = () => document.getElementById('instances-root');
+    const q = sel => root().querySelector(sel);
+    const qa = sel => Array.from(root().querySelectorAll(sel));
+    const act = (name, attrs) => q(`[data-act="${name}"]` + Object.keys(attrs || {}).map(k => `[data-${k}="${attrs[k]}"]`).join(''));
+    const click = (name, attrs) => { const el = act(name, attrs); if (!el) throw new Error(`Bouton introuvable : ${name}`); fireMouse(el, 'click'); };
+    // Le point 2 (« INNOVX — jalon ») de la séance n°14 est relié à INNOVX (id 10) et à sa prolongation (id 900, même acronyme, même titre).
+    const withExtension = () => window.__instancesTestSetup({
+      tables: tables => { const mother = tables.Projets.find(p => p.id === 10); tables.Projets.push(Object.assign({}, mother, { id: 900, Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 10 })); },
+      rows: data => { data.Instance_Points.find(point => point.id === 2).Projets = ['L', 10, 900]; }
+    });
+
+    it('les deux lignes INNOVX reliées à un point sont deux étiquettes distinctes (« INNOVX », « INNOVX · Prolongation »)', async function () {
+      await withExtension();
+      click('step', { v: 'odj' });
+      const tags = Array.from(q('.in-pt[data-pt="2"]').querySelectorAll('.in-tag.in-proj')).map(tag => tag.firstChild.textContent);
+      assertDeepEqual(tags.sort(), ['INNOVX · Initiale', 'INNOVX · Prolongation']);
+    });
+
+    it('le menu « Relier un projet » distingue les deux lignes (étiquette) et la recherche du menu trouve par le type ; relier la prolongation écrit SON id', async function () {
+      await withExtension();
+      click('step', { v: 'odj' });
+      click('menu', { v: 'proj:1' });
+      const items = qa('.in-menu .in-mi').filter(item => item.querySelector('.in-mi-main span').firstChild.textContent === 'INNOVX');
+      assertEqual(items.length, 2, 'les deux lignes sont proposées');
+      assertDeepEqual(items.map(item => Array.from(item.querySelectorAll('.in-type-tag')).map(tag => tag.textContent).join()).sort(), ['Initiale', 'Prolongation']);
+      const extensionItem = items.find(item => item.dataset.v === '900');
+      assertTrue(!!extensionItem, 'chaque entrée vise sa propre ligne');
+      assertTrue(extensionItem.dataset.ft.includes('prolongation'), 'le texte filtré contient le type');
+      click('pt-proj', { id: 1, v: 900 });
+      const writes = window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Instance_Points' && c.id === 1 && 'Projets' in c.fields);
+      assertDeepEqual(writes[writes.length - 1].fields.Projets, ['L', 900]);
+    });
+
+    it('le menu garde la ligne initiale avant sa prolongation (à nom égal)', async function () {
+      await withExtension();
+      click('step', { v: 'odj' });
+      click('menu', { v: 'proj:1' });
+      const ids = qa('.in-menu .in-mi').map(item => item.dataset.v).filter(id => id === '10' || id === '900');
+      assertDeepEqual(ids, ['10', '900']);
+    });
+  });
 })();

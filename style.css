@@ -115,10 +115,11 @@ button,input,select,textarea { font:inherit; }
 
 /* Type de la ligne de Projets à côté du nom (js/core/project-type.js, demande d'Antoine du 30/11/2026) : un même projet peut avoir plusieurs lignes de même
    nom (prolongation, réattribution). Petite étiquette qui reste sur la ligne du nom : aucune hauteur de plus. */
-.type-tag { display:inline-block; max-width:11em; margin:0 0 0 6px; padding:1px 6px; border-radius:4px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; line-height:1.3; letter-spacing:.01em; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.type-tag.is-derived { background:var(--warning-soft); color:var(--warning); }
-.type-tag.is-initial { background:transparent; box-shadow:inset 0 0 0 1px var(--border-strong); }
-.type-tag.is-check { background:var(--danger-soft); color:var(--danger); }
+.type-tag, .in-type-tag { display:inline-block; max-width:11em; margin:0 0 0 6px; padding:1px 6px; border-radius:4px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; line-height:1.3; letter-spacing:.01em; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.type-tag.is-derived, .in-type-tag.in-is-derived { background:var(--warning-soft); color:var(--warning); }
+.type-tag.is-initial, .in-type-tag.in-is-initial { background:transparent; box-shadow:inset 0 0 0 1px var(--border-strong); }
+.type-tag.is-check, .in-type-tag.in-is-check { background:var(--danger-soft); color:var(--danger); }
+/* La page Instances préfixe ses classes par « in- » au rendu (withPrefix) : mêmes règles pour .in-type-tag. */
 
 @media (max-width:700px) {
   .container { padding:16px; }

@@ -304,7 +304,7 @@
     const m = V.m;
     const items = V.ctx.projectIds.map(id => {
       const pr = projectOf(m, id), first = V.schedAll.find(r => r.p.projets.indexOf(id) >= 0);
-      return { id, acro: pr.acro, titre: pr.titre, programme: pr.programme || '', state: L.notifReviewState(pr), signees: pr.signees || [], fileId: (pr.signees || [])[(pr.signees || []).length - 1] || 0, porteur: pr.porteurId ? personOf(m, pr.porteurId).name : '', when: first ? L.hhmm(first.start) : '' };
+      return { id, acro: pr.acro, label: pr.label || pr.acro, typeTag: pr.typeTag || '', typeKind: pr.typeKind || '', typeTitle: pr.typeTitle || '', titre: pr.titre, programme: pr.programme || '', state: L.notifReviewState(pr), signees: pr.signees || [], fileId: (pr.signees || [])[(pr.signees || []).length - 1] || 0, porteur: pr.porteurId ? personOf(m, pr.porteurId).name : '', when: first ? L.hhmm(first.start) : '' };
     });
     // Filtre par programme (demande d'Antoine du 27/11/2026) : les programmes présents dans la séance, et la sélection retenue par utilisateur (libellés). Sans programme : « Sans programme ».
     const programmes = Array.from(new Set(items.map(i => i.programme || NO_PROGRAMME))).sort((a, b) => (a === NO_PROGRAMME) - (b === NO_PROGRAMME) || a.localeCompare(b, 'fr'));
@@ -467,8 +467,8 @@
     }
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
-    const tip = (r.sub ? 'Sous-point · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.acro).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
-    const projs = r.projs.map(x => '<span class="rctg rcproj">' + esc(x.acro) + '</span>').join('');
+    const tip = (r.sub ? 'Sous-point · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
+    const projs = r.projs.map(x => '<span class="rctg rcproj">' + esc(x.label) + '</span>').join('');
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
     const body = dens === 'compact'
       ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
@@ -581,6 +581,8 @@
   const filterInput = (ph) => '<div class="mform"><input type="search" class="inp" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '" data-filter data-autofocus></div>';
   // Texte cherché : sans accents ni ponctuation, en minuscules (voir onInput : tous les mots tapés doivent s'y trouver, dans n'importe quel ordre).
   const ftAttr = t => ' data-ft="' + esc(L.normName(t)) + '"';
+  // Type de la ligne de Projets à côté du nom du projet (Prolongation, Réattribution, Initiale, À qualifier : js/core/project-type.js, demande d'Antoine du 30/11/2026).
+  const typeChip = pr => (pr && pr.typeTag ? '<small class="type-tag is-' + esc(pr.typeKind) + '" title="' + esc(pr.typeTitle) + '">' + esc(pr.typeTag) + '</small>' : '');
 
   function linkMenu(V, key, target, id, type, link) {
     const file = type === 'gfs' ? V.m.gfsByIdent[link] : null;
@@ -640,9 +642,9 @@
       + '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>'
       // projets
       + '<div class="pgroups"><div class="group g-proj"><span class="gic" title="Projets">' + ic('project', 's') + '</span>'
-      + p.projets.map(pid => '<span class="tag proj" title="' + esc(projectOf(m, pid).titre) + '">' + esc(projectOf(m, pid).acro) + '<button type="button" aria-label="Retirer le projet" ' + da('pt-proj', { id: p.id, v: pid }) + '>' + ic('x', 'xs') + '</button></span>').join('')
+      + p.projets.map(pid => '<span class="tag proj" title="' + esc(projectOf(m, pid).titre) + '">' + esc(projectOf(m, pid).label || projectOf(m, pid).acro) + '<button type="button" aria-label="Retirer le projet" ' + da('pt-proj', { id: p.id, v: pid }) + '>' + ic('x', 'xs') + '</button></span>').join('')
       + '<div class="rel"><button type="button" class="addb ' + (projOpen ? 'on' : '') + '" title="Relier un projet" aria-label="Relier un projet" ' + da('menu', { v: 'proj:' + p.id }) + '>' + ic('plus', 'xs') + '</button>'
-      + (projOpen ? '<div class="menu">' + filterInput('Rechercher un projet…') + m.projects.map(pr => '<button type="button" class="mi ' + (p.projets.indexOf(pr.id) >= 0 ? 'on' : '') + '" ' + da('pt-proj', { id: p.id, v: pr.id }) + ftAttr(pr.acro + ' ' + pr.titre) + '><span class="mi-main"><span>' + esc(pr.acro) + '</span><span class="mi-sub">' + esc(L.cut(pr.titre, 40)) + '</span></span></button>').join('') + (m.projects.length ? '' : '<div class="mh">— Aucun projet —</div>') + '</div>' : '') + '</div></div>'
+      + (projOpen ? '<div class="menu">' + filterInput('Rechercher un projet…') + m.projects.map(pr => '<button type="button" class="mi ' + (p.projets.indexOf(pr.id) >= 0 ? 'on' : '') + '" ' + da('pt-proj', { id: p.id, v: pr.id }) + ftAttr(pr.acro + ' ' + pr.titre + ' ' + (pr.typeText || '')) + '><span class="mi-main"><span>' + esc(pr.acro) + typeChip(pr) + '</span><span class="mi-sub">' + esc(L.cut(pr.titre, 40)) + '</span></span></button>').join('') + (m.projects.length ? '' : '<div class="mh">— Aucun projet —</div>') + '</div>' : '') + '</div></div>'
       // présenté par (une ou plusieurs personnes)
       + '<div class="group g-pres"><span class="gic" title="Présenté par">' + ic('mic', 's') + '</span>'
       + p.presentateurs.map(pid => personTag(m, pid, 'pres', 'Présenté par ', 'Retirer le présentateur', 'pt-pres', { id: p.id, v: pid })).join('')
@@ -839,14 +841,14 @@
     let h = '<div class="toolbar"><span class="total">' + plural(projIds.length, 'notification', 'notifications') + ' · ' + toSend.length + ' à mettre à dispo · ' + nWait + ' en attente · ' + plural(nSigned, 'signée', 'signées') + '</span><span class="sp"></span>'
       + '<div class="rel"><button type="button" class="pillbtn" ' + (toSend.length ? '' : 'disabled ') + da('vp-toggle') + '>' + ic('send', 's') + (toSend.length ? 'Mettre à disposition du VP (' + toSend.length + ')' : 'Tout est à disposition du VP') + '</button>';
     if (isOpen('vpconfirm')) {
-      h += '<div class="menu right" style="min-width:340px"><div class="mform"><div class="flabel">Mettre à disposition ' + plural(toSend.length, 'notification', 'notifications') + ' du ' + esc(V.inst.nom) + ' n°' + esc(s.num) + ' ?</div><div class="psub">' + esc(toSend.map(id => projectOf(m, id).acro).join(', ')) + '</div>'
+      h += '<div class="menu right" style="min-width:340px"><div class="mform"><div class="flabel">Mettre à disposition ' + plural(toSend.length, 'notification', 'notifications') + ' du ' + esc(V.inst.nom) + ' n°' + esc(s.num) + ' ?</div><div class="psub">' + esc(toSend.map(id => projectOf(m, id).label || projectOf(m, id).acro).join(', ')) + '</div>'
         + (incomplete ? '<div class="alert-pill" style="height:auto;padding:5px 9px;border-radius:10px;font-weight:700">' + incomplete + (incomplete > 1 ? ' ne sont pas encore au statut « complète ».' : ' n\'est pas encore au statut « complète ».') + '</div>' : '')
         + '<div class="rowf" style="justify-content:flex-end"><button type="button" class="pillbtn ghost" ' + da('vp-cancel') + '>Annuler</button><button type="button" class="pillbtn" ' + da('vp-confirm') + '>' + ic('check', 's') + 'Confirmer</button></div></div></div>';
     }
     h += '</div></div><div class="gwrap"><div class="nrow head"><div>Projet</div><div>Point(s)</div><div>Notification</div><div>Mise à disposition du VP</div></div>';
     projIds.forEach(id => {
       const pr = projectOf(m, id), n = L.notifNum(pr.notif), v = vp[id];
-      h += '<div class="nrow"><div class="pname">' + esc(pr.acro) + '</div><div class="psub">' + esc(V.schedAll.filter(r => r.p.projets.indexOf(id) >= 0).map(r => L.hhmm(r.start) + ' ' + r.p.titre).join(' · ')) + '</div>'
+      h += '<div class="nrow"><div class="pname">' + esc(pr.acro) + typeChip(pr) + '</div><div class="psub">' + esc(V.schedAll.filter(r => r.p.projets.indexOf(id) >= 0).map(r => L.hhmm(r.start) + ' ' + r.p.titre).join(' · ')) + '</div>'
         + '<div><span class="nst ' + (n >= 6 ? 'ok' : (n >= 3 ? 'cur' : 'todo')) + '">' + esc(L.stripOrdinal(pr.notif) || '—') + '</span></div><div><span class="nst ' + v.cls + '" title="' + esc(v.tip) + '">' + esc(v.label) + '</span></div></div>';
     });
     if (!projIds.length) h += '<div class="nrow"><div class="psub">Aucun projet relié</div></div>';
@@ -922,9 +924,9 @@
     rv.items.forEach(i => {
       const lab = L.NOTIF_REVIEW_LABEL[i.state], on = i.id === cur.id;
       const lead = i.state === 'draft'
-        ? '<input type="checkbox" class="rcb" ' + (R.checked[i.id] ? 'checked ' : '') + 'data-chg="rev-check" data-id="' + i.id + '" aria-label="Cocher ' + esc(i.acro) + '">'
+        ? '<input type="checkbox" class="rcb" ' + (R.checked[i.id] ? 'checked ' : '') + 'data-chg="rev-check" data-id="' + i.id + '" aria-label="Cocher ' + esc(i.label || i.acro) + '">'
         : '<span class="rlead ' + (i.state === 'signed' ? 'ok' : '') + '" title="' + esc(lab.tip) + '">' + ic(i.state === 'signed' ? 'clip' : 'check', 's') + '</span>';
-      h += '<li class="rrow' + (on ? ' on' : '') + '">' + lead + '<button type="button" class="rpick" aria-pressed="' + (on ? 'true' : 'false') + '" ' + da('rev-pick', { id: i.id }) + '><strong>' + esc(i.acro) + '</strong><span class="psub">' + esc([i.porteur, i.when].filter(Boolean).join(' · ')) + '</span></button>'
+      h += '<li class="rrow' + (on ? ' on' : '') + '">' + lead + '<button type="button" class="rpick" aria-pressed="' + (on ? 'true' : 'false') + '" ' + da('rev-pick', { id: i.id }) + '><strong>' + esc(i.acro) + '</strong>' + typeChip(i) + '<span class="psub">' + esc([i.porteur, i.when].filter(Boolean).join(' · ')) + '</span></button>'
         + '<span class="nst ' + (i.state === 'signed' ? 'ok' : (i.state === 'draft' ? 'cur' : 'grey')) + '" title="' + esc(lab.tip) + '">' + lab.short + '</span></li>';
     });
     return h + '</ul><div class="rfoot"><span class="psub">' + (nChecked ? plural(nChecked, 'cochée', 'cochées') : 'Aucune cochée') + '</span><span class="sp"></span>'
@@ -2205,7 +2207,7 @@
       const d = S.ui.rev.mail.draft, cur = V.rev && V.rev.cur;
       if (!cur || cur.state === 'draft' || S.ui.rev.mail.status !== 'ok' || !d) return;
       global.VisaMail.openLink(d.url);
-      toast('Brouillon ouvert pour ' + cur.acro + ' : glissez la pièce jointe dans le mail.');
+      toast('Brouillon ouvert pour ' + (cur.label || cur.acro) + ' : glissez la pièce jointe dans le mail.');
     },
     'rev-copy': (el, V) => {
       const d = S.ui.rev.mail.draft, cur = V.rev && V.rev.cur;
