@@ -41,7 +41,7 @@
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
-      prepared: [], preparedHidden: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
+      prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
@@ -1344,7 +1344,17 @@
     if (!state.preparedTimer && typeof setTimeout === 'function') {
       state.preparedTimer = setTimeout(() => { state.preparedHidden = true; const el = root$().querySelector('.ih-prepared'); if (el) el.remove(); }, PREPARED_MS);
     }
-    return `<div class="ih-prepared ih-toast" role="status"><span><strong>Créé dans Grist :</strong> ${state.prepared.map(esc).join(', ')}.</span><button type="button" class="ih-toast-x" data-ih-dismiss-prepared aria-label="Fermer le message">✕</button></div>`;
+    // 30/11/2026 (Antoine : « ce message est un peu relou, c'est ok de l'avoir mais vraiment tout en bas ») : une bande discrète tout en bas de l'écran, d'une ligne ; plusieurs
+    // structures créées se résument (« 11 structures créées »), le détail est au survol ou au clic sur « détail ».
+    const parts = preparedSummary(state.prepared), full = state.prepared.map(esc).join(', '), summarized = parts.length !== state.prepared.length || parts.some((part, i) => part !== state.prepared[i]);
+    const shown = state.preparedDetail ? full : parts.map(esc).join(', ');
+    return `<div class="ih-prepared ih-toast ih-strip-bottom${state.preparedDetail ? ' is-open' : ''}" role="status" title="${esc(state.prepared.join(' · '))}"><span class="ih-prepared-text"><strong>Créé dans Grist :</strong> ${shown}.</span>`
+      + `${summarized ? `<button type="button" class="ih-linkbtn ih-prepared-more" data-ih-prepared-detail aria-expanded="${!!state.preparedDetail}">${state.preparedDetail ? 'réduire' : 'détail'}</button>` : ''}<button type="button" class="ih-toast-x" data-ih-dismiss-prepared aria-label="Fermer le message">✕</button></div>`;
+  }
+  // Les structures créées se regroupent (« 11 structures créées ») ; le reste est dit tel quel.
+  function preparedSummary(list) {
+    const structures = list.filter(item => /^structure /.test(item)), others = list.filter(item => !/^structure /.test(item));
+    return (structures.length > 1 ? [`${structures.length} structures créées`] : structures).concat(others);
   }
   const root$ = () => $('ih-root') || document.body;
 
@@ -1873,6 +1883,7 @@
       render();
     }
     else if (button.hasAttribute('data-ih-dismiss-info')) { if (state.result && state.result.kind === 'info') { state.result.hidden = true; clearTimeout(state.result.timer); } const el = button.closest('.ih-info-toast'); if (el) el.remove(); }
+    else if (button.hasAttribute('data-ih-prepared-detail')) { state.preparedDetail = !state.preparedDetail; render(); }
     else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
     else if (button.id === 'ih-hist-undo') stepHistory('undo');
