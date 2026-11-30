@@ -963,7 +963,9 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   - **Attribué de référence des alertes** : celui de l'OPE (`AlertsLogic.metrics`, `source: 'ope'`) quand **toutes** les lignes OPE du projet portent un
     `Montant_attribue` (une ligne posée sur deux rangs ne compte qu'une fois ; le complément d'une réattribution y est déjà, il n'est pas recompté) ; sinon repli sur
     le budget saisi du projet (`source: 'projet'`, mentionné sous chaque carte). Les totaux et graphiques du Dashboard lisent encore les colonnes budget de Projets
-    (la répartition par année et par masse n'existe pas dans UB Invest) : l'harmonisation en une seule colonne liée à l'OPE reste à décider avec Antoine.
+    (la répartition par année et par masse n'existe pas dans UB Invest). **Règle d'Antoine (30/11/2026, 15:09) : rien ne s'écrit dans les colonnes de montants de
+    `Lignes_OPE` qui ne vienne d'UB Invest** (pas de reprise des montants saisis dans Projets, même là où l'OPE est vide) : sinon le contrôle de gestion est biaisé. Le
+    champ rapporté de l'OPE dans Projets est créé par Antoine ; le Dashboard lit l'OPE directement.
   - **Consommation** (5e onglet, `AlertsLogic` → `conso`) : projets en cours / en retard, engagements (AE) **et** paiements (CP). *Dépassé* : engagé (AE) ou consommé
     (CP) au-dessus de l'attribué (tolérance 1 €) ; *CP en retard* : part payée en retard sur le temps écoulé depuis l'instance (mêmes seuils 30 / 15 points et même
     horizon que les échéances) ; échéance passée : attribué non consommé. Le sous-engagement (AE) reste dans Échéances. Une barre AE, une barre CP (repère noir =
