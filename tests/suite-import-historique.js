@@ -318,7 +318,7 @@
       assertEqual(rowOf(t, KEY.fictif).cells.stat.v, 'Supposé clôturé, sans information'); assertEqual(rowOf(t, KEY.fictif).cells.stat.state, 'add'); assertFalse(rowOf(t, KEY.fictif).cells.stat.willAdd);
     });
 
-    it('un N° décision cité par plusieurs projets : les projets sont rangés par ressemblance de nom, le plus proche est signalé, aucun n\'est choisi à la place de l\'utilisateur', function () {
+    it('un N° décision partagé par plusieurs projets n\'est pas une anomalie : l\'export est rapproché de celui dont le nom (ou l\'acronyme) ressemble nettement plus ; confirmation seulement si le nom ne départage pas', function () {
       const epsilon = Object.assign({}, delta, { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
       const decided = text => ({ numero_descisions_OLD: text });
       const projets = [
@@ -326,11 +326,28 @@
         Object.assign({ id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045 CTO'))
       ];
       const row = build({ journal: [Object.assign({ id: 1 }, epsilon)], projets }).rows[0];
-      assertEqual(row.state, 'tbd'); assertEqual(row.match.status, 'conflict'); assertEqual(row.match.rung, 2);
-      assertDeepEqual(row.match.candidates.map(c => c.id), [21, 20], 'le nom le plus proche en premier');
-      assertTrue(row.match.candidates[0].best === true && !row.match.candidates[1].best, 'seul le premier est signalé');
+      assertEqual(row.match.status, 'sure'); assertEqual(row.match.rung, 2); assertEqual(row.match.projectId, 21, 'le nom le plus proche est retenu, sans rien demander');
+      assertTrue(row.match.byName, 'départagé par le nom'); assertIncludes(row.match.reason, 'partagé par 2 projets');
+      assertTrue(row.state !== 'tbd', 'plus de ligne « À confirmer »'); assertEqual(row.target.id, 21);
+      // Le cas d'Antoine (30/11/2026, capture « Quel projet de Grist ? ») : deux projets citent 20260921_2, le nom de l'export est celui du premier.
+      const mars = Object.assign({ id: 1 }, delta, { Projet: '24h de l\'innovation mars 2027', N_OPE: 'OPE-2026-0673', N_decision: '20260921_2', Structure: 'LAB1' });
+      const deux = [
+        Object.assign({ id: 30, Acronyme: '24h inno 2027', Projet: '24h de l\'innovation mars 2027', Programme: 0, Ligne_OPE: ['L'] }, decided('20260921_2')),
+        Object.assign({ id: 31, Acronyme: 'Semaine Inno 2026', Projet: 'Semaine de l\'innovation 2026', Programme: 0, Ligne_OPE: ['L'] }, decided('20260921_2'))
+      ];
+      const antoine = build({ journal: [mars], projets: deux }).rows[0];
+      assertEqual(antoine.match.status, 'sure'); assertEqual(antoine.match.projectId, 30); assertEqual(antoine.state === 'tbd', false);
+      // Le nom ne départage pas : aucun projet ne ressemble, ou plusieurs autant. Alors seulement, c'est à l'utilisateur de choisir.
       const flat = build({ journal: [Object.assign({ id: 1 }, epsilon, { Projet: 'Quelque chose de différent' })], projets }).rows[0];
-      assertFalse(flat.match.candidates.some(c => c.best), 'aucun nom ne ressemble : aucune piste n\'est signalée');
+      assertEqual(flat.state, 'tbd'); assertEqual(flat.match.status, 'conflict'); assertEqual(flat.match.rung, 2);
+      assertEqual(flat.match.candidates.length, 2); assertFalse(flat.match.candidates.some(c => c.best), 'aucune piste signalée');
+      const jumeaux = [
+        Object.assign({ id: 40, Acronyme: 'EPA', Projet: 'Projet Epsilon A', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045')),
+        Object.assign({ id: 41, Acronyme: 'EPB', Projet: 'Projet Epsilon B', Programme: 0, Ligne_OPE: ['L'] }, decided('DEC-2023-045'))
+      ];
+      const twin = build({ journal: [Object.assign({ id: 1 }, epsilon, { Projet: 'Projet Epsilon' })], projets: jumeaux }).rows[0];
+      assertEqual(twin.match.status, 'conflict', 'deux noms aussi proches : on ne devine pas');
+      assertDeepEqual(twin.match.candidates.map(c => c.id).sort(), [40, 41]);
     });
 
     // Renommer un programme de Grist comme UB Invest l'appelle (30/11/2026).
@@ -1245,8 +1262,8 @@
       return { calls, restore() { CoreGrist.columnChoices = real.columnChoices; CoreGrist.ensureChoices = real.ensureChoices; } };
     }
 
-    it('ligne « À confirmer » : la case Statut nomme les projets de Grist en cause, dit quoi faire, et la liste déroulante signale le nom le plus proche', async function () {
-      const epsilon = Object.assign({ id: 1 }, JOURNAL[5], { Projet: 'Projet Epsilon financé', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
+    it('ligne « À confirmer » (le nom ne départage pas deux projets qui partagent le N° décision) : la case Statut nomme les projets de Grist en cause et dit quoi faire', async function () {
+      const epsilon = Object.assign({ id: 1 }, JOURNAL[5], { Projet: 'Quelque chose de différent', N_OPE: 'EPS-1', N_decision: 'DEC-2023-045', Structure: 'LAB1' });
       const projets = [
         { id: 20, Acronyme: 'ZZZ', Projet: 'Autre sujet', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045' },
         { id: 21, Acronyme: 'EPS', Projet: 'Projet Epsilon', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: 'DEC-2023-045 CTO' }
@@ -1254,14 +1271,25 @@
       await setup({ journal: [epsilon], projets });
       const td = document.querySelector('tr[data-ih-entry] td.s1.st');
       assertIncludes(td.textContent, 'N° décision cité par 2 projets');
-      assertIncludes(td.textContent, '« Projet Epsilon » (nom le plus proche)');
-      assertIncludes(td.textContent, '« Autre sujet »');
+      assertIncludes(td.textContent, '« Autre sujet »'); assertIncludes(td.textContent, '« Projet Epsilon »');
+      assertFalse(td.textContent.includes('nom le plus proche'), 'aucune piste : le nom ne ressemble à aucun');
       assertIncludes(td.textContent, 'Clique pour choisir');
       assertIncludes(td.title, 'DEC-2023-045', 'l\'info-bulle redit le N° décision en cause');
       assertIncludes(td.title, 'créer un nouveau projet');
-      td.click();
-      const options = Array.from(document.querySelectorAll('select[data-ih-type="status"] option')).map(o => o.textContent);
-      assertTrue(options.some(o => o.includes('Projet Epsilon') && o.includes('nom le plus proche')), 'option signalée : ' + options.join(' | '));
+    });
+
+    it('un N° décision partagé par deux projets n\'est plus « À confirmer » quand le nom de l\'export désigne l\'un d\'eux : la ligne est rapprochée, « trouvé par N° décision et nom »', async function () {
+      const mars = Object.assign({ id: 1 }, JOURNAL[5], { Projet: '24h de l\'innovation mars 2027', N_OPE: 'OPE-2026-0673', N_decision: '20260921_2', Structure: 'LAB1' });
+      const projets = [
+        { id: 30, Acronyme: '24h inno 2027', Projet: '24h de l\'innovation mars 2027', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: '20260921_2' },
+        { id: 31, Acronyme: 'Semaine Inno 2026', Projet: 'Semaine de l\'innovation 2026', Programme: 0, Ligne_OPE: ['L'], numero_descisions_OLD: '20260921_2' }
+      ];
+      await setup({ journal: [mars], projets });
+      const td = document.querySelector('tr[data-ih-entry] td.s1.st');
+      assertFalse(td.classList.contains('c-bad'), 'pas de case rouge');
+      assertIncludes(td.textContent, 'trouvé par N° décision et nom');
+      assertEqual(P().state.table.rows[0].target.id, 30);
+      assertEqual(P().state.table.todo, 0, 'rien à régler');
     });
 
     it('le statut d\'un projet qui existe déjà dans Grist est signalé « valeur de Grist, inchangée » : l\'import ne propose un statut que pour un projet créé', async function () {

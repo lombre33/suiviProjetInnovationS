@@ -675,7 +675,7 @@
     if (row.state === 'skip') how = row.reason;
     else if (row.state === 'add') how = 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
-    else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? 'N° décision' : row.match.reason);
+    else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
     const inner = `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
