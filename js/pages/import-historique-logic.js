@@ -437,6 +437,14 @@
   // prendre en compte la case type partout ») : Projets.Type_projet (Projet par défaut, Ingénierie création / renouvellement, Réattribution, Prolongation, MyPhD+). Une
   // réattribution ou une prolongation est une ligne de plus du même projet : ce n'est PAS un doublon, elle n'est jamais fusionnée avec la ligne initiale. `typeTag` est le
   // libellé montré à côté du nom pour les distinguer (vide pour un « Projet » ordinaire) ; une ligne « dérivée » ne passe jamais avant la ligne initiale à égalité de nom.
+  // Commentaires saisis depuis le panneau de revue (30/11/2026, Antoine : « pouvoir ajouter un commentaire, par exemple sur la ligne OPE dans ma cellule commentaire OPE ») : celui de la
+  // ligne OPE (colonne de Projets `Commentaire_ligne_OPE`, `_2` à `_4` pour les rangs 2 à 4) et celui du suivi du projet (`comentaire_general_Suivi_projet`). Ils sont à l'équipe : jamais
+  // mélangés avec le commentaire importé d'UB Invest (colonne `Commentaire_financement_UB_Invest`). La saisie est un choix du brouillon (`edits`), écrite à « Écrire ».
+  const PROJECT_COMMENT_COLUMN = 'comentaire_general_Suivi_projet';
+  const opeCommentColumn = rank => (global.CoreOpes ? global.CoreOpes.commentColumn(rank) : (rank > 1 ? 'Commentaire_ligne_OPE_' + rank : 'Commentaire_ligne_OPE'));
+  const opeCommentKey = (rowKey, opeKey) => `${rowKey}|oc|${opeKey}`;
+  const projectCommentKey = rowKey => `${rowKey}|pc`;
+  const trimEnd = value => text(value).replace(/\s+$/g, '');
   const PARENT_COLUMN = 'Projet_Parent_le_cas_echeant_'; // colonne Ref:Projets du Grist d'Antoine : la ligne mère d'une prolongation ou d'une réattribution
   const TYPE_LABELS = { 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+' };
   const DERIVED_TYPES = ['reattribution', 'prolongation'];
@@ -702,6 +710,8 @@
     const parent = decision.parentId ? ctx.projectById.get(Number(decision.parentId)) : null;
     row.parentId = parent ? Number(parent.id) : null;
     row.parent = parent ? ctx.projects.find(p => p.id === Number(parent.id)) || null : null;
+    const pcG = shownProject ? trimEnd(shownProject[PROJECT_COMMENT_COLUMN]) : '', pcEdit = edits.has(projectCommentKey(key)) ? trimEnd(edits.get(projectCommentKey(key))) : null;
+    row.projectComment = { id: projectCommentKey(key), column: PROJECT_COMMENT_COLUMN, g: pcG, edit: pcEdit, write: !skip && pcEdit !== null && pcEdit !== pcG };
     row.type = { edit: typeEdit || null, g: typeNow, write: !skip && !!typeEdit && (!shownProject || typeEdit !== typeNow) };
     const g = shownProject ? {
       name: text(shownProject.Projet) || null, acr: text(shownProject.Acronyme) || null, prog: programmeLabelOf(ctx, shownProject.Programme),
@@ -757,7 +767,8 @@
       else if (!existingId && state !== 'bad') state = 'add';
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
-      row.lines.push({ key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
+      row.lines.push({ comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -779,7 +790,7 @@
     else if (unresolved) row.state = 'tbd';
     else if (neu) row.state = 'add';
     else {
-      const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill') || row.type.write;
+      const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill' || line.comment.write) || row.type.write || row.projectComment.write;
       row.state = changed ? 'mod' : 'same';
     }
     if (!skip) {
@@ -865,7 +876,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && slotColumn(rank) === col))) || (table === 'Lignes_OPE' && AMOUNT_IDS.has(col));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && AMOUNT_IDS.has(col));
   function writable(ctx, table, fields) {
     const out = {};
     Object.keys(fields).forEach(col => { if ((isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -966,7 +977,8 @@
         if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
         if (row.type.write) fields.Type_projet = row.type.edit;
         if (row.parentId) fields[PARENT_COLUMN] = row.parentId;
-        fields.comentaire_general_Suivi_projet = CREATED_NOTE;
+        row.lines.forEach(line => { if (line.comment.write) { fields[line.comment.column] = line.comment.edit; neededRank = Math.max(neededRank, line.rank); } });
+        fields.comentaire_general_Suivi_projet = row.projectComment.write ? row.projectComment.edit : CREATED_NOTE;
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
         phase2.push({ table: 'Projets', kind: 'add', tmp: 'projet:' + entry.key, fields: writable(ctx, 'Projets', fields), label: entry.name, entry: entry.key });
@@ -981,6 +993,9 @@
         if (c.end.state === 'fill') put('Date_de_fin_Projet', unixOfIso(c.end.v), isEmptyDate(project.Date_de_fin_Projet) ? null : project.Date_de_fin_Projet);
         if (c.stat.state === 'fill') put('Statut_operationnel_projet', c.stat.v, project.Statut_operationnel_projet == null ? '' : project.Statut_operationnel_projet);
         if (row.type.write) put('Type_projet', row.type.edit, project.Type_projet == null ? '' : project.Type_projet);
+        // Commentaires saisis dans le panneau : l'ancienne valeur est gardée pour l'annulation du lot.
+        row.lines.forEach(line => { if (line.comment.write) { put(line.comment.column, line.comment.edit, project[line.comment.column] == null ? '' : project[line.comment.column]); neededRank = Math.max(neededRank, line.rank); } });
+        if (row.projectComment.write) put(PROJECT_COMMENT_COLUMN, row.projectComment.edit, project[PROJECT_COMMENT_COLUMN] == null ? '' : project[PROJECT_COMMENT_COLUMN]);
         // Les lignes à rattacher s'ajoutent à la liste de leur rang (jamais retirées, jamais déplacées d'un rang à l'autre).
         const toAddByColumn = new Map();
         row.lines.forEach((line, i) => {
@@ -1270,7 +1285,7 @@
 
   global.ImportHistoriqueLogic = {
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
-    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN,
+    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,

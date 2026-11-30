@@ -137,6 +137,11 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-edit-sub { margin:0 0 4px; font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; }
 .ih-edit-body .ih-all { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; }
 /* Type de la ligne (prolongation, réattribution…) et « ce n'est pas le même projet » (30/11/2026). */
+.ih-edit-comment { margin-top:12px; }
+.ih-edit-comment label.ih-edit-sub { display:block; }
+.ih-comment { width:100%; box-sizing:border-box; resize:vertical; min-height:64px; padding:8px 10px; border:1px solid var(--border,#d1d5db); border-radius:8px; font:inherit; font-size:13px; line-height:1.4; }
+.ih-comment:focus { outline:2px solid var(--primary,#2563eb); outline-offset:0; }
+.ih-cmt { margin-left:.3rem; font-size:.72rem; vertical-align:middle; cursor:help; }
 .ih-edit-note { margin:0 0 6px; font-size:12.5px; line-height:1.4; color:var(--text-muted); }
 .ih-edit-type { margin-top:12px; }
 .ih-edit-notsame { margin:10px 0 0; font-size:13px; line-height:1.5; }

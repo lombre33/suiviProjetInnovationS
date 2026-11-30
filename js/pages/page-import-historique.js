@@ -23,6 +23,7 @@
   const D = global.ImportDetailLogic;
   const esc = value => CoreUtils.escapeHtml(value);
   const $ = id => document.getElementById(id);
+  const trimEnd = value => (value == null ? '' : String(value)).replace(/\s+$/g, '');
   const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
@@ -542,6 +543,14 @@
   const quickPicks = quicks => `<div class="ih-quick" role="group" aria-label="Suggestions">${quicks.map(q => `<button type="button" class="ih-quick-btn" data-ih-quick="${esc(q.value)}" aria-pressed="false"><b>${q.title}</b><small>${q.note}</small></button>`).join('')}</div>`;
   // La ligne de l'export est rapprochée d'un projet de Grist (confirmé, ou piste « nom proche ») : c'est lui que les cases comparent.
   const hasGristProject = row => !!row.target || (row.state === 'tbd' && !!row.match.projectId);
+  // Commentaire saisi dans le panneau (30/11/2026, Antoine : « pouvoir ajouter un commentaire, par exemple sur la ligne OPE dans ma cellule commentaire OPE, depuis le panneau de revue ») :
+  // un champ texte sous la valeur. Il s'écrit dans la colonne de l'équipe, jamais dans celle du commentaire d'UB Invest ; il suit le brouillon (Ctrl+Z) et part à « Écrire ».
+  function commentHtml(row, comment, what, label, column) {
+    if (!comment || row.state === 'skip') return '';
+    const value = comment.edit !== null ? comment.edit : comment.g;
+    const note = comment.g ? 'Ce que tu écris remplace le commentaire actuel de Grist (affiché ici) ; vide, il l\'efface.' : (row.target ? 'Vide dans Grist : ce que tu écris y sera ajouté.' : 'Écrit dans le projet à sa création.');
+    return `<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
+  }
   function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
@@ -733,6 +742,7 @@
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `<small class="ih-rank" title="Rang de la ligne dans le projet">OPE ${line.rank}</small> ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>`
           + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
+          + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.edit)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
       return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc(line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist')}">${inner}</span>`;
     }).join('');
@@ -785,7 +795,8 @@
       }
       else if (cell.state === 'conf') problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
-      body = editorHtml(cell, row);
+      body = editorHtml(cell, row) + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
+        + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
     return `<div class="ih-edit" id="ih-edit" role="dialog" aria-label="${esc(title)}">
       <div class="ih-edit-head"><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
@@ -821,6 +832,7 @@
       if (first.getAttribute('data-ih-type') === 'status' && first.value === 'other') { const other = panel.querySelector('[data-ih-type="other"]'); ready = !!(other && other.value); }
       if (first.getAttribute('data-ih-type') === 'status' && first.value === 'child') { const parent = panel.querySelector('[data-ih-type="parent"]'), type = panel.querySelector('[data-ih-type="rowtype"]'); ready = !!(parent && parent.value && type && type.value); }
     }
+    if (!ready && first.tagName === 'SELECT' && first.getAttribute('data-ih-type') === 'cell') ready = Array.from(panel.querySelectorAll('[data-ih-type="comment"]')).some(c => trimEnd(c.value) !== trimEnd(c.getAttribute('data-ih-orig')) || state.edits.has(c.getAttribute('data-ih-in'))); // commentaire seul
     ok.disabled = !ready;
   }
   // Les raccourcis de suggestion reflètent la valeur de la liste fermée : celui dont la valeur est choisie est « enfoncé ».
@@ -908,22 +920,37 @@
     const controls = Array.from(panel.querySelectorAll('[data-ih-in]'));
     let editor = controls[0];
     if (!editor) return;
+    const typeControl = controls.find(control => control.getAttribute('data-ih-type') === 'rowtype');
+    const commentControls = controls.filter(control => control.getAttribute('data-ih-type') === 'comment');
+    const orig = control => trimEnd(control.getAttribute('data-ih-orig'));
+    const commentChanged = commentControls.some(control => trimEnd(control.value) !== orig(control) || state.edits.has(control.getAttribute('data-ih-in')));
+    const commentOnly = editor.tagName === 'SELECT' && !editor.value && commentChanged && editor.getAttribute('data-ih-type') === 'cell'; // la valeur de la case ne change pas
     if (editor.getAttribute('data-ih-type') === 'status' && editor.value === 'other') {
       editor = controls.find(control => control.getAttribute('data-ih-type') === 'other');
       if (!editor || !editor.value) { editHint('Choisis le projet dans la liste.'); return; }
-    } else if (editor.tagName === 'SELECT' && !editor.value) { editHint('Choisis une valeur dans la liste, ou Annule.'); return; }
+    } else if (editor.tagName === 'SELECT' && !editor.value && !commentOnly) { editHint('Choisis une valeur dans la liste, ou Annule.'); return; }
     if (editor.hasAttribute('data-dp') && DateInput.iso(editor) === null) { editHint('Date incomplète : jj/mm/aaaa.'); return; }
     const renaming = editor.value.startsWith && editor.value.startsWith('__rename:') ? state.ctx.programmeById.get(Number(editor.value.slice(9))) : null;
     const exportName = renaming ? (state.table.cellIndex.get(editor.getAttribute('data-ih-in')) || {}).e : '';
-    const typeControl = controls.find(control => control.getAttribute('data-ih-type') === 'rowtype');
     if (editor.getAttribute('data-ih-type') === 'status' && editor.value === 'child') {
       const parent = controls.find(control => control.getAttribute('data-ih-type') === 'parent');
       if (!parent || !parent.value) { editHint('Choisis le projet parent dans la liste.'); return; }
       if (!typeControl || !typeControl.value) { editHint('Choisis le type de la ligne : prolongation, réattribution…'); return; }
     }
-    const commitWithType = () => { const done = commit(editor); if (done && typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); } return done; };
+    // Les commentaires saisis dans le panneau : une saisie identique à celle de Grist ne laisse aucun choix.
+    const saveComments = () => commentControls.forEach(control => {
+      const id = control.getAttribute('data-ih-in'), value = trimEnd(control.value);
+      if (value === orig(control)) state.edits.delete(id); else state.edits.set(id, value);
+    });
+    const commitAll = () => {
+      const done = commentOnly ? true : commit(editor);
+      if (!done) return false;
+      saveComments();
+      if (typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); }
+      return true;
+    };
     const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
-    if (recordChoices(choiceLabel(editor), commitWithType)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    if (recordChoices(choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
     recompute(); render();
     if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
@@ -1886,7 +1913,7 @@
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
     else if (event.key === 'Escape' && state.info && !state.editing) { event.preventDefault(); closeInfo(); }
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
-    else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button')) { event.preventDefault(); applyEdit(); }
+    else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button') && (event.target.tagName !== 'TEXTAREA' || event.ctrlKey || event.metaKey)) { event.preventDefault(); applyEdit(); } // dans un commentaire, Entrée passe à la ligne ; Ctrl+Entrée valide
     else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
   }
 
