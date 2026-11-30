@@ -153,10 +153,10 @@
       assertDeepEqual(created.map(p => p.Type_projet).sort(), ['Projet', 'Projet', 'prolongation']);
     });
 
-    it('sans ligne de ce nom dans Grist, le panneau ne propose pas de type', async function () {
+    it('sans ligne de ce nom dans Grist, le type n\'est pas demandé (il ne l\'est que pour une ligne fille)', async function () {
       await setup([projet(1, 'Projet', { Projet: 'Tout autre projet', Acronyme: 'AUTRE' })]);
       statusCell().click();
-      assertEqual(inEl(row().key + '|type'), null);
+      assertTrue(inEl(row().key + '|type').closest('.ih-edit-type').hidden, 'bloc du type caché');
     });
   });
 
@@ -253,6 +253,96 @@
       assertEqual(row().state, 'add');
       open(row().cells.name.id);
       assertEqual(byId('ih-edit').querySelector('[data-ih-notsame]'), null);
+    });
+  });
+
+  // Antoine (30/11/2026, capture « Quel projet de Grist ? » : Fab Lab Coh@bit et « Fab Lab Coh@bit Emploi Etudiant 2026-2027 ») : « ici il faudrait pouvoir rattacher à un projet
+  // parent/fils ? » ; la colonne Projet_Parent_le_cas_echeant_ (Ref:Projets) existe déjà dans son Grist : elle est utilisée, jamais créée.
+  describe('Import — ligne fille : créer une prolongation / réattribution reliée à un projet parent', function () {
+    async function setup(projets) {
+      window.__mockSetTable('Import_Financements', toTable(withIds([line({ Projet: 'Fab Lab Coh@bit', N_OPE: 'FAB-2026' })])));
+      window.__mockSetTable('Projets', toTable(projets || [
+        { id: 1, Acronyme: 'Fab Lab Coh@bit', Projet: 'Fab Lab Coh@bit', Programme: 1, Ligne_OPE: ['L'], Type_projet: 'Projet', Projet_Parent_le_cas_echeant_: 0 },
+        { id: 2, Acronyme: 'Fab Lab Emploi', Projet: 'Fab Lab Coh@bit', Programme: 1, Ligne_OPE: ['L'], Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 1 }]));
+      window.__mockSetTable('Lignes_OPE', toTable([{ id: 1, N_OPE: 'AUTRE', installe_chez: 0 }]));
+      window.__mockSetTable('Programmes', toTable(PROGRAMMES));
+      window.__mockSetTable('Structures', toTable(STRUCTURES));
+      P().resetState();
+      await P().open();
+    }
+    const row = () => P().state.table.rows[0];
+    const inEl = id => document.querySelector(`[data-ih-in="${id}"]`);
+    const pick = (el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const ok = () => document.querySelector('[data-ih-edit-ok]');
+    const openStatus = () => document.querySelector(`[data-ih-cell="${row().key}|status"]`).click();
+
+    it('le panneau propose « Créer une ligne fille… » ; le projet parent et le type n\'apparaissent qu\'une fois choisie, Valider attend les deux', async function () {
+      await setup();
+      openStatus();
+      const key = row().key, status = inEl(key + '|status');
+      assertTrue(Array.from(status.options).some(o => o.value === 'child' && /ligne fille/.test(o.textContent)));
+      assertTrue(byId('ih-edit').querySelector('.ih-edit-child').hidden, 'le projet parent est caché tant que l\'option n\'est pas choisie');
+      pick(status, 'child');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-child').hidden, 'le projet parent apparaît');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-type').hidden, 'et le type');
+      assertTrue(ok().disabled, 'Valider attend le parent et le type');
+      pick(inEl(key + '|parent'), '1'); assertTrue(ok().disabled, 'il manque le type');
+      pick(inEl(key + '|type'), 'prolongation'); assertFalse(ok().disabled);
+      assertIncludes(Array.from(inEl(key + '|parent').options).map(o => o.textContent).join('|'), 'Fab Lab Emploi — Fab Lab Coh@bit · Prolongation', 'les projets de Grist sont listés avec leur type');
+    });
+
+    it('Valider : le projet est créé comme ligne fille (type + parent), « ligne fille de … » dans le statut, le projet parent n\'est pas touché', async function () {
+      await setup();
+      openStatus();
+      const key = row().key;
+      pick(inEl(key + '|status'), 'child'); pick(inEl(key + '|parent'), '1'); pick(inEl(key + '|type'), 'reattribution');
+      assertEqual(P().state.decisions.get(key), undefined, 'rien avant Valider');
+      ok().click();
+      assertEqual(row().state, 'add'); assertEqual(row().parentId, 1);
+      assertIncludes(document.querySelector('tr[data-ih-entry] td.s1.st').textContent, 'ligne fille de « Fab Lab Coh@bit »');
+      const add = P().state.table.plan.phase2.find(op => op.table === 'Projets' && op.kind === 'add');
+      assertEqual(add.fields.Projet_Parent_le_cas_echeant_, 1); assertEqual(add.fields.Type_projet, 'reattribution');
+      assertEqual(P().state.table.plan.phase2.filter(op => op.kind === 'update').length, 0, 'le projet parent n\'est pas modifié');
+      assertEqual(row().cells.name.typeTag, 'Réattribution');
+    });
+
+    it('sans type, l\'option est refusée avec un message ; Ctrl+Z défait la ligne fille', async function () {
+      await setup();
+      openStatus();
+      const key = row().key;
+      pick(inEl(key + '|status'), 'child'); pick(inEl(key + '|parent'), '1');
+      ok().disabled = false; ok().click(); // forcé : le garde-fou de applyEdit répond
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-hint').textContent, 'type de la ligne');
+      assertEqual(P().state.decisions.get(key), undefined);
+      pick(inEl(key + '|type'), 'prolongation'); ok().click();
+      assertEqual(P().state.decisions.get(key).mode, 'child');
+      click(byId('ih-hist-undo'));
+      assertEqual(P().state.decisions.get(key), undefined); assertEqual(row().parentId, null);
+    });
+
+    it('la colonne « projet parent » n\'est jamais créée : absente de Projets, l\'option n\'est pas proposée', async function () {
+      await setup();
+      const real = P().state.ctx.hasColumn;
+      P().state.ctx.hasColumn = (table, col) => (col === L().PARENT_COLUMN ? false : real(table, col));
+      P().render(); openStatus();
+      assertFalse(Array.from(inEl(row().key + '|status').options).some(o => o.value === 'child'), 'pas d\'option « ligne fille »');
+      assertEqual(L().PARENT_COLUMN, 'Projet_Parent_le_cas_echeant_');
+    });
+
+    it('écrire : la ligne fille est ajoutée à Projets avec son parent et son type, les deux lignes de même nom de Grist restent intactes', async function () {
+      await setup();
+      openStatus();
+      const key = row().key;
+      pick(inEl(key + '|status'), 'child'); pick(inEl(key + '|parent'), '2'); pick(inEl(key + '|type'), 'prolongation'); ok().click();
+      const mark = window.__TEST_CALLS__.length;
+      click(byId('ih-write-open')); const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); click(byId('ih-write'));
+      await waitFor(() => window.__TEST_CALLS__.slice(mark).some(c => c.table === 'Projets' && c.type === 'AddRecord'), 'écriture du projet');
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const all = await CoreGrist.getTable('Projets');
+      assertEqual(all.length, 3);
+      const kid = all.find(p => p.id > 2);
+      assertEqual(kid.Projet_Parent_le_cas_echeant_, 2); assertEqual(kid.Type_projet, 'prolongation');
+      assertEqual(all.find(p => p.id === 2).Projet_Parent_le_cas_echeant_, 1, 'les projets existants gardent leur parent');
     });
   });
 }());

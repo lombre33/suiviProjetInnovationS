@@ -641,19 +641,31 @@
 
   // Type de la ligne (30/11/2026, Antoine : « si même nom, s'il a un doute il peut me l'indiquer et me proposer d'indiquer si prolongation / réattribution ») : quand Grist a déjà une ligne
   // de ce nom, le panneau le dit et propose le type (les valeurs du Choice Projets.Type_projet de Grist). Le choix s'écrit dans Projets.Type_projet à « Écrire » (projet créé, ou ligne liée).
-  function typeBlockHtml(row) {
-    if (!row.sameName || !row.sameName.length) return '';
+  function typeBlockHtml(row, childChosen) {
+    const always = !!(row.sameName && row.sameName.length); // sinon le type n'est demandé que pour une ligne fille
     const choices = state.ctx.typeChoices || [], chosen = row.type.edit || '';
-    const names = row.sameName.map(p => `« ${esc(shortLabel(candidateName(p), 40))} »${p.type ? ` (${esc(p.type)})` : ''}`).join(', ');
-    const warn = `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} à ce nom : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`;
-    return `<div class="ih-edit-type"><p class="ih-edit-sub">Type de cette ligne</p><p class="ih-edit-note">${warn}</p>`
+    const names = (row.sameName || []).map(p => `« ${esc(shortLabel(candidateName(p), 40))} »${p.type ? ` (${esc(p.type)})` : ''}`).join(', ');
+    const warn = always
+      ? `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} à ce nom : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`
+      : 'Prolongation, réattribution… : le type de cette nouvelle ligne.';
+    return `<div class="ih-edit-type"${always || childChosen ? '' : ' hidden'}${always ? ' data-ih-always="1"' : ''}><p class="ih-edit-sub">Type de cette ligne</p><p class="ih-edit-note">${warn}</p>`
       + listbox(`class="ih-in ih-list ih-type-list" data-ih-in="${esc(row.key)}|type" data-ih-type="rowtype" data-ih-row="${esc(row.key)}" aria-label="Type de la ligne"`,
         [['', 'Ne pas indiquer (pas de changement)']].concat(choices.map(c => [c, esc(L.typeOptionLabel(c))])), chosen || '') + '</div>';
+  }
+  // Ligne fille (30/11/2026, Antoine : « ici il faudrait pouvoir rattacher à un projet parent/fils ») : créer le projet de l'export comme prolongation ou réattribution d'un projet de Grist,
+  // relié par Projets.Projet_Parent_le_cas_echeant_ (colonne existante du Grist d'Antoine : jamais créée ici). Le projet parent n'est pas modifié.
+  const canChild = () => state.ctx.hasColumn('Projets', L.PARENT_COLUMN) && !state.ctx.isFormula('Projets', L.PARENT_COLUMN);
+  function childBlockHtml(row, shown, d) {
+    if (!canChild()) return '';
+    const lead = d.mode === 'child' && d.parentId ? String(d.parentId) : (row.match.projectId ? String(row.match.projectId) : (row.sameName && row.sameName[0] ? String(row.sameName[0].id) : null));
+    const all = state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${p.typeTag ? ' · ' + esc(p.typeTag) : ''}`]);
+    return `<div class="ih-edit-child"${shown ? '' : ' hidden'}><p class="ih-edit-sub">Projet parent</p><p class="ih-edit-note">La nouvelle ligne est créée à part, reliée à ce projet (colonne « Projet parent »). Le projet de Grist n'est pas modifié.</p>`
+      + closedList(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|parent" data-ih-type="parent" data-ih-row="${esc(row.key)}" aria-label="Projet parent"`, all, lead && all.some(([value]) => value === lead) ? lead : null, `Choisir le projet parent (${all.length})…`) + '</div>';
   }
   function statusEditorHtml(row) {
     const match = row.match, d = decisionOf(row.key);
     let current = null;
-    if (d.mode === 'skip') current = 'skip'; else if (d.mode === 'new') current = 'new'; else if (d.mode === 'other') current = 'other';
+    if (d.mode === 'skip') current = 'skip'; else if (d.mode === 'new') current = 'new'; else if (d.mode === 'other') current = 'other'; else if (d.mode === 'child') current = 'child';
     else if (d.mode === 'project' && d.projectId) current = 'p:' + d.projectId;
     else if (match.status === 'sure') current = 'p:' + match.projectId; else if (match.status === 'new') current = 'new';
     const candidates = match.candidates.slice();
@@ -662,14 +674,16 @@
       candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, name: picked ? picked.name : '', type: picked ? picked.typeTag : '', score: 1 });
     }
     const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.type ? ` · ${esc(c.type)}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
-    options.push(['new', 'Créer un nouveau projet'], ['other', 'Autre projet…'], ['skip', 'Écarter ce projet']);
+    options.push(['new', 'Créer un nouveau projet']);
+    if (canChild()) options.push(['child', 'Créer une ligne fille (prolongation, réattribution) d\'un projet de Grist…']);
+    options.push(['other', 'Autre projet…'], ['skip', 'Écarter ce projet']);
     if (pendingOf(row).length) options.push(['remove', 'Retirer de la file d\'attente…']);
     let html = listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, options, current);
     // La liste de tous les projets de Grist n'apparaît que si « Autre projet… » est retenu (sans rien appliquer avant Valider).
     html += `<div class="ih-edit-other"${current === 'other' ? '' : ' hidden'}><p class="ih-edit-sub">Tous les projets de Grist</p>`
       + listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|other" data-ih-type="other" data-ih-row="${esc(row.key)}" aria-label="Autre projet"`,
         state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${p.typeTag ? ' · ' + esc(p.typeTag) : ''}`]), null) + '</div>';
-    html += typeBlockHtml(row);
+    html += childBlockHtml(row, current === 'child', d) + typeBlockHtml(row, current === 'child');
     return html;
   }
   // Lignes d'un projet encore dans la file d'attente (envois à valider) : celles qu'on peut retirer.
@@ -705,7 +719,7 @@
     const id = row.key + '|status', editing = state.editing === id, blocked = row.match.status === 'blocked';
     let how;
     if (row.state === 'skip') how = row.reason;
-    else if (row.state === 'add') how = 'absent de Grist';
+    else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${row.parent.typeTag ? ' (' + row.parent.typeTag + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
     const inner = `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
@@ -805,6 +819,7 @@
     if (first.tagName === 'SELECT') {
       ready = !!first.value;
       if (first.getAttribute('data-ih-type') === 'status' && first.value === 'other') { const other = panel.querySelector('[data-ih-type="other"]'); ready = !!(other && other.value); }
+      if (first.getAttribute('data-ih-type') === 'status' && first.value === 'child') { const parent = panel.querySelector('[data-ih-type="parent"]'), type = panel.querySelector('[data-ih-type="rowtype"]'); ready = !!(parent && parent.value && type && type.value); }
     }
     ok.disabled = !ready;
   }
@@ -823,8 +838,8 @@
       const id = control.getAttribute('data-ih-in');
       if (draft && id in draft && !control.hasAttribute('data-dp')) control.value = draft[id];
     });
-    const status = panel.querySelector('[data-ih-type="status"]'), other = panel.querySelector('.ih-edit-other');
-    if (status && other) other.hidden = status.value !== 'other';
+    const status = panel.querySelector('[data-ih-type="status"]');
+    if (status) toggleStatusBlocks(panel, status.value);
     syncEditOk(); syncQuick(panel);
     const first = panel.querySelector('[data-ih-in]');
     if (first) first.focus({ preventScroll: true });
@@ -835,11 +850,18 @@
     const panel = editPanel(); if (panel) panel.remove();
     const root = $('ih-root'); if (root) root.querySelectorAll('.editing').forEach(el => el.classList.remove('editing'));
   }
+  // Les blocs du panneau Statut qui dépendent du choix : la liste de tous les projets (« Autre projet… »), le projet parent et le type (« ligne fille »).
+  function toggleStatusBlocks(panel, value) {
+    const other = panel.querySelector('.ih-edit-other'), child = panel.querySelector('.ih-edit-child'), type = panel.querySelector('.ih-edit-type');
+    if (other) other.hidden = value !== 'other';
+    if (child) child.hidden = value !== 'child';
+    if (type) type.hidden = !(type.hasAttribute('data-ih-always') || value === 'child');
+  }
   function editChanged(control) {
     if (!state.editDraft || state.editDraft.id !== state.editing) state.editDraft = { id: state.editing, values: {} };
     state.editDraft.values[control.getAttribute('data-ih-in')] = control.value;
     const panel = editPanel();
-    if (panel && control.getAttribute('data-ih-type') === 'status') { const other = panel.querySelector('.ih-edit-other'); if (other) other.hidden = control.value !== 'other'; }
+    if (panel && control.getAttribute('data-ih-type') === 'status') { toggleStatusBlocks(panel, control.value); }
     editHint('');
     syncEditOk(); syncQuick(panel);
     placeEditPanel();
@@ -894,6 +916,11 @@
     const renaming = editor.value.startsWith && editor.value.startsWith('__rename:') ? state.ctx.programmeById.get(Number(editor.value.slice(9))) : null;
     const exportName = renaming ? (state.table.cellIndex.get(editor.getAttribute('data-ih-in')) || {}).e : '';
     const typeControl = controls.find(control => control.getAttribute('data-ih-type') === 'rowtype');
+    if (editor.getAttribute('data-ih-type') === 'status' && editor.value === 'child') {
+      const parent = controls.find(control => control.getAttribute('data-ih-type') === 'parent');
+      if (!parent || !parent.value) { editHint('Choisis le projet parent dans la liste.'); return; }
+      if (!typeControl || !typeControl.value) { editHint('Choisis le type de la ligne : prolongation, réattribution…'); return; }
+    }
     const commitWithType = () => { const done = commit(editor); if (done && typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); } return done; };
     const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
     if (recordChoices(choiceLabel(editor), commitWithType)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
@@ -1682,6 +1709,11 @@
       if (value === 'new') setDecision(key, { mode: 'new', projectId: null });
       else if (value === 'skip') setDecision(key, { mode: 'skip' });
       else if (value === 'other') { setDecision(key, { mode: 'other', projectId: null }); return false; } // le choix du projet suit
+      else if (value === 'child') {
+        const parent = editor.closest('.ih-edit') && editor.closest('.ih-edit').querySelector('[data-ih-type="parent"]');
+        if (!parent || !parent.value) return false;
+        setDecision(key, { mode: 'child', parentId: Number(parent.value), projectId: null });
+      }
       else if (value === 'remove') { state.removing = key; state.editing = null; return false; } // la confirmation suit
       else if (value.startsWith('p:')) setDecision(key, { mode: 'project', projectId: Number(value.slice(2)), confirmed: true });
     } else if (type === 'other') {
