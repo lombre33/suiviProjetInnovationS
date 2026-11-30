@@ -105,24 +105,20 @@
   };
   const URGENCY_LABELS = { red: 'urgent', orange: 'à surveiller', green: 'pas d\'urgence', neutral: '' };
   const ICON_CALENDAR = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
-  // 4 états (ajout de "Non relu" le 18/09/2026 — pas de puce remplie, état par
-  // défaut avant toute relecture). Les 3 points de la bulle se remplissent un
-  // par un jusqu'à l'étape atteinte (0, 1, 2 ou 3 points).
+  // 4 états (ajout de "Non relu" le 18/09/2026 — rien de rempli, état par défaut avant toute
+  // relecture) : PARTNER_STATUSES[0] est la barre vide, les trois suivants sont ses segments.
+  // Valeurs Choice de Grist, écrites telles quelles (jamais reformulées).
   const PARTNER_STATUSES = ['Non relu', 'Relu', 'en cours de signature', 'Signé'];
-  const PARTNER_STATUS_STYLES = [
-    { bg: '#eef1f6', text: '#98a2b3', border: '#dde2ea' },
-    { bg: '#e8f0fe', text: '#2558c4', border: '#c7dbfd' },
-    { bg: '#fef3e0', text: '#b45309', border: '#fbd9a5' },
-    { bg: '#e5f6ee', text: '#1a8f5e', border: '#bfe6d3' }
-  ];
-  // Une icône par état (cercle vide / œil / crayon / coche), pour lire le statut
-  // sans avoir à comparer un remplissage — barre de progression en complément
-  // (maquette validée par Antoine le 19/09/2026, variante "Barres").
-  const PARTNER_ICONS = [
-    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="8"></circle></svg>',
-    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"></path><circle cx="12" cy="12" r="3"></circle></svg>',
-    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 1 1 4 4L7 21l-4 1 1-4z"></path></svg>',
-    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"></path></svg>'
+  // Barre de signature d'un signataire (retour d'Antoine du 30/11/2026 : trois clics sur une même
+  // pastille pour passer de Relu à En signature puis Signé, pas clair pour les collègues) : une barre
+  // découpée en 3 segments étiquetés, cliquables au fur et à mesure. Un clic remplit le segment (et
+  // ceux d'avant) ; recliquer un segment rempli le retire avec tous ceux à sa droite. Le segment i
+  // correspond à PARTNER_STATUSES[i + 1] ; le libellé est court (la colonne ne fait que 118 à 136 px),
+  // le nom complet est dans l'infobulle.
+  const PARTNER_SEGMENTS = [
+    { label: 'Relu', title: 'Relu' },
+    { label: 'Signature', title: 'En cours de signature' },
+    { label: 'Signé', title: 'Signé' }
   ];
   const ICON_CHEVRON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
   const ICON_EYE_OFF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a20.3 20.3 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a20.3 20.3 0 0 1-3.22 4.44M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
@@ -334,6 +330,13 @@
   function partnerStatusIndex(project, fieldName) {
     const idx = PARTNER_STATUSES.indexOf(text(project[fieldName]));
     return idx === -1 ? 0 : idx;
+  }
+
+  // Statut qui résulte d'un clic sur le segment `segment` (1 = Relu, 2 = Signature, 3 = Signé) d'une barre
+  // dont `current` segments sont remplis (0 = Non relu) : un segment vide se remplit avec ceux d'avant ;
+  // un segment déjà rempli se retire avec tous ceux à sa droite.
+  function statusAfterSegmentClick(current, segment) {
+    return segment <= current ? segment - 1 : segment;
   }
 
   function partnersFor(project) {
@@ -979,17 +982,17 @@
     });
   }
 
-  // Un clic sur un statut de signature fait avancer ce statut ET déplace la carte dans
+  // Un clic sur un segment de la barre de signature change ce statut ET déplace la carte dans
   // le volet qu'impliquent les statuts (écriture unique, demande du 03/11/2026). Seul
   // le CHANGEMENT d'étape implicite déplace la carte : avancer vers une étape plus
   // lointaine ne fait jamais reculer une carte rangée plus loin à la main (glisser-
   // déposer), et inversement pour un recul — les statuts jamais renseignés ne ramènent
   // donc pas toute la liste à « rédaction ».
-  async function cyclePartner(project, fieldName) {
+  async function clickPartnerSegment(project, fieldName, segment) {
     const partners = partnersFor(project);
     const current = partners.find(p => p.field === fieldName);
-    if (!current) return;
-    const nextIdx = (current.statusIndex + 1) % PARTNER_STATUSES.length;
+    if (!current || !(segment >= 1 && segment < PARTNER_STATUSES.length)) return;
+    const nextIdx = statusAfterSegmentClick(current.statusIndex, segment);
     const before = stageFromStatuses(partners.map(p => p.statusIndex));
     const after = stageFromStatuses(partners.map(p => p.field === fieldName ? nextIdx : p.statusIndex));
     const stored = convStageIndex(project);
@@ -1049,15 +1052,20 @@
     });
   }
 
+  // Un signataire : son nom, puis la barre de signature en 3 segments étiquetés (Relu / Signature / Signé).
+  // Les segments remplis prennent tous la couleur de l'étape atteinte (data-level), comme l'ancienne barre.
   function partnerPill(project, partner) {
-    const style = PARTNER_STATUS_STYLES[partner.statusIndex];
-    const label = PARTNER_STATUSES[partner.statusIndex];
-    const pct = Math.round((partner.statusIndex / (PARTNER_STATUSES.length - 1)) * 100);
-    return `<button type="button" class="admin-partner-pill" data-cycle-partner="${escape(project.id)}:${escape(partner.field)}" title="${escape(partner.label)} — ${escape(label)}" aria-label="${escape(partner.label)} — ${escape(label)}, cliquer pour changer">` +
-      `<span class="admin-partner-top"><span class="admin-partner-name">${escape(partner.label)}</span>` +
-      `<span class="admin-partner-icon" style="color:${style.text};">${PARTNER_ICONS[partner.statusIndex]}</span></span>` +
-      `<span class="admin-partner-track"><span class="admin-partner-fill" style="width:${pct}%;background:${style.text};"></span></span>` +
-      `</button>`;
+    const level = partner.statusIndex;
+    const label = PARTNER_STATUSES[level];
+    const segments = PARTNER_SEGMENTS.map((segment, i) => {
+      const number = i + 1, on = level >= number;
+      const action = on ? `retirer « ${segment.title} »${number < PARTNER_SEGMENTS.length ? ' et les étapes suivantes' : ''}` : `passer à « ${segment.title} »`;
+      return `<button type="button" class="admin-partner-seg${on ? ' is-on' : ''}" data-partner-seg="${escape(project.id)}:${escape(partner.field)}:${number}" aria-pressed="${on}" title="${escape(`${partner.label} — ${action}`)}" aria-label="${escape(`${partner.label} — ${segment.title}, ${on ? 'fait' : 'pas encore'} : cliquer pour ${action}`)}">${escape(segment.label)}</button>`;
+    }).join('');
+    return `<div class="admin-partner-pill" role="group" title="${escape(partner.label)} — ${escape(label)}" aria-label="${escape(partner.label)} — statut de signature : ${escape(label)}">` +
+      `<span class="admin-partner-top"><span class="admin-partner-name">${escape(partner.label)}</span></span>` +
+      `<span class="admin-partner-segs" data-level="${level}">${segments}</span>` +
+      `</div>`;
   }
 
   // Sous-étapes de l'UB : une petite pastille par sous-étape sous son statut (grise et
@@ -1470,10 +1478,10 @@
         const project = projectById(textarea.dataset.nextstepProject);
         return project ? saveNextStep(project, value) : false;
       }));
-      root.querySelectorAll('[data-cycle-partner]').forEach(btn => btn.addEventListener('click', () => {
-        const [projectId, fieldName] = btn.dataset.cyclePartner.split(':');
+      root.querySelectorAll('[data-partner-seg]').forEach(btn => btn.addEventListener('click', () => {
+        const [projectId, fieldName, segment] = btn.dataset.partnerSeg.split(':');
         const project = projectById(projectId);
-        if (project) cyclePartner(project, fieldName);
+        if (project) clickPartnerSegment(project, fieldName, Number(segment));
       }));
       root.querySelectorAll('[data-comment-project]').forEach(textarea => wireTextareaSave(textarea, value => saveComment(textarea.dataset.commentProject, value)));
     });
@@ -1827,7 +1835,7 @@
   window.ensureAdministratifColumns = ensureAdministratifColumns;
   // Règles et popover exposés pour les tests.
   window.AdministratifConv = {
-    stageFromStatuses, closePopover, placePopover,
+    stageFromStatuses, statusAfterSegmentClick, closePopover, placePopover,
     popoverState: () => ({ open: !!popover.el, key: popover.key, anchor: popover.anchor })
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
