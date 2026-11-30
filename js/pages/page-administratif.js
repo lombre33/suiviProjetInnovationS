@@ -219,6 +219,11 @@
 
   function getProjects() { return (window.CoreState && CoreState.getTable('Projets')) || []; }
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
+  // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : colonne Type_projet, demande d'Antoine du 30/11/2026). Nom dans les messages :
+  // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
+  function projectName(project) { const name = project.Acronyme || project.Projet || project.id; return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
+  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search)); }
   function getNotifications() { return (window.CoreState && CoreState.getTable('Notifications')) || []; }
   function notifRowFor(projectId) { return CoreUtils.indexBy(getNotifications(), 'projet', row => refId(row.Projet)).get(String(projectId)); }
   function notifStageIndex(projectId) {
@@ -525,7 +530,7 @@
     return getProjects().filter(project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
-      return !filters.search || normalized(text(project.Acronyme)).includes(filters.search);
+      return !filters.search || matchesSearch(project, filters.search);
     });
   }
   function options(fieldNames) {
@@ -604,8 +609,8 @@
     // « Convention en cours » se déduit des deux dates de transmission : on ne l'écrit pas, on l'explique.
     if (targetIdx === CONV_ACTIVE_INDEX || (targetIdx === CONV_SIGNED_INDEX && panelIdx === CONV_ACTIVE_INDEX)) {
       CoreUtils.showToast(targetIdx === CONV_ACTIVE_INDEX
-        ? `« ${CONV_ACTIVE_LABEL} » se remplit toute seule : datez la transmission par e-mail et sur papier sur la carte de ${project.Acronyme || project.Projet}.`
-        : `Pour remettre ${project.Acronyme || project.Projet} dans « ${stripOrdinal(CONV_STAGES[CONV_SIGNED_INDEX])} », effacez la date de transmission par e-mail ou sur papier.`);
+        ? `« ${CONV_ACTIVE_LABEL} » se remplit toute seule : datez la transmission par e-mail et sur papier sur la carte de ${projectName(project)}.`
+        : `Pour remettre ${projectName(project)} dans « ${stripOrdinal(CONV_STAGES[CONV_SIGNED_INDEX])} », effacez la date de transmission par e-mail ou sur papier.`);
       return;
     }
     if (convStageIndex(project) === targetIdx) return;
@@ -614,9 +619,9 @@
     try {
       await writeFields('Projets', project.id, fields);
       Object.entries(fields).forEach(([name, value]) => setProjectField(project.id, name, value));
-      CoreUtils.showToast(`${project.Acronyme || project.Projet} → ${stripOrdinal(nextValue)}`);
+      CoreUtils.showToast(`${projectName(project)} → ${stripOrdinal(nextValue)}`);
       render();
-    } catch (err) { CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement d'étape de convention du projet ${project.Acronyme || project.Projet || project.id}` }); }
+    } catch (err) { CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement d'étape de convention du projet ${projectName(project)}` }); }
   }
 
   async function saveProjectColumn(project, column, value, errorLabel) {
@@ -625,7 +630,7 @@
       await writeProjectColumn(project, column, value);
       return true;
     } catch (err) {
-      CoreUtils.toastFailure(err, `Échec de l'enregistrement ${errorLabel}`, { what: `${errorLabel} du projet ${project.Acronyme || project.Projet || project.id}`, columns: [column] });
+      CoreUtils.toastFailure(err, `Échec de l'enregistrement ${errorLabel}`, { what: `${errorLabel} du projet ${projectName(project)}`, columns: [column] });
       return false;
     }
   }
@@ -647,7 +652,7 @@
       await writeProjectColumn(project, column, epoch);
       return true;
     } catch (err) {
-      CoreUtils.toastFailure(err, `Échec de l'enregistrement ${errorLabel}`, { what: `${errorLabel} du projet ${project.Acronyme || project.Projet || project.id}`, columns: [column] });
+      CoreUtils.toastFailure(err, `Échec de l'enregistrement ${errorLabel}`, { what: `${errorLabel} du projet ${projectName(project)}`, columns: [column] });
       return false;
     }
   }
@@ -788,7 +793,7 @@
     const to = convPanelIndex(project);
     if (from === -1 || from === to) { refreshTransmitCell(project); return; }
     render();
-    CoreUtils.showToast(`${project.Acronyme || project.Projet} → ${stripOrdinal(CONV_PANELS[to])}`);
+    CoreUtils.showToast(`${projectName(project)} → ${stripOrdinal(CONV_PANELS[to])}`);
   }
   const transmitSpec = kind => {
     const { column, channel } = TRANSMIT_KINDS[kind];
@@ -896,7 +901,7 @@
       const draft = await VisaMail.prepare({ project, modelName: visaMailPrefs.model, client: visaMailPrefs.client, now: nowFn });
       if (stopOnIssues && draft.issues.length) { openVisaMailPopover(anchorFor(`visa-mail:${project.id}`) || anchor, project, { draft }); return; }
       VisaMail.openLink(draft.url);
-      CoreUtils.showToast(`Brouillon de demande de visa ouvert pour ${text(project.Acronyme) || text(project.Projet)}`);
+      CoreUtils.showToast(`Brouillon de demande de visa ouvert pour ${projectName(project)}`);
     } catch (err) {
       if (err.code === 'model-missing') openVisaMailPopover(anchorFor(`visa-mail:${project.id}`) || anchor, project, { missing: visaMailPrefs.model });
       else CoreUtils.showToast(visaMailErrorText(err), true);
@@ -956,7 +961,7 @@
   const taggedIds = project => referencedIds(readField(project, NEXT_STEP_RESP_FIELD));
   async function setResponsables(project, ids) {
     const saving = writeProjectColumn(project, NEXT_STEP_RESP_FIELD, ['L', ...ids]).then(() => true, err => {
-      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement des responsables', { what: `responsables de la prochaine étape du projet ${project.Acronyme || project.Projet || project.id}`, columns: [NEXT_STEP_RESP_FIELD] });
+      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement des responsables', { what: `responsables de la prochaine étape du projet ${projectName(project)}`, columns: [NEXT_STEP_RESP_FIELD] });
       return false;
     });
     refreshTagsCell(project); // valeur locale déjà posée : affichage immédiat
@@ -1048,9 +1053,9 @@
     render();
     try {
       await writing;
-      if (target !== stored) CoreUtils.showToast(`${project.Acronyme || project.Projet} → ${stripOrdinal(CONV_STAGES[target])}`);
+      if (target !== stored) CoreUtils.showToast(`${projectName(project)} → ${stripOrdinal(CONV_STAGES[target])}`);
     } catch (err) {
-      CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement du statut de convention du projet ${project.Acronyme || project.Projet || project.id}` });
+      CoreUtils.toastFailure(err, 'Échec de l\'écriture', { what: `changement du statut de convention du projet ${projectName(project)}` });
       render();
     }
   }
@@ -1072,7 +1077,7 @@
       try { await writing; } catch (err) { syncLastActionInput(project); throw err; }
       return true;
     } catch (err) {
-      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du commentaire', { what: `commentaire du projet ${project ? (project.Acronyme || project.Projet || project.id) : projectId}`, columns: ['comentaire_general_Suivi_projet'] });
+      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du commentaire', { what: `commentaire du projet ${project ? projectName(project) : projectId}`, columns: ['comentaire_general_Suivi_projet'] });
       return false;
     }
   }
@@ -1114,7 +1119,7 @@
     return ub ? UB_STEPS[ub.statusIndex] || null : null;
   }
   const visaMailButton = project => {
-    const label = `Préparer le mail de demande de visa pour ${text(project.Acronyme) || 'ce projet'}`;
+    const label = `Préparer le mail de demande de visa pour ${text(project.Acronyme) ? projectName(project) : 'ce projet'}`;
     return `<button type="button" class="admin-step-mail" data-pop-anchor="visa-mail:${escape(project.id)}" aria-haspopup="dialog" title="Préparer le mail de demande de visa" aria-label="${escape(label)}">${STEP_MAIL_ICON}</button>`;
   };
   function stepsCell(project) {
@@ -1155,14 +1160,14 @@
     const cto = ctoRef(project);
     return `<div class="admin-card" data-project-id="${escape(project.id)}">` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(project.Acronyme || 'Sans acronyme')}</span>` +
+      `<span class="project-acronym">${escape(project.Acronyme || 'Sans acronyme')}${typeTag(project)}</span>` +
       `<span class="admin-card-caption"${holderTip}>${escape(holder)}</span></button>` +
       `<div class="admin-card-badges">${startDateChip(project, 'notif', isLast)}${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}` +
       `${cto ? `<span class="admin-cto-badge">${escape(cto)}</span>` : ''}</div>` +
       `<div class="admin-notes-line admin-notif-line">${commentBlock(project)}${lastActionBlock(project)}</div>` + redactButton(project) +
       (isLast
         ? '<span class="admin-done-badge">Archivée</span>'
-        : `<button type="button" class="admin-advance-btn" data-advance-notif="${escape(project.id)}" data-acronym="${escape(project.Acronyme || project.Projet || '')}" title="Étape suivante" aria-label="Étape suivante">Suivant →</button>`) +
+        : `<button type="button" class="admin-advance-btn" data-advance-notif="${escape(project.id)}" data-acronym="${escape(projectName(project))}" title="Étape suivante" aria-label="Étape suivante">Suivant →</button>`) +
       `</div>`;
   }
 
@@ -1301,7 +1306,7 @@
       await writeProjectColumn(project, FILE_FIELD, CoreAttachments.encode([...filesOf(project), ...created]));
       added = true;
     } catch (err) {
-      CoreUtils.toastFailure(err, 'Échec de l\'envoi de la convention', { what: `ajout de la convention PDF au projet ${project.Acronyme || project.Projet || project.id}`, columns: [FILE_FIELD] });
+      CoreUtils.toastFailure(err, 'Échec de l\'envoi de la convention', { what: `ajout de la convention PDF au projet ${projectName(project)}`, columns: [FILE_FIELD] });
     }
     uploading.delete(key);
     refreshFileCell(project, 'upload');
@@ -1313,7 +1318,7 @@
   async function detachConventionFile(project, fileId) {
     const name = fileLabel(fileId);
     const saving = writeProjectColumn(project, FILE_FIELD, CoreAttachments.encode(filesOf(project).filter(id => id !== fileId))).then(() => true, err => {
-      CoreUtils.toastFailure(err, 'Échec du retrait de la convention', { what: `retrait de la convention PDF du projet ${project.Acronyme || project.Projet || project.id}`, columns: [FILE_FIELD] });
+      CoreUtils.toastFailure(err, 'Échec du retrait de la convention', { what: `retrait de la convention PDF du projet ${projectName(project)}`, columns: [FILE_FIELD] });
       return false;
     });
     refreshFileCell(project, 'upload'); // valeur locale déjà posée : affichage immédiat
@@ -1429,7 +1434,7 @@
     return `<div class="admin-card admin-card-conv" data-project-id="${escape(project.id)}">` +
       `<span class="admin-drag-handle" draggable="true" data-drag-project="${escape(project.id)}" title="Glisser vers une autre étape">${ICON_GRIP}</span>` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}</span>${startDateChip(project, 'conv', isLast)}</button>` +
+      `<span class="project-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}${typeTag(project)}</span>${startDateChip(project, 'conv', isLast)}</button>` +
       `<div class="admin-partners">${partners.map(p => partnerCell(project, p)).join('')}</div>` +
       `<div class="admin-notes"><div class="admin-notes-line">${commentBlock(project)}${lastActionBlock(project, headed)}</div>` +
       `<div class="admin-notes-line admin-notes-next">${nextStepBlock(project, headed)}${tagsCell(project)}</div></div>` +
