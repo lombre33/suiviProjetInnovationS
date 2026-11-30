@@ -1004,15 +1004,25 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   sur ses lignes reçues des envois à valider ; ces lignes ne comptent plus, l'envoi ne devient pas « incomplet » (le décompte annoncé par le script reste
   celui des lignes reçues) et le lien « Les remettre » les rétablit. **Rien n'est supprimé** (le journal garde tout, « Rétablir » remet un envoi refusé) ;
   le prochain envoi du script, qui renvoie toutes les lignes, remet un projet retiré. Les envois déjà validés ne font jamais partie de la file.
-  La colonne `Retire_de_la_file` est créée par le widget et n'est pas un champ du formulaire du script. Le bouton **« Vider la file d'attente »** est aussi dans la
-  barre du bas (30/11/2026, le lien de la ligne de résumé passait inaperçu) : même confirmation, rendue dans la barre ; il n'apparaît que s'il reste des
-  envois « À valider ». **Chargement antérieur aux lots** : les lignes d'avant les lots forment un lot « Reprise unique » qui n'est marqué **Valide** que si le
+  La colonne `Retire_de_la_file` est créée par le widget et n'est pas un champ du formulaire du script. **« Vider la file d'attente »** se trouve dans le menu **⋯ Outils**
+  (30/11/2026) et dans le volet « Envois » (qui ouvre le menu sur la confirmation) ; il n'apparaît que s'il reste des envois « À valider ».
+  **Chargement antérieur aux lots** : les lignes d'avant les lots forment un lot « Reprise unique » qui n'est marqué **Valide** que si le
   journal a écrit la moitié au moins de leurs projets (avant le 30/11, une seule écriture, par exemple le test d'un fichier d'une ligne, suffisait : les 257
   lignes chargées le 24/11 sont restées « Validé » sans être écrites, hors de portée de la file). À l'ouverture, un tel lot marqué Valide sans jamais avoir
   été validé par « Écrire » (ni `Lot_journal`, ni `Valide_le`) et presque pas écrit repasse à valider (`planLegacyRepair`) ; un lot réellement écrit n'est pas
   touché. La note d'un lot qui n'est pas un envoi incomplet est conservée à la mise à jour du nombre de lignes. **Confirmations** (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair ») : toute confirmation de la page (vider la file, retirer un projet, repartir de zéro, annuler un lot) affiche deux vrais boutons, **« Oui… » en rouge plein** (retire ou défait) et **« Garder » en vert**, à distance l'un de l'autre (`dangerBtn`, `keepBtn`, `confirmBtns`, classes `.ih-cbtn`). **N° de ligne** : chaque projet du tableau
   affiche `#N` sous son statut, sa place dans la liste complète (ordre alphabétique des projets), la même quel que soit le filtre ; la recherche « #12 »
   retrouve la ligne 12.
+- **Page Import allégée** (30/11/2026, maquette validée par Antoine ; **le tableau lui-même est inchangé** : 8 colonnes, colonnes figées, cellules colorées,
+  lignes OPE). Une seule barre : onglets UB Invest | BO, filtres (`Tous`, `À régler`, `Modifications`, `Ajouts`, `Inchangés`, `Écartés` ; un filtre à 0 est
+  masqué tant qu'il n'est pas choisi), recherche et **⋯ Outils** (Charger un autre fichier, Vider la file d'attente / Remettre les projets retirés,
+  brouillon « Repartir de zéro », Masquer/Afficher les réattributions, Formulaire du script). Sous la barre, **un bandeau d'une ligne** : puces **Envois,
+  Montants, Contrôles, Totaux, Couleurs** (point vert = tout va bien, orange = à relire, rouge = écart, gris = sans objet) et le compteur « N lignes · N projets · N N° OPE »
+  (la phrase complète est dans l'infobulle). Une puce ouvre son contenu dans un **volet à droite** (un seul à la fois ; ✕, Échap ou un clic ailleurs le ferme) : rien ne
+  pousse le tableau vers le bas, et plus aucun volet ne s'ouvre d'office. Le message « Créé dans Grist » est un **bandeau flottant** qui disparaît seul après 15 s
+  (ou d'un clic sur ✕). **Pied de page** : « N projets à régler » + « Prochaine ↓ » à gauche ; à droite, la note et **« Écrire N actions… »**, qui ouvre une
+  **fenêtre de confirmation** (récapitulatif, case « J'ai relu le tableau », puis « Écrire N actions dans Grist ») ; Retour, Échap ou un clic sur le fond la
+  ferment sans rien écrire. Les lots écrits et l'import BO restent des volets dans la page.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date
@@ -1024,8 +1034,8 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   n° de décision, date, OPE, montant). La **nature est proposée** : montant en plus → **Réattribution** (« + N € ») ; accepté sans montant →
   **Prolongation à qualifier** (« 0 € · à qualifier ») ; décision non acceptée → **Ignorer** (grisée). Antoine la change dans la liste de la ligne ; le
   choix va dans le brouillon de tri (clé = projet | OPE | n° de décision), jamais dans « J'ai relu le tableau », et revenir à la proposition l'efface.
-  Mode actuel : **« signalée seulement »** (aucune ligne créée dans `Projets`). L'interrupteur **« Masquer / Afficher N réattributions »** est dans la
-  ligne de résumé (le bandeau de filtres reste sur une ligne) et n'apparaît que si l'export contient des décisions ; la recherche trouve aussi un projet
+  Mode actuel : **« signalée seulement »** (aucune ligne créée dans `Projets`). L'interrupteur **« Masquer / Afficher N réattributions »** est dans le
+  menu ⋯ Outils (le bandeau de filtres reste sur une ligne) et n'apparaît que si l'export contient des décisions ; la recherche trouve aussi un projet
   par un n° de décision. Pour une OPE partagée (RH), chaque projet affiche ses propres décisions (celles de ses lignes d'export), pas celles des autres projets de l'OPE. Sans la colonne (ancien
   export), la page est identique à avant. **Pas fait, en attente de la réponse d'Antoine (carte « nouveau n° de décision »)** : créer les lignes de
   modification dans `Projets` (parent = projet d'origine, même OPE, `Reattribution_montant`). Code : `parseDecisions`, `decisionKind` dans

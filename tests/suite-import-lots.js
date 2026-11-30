@@ -405,7 +405,7 @@
       const lots = await grist('Import_Lots');
       assertEqual(lots.length, 1);
       assertEqual(lots[0].Lot, T2); assertEqual(lots[0].Statut, 'A valider'); assertEqual(lots[0].Type, 'Macro'); assertEqual(lots[0].Source, 'Script'); assertEqual(lots[0].Lignes, 2);
-      assertTrue(writeBox().open, 'la liste des envois s\'ouvre quand un envoi est à relire');
+      assertTrue(writeBox().classList.contains('is-warn') && !writeBox().open, 'la puce « Envois reçus » passe à l\'orange quand un envoi est à relire (le volet s\'ouvre au clic)');
       assertIncludes(writeBox().textContent, '1 envoi à relire');
       assertIncludes(writeBox().textContent, 'première réception');
       const mark = window.__TEST_CALLS__.length;
@@ -470,7 +470,7 @@
         assertEqual(lot.Statut, 'A valider', 'jamais validé par « Écrire » et presque rien d\'écrit : à valider');
         assertIncludes(lot.Note, 'remis à valider');
         assertIncludes(document.querySelector('.ih-prepared').textContent, 'remis à valider');
-        assertTrue(!!byId('ih-queue-clear') && !!byId('ih-queue-clear-bar'), 'le lien et le bouton de la file apparaissent');
+        assertTrue(!!byId('ih-queue-clear') && !!document.querySelector('[data-ih-clear-from-drawer]'), 'la commande du menu Outils et le bouton du volet des envois apparaissent');
         const mark = window.__TEST_CALLS__.length;
         await P().open();
         assertFalse(window.__TEST_CALLS__.slice(mark).some(call => call.table === 'Import_Lots' && call.type === 'UpdateRecord'), 'rouvrir ne le corrige pas une deuxième fois');
@@ -496,23 +496,26 @@
       assertEqual(rows().length, 2); assertEqual(document.querySelectorAll('.ih-rownum')[1].textContent, '#2', 'le numéro ne dépend pas du filtre');
     });
 
-    it('la barre du bas porte aussi « Vider la file d\'attente » (même confirmation, même effet) ; sans envoi à valider, elle n\'y est pas', async function () {
+    it('« Vider la file d\'attente » est dans le menu Outils et dans le volet des envois (même confirmation, même effet) ; sans envoi à valider, ni l\'un ni l\'autre', async function () {
       await setup(twoProjects(T2));
-      assertTrue(!!byId('ih-queue-clear-bar'), 'le bouton est dans la barre du bas');
-      assertTrue(!!byId('ih-queue-clear-bar').closest('.ih-actions-bar'));
-      click(byId('ih-queue-clear-bar'));
-      assertTrue(!!byId('ih-queue-clear-confirm-bar').closest('.ih-actions-bar'), 'la confirmation s\'affiche dans la barre, là où on a cliqué');
-      assertDistinctButtons(byId('ih-queue-clear-confirm-bar'), byId('ih-queue-clear-cancel-bar'), 'vider la file (barre du bas)');
-      assertIncludes(byId('ih-queue-clear-confirm-bar').closest('.ih-actions-bar').textContent, '1 envoi, 2 projets');
+      assertTrue(!!byId('ih-queue-clear').closest('#ih-tools-menu'), 'la commande est dans le menu Outils');
+      assertFalse(!!document.querySelector('.ih-actions-bar #ih-queue-clear'), 'plus de bouton dans la barre du bas');
+      const drawerBtn = document.querySelector('[data-ih-clear-from-drawer]');
+      assertTrue(!!drawerBtn && !!drawerBtn.closest('[data-ih-box="envois"]'), 'le bouton est aussi dans le volet des envois');
+      click(drawerBtn);
+      assertTrue(!!byId('ih-queue-clear-confirm'), 'la confirmation s\'affiche (dans le menu Outils, qui s\'ouvre)');
+      assertTrue(P().state.tools, 'le menu s\'ouvre pour montrer la confirmation');
+      assertIncludes(byId('ih-queue-clear-confirm').closest('.ih-menu-confirm').textContent, '1 envoi, 2 projets');
       assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider', 'rien n\'a changé avant la confirmation');
-      click(byId('ih-queue-clear-cancel-bar'));
-      assertTrue(!byId('ih-queue-clear-confirm-bar') && !!byId('ih-queue-clear-bar'));
+      click(byId('ih-queue-clear-cancel'));
+      assertTrue(!byId('ih-queue-clear-confirm') && !!byId('ih-queue-clear'));
       assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider');
-      click(byId('ih-queue-clear-bar')); click(byId('ih-queue-clear-confirm-bar'));
+      click(byId('ih-queue-clear')); click(byId('ih-queue-clear-confirm'));
       await waitFor(() => document.querySelector('[data-ih-restore]'), 'file vidée');
       assertEqual((await grist('Import_Lots'))[0].Statut, 'Refuse');
       assertEqual(P().state.entries.length, 0);
-      assertTrue(!byId('ih-queue-clear-bar'), 'plus rien à vider : le bouton disparaît');
+      assertTrue(!byId('ih-queue-clear') && !document.querySelector('[data-ih-clear-from-drawer]'), 'plus rien à vider : plus de commande');
+      assertFalse(P().state.tools, 'le menu se referme après l\'action');
     });
 
     it('vider la file d\'attente : une confirmation d\'abord, puis les envois à valider sont refusés (rien n\'est supprimé) et le tableau se vide ; « Garder » n\'écrit rien', async function () {

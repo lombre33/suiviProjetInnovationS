@@ -23,7 +23,7 @@
   const D = global.ImportDetailLogic;
   const esc = value => CoreUtils.escapeHtml(value);
   const $ = id => document.getElementById(id);
-  const FILTERS = [['all', 'Tous'], ['add', 'Ajouts'], ['mod', 'Modifications'], ['same', 'Inchangés'], ['todo', 'À régler'], ['skip', 'Écartés']];
+  const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
   const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet']];
@@ -36,12 +36,12 @@
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
-      prepared: [], formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
+      prepared: [], preparedHidden: false, preparedTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
   function resetState() {
-    clearTimeout(state.draft && state.draft.timer);
+    clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer);
     try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
@@ -155,14 +155,17 @@
     await flushDraft();
     render();
   }
-  function draftHtml() {
+  // Menu ⋯ Outils : « Repartir de zéro » et sa confirmation. La ligne d'état garde le nombre de choix enregistrés et, surtout, l'échec d'enregistrement.
+  function draftMenuHtml() {
     const n = draftCount(), d = state.draft;
-    if (!n && !d.error) return '';
+    if (!n) return '';
+    if (d.confirm) return `<div class="ih-menu-confirm"><span class="ih-warn-inline">Oublier ces ${plural(n, 'choix', 'choix')} de tri ?</span> ${confirmBtns(dangerBtn('id="ih-draft-clear-confirm"', `Oui, oublier ces ${n} choix`), keepBtn('id="ih-draft-clear-cancel"', 'Garder'))}</div>`;
+    return `<button type="button" class="ih-item" id="ih-draft-clear" title="Efface les choix de tri enregistrés automatiquement (rien n'est écrit dans Grist)">Repartir de zéro<span class="ih-muted">${plural(n, 'choix', 'choix')}</span></button>`;
+  }
+  function draftNoteHtml() {
+    const n = draftCount(), d = state.draft;
     const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur)</span>` : '';
-    const clear = d.confirm
-      ? confirmBtns(dangerBtn('id="ih-draft-clear-confirm"', `Oui, oublier ces ${n} choix`), keepBtn('id="ih-draft-clear-cancel"', 'Garder'))
-      : '<button type="button" class="ih-link" id="ih-draft-clear">Repartir de zéro</button>';
-    return n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span> ${clear}${warn}` : warn;
+    return (n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span>` : '') + warn;
   }
 
   // Le tableau se déduit de ce qui est lu, des décisions de rapprochement et des valeurs corrigées : recalculé à chaque correction.
@@ -336,22 +339,32 @@
   const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}</div>`;
   const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml}<strong class="ih-title">Imports financiers</strong></div>`;
 
-  // Interrupteur d'affichage des réattributions sous leurs projets, dans la ligne de résumé (le bandeau de filtres est déjà plein) ; seulement
-  // quand l'export en contient.
+  // Interrupteur d'affichage des réattributions sous leurs projets (menu ⋯ Outils) ; seulement quand l'export en contient.
   function kidsLinkHtml() {
     if (!state.table || !state.table.rows.some(row => childrenOf(row).length)) return '';
-    return ` · <button type="button" class="ih-link" data-ih-kids="1" aria-pressed="${state.showKids}" title="Les nouvelles décisions d'une OPE s'affichent en ligne décalée sous leur projet">${state.showKids ? 'Masquer' : 'Afficher'} ${plural(kidCount(), 'réattribution', 'réattributions')}</button>`;
+    return `<button type="button" class="ih-item" data-ih-kids="1" aria-pressed="${state.showKids}" title="Les nouvelles décisions d'une OPE s'affichent en ligne décalée sous leur projet">${state.showKids ? 'Masquer' : 'Afficher'} ${plural(kidCount(), 'réattribution', 'réattributions')}</button>`;
+  }
+
+  // Menu ⋯ Outils (30/11/2026, maquette validée par Antoine) : les commandes qui étaient des liens dans une phrase. Toujours présent dans la page, caché
+  // tant qu'il n'est pas ouvert.
+  function toolsMenuHtml() {
+    const item = (attrs, label, hint) => `<button type="button" class="ih-item" ${attrs}>${label}${hint ? `<span class="ih-muted">${hint}</span>` : ''}</button>`;
+    const form = state.form && state.form.exists ? (state.form.published ? 'publié' : 'pas publié') : state.form ? 'à créer' : '';
+    return `<div class="ih-menu" id="ih-tools-menu" role="menu"${state.tools ? '' : ' hidden'}>
+      ${item('id="ih-pick"', 'Charger un autre fichier', 'xlsx')}${queueMenuHtml()}${draftMenuHtml()}${kidsLinkHtml()}
+      <div class="ih-menu-sep"></div>${item('data-ih-open-box="formulaire"', 'Formulaire du script', form)}</div>`;
   }
 
   function barHtml() {
     const t = state.table;
     const counts = { all: t.rows.length, add: t.add, mod: t.mod, same: t.same, todo: t.todo, skip: t.skip };
-    const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}">${label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
+    const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}">${label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Projet, N° OPE, financeur…" autocomplete="off" value="${esc(state.search)}"></label>
+      <div class="ih-tools"><button type="button" class="btn btn-secondary" id="ih-tools-btn" aria-haspopup="true" aria-expanded="${state.tools}">⋯ Outils</button>${toolsMenuHtml()}</div>
     </div>`;
   }
 
@@ -366,7 +379,22 @@
   const keepBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-keep" ${attrs}>${label}</button>`;
   const confirmBtns = (yes, no) => `<span class="ih-confirm-btns">${yes}${no}</span>`;
 
+  // Les cinq volets du bandeau d'état sont des puces d'une ligne qui ouvrent leur contenu dans un volet sur le côté (rien ne pousse le tableau vers le bas) ;
+  // « formulaire » n'a pas de puce, il s'ouvre depuis le menu ⋯ Outils. Les autres boîtes (lots écrits, BO) restent des volets dans la page.
+  const PILLS = new Set(['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire']);
+  // Intitulé court de la puce (une seule ligne) ; le titre complet est dans l'infobulle et en tête du volet.
+  const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux' };
+  function toneOf(id) {
+    if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider' && !card.excluded) ? 'is-warn' : 'is-ok';
+    if (id === 'checks') return state.issues.length ? 'is-warn' : 'is-ok';
+    if (id === 'totals') return state.totals && state.totals.available ? (state.totals.gaps ? 'is-bad' : 'is-ok') : 'is-off';
+    if (id === 'montants') return 'is-info';
+    return 'is-off';
+  }
   function boxHtml(id, title, summary, body, open) {
+    if (PILLS.has(id)) {
+      return `<details class="ih-box ih-pill ${toneOf(id)}" data-ih-box="${id}"${state.openBoxes.has(id) ? ' open' : ''}><summary title="${esc(title)}"><strong>${PILL_SHORT[id] || title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body"><button type="button" class="ih-drawer-x" data-ih-close-box="${id}" aria-label="Fermer">✕</button><h3 class="ih-drawer-title">${title}</h3>${body}</div></details>`;
+    }
     const isOpen = open || state.openBoxes.has(id);
     return `<details class="ih-box" data-ih-box="${id}"${isOpen ? ' open' : ''}><summary><strong>${title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body">${body}</div></details>`;
   }
@@ -534,29 +562,19 @@
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
-  // « Vider la file d'attente » aussi dans la barre du bas (30/11/2026, Antoine ne trouvait pas le lien de la ligne de résumé) : même action, même
-  // confirmation, rendue ici pour qu'elle reste sous les yeux sans remonter en haut de page. Seulement quand il reste des envois à valider.
-  function queueBarHtml() {
-    const q = K.queueSummary(state.rows, state.lots);
-    if (!q.lots) return '';
-    if (state.clearing) {
-      return `<span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span>
-      ${confirmBtns(dangerBtn('id="ih-queue-clear-confirm-bar"', 'Oui, vider'), keepBtn('id="ih-queue-clear-cancel-bar"', 'Garder'))}`;
-    }
-    return `<button type="button" class="btn btn-secondary" id="ih-queue-clear-bar" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente</button>`;
-  }
-
+  // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
+  // « Écrire N actions… », qui ouvre le récapitulatif avec la case « J'ai relu le tableau » et le bouton d'écriture.
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    let note;
-    if (t.left) note = `<b>${plural(t.left, 'anomalie reste', 'anomalies restent')} à régler</b> avant d'écrire (cellules rouges).`;
-    else if (!plan.actionCount) note = 'Rien à écrire : tout est déjà à jour dans Grist.';
-    else note = `<b>Prêt à écrire :</b> ${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire :</b> ${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
-    return `<div class="ih-actions-bar"><span class="ih-note">${note}</span>${queueBarHtml()}
-      <button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine anomalie ↓</button>
-      <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
-      <button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div>`;
+    const left = t.todo ? `<b title="${plural(t.left, 'anomalie', 'anomalies')} (cellules rouges)">${plural(t.todo, 'projet à régler', 'projets à régler')}</b>` : '<b>Rien à régler</b>';
+    const note = t.left ? 'Écriture possible quand plus rien n\'est à régler.' : !plan.actionCount ? 'Rien à écrire : tout est déjà à jour dans Grist.' : 'Prêt à écrire.';
+    return `<div class="ih-actions-bar"><div class="ih-left">${left}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button></div>
+      <div class="ih-right"><span class="ih-note">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')}…</button></div></div>
+      <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
+        <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
+        <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -594,7 +612,7 @@
         ${card.excluded ? `<span class="ih-warn-inline">${esc(card.excluded)}</span>` : ''}${card.note && !card.excluded ? `<span class="ih-muted">· ${esc(card.note)}</span>` : ''} ${action}</li>`;
     }).join('');
     return boxHtml('envois', 'Envois reçus', review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
-      `<ul class="ih-lots">${items}</ul><p class="ih-muted">Un envoi n'écrit rien dans Grist tant que tu ne l'as pas validé : relis le tableau et les montants ci-dessous, puis « Écrire ». Un envoi refusé ne compte plus.</p>`, review > 0);
+      `<ul class="ih-lots">${items}</ul>${K.queueSummary(state.rows, state.lots).lots ? '<p><button type="button" class="btn btn-secondary" data-ih-clear-from-drawer>Vider la file d\'attente</button></p>' : ''}<p class="ih-muted">Un envoi n'écrit rien dans Grist tant que tu ne l'as pas validé : relis le tableau et les montants ci-dessous, puis « Écrire ». Un envoi refusé ne compte plus.</p>`, review > 0);
   }
 
   // Valeur d'un montant ou d'une date pour la relecture (jamais de nombre brut, dates en jj/mm/aaaa).
@@ -812,9 +830,17 @@
     return `<div class="ih-banner is-error" role="alert">${esc(r.message)}</div>`;
   }
 
+  // Message d'une seule fois (« Créé dans Grist : … ») : un message flottant qui se ferme d'un clic et s'efface seul, au lieu de deux lignes permanentes
+  // au-dessus du tableau.
+  const PREPARED_MS = 15000;
   function preparedHtml() {
-    return state.prepared.length ? `<div class="ih-prepared" role="status"><strong>Créé dans Grist :</strong> ${state.prepared.map(esc).join(', ')}.</div>` : '';
+    if (!state.prepared.length || state.preparedHidden) return '';
+    if (!state.preparedTimer && typeof setTimeout === 'function') {
+      state.preparedTimer = setTimeout(() => { state.preparedHidden = true; const el = root$().querySelector('.ih-prepared'); if (el) el.remove(); }, PREPARED_MS);
+    }
+    return `<div class="ih-prepared ih-toast" role="status"><span><strong>Créé dans Grist :</strong> ${state.prepared.map(esc).join(', ')}.</span><button type="button" class="ih-toast-x" data-ih-dismiss-prepared aria-label="Fermer le message">✕</button></div>`;
   }
+  const root$ = () => $('ih-root') || document.body;
 
   // ----------------------------------------------------------------------------------------------------------
   // Chargement du fichier Excel (lu dans le navigateur, ajouté à Import_Financements)
@@ -902,22 +928,32 @@
   }
 
   // Vider la file d'attente (tout ce qui est reçu mais pas encore écrit) ou la remettre : confirmation avant tout retrait, rien n'est supprimé.
-  function queueHtml() {
+  function queueMenuHtml() {
     const q = K.queueSummary(state.rows, state.lots), removed = K.removedProjects(state.rows, state.lots);
     let html = '';
     if (state.clearing) {
-      html += ` · <span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span> ${confirmBtns(dangerBtn('id="ih-queue-clear-confirm"', 'Oui, vider'), keepBtn('id="ih-queue-clear-cancel"', 'Garder'))}`;
+      html += `<div class="ih-menu-confirm"><span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span> ${confirmBtns(dangerBtn('id="ih-queue-clear-confirm"', 'Oui, vider'), keepBtn('id="ih-queue-clear-cancel"', 'Garder'))}</div>`;
     } else if (q.lots) {
-      html += ` · <button type="button" class="ih-link" id="ih-queue-clear" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente</button>`;
+      html += `<button type="button" class="ih-item" id="ih-queue-clear" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente<span class="ih-muted">${plural(q.lots, 'envoi', 'envois')}</span></button>`;
     }
-    if (removed.length) html += ` · <span class="ih-muted">${plural(removed.length, 'projet retiré', 'projets retirés')}</span> <button type="button" class="ih-link" id="ih-queue-unremove">Les remettre</button>`;
+    if (removed.length) html += `<button type="button" class="ih-item" id="ih-queue-unremove" title="Les projets retirés de la file reviennent dans le tableau">Remettre les projets retirés<span class="ih-muted">${removed.length}</span></button>`;
     return html;
   }
 
+  // Bandeau d'état (une ligne) : cinq puces qui ouvrent un volet sur le côté, et les compteurs. Les écarts de l'export et « détail BO absent » sont dans
+  // les puces Contrôles et Totaux ; les commandes dans le menu ⋯ Outils.
   function summaryHtml() {
-    const issues = state.issues.length;
-    const d = state.totals && state.totals.available ? (state.totals.gaps ? `${plural(state.totals.gaps, 'écart', 'écarts')}` : 'totaux concordants') : 'détail BO absent';
-    return `<div class="ih-info"><p class="ih-summary"><strong>${state.lines.length}</strong> lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''}) · <strong>${state.entries.length}</strong> ${state.entries.length > 1 ? 'projets' : 'projet'} · <strong>${state.entries.reduce((n, e) => n + e.opes.length, 0)}</strong> N° OPE · ${issues ? `<span class="ih-warn-inline">${plural(issues, 'écart', 'écarts')} dans l'export</span>` : 'export cohérent'} · ${d} · <button type="button" class="ih-link" id="ih-pick">Charger un autre fichier</button>${kidsLinkHtml()}${queueHtml()}${draftHtml()}</p>${legendHtml()}</div>`;
+    const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
+    const n = state.entries.length;
+    return `<p class="ih-summary" title="${esc(long)}"><strong>${state.lines.length}</strong> lignes · <strong>${n}</strong> ${n > 1 ? 'projets' : 'projet'} · <strong>${state.entries.reduce((sum, e) => sum + e.opes.length, 0)}</strong> N° OPE${draftNoteHtml()}</p>`;
+  }
+
+  function stripHtml() {
+    const issues = state.issues.length, blocked = state.table.rows.filter(r => r.match.status === 'blocked').length;
+    return `<div class="ih-strip">${envoisHtml()}${montantsHtml()}`
+      + boxHtml('checks', 'Contrôles de l\'export', issues ? plural(issues, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
+      + boxHtml('totals', 'Contrôle des totaux : UB Invest / BO', state.totals && state.totals.available ? (state.totals.gaps ? plural(state.totals.gaps, 'écart', 'écarts') : 'concordants') : 'détail BO absent', totalsHtml(), false)
+      + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + summaryHtml() + '</div>';
   }
 
   function render() {
@@ -943,11 +979,7 @@
     if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
     const t = state.table;
     const grid = root.querySelector('.ih-grid'), scrollLeft = grid ? grid.scrollLeft : 0, scrollTop = grid ? grid.scrollTop : 0;
-    const blocked = t.rows.filter(r => r.match.status === 'blocked').length;
-    root.innerHTML = barHtml() + preparedHtml() + uploadHtml() + resultHtml() + summaryHtml() + envoisHtml() + montantsHtml()
-      + boxHtml('checks', 'Contrôles de l\'export', state.issues.length ? plural(state.issues.length, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
-      + boxHtml('totals', 'Contrôle des totaux : UB Invest / BO', state.totals && state.totals.available ? (state.totals.gaps ? plural(state.totals.gaps, 'écart', 'écarts') : 'concordants') : 'détail BO absent', totalsHtml(), state.totals && state.totals.gaps > 0)
-      + formHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest');
+    root.innerHTML = barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml();
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
     const editor = root.querySelector('.editing .ih-in');
@@ -1027,7 +1059,7 @@
       // Grist a pu changer depuis la lecture : on relit, on garde les corrections, et on demande une nouvelle relecture avant d'écrire.
       try { state.rows = await CoreGrist.getTable(L.SOURCE_TABLE); await readGrist(); analyse(); state.result = { kind: 'error', message: 'Le tableau datait de plus de 10 minutes : il vient d\'être relu depuis Grist. Vérifie-le, puis écris.' }; }
       catch (err) { state.result = { kind: 'error', message: 'Relecture de Grist impossible : ' + CoreUtils.failureReason(err, { op: 'read', table: L.SOURCE_TABLE }) }; }
-      state.ack = false; render();
+      state.ack = false; state.confirmWrite = false; render();
       return;
     }
     state.writing = true;
@@ -1046,7 +1078,7 @@
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'validation des lots', table: L.LOTS_TABLE }); }
       }
     } catch (err) { state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture des corrections dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }) }; }
-    state.writing = false; state.ack = false;
+    state.writing = false; state.ack = false; state.confirmWrite = false;
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.
     if (written) state.decisions = new Map(Array.from(state.decisions).filter(([, d]) => d.mode !== 'new'));
@@ -1212,8 +1244,28 @@
     target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1400);
   }
 
+  // Ferme le menu ⋯ Outils, le volet ouvert ou le message d'une seule fois sans toucher au reste de la page.
+  function closeTools() {
+    state.tools = false;
+    const menu = $('ih-tools-menu'), btn = $('ih-tools-btn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  function closeDrawers(except) {
+    const root = $('ih-root');
+    if (!root) return;
+    root.querySelectorAll('.ih-pill[open]').forEach(box => { if (box.getAttribute('data-ih-box') !== except) box.open = false; });
+  }
+  function closeWriteModal() {
+    state.confirmWrite = false;
+    const modal = $('ih-write-modal');
+    if (modal) modal.hidden = true;
+  }
   function onClick(event) {
     const target = event.target;
+    if (state.tools && !target.closest('.ih-tools')) closeTools();
+    if (!target.closest('.ih-pill')) closeDrawers();
+    if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.closest('select, input, label, [data-dp-open]')) return;
     const cell = target.closest('[data-ih-cell]');
     if (cell) {
@@ -1226,22 +1278,33 @@
     if (!button) return;
     if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
     else if (button.id === 'ih-reload') load();
-    else if (button.id === 'ih-pick') ensureFileInput().click();
-    else if (button.id === 'ih-queue-clear' || button.id === 'ih-queue-clear-bar') { state.clearing = true; render(); }
-    else if (button.id === 'ih-queue-clear-cancel' || button.id === 'ih-queue-clear-cancel-bar') { state.clearing = false; render(); }
-    else if (button.id === 'ih-queue-clear-confirm' || button.id === 'ih-queue-clear-confirm-bar') clearQueue();
-    else if (button.id === 'ih-queue-unremove') restoreRemoved();
+    else if (button.id === 'ih-tools-btn') {
+      state.tools = !state.tools;
+      const menu = $('ih-tools-menu'); if (menu) menu.hidden = !state.tools;
+      button.setAttribute('aria-expanded', String(state.tools));
+    }
+    else if (button.id === 'ih-pick') { closeTools(); ensureFileInput().click(); }
+    else if (button.hasAttribute('data-ih-open-box')) { const id = button.getAttribute('data-ih-open-box'); state.tools = false; closeDrawers(); state.openBoxes.add(id); render(); }
+    else if (button.hasAttribute('data-ih-close-box')) { const box = button.closest('[data-ih-box]'); if (box) box.open = false; }
+    else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
+    else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
+    else if (button.id === 'ih-write-open') { state.confirmWrite = true; const modal = $('ih-write-modal'); if (modal) { modal.hidden = false; const ack = $('ih-ack'); if (ack) ack.focus(); } }
+    else if (button.hasAttribute('data-ih-write-cancel')) closeWriteModal();
+    else if (button.id === 'ih-queue-clear') { state.clearing = true; render(); }
+    else if (button.id === 'ih-queue-clear-cancel') { state.clearing = false; render(); }
+    else if (button.id === 'ih-queue-clear-confirm') { state.tools = false; clearQueue(); }
+    else if (button.id === 'ih-queue-unremove') { state.tools = false; restoreRemoved(); }
     else if (button.hasAttribute('data-ih-remove-yes')) removeProject(button.getAttribute('data-ih-remove-yes'));
     else if (button.hasAttribute('data-ih-remove-no')) { state.removing = null; render(); }
     else if (button.id === 'ih-draft-clear') { state.draft.confirm = true; render(); }
     else if (button.id === 'ih-draft-clear-cancel') { state.draft.confirm = false; render(); }
-    else if (button.id === 'ih-draft-clear-confirm') clearDraft();
+    else if (button.id === 'ih-draft-clear-confirm') { state.tools = false; clearDraft(); }
     else if (button.id === 'ih-upload-confirm') loadFile();
     else if (button.id === 'ih-upload-cancel') { state.upload = null; render(); }
     else if (button.id === 'ih-next') goToNextAnomaly();
-    else if (button.id === 'ih-write') write();
+    else if (button.id === 'ih-write') { closeWriteModal(); write(); }
     else if (button.hasAttribute('data-ih-tab')) { state.tab = button.getAttribute('data-ih-tab') === 'bo' ? 'bo' : 'ubinvest'; state.editing = null; state.undo = null; render(); }
-    else if (button.hasAttribute('data-ih-kids')) { state.showKids = !state.showKids; state.editing = null; render(); }
+    else if (button.hasAttribute('data-ih-kids')) { state.showKids = !state.showKids; state.editing = null; state.tools = false; render(); }
     else if (button.hasAttribute('data-ih-filter')) { const f = button.getAttribute('data-ih-filter'); state.filter = state.filter === f ? 'all' : f; state.editing = null; render(); }
     else if (button.id === 'ih-fd-pick') ensureDetailInput().click();
     else if (button.id === 'ih-fd-write') writeDetail();
@@ -1258,13 +1321,18 @@
   }
 
   function onKeydown(event) {
-    if (event.key === 'Escape' && state.editing) { state.editing = null; render(); }
+    if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-pill[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
+    else if (event.key === 'Escape' && state.editing) { state.editing = null; render(); }
     else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
   }
 
   function onToggle(event) {
     const box = event.target.closest && event.target.closest('[data-ih-box]');
-    if (box) { const id = box.getAttribute('data-ih-box'); if (box.open) state.openBoxes.add(id); else state.openBoxes.delete(id); }
+    if (box) {
+      const id = box.getAttribute('data-ih-box');
+      if (box.open) { state.openBoxes.add(id); if (PILLS.has(id)) { closeDrawers(id); PILLS.forEach(other => { if (other !== id) state.openBoxes.delete(other); }); } }
+      else state.openBoxes.delete(id);
+    }
   }
 
   let wired = false;
