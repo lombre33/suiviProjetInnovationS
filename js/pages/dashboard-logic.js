@@ -111,6 +111,41 @@
     if (opes) return opes.yearAmount(row, year, [rank]);
     return rank === 1 ? MASSES.reduce((sum, mass) => sum + num(row[`c${year}_${mass}`]), 0) : 0;
   }
+  // Montants de l'import UB Invest portés par une ligne OPE (30/11/2026) : `Montant_attribue` (attribué AE, toutes années) et `Attribue_2022…2026`,
+  // `Bailleur` (ChoiceList notée par l'import). Colonnes créées par l'import : absentes tant qu'il n'a pas écrit, d'où `hasAttAE` / `attYears`.
+  const OPE_YEARS = [2022, 2023, 2024, 2025, 2026];
+  // Bailleur d'une OPE d'après ses lignes `Lignes_OPE.Bailleur` (l'import le note là, 30/11/2026 : on ne lit plus `Projets.Bailleur` pour un projet importé) ;
+  // '' tant qu'aucune ligne n'en porte (projet pas encore importé : repli sur Projets). Une OPE à plusieurs financeurs reste une seule ligne, aux montants
+  // additionnés : si InnovationS en fait partie elle compte côté InnovationS (la part Idex ne peut pas être séparée), sinon c'est le premier financeur.
+  function bailleurFromLines(lines) {
+    const list = Array.from(new Set([].concat(...lines.map(line => choiceList(line.Bailleur)))));
+    if (!list.length) return '';
+    return list.find(item => bailleurClass(item) === 'inn') || list[0];
+  }
+  function lineInfo(line) {
+    const attYears = {};
+    OPE_YEARS.forEach(year => { attYears[year] = num(line[`Attribue_${year}`]); });
+    const attAE = num(line.Montant_attribue);
+    return {
+      id: line.id, key: opeKey(line.N_OPE), code: text(line.N_OPE), libelle: text(line.N_OPE_LibelleOperation), CP: lineCP(line), AE: num(line.Consomme_AE),
+      attAE, hasAttAE: attAE > 0, attYears, bailleurs: choiceList(line.Bailleur)
+    };
+  }
+  // Attribué lu sur les lignes OPE d'un ensemble d'OPE de projets (une ligne posée sur deux rangs, ou sur deux projets, ne compte qu'une fois).
+  // `complete` : chaque ligne porte un montant importé (sinon on retombe sur le budget saisi du projet, qui sert de repli).
+  function opeAttribue(opes) {
+    const seen = new Set();
+    let amount = 0, count = 0, missing = 0;
+    (opes || []).forEach(ope => ope.lines.forEach(line => {
+      const id = line.id != null ? line.id : `#${seen.size}`;
+      if (seen.has(id)) return;
+      seen.add(id);
+      count += 1;
+      if (line.hasAttAE) amount += line.attAE; else missing += 1;
+    }));
+    return { amount, lines: count, missing, complete: count > 0 && missing === 0 };
+  }
+
   // Une entrée par OPE du projet : le rang 1 toujours, les rangs 2 à 4 seulement quand ils portent des données.
   function opeEntries(row, ligneById, opes) {
     const ranks = opes ? opes.ranks().filter(rank => rank === 1 || opes.hasData(opes.read(row, rank))) : [1];
@@ -127,8 +162,8 @@
       const lines = ids.map(id => ligneById.get(id)).filter(Boolean);
       return {
         rank, ligneIds: ids, att, attMasse, budget: BUDGET_YEARS.reduce((sum, year) => sum + rankAmount(row, year, rank, opes), 0),
-        bailleur: bailleurLabel(read ? read.bailleur : ''),
-        lines: lines.map(line => ({ id: line.id, key: opeKey(line.N_OPE), code: text(line.N_OPE), libelle: text(line.N_OPE_LibelleOperation), CP: lineCP(line), AE: num(line.Consomme_AE) })),
+        bailleur: bailleurFromLines(lines) || bailleurLabel(read ? read.bailleur : ''),
+        lines: lines.map(lineInfo),
         cons: null, keys: new Set(), expenses: []
       };
     });
@@ -279,7 +314,7 @@
       });
     });
     orphans.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.year - a.year || a.id - b.id);
-    return { projects, orphans, outOfRange, withAE, axeAvailable, hasReattributions: projects.some(isChild) };
+    return { projects, orphans, outOfRange, withAE, axeAvailable, hasReattributions: projects.some(isChild), hasOpeAmounts: lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Montant_attribue')) };
   }
 
   // --- Filtres et calcul --------------------------------------------------------------------------
@@ -539,6 +574,6 @@
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
     eur, compact, pctN, pctText, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
-    BI_TABLE, BI_COLUMNS, biRows
+    BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

@@ -33,10 +33,10 @@
     p(4, 'LOIN', 'en cours', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 100000, Date_debut_Projet: inDays(-100), Date_limite_financement: inDays(200) }),
     p(5, 'IDEXLENT', 'en cours', { Ligne_OPE: ['L', 3], Bailleur: 'Idex', c2026_M10_Fonctionnement: 100000, Date_debut_Projet: inDays(-300), Date_limite_financement: inDays(20) })
   ];
-  async function load(projets) {
+  async function load(projets, lignes) {
     window.__mockSetTable('Projets', columnar(projets || PROJETS));
     window.__mockSetTable('Programmes', columnar(PROGRAMMES));
-    window.__mockSetTable('Lignes_OPE', columnar(LIGNES));
+    window.__mockSetTable('Lignes_OPE', columnar(lignes || LIGNES));
     window.__mockSetTable('Depenses_OPE', columnar([]));
     window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
     window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
@@ -59,7 +59,7 @@
   const prefUpdates = () => window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Preferences_Widget');
 
   describe('Dashboard — page : tiroir des alertes', function () {
-    it('le bouton du bandeau porte le nombre d\'alertes (à compléter + échéances) ; le tiroir est fermé au départ', async function () {
+    it('le bouton du bandeau porte le nombre de projets en alerte (à compléter, échéances, consommation, sans compter deux fois) ; le tiroir est fermé au départ', async function () {
       await load();
       assertEqual(btn().hidden, false);
       assertEqual(btn().querySelector('.db-alerts-n').textContent, '2', 'SANSOPE (OPE) + LENT (échéance) ; IDEXLENT n\'est pas compté, LOIN est hors horizon');
@@ -68,13 +68,13 @@
       unload();
     });
 
-    it('un clic ouvre le tiroir sur les échéances ; trois onglets avec leur nombre ; la fermeture se fait par ×, fond sombre ou Échap', async function () {
+    it('un clic ouvre le tiroir sur les échéances ; cinq onglets avec leur nombre ; la fermeture se fait par ×, fond sombre ou Échap', async function () {
       await load();
       click(btn());
       assertEqual(drawer().hidden, false);
       assertEqual(btn().getAttribute('aria-expanded'), 'true');
       assertEqual(tabOn(), 'ech');
-      assertDeepEqual(Array.from(drawer().querySelectorAll('.db-ptab')).map(el => norm(el.textContent)), ['À compléter1', 'Échéances1', 'Clôtures1']);
+      assertDeepEqual(Array.from(drawer().querySelectorAll('.db-ptab')).map(el => norm(el.textContent)), ['À compléter1', 'Échéances1', 'Consommation1', 'Écarts0', 'Clôtures1']);
       click(drawer().querySelector('.db-dx'));
       assertEqual(drawer().hidden, true);
       click(btn()); click(byId('db-alerts-scrim'));
@@ -158,6 +158,88 @@
       click(row('SANSOPE').querySelector('.db-chip'));
       assertEqual(drawer().hidden, false);
       assertEqual(tabOn(), 'ope');
+      unload();
+    });
+
+    it('Consommation : dépassement (AE ou CP) et CP en retard, d\'après l\'attribué de l\'OPE ; repli sur le budget saisi sans montant importé', async function () {
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-A', totalCPConsomme: 5000, Consomme_AE: 120000, Montant_attribue: 100000 },
+        { id: 2, N_OPE: 'OPE-B', totalCPConsomme: 30000, Consomme_AE: 30000 },
+        { id: 3, N_OPE: 'OPE-C', totalCPConsomme: 0, Consomme_AE: 0 }
+      ];
+      await load(undefined, lignes);
+      click(btn());
+      click(tabBtn('conso'));
+      assertEqual(tabOn(), 'conso');
+      const over = cardOf('LENT');
+      assertIncludes(over.textContent, 'Dépassé');
+      assertIncludes(norm(over.textContent), 'Engagé 120 000 € pour 100 000 € attribués : 20 000 € de trop');
+      assertIncludes(over.textContent, 'Attribué d\'après l\'OPE (import UB Invest)');
+      assertIncludes(norm(drawer().querySelector('.db-asv').textContent), '20 000 €');
+      const rows = Array.from(over.querySelectorAll('.db-apb'));
+      assertEqual(rows.length, 2, 'une barre pour l\'engagé (AE), une pour le consommé (CP)');
+      assertIncludes(norm(rows[0].textContent), '120 %');
+      assertIncludes(norm(rows[1].textContent), '5 %');
+      unload();
+      await load();
+      click(btn());
+      click(tabBtn('conso'));
+      assertIncludes(cardOf('LENT').textContent, 'Attribué d\'après le budget saisi dans Projets');
+      assertIncludes(norm(cardOf('LENT').textContent), '5 % payés (CP)');
+      unload();
+    });
+
+    it('la puce « dépassé » de la liste ouvre l\'onglet Consommation', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-A', totalCPConsomme: 5000, Consomme_AE: 120000, Montant_attribue: 100000 }, { id: 2, N_OPE: 'OPE-B' }, { id: 3, N_OPE: 'OPE-C' }];
+      const projets = [p(1, 'LIGNEOK', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 100000, Instance_ratache_date: inDays(-300), Date_limite_financement: inDays(400) })];
+      await load(projets, lignes);
+      click(list().querySelector('.db-vhead'));
+      const row = Array.from(list().querySelectorAll('.db-prow')).find(r => r.querySelector('.db-acr').textContent === 'LIGNEOK');
+      assertEqual(norm(row.querySelector('.db-chip').textContent), 'dépassé');
+      click(row.querySelector('.db-chip'));
+      assertEqual(tabOn(), 'conso');
+      unload();
+    });
+
+    it('Écarts : attribué AE de l\'import face au total saisi dans les projets, par OPE, avec l\'écart ; les OPE égales sont comptées', async function () {
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-A', N_OPE_LibelleOperation: 'Capteurs', Montant_attribue: 120000, Consomme_AE: 1000, totalCPConsomme: 500, Bailleur: ['L', 'InnovationS'] },
+        { id: 2, N_OPE: 'OPE-B', Montant_attribue: 90000, Consomme_AE: 1000, totalCPConsomme: 500 },
+        { id: 3, N_OPE: 'OPE-C', Montant_attribue: 0 }
+      ];
+      const projets = [
+        p(1, 'ECART', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 100000 }),
+        p(2, 'EGAL', 'en cours', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 90000 }),
+        p(3, 'MANQUE', 'en cours', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 30000 })
+      ];
+      await load(projets, lignes);
+      assertEqual(norm(btn().querySelector('.db-alerts-n').textContent), '0', 'le contrôle des écarts n\'entre pas dans le compte des alertes');
+      click(btn());
+      click(tabBtn('ecart'));
+      assertEqual(tabOn(), 'ecart');
+      assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '2', 'une OPE différente + une sans montant importé');
+      assertIncludes(norm(drawer().querySelector('.db-asv').textContent), '20 000 €', 'écart cumulé des OPE différentes');
+      const cardsText = cards().map(card => norm(card.textContent));
+      assertEqual(cards().length, 2);
+      assertIncludes(cardsText[0], 'OPE-A');
+      assertIncludes(cardsText[0], 'Différente');
+      assertIncludes(cardsText[0], '120 000 €');
+      assertIncludes(cardsText[0], '100 000 €');
+      assertIncludes(cardsText[0], '+20 000 €');
+      assertIncludes(cardsText[0], 'ECART');
+      assertIncludes(cardsText[1], 'OPE-C');
+      assertIncludes(cardsText[1], 'Montant OPE absent');
+      assertIncludes(norm(drawer().textContent), 'OPE égales');
+      unload();
+    });
+
+    it('Écarts : sans aucun montant importé, le contrôle le dit au lieu de lister toutes les OPE', async function () {
+      await load();
+      click(btn());
+      click(tabBtn('ecart'));
+      assertIncludes(norm(drawer().textContent), 'Aucun montant UB Invest dans Lignes_OPE');
+      assertEqual(cards().length, 0);
+      assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '0');
       unload();
     });
 
