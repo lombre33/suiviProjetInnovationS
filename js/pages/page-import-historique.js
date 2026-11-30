@@ -160,7 +160,7 @@
     if (!n && !d.error) return '';
     const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur)</span>` : '';
     const clear = d.confirm
-      ? `<button type="button" class="ih-link" id="ih-draft-clear-confirm">Oui, oublier ces ${n} choix</button> <button type="button" class="ih-link" id="ih-draft-clear-cancel">Garder</button>`
+      ? confirmBtns(dangerBtn('id="ih-draft-clear-confirm"', `Oui, oublier ces ${n} choix`), keepBtn('id="ih-draft-clear-cancel"', 'Garder'))
       : '<button type="button" class="ih-link" id="ih-draft-clear">Repartir de zéro</button>';
     return n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span> ${clear}${warn}` : warn;
   }
@@ -360,6 +360,12 @@
     return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté')}${sw('fill', 'Modifié')}${sw('conf', 'Écart : Grist garde sa valeur')}${sw('bad', 'Anomalie à régler')}<span class="ih-muted">Clique sur une valeur pour la changer.</span></div>`;
   }
 
+  // Boutons d'une confirmation (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair du tout ») : le geste qui retire ou
+  // défait est un bouton rouge plein, celui qui garde est vert, à distance l'un de l'autre. Les ids et attributs de clic ne changent pas.
+  const dangerBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-danger" ${attrs}>${label}</button>`;
+  const keepBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-keep" ${attrs}>${label}</button>`;
+  const confirmBtns = (yes, no) => `<span class="ih-confirm-btns">${yes}${no}</span>`;
+
   function boxHtml(id, title, summary, body, open) {
     const isOpen = open || state.openBoxes.has(id);
     return `<details class="ih-box" data-ih-box="${id}"${isOpen ? ' open' : ''}><summary><strong>${title}</strong>${summary ? ` <span class="ih-muted">${summary}</span>` : ''}</summary><div class="ih-box-body">${body}</div></details>`;
@@ -458,7 +464,7 @@
     if (state.removing === row.key) {
       const n = pendingOf(row).length;
       return `<td class="s1 st ih-remove-confirm"><span class="ih-warn-inline">Retirer ce projet de la file d'attente ?</span><small>Ses ${plural(n, 'ligne reçue', 'lignes reçues')} ne comptent plus (elles restent au journal). Le prochain envoi du script le remettra.</small>`
-        + `<button type="button" class="ih-link" data-ih-remove-yes="${esc(row.key)}">Oui, retirer</button> <button type="button" class="ih-link" data-ih-remove-no="1">Garder</button></td>`;
+        + `${confirmBtns(dangerBtn(`data-ih-remove-yes="${esc(row.key)}"`, 'Oui, retirer'), keepBtn('data-ih-remove-no="1"', 'Garder'))}</td>`;
     }
     const id = row.key + '|status', editing = state.editing === id, blocked = row.match.status === 'blocked';
     let how;
@@ -535,7 +541,7 @@
     if (!q.lots) return '';
     if (state.clearing) {
       return `<span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span>
-      <button type="button" class="btn btn-secondary" id="ih-queue-clear-confirm-bar">Oui, vider</button> <button type="button" class="btn btn-secondary" id="ih-queue-clear-cancel-bar">Garder</button>`;
+      ${confirmBtns(dangerBtn('id="ih-queue-clear-confirm-bar"', 'Oui, vider'), keepBtn('id="ih-queue-clear-cancel-bar"', 'Garder'))}`;
     }
     return `<button type="button" class="btn btn-secondary" id="ih-queue-clear-bar" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente</button>`;
   }
@@ -775,7 +781,7 @@
       let extra = '';
       if (undo && undo.lot === lot.lot) {
         extra = `<div class="ih-undo"><p>${undo.kind === 'chargement' ? plural(undo.plan.actions.length, 'ligne sera retirée de ' + L.SOURCE_TABLE, 'lignes seront retirées de ' + L.SOURCE_TABLE) + '. Les projets déjà écrits à partir de ce fichier restent : annule d\'abord leur lot.' : plural(undo.plan.actions.length, 'action sera défaite', 'actions seront défaites')}${undo.plan.skipped.length ? `, ${plural(undo.plan.skipped.length, 'ligne laissée', 'lignes laissées')} (${esc(Array.from(new Set(undo.plan.skipped.map(s => s.why))).join(' ; '))})` : ''}.</p>
-          <button type="button" class="btn btn-primary" data-ih-undo-confirm="${esc(lot.lot)}"${undo.plan.actions.length ? '' : ' disabled'}>Confirmer l'annulation</button> <button type="button" class="btn btn-secondary" data-ih-undo-cancel>Garder</button></div>`;
+          ${confirmBtns(dangerBtn(`data-ih-undo-confirm="${esc(lot.lot)}"${undo.plan.actions.length ? '' : ' disabled'}`, 'Confirmer l\'annulation'), keepBtn('data-ih-undo-cancel', 'Garder'))}</div>`;
       }
       const label = lot.kind === 'chargement'
         ? `fichier ${esc((lot.info && lot.info.fichier) || '')}, ${plural((lot.info && lot.info.lignes) || 0, 'ligne', 'lignes')}`
@@ -900,7 +906,7 @@
     const q = K.queueSummary(state.rows, state.lots), removed = K.removedProjects(state.rows, state.lots);
     let html = '';
     if (state.clearing) {
-      html += ` · <span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span> <button type="button" class="ih-link" id="ih-queue-clear-confirm">Oui, vider</button> <button type="button" class="ih-link" id="ih-queue-clear-cancel">Garder</button>`;
+      html += ` · <span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span> ${confirmBtns(dangerBtn('id="ih-queue-clear-confirm"', 'Oui, vider'), keepBtn('id="ih-queue-clear-cancel"', 'Garder'))}`;
     } else if (q.lots) {
       html += ` · <button type="button" class="ih-link" id="ih-queue-clear" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente</button>`;
     }

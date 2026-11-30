@@ -1010,7 +1010,7 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   journal a écrit la moitié au moins de leurs projets (avant le 30/11, une seule écriture, par exemple le test d'un fichier d'une ligne, suffisait : les 257
   lignes chargées le 24/11 sont restées « Validé » sans être écrites, hors de portée de la file). À l'ouverture, un tel lot marqué Valide sans jamais avoir
   été validé par « Écrire » (ni `Lot_journal`, ni `Valide_le`) et presque pas écrit repasse à valider (`planLegacyRepair`) ; un lot réellement écrit n'est pas
-  touché. La note d'un lot qui n'est pas un envoi incomplet est conservée à la mise à jour du nombre de lignes. **N° de ligne** : chaque projet du tableau
+  touché. La note d'un lot qui n'est pas un envoi incomplet est conservée à la mise à jour du nombre de lignes. **Confirmations** (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair ») : toute confirmation de la page (vider la file, retirer un projet, repartir de zéro, annuler un lot) affiche deux vrais boutons, **« Oui… » en rouge plein** (retire ou défait) et **« Garder » en vert**, à distance l'un de l'autre (`dangerBtn`, `keepBtn`, `confirmBtns`, classes `.ih-cbtn`). **N° de ligne** : chaque projet du tableau
   affiche `#N` sous son statut, sa place dans la liste complète (ordre alphabétique des projets), la même quel que soit le filtre ; la recherche « #12 »
   retrouve la ligne 12.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script

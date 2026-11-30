@@ -163,3 +163,14 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-dec { display:block; color:var(--text-muted); font-size:11.5px; }
 
 .ih-rownum { color:var(--text); font-weight:700; }
+
+/* Boutons d'une confirmation : rouge plein pour retirer ou défaire, vert pour garder, bien séparés (30/11/2026) */
+.ih-confirm-btns { display:inline-flex; flex-wrap:wrap; gap:8px; margin:0 0 0 6px; vertical-align:middle; }
+.ih-cbtn { appearance:none; height:26px; padding:0 12px; border-radius:8px; border:1px solid transparent; font:inherit; font-size:12.5px; font-weight:800; line-height:1; cursor:pointer; white-space:nowrap; }
+.ih-cbtn.is-danger { background:#c62f2f; border-color:#c62f2f; color:#fff; }
+.ih-cbtn.is-danger:hover:not(:disabled) { background:#a82424; border-color:#a82424; }
+.ih-cbtn.is-keep { background:var(--ih-sure-soft); border-color:var(--ih-sure); color:var(--ih-sure); }
+.ih-cbtn.is-keep:hover { background:var(--ih-sure); color:#fff; }
+.ih-cbtn:disabled { opacity:.45; cursor:not-allowed; }
+.ih-cbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.ih-remove-confirm .ih-confirm-btns { margin:6px 0 0; }
