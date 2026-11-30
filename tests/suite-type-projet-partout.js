@@ -394,13 +394,13 @@
       assertDeepEqual(model.groups[0].projects.map(entry => entry.project.id), [3, 1, 2]);
     });
 
-    it('page, à plat : l\'étiquette « Prolongation » remplace le badge « réattribution » (la ligne est une prolongation) ; la ligne initiale est « Initiale »', async function () {
+    it('page, à plat : le badge de rôle dit le type (« prolongation » et non « réattribution », « initial » pour la ligne initiale), sans étiquette en double', async function () {
       await loadPage(SAME());
       try {
         click(list().querySelector('[data-db-reattrib="flat"]'));
         const [first, second] = rows().filter(row => row.querySelector('.db-acr').textContent === 'INNOVX');
         assertEqual(rows().length, 3);
-        assertEqual(tagsIn(first).join(), 'Initiale');
+        assertEqual(tagsIn(first).length, 0, 'le badge « initial » du mode À plat dit déjà que c\'est la ligne initiale : pas de seconde étiquette');
         assertIncludes(first.textContent, 'initial');
         assertEqual(tagsIn(second).length, 0, 'une seule mention du type sur la ligne liée (le badge de rôle)');
         assertIncludes(second.querySelector('.db-reat').textContent, 'prolongation');
