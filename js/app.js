@@ -178,11 +178,43 @@ function resetLastView() {
   try { localStorage.removeItem(LAST_VIEW_STORAGE_KEY); } catch (err) { /* ignore */ }
 }
 
+// --- Page ouverte dans un nouvel onglet (clic molette / Ctrl+clic sur la barre) : js/core/new-tab.js -----------------------------
+// Le nouvel onglet reprend la demande déposée par l'onglet d'origine. Cette page remplace la dernière page retenue (c'est la plus
+// récente) ; Grist n'est écrit qu'une fois la ligne de préférences connue (voir initializeApp).
+function openRequestedView(viewId) {
+  if (!isRestorableView(viewId)) return false;
+  rememberedView = null; // pas « déjà retenue » : rememberView doit la retenir
+  if (visibleViewId() !== viewId) showView(viewId);
+  setActiveNav(viewId);
+  rememberView(viewId);
+  return true;
+}
+let newTabWired = false;
+function wireNewTabNav() {
+  if (newTabWired || !window.NewTab) return; newTabWired = true;
+  const navButton = event => (event.target && event.target.closest ? event.target.closest('.nav-btn[data-view]') : null);
+  const open = (event, button) => { event.preventDefault(); event.stopImmediatePropagation(); Promise.resolve(window.NewTab.openView(button.dataset.view)).catch(err => console.warn('Ouverture dans un nouvel onglet :', err && err.message)); };
+  // Écouteurs de capture sur le document : ils passent avant ceux de la barre (page Instances, Dashboard…) et avant le verrou de
+  // chargement, donc un clic « nouvel onglet » ne change jamais la page de l'onglet courant.
+  document.addEventListener('mousedown', event => { if (event.button === 1 && navButton(event)) event.preventDefault(); }, true); // pas de défilement automatique
+  document.addEventListener('auxclick', event => { const button = navButton(event); if (button && event.button === 1) open(event, button); }, true);
+  document.addEventListener('click', event => { const button = navButton(event); if (button && (event.ctrlKey || event.metaKey || event.shiftKey)) open(event, button); }, true);
+  // Adresse de la page Grist cherchée au premier survol de la barre (jamais au démarrage : aucune lecture de plus), pour que le
+  // clic ouvre l'onglet sans attendre — le navigateur n'accepte d'ouvrir un onglet que peu de temps après le geste.
+  const bar = document.querySelector('.nav');
+  if (bar) bar.addEventListener('pointerenter', () => { Promise.resolve(window.NewTab.prepare()).catch(() => {}); }, { once: true });
+  document.querySelectorAll('.nav-btn[data-view]').forEach(button => { if (!button.title) button.title = 'Clic molette ou Ctrl+clic : ouvrir dans un nouvel onglet'; });
+}
+
 async function initializeApp() {
   try {
     mark('initialisation démarrée (DOM prêt)');
     window.CoreAccess?.mountUi(); // pastilles ⚠ du diagnostic d'accès : cachées tant que tout va bien (aucune ligne ajoutée)
-    restoreView(readStoredView().view); // la page retenue s'affiche tout de suite (copie locale), avant la lecture des tables
+    wireNewTabNav();
+    // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
+    const requestedView = window.NewTab ? window.NewTab.takeRequest() : '';
+    const openedFromRequest = !!requestedView && openRequestedView(requestedView);
+    if (!openedFromRequest) restoreView(readStoredView().view); // la page retenue s'affiche tout de suite (copie locale), avant la lecture des tables
     if (!await waitForDependencies()) throw new Error('Core dependencies not loaded');
     const grist = await CoreGrist.ready(); if (!grist) throw new Error('Grist API not available');
     mark('grist.ready terminé');
@@ -197,7 +229,9 @@ async function initializeApp() {
     mark('Tables du Kanban et préférences lues');
     applyTables(early);
     if (window.loadKanbanUserPreferences) await window.loadKanbanUserPreferences();
-    restoreView(await loadNavigationPreference()); // Grist (ou la copie « en attente ») a le dernier mot
+    const preferredView = await loadNavigationPreference(); // Grist (ou la copie « en attente ») a le dernier mot
+    if (openedFromRequest) saveViewToGrist(requestedView); // la ligne de préférences est connue maintenant : Grist retient aussi cette page
+    else restoreView(preferredView);
     const showedEarly = !visibleViewId() || visibleViewId() === 'view-projects';
     if (showedEarly) {
       lockUntilDataComplete();

@@ -182,6 +182,8 @@
     // Dernière page ouverte (js/app.js) : copie locale et mémoire de l'appli, sinon la page d'un test serait « retrouvée » par le suivant.
     if (global.SuiviApp && typeof global.SuiviApp.resetLastView === 'function') global.SuiviApp.resetLastView();
     try { localStorage.removeItem('suiviProjetInnovationS:lastView'); } catch (err) { /* ignore */ }
+    // Nouvel onglet (js/core/new-tab.js) : demandes, accusé, adresse saisie et environnement simulé d'un test ne passent pas au suivant.
+    if (global.NewTab && typeof global.NewTab.reset === 'function') global.NewTab.reset();
     if (global.CoreState && typeof global.CoreState.clearState === 'function') {
       global.CoreState.clearState();
     }

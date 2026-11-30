@@ -1195,6 +1195,30 @@ repartait toujours sur le Kanban. Code : `js/app.js` (section « Dernière page 
 - Limite connue : comme les autres préférences, la ligne est propre à un navigateur (id de ligne en cache) ; vider les
   données du site fait repartir sur le Kanban.
 
+## Ouvrir une page dans un nouvel onglet (30/11/2026)
+
+Clic molette, Ctrl+clic, Cmd+clic ou Maj+clic sur un bouton de la barre (Dashboard, Projets, Administratif, Instances…) : la page
+s'ouvre dans un nouvel onglet du navigateur, sans quitter la page de l'onglet courant. Un clic simple navigue comme avant. Code :
+`js/core/new-tab.js` (module `NewTab`) et `js/app.js` (clics en capture sur le document, reprise de la demande au démarrage).
+
+- **Pourquoi pas un lien vers le widget** : il tourne dans une iframe de Grist ; son adresse seule (github.io) n'a plus l'API Grist.
+  Le nouvel onglet est la **page Grist qui affiche le widget**.
+- **Dire au nouvel onglet quelle page ouvrir** : l'adresse (et son `#hash`) de la page Grist n'est pas lisible par le widget (autre
+  origine). L'onglet d'origine dépose donc une demande dans le `localStorage` du widget (`suiviProjetInnovationS:openRequests`, partagé
+  entre les onglets du même site Grist) ; le widget du nouvel onglet la reprend au démarrage, l'efface, affiche la page (qui
+  remplace la dernière page retenue, voir ci-dessus) et écrit un accusé (`suiviProjetInnovationS:openAck`). Une demande expire en
+  30 s ; l'onglet qui l'a déposée ne la reprend jamais (rechargement de l'onglet d'origine).
+- **Connaître l'adresse de la page Grist** (rien d'officiel, dans l'ordre) : (a) `document.referrer` quand le navigateur l'envoie en
+  entier ; (b) l'adresse saisie une fois par la personne (`suiviProjetInnovationS:gristPageUrl`) ; (c) déduite de
+  `getAccessToken().baseUrl` (`…/o/<équipe>/api/docs/<docId>`) + origine du parent + numéro de page (`/p/<n>`) de la section
+  personnalisée dont l'adresse est celle de ce widget (`_grist_Views_section.parentId`) : `<origine>/o/<équipe>/<docId>/_/p/<n>`.
+  La recherche ne se fait qu'au premier survol de la barre (aucune lecture de plus au démarrage) ; une adresse déduite qui a
+  marché est mémorisée.
+- **Jamais d'échec silencieux** : si l'adresse est introuvable, un dialogue demande de la coller (une fois par navigateur) ; si le
+  nouvel onglet ne rend pas d'accusé dans les 20 s (adresse fausse, ouverture bloquée), un message cliquable propose de la corriger.
+- Non vérifié en réel (pas d'accès à Grist) : l'adresse déduite (forme `/_/p/<n>`, numéro de page = id de la vue) et l'envoi du
+  referrer complet par le navigateur.
+
 ## Écarts entre le code et le schéma
 
 L'export `docs/grist_structure` est conforme : les huit tables existent et toutes les
