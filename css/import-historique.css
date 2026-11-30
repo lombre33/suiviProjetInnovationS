@@ -136,6 +136,14 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-edit-other[hidden] { display:none; }
 .ih-edit-sub { margin:0 0 4px; font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; }
 .ih-edit-body .ih-all { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; }
+/* Type de la ligne (prolongation, réattribution…) et « ce n'est pas le même projet » (30/11/2026). */
+.ih-edit-note { margin:0 0 6px; font-size:12.5px; line-height:1.4; color:var(--text-muted); }
+.ih-edit-type { margin-top:12px; }
+.ih-edit-notsame { margin:10px 0 0; font-size:13px; line-height:1.5; }
+.ih-edit-notsame small { display:block; margin-top:2px; font-size:12px; color:var(--text-muted); }
+.ih-linkbtn { appearance:none; border:0; background:none; padding:0; font:inherit; font-weight:700; color:var(--primary,#2563eb); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.ih-linkbtn:hover { text-decoration-thickness:2px; }
+.ih-t small.ih-typetag, .ih-typetag { display:inline-block; margin:0 0 0 .3rem; padding:0 .35rem; border-radius:4px; background:rgba(0,0,0,.07); color:inherit; font-weight:700; font-size:.68rem; letter-spacing:.02em; vertical-align:middle; }
 .ih-edit-hint { min-height:18px; margin:8px 0 0; font-size:12.5px; color:var(--text-muted); }
 .ih-edit-hint.is-warn { color:var(--ih-bad); font-weight:700; }
 .ih-edit-foot { display:flex; align-items:center; gap:10px; margin-top:8px; }
