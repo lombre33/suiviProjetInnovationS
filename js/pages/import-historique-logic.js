@@ -953,14 +953,36 @@
 
   // Lignes de Import_Financements sans Lot (chargements d'avant les lots) : rattachées à UN lot « Reprise unique » (Valide si des écritures
   // existent déjà au journal, sinon A valider). Renvoie null quand tout porte déjà un Lot. Idempotent : le lot existant n'est pas recréé.
+  // Un chargement d'avant les lots est « déjà écrit » quand le journal a touché la moitié au moins de ses projets (lignes de Projets ajoutées ou
+  // modifiées, hors écritures annulées). Avant le 30/11/2026, UNE seule écriture au journal suffisait : le test d'un fichier d'une ligne (18/11) marquait
+  // « Validé » les 257 lignes chargées le 24/11, qui n'étaient écrites nulle part, et la file d'attente ne pouvait plus les voir (Antoine).
+  function legacyWritten(legacyRows, journalRows) {
+    const projects = new Set((legacyRows || []).map(row => normalize(row.Projet)).filter(Boolean));
+    const touched = new Set((journalRows || []).filter(row => (row.Operation === 'ajout' || row.Operation === 'modif') && !row.Annule && row.Table_modifiee === 'Projets').map(row => Number(row.Ligne)));
+    return touched.size >= Math.max(1, Math.ceil(projects.size / 2));
+  }
+  const LEGACY_NOTE = 'Chargement antérieur aux lots';
+  // Répare les lots d'avant la correction : un lot « Chargement antérieur aux lots » marqué Valide sans jamais avoir été validé par « Écrire » (ni
+  // lot du journal, ni date de validation) alors que presque rien de ses projets n'est écrit repasse à valider. Un lot réellement écrit n'est pas touché.
+  function planLegacyRepair(sourceRows, lotRows, journalRows) {
+    const actions = [], lots = [];
+    (lotRows || []).filter(row => row.Statut === 'Valide' && text(row.Note) === LEGACY_NOTE && !text(row.Lot_journal) && !row.Valide_le).forEach(row => {
+      const lines = (sourceRows || []).filter(line => text(line.Lot) === text(row.Lot));
+      if (!lines.length || legacyWritten(lines, journalRows)) return;
+      actions.push(['UpdateRecord', LOTS_TABLE, Number(row.id), { Statut: 'A valider', Note: LEGACY_NOTE + ' (remis à valider : presque rien n\'en était écrit)' }]);
+      lots.push(row.Lot);
+    });
+    return { actions, lots };
+  }
+
   function planLegacyLot(sourceRows, lotRows, journalRows, now) {
     const legacy = (sourceRows || []).filter(row => !text(row.Lot));
     if (!legacy.length) return null;
     const stamps = legacy.map(row => Number(row.Exporte_le)).filter(n => n > 0);
     const lot = lotIdOf(stamps.length ? Math.min(...stamps) * 1000 : (now || new Date()));
-    const written = (journalRows || []).some(row => (row.Operation === 'ajout' || row.Operation === 'modif') && !row.Annule);
+    const written = legacyWritten(legacy, journalRows);
     const exists = (lotRows || []).some(row => row.Lot === lot);
-    return { lot, ids: legacy.map(row => Number(row.id)), create: exists ? null : Object.assign(newLotFields({ lot, recuLe: stamps.length ? Math.min(...stamps) : null, lignes: legacy.length }), { Statut: written ? 'Valide' : 'A valider', Note: 'Chargement antérieur aux lots' }) };
+    return { lot, ids: legacy.map(row => Number(row.id)), create: exists ? null : Object.assign(newLotFields({ lot, recuLe: stamps.length ? Math.min(...stamps) : null, lignes: legacy.length }), { Statut: written ? 'Valide' : 'A valider', Note: LEGACY_NOTE }) };
   }
 
   // Validation (après écriture réussie) des lots à valider dont des lignes sont dans le tableau (reprise unique ou envoi du script) : photo du
@@ -1054,6 +1076,6 @@
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     buildTable, similarBad, applyChoice, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, aggregateOpe, lotSeconds, convertCell,
-    execute, planUndo, planUnload, lotIdOf, newLotFields, planLegacyLot, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
+    execute, planUndo, planUnload, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

@@ -440,15 +440,39 @@
       assertDeepEqual(fields, { Lot: '2026-11-18T12:45:30Z', Type: 'Reprise unique', Source: 'Fichier', Fichier: 'export.xlsx', Recu_le: parsed.exporteLe, Lignes: 2, Statut: 'A valider' });
     });
 
+    it('un test d\'une ligne écrit au journal ne « valide » plus tout le chargement antérieur (257 lignes jamais écrites) ; un lot marqué Valide à tort est remis à valider', function () {
+      const many = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, Exporte_le: 1790000000, Lot: '', Projet: 'Projet ' + i }));
+      const oneWrite = [{ Operation: 'ajout', Annule: false, Table_modifiee: 'Projets', Ligne: 5 }];
+      assertEqual(L().planLegacyLot(many, [], oneWrite, new Date()).create.Statut, 'A valider', 'une écriture sur 40 projets ne valide pas le chargement');
+      assertFalse(L().legacyWritten(many, oneWrite));
+      const half = Array.from({ length: 20 }, (_, i) => ({ Operation: 'modif', Annule: false, Table_modifiee: 'Projets', Ligne: i + 100 }));
+      assertTrue(L().legacyWritten(many, half), 'la moitié des projets écrits : le chargement est écrit');
+      assertFalse(L().legacyWritten(many, half.map(r => Object.assign({}, r, { Annule: true }))), 'écritures annulées : rien d\'écrit');
+      assertFalse(L().legacyWritten(many, [{ Operation: 'ajout', Annule: false, Table_modifiee: 'Lignes_OPE', Ligne: 1 }]), 'seules les lignes de Projets comptent');
+      // Réparation du lot déjà marqué Valide (cas du 24/11) : même lot, jamais validé par « Écrire » (ni Lot_journal, ni Valide_le).
+      const lines = many.map(r => Object.assign({}, r, { Lot: '2026-11-24T15:51:00Z' }));
+      const wrong = lot(7, { Lot: '2026-11-24T15:51:00Z', Statut: 'Valide', Note: 'Chargement antérieur aux lots', Lot_journal: '', Valide_le: null });
+      const fix = L().planLegacyRepair(lines, [wrong], oneWrite);
+      assertDeepEqual(fix.lots, ['2026-11-24T15:51:00Z']);
+      assertEqual(fix.actions.length, 1); assertEqual(fix.actions[0][2], 7); assertEqual(fix.actions[0][3].Statut, 'A valider'); assertIncludes(fix.actions[0][3].Note, 'remis à valider');
+      assertEqual(L().planLegacyRepair(lines, [Object.assign({}, wrong, { Lot_journal: '2026-11-24T16:00:00Z' })], oneWrite).actions.length, 0, 'validé par « Écrire » : jamais touché');
+      assertEqual(L().planLegacyRepair(lines, [Object.assign({}, wrong, { Valide_le: 1790000500 })], oneWrite).actions.length, 0, 'une date de validation : jamais touché');
+      assertEqual(L().planLegacyRepair(lines, [wrong], half).actions.length, 0, 'vraiment écrit : le lot reste Valide');
+      assertEqual(L().planLegacyRepair(lines, [Object.assign({}, wrong, { Note: 'autre' })], oneWrite).actions.length, 0, 'seuls les chargements antérieurs aux lots');
+      assertEqual(L().planLegacyRepair(lines, [Object.assign({}, wrong, { Statut: 'A valider' })], oneWrite).actions.length, 0, 'déjà à valider : rien à faire');
+    });
+
     it('les lignes sans lot (anciens chargements) sont rattachées à UN lot « Reprise unique », créé une seule fois', function () {
       const rows = [{ id: 1, Exporte_le: 1790000000, Lot: '' }, { id: 2, Exporte_le: 1790000100, Lot: null }, { id: 3, Exporte_le: 1790000200, Lot: '2026-11-01T00:00:00Z' }];
       const plan = L().planLegacyLot(rows, [], [], new Date(Date.UTC(2026, 10, 18)));
       assertEqual(plan.lot, L().lotIdOf(1790000000 * 1000), 'daté du plus ancien envoi');
       assertDeepEqual(plan.ids, [1, 2], 'seules les lignes sans lot');
       assertEqual(plan.create.Statut, 'A valider'); assertEqual(plan.create.Type, 'Reprise unique'); assertEqual(plan.create.Lignes, 2);
-      const written = L().planLegacyLot(rows, [], [{ Operation: 'ajout', Annule: false }], new Date());
-      assertEqual(written.create.Statut, 'Valide', 'des écritures existent déjà au journal : le lot est déjà validé');
-      const undone = L().planLegacyLot(rows, [], [{ Operation: 'ajout', Annule: true }, { Operation: 'chargement', Annule: false }], new Date());
+      const named = rows.map((r, i) => Object.assign({}, r, { Projet: 'Projet ' + 'AB'[i] || 'Projet' }));
+      const wrote = ligne => ({ Operation: 'ajout', Annule: false, Table_modifiee: 'Projets', Ligne: ligne });
+      const written = L().planLegacyLot(named, [], [wrote(10), wrote(11)], new Date());
+      assertEqual(written.create.Statut, 'Valide', 'le journal a écrit tous les projets du chargement : le lot est déjà validé');
+      const undone = L().planLegacyLot(named, [], [{ Operation: 'ajout', Annule: true, Table_modifiee: 'Projets', Ligne: 10 }, { Operation: 'chargement', Annule: false }], new Date());
       assertEqual(undone.create.Statut, 'A valider', 'écritures annulées ou simple chargement : rien n\'est validé');
       assertEqual(L().planLegacyLot(rows, [lot(9, { Lot: plan.lot })], [], new Date()).create, null, 'le lot existe déjà : pas de doublon');
       assertEqual(L().planLegacyLot(rows.slice(2), [], [], new Date()), null, 'tout porte déjà un lot');
