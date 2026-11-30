@@ -257,10 +257,10 @@
   const staticPill = status => `<span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${L.statusColors(status).dot}"></i><span class="db-stlabel">${esc(status || '—')}</span></span>`;
   // Repères d'une ligne projet : plusieurs actions (liste par action), « initial » / « réattribution » (mode À plat), « + N réattributions » (dépliable).
   // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier… : js/core/project-type.js, demande d'Antoine du 30/11/2026). Une ligne rattachée à son projet
-  // d'origine (mode « À plat ») a déjà son badge de rôle : il porte alors le type (voir roleBadgesHtml), pas de doublon.
+  // d'origine (mode « À plat ») a déjà son badge de rôle (« initial », « prolongation »…) : il porte alors le type (voir roleBadgesHtml), pas de doublon.
   function typeTagHtml(project, entry) {
     const type = project.type;
-    if (!type || !type.tag || (entry && entry.role === 'reattrib' && type.kind === 'derived')) return '';
+    if (!type || !type.tag || (entry && entry.role === 'reattrib' && type.kind === 'derived') || (entry && entry.role === 'initial' && type.kind === 'initial')) return '';
     return `<small class="type-tag is-${esc(type.kind)}" title="${esc(type.title)}">${esc(type.tag)}</small>`;
   }
   // Le nom d'une ligne liée à son projet d'origine : son type quand il est renseigné (prolongation), « réattribution » sinon (c'est le cas historique de cette page).

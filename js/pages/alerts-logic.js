@@ -199,7 +199,7 @@
       }
     });
 
-    ope.sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr'));
+    ope.sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank); // à nom égal, la ligne initiale avant ses prolongations
     ech.sort((a, b) => RISK_ORDER[a.risk] - RISK_ORDER[b.risk] || a.metrics.days - b.metrics.days);
     rel.sort((a, b) => b.reliquat - a.reliquat);
     conf.sort((a, b) => a.metrics.days - b.metrics.days);
