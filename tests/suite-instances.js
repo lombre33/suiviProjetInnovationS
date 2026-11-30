@@ -727,16 +727,16 @@
       assertTrue(!!group, 'les boutons d\'instance sont dans le bandeau (même ligne que l\'ancien badge)');
       assertEqual(group.getAttribute('role'), 'radiogroup');
       const radios = qa('.in-instsw [role="radio"]');
-      assertDeepEqual(radios.map(r => r.textContent.trim()), ['CTO Innovation', 'Comité innovation'], 'COPIL n\'est pas proposée pour l\'instant');
-      assertDeepEqual(radios.map(r => r.getAttribute('aria-checked')), ['true', 'false']);
+      assertDeepEqual(radios.map(r => r.textContent.trim()), ['CTO Innovation', 'Comité innovation', 'Récap'], 'COPIL n\'est pas proposée pour l\'instant ; « Récap » (30/11/2026) est le 3e segment');
+      assertDeepEqual(radios.map(r => r.getAttribute('aria-checked')), ['true', 'false', 'false']);
       assertTrue(radios[0].classList.contains('in-inst-badge'), 'l\'instance affichée est le badge bleu');
-      assertDeepEqual(radios.map(r => r.tabIndex), [0, -1], 'un seul arrêt de tabulation dans le groupe');
+      assertDeepEqual(radios.map(r => r.tabIndex), [0, -1, -1], 'un seul arrêt de tabulation dans le groupe');
       assertTrue(!!q('.in-instsw [data-act="menu"][data-v="inst"]'), 'icône « Autres instances »');
       assertEqual(q('.in-instsw [data-act="menu"]').getAttribute('aria-label'), 'Autres instances');
       // un clic sur l'autre bouton change d'instance (et la retient par utilisateur)
       click('inst-pick', { id: 2 });
       assertEqual(text('.in-inst-badge'), 'Comité innovation');
-      assertDeepEqual(qa('.in-instsw [role="radio"]').map(r => r.getAttribute('aria-checked')), ['false', 'true']);
+      assertDeepEqual(qa('.in-instsw [role="radio"]').map(r => r.getAttribute('aria-checked')), ['false', 'true', 'false']);
       assertEqual(qa('.in-chip.in-off').length, 2, 'les étapes du Comité : Envoi du CR et Notifications grisées');
       await waitFor(() => String((lastFields('UpdateRecord', 'Preferences_Widget') || {}).Inst_instance) === '2', 'instance retenue');
       click('inst-pick', { id: 1 });
@@ -753,8 +753,13 @@
         assertEqual(text('.in-inst-badge'), 'Comité innovation');
         assertTrue(document.activeElement === on(), 'le focus suit l\'instance choisie');
         fireKey(on(), 'ArrowRight');
+        assertEqual(text('.in-inst-badge'), 'Récap', 'après les deux instances, le segment « Récap » (voir suite-instances-recap.js)');
+        assertTrue(document.activeElement === on());
+        fireKey(on(), 'ArrowRight');
         assertEqual(text('.in-inst-badge'), 'CTO Innovation', 'en boucle');
         assertTrue(document.activeElement === on());
+        fireKey(on(), 'ArrowLeft');
+        assertEqual(text('.in-inst-badge'), 'Récap', 'en boucle vers l\'arrière');
         fireKey(on(), 'ArrowLeft');
         assertEqual(text('.in-inst-badge'), 'Comité innovation');
       });
@@ -773,12 +778,12 @@
 
     it('bandeau : sans instance principale reconnue, les deux premières font les boutons et les suivantes sont derrière l\'icône ; la choisie prend la place d\'un bouton', async function () {
       await setup({ rows: d => { d.Instances[0].Instances = 'CTO'; d.Instances[1].Instances = 'COT'; } });
-      assertDeepEqual(qa('.in-instsw [role="radio"]').map(r => r.textContent.trim()), ['COPIL', 'COT'], 'les deux premières (ordre alphabétique)');
+      assertDeepEqual(qa('.in-instsw [role="radio"]').map(r => r.textContent.trim()), ['COPIL', 'COT', 'Récap'], 'les deux premières (ordre alphabétique), puis « Récap »');
       click('menu', { v: 'inst' });
       assertDeepEqual(qa('[data-inst-menu] .in-mi').map(b => b.firstChild.textContent), ['CTO']);
       click('inst-pick', { id: 1 }); // « CTO », hors des deux boutons
       assertEqual(text('.in-inst-badge'), 'CTO');
-      assertEqual(qa('.in-instsw [role="radio"]').length, 3, 'l\'instance choisie s\'ajoute aux deux boutons');
+      assertEqual(qa('.in-instsw [role="radio"]').length, 4, 'l\'instance choisie s\'ajoute aux deux boutons (et à « Récap »)');
       assertEqual(qa('[data-inst-menu]').length, 0, 'le menu se referme');
     });
 
@@ -787,7 +792,7 @@
       click('inst-pick', { id: 2 });
       assertIncludes(text('.in-band'), 'Aucune séance pour cette instance');
       assertEqual(text('.in-inst-badge'), 'Comité innovation');
-      assertEqual(qa('.in-instsw [role="radio"]').length, 2);
+      assertEqual(qa('.in-instsw [role="radio"]').length, 3, 'les deux instances et « Récap »');
       click('inst-pick', { id: 1 }); // et on peut revenir à l'autre instance, bandeau sans séance compris
       assertEqual(text('.in-inst-badge'), 'CTO Innovation');
       click('inst-pick', { id: 2 });

@@ -748,6 +748,19 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   `ensureMail`, `syncReviewDoc`, `openReader`, `placeDock`, `generateLetters` (`page-instances.js`), `PpReader` (`pp-reader.js`), `findModel`, `prepareDocument`, `listDocumentModels` (`visa-mail.js`),
   `PdfViewer.mount` (`pdf-viewer.js`), bloc « Étape Notifications — vue Relecture & envoi » de `css/instances.css`, tests
   `tests/suite-instances-relecture.js`, `tests/suite-pp-reader.js` (faux Publipostage+ : `?reading=1`, `?models=`), `tests/suite-redaction.js` (ouverture d'un modèle). `node tests/run-headless.js --only=<texte>` ne joue que les suites dont le nom contient ce texte.
+- **Récap des instances à venir (30/11/2026)** : 3e segment du choix d'instance du bandeau (« Récap », après CTO Innovation et Comité innovation ; flèches du clavier comprises).
+  Il remplace la ligne des étapes par « 6 mois | 12 mois », « Détail | Compact », « Séances vides » et « Liens » (aucune ligne de plus). La page montre, sur une
+  grille commune, les séances à venir (aujourd'hui compris, sur l'horizon : même quantième dans 6 ou 12 mois) de CTO Innovation à gauche et de Comité innovation à
+  droite, par mois, avec les points déjà inscrits à l'ordre du jour : carte = tuile de date, n°, « Prochaine » (la première à venir de l'instance), plage horaire,
+  jauge (somme des durées des points / durée de l'instance, orange au-delà), puce « n/total » des étapes validées, repli ; point = heures empilées, barre et teinte
+  de la nature, titre (« Titre du point » en gris s'il est vide), initiales des présentateurs, acronymes des projets, durée ; sous-points indentés. Lecture seule :
+  cliquer une séance ou un point l'ouvre à l'étape « Ordre du jour » de son instance (le point est amené à l'écran, son point parent déplié) ; « + Point » d'une séance
+  sans point ouvre la séance et y ajoute un point. **Liens (à confirmer par Antoine)** : par projet (`Instance_Points.Projets`, points ET sous-points), les passages triés
+  par date et heure ; deux passages consécutifs dans deux instances différentes sont reliés (jamais deux passages de la même instance). Même mois : les deux points sont
+  sur la même ligne (au plus 4 lignes de décalage, la carte la plus courte est prolongée) avec un trait pointillé ; autre mois : trait pointillé à angle droit par l'une des
+  4 voies de la gouttière ; séance repliée : ses liens s'accrochent à son en-tête. Retenu par utilisateur : `Preferences_Widget.Inst_recap` (Text, JSON `{actif, horizon,
+  dens, vides, liens}`, colonne créée par le widget) ; le repli des cartes ne l'est pas. Aucune nouvelle table. Non validé dans un vrai Grist. Code : `js/pages/instances-recap.js`
+  (logique pure : `buildCards`, `linkPairs`, `layout`), section « Rendu — récap » de `page-instances.js`, bloc « Récap » de `css/instances.css`, tests `tests/suite-instances-recap.js`.
 
 ## Lignes_OPE
 
