@@ -1165,6 +1165,16 @@ signature). Un clic qui fait avancer ne recule jamais une carte placée plus loi
 qui fait reculer ne la fait jamais avancer ; le glisser-déposer reste possible.
 `convention_statut_UB/partenaire_1/partenaire_2` et `Conventions_statut` sont donc écrites ensemble.
 
+**Volet « Convention en cours » (30 novembre 2026).** Cinquième volet de l'onglet Conventions, **calculé** : une
+convention « signée de toutes les parties » reste dans ce volet tant qu'elle n'a pas été transmise au porteur
+**par e-mail ET sur papier** ; dès que `Transmise_signee_au_porteur_le` et `Transmise_signee_au_porteur_papier_le`
+sont toutes deux datées, la carte passe dans « Convention en cours » (message « ACRONYME → Convention en cours »).
+Effacer une des deux dates la ramène dans « signée de toutes les parties ». Ce n'est **pas** une valeur de
+`Conventions_statut` : rien de nouveau n'est écrit dans Grist, `Statut_Macro` et les formules qui lisent ce statut
+ne changent pas. Glisser une carte vers « Convention en cours » (ou de là vers « signée ») n'écrit rien et explique
+la règle ; la glisser vers une étape plus ancienne écrit cette étape comme avant. Les cartes des deux volets gardent
+la cellule « Signée » + icônes e-mail / papier pour modifier les dates.
+
 **Saisie des dates de transmission.** Un choix fait à la souris (calendrier, « Aujourd'hui », « Effacer »)
 est enregistré tout de suite. Une date tapée au clavier l'est à Entrée ou quand on quitte le popover
 (clic à côté, Tab) ; Échap l'abandonne : le champ date de Chrome déclenche « change » à chaque segment

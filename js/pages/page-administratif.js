@@ -26,6 +26,16 @@
     '3) Convention en signature',
     '4) Convention signée de toutes les parties'
   ];
+  // Volet « Convention en cours » (demande du 30/11/2026) : une convention signée de toutes les parties
+  // reste dans « Convention signée de toutes les parties » tant qu'elle n'a pas été transmise au porteur
+  // par e-mail ET sur papier ; dès que les deux dates sont saisies, la carte passe dans « Convention en
+  // cours ». Ce volet est CALCULÉ à partir des deux dates de transmission : ce n'est pas une valeur de
+  // Conventions_statut (rien de nouveau écrit dans Grist, les formules qui lisent ce statut ne changent
+  // pas). Effacer une des deux dates ramène la carte dans « signée de toutes les parties ».
+  const CONV_ACTIVE_LABEL = 'Convention en cours';
+  const CONV_PANELS = [...CONV_STAGES, CONV_ACTIVE_LABEL];
+  const CONV_SIGNED_INDEX = CONV_STAGES.length - 1;
+  const CONV_ACTIVE_INDEX = CONV_STAGES.length;
   // Anciennes valeurs Choice, tant que des lignes Grist n'ont pas été migrées :
   // sans ça, un projet portant encore l'ancien libellé disparaîtrait de tous les
   // volets. Lecture seule — toute écriture utilise les libellés ci-dessus.
@@ -232,6 +242,15 @@
     // Libellé sans numéro d'étape (ex. valeur par défaut de la colonne dans Grist).
     const bare = normalized(stripOrdinal(value));
     return bare ? CONV_STAGES.findIndex(stage => normalized(stripOrdinal(stage)) === bare) : -1;
+  }
+
+  // Volet affiché : l'étape enregistrée, sauf « signée de toutes les parties » dont les deux transmissions
+  // au porteur (e-mail et papier) sont datées, qui passe dans « Convention en cours ».
+  const isTransmitted = (project, column) => !!CoreUtils.gristDateToInput(readField(project, column));
+  function convPanelIndex(project) {
+    const stored = convStageIndex(project);
+    return stored === CONV_SIGNED_INDEX && isTransmitted(project, TRANSMISE_MAIL_FIELD) && isTransmitted(project, TRANSMISE_PAPER_FIELD)
+      ? CONV_ACTIVE_INDEX : stored;
   }
 
   // next_step / date de transmission / lien : la table d'origine n'est pas
@@ -579,7 +598,16 @@
   // revenir en arrière ou de sauter des étapes.
   async function moveConv(projectId, targetIdx) {
     const project = projectById(projectId);
-    if (!project || !(targetIdx >= 0 && targetIdx < CONV_STAGES.length)) return;
+    if (!project || !(targetIdx >= 0 && targetIdx < CONV_PANELS.length)) return;
+    const panelIdx = convPanelIndex(project);
+    if (panelIdx === targetIdx) return;
+    // « Convention en cours » se déduit des deux dates de transmission : on ne l'écrit pas, on l'explique.
+    if (targetIdx === CONV_ACTIVE_INDEX || (targetIdx === CONV_SIGNED_INDEX && panelIdx === CONV_ACTIVE_INDEX)) {
+      CoreUtils.showToast(targetIdx === CONV_ACTIVE_INDEX
+        ? `« ${CONV_ACTIVE_LABEL} » se remplit toute seule : datez la transmission par e-mail et sur papier sur la carte de ${project.Acronyme || project.Projet}.`
+        : `Pour remettre ${project.Acronyme || project.Projet} dans « ${stripOrdinal(CONV_STAGES[CONV_SIGNED_INDEX])} », effacez la date de transmission par e-mail ou sur papier.`);
+      return;
+    }
     if (convStageIndex(project) === targetIdx) return;
     const nextValue = CONV_STAGES[targetIdx];
     const fields = { Conventions_statut: nextValue, ...lastActionStamp(project, { Conventions_statut: nextValue }) };
@@ -751,9 +779,20 @@
   };
   // Popover de date partagé : transmission au porteur (e-mail, papier) et sous-étapes de l'UB.
   // `spec` : { column, label (libellé du champ), aria, errorLabel, refresh(project), help? }.
+  // Après une date de transmission : si la carte doit changer de volet (les deux dates posées → « Convention en
+  // cours », une des deux effacée → retour), la page est reconstruite ; sinon seule la cellule de transmission l'est.
+  function refreshAfterTransmit(project) {
+    const card = Array.from(document.querySelectorAll('#admin-col-conv .admin-card')).find(el => el.dataset.projectId === String(project.id));
+    const shownIn = card && card.closest('[data-drop-panel]');
+    const from = shownIn ? Number(shownIn.dataset.dropPanel.split(':')[1]) : -1;
+    const to = convPanelIndex(project);
+    if (from === -1 || from === to) { refreshTransmitCell(project); return; }
+    render();
+    CoreUtils.showToast(`${project.Acronyme || project.Projet} → ${stripOrdinal(CONV_PANELS[to])}`);
+  }
   const transmitSpec = kind => {
     const { column, channel } = TRANSMIT_KINDS[kind];
-    return { column, label: `Transmise ${channel} le`, aria: `Date de transmission ${channel}`, errorLabel: 'de la date de transmission', refresh: refreshTransmitCell };
+    return { column, label: `Transmise ${channel} le`, aria: `Date de transmission ${channel}`, errorLabel: 'de la date de transmission', refresh: refreshAfterTransmit };
   };
   const stepSpec = step => ({
     column: step.column, label: step.label, aria: `Date : ${step.label}`, errorLabel: `de la date « ${step.label} »`, refresh: refreshStepsCell,
@@ -1384,7 +1423,7 @@
   }
 
   function convCard(project) {
-    const isLast = convStageIndex(project) === CONV_STAGES.length - 1;
+    const isLast = convStageIndex(project) === CONV_SIGNED_INDEX; // « signée » ET « en cours » : la cellule de transmission reste visible
     const partners = partnersFor(project);
     const headed = viewMode === 'rows'; // les libellés « Next step » / « Dernière action » sont dans le bandeau du volet
     return `<div class="admin-card admin-card-conv" data-project-id="${escape(project.id)}">` +
@@ -1445,10 +1484,10 @@
     // Une seule passe : l'étape de chaque projet est calculée une fois (avant : une fois par étape).
     const notifByStage = NOTIF_STAGES.map(() => []);
     projects.forEach(p => { const idx = notifStageIndex(p.id); if (idx >= 0) notifByStage[idx].push(p); });
-    const convByStage = CONV_STAGES.map(() => []);
-    projects.filter(needsConvention).forEach(p => { const idx = convStageIndex(p); if (idx >= 0) convByStage[idx].push(p); });
+    const convByStage = CONV_PANELS.map(() => []);
+    projects.filter(needsConvention).forEach(p => { const idx = convPanelIndex(p); if (idx >= 0) convByStage[idx].push(p); });
     const notifPanels = buildPanels('notif', NOTIF_STAGES, notifByStage, notifCard);
-    const convPanels = buildPanels('conv', CONV_STAGES, convByStage, convCard);
+    const convPanels = buildPanels('conv', CONV_PANELS, convByStage, convCard);
 
     notifRoot.innerHTML = notifPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
     convRoot.innerHTML = convPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
@@ -1620,7 +1659,7 @@
       const state = panelState[panelKey('notif', idx)];
       if (state) { state.collapsed = pendingAdminPrefs.notifCollapsed.has(idx); state.hidden = pendingAdminPrefs.notifHidden.has(idx); }
     });
-    CONV_STAGES.forEach((_, idx) => {
+    CONV_PANELS.forEach((_, idx) => {
       const state = panelState[panelKey('conv', idx)];
       if (state) { state.collapsed = pendingAdminPrefs.convCollapsed.has(idx); state.hidden = pendingAdminPrefs.convHidden.has(idx); }
     });
