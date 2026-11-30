@@ -80,7 +80,10 @@
   // Description du projet et commentaire de la partie finance (30/11/2026, Antoine : « l'export UB Invest récupère la description et les commentaires sur la partie finance
   // des projets, j'en ai besoin aussi ») : deux colonnes facultatives de l'export, comme le détail des décisions. La description est la même sur chaque ligne d'un projet ;
   // le commentaire est propre à chaque OPE (et financeur). Un export ou un formulaire qui ne les a pas fonctionne comme avant.
-  const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text']];
+  // Instance et date de l'instance de la décision (30/11/2026, Antoine : « le script d'import récupère désormais l'instance avec son nom et sa date pour pouvoir remplir la colonne instance
+  // rapportée ») : deux textes facultatifs de l'export. Une seule valeur est reprise telle quelle ; plusieurs décisions donnent une ligne « n° de décision : valeur » par décision.
+  const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text'],
+    ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text']];
   const SOURCE_COLUMNS = SOURCE_FIELDS.concat(OPTIONAL_FIELDS).map(([id, label, type]) => ({ id, label, type }))
     .concat([{ id: 'Cle_ligne', type: 'Text' }, { id: 'Exporte_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot', type: 'Text' },
       // Nombre de lignes de l'envoi du script (champ « Lignes du lot » du formulaire) : permet de repérer un envoi arrivé à moitié.
@@ -121,20 +124,30 @@
   });
 
   // Bailleur de l'OPE (30/11/2026, Antoine : « il faut noter le bailleur sur l'OPE, c'est super important, et j'en ferai un champ rapporté sur Projet » ; le programme commence en 2022-2023
-  // et l'export contient aussi des OPE plus anciennes, sans doute Idex). Colonne de Lignes_OPE créée par le widget : une liste de choix (ChoiceList), parce qu'une même OPE peut avoir
-  // plusieurs financeurs dans l'export. Valeur = le « Financeur » de l'export (InnovationS et Idex écrits comme dans Projets.Bailleur, tout autre financeur tel quel). L'import AJOUTE
-  // des bailleurs, il n'en retire jamais : un bailleur saisi à la main reste.
+  // et l'export contient aussi des OPE plus anciennes, sans doute Idex). Puis (15:25) : « le typage de la colonne bailleur prend le nom de la table Grands programmes ». Colonne de Lignes_OPE
+  // créée par le widget : une liste de références vers `Grands_Programmes` (colonne affichée Nom : InnovationS, PUI, DReaM, ACT, IdEx), parce qu'une même OPE peut avoir plusieurs financeurs
+  // dans l'export. Le « Financeur » de l'export se rapproche d'une ligne de cette table (nom ou acronyme, accents et casse ignorés : « IDEX » = « IdEx »). Un financeur absent de la table n'est
+  // pas écrit : il est signalé, à ajouter dans Grands programmes. L'import AJOUTE des bailleurs, il n'en retire jamais : un bailleur saisi à la main reste.
   const BAILLEUR_COLUMN = 'Bailleur';
-  const BAILLEUR_DEFAULTS = ['InnovationS', 'Idex'];
-  const bailleurLabel = value => { const n = normalize(value); return !n ? '' : n === 'innovations' ? 'InnovationS' : n === 'idex' ? 'Idex' : text(value); };
-  const bailleursOfLines = lines => unique(lines.map(line => bailleurLabel(line.Financeur)).filter(Boolean));
-  // Valeur d'une cellule ChoiceList lue dans Grist : ['L', 'a', 'b'] (repère réel), un tableau simple ou un texte séparé par des virgules.
-  const choiceListOf = value => (Array.isArray(value) ? value.filter((item, i) => typeof item === 'string' && item && !(i === 0 && item === 'L'))
-    : typeof value === 'string' ? value.split(',').map(item => item.trim()).filter(Boolean) : []);
-  const bailleurColumnDef = (choices) => ({
-    id: BAILLEUR_COLUMN, label: 'Bailleur', type: 'ChoiceList', isFormula: false,
-    widgetOptions: JSON.stringify({ choices: unique(BAILLEUR_DEFAULTS.concat(choices || [])) }),
-    description: 'Bailleur de l\'OPE : le financeur indiqué par UB Invest (InnovationS, Idex…). Une OPE peut en avoir plusieurs. Rempli par l\'import financier, qui ajoute des bailleurs sans jamais en retirer : à reporter dans Projets par un champ rapporté.'
+  const BAILLEUR_TABLE = 'Grands_Programmes';
+  const financeurNames = lines => { const seen = new Set(); return lines.map(line => text(line.Financeur)).filter(name => name && !seen.has(normalize(name)) && seen.add(normalize(name))); };
+  // Identifiants d'une cellule RefList de Grist : ['L', 3, 5] ; un texte (reste d'une ancienne colonne de choix) ne compte pas.
+  const bailleurIdsOf = value => (Array.isArray(value) ? value.filter(item => typeof item === 'number' && item > 0) : typeof value === 'number' && value > 0 ? [value] : []);
+  // Cellule de la colonne d'avant (liste de choix : des NOMS) ou déjà convertie (des numéros) : les noms reconnus dans Grands programmes comptent comme des bailleurs déjà notés,
+  // pour qu'une écriture n'efface jamais ce que la conversion de la colonne reporte.
+  const bailleurIdsOfCell = (value, ctx) => {
+    const items = Array.isArray(value) ? value : (value === null || value === undefined || value === '' ? [] : [value]);
+    const ids = [];
+    items.forEach(item => {
+      if (typeof item === 'number' && item > 0) ids.push(item);
+      else if (typeof item === 'string' && item !== 'L') { const gp = ctx.grands.byN.get(normalize(item)); if (gp) ids.push(gp.id); }
+    });
+    return unique(ids);
+  };
+  const hasBailleurNames = value => (Array.isArray(value) ? value : [value]).some(item => typeof item === 'string' && item !== 'L' && item !== '');
+  const bailleurColumnDef = () => ({
+    id: BAILLEUR_COLUMN, label: 'Bailleur', type: 'RefList:' + BAILLEUR_TABLE, isFormula: false, display: { column: 'Nom' },
+    description: 'Bailleur de l\'OPE : le ou les grands programmes qui la financent (table Grands programmes), d\'après le financeur indiqué par UB Invest. Rempli par l\'import financier, qui ajoute des bailleurs sans jamais en retirer : à reporter dans Projets par un champ rapporté.'
   });
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -430,7 +443,7 @@
         return Object.assign(ope, {
           structure: mostCommon(ope.structures), structureCount: unique(ope.structures).length, etablissement: mostCommon(ope.lines.map(l => text(l.Etablissement)).filter(Boolean)),
           financeur: mostCommon(ope.lines.map(l => text(l.Financeur)).filter(Boolean)), innovations: ope.lines.some(l => normalize(l.Financeur) === 'innovations'),
-          bailleurs: bailleursOfLines(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
+          bailleurs: financeurNames(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           dateDebut: starts.length ? Math.min(...starts) : null, shared: sharedOpes.has(ope.key), sharedBy: sharedOpes.get(ope.key) || 1,
           amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           decisions: ope.lines.flatMap(l => parseDecisions(l.Detail_decisions)), comment: commentOfOpe(ope.lines)
@@ -442,7 +455,7 @@
         key, name: mostCommon(group.map(l => text(l.Projet))), lines: group, opes,
         description: mostCommon(group.map(l => text(l.Description_du_projet)).filter(Boolean)), comment: commentOfProject(opes),
         programme: mostCommon(group.map(l => text(l.Programme)).filter(Boolean)), programmes: unique(group.map(l => text(l.Programme)).filter(Boolean)),
-        financeurs: unique(group.map(l => text(l.Financeur)).filter(Boolean)), bailleurs: bailleursOfLines(group), decisions: unique(group.map(l => text(l.N_decision)).filter(Boolean)),
+        financeurs: unique(group.map(l => text(l.Financeur)).filter(Boolean)), bailleurs: financeurNames(group), decisions: unique(group.map(l => text(l.N_decision)).filter(Boolean)),
         dateDebut: starts.length ? Math.min(...starts) : null, dateFin: ends.length ? Math.max(...ends) : null,
         attribue: sum(group, l => l.Montant_attribue), consommeAE: sum(group, l => l.Consomme_AE), consommeCP: sum(group, l => l.Consomme_CP),
         blocked
@@ -482,7 +495,7 @@
   const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
   // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
   const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur }) {
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur, grandsProgrammes, seances, instanceTypes, withInstance }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -500,18 +513,29 @@
         decisionText: opeKey(`${text(project.numero_descisions_OLD)} ${text(project.prolongation_numeroDecisionInitial)}`)
       };
     });
+    // Grands programmes (le bailleur) : { id, name, n } ; le rapprochement lit le nom et l'acronyme.
+    const grands = { list: [], byN: new Map(), byId: new Map() };
+    (grandsProgrammes || []).forEach(row => {
+      const name = text(row.Nom) || text(row.Grands_Programmes) || text(row.Acronymes) || text(row.Acronyme);
+      if (!name || !Number(row.id)) return;
+      const item = { id: Number(row.id), name, n: normalize(name) };
+      grands.list.push(item); grands.byId.set(item.id, item);
+    });
+    grands.list.forEach(item => { if (!grands.byN.has(item.n)) grands.byN.set(item.n, item); });
+    (grandsProgrammes || []).forEach(row => { const acr = normalize(row.Acronymes || row.Acronyme), item = grands.byId.get(Number(row.id)); if (acr && item && !grands.byN.has(acr)) grands.byN.set(acr, item); });
     const programmeList = (programmes || []).map(p => ({ id: Number(p.id), label: text(p.Programme), n: normalize(p.Programme) })).filter(p => p.label);
     const structureList = (structures || []).map(s => ({
       id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet), full: text(s.Nom_Complet),
       names: unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean))
     })).filter(s => s.label);
     return {
-      withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
+      withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
       typeChoices: typeChoices && typeChoices.length ? typeChoices : DEFAULT_TYPE_CHOICES, // valeurs du Choice Projets.Type_projet (celles de Grist ; à défaut, les valeurs connues)
       isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true),
-      canRename: !isFormula || !isFormula('Programmes', 'Programme') // le libellé d'un programme peut être réécrit tant que sa colonne n'est pas une formule
+      canRename: !isFormula || !isFormula('Programmes', 'Programme'), // le libellé d'un programme peut être réécrit tant que sa colonne n'est pas une formule
+      instance: buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn })
     };
   }
 
@@ -649,7 +673,7 @@
   // L'utilisateur change une valeur d'un clic : `edits` (id de cellule -> valeur ; null = ne pas renseigner) l'emporte sur l'export.
   // Ce que le tableau montre est exactement ce qu'écrit buildPlan : le plan se déduit des cellules.
 
-  const KIND_LABEL = { name: 'Projet', acr: 'Acronyme', prog: 'Programme', start: 'Début', end: 'Fin', stat: 'Statut du projet', s: 'Structure' };
+  const KIND_LABEL = { name: 'Projet', acr: 'Acronyme', prog: 'Programme', start: 'Début', end: 'Fin', stat: 'Statut du projet', s: 'Structure', inst: 'Instance rattachée' };
   const APPLY_ALL_KINDS = ['prog', 'stat', 's'];
   const isoOfUnix = seconds => (seconds == null || seconds === '' || Number(seconds) === 0 ? null : new Date(Number(seconds) * 1000).toISOString().slice(0, 10));
   const unixOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(iso)); return m ? unixOf(Number(m[1]), Number(m[2]), Number(m[3])) : null; };
@@ -762,7 +786,8 @@
     row.type = { edit: typeEdit || null, g: typeNow, write: !skip && !!typeEdit && (!shownProject || typeEdit !== typeNow) };
     const g = shownProject ? {
       name: text(shownProject.Projet) || null, acr: text(shownProject.Acronyme) || null, prog: programmeLabelOf(ctx, shownProject.Programme),
-      start: isoOfUnix(shownProject.Date_debut_Projet), end: isoOfUnix(shownProject.Date_de_fin_Projet), stat: text(shownProject.Statut_operationnel_projet) || null
+      start: isoOfUnix(shownProject.Date_debut_Projet), end: isoOfUnix(shownProject.Date_de_fin_Projet), stat: text(shownProject.Statut_operationnel_projet) || null,
+      inst: seanceLabelOf(ctx, shownProject[SEANCE_COLUMN])
     } : {};
     const canonProgramme = label => { const m = matchLabel(label, ctx.programmeList, p => [p.n]); return m.exact ? m.item.label : label; };
     const canonStructure = label => { const m = matchLabel(label, ctx.structureList, s => s.names); return m.exact ? m.item.label : label; };
@@ -789,6 +814,16 @@
     cell('stat', proposal ? proposal.value : null,
       value => (statusChoices.length && !statusChoices.includes(value) && !(proposal && proposal.missing && value === proposal.value) ? { err: 'Absent de la liste de choix' } : null));
     row.cells.stat.willAdd = !!(proposal && proposal.missing && row.cells.stat.state !== 'bad' && row.cells.stat.v === proposal.value);
+    // Instance rattachée (30/11/2026) : la séance de Grist qui correspond à l'instance et à la date de l'export. Seule une séance qui existe (ou dont la création est validée d'un clic) est proposée.
+    {
+      const I = ctx.instance, info = I.on ? instanceOfLines(entry.lines) : null, seance = matchSeance(info, ctx, edits);
+      const proposed = seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
+      row.inst = seance;
+      if (I.on) { // la cellule n'existe que si la page lit les séances de Grist (sinon la fonction est éteinte : aucune cellule de plus)
+        cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }));
+        row.cells.inst.pending = seance.state === 'create' && !seance.validated ? 'create' : seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
+      }
+    }
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
     const slots = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []) : [];
     const current = unique(slots.flatMap(slot => slot.ids));
@@ -814,10 +849,13 @@
         same: reverseLike ? (base, cur) => cur === base || cur === reverseLabel || (proposeReverse && cur === exportLabel) : undefined
       });
       const reverse = { column: REVERSE_COLUMN, like: reverseLike, g: reverseLabel, e: proposeReverse ? exportLabel : null, write: proposeReverse && structure.state === 'same' };
-      // Bailleur de l'OPE : ceux de l'export qui manquent à la ligne de Grist s'ajoutent (jamais retirés). Une ligne à créer reçoit tous ceux de l'export.
-      const bailleurNow = ligne ? choiceListOf(ligne[BAILLEUR_COLUMN]) : [], nowKeys = bailleurNow.map(normalize);
-      const bailleurAdd = (ope.bailleurs || []).filter(b => !nowKeys.includes(normalize(b)));
-      const bailleur = { column: BAILLEUR_COLUMN, g: bailleurNow, e: ope.bailleurs || [], add: bailleurAdd, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && bailleurAdd.length > 0 };
+      // Bailleur de l'OPE : les grands programmes de l'export qui manquent à la ligne de Grist s'ajoutent (jamais retirés). Une ligne à créer reçoit tous ceux de l'export ; un financeur absent de la table
+      // Grands_Programmes n'est pas écrit (`unknown`).
+      const wanted = (ope.bailleurs || []).map(raw => ({ raw, gp: ctx.grands.byN.get(normalize(raw)) || null }));
+      const eIds = unique(wanted.filter(w => w.gp).map(w => w.gp.id)), unknown = unique(wanted.filter(w => !w.gp).map(w => w.raw));
+      const gIds = ligne ? bailleurIdsOfCell(ligne[BAILLEUR_COLUMN], ctx) : [], addIds = eIds.filter(id => !gIds.includes(id));
+      const nameOfGp = id => (ctx.grands.byId.get(id) || { name: '#' + id }).name;
+      const bailleur = { column: BAILLEUR_COLUMN, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
       const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => !shownProject || pid !== shownProject.id) : [];
       const conflictId = key + '|c|' + ope.key;
@@ -862,6 +900,117 @@
       row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => row.cells[k].state === 'bad').length + row.lines.filter(line => line.state === 'bad').length;
     }
     return row;
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Instance de la décision (30/11/2026, Antoine : « le script d'import récupère désormais l'instance avec son nom et la date, pour remplir la colonne instance rapportée avec sa date…
+  // il faut pouvoir identifier si les instances existent et sinon les créer avec validation manuelle en un clic, pas besoin d'une modale »).
+  // L'export donne, par OPE, le NOM de l'instance (« Instance ») et la DATE de sa décision (« Date instance », AAAA-MM-JJ). Dans Grist, `Projets.Instance_ratachee` pointe une SÉANCE
+  // (`Suivi_Instance` : une instance de `Instances`, un numéro, une date). Le rapprochement : le type d'instance (`Instances`) se retrouve par son nom, la séance par ce type + la date.
+  //  - séance trouvée : écrite dans `Instance_ratachee` du projet quand elle est vide (une autre séance déjà saisie reste, signalée en écart comme toute autre case) ;
+  //  - séance absente : proposée à la création, JAMAIS toute seule : un clic dans le panneau de la case (un même clic vaut pour tous les projets de la même séance) ;
+  //  - instance inconnue de Grist : le panneau propose l'instance de Grist qui correspond (retenu pour toutes les lignes du même nom) ou de la créer, avec sa séance.
+  // Projet de plusieurs décisions : l'instance de la PLUS ANCIENNE (la décision initiale). Rien n'est exclu de l'écriture : sans clic, le projet s'écrit sans instance.
+  // ---------------------------------------------------------------------------------------------------------------
+  const SEANCE_COLUMN = 'Instance_ratachee';
+  const INSTANCE_TYPE_PREFIX = 'inst-type|', SEANCE_NEW_PREFIX = 'seance-new|';
+  const DECISION_LINE = /^(\d{2,4}-\d{2,6})\s*:\s*(.+)$/;
+
+  // Une cellule de l'export : un texte seul, ou une ligne « n° de décision : valeur » par décision.
+  function perDecision(value) {
+    const lines = text(value).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const parsed = lines.map(line => DECISION_LINE.exec(line));
+    if (lines.length && parsed.every(Boolean)) return { all: '', by: new Map(parsed.map(m => [m[1], m[2].trim()])) };
+    return { all: lines.join(' '), by: new Map() };
+  }
+  // Date lue dans l'export : AAAA-MM-JJ (le script), ou JJ/MM/AAAA ; sinon rien.
+  function isoOfExport(value) {
+    const raw = text(value);
+    let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+    if (m) return unixOfIso(`${m[1]}-${m[2]}-${m[3]}`) != null ? `${m[1]}-${m[2]}-${m[3]}` : '';
+    m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
+    return m && unixOfIso(`${m[3]}-${m[2]}-${m[1]}`) != null ? `${m[3]}-${m[2]}-${m[1]}` : '';
+  }
+  // Instance et date de la décision la plus ancienne d'un projet (lignes d'export) : { name, date, decision } ou null quand l'export n'en dit rien.
+  function instanceOfLines(lines) {
+    const pairs = [];
+    (lines || []).forEach(line => {
+      const inst = perDecision(line.Instance), dat = perDecision(line.Date_instance);
+      const keys = unique(Array.from(inst.by.keys()).concat(Array.from(dat.by.keys())));
+      if (keys.length) keys.forEach(k => pairs.push({ decision: k, name: inst.by.get(k) || inst.all, date: isoOfExport(dat.by.get(k) || dat.all) }));
+      else pairs.push({ decision: text(line.N_decision), name: inst.all, date: isoOfExport(dat.all) });
+    });
+    const usable = pairs.filter(pair => pair.name || pair.date);
+    if (!usable.length) return null;
+    const dated = usable.filter(pair => pair.date && pair.name).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    return dated[0] || usable[0];
+  }
+  // Instances de Grist (table Instances) et séances (Suivi_Instance), prêtes à rapprocher. `withInstance` : la page a pu lire la table des séances ET la colonne de Projets existe.
+  function buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn }) {
+    const typeList = (instanceTypes || []).map(t => {
+      const name = text(t.Instances) || text(t.Instance) || text(t.Nom);
+      return { id: Number(t.id), name, n: normalize(name) };
+    }).filter(t => t.id && t.name);
+    const typeById = new Map(typeList.map(t => [t.id, t]));
+    const used = new Set();
+    const seanceList = (seances || []).map(s => {
+      const typeId = Number(Array.isArray(s.Instance) ? 0 : s.Instance) || 0, type = typeById.get(typeId);
+      const date = isoOfUnix(toNumber(s.date)) || '';
+      let label = text(s.Nom) || `${type ? type.name : 'Instance'}#${text(s.Numero)} - ${date}`;
+      if (used.has(label)) label += ` · #${s.id}`;
+      used.add(label);
+      return { id: Number(s.id), typeId, date, num: text(s.Numero), label };
+    }).filter(s => s.id);
+    const byDate = new Map();
+    seanceList.forEach(s => { if (s.date) pushTo(byDate, s.date, s); });
+    return {
+      on: !!withInstance && (!hasColumn || hasColumn('Projets', SEANCE_COLUMN)), typeList, typeById, seanceList, byDate,
+      seanceById: new Map(seanceList.map(s => [s.id, s])), seanceByLabel: new Map(seanceList.map(s => [s.label, s]))
+    };
+  }
+  // Ressemblance d'un nom d'instance de l'export avec une instance de Grist : 3 = même nom, 2 = l'un contient l'autre (mots entiers), 0 = rien.
+  function typeScore(nName, nType) {
+    if (!nName || !nType) return 0;
+    if (nName === nType) return 3;
+    const a = ` ${nName} `, b = ` ${nType} `;
+    return a.includes(b) || b.includes(a) ? 2 : 0;
+  }
+  // Libellé de la séance rattachée à un projet de Grist (id absent de la table lue : « #id »), ou null.
+  function seanceLabelOf(ctx, ref) {
+    const id = Number(Array.isArray(ref) ? 0 : ref) || 0, s = id ? ctx.instance.seanceById.get(id) : null;
+    return id ? (s ? s.label : '#' + id) : null;
+  }
+  const seanceFutureLabel = (typeName, date) => `${typeName} - ${date} (nouvelle séance)`;
+  // Rapproche l'instance d'un projet : état 'none' | 'partial' | 'found' | 'create' | 'type'.
+  //  found  : { seance }                     la séance existe
+  //  create : { typeId | newType, key, validated, label, tmp }   le type est connu (ou à créer), la séance n'existe pas encore
+  //  type   : { candidates }                 aucune instance de Grist ne porte ce nom (ou plusieurs s'en approchent)
+  function matchSeance(info, ctx, edits) {
+    const I = ctx.instance, out = { state: 'none', name: info ? info.name : '', date: info ? info.date : '' };
+    if (!I || !I.on || !info) return out;
+    if (!info.name || !info.date) return Object.assign(out, { state: 'partial', why: info.name ? 'L\'export ne donne pas la date de l\'instance.' : 'L\'export ne donne pas le nom de l\'instance.' });
+    const nName = normalize(info.name), typeKey = INSTANCE_TYPE_PREFIX + nName;
+    const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
+    let type = null, newType = false, candidates = [];
+    if (mapped === 'new') newType = true;
+    else if (mapped && I.typeById.has(Number(mapped))) type = I.typeById.get(Number(mapped));
+    else {
+      const scored = I.typeList.map(t => ({ t, score: typeScore(nName, t.n) })).filter(item => item.score > 0);
+      const best = scored.reduce((max, item) => Math.max(max, item.score), 0);
+      candidates = scored.filter(item => item.score === best).map(item => item.t);
+      if (candidates.length === 1) type = candidates[0];
+    }
+    if (!type && !newType) return Object.assign(out, { state: 'type', candidates, sameDay, typeKey, nName });
+    if (type) {
+      const found = (I.byDate.get(info.date) || []).filter(s => s.typeId === type.id);
+      if (found.length) return Object.assign(out, { state: 'found', seance: found[0], type, sameDay });
+    }
+    const typeName = type ? type.name : info.name, key = SEANCE_NEW_PREFIX + (type ? type.id : 'n:' + nName) + '|' + info.date;
+    const validated = !!(edits && edits.get(key));
+    return Object.assign(out, {
+      state: 'create', type, newType, typeName, key, validated, sameDay, typeKey, nName, label: seanceFutureLabel(typeName, info.date), tmp: 'seance:' + key,
+      typeTmp: newType ? 'type:' + nName : null
+    });
   }
 
   // Renommer un programme de Grist comme UB Invest l'appelle (30/11/2026, Antoine : « me proposer de renommer mon programme comme UB Invest, directement l'objet est
@@ -915,8 +1064,28 @@
       });
     });
     const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
+    table.instance = summarizeInstances(rows);
     table.plan = planFromTable(table, ctx);
     return table;
+  }
+
+  // Ce que le tableau dit des instances : la colonne n'apparaît que si l'export en cite ; les séances à créer (une par type + date, tous projets confondus) et les instances inconnues de Grist
+  // (une par nom d'export) sont celles que le panneau propose de régler d'un clic.
+  function summarizeInstances(rows) {
+    const out = { shown: false, found: 0, create: [], types: [], validated: 0 };
+    const byKey = new Map(), byType = new Map();
+    rows.forEach(row => {
+      const m = row.inst;
+      if (!m || m.state === 'none' || row.state === 'skip') return;
+      out.shown = true;
+      if (m.state === 'found') out.found++;
+      else if (m.state === 'create' && m.validated) out.validated++;
+      else if (m.state === 'create') { if (!byKey.has(m.key)) byKey.set(m.key, { key: m.key, label: m.label, typeName: m.typeName, date: m.date, typeKey: m.typeKey, newType: m.newType, projects: [] }); byKey.get(m.key).projects.push(row.key); }
+      else if (m.state === 'type') { if (!byType.has(m.nName)) byType.set(m.nName, { nName: m.nName, name: m.name, typeKey: m.typeKey, candidates: m.candidates, dates: new Set(), projects: [] }); const t = byType.get(m.nName); t.projects.push(row.key); t.dates.add(m.date); }
+    });
+    out.create = Array.from(byKey.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.label.localeCompare(b.label, 'fr')));
+    out.types = Array.from(byType.values()).map(t => Object.assign(t, { dates: Array.from(t.dates).sort() }));
+    return out;
   }
 
   // Les cellules en anomalie qui disent la même chose que celle-ci (« CTO Innov. 2024 » sur 12 projets) : une seule correction les règle.
@@ -977,14 +1146,16 @@
     return Object.keys(out).length ? out : null;
   }
   function planFromTable(table, ctx) {
-    const phase1 = [], phase2 = [], skipped = [], notReady = [];
+    const phase0 = [], phase1 = [], phase2 = [], skipped = [], notReady = [];
+    const created = new Set(); // séances et instances déjà ajoutées au plan (une séance validée vaut pour tous les projets qui la partagent)
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
     let neededTexts = false; // le plan écrit la description ou le commentaire finance : leurs colonnes de Projets sont à créer avant l'écriture
     let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
-    const neededBailleurs = []; // bailleurs écrits par ce plan : la colonne « Bailleur » de Lignes_OPE (et ces choix) sont à créer avant l'écriture
+    let neededBailleur = false; // le plan écrit des bailleurs : la colonne « Bailleur » de Lignes_OPE (liste de Grands programmes) est à créer ou convertir avant l'écriture
+    const bailleursInconnus = []; // financeurs de l'export absents de la table Grands programmes : non écrits
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -992,6 +1163,23 @@
     const opeRef = new Map(); // N° OPE (clé) -> id existant ou { tmp }
     const programmeId = label => { const p = ctx.programmeList.find(item => item.label === label); return p ? p.id : 0; };
     const structureId = label => { const s = ctx.structureList.find(item => item.label === label); return s ? s.id : 0; };
+    // Séance à rattacher au projet (cellule « Instance rattachée » à écrire) : l'id d'une séance de Grist, ou une référence vers la séance créée par ce plan (dont l'instance, si elle est à créer, passe avant).
+    const seanceRef = row => {
+      const cell = row.cells.inst, m = row.inst;
+      if (!ctx.instance.on || !cell || (cell.state !== 'fill' && cell.state !== 'add') || !cell.v) return null;
+      const known = ctx.instance.seanceByLabel.get(cell.v);
+      if (known) return known.id;
+      if (!m || m.state !== 'create' || !m.validated || cell.v !== m.label) return null;
+      if (!created.has(m.tmp)) {
+        if (m.newType && !created.has(m.typeTmp)) {
+          phase0.push({ table: 'Instances', kind: 'add', tmp: m.typeTmp, fields: { Instances: m.name }, label: `Instance « ${m.name} »` });
+          created.add(m.typeTmp); counts.instancesCreees++;
+        }
+        phase1.push({ table: 'Suivi_Instance', kind: 'add', tmp: m.tmp, fields: { Instance: m.newType ? { tmp: m.typeTmp } : m.type.id, date: unixOfIso(m.date), Numero: '' }, label: `Séance ${m.typeName} du ${m.date}` });
+        created.add(m.tmp); counts.seancesCreees++;
+      }
+      return { tmp: m.tmp };
+    };
     table.rows.forEach(row => {
       const entry = row.entry;
       if (row.state === 'skip') { counts.misDeCote++; skipped.push({ entry, reason: row.decision.reason }); return; }
@@ -1023,14 +1211,14 @@
               counts.reversesEcrits++; neededReverse = true; changed = true;
             }
           }
-          // Bailleur : ajouté à ceux déjà notés (ChoiceList = ['L', ...]) ; la valeur d'avant est gardée pour l'annulation du lot.
+          // Bailleur : ajouté à ceux déjà notés (RefList = ['L', ...]) ; la valeur d'avant est gardée pour l'annulation du lot.
+          if (line.bailleur && line.bailleur.on) line.bailleur.unknown.forEach(name => { if (!bailleursInconnus.includes(name)) bailleursInconnus.push(name); });
           if (line.bailleur && line.bailleur.write) {
-            const fields = writable(ctx, 'Lignes_OPE', { [BAILLEUR_COLUMN]: ['L', ...line.bailleur.g, ...line.bailleur.add] });
+            const fields = writable(ctx, 'Lignes_OPE', { [BAILLEUR_COLUMN]: ['L', ...line.bailleur.gIds, ...line.bailleur.addIds] });
             if (Object.keys(fields).length) {
               if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
-              Object.assign(op.fields, fields); op.before[BAILLEUR_COLUMN] = line.ligne[BAILLEUR_COLUMN] === undefined ? null : line.ligne[BAILLEUR_COLUMN];
-              line.bailleur.add.forEach(b => { if (!neededBailleurs.includes(b)) neededBailleurs.push(b); });
-              counts.bailleursEcrits++; changed = true;
+              Object.assign(op.fields, fields); op.before[BAILLEUR_COLUMN] = line.ligne[BAILLEUR_COLUMN] === undefined ? null : (hasBailleurNames(line.ligne[BAILLEUR_COLUMN]) ? ['L', ...line.bailleur.gIds] : line.ligne[BAILLEUR_COLUMN]);
+              counts.bailleursEcrits++; neededBailleur = true; changed = true;
             }
           }
           if (amount) {
@@ -1045,10 +1233,11 @@
         } else {
           const tmp = 'ope:' + line.key;
           refs.push({ tmp }); opeRef.set(line.key, { tmp });
-          const bailleurs = ctx.withBailleur && line.bailleur ? line.bailleur.e : [];
-          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, bailleurs.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurs] } : {}));
-          if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; bailleurs.forEach(b => { if (!neededBailleurs.includes(b)) neededBailleurs.push(b); }); }
+          const bailleurIds = ctx.withBailleur && line.bailleur ? line.bailleur.eIds : [];
+          if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => { if (!bailleursInconnus.includes(name)) bailleursInconnus.push(name); });
+          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, bailleurIds.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurIds] } : {}));
           if (amount && Object.keys(amount.fields).some(col => col in fields)) { counts.montantsEcrits++; neededAmounts = true; }
+          if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; neededBailleur = true; }
           phase1.push({ table: 'Lignes_OPE', kind: 'add', tmp, fields, label: `OPE ${line.ope}`, entry: entry.key });
           counts.opesCreees++; changed = true;
         }
@@ -1068,6 +1257,7 @@
         if (row.parentId) fields[PARENT_COLUMN] = row.parentId;
         row.lines.forEach(line => { if (line.comment.write) { fields[line.comment.column] = line.comment.edit; neededRank = Math.max(neededRank, line.rank); } });
         fields.comentaire_general_Suivi_projet = row.projectComment.write ? row.projectComment.edit : CREATED_NOTE;
+        { const ref = seanceRef(row); if (ref != null) { fields[SEANCE_COLUMN] = ref; counts.instancesRattachees++; } }
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
         phase2.push({ table: 'Projets', kind: 'add', tmp: 'projet:' + entry.key, fields: writable(ctx, 'Projets', fields), label: entry.name, entry: entry.key });
@@ -1086,6 +1276,7 @@
         row.lines.forEach(line => { if (line.comment.write) { put(line.comment.column, line.comment.edit, project[line.comment.column] == null ? '' : project[line.comment.column]); neededRank = Math.max(neededRank, line.rank); } });
         if (row.projectComment.write) put(PROJECT_COMMENT_COLUMN, row.projectComment.edit, project[PROJECT_COMMENT_COLUMN] == null ? '' : project[PROJECT_COMMENT_COLUMN]);
         // Les lignes à rattacher s'ajoutent à la liste de leur rang (jamais retirées, jamais déplacées d'un rang à l'autre).
+        if (row.cells.inst && row.cells.inst.state === 'fill') { const ref = seanceRef(row); if (ref != null) { put(SEANCE_COLUMN, ref, isEmptyRef(project[SEANCE_COLUMN]) ? 0 : project[SEANCE_COLUMN]); counts.instancesRattachees++; } }
         const toAddByColumn = new Map();
         row.lines.forEach((line, i) => {
           const ref = line.needsLink || line.isNew ? refs[i] : null;
@@ -1108,7 +1299,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleurs, neededTexts, neededChoices };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1123,7 +1314,8 @@
     const out = {};
     Object.keys(fields).forEach(col => {
       const value = fields[col];
-      out[col] = Array.isArray(value) ? value.map(item => (item && typeof item === 'object' && item.tmp ? ids.get(item.tmp) : item)) : value;
+      out[col] = Array.isArray(value) ? value.map(item => (item && typeof item === 'object' && item.tmp ? ids.get(item.tmp) : item))
+        : value && typeof value === 'object' && value.tmp ? ids.get(value.tmp) : value; // une référence simple (Projets.Instance_ratachee) vers une ligne créée dans le même lot
     });
     return out;
   };
@@ -1154,7 +1346,8 @@
       }
       return true;
     };
-    if (await run(plan.phase1)) await run(plan.phase2);
+    // phase0 : les lignes dont d'autres dépendent dans le même temps (une instance créée, que la séance créée juste après référence).
+    if (await run(plan.phase0 || []) && await run(plan.phase1)) await run(plan.phase2);
     return result;
   }
 
@@ -1169,11 +1362,13 @@
     const actions = [], skipped = [], done = [];
     const removeProjects = new Set();
     const restoredRefs = new Map(); // projet -> colonne de rang (Ligne_OPE, Ligne_OPE_2…) -> lignes OPE qu'elle aura une fois les modifications défaites
+    const restoredSeance = new Map(); // projet -> séance rattachée une fois les modifications défaites
     rows.filter(r => r.Operation === 'modif').forEach(row => {
       const current = find(row.Table_modifiee, row.Ligne), after = JSON.parse(row.Apres || '{}'), before = JSON.parse(row.Avant || '{}');
       if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
       if (!rowMatches(current, after)) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
       actions.push(['UpdateRecord', row.Table_modifiee, Number(row.Ligne), before]); done.push(row.id);
+      if (row.Table_modifiee === 'Projets' && SEANCE_COLUMN in before) restoredSeance.set(Number(row.Ligne), Number(before[SEANCE_COLUMN]) || 0);
       if (row.Table_modifiee === 'Projets') slotRanks().forEach(rank => {
         const column = slotColumn(rank);
         if (!(column in before)) return;
@@ -1198,6 +1393,29 @@
         }));
       if (stillUsed) { skipped.push({ row, why: 'encore utilisée par un projet' }); return; }
       actions.push(['RemoveRecord', 'Lignes_OPE', Number(row.Ligne)]); done.push(row.id);
+    });
+    // Séances créées par l'import (30/11/2026) : supprimées si personne n'y a touché, qu'aucun projet restant ne les cite, et qu'aucune donnée de la page Instances n'y est saisie ; puis les
+    // instances créées avec elles, si plus aucune séance ne s'y rattache.
+    const SEANCE_INPUTS = ['Commentaire', 'Heure', 'Salle', 'Option_de_salle', 'Mail_invitation_le', 'Mail_CR_le', 'Liste_des_present_es', 'listes_des_excuses'];
+    const hasValue = value => !(value == null || value === '' || value === 0 || (Array.isArray(value) && refListIds(value).length === 0));
+    const removedSeances = new Set();
+    rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === 'Suivi_Instance').forEach(row => {
+      const current = find('Suivi_Instance', row.Ligne);
+      if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
+      if (!rowMatches(current, JSON.parse(row.Apres || '{}'))) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
+      if (SEANCE_INPUTS.some(col => hasValue(current[col]))) { skipped.push({ row, why: 'séance déjà utilisée dans la page Instances' }); return; }
+      const stillUsed = (tables.Projets || []).some(project => !removeProjects.has(Number(project.id))
+        && (restoredSeance.has(Number(project.id)) ? restoredSeance.get(Number(project.id)) : Number(project[SEANCE_COLUMN]) || 0) === Number(row.Ligne));
+      if (stillUsed) { skipped.push({ row, why: 'encore utilisée par un projet' }); return; }
+      actions.push(['RemoveRecord', 'Suivi_Instance', Number(row.Ligne)]); removedSeances.add(Number(row.Ligne)); done.push(row.id);
+    });
+    rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === 'Instances').forEach(row => {
+      const current = find('Instances', row.Ligne);
+      if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
+      if (!rowMatches(current, JSON.parse(row.Apres || '{}'))) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
+      const stillUsed = (tables.Suivi_Instance || []).some(seance => !removedSeances.has(Number(seance.id)) && Number(seance.Instance) === Number(row.Ligne));
+      if (stillUsed) { skipped.push({ row, why: 'encore utilisée par une séance' }); return; }
+      actions.push(['RemoveRecord', 'Instances', Number(row.Ligne)]); done.push(row.id);
     });
     // Lignes ajoutées dans une autre table (détail des dépenses) : supprimées si personne n'y a touché depuis.
     rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === DETAIL_TABLE).forEach(row => {
@@ -1426,7 +1644,7 @@
     const count = list => (list ? list.length : 0);
     const made = result ? {
       projetsCrees: count(result.ajouts.Projets), projetsCompletes: count(result.modifs.Projets), opesCreees: count(result.ajouts.Lignes_OPE), opesCompletees: count(result.modifs.Lignes_OPE),
-      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, bailleursEcrits: plan.counts.bailleursEcrits || 0, textesEcrits: plan.counts.textesEcrits
+      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, bailleursEcrits: plan.counts.bailleursEcrits || 0, seancesCreees: plan.counts.seancesCreees || 0, instancesRattachees: plan.counts.instancesRattachees || 0, textesEcrits: plan.counts.textesEcrits
     } : null;
     const items = [], problems = [];
     let clean = 0, montantsVerifies = 0, montantsAbsents = 0;
@@ -1456,10 +1674,10 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_DEFAULTS, bailleurLabel, choiceListOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

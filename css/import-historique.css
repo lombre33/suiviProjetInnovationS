@@ -182,7 +182,6 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-banner.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
 .ih-banner.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
 /* Bilan de l'écriture : une phrase d'un bandeau, le détail s'ouvre dessous (hauteur bornée, défilement) sans pousser le tableau. */
-.ih-bilan .ih-toast-x { margin-left:8px; vertical-align:middle; }
 .ih-bilan-detail { margin-top:8px; padding-top:6px; border-top:1px solid currentColor; max-height:40vh; overflow:auto; color:var(--text); }
 .ih-bilan-detail p { margin:6px 0; }
 .ih-bilan-h { font-weight:800; margin:8px 0 4px; }
@@ -387,7 +386,48 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-ln small.ih-bail { display:inline-block; margin-left:.3rem; padding:0 .35rem; border-radius:4px; background:rgba(0,0,0,.07); color:var(--text-muted); font-weight:700; font-size:.68rem; white-space:nowrap; }
 .ih-ln small.ih-bail.is-other { background:var(--ih-maybe-soft, #fff4e5); color:var(--ih-maybe, #b45309); }
 .ih-ln small.ih-bail.is-fill { box-shadow:inset 0 0 0 1px var(--ih-new, #2563eb); }
+.ih-t td.c .v.ih-pend { color:var(--ih-new, #2563eb); font-style:italic; }
+.ih-seances { white-space:nowrap; margin-left:6px; font-weight:700; }
 .ih-bar .ih-fin { flex:0 1 150px; min-width:110px; }
 .ih-bar .ih-fin select { width:100%; min-width:0; }
 .ih-bar .ih-fin.is-on select { border-color:var(--ih-new, #2563eb); font-weight:700; }
 .ih-ln small.ih-rank.is-many { background:rgba(0,0,0,.16); }
+
+/* Bilan de l'écriture (30/11/2026) : une puce « Dernière écriture » dans la barre de filtres (aucune ligne de plus) qui ouvre une bulle flottante, au lieu d'un bandeau qui poussait le
+   tableau vers le bas. En-tête court, compteurs, vérifications d'une ligne chacune, ce qui a été préparé, puis le détail par projet replié. Noms en « ih-pop » / « ih-kpi » : « ih-checks »
+   est déjà le volet des contrôles de l'export. */
+.ih-last { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; font-size:13px; font-weight:700; white-space:nowrap; }
+.ih-last-dot { display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; border-radius:50%; font-size:11px; font-weight:800; color:#fff; background:var(--ih-sure); }
+.ih-last.is-warn .ih-last-dot { background:var(--ih-maybe); }
+.ih-last.is-error .ih-last-dot { background:var(--ih-bad); }
+.ih-last.is-on { box-shadow:inset 0 0 0 2px var(--accent); }
+.ih-pop.ih-banner, .ih-pop.ih-banner.is-ok, .ih-pop.ih-banner.is-warn, .ih-pop.ih-banner.is-error { position:fixed; top:80px; right:12px; left:auto; z-index:124; box-sizing:border-box; width:min(520px,calc(100vw - 24px)); max-height:min(76vh,600px); overflow-y:auto; padding:0 18px 12px; border:1px solid var(--border); border-top:4px solid var(--ih-sure); border-radius:14px; background:var(--surface); color:var(--text); box-shadow:0 18px 48px rgba(10,14,24,.30); font-size:13px; }
+.ih-pop.ih-banner.is-warn { border-top-color:var(--ih-maybe); }
+.ih-pop.ih-banner.is-error { border-top-color:var(--ih-bad); }
+.ih-pop-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 -18px; padding:12px 12px 4px 18px; background:var(--surface); }
+.ih-pop-title { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.ih-pop-title h3 { margin:0; font-size:15px; font-weight:800; }
+.ih-pop-badge { padding:2px 10px; border-radius:999px; font-size:12px; font-weight:800; background:var(--ih-sure-soft); color:var(--ih-sure); }
+.ih-pop.is-warn .ih-pop-badge { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
+.ih-pop.is-error .ih-pop-badge { background:var(--ih-bad-soft); color:var(--ih-bad); }
+.ih-pop-sub { margin:0 0 10px; font-size:12px; color:var(--text-muted); }
+.ih-pop-error { margin:0 0 10px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad); overflow-wrap:anywhere; }
+.ih-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; margin:0 0 10px; }
+.ih-kpi { display:flex; flex-direction:column; gap:1px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-sunken); line-height:1.25; }
+.ih-kpi b { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--text); }
+.ih-kpi span { font-size:12px; color:var(--text-muted); }
+.ih-kpi.is-zero b { color:var(--text-faint); }
+.ih-pop-checks, .ih-notes { list-style:none; margin:0 0 10px; padding:0; display:flex; flex-direction:column; gap:5px; }
+.ih-pop-checks li { display:flex; gap:8px; align-items:baseline; line-height:1.4; }
+.ih-chk { flex:none; width:14px; text-align:center; font-weight:800; color:var(--ih-sure); }
+.ih-pop-checks .is-warn .ih-chk { color:var(--ih-maybe); }
+.ih-pop-checks .is-warn { color:var(--ih-maybe); }
+.ih-notes { padding-top:8px; border-top:1px solid var(--border); font-size:12.5px; color:var(--text-muted); }
+.ih-notes li { padding-left:12px; position:relative; line-height:1.4; }
+.ih-notes li::before { content:'•'; position:absolute; left:0; }
+.ih-notes .is-warn { color:var(--ih-maybe); font-weight:700; }
+.ih-q { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:2px; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:11px; font-weight:800; cursor:help; vertical-align:middle; }
+.ih-pop .ih-bilan-h { margin:6px 0 4px; font-size:11.5px; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
+.ih-pop .ih-bilan-detail { margin-top:6px; padding-top:6px; border-top:1px solid var(--border); max-height:240px; }
+.ih-pop-more { margin:4px 0 0; }
+.ih-pop-foot { margin:10px 0 0; text-align:right; }

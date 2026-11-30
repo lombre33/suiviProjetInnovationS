@@ -238,7 +238,50 @@
       assertTrue(!saved || !saved.json, 'le brouillon gardé dans le navigateur est vidé');
     });
 
-    it('le bilan survit à un rechargement de la page et se ferme d\'un clic ; une nouvelle écriture le remplace', async function () {
+    it('le bilan est une bulle « Dernière écriture » ouverte depuis la barre de filtres : rien dans la page ne pousse le tableau vers le bas ; elle s\'ouvre après l\'écriture, se ferme d\'un clic ailleurs ou d\'Échap et se rouvre par la puce', async function () {
+      nextId = 1;
+      await setup([exportLine('P1 simple', 'O-1')]);
+      await writeAll();
+      const pill = document.querySelector('.ih-last');
+      assertTrue(!!pill && pill.closest('.ih-bar') !== null, 'la puce est dans la barre de filtres existante (pas une ligne de plus)');
+      assertEqual(document.querySelectorAll('.ih-banner').length, 1, 'un seul élément « bandeau » : la bulle');
+      const pop = document.querySelector('.ih-banner.ih-pop');
+      assertTrue(!!pop && pop.id === 'ih-bilan-pop', 'la bulle est ouverte d\'elle-même après l\'écriture');
+      assertFalse(!!document.querySelector('.ih-root > .ih-banner:not(.ih-pop)'), 'aucun bandeau dans le flux de la page');
+      assertEqual(pill.getAttribute('aria-expanded'), 'true');
+      // Échap la ferme, la puce la rouvre.
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertFalse(!!document.querySelector('#ih-bilan-pop'), 'Échap ferme la bulle'); assertEqual(document.querySelector('.ih-last').getAttribute('aria-expanded'), 'false');
+      click(document.querySelector('.ih-last'));
+      assertTrue(!!document.querySelector('#ih-bilan-pop'), 'la puce rouvre la bulle');
+      // Un clic ailleurs la ferme ; un clic dedans non.
+      click(document.querySelector('#ih-bilan-pop .ih-pop-head'));
+      assertTrue(!!document.querySelector('#ih-bilan-pop'), 'un clic dans la bulle ne la ferme pas');
+      click(document.querySelector('.ih-bar'));
+      assertFalse(!!document.querySelector('#ih-bilan-pop'), 'un clic ailleurs ferme la bulle');
+      assertTrue(!!document.querySelector('.ih-last'), 'le bilan reste atteignable par la puce');
+    });
+
+    it('la bulle est rangée : en-tête court, compteurs, une vérification par ligne ; le détail par projet est replié et la bulle ne dit pas « où sont les montants » en un paragraphe mais dans une bulle d\'aide « ? »', async function () {
+      nextId = 1;
+      await setup([exportLine('P1 simple', 'O-1')]);
+      await writeAll();
+      const pop = document.querySelector('#ih-bilan-pop');
+      assertEqual(pop.querySelector('h3').textContent, 'Dernière écriture'); assertIncludes(pop.querySelector('.ih-pop-badge').textContent, 'Écrit');
+      const tiles = Array.from(pop.querySelectorAll('.ih-kpi')).map(el => el.textContent.trim().replace(/\s+/g, ' '));
+      assertDeepEqual(tiles, ['1 projet créé', '0 projet complété', '1 ligne OPE créée', '0 ligne OPE complétée'], 'quatre compteurs, les autres seulement quand ils servent');
+      assertTrue(pop.querySelectorAll('.ih-pop-checks li').length >= 3, 'une ligne par vérification');
+      assertIncludes(pop.querySelector('.ih-pop-checks').textContent, 'Plus aucun projet à régler sur 1');
+      assertFalse(!!pop.querySelector('.ih-bilan-detail'), 'le détail par projet est replié');
+      assertFalse(pop.textContent.includes('Où sont les montants ?'), 'plus de paragraphe d\'explication permanent');
+      const help = pop.querySelector('.ih-q');
+      assertTrue(!!help, 'bulle d\'aide « ? » sur la ligne des montants'); assertIncludes(help.getAttribute('title'), 'Lignes_OPE'); assertIncludes(help.getAttribute('title'), 'Montant attribué');
+      click(pop.querySelector('[data-ih-bilan-detail]'));
+      const detail = document.querySelector('#ih-bilan-pop .ih-bilan-detail');
+      assertIncludes(detail.textContent, 'P1 simple'); assertIncludes(detail.textContent, 'Montant attribué');
+    });
+
+    it('le bilan survit à un rechargement de la page (puce dans la barre, bulle fermée) et se masque d\'un clic ; une nouvelle écriture le remplace', async function () {
       nextId = 1;
       await setup([exportLine('P1 simple', 'O-1')]);
       await writeAll();
@@ -247,18 +290,21 @@
       // Rechargement de la page : plus rien en mémoire, le tableau relu, mais le bilan du navigateur est là.
       const stored = localStorage.getItem('suiviProjetInnovationS:importBilan');
       assertTrue(!!stored, 'le bilan est gardé dans le navigateur');
-      P().state.result = null; P().state.bilan = null;
+      P().state.result = null; P().state.bilan = null; P().state.bilanPop = false;
       await P().load();
       assertTrue(!!P().state.bilan, 'retrouvé à la réouverture');
+      assertTrue(!!document.querySelector('.ih-bar .ih-last'), 'la puce « Dernière écriture » est dans la barre');
+      assertFalse(!!document.querySelector('.ih-bilan'), 'bulle fermée après un rechargement : rien ne s\'affiche de plus');
+      click(document.querySelector('.ih-last'));
       const banner = document.querySelector('.ih-bilan');
-      assertTrue(!!banner, 'le bandeau « Dernière écriture » est affiché');
+      assertTrue(!!banner, 'la bulle « Dernière écriture » s\'ouvre d\'un clic');
       assertIncludes(banner.textContent, 'Dernière écriture'); assertIncludes(banner.textContent, '1 projet créé'); assertIncludes(banner.textContent, 'le projet écrit est bien « déjà à jour »');
       click(banner.querySelector('[data-ih-bilan-detail]'));
-      assertIncludes(document.querySelector('.ih-bilan-detail').textContent, 'Lignes_OPE', 'le détail dit où sont les montants');
-      assertIncludes(document.querySelector('.ih-bilan-detail').textContent, 'Montant attribué');
       assertIncludes(document.querySelector('.ih-bilan-detail').textContent, 'P1 simple');
       click(document.querySelector('[data-ih-bilan-close]'));
-      assertFalse(!!document.querySelector('.ih-bilan'), 'fermé');
+      assertFalse(!!document.querySelector('.ih-bilan'), 'fermée'); assertTrue(!!localStorage.getItem('suiviProjetInnovationS:importBilan'), 'fermer la bulle garde le bilan');
+      click(document.querySelector('.ih-last')); click(document.querySelector('[data-ih-bilan-clear]'));
+      assertFalse(!!document.querySelector('.ih-last'), 'masqué : plus de puce');
       assertEqual(localStorage.getItem('suiviProjetInnovationS:importBilan'), null, 'effacé du navigateur');
     });
   });
