@@ -986,19 +986,32 @@
       assertEqual(P().state.decisions.get(key), undefined);
     });
 
-    it('le bouton d\'écriture reste grisé tant qu\'il reste une anomalie, puis tant que le tableau n\'est pas relu ; rien n\'est écrit avant le clic', async function () {
+    it('écriture partielle (30/11/2026, Antoine : « oui ») : « Écrire » reste actif tant qu\'un projet est prêt, même s\'il reste du rouge ; la fenêtre dit combien de projets ne seront pas écrits ; la case « relu » reste obligatoire ; rien n\'est écrit avant le clic', async function () {
       await setup();
-      assertTrue(byId('ih-write').disabled); assertTrue(byId('ih-ack').disabled, 'la case « relu » attend la fin des anomalies');
-      fixAll();
-      assertFalse(byId('ih-ack').disabled); assertTrue(byId('ih-write').disabled);
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Prêt à écrire');
+      const t = P().state.table;
+      assertEqual(t.todo, 3, '3 projets à régler au départ'); assertTrue(t.ready >= 1, 'et au moins un projet prêt');
+      assertFalse(byId('ih-write-open').disabled, 'actif : des projets sont prêts, ceux à régler ne sont simplement pas écrits');
+      assertIncludes(byId('ih-write-open').title, 'ne sont pas écrits');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler ne seront pas écrits');
+      assertFalse(byId('ih-ack').disabled, 'la case « relu » est disponible malgré le rouge');
+      assertTrue(byId('ih-write').disabled, 'l\'écriture attend la case « relu »');
       byId('ih-ack').checked = true; fire(byId('ih-ack'), 'change');
       assertFalse(byId('ih-write').disabled);
-      assertIncludes(byId('ih-write').textContent, 'Écrire 9 actions');
+      assertIncludes(byId('ih-write').textContent, `Écrire ${t.plan.actionCount} action`);
+      assertIncludes(byId('ih-write-modal').textContent, '3 projets restent à régler : ils ne sont pas écrits');
       assertEqual(writeCalls().length, 0, 'aucune écriture');
-      fixCell(KEY.fictif + '|prog', 'FARE');
+      fixCell(KEY.fictif + '|prog', '__none');
       assertFalse(byId('ih-ack').checked, 'une correction demande de relire');
       assertTrue(byId('ih-write').disabled);
+    });
+
+    it('un bouton inactif se voit inactif : « Écrire » est grisé (avec la raison au survol) quand rien n\'est prêt, jamais bleu plein sans effet', async function () {
+      await setup({ journal: JOURNAL.filter(row => row.Projet === 'Un tout autre libellé') });
+      const t = P().state.table;
+      assertEqual(t.ready, 0); assertTrue(t.todo > 0);
+      assertTrue(byId('ih-write-open').disabled, 'rien n\'est prêt : rien à écrire');
+      assertIncludes(byId('ih-write-open').title, 'Rien n\'est prêt à être écrit');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Rien à écrire pour l\'instant');
     });
 
     it('un N° OPE partagé par deux projets dans l\'export (OPE RH) : les deux projets sont gardés, la ligne OPE est créée une seule fois', async function () {
@@ -1229,8 +1242,8 @@
 
     it('« Écrire N actions… » ouvre une fenêtre de confirmation (récapitulatif + case « relu ») ; Retour la ferme sans rien écrire ; seule la case débloque l\'écriture', async function () {
       await setup();
-      assertTrue(byId('ih-write-open').disabled, 'grisé tant qu\'il reste des projets à régler');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Écriture possible quand plus rien n\'est à régler');
+      assertFalse(byId('ih-write-open').disabled, 'actif : un projet est prêt (écriture partielle), les projets à régler ne sont simplement pas écrits');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler ne seront pas écrits');
       fixAll();
       assertFalse(byId('ih-write-open').disabled);
       assertIncludes(byId('ih-write-open').textContent, 'Écrire 4 projets…', 'le bouton parle en projets, comme le reste de la page');

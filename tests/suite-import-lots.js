@@ -618,6 +618,40 @@
       assertEqual(lots[0].Statut, 'Valide'); assertTrue(!!lots[0].Lot_journal);
     });
 
+    // Écriture partielle (30/11/2026, Antoine : « oui, écriture partielle ») : « Écrire » envoie les projets prêts ; les projets à régler ne sont pas touchés, l'envoi reste à valider.
+    it('écriture partielle : un projet à régler n\'est pas écrit, l\'autre l\'est, l\'envoi reste « A valider » ; une fois le projet réglé, un second « Écrire » le complète et valide l\'envoi', async function () {
+      const rows = twoProjects(T2);
+      rows.filter(r => r.Projet === 'Autre projet').forEach(r => { r.Structure = 'XX-INCONNUE'; });
+      await setup(rows);
+      assertEqual(P().state.table.todo, 1); assertEqual(P().state.table.ready, 1);
+      assertFalse(byId('ih-write-open').disabled, 'actif malgré le projet à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '1 projet à régler ne sera pas écrit');
+      click(byId('ih-write-open'));
+      assertIncludes(byId('ih-write-modal').textContent, '1 projet reste à régler : il n\'est pas écrit');
+      const ack = () => { const box = byId('ih-ack'); box.checked = true; fire(box, 'change'); };
+      window.__TEST_CALLS__.length = 0;
+      ack(); click(byId('ih-write'));
+      await waitFor(() => window.__TEST_CALLS__.some(c => c.table === 'Import_Journal'), 'journal écrit');
+      await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+      assertIncludes(document.querySelector('.ih-banner').textContent, 'Écrit'); assertIncludes(document.querySelector('.ih-banner').textContent, '1 projet reste à régler');
+      assertDeepEqual((await grist('Lignes_OPE')).map(l => l.N_OPE).sort(), ['OPE-A', 'OPE-B'], 'les lignes OPE du projet prêt seulement : rien pour « Autre projet »');
+      assertTrue((await grist('Projets')).every(p => p.Projet !== 'Autre projet'), 'le projet à régler n\'est pas créé');
+      assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider', 'l\'envoi reste ouvert : un projet n\'est pas écrit');
+      assertEqual(P().state.table.todo, 1, 'le projet reste à régler dans le tableau');
+      // Réglé (structure non renseignée sur ses deux lignes OPE), il s'écrit au second « Écrire » ; l'envoi est alors validé.
+      ['OPE-C', 'OPE-D'].forEach(ope => {
+        document.querySelector(`[data-ih-cell="autre projet|s|${ope}"]`).click();
+        const select = document.querySelector(`[data-ih-in="autre projet|s|${ope}"]`); select.value = '__none'; fire(select, 'change');
+        document.querySelector('[data-ih-edit-ok]').click();
+      });
+      assertEqual(P().state.table.todo, 0); assertEqual(P().state.table.ready, 1);
+      window.__TEST_CALLS__.length = 0;
+      click(byId('ih-write-open')); ack(); click(byId('ih-write'));
+      await waitFor(() => window.__TEST_CALLS__.some(c => c.table === 'Import_Lots' && c.type === 'UpdateRecord'), 'envoi validé');
+      assertEqual((await grist('Import_Lots'))[0].Statut, 'Valide');
+      assertDeepEqual((await grist('Lignes_OPE')).map(l => l.N_OPE).sort(), ['OPE-A', 'OPE-B', 'OPE-C', 'OPE-D']);
+    });
+
     it('un deuxième envoi identique, après validation, n\'a rien à écrire ; un consommé qui bouge n\'écrit que cette valeur', async function () {
       await setup(sendRows(T2));
       const ack = () => { const box = byId('ih-ack'); box.checked = true; fire(box, 'change'); };

@@ -528,20 +528,30 @@
   // Un choix dans une liste est montré en LISTE OUVERTE (toutes les valeurs d'un coup, grande, lisible) dans le panneau d'édition : il ne s'applique qu'au clic sur Valider
   // (ou Entrée, ou double-clic sur une valeur). Rien n'est sélectionné d'avance quand la case n'a pas de valeur déjà choisie.
   // Les entrées sont [valeur, libellé HTML], ou { group: 'titre', items: [...] } pour un groupe titré (suggestion, puis tous les autres).
+  // Champ de recherche des longues listes (30/11/2026, Antoine : « il me faut un champ de texte pour sélection dynamique sinon impossible à trouver ») : à partir de SEARCH_MIN valeurs,
+  // le <select> porte data-ss et SearchSelect (composant) lui ajoute un champ qui filtre ses options ; le <select> reste la source de vérité.
+  const SEARCH_MIN = global.SearchSelect ? global.SearchSelect.MIN_OPTIONS : 10;
+  const optionCount = options => options.reduce((n, o) => n + (o.group ? o.items.length : 1), 0);
+  const searchAttr = (options, mode) => (optionCount(options) >= SEARCH_MIN ? ` data-ss="${mode}"` : '');
   const listbox = (attrs, options, selected) => {
     const rows = options.reduce((n, o) => n + (o.group ? o.items.length + 1 : 1), 0);
     const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
-    return `<select size="${Math.min(Math.max(rows, 3), 9)}" ${attrs}>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
+    return `<select size="${Math.min(Math.max(rows, 3), 9)}"${searchAttr(options, 'open')} ${attrs}>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
   };
   // Liste FERMÉE (30/11/2026, Antoine : « trop long d'avoir la dropdown déjà ouverte ») : pour les longues listes (programmes, structures, statuts), le panneau ne montre qu'une
   // ligne ; un clic l'ouvre. Le premier choix est une invite grisée : tant qu'on n'a rien choisi, Valider reste indisponible.
   const closedList = (attrs, options, selected, placeholder) => {
     const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
-    return `<select ${attrs}><option value=""${selected == null ? ' selected' : ''} disabled hidden>${esc(placeholder)}</option>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
+    return `<select${searchAttr(options, 'closed')} ${attrs}><option value=""${selected == null ? ' selected' : ''} disabled hidden>${esc(placeholder)}</option>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
   };
   // Raccourcis de la suggestion : de grands boutons au-dessus de la liste fermée ; cliquer l'un choisit la valeur correspondante dans la liste (rien n'est appliqué avant Valider).
   const quickPicks = quicks => `<div class="ih-quick" role="group" aria-label="Suggestions">${quicks.map(q => `<button type="button" class="ih-quick-btn" data-ih-quick="${esc(q.value)}" aria-pressed="false"><b>${q.title}</b><small>${q.note}</small></button>`).join('')}</div>`;
   // La ligne de l'export est rapprochée d'un projet de Grist (confirmé, ou piste « nom proche ») : c'est lui que les cases comparent.
+  // Nom complet de la structure à côté de son acronyme quand il est rempli dans Structures (30/11/2026, Antoine : « « CRPP — Centre de Recherche Paul Pascal » ») : suggestion, liste, recherche.
+  const structureShown = label => {
+    const found = label && state.ctx && state.ctx.structureList ? state.ctx.structureList.find(item => item.label === label) : null;
+    return found && found.full && found.full !== label ? `${label} — ${found.full}` : label;
+  };
   const hasGristProject = row => !!row.target || (row.state === 'tbd' && !!row.match.projectId);
   // Commentaire saisi dans le panneau (30/11/2026, Antoine : « pouvoir ajouter un commentaire, par exemple sur la ligne OPE dans ma cellule commentaire OPE, depuis le panneau de revue ») :
   // un champ texte sous la valeur. Il s'écrit dans la colonne de l'équipe, jamais dans celle du commentaire d'UB Invest ; il suit le brouillon (Ctrl+Z) et part à « Écrire ».
@@ -564,13 +574,15 @@
       if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet (celui de Grist n\'est pas touché)'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
       control = listbox(attrs, choices, null);
     } else if (options && options.length) {
-      const all = options.map(o => [o, esc(o)]), near = cell.state === 'bad' && cell.hint ? options.find(o => o === cell.hint) : null;
+      // Une structure se retrouve par son nom complet autant que par son acronyme (la valeur écrite reste l'acronyme) : le nom suit l'acronyme dans la liste, et la recherche le lit.
+      const shownOf = o => esc(cell.kind === 's' ? structureShown(o) : o);
+      const all = options.map(o => [o, shownOf(o)]), near = cell.state === 'bad' && cell.hint ? options.find(o => o === cell.hint) : null;
       const placeholder = `Choisir dans la liste (${options.length})…`;
       if (near) {
         // Valeur inconnue avec un libellé proche (30/11/2026) : la suggestion passe EN HAUT (boutons, puis premier groupe de la liste) ; pour un programme, on propose aussi de renommer
         // celui de Grist comme UB Invest l'appelle. Rien n'est présélectionné : choisir la suggestion reste un geste, puis Valider.
         const programme = cell.kind === 'prog' && state.ctx.canRename ? state.ctx.programmeList.find(p => p.label === near) : null;
-        const top = [[near, `${esc(near)} · suggestion`]], quicks = [{ value: near, title: esc(near), note: programme ? 'Suggestion : le libellé le plus proche dans Grist' : 'Suggestion : le libellé le plus proche' }];
+        const top = [[near, `${shownOf(near)} · suggestion`]], quicks = [{ value: near, title: shownOf(near), note: programme ? 'Suggestion : le libellé le plus proche dans Grist' : 'Suggestion : le libellé le plus proche' }];
         if (programme && cell.e) {
           top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(cell.e)} », comme UB Invest`]);
           quicks.push({ value: `__rename:${programme.id}`, title: 'Renommer comme UB Invest', note: `Le programme de Grist « ${esc(near)} » devient « ${esc(cell.e)} » (annulable)` });
@@ -594,7 +606,7 @@
     if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
     if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
-    if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.hint)}</small>` : ''}`;
+    if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
     return html;
   }
   const cellTitle = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
@@ -740,7 +752,7 @@
       const editing = state.editing === line.id;
       const c = line.cell, conflict = line.conflict && !line.conflict.resolved;
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `<small class="ih-rank" title="Rang de la ligne dans le projet">OPE ${line.rank}</small> ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>`
-          + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.hint)}</small>` : ''}` : '')
+          + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.edit)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
@@ -789,7 +801,7 @@
       facts = editFact('Projet', esc(row.entry.name))
         + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)));
-      if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.hint}` : ''}`;
+      if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.kind === 's' ? structureShown(cell.hint) : cell.hint}` : ''}`;
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
       }
@@ -852,9 +864,15 @@
     });
     const status = panel.querySelector('[data-ih-type="status"]');
     if (status) toggleStatusBlocks(panel, status.value);
+    if (global.SearchSelect) global.SearchSelect.enhanceAll(panel);
     syncEditOk(); syncQuick(panel);
+    // Le focus va au champ de recherche de la liste quand il y en a un (la liste fermée ne s'ouvre qu'au clic, à la frappe ou avec ↓) ; « Autre projet… » déjà retenu : à sa liste.
     const first = panel.querySelector('[data-ih-in]');
-    if (first) first.focus({ preventScroll: true });
+    const SS = global.SearchSelect;
+    const deep = status && status.value === 'other' ? panel.querySelector('.ih-edit-other') : status && status.value === 'child' ? panel.querySelector('.ih-edit-child') : null;
+    if (SS && deep && SS.focusIn(deep)) { /* focus donné */ }
+    else if (first && first.closest && first.closest('.ih-ss')) first.closest('.ih-ss').querySelector('.ih-ss-input').focus({ preventScroll: true });
+    else if (first) first.focus({ preventScroll: true });
     placeEditPanel();
   }
   function closeEdit() {
@@ -876,6 +894,7 @@
     if (panel && control.getAttribute('data-ih-type') === 'status') { toggleStatusBlocks(panel, control.value); }
     editHint('');
     syncEditOk(); syncQuick(panel);
+    if (global.SearchSelect) global.SearchSelect.refresh(panel);
     placeEditPanel();
   }
   // « + Créer la structure » (30/11/2026, Antoine : « moyen de créer la structure, quitte à faire apparaître une modale dédiée ») : ouvre la fenêtre de l'Annuaire
@@ -1011,7 +1030,9 @@
   function footNote() {
     const t = state.table;
     if (!t) return '';
-    return t.left ? 'Écriture possible quand plus rien n\'est à régler.' : !t.plan.actionCount ? 'Rien à écrire : tout est déjà à jour dans Grist.' : 'Prêt à écrire.';
+    if (!t.plan.actionCount) return t.todo ? `Rien à écrire pour l'instant : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Rien à écrire : tout est déjà à jour dans Grist.';
+    // Écriture partielle (30/11/2026, Antoine : « oui, écriture partielle ») : « Écrire » envoie les projets prêts ; ceux qui restent à régler ne sont pas touchés.
+    return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Prêt à écrire.';
   }
   // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
   function historyButtonsHtml() {
@@ -1023,12 +1044,12 @@
 
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
-    const blocked = !!t.left || !plan.actionCount;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
+    const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
-      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>${label}</button></div></div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${t.ready} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
         <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
         <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
@@ -1311,7 +1332,7 @@
       const e = r.value;
       const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
       if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
-      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
+      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.projetsRestants ? ` <b>${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')}</b> : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.` : ''}${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
@@ -1600,7 +1621,7 @@
 
   async function write() {
     const t = state.table;
-    if (state.writing || !t || t.left || !t.plan.actionCount) return;
+    if (state.writing || !t || !t.plan.actionCount) return;
     if (Date.now() - state.readAt > TABLE_MAX_AGE_MS) {
       // Grist a pu changer depuis la lecture : on relit, on garde les corrections, et on demande une nouvelle relecture avant d'écrire.
       try { state.rows = await CoreGrist.getTable(L.SOURCE_TABLE); await readGrist(); analyse(); state.result = { kind: 'error', message: 'Le tableau datait de plus de 10 minutes : il vient d\'être relu depuis Grist. Vérifie-le, puis écris.' }; }
@@ -1620,9 +1641,10 @@
       const result = await L.execute(t.plan, io());
       result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
+      result.projetsRestants = t.todo; // écriture partielle : les projets à régler ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
       written = !result.error;
-      if (written) {
+      if (written && !t.todo) {
         try { await validateLots(t, result); }
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'validation des lots', table: L.LOTS_TABLE }); }
       }
@@ -1630,7 +1652,8 @@
     state.writing = false; state.ack = false; state.confirmWrite = false;
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.
-    if (written) { state.decisions = new Map(Array.from(state.decisions).filter(([, d]) => d.mode !== 'new')); state.hist = histEmpty(); }
+    // Écriture partielle : seuls les projets réellement écrits oublient leur « nouveau projet » ; un projet resté à régler garde son choix.
+    if (written) { const kept = new Set(t.rows.filter(row => row.state !== 'skip' && (row.state === 'tbd' || row.anomalies)).map(row => row.key)); state.decisions = new Map(Array.from(state.decisions).filter(([key, d]) => d.mode !== 'new' || kept.has(key))); state.hist = histEmpty(); }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE);
     await load();
     notifyChanged();
@@ -1796,7 +1819,7 @@
     } else if (target.id === 'ih-ack') {
       state.ack = target.checked;
       const btn = $('ih-write');
-      if (btn) btn.disabled = !target.checked || !!state.table.left || !state.table.plan.actionCount;
+      if (btn) btn.disabled = !target.checked || !state.table.plan.actionCount;
     }
   }
 
@@ -1848,6 +1871,11 @@
     }
     if (target.closest('[data-ih-info-close]')) { closeInfo(); return; }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
+    if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
+      // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.
+      const select = target.closest('select'), panel = target.closest('.ih-edit');
+      if (select && select.getAttribute('data-ih-type') === 'status') global.SearchSelect.focusIn(panel.querySelector(select.value === 'other' ? '.ih-edit-other' : select.value === 'child' ? '.ih-edit-child' : '.ih-none'));
+    }
     if (target.closest('select, input, label, [data-dp-open]')) return;
     const cell = target.closest('[data-ih-cell]');
     if (cell) {
@@ -1948,6 +1976,7 @@
     root.addEventListener('keydown', onKeydown);
     root.addEventListener('toggle', onToggle, true);
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select, .ih-edit [data-ih-quick]')) applyEdit(); });
+    root.addEventListener('ss-layout', () => { if (state.editing) placeEditPanel(); }); // une liste de recherche s'ouvre ou se réduit : le panneau change de hauteur
     root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); }, true);
     global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); });
   }
