@@ -540,6 +540,23 @@
       assertEqual(P().state.entries.length, 2, 'rétablir remet tout');
     });
 
+    it('vider la file d\'attente n\'est pas définitif pour les choix de tri : Ctrl+Z les rend, et « Rétablir » l\'envoi remet le projet avec son choix', async function () {
+      await setup(twoProjects(T2));
+      click(document.querySelector('[data-ih-cell="autre projet|status"]'));
+      const select = document.querySelector('[data-ih-in="autre projet|status"]'); select.value = 'skip'; fire(select, 'change');
+      assertEqual(P().state.decisions.size, 1, 'un projet écarté à la main');
+      click(byId('ih-queue-clear')); click(byId('ih-queue-clear-confirm'));
+      await waitFor(() => document.querySelector('[data-ih-restore]'), 'file vidée');
+      assertEqual(P().state.decisions.size, 0, 'les choix de tri sont oubliés avec la file');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      assertEqual(P().state.decisions.size, 1, 'Ctrl+Z rend le choix, même sans tableau affiché');
+      assertIncludes(document.querySelector('.ih-actions-bar .ih-note').textContent, 'Annulé : choix de tri des projets de la file vidée');
+      click(document.querySelector('[data-ih-restore]'));
+      await waitFor(() => document.querySelector('[data-ih-refuse]'), 'envoi rétabli');
+      assertEqual(P().state.entries.length, 2);
+      assertTrue(!!document.querySelector('.ih-tr.is-skip'), 'le projet écarté l\'est toujours : le choix n\'a pas été perdu');
+    });
+
     it('retirer un projet de la file : choisi dans la cellule de statut, confirmé, les autres projets restent ; « Les remettre » le rétablit', async function () {
       await setup(twoProjects(T2));
       assertEqual(P().state.entries.length, 2);

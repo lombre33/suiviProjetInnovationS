@@ -1036,6 +1036,16 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   (ou d'un clic sur ✕). **Pied de page** (tout en **projets**, chacun compté une seule fois) : « **N projets** : R à régler · K à écrire · J déjà à jour · E écartés » (un segment à 0 est omis ; « rien à régler » à la place de R quand tout est réglé) + « Prochaine ↓ » à gauche ; à droite, la note et **« Écrire K projets… »**, qui ouvre une
   **fenêtre de confirmation** (« Prêt à écrire : K projets, soit A actions dans Grist », détail, case « J'ai relu le tableau », puis « Écrire A actions dans Grist » : le nombre d'**actions**, les écritures dans Grist, n'apparaît que là). Les puces de filtre suivent la même partition (Tous = À régler + Ajouts + Modifications + Inchangés + Écartés ; un projet à régler n'est que dans « À régler », même s'il est à créer) ; `buildTable` expose `projects`, `todo`, `okAdd`, `okMod`, `okSame`, `skip`, `ready`. Le résumé à droite du bandeau ne compte que les lignes d'export et les N° OPE ; Retour, Échap ou un clic sur le fond la
   ferment sans rien écrire. Les lots écrits et l'import BO restent des volets dans la page.
+- **Annuler / rétablir dans le tableau d'import** (30/11/2026, demande urgente d'Antoine : un mauvais clic l'avait obligé à tout vider). Chaque correction
+  ou choix de tri (valeur d'une cellule, nature d'une décision, statut, « autre projet », OPE déjà reliée, « appliquer aux autres » = une seule étape) est
+  une étape de `state.hist` (100 au plus ; copie de `state.edits` et `state.decisions` avant le changement, `recordChoices`). **Ctrl+Z** annule, **Ctrl+Y** ou
+  **Ctrl+Maj+Z** rétablit (Cmd sur Mac) ; deux boutons ↶ ↷ à côté de « Prochaine » font de même (infobulle : ce qui sera annulé). Un message de 4,5 s à la
+  place de la note du pied de page dit ce qui a été annulé (« Rien à annuler » sinon). Un champ de texte (recherche, éditeur de cellule ouvert) garde son
+  propre Ctrl+Z ; pas pendant l'écriture ni la fenêtre de confirmation. **« Repartir de zéro »**, **« Vider la file d'attente »** et **« Retirer de la
+  file »** (qui oublient des choix de tri) sont des étapes : Ctrl+Z rend les choix (le brouillon de Grist est réécrit). Annuler n'écrit rien dans
+  `Projets` ni `Lignes_OPE` (seuls les choix de tri bougent). La pile n'est gardée que le temps de la séance (rechargement : le brouillon revient, pas
+  la pile) et se vide après « Écrire ». Correctif lié : oublier des choix met aussitôt le brouillon à jour (sinon le rechargement qui suit le relisait et
+  les ressuscitait).
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date

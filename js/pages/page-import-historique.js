@@ -36,12 +36,12 @@
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
-      prepared: [], preparedHidden: false, preparedTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
+      prepared: [], preparedHidden: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
   function resetState() {
-    clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer);
+    clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
     try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
@@ -149,11 +149,13 @@
     } catch (err) { console.warn('Import : brouillon illisible, ignoré :', err); }
   }
   async function clearDraft() {
-    state.edits = new Map(); state.decisions = new Map(); state.ack = false; state.draft.confirm = false;
+    recordChoices('tous les choix de tri (« Repartir de zéro »)', () => { state.edits = new Map(); state.decisions = new Map(); });
+    state.ack = false; state.draft.confirm = false;
     if (state.entries.length) recompute();
     writeLocalDraft('');
     await flushDraft();
     render();
+    flash('Choix de tri oubliés. Ctrl+Z les rétablit.');
   }
   // Menu ⋯ Outils : « Repartir de zéro » et sa confirmation. La ligne d'état garde le nombre de choix enregistrés et, surtout, l'échec d'enregistrement.
   function draftMenuHtml() {
@@ -172,6 +174,77 @@
   function recompute() {
     state.table = L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now() });
     scheduleDraft();
+  }
+
+  // ----------------------------------------------------------------------------------------------------------
+  // Annuler / rétablir (30/11/2026, demande urgente d'Antoine : un mauvais clic l'a obligé à « tout vider »). Chaque correction ou choix du tableau
+  // (valeur d'une cellule, nature, statut, projet relié, conflit, « appliquer aux autres », oubli des choix) est une étape ; Ctrl+Z annule la dernière,
+  // Ctrl+Y ou Ctrl+Maj+Z la rétablit, sur 100 étapes. Seuls les choix de tri sont concernés (rien n'est écrit dans Grist avant « Écrire ») : on garde
+  // une copie des deux tables de choix (state.edits, state.decisions) avant chaque changement. La pile vit le temps de la séance ; « Écrire » la vide.
+  // ----------------------------------------------------------------------------------------------------------
+  const HIST_MAX = 100;
+  const cloneChoices = () => ({ edits: new Map(state.edits), decisions: new Map(Array.from(state.decisions, ([key, value]) => [key, value && typeof value === 'object' ? Object.assign({}, value) : value])) });
+  const choicesKey = choices => JSON.stringify([Array.from(choices.edits), Array.from(choices.decisions)]);
+  const histEmpty = () => ({ past: [], future: [] });
+  // Exécute `change` (qui modifie edits / decisions) ; si quelque chose a bougé, l'état d'avant devient une étape annulable et « rétablir » repart de zéro.
+  function recordChoices(label, change) {
+    const before = cloneChoices(), key = choicesKey(before);
+    const result = change();
+    if (choicesKey(cloneChoices()) !== key) {
+      state.hist.past.push({ label, snap: before });
+      if (state.hist.past.length > HIST_MAX) state.hist.past.shift();
+      state.hist.future = [];
+    }
+    return result;
+  }
+  // Libellé d'une étape pour le message et l'infobulle : « Programme de « Projet X » ».
+  function choiceLabel(editor) {
+    const id = editor.getAttribute('data-ih-in') || '', type = editor.getAttribute('data-ih-type') || '', key = editor.getAttribute('data-ih-row') || id.split('|')[0];
+    const row = state.table && state.table.rows.find(item => item.key === key), name = row ? ` de « ${row.entry.name} »` : '';
+    if (type === 'status' || type === 'other') return 'statut' + name;
+    if (type === 'conflict') return 'choix d\'une OPE déjà reliée' + name;
+    if (type === 'kind') return 'nature d\'une décision' + name;
+    const kind = id.split('|')[1];
+    return (L.KIND_LABEL[kind] ? L.KIND_LABEL[kind].toLowerCase() : 'valeur') + name;
+  }
+  // Message de quelques secondes à la place de la note du pied de page (sans nouvelle ligne) ; sur une page sans pied de page, dans le bandeau de résultat.
+  const FLASH_MS = 4500;
+  function flash(text) {
+    clearTimeout(state.flashTimer);
+    const note = document.querySelector('#ih-root .ih-actions-bar .ih-note');
+    if (!note) { state.result = { kind: 'info', message: text }; render(); return; }
+    state.flash = text; note.textContent = text; note.classList.add('is-flash');
+    state.flashTimer = setTimeout(() => {
+      state.flash = '';
+      const el = document.querySelector('#ih-root .ih-actions-bar .ih-note');
+      if (el) { el.textContent = footNote(); el.classList.remove('is-flash'); }
+    }, FLASH_MS);
+  }
+  function stepHistory(direction) {
+    const from = direction === 'undo' ? state.hist.past : state.hist.future, to = direction === 'undo' ? state.hist.future : state.hist.past;
+    if (!from.length) { flash(direction === 'undo' ? 'Rien à annuler.' : 'Rien à rétablir.'); return false; }
+    const item = from.pop();
+    to.push({ label: item.label, snap: cloneChoices() });
+    state.edits = new Map(item.snap.edits);
+    state.decisions = new Map(Array.from(item.snap.decisions, ([key, value]) => [key, value && typeof value === 'object' ? Object.assign({}, value) : value]));
+    state.editing = null; state.removing = null; state.ack = false;
+    if (state.entries.length) recompute(); else scheduleDraft();
+    render();
+    flash(`${direction === 'undo' ? '↶ Annulé' : '↷ Rétabli'} : ${item.label}.`);
+    return true;
+  }
+  // Ctrl+Z / Ctrl+Y / Ctrl+Maj+Z (Cmd sur Mac) sur la page d'import ; un champ de texte garde son propre annuler (la saisie en cours).
+  function onHistoryKey(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const k = String(event.key || '').toLowerCase();
+    const direction = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : k === 'y' && !event.shiftKey ? 'redo' : null;
+    if (!direction) return;
+    const view = $('view-import-historique');
+    if (!view || view.classList.contains('hidden') || state.tab !== 'ubinvest' || state.phase !== 'ready' || state.writing || state.confirmWrite) return;
+    const target = event.target;
+    if (target && target.matches && target.matches('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return;
+    event.preventDefault();
+    stepHistory(direction);
   }
 
   function analyse() {
@@ -575,14 +648,28 @@
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
+  // Note du pied de page (remplacée quelques secondes par un message d'annulation).
+  function footNote() {
+    const t = state.table;
+    if (!t) return '';
+    return t.left ? 'Écriture possible quand plus rien n\'est à régler.' : !t.plan.actionCount ? 'Rien à écrire : tout est déjà à jour dans Grist.' : 'Prêt à écrire.';
+  }
+  // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
+  function historyButtonsHtml() {
+    const past = state.hist.past, future = state.hist.future;
+    const undoTitle = past.length ? `Annuler : ${past[past.length - 1].label} (Ctrl+Z)` : 'Rien à annuler (Ctrl+Z)';
+    const redoTitle = future.length ? `Rétablir : ${future[future.length - 1].label} (Ctrl+Y)` : 'Rien à rétablir (Ctrl+Y)';
+    return `<span class="ih-hist"><button type="button" class="ih-hbtn" id="ih-hist-undo" title="${esc(undoTitle)}" aria-label="Annuler la dernière correction"${past.length ? '' : ' disabled'}>↶</button><button type="button" class="ih-hbtn" id="ih-hist-redo" title="${esc(redoTitle)}" aria-label="Rétablir la correction annulée"${future.length ? '' : ' disabled'}>↷</button></span>`;
+  }
+
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
     const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
-    const note = t.left ? 'Écriture possible quand plus rien n\'est à régler.' : !plan.actionCount ? 'Rien à écrire : tout est déjà à jour dans Grist.' : 'Prêt à écrire.';
+    const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : 'Rien à écrire';
-    return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button></div>
-      <div class="ih-right"><span class="ih-note">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>${label}</button></div></div>
+    return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''}>${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
         <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
         <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
@@ -1093,7 +1180,7 @@
     state.writing = false; state.ack = false; state.confirmWrite = false;
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.
-    if (written) state.decisions = new Map(Array.from(state.decisions).filter(([, d]) => d.mode !== 'new'));
+    if (written) { state.decisions = new Map(Array.from(state.decisions).filter(([, d]) => d.mode !== 'new')); state.hist = histEmpty(); }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE);
     await load();
     notifyChanged();
@@ -1119,6 +1206,8 @@
       state.decisions.delete(key);
       Array.from(state.edits.keys()).filter(id => id.startsWith(key + '|')).forEach(id => state.edits.delete(id));
     });
+    // Brouillon à jour tout de suite : sans cela, le rechargement qui suit (séance « vide ») le relirait et ressusciterait les choix oubliés.
+    scheduleDraft();
   }
   async function applyQueueActions(actions, message, errorWhat, table) {
     try {
@@ -1134,7 +1223,7 @@
     state.removing = null;
     const entry = state.entries.find(e => e.key === key), actions = K.planRemoveProject(state.rows, state.lots, key);
     if (!actions.length) { render(); return; }
-    forgetChoices([key]);
+    recordChoices(`choix de tri de « ${entry ? entry.name : key} » (retiré de la file)`, () => forgetChoices([key]));
     await applyQueueActions(actions, `« ${entry ? entry.name : key} » retiré de la file d'attente (${plural(actions.length, 'ligne', 'lignes')}). Il reste au journal ; « Les remettre » le rétablit, et le prochain envoi du script le remettra aussi.`,
       'retrait d\'un projet de la file d\'attente', L.SOURCE_TABLE);
   }
@@ -1143,7 +1232,7 @@
     state.clearing = false;
     const actions = K.planClearQueue(state.lots);
     if (!actions.length) { render(); return; }
-    forgetChoices(state.entries.filter(entry => K.pendingRowsOf(state.rows, state.lots, entry.key).length).map(entry => entry.key));
+    recordChoices('choix de tri des projets de la file vidée', () => forgetChoices(state.entries.filter(entry => K.pendingRowsOf(state.rows, state.lots, entry.key).length).map(entry => entry.key)));
     await applyQueueActions(actions, `File d'attente vidée : ${plural(actions.length, 'envoi refusé', 'envois refusés')}. Rien n'est supprimé : « Rétablir » (dans Envois reçus) les remet à valider.`, 'refus des envois en attente', L.LOTS_TABLE);
   }
   async function restoreRemoved() {
@@ -1225,7 +1314,7 @@
     const target = event.target;
     if (target.matches('[data-ih-in]')) {
       if (target.hasAttribute('data-dp') && DateInput.iso(target) === null) return; // saisie à moitié tapée : le champ est signalé, on ne le réaffiche pas
-      if (commit(target)) state.editing = null;
+      if (recordChoices(choiceLabel(target), () => commit(target))) state.editing = null;
       recompute(); render();
     } else if (target.matches('[data-ih-all]')) {
       state.applyAll = target.checked;
@@ -1300,6 +1389,8 @@
     else if (button.hasAttribute('data-ih-close-box')) { const box = button.closest('[data-ih-box]'); if (box) box.open = false; }
     else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
+    else if (button.id === 'ih-hist-undo') stepHistory('undo');
+    else if (button.id === 'ih-hist-redo') stepHistory('redo');
     else if (button.id === 'ih-write-open') { state.confirmWrite = true; const modal = $('ih-write-modal'); if (modal) { modal.hidden = false; const ack = $('ih-ack'); if (ack) ack.focus(); } }
     else if (button.hasAttribute('data-ih-write-cancel')) closeWriteModal();
     else if (button.id === 'ih-queue-clear') { state.clearing = true; render(); }
@@ -1370,11 +1461,12 @@
   // Alt+Maj+I : ouvre l'outil (page cachée, comme le diagnostic de chargement en Alt+Maj+D).
   document.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyI') { event.preventDefault(); open(); }
+    else onHistoryKey(event);
   });
 
   // Dernière chance d'écrire le brouillon quand la page se ferme ou se cache (la copie locale est déjà écrite).
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDraft(); });
   global.addEventListener('pagehide', () => { flushDraft(); });
 
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
