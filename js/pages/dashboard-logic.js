@@ -191,7 +191,11 @@
       const att = {};
       YEARS.forEach(year => { att[year] = MASSES.reduce((sum, mass) => sum + num(row[`c${year}_${mass}`]), 0) + (opes ? opes.yearAmount(row, year, [2, 3, 4]) : 0); });
       const acronyme = text(row.Acronyme) || text(row.Projet) || `Projet ${row.id}`;
+      // Type de la ligne (Projets.Type_projet, demande d'Antoine du 30/11/2026) : un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution).
+      // `type` : { tag, kind, title } (étiquette à côté du nom), `label` : le nom avec son type (libellés d'accessibilité), `typeText` : ce que la recherche trouve en plus du nom.
+      const PT = global.CoreProjectType, type = PT ? PT.describe(row, projets) : { tag: '', kind: '', title: '', derived: false };
       const project = {
+        type, label: type.tag ? `${acronyme} · ${type.tag}` : acronyme, typeText: PT ? PT.searchText(row, projets) : '', typeRank: PT ? PT.sortRank(row) : 0,
         id: row.id, row, acronyme, titre: text(row.Projet) && text(row.Projet) !== acronyme ? text(row.Projet) : '',
         programme: (programmeInfo.get(refId(row.Programme)) || {}).label || NO_PROGRAMME,
         axe: (programmeInfo.get(refId(row.Programme)) || {}).axe || '', actions: (programmeInfo.get(refId(row.Programme)) || {}).actions || [],
@@ -287,6 +291,15 @@
   // comparable à l'attribué 2023-2026) n'est jamais signalé comme un dépassement.
   const sumRows = rows => rows.reduce((total, row) => ({ att: total.att + row.att, cons: total.cons + row.cons, dated: total.dated + (row.year === NO_YEAR ? 0 : row.cons) }), { att: 0, cons: 0, dated: 0 });
 
+  // La recherche d'un projet : un morceau de l'acronyme ou du titre (comme avant), du type (« prolongation », « initiale »…) ou plusieurs mots (« INNOVX prolongation »)
+  // dont chacun se trouve dans le nom ou le type. Plus permissive que la recherche sur le nom seul, jamais moins.
+  function matchesQuery(project, query) {
+    const names = fold(`${project.acronyme} ${project.titre}`);
+    if (names.includes(query) || fold(project.typeText).includes(query)) return true;
+    const words = query.split(/\s+/).filter(Boolean);
+    return words.length > 1 && words.every(word => `${names} ${fold(project.typeText)}`.includes(word));
+  }
+
   function compute(dataset, rawState, statusChoices) {
     const state = Object.assign(defaultState(), rawState || {});
     const measure = MEASURES.includes(state.measure) ? state.measure : 'CP';
@@ -317,7 +330,7 @@
 
     const passes = project => (!state.programmes.length || state.programmes.includes(project.programme))
       && (!state.statuts.length || state.statuts.includes(project.statut))
-      && (!query || fold(`${project.acronyme} ${project.titre}`).includes(query));
+      && (!query || matchesQuery(project, query));
 
     // Une ligne par projet visible et par année choisie.
     const rows = [];
@@ -401,7 +414,7 @@
       list.forEach(entry => counts.set(entry.project.statut, (counts.get(entry.project.statut) || 0) + 1));
       return Array.from(counts.entries()).map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
     };
-    const byAcronyme = (a, b) => a.project.acronyme.localeCompare(b.project.acronyme, 'fr');
+    const byAcronyme = (a, b) => a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank; // à nom égal, la ligne initiale avant ses prolongations / réattributions
     // Réattributions sous leur projet : dans une liste, une ligne de réattribution dont la mère (ou une mère plus haute) est dans la même liste
     // passe sous elle ; le total de la mère devient mère + réattributions (montants des lignes filles = complément, décision du 26/11/2026),
     // le consommé reste sur la mère (même OPE). Sinon (mode « À plat », mère filtrée ou dans un autre groupe) la ligne reste seule.
