@@ -377,6 +377,17 @@
 
   const decisionOf = key => state.decisions.get(key) || { mode: 'auto' };
   function setDecision(key, patch) { state.decisions.set(key, Object.assign({}, decisionOf(key), patch)); state.ack = false; }
+  // 30/11/2026 (Antoine, ligne #49 : « la même erreur sort dans la colonne avec l'ID et dans la colonne projet ; quand je corrige, ça reste rouge à gauche ») : un projet « À confirmer »
+  // avec une piste (nom proche) est comparé à ce projet de Grist ; corriger l'une de ses cases (Projet, programme, structure d'une OPE…) vaut accord sur cette piste. Le statut
+  // passe au vert sans second clic : la case corrigée et la case Statut disent la même chose, une seule décision (annulable avec Ctrl+Z, comme les autres choix).
+  // Sans piste (plusieurs projets en conflit), rien n'est deviné : le statut reste à régler.
+  function confirmLeadByEdit(cellId) {
+    const target = findEditTarget(cellId);
+    if (!target || !target.row) return;
+    const row = target.row;
+    if (row.state !== 'tbd' || row.match.status !== 'maybe' || !row.match.projectId || decisionOf(row.key).mode !== 'auto') return;
+    setDecision(row.key, { mode: 'project', projectId: row.match.projectId, confirmed: true });
+  }
 
   // N° de ligne (30/11/2026, demande d'Antoine : « pour s'y retrouver ») : la place du projet dans la liste complète (ordre alphabétique des projets),
   // la même quel que soit le filtre ou la recherche. Affiché sous le statut ; « #12 » dans la recherche retrouve la ligne 12.
@@ -1651,6 +1662,7 @@
       if (value === '') state.edits.delete(id); // champ vidé : retour à la valeur de l'export
       else if (value.startsWith('__rename:')) { if (!L.renameProgramme(state.table, state.edits, id, Number(value.slice(9)))) return false; } // le programme de Grist prend le nom d'UB Invest à l'écriture
       else L.applyChoice(state.table, state.edits, id, value, state.applyAll);
+      if (type === 'cell') confirmLeadByEdit(id);
     }
     state.ack = false;
     return true;
