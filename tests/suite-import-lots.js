@@ -452,6 +452,60 @@
     };
     const flagged = async () => (await grist('Import_Financements')).filter(r => r.Retire_de_la_file).map(r => r.Projet);
 
+    it('un chargement antérieur marqué « Validé » à tort (un seul projet écrit au journal) repasse à valider à l\'ouverture : la file d\'attente peut alors le vider', async function () {
+      const lines = ['A', 'B', 'C', 'D'].map(n => row(T2, 'OPE-' + n, { Projet: 'Projet ' + n, Structure: 'LAB1' }));
+      lines.forEach(r => { r.Lignes_du_lot = lines.length; });
+      window.__mockSetTable('Import_Journal', columnar([{ id: 1, Lot: '2026-11-18T15:22:00Z', Operation: 'ajout', Annule: false, Table_modifiee: 'Projets', Ligne: 99 }]));
+      try {
+        await setup(lines, { lots: [{ id: 1, Lot: T2, Type: 'Reprise unique', Source: 'Fichier', Statut: 'Valide', Note: 'Chargement antérieur aux lots', Lot_journal: '', Lignes: 4 }] });
+        const lot = (await grist('Import_Lots'))[0];
+        assertEqual(lot.Statut, 'A valider', 'jamais validé par « Écrire » et presque rien d\'écrit : à valider');
+        assertIncludes(lot.Note, 'remis à valider');
+        assertIncludes(document.querySelector('.ih-prepared').textContent, 'remis à valider');
+        assertTrue(!!byId('ih-queue-clear') && !!byId('ih-queue-clear-bar'), 'le lien et le bouton de la file apparaissent');
+        const mark = window.__TEST_CALLS__.length;
+        await P().open();
+        assertFalse(window.__TEST_CALLS__.slice(mark).some(call => call.table === 'Import_Lots' && call.type === 'UpdateRecord'), 'rouvrir ne le corrige pas une deuxième fois');
+        // Le même lot réellement validé par « Écrire » (Lot_journal posé) n'est pas touché.
+        await setup(lines, { lots: [{ id: 1, Lot: T2, Type: 'Reprise unique', Source: 'Fichier', Statut: 'Valide', Note: 'Chargement antérieur aux lots', Lot_journal: '2026-11-30T09:00:00Z', Lignes: 4 }] });
+        assertEqual((await grist('Import_Lots'))[0].Statut, 'Valide');
+      } finally { window.__mockSetTable('Import_Journal', columnar([])); }
+    });
+
+    it('chaque projet porte un n° de ligne (place dans la liste complète, par ordre alphabétique) sous son statut ; « #2 » dans la recherche retrouve la ligne 2', async function () {
+      await setup(twoProjects(T2));
+      const cells = Array.from(document.querySelectorAll('.ih-tr[data-ih-entry] td.s1 .ih-rownum')).map(el => el.textContent);
+      assertDeepEqual(cells, ['#1', '#2']);
+      const search = byId('ih-search'); search.value = '#2'; fire(search, 'input');
+      const rows = () => Array.from(document.querySelectorAll('.ih-tr[data-ih-entry]'));
+      assertEqual(rows().length, 1, 'une seule ligne');
+      assertIncludes(rows()[0].textContent, '#2'); assertIncludes(rows()[0].textContent, 'Projet fictif');
+      const again = byId('ih-search'); again.value = '#1'; fire(again, 'input');
+      assertEqual(rows().length, 1); assertIncludes(rows()[0].textContent, 'Autre projet');
+      const none = byId('ih-search'); none.value = '#9'; fire(none, 'input');
+      assertEqual(rows().length, 0, 'un n° inconnu ne retrouve rien');
+      const cleared = byId('ih-search'); cleared.value = ''; fire(cleared, 'input');
+      assertEqual(rows().length, 2); assertEqual(document.querySelectorAll('.ih-rownum')[1].textContent, '#2', 'le numéro ne dépend pas du filtre');
+    });
+
+    it('la barre du bas porte aussi « Vider la file d\'attente » (même confirmation, même effet) ; sans envoi à valider, elle n\'y est pas', async function () {
+      await setup(twoProjects(T2));
+      assertTrue(!!byId('ih-queue-clear-bar'), 'le bouton est dans la barre du bas');
+      assertTrue(!!byId('ih-queue-clear-bar').closest('.ih-actions-bar'));
+      click(byId('ih-queue-clear-bar'));
+      assertTrue(!!byId('ih-queue-clear-confirm-bar').closest('.ih-actions-bar'), 'la confirmation s\'affiche dans la barre, là où on a cliqué');
+      assertIncludes(byId('ih-queue-clear-confirm-bar').parentElement.textContent, '1 envoi, 2 projets');
+      assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider', 'rien n\'a changé avant la confirmation');
+      click(byId('ih-queue-clear-cancel-bar'));
+      assertTrue(!byId('ih-queue-clear-confirm-bar') && !!byId('ih-queue-clear-bar'));
+      assertEqual((await grist('Import_Lots'))[0].Statut, 'A valider');
+      click(byId('ih-queue-clear-bar')); click(byId('ih-queue-clear-confirm-bar'));
+      await waitFor(() => document.querySelector('[data-ih-restore]'), 'file vidée');
+      assertEqual((await grist('Import_Lots'))[0].Statut, 'Refuse');
+      assertEqual(P().state.entries.length, 0);
+      assertTrue(!byId('ih-queue-clear-bar'), 'plus rien à vider : le bouton disparaît');
+    });
+
     it('vider la file d\'attente : une confirmation d\'abord, puis les envois à valider sont refusés (rien n\'est supprimé) et le tableau se vide ; « Garder » n\'écrit rien', async function () {
       await setup(twoProjects(T2));
       click(byId('ih-queue-clear'));

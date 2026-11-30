@@ -200,6 +200,19 @@
     if (done.length) state.prepared = state.prepared.concat(done);
   }
 
+  // Un lot « Chargement antérieur aux lots » marqué Valide à tort (un seul projet écrit lors d'un test suffisait) repasse à valider : sans cela la file
+  // d'attente ne le voit pas. Au mieux, une seule fois (le statut corrigé n'est plus candidat).
+  async function repairLegacyLots() {
+    const plan = L.planLegacyRepair(state.rows, state.lots, state.journal);
+    if (!plan.actions.length) return;
+    try {
+      await CoreGrist.gristInstance.docApi.applyUserActions(plan.actions);
+      CoreGrist.invalidateTable(L.LOTS_TABLE);
+      state.lots = (await readTable(L.LOTS_TABLE)) || [];
+      state.prepared = state.prepared.concat(['lot « Chargement antérieur aux lots » remis à valider (il était marqué Validé sans être écrit)']);
+    } catch (err) { console.warn('Import historique : correction du statut du chargement antérieur impossible :', err); }
+  }
+
   // Lignes d'un chargement d'avant les lots (colonne Lot vide) : rattachées à un lot « Reprise unique » créé ici, une seule fois.
   // Au mieux : un échec laisse la page utilisable (les lignes restent sans lot, l'outil les traite quand même).
   async function adoptLegacyRows() {
@@ -264,6 +277,7 @@
       state.rows = rows || [];
       await readGrist();
       await adoptLegacyRows();
+      await repairLegacyLots();
       await discoverLots();
       await readForm();
       await syncFormFields();
@@ -284,6 +298,14 @@
   const decisionOf = key => state.decisions.get(key) || { mode: 'auto' };
   function setDecision(key, patch) { state.decisions.set(key, Object.assign({}, decisionOf(key), patch)); state.ack = false; }
 
+  // N° de ligne (30/11/2026, demande d'Antoine : « pour s'y retrouver ») : la place du projet dans la liste complète (ordre alphabétique des projets),
+  // la même quel que soit le filtre ou la recherche. Affiché sous le statut ; « #12 » dans la recherche retrouve la ligne 12.
+  let numbered = { table: null, map: new Map() };
+  const numberOf = row => {
+    if (numbered.table !== state.table) numbered = { table: state.table, map: new Map(state.table.rows.map((item, i) => [item.key, i + 1])) };
+    return numbered.map.get(row.key) || 0;
+  };
+
   function rowMatches(row) {
     const f = state.filter;
     if (f === 'add' && row.state !== 'add') return false;
@@ -293,6 +315,8 @@
     if (f === 'todo' && !row.anomalies) return false;
     const needle = L.normalize(state.search);
     if (!needle) return true;
+    const typed = state.search.trim();
+    if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
     const entry = row.entry;
     return L.normalize([entry.name, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
   }
@@ -442,7 +466,7 @@
     else if (row.state === 'add') how = 'absent de Grist';
     else if (row.state === 'tbd') how = row.match.reason;
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? 'N° décision' : row.match.reason);
-    const inner = editing ? statusEditorHtml(row) : `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small>${esc(how)}</small>`;
+    const inner = editing ? statusEditorHtml(row) : `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.match.reason)} : cliquer pour changer"`}>${inner}</td>`;
   }
 
@@ -504,6 +528,18 @@
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
+  // « Vider la file d'attente » aussi dans la barre du bas (30/11/2026, Antoine ne trouvait pas le lien de la ligne de résumé) : même action, même
+  // confirmation, rendue ici pour qu'elle reste sous les yeux sans remonter en haut de page. Seulement quand il reste des envois à valider.
+  function queueBarHtml() {
+    const q = K.queueSummary(state.rows, state.lots);
+    if (!q.lots) return '';
+    if (state.clearing) {
+      return `<span class="ih-warn-inline">Vider la file d'attente (${plural(q.lots, 'envoi', 'envois')}, ${plural(q.projects, 'projet', 'projets')}) ?</span>
+      <button type="button" class="btn btn-secondary" id="ih-queue-clear-confirm-bar">Oui, vider</button> <button type="button" class="btn btn-secondary" id="ih-queue-clear-cancel-bar">Garder</button>`;
+    }
+    return `<button type="button" class="btn btn-secondary" id="ih-queue-clear-bar" title="Refuse les envois à valider : ils ne comptent plus (rien n'est supprimé, « Rétablir » les remet)">Vider la file d'attente</button>`;
+  }
+
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
     let note;
@@ -511,7 +547,7 @@
     else if (!plan.actionCount) note = 'Rien à écrire : tout est déjà à jour dans Grist.';
     else note = `<b>Prêt à écrire :</b> ${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}. Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
-    return `<div class="ih-actions-bar"><span class="ih-note">${note}</span>
+    return `<div class="ih-actions-bar"><span class="ih-note">${note}</span>${queueBarHtml()}
       <button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine anomalie ↓</button>
       <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
       <button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div>`;
@@ -1185,9 +1221,9 @@
     if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
     else if (button.id === 'ih-reload') load();
     else if (button.id === 'ih-pick') ensureFileInput().click();
-    else if (button.id === 'ih-queue-clear') { state.clearing = true; render(); }
-    else if (button.id === 'ih-queue-clear-cancel') { state.clearing = false; render(); }
-    else if (button.id === 'ih-queue-clear-confirm') clearQueue();
+    else if (button.id === 'ih-queue-clear' || button.id === 'ih-queue-clear-bar') { state.clearing = true; render(); }
+    else if (button.id === 'ih-queue-clear-cancel' || button.id === 'ih-queue-clear-cancel-bar') { state.clearing = false; render(); }
+    else if (button.id === 'ih-queue-clear-confirm' || button.id === 'ih-queue-clear-confirm-bar') clearQueue();
     else if (button.id === 'ih-queue-unremove') restoreRemoved();
     else if (button.hasAttribute('data-ih-remove-yes')) removeProject(button.getAttribute('data-ih-remove-yes'));
     else if (button.hasAttribute('data-ih-remove-no')) { state.removing = null; render(); }

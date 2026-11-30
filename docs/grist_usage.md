@@ -1004,7 +1004,15 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   sur ses lignes reçues des envois à valider ; ces lignes ne comptent plus, l'envoi ne devient pas « incomplet » (le décompte annoncé par le script reste
   celui des lignes reçues) et le lien « Les remettre » les rétablit. **Rien n'est supprimé** (le journal garde tout, « Rétablir » remet un envoi refusé) ;
   le prochain envoi du script, qui renvoie toutes les lignes, remet un projet retiré. Les envois déjà validés ne font jamais partie de la file.
-  La colonne `Retire_de_la_file` est créée par le widget et n'est pas un champ du formulaire du script.
+  La colonne `Retire_de_la_file` est créée par le widget et n'est pas un champ du formulaire du script. Le bouton **« Vider la file d'attente »** est aussi dans la
+  barre du bas (30/11/2026, le lien de la ligne de résumé passait inaperçu) : même confirmation, rendue dans la barre ; il n'apparaît que s'il reste des
+  envois « À valider ». **Chargement antérieur aux lots** : les lignes d'avant les lots forment un lot « Reprise unique » qui n'est marqué **Valide** que si le
+  journal a écrit la moitié au moins de leurs projets (avant le 30/11, une seule écriture, par exemple le test d'un fichier d'une ligne, suffisait : les 257
+  lignes chargées le 24/11 sont restées « Validé » sans être écrites, hors de portée de la file). À l'ouverture, un tel lot marqué Valide sans jamais avoir
+  été validé par « Écrire » (ni `Lot_journal`, ni `Valide_le`) et presque pas écrit repasse à valider (`planLegacyRepair`) ; un lot réellement écrit n'est pas
+  touché. La note d'un lot qui n'est pas un envoi incomplet est conservée à la mise à jour du nombre de lignes. **N° de ligne** : chaque projet du tableau
+  affiche `#N` sous son statut, sa place dans la liste complète (ordre alphabétique des projets), la même quel que soit le filtre ; la recherche « #12 »
+  retrouve la ligne 12.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date

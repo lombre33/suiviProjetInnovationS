@@ -161,3 +161,5 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-kind.k-ign { color:var(--text-faint); }
 .ih-plus { color:var(--ih-sure); font-weight:800; }
 .ih-dec { display:block; color:var(--text-muted); font-size:11.5px; }
+
+.ih-rownum { color:var(--text); font-weight:700; }

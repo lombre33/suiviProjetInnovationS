@@ -55,14 +55,16 @@
     const known = new Map((lotRows || []).map(row => [text(row.Lot), row]));
     const actions = [], created = [], updated = [];
     const seconds = Math.floor((now ? new Date(now) : new Date()).getTime() / 1000);
+    // La note d'un envoi incomplet est posée et retirée ici ; toute autre note (ex. « Chargement antérieur aux lots ») reste telle quelle.
+    const wantedNote = (row, group) => (group.incomplete ? noteOf(group) : (text(row.Note) && !/^Envoi incomplet/.test(text(row.Note)) ? text(row.Note) : ''));
     const noteOf = group => (group.incomplete ? `Envoi incomplet : ${group.count} lignes reçues sur ${group.expected}` : '');
     Array.from(lotGroups(sourceRows).values()).filter(group => !group.trial).sort((a, b) => String(a.lot).localeCompare(String(b.lot))).forEach(group => {
       const row = known.get(group.lot);
       if (!row) {
         actions.push(['AddRecord', L().LOTS_TABLE, null, Object.assign(L().newLotFields({ lot: group.lot, type: TYPE_MACRO, source: SOURCE_SCRIPT, recuLe: group.time || seconds, lignes: group.count }), { Note: noteOf(group) })]);
         created.push(group.lot);
-      } else if (row.Statut === 'A valider' && (Number(row.Lignes) !== group.count || text(row.Note) !== noteOf(group))) {
-        actions.push(['UpdateRecord', L().LOTS_TABLE, Number(row.id), { Lignes: group.count, Note: noteOf(group) }]);
+      } else if (row.Statut === 'A valider' && (Number(row.Lignes) !== group.count || text(row.Note) !== wantedNote(row, group))) {
+        actions.push(['UpdateRecord', L().LOTS_TABLE, Number(row.id), { Lignes: group.count, Note: wantedNote(row, group) }]);
         updated.push(group.lot);
       }
     });
