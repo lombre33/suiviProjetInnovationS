@@ -87,6 +87,8 @@
   function getPostes() { return (window.CoreState && CoreState.getTable('Postes2')) || []; }
   function getStructures() { return (window.CoreState && CoreState.getTable('Structures')) || []; }
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
+  // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale…) : un projet peut avoir plusieurs lignes de même nom (demande d'Antoine du 30/11/2026, js/core/project-type.js).
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
   function personById(id) { return CoreUtils.findById(getAnnuaire(), id); }
   function personName(person) {
     if (!person) return '';
@@ -253,7 +255,7 @@
   function card(task, tabKey) {
     const project = task.project;
     const identity = `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(text(project.Acronyme || project.Projet))}</span>` +
+      `<span class="project-acronym">${escape(text(project.Acronyme || project.Projet))}${typeTag(project)}</span>` +
       `<span class="admin-card-caption">${escape(text(project.Projet))}</span></button>`;
     const who = task.taggedIds.length
       ? `<span class="todo-tag-pill"><span class="legend-dot legend-dot-tag"></span>${escape(personNames(task.taggedIds))}</span>`

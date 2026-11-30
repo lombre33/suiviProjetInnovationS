@@ -318,4 +318,19 @@
       });
     });
   });
+
+  describe('Type de la ligne — To Do', function () {
+    it('les deux lignes INNOVX sont deux tâches distinguées par leur étiquette (Notifications) ; les autres cartes n\'en ont pas', async function () {
+      await loadWithHomonyms({ notification: true, convention: true });
+      window.renderTodo();
+      const select = document.getElementById('todo-view-select');
+      select.value = 'all'; fire(select, 'change');
+      const innovx = () => Array.from(document.querySelectorAll('#todo-panels .admin-card .project-acronym')).filter(el => el.firstChild.textContent === 'INNOVX');
+      fireMouse(document.querySelector('[data-todo-tab="notif"]'), 'click');
+      assertEqual(innovx().length, 2, 'notifications : une tâche par ligne');
+      assertDeepEqual(innovx().map(el => tagsIn(el)).sort(), [['Initiale'], ['Prolongation']]);
+      assertEqual(document.querySelectorAll('#todo-panels .type-tag').length, 2);
+      assertEqual(new Set(innovx().map(el => el.closest('.admin-card').querySelector('[data-open-project]').dataset.openProject)).size, 2, 'chaque tâche ouvre sa propre ligne');
+    });
+  });
 })();
