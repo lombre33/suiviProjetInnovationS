@@ -75,7 +75,10 @@
   // version de chaque ligne lui-même, par plus grand id).
   // Champ facultatif de l'export (26/11/2026) : une ligne par décision de l'OPE (n°, date, montant, statut), en JSON compact, pour grouper les
   // réattributions sous leur projet. Un export ou un formulaire qui ne l'a pas fonctionne comme avant (aucun regroupement).
-  const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text']];
+  // Description du projet et commentaire de la partie finance (30/11/2026, Antoine : « l'export UB Invest récupère la description et les commentaires sur la partie finance
+  // des projets, j'en ai besoin aussi ») : deux colonnes facultatives de l'export, comme le détail des décisions. La description est la même sur chaque ligne d'un projet ;
+  // le commentaire est propre à chaque OPE (et financeur). Un export ou un formulaire qui ne les a pas fonctionne comme avant.
+  const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text']];
   const SOURCE_COLUMNS = SOURCE_FIELDS.concat(OPTIONAL_FIELDS).map(([id, label, type]) => ({ id, label, type }))
     .concat([{ id: 'Cle_ligne', type: 'Text' }, { id: 'Exporte_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot', type: 'Text' },
       // Nombre de lignes de l'envoi du script (champ « Lignes du lot » du formulaire) : permet de repérer un envoi arrivé à moitié.
@@ -98,6 +101,14 @@
     { id: 'Date_maj_conso', label: 'Données UB Invest au', type: 'Date' }]);
   const AMOUNT_META = ['Date_maj_conso'];   // suivi : posé seulement quand un montant change
   const AMOUNT_IDS = new Set(AMOUNT_COLUMNS.map(col => col.id));
+  // Colonnes de Projets qui reçoivent la description et le commentaire finance d'UB Invest : créées par le widget (texte simple, avec une description pour la bulle d'aide), jamais
+  // une colonne saisie à la main. `Description_rapide_projet` (texte des notifications) et `Commentaire_ligne_OPE` (commentaire saisi dans la modale) restent intactes : ce sont
+  // des textes écrits par l'équipe, que l'import ne doit jamais remplacer.
+  const TEXT_COLUMNS = [
+    { key: 'desc', id: 'Description_UB_Invest', label: 'Description UB Invest', type: 'Text', description: 'Description du projet telle qu\'elle est dans UB Invest. Remplie par l\'import financier (remplacée à chaque import) : ne pas la modifier ici. La description utilisée dans les notifications est une autre colonne (Description_rapide_projet).' },
+    { key: 'comment', id: 'Commentaire_financement_UB_Invest', label: 'Commentaire financement UB Invest', type: 'Text', description: 'Commentaire de la partie finance du projet dans UB Invest (un par OPE ; précédé du N° OPE quand le projet en a plusieurs). Rempli par l\'import financier (remplacé à chaque import) : ne pas le modifier ici. Le commentaire saisi à la main est la colonne « Commentaire ligne OPE ».' }
+  ];
+  const TEXT_IDS = new Set(TEXT_COLUMNS.map(col => col.id));
 
   // ---------------------------------------------------------------------------------------------------------------
   // Lecture de l'export Excel (lignes déjà extraites du classeur par XlsxReader) -> lignes prêtes pour Import_Financements.
@@ -353,6 +364,21 @@
     return normalize(decision.status).split(' ').includes('accepte') ? 'pro' : 'ign';
   }
 
+  // Commentaire finance d'un N° OPE : le texte de chacune de ses lignes d'export (une par financeur), sans doublon ; précédé du financeur quand ils en disent plusieurs.
+  function commentOfOpe(lines) {
+    const byText = new Map();
+    lines.forEach(l => { const t = text(l.Commentaire_financement); if (t) { if (!byText.has(t)) byText.set(t, []); const f = text(l.Financeur); if (f && !byText.get(t).includes(f)) byText.get(t).push(f); } });
+    if (!byText.size) return '';
+    if (byText.size === 1) return Array.from(byText.keys())[0];
+    return Array.from(byText, ([t, financeurs]) => (financeurs.length ? financeurs.join(', ') + ' : ' : '') + t).join('\n');
+  }
+  // Commentaire d'un projet (colonne de Projets) : celui de son OPE s'il n'en a qu'une, sinon un bloc par OPE commentée, précédé de son N° OPE.
+  function commentOfProject(opes) {
+    const withText = opes.filter(o => o.comment);
+    if (!withText.length) return '';
+    if (opes.length === 1) return withText[0].comment;
+    return withText.map(o => `${o.ope} : ${o.comment}`).join('\n\n');
+  }
   function groupProjects(lines, issues) {
     const blockedOpe = new Map();
     (issues || []).filter(issue => issue.level === 'error' && issue.check === 'ope-projets').forEach(issue => blockedOpe.set(opeKey(issue.ope), issue.message));
@@ -379,13 +405,14 @@
           financeur: mostCommon(ope.lines.map(l => text(l.Financeur)).filter(Boolean)), innovations: ope.lines.some(l => normalize(l.Financeur) === 'innovations'),
           dateDebut: starts.length ? Math.min(...starts) : null, shared: sharedOpes.has(ope.key), sharedBy: sharedOpes.get(ope.key) || 1,
           amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
-          decisions: ope.lines.flatMap(l => parseDecisions(l.Detail_decisions))
+          decisions: ope.lines.flatMap(l => parseDecisions(l.Detail_decisions)), comment: commentOfOpe(ope.lines)
         });
       });
       const starts = group.map(l => toNumber(l.Date_debut)).filter(v => v != null), ends = group.map(l => toNumber(l.Date_fin)).filter(v => v != null);
       const blocked = opes.map(o => blockedOpe.get(o.key)).find(Boolean) || '';
       return {
         key, name: mostCommon(group.map(l => text(l.Projet))), lines: group, opes,
+        description: mostCommon(group.map(l => text(l.Description_du_projet)).filter(Boolean)), comment: commentOfProject(opes),
         programme: mostCommon(group.map(l => text(l.Programme)).filter(Boolean)), programmes: unique(group.map(l => text(l.Programme)).filter(Boolean)),
         financeurs: unique(group.map(l => text(l.Financeur)).filter(Boolean)), decisions: unique(group.map(l => text(l.N_decision)).filter(Boolean)),
         dateDebut: starts.length ? Math.min(...starts) : null, dateFin: ends.length ? Math.max(...ends) : null,
@@ -406,7 +433,7 @@
   const GENERIC_ACRONYMS = new Set(['projet', 'test', 'nom', 'nom projet', 'acronyme', 'exemple', 'sans nom', 'a definir', 'tbd', 'xxx']);
   const isGenericAcronym = raw => /^\s*\[[^\]]*\]\s*$/.test(text(raw)) || GENERIC_ACRONYMS.has(normalize(raw));
 
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, rankMode, withAmounts }) {
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, rankMode, withAmounts, withTexts }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -429,7 +456,7 @@
       names: unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean))
     })).filter(s => s.label);
     return {
-      withAmounts: !!withAmounts, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
+      withAmounts: !!withAmounts, withTexts: !!withTexts, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
       isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true),
@@ -588,6 +615,7 @@
   }
 
   const sameText = (a, b) => normalize(a) === normalize(b);
+  const squash = value => text(value).replace(/\s+/g, ' ').trim();
 
   // Ordre dans lequel les N° OPE d'un projet prennent leur rang (voir RANK_MODES) ; à égalité, le N° OPE.
   function orderOpes(opes, mode) {
@@ -682,6 +710,13 @@
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       row.lines.push({ key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+    });
+    // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
+    // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
+    row.texts = {};
+    TEXT_COLUMNS.forEach(col => {
+      const e = text(col.key === 'desc' ? entry.description : entry.comment), was = shownProject ? text(shownProject[col.id]) : '';
+      if (e || was) row.texts[col.key] = { col: col.id, e, g: was, write: !!e && squash(e) !== squash(was) };
     });
     // Pas encore décidé ou écarté : les valeurs restent visibles, sans couleur ni anomalie propre.
     if (row.plain) {
@@ -782,7 +817,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && slotRanks().some(rank => rank > 1 && slotColumn(rank) === col)) || (table === 'Lignes_OPE' && AMOUNT_IDS.has(col));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && slotColumn(rank) === col))) || (table === 'Lignes_OPE' && AMOUNT_IDS.has(col));
   function writable(ctx, table, fields) {
     const out = {};
     Object.keys(fields).forEach(col => { if ((isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -811,12 +846,19 @@
     return { fields, before };
   }
 
+  // Ce que la ligne du tableau écrit dans Projets pour la description et le commentaire finance : { colonne: texte }, ou null quand rien ne change.
+  function textFields(row) {
+    const out = {};
+    TEXT_COLUMNS.forEach(col => { const t = row.texts && row.texts[col.key]; if (t && t.write) out[col.id] = t.e; });
+    return Object.keys(out).length ? out : null;
+  }
   function planFromTable(table, ctx) {
     const phase1 = [], phase2 = [], skipped = [], notReady = [];
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
+    let neededTexts = false; // le plan écrit la description ou le commentaire finance : leurs colonnes de Projets sont à créer avant l'écriture
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -872,6 +914,8 @@
         row.lines.forEach((line, i) => { neededRank = Math.max(neededRank, line.rank); if (!fields[line.column]) fields[line.column] = ['L']; fields[line.column].push(refs[i]); });
         if (c.stat.v) fields.Statut_operationnel_projet = c.stat.v;
         if (c.stat.v && c.stat.willAdd && !neededChoices.includes(c.stat.v)) neededChoices.push(c.stat.v);
+        const texts = ctx.withTexts ? textFields(row) : null;
+        if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
         fields.comentaire_general_Suivi_projet = CREATED_NOTE;
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
@@ -895,16 +939,21 @@
           pushTo(toAddByColumn, line.column, ref);
         });
         toAddByColumn.forEach((toAdd, column) => put(column, ['L', ...refListIds(project[column]), ...toAdd], project[column] == null ? ['L'] : project[column]));
+        const texts = ctx.withTexts ? textFields(row) : null;
+        if (texts) Object.keys(texts).forEach(col => put(col, texts[col], project[col] == null ? '' : project[col]));
         const safe = writable(ctx, 'Projets', fields);
         Object.keys(before).forEach(col => { if (!(col in safe)) delete before[col]; });
         if (Object.keys(safe).length) {
           phase2.push({ table: 'Projets', kind: 'update', id: project.id, fields: safe, before, label: ctx.projects.find(p => p.id === project.id).label, entry: entry.key });
-          counts.projetsLies++; changed = true;
+          // Un projet dont seule la description ou le commentaire change n'est pas « complété » : il a son propre compteur.
+          if (Object.keys(safe).some(col => !TEXT_IDS.has(col))) counts.projetsLies++;
+          if (texts) { counts.textesEcrits++; neededTexts = true; }
+          changed = true;
         }
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededChoices };
+    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1174,7 +1223,7 @@
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, aggregateOpe, lotSeconds, convertCell,
+    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);
