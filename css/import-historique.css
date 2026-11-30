@@ -250,7 +250,11 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-toast-x:hover { background:rgba(255,255,255,.16); }
 
 /* Pied de page : un chiffre, Prochaine, Écrire (récapitulatif et case « J'ai relu » dans une confirmation) */
-.ih-actions-bar .ih-left { display:flex; align-items:center; gap:10px; font-size:13px; }
+.ih-actions-bar .ih-left { display:flex; align-items:center; gap:14px; font-size:13px; flex-wrap:wrap; }
+.ih-tally { color:var(--text-muted); }
+.ih-tally b { color:var(--text); }
+.ih-tally .is-bad { color:var(--ih-bad); }
+.ih-tally .is-ok { color:var(--ih-sure); font-weight:700; }
 .ih-actions-bar .ih-right { margin-left:auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .ih-actions-bar .ih-right .ih-note { flex:none; }
 .ih-modal-back { position:fixed; inset:0; z-index:160; display:grid; place-items:center; padding:16px; background:rgba(10,14,24,.45); }

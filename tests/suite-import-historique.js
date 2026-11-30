@@ -671,12 +671,12 @@
       assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'export : Projet Alpha (export)');
       assertIncludes(cellEl(KEY.fictif + '|prog').textContent, 'Programme inconnu dans Grist');
       const counts = Array.from(document.querySelectorAll('[data-ih-filter]')).reduce((acc, b) => Object.assign(acc, { [b.dataset.ihFilter]: b.querySelector('.kanban-count').textContent }), {});
-      assertDeepEqual(counts, { all: '4', todo: '3', mod: '2', add: '1', same: '0', skip: '0' });
+      assertDeepEqual(counts, { all: '4', todo: '3', mod: '1', add: '0', same: '0', skip: '0' }, 'chaque projet est dans une seule case : 3 à régler + 1 prêt (modification) = 4');
       assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter]')).map(b => b.dataset.ihFilter), ['all', 'todo', 'mod', 'add', 'same', 'skip'], 'les filtres qui servent le plus d\'abord');
-      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
+      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['add', 'same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
       assertEqual(document.querySelectorAll('.ih-legend .ih-sw').length, 4, 'légende : ajouté, modifié, écart, anomalie');
       const summary = byId('ih-root').querySelector('.ih-summary');
-      assertIncludes(summary.textContent, '5 lignes'); assertIncludes(summary.textContent, '4 projets');
+      assertIncludes(summary.textContent, '5 lignes d\'export'); assertIncludes(summary.textContent, '5 N° OPE'); assertFalse(/projet/.test(summary.textContent), 'le nombre de projets n\'est plus répété ici (puce Tous et pied de page)');
       assertTrue(summary.title.includes('5 lignes de financement') && summary.title.includes('sur 6 reçues'), 'la phrase complète est dans l\'infobulle');
       assertTrue(!!byId('ih-root').querySelector('.ih-strip [data-ih-box="legende"] .ih-legend'), 'la légende est dans le volet « Couleurs »');
       assertEqual(byId('ih-root').querySelector('[data-ih-box="checks"] summary').textContent.includes('7 sur 7'), true);
@@ -685,7 +685,7 @@
     it('filtres et recherche : « Ajouts » et la saisie d\'un N° OPE ne gardent que les projets concernés', async function () {
       await setup();
       document.querySelector('[data-ih-filter="add"]').click();
-      assertEqual(document.querySelectorAll('.ih-tr').length, 1);
+      assertEqual(document.querySelectorAll('.ih-tr').length, 0, 'le seul projet à créer a encore une anomalie : il est compté dans « À régler », pas dans « Ajouts »');
       document.querySelector('[data-ih-filter="todo"]').click();
       assertEqual(document.querySelectorAll('.ih-tr').length, 3, 'les projets à régler');
       document.querySelector('[data-ih-filter="todo"]').click();
@@ -696,7 +696,7 @@
 
     it('cliquer une valeur l\'ouvre ; le choix la colore, enlève l\'anomalie et fait baisser le compteur ; Échap annule', async function () {
       await setup();
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
       openCell(KEY.fictif + '|prog');
       const select = inEl(KEY.fictif + '|prog');
       assertEqual(select.tagName, 'SELECT');
@@ -708,7 +708,7 @@
       fixCell(KEY.fictif + '|prog', 'FARE');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'));
       assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 projets à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 à régler');
       assertEqual(writeCalls().length, 0, 'une correction n\'écrit rien dans Grist');
     });
 
@@ -817,6 +817,34 @@
       assertFalse(byId('ih-root').querySelector('[data-ih-box="totals"]').open);
     });
 
+    it('les chiffres s\'additionnent : N projets = à régler + à écrire + déjà à jour + écartés (même total sur les puces, le pied de page et le bouton), les actions seulement dans la confirmation', async function () {
+      const check = (label, expected) => {
+        const t = P().state.table, sum = t.todo + t.okAdd + t.okMod + t.okSame + t.skip;
+        assertEqual(sum, t.projects, label + ' : chaque projet est dans une seule case');
+        const chips = Array.from(document.querySelectorAll('[data-ih-filter]')).reduce((acc, b) => Object.assign(acc, { [b.dataset.ihFilter]: Number(b.querySelector('.kanban-count').textContent) }), {});
+        assertEqual(chips.all, t.projects, label + ' : puce Tous'); assertEqual(chips.todo + chips.add + chips.mod + chips.same + chips.skip, chips.all, label + ' : les puces s\'additionnent');
+        const tally = document.querySelector('.ih-actions-bar .ih-tally').textContent;
+        assertIncludes(tally, `${t.projects} ${t.projects > 1 ? 'projets' : 'projet'} : `, label + ' : le total en tête du pied de page');
+        assertFalse(/action/.test(document.querySelector('.ih-actions-bar .ih-left').textContent), label + ' : pas d\'action dans le décompte des projets');
+        Object.keys(expected).forEach(part => assertIncludes(tally, expected[part], label + ' : ' + part));
+        assertEqual(document.querySelectorAll('.ih-tr').length, t.projects, label + ' : une ligne de tableau par projet');
+        return t;
+      };
+      await setup();
+      let t = check('au départ', { aRegler: '3 à régler', aEcrire: '1 à écrire' });
+      assertEqual(t.projects, 4);
+      const tip = document.querySelector('.ih-actions-bar .ih-tally').title;
+      assertIncludes(tip, 'compté une seule fois : 4 = 3 à régler'); assertIncludes(tip, '3 anomalies en tout'); assertIncludes(tip, '+ 1 à écrire'); assertIncludes(tip, '+ 0 déjà à jour');
+      assertIncludes(byId('ih-write-open').textContent, 'Écrire 1 projet…');
+      openCell(KEY.fictif + '|status'); pickIn(KEY.fictif + '|status', 'skip');
+      t = check('un projet écarté', { aRegler: '2 à régler', aEcrire: '1 à écrire', ecarte: '1 écarté' });
+      fixAll();
+      t = check('tout réglé', { aEcrire: '3 à écrire', ecarte: '1 écarté', rien: 'rien à régler' });
+      assertEqual(t.ready, 3); assertIncludes(byId('ih-write-open').textContent, 'Écrire 3 projets…');
+      await setup({ journal: JOURNAL.filter(row => row.N_OPE === 'OPE 001'), projets: PROJETS, lignes: LIGNES });
+      check('un projet déjà à jour ou à compléter', {});
+    });
+
     it('page allégée : une barre (filtres, recherche, ⋯ Outils), un bandeau de puces, aucune phrase de commandes dans la page', async function () {
       await setup();
       const root = byId('ih-root');
@@ -887,12 +915,12 @@
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Écriture possible quand plus rien n\'est à régler');
       fixAll();
       assertFalse(byId('ih-write-open').disabled);
-      assertIncludes(byId('ih-write-open').textContent, 'Écrire 9 actions…');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'Rien à régler');
+      assertIncludes(byId('ih-write-open').textContent, 'Écrire 4 projets…', 'le bouton parle en projets, comme le reste de la page');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, 'rien à régler');
       assertTrue(byId('ih-write-modal').hidden, 'la fenêtre n\'est pas ouverte avant le clic');
       click('ih-write-open');
       assertFalse(byId('ih-write-modal').hidden); assertTrue(P().state.confirmWrite);
-      assertIncludes(byId('ih-write-modal').textContent, 'Prêt à écrire'); assertIncludes(byId('ih-write-modal').textContent, '1 projet créé');
+      assertIncludes(byId('ih-write-modal').textContent, 'Prêt à écrire : 4 projets, soit 9 actions dans Grist'); assertIncludes(byId('ih-write-modal').textContent, '1 projet créé');
       assertTrue(byId('ih-write').disabled, 'l\'écriture attend la case « J\'ai relu le tableau »');
       document.querySelector('[data-ih-write-cancel]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       assertTrue(byId('ih-write-modal').hidden); assertFalse(P().state.confirmWrite);
