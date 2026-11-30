@@ -433,7 +433,19 @@
   const GENERIC_ACRONYMS = new Set(['projet', 'test', 'nom', 'nom projet', 'acronyme', 'exemple', 'sans nom', 'a definir', 'tbd', 'xxx']);
   const isGenericAcronym = raw => /^\s*\[[^\]]*\]\s*$/.test(text(raw)) || GENERIC_ACRONYMS.has(normalize(raw));
 
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, rankMode, withAmounts, withTexts }) {
+  // Type de projet (30/11/2026, Antoine : « un projet pourra avoir plusieurs lignes avec le même nom, lors d'une réattribution ou d'une prolongation ; il faudra bien
+  // prendre en compte la case type partout ») : Projets.Type_projet (Projet par défaut, Ingénierie création / renouvellement, Réattribution, Prolongation, MyPhD+). Une
+  // réattribution ou une prolongation est une ligne de plus du même projet : ce n'est PAS un doublon, elle n'est jamais fusionnée avec la ligne initiale. `typeTag` est le
+  // libellé montré à côté du nom pour les distinguer (vide pour un « Projet » ordinaire) ; une ligne « dérivée » ne passe jamais avant la ligne initiale à égalité de nom.
+  const TYPE_LABELS = { 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+' };
+  const DERIVED_TYPES = ['reattribution', 'prolongation'];
+  const typeKey = value => text(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const typeTag = value => { const key = typeKey(value); return !key ? '' : (key in TYPE_LABELS ? TYPE_LABELS[key] : text(value)); };
+  const isDerivedType = value => DERIVED_TYPES.includes(typeKey(value));
+  const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
+  // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
+  const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -447,6 +459,7 @@
       return {
         id: Number(project.id), name, acronyme, label: acronyme || name || `Projet #${project.id}`,
         nName: normalize(name), nAcr: isGenericAcronym(acronyme) ? '' : normalize(acronyme),
+        type: text(project.Type_projet), typeTag: typeTag(project.Type_projet), derived: isDerivedType(project.Type_projet),
         decisionText: opeKey(`${text(project.numero_descisions_OLD)} ${text(project.prolongation_numeroDecisionInitial)}`)
       };
     });
@@ -459,6 +472,7 @@
       withAmounts: !!withAmounts, withTexts: !!withTexts, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
+      typeChoices: typeChoices && typeChoices.length ? typeChoices : DEFAULT_TYPE_CHOICES, // valeurs du Choice Projets.Type_projet (celles de Grist ; à défaut, les valeurs connues)
       isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true),
       canRename: !isFormula || !isFormula('Programmes', 'Programme') // le libellé d'un programme peut être réécrit tant que sa colonne n'est pas une formule
     };
@@ -466,7 +480,7 @@
 
   // OPE partagée : portée par plusieurs projets dans l'export, ou déclarée « RH » dans Grist (Lignes_OPE.Type_ligne_OPE).
   const isSharedOpe = (ope, ctx) => !!ope.shared || (ctx.ligneIdsByKey.get(ope.key) || []).some(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
-  const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, score, why });
+  const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', score, why });
 
   // Ressemblance entre le nom d'un projet de l'export (déjà normalisé) et un projet de Grist : par son nom, ou par son acronyme.
   function nameScore(name, project) {
@@ -504,12 +518,20 @@
         // 30/11/2026 (Antoine : « il est normal qu'un numéro de décision puisse porter sur plusieurs projets, ce n'est pas un souci ») : plusieurs projets qui citent le même N° décision
         // ne sont pas une anomalie. On les départage par le nom (ou l'acronyme) de l'export : si l'un ressemble nettement plus que les autres, c'est lui, sans rien demander ;
         // la confirmation n'est demandée que lorsque le nom ne permet vraiment pas de choisir (aucun ne ressemble, ou plusieurs autant).
-        const ranked = hits.map(p => ({ p, s: nameScore(normalize(entry.name), p) })).sort((a, b) => b.s.score - a.s.score);
+        const ranked = hits.map(p => ({ p, s: nameScore(normalize(entry.name), p) })).sort((a, b) => (b.s.score - a.s.score) || ((a.p.derived ? 1 : 0) - (b.p.derived ? 1 : 0)));
         const numbers = entry.decisions.join(', ');
-        if (ranked[0].s.score >= MIN_SIMILARITY && ranked[0].s.score - ranked[1].s.score >= 0.15) {
+        const near = ranked.filter(item => ranked[0].s.score - item.s.score < 0.15);
+        if (ranked[0].s.score >= MIN_SIMILARITY && near.length === 1) {
           const pct = Math.round(ranked[0].s.score * 100);
           return { status: 'sure', rung: 2, byName: true, projectId: ranked[0].p.id, candidates: [candidateOf(ranked[0].p, ranked[0].s.score, 'N° décision + nom')],
             reason: `N° décision ${numbers} partagé par ${hits.length} projets : celui-ci par son nom (${pct} %)` };
+        }
+        // Même nom (la ligne initiale et ses prolongations / réattributions) : la ligne initiale est proposée, jamais fusionnée avec une prolongation sans qu'on le confirme.
+        const initial = near.filter(item => !item.p.derived);
+        if (ranked[0].s.score >= MIN_SIMILARITY && initial.length === 1) {
+          const others = unique(near.filter(item => item.p.derived).map(item => item.p.typeTag)).join(', ');
+          return { status: 'maybe', rung: 2, byName: true, byType: true, projectId: initial[0].p.id, candidates: ranked.map(item => candidateOf(item.p, item.s.score, 'N° décision + nom')),
+            reason: `N° décision ${numbers} partagé par ${hits.length} projets de même nom (${others}) : la ligne initiale est proposée` };
         }
         const candidates = ranked.map(({ p }) => candidateOf(p, 1, 'N° décision'));
         return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le nom de l\'export ne permet pas de choisir' };
@@ -517,9 +539,17 @@
     }
     // 3. nom
     const name = normalize(entry.name);
-    const scored = ctx.projects.map(project => Object.assign({ project }, nameScore(name, project))).filter(item => item.score >= MIN_CANDIDATE).sort((a, b) => b.score - a.score);
+    const scored = ctx.projects.map(project => Object.assign({ project }, nameScore(name, project))).filter(item => item.score >= MIN_CANDIDATE).sort((a, b) => (b.score - a.score) || ((a.project.derived ? 1 : 0) - (b.project.derived ? 1 : 0)));
     const candidates = scored.slice(0, 3).map(item => candidateOf(item.project, Math.round(item.score * 100) / 100, item.why));
-    if (scored.length >= 2 && scored[0].score >= 0.99 && scored[1].score >= 0.99) return { status: 'conflict', rung: 3, projectId: null, candidates, reason: 'Plusieurs projets de Grist portent ce nom' };
+    if (scored.length >= 2 && scored[0].score >= 0.99 && scored[1].score >= 0.99) {
+      // Plusieurs lignes de Grist au même nom : si une seule est la ligne initiale (les autres sont des prolongations ou des réattributions), c'est elle qui est proposée ; sinon, à trancher.
+      const same = scored.filter(item => item.score >= 0.99), initial = same.filter(item => !item.project.derived);
+      if (initial.length === 1) {
+        const others = unique(same.filter(item => item.project.derived).map(item => item.project.typeTag)).join(', ');
+        return { status: 'maybe', rung: 3, byType: true, projectId: initial[0].project.id, candidates, reason: `${same.length} lignes de Grist portent ce nom (${others}) : la ligne initiale est proposée` };
+      }
+      return { status: 'conflict', rung: 3, projectId: null, candidates, reason: 'Plusieurs projets de Grist portent ce nom' };
+    }
     if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, projectId: scored[0].project.id, candidates, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)` };
     // 4. rien
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
@@ -658,10 +688,15 @@
     const neu = !target;
     const key = entry.key;
     const row = { key, entry, match, decision, target, state: 'same', reason: '', cells: {}, lines: [], anomalies: 0, plain: skip || (unresolved && !target) };
+    // Type de la ligne (30/11/2026, Antoine : « en cas de doute sur un même nom, me proposer d'indiquer si prolongation / réattribution ») : les lignes de Grist qui portent déjà
+    // le nom de ce projet (`sameName`), et le type choisi dans le panneau (edits `<projet>|type`), écrit dans Projets.Type_projet (nouveau projet, ou ligne de Grist liée).
+    row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag }));
     if (skip) row.reason = decision.reason === 'blocked' ? match.reason : 'Mis de côté';
     // En attente d'un choix avec une piste (« à confirmer ») : les valeurs sont comparées à ce projet, sans rien écrire.
     const shownProject = target || (unresolved && match.projectId ? ctx.projectById.get(match.projectId) || null : null);
     const isNewHere = !shownProject;
+    const typeEdit = text(edits.get(key + '|type')), typeNow = shownProject ? text(shownProject.Type_projet) : '';
+    row.type = { edit: typeEdit || null, g: typeNow, write: !skip && !!typeEdit && (!shownProject || typeEdit !== typeNow) };
     const g = shownProject ? {
       name: text(shownProject.Projet) || null, acr: text(shownProject.Acronyme) || null, prog: programmeLabelOf(ctx, shownProject.Programme),
       start: isoOfUnix(shownProject.Date_debut_Projet), end: isoOfUnix(shownProject.Date_de_fin_Projet), stat: text(shownProject.Statut_operationnel_projet) || null
@@ -680,6 +715,7 @@
     };
     const cell = (kind, e, check, same) => (row.cells[kind] = evalCell({ id: key + '|' + kind, kind, g: g[kind], e, neu: isNewHere, edits, check, same }));
     cell('name', entry.name, null, sameText);
+    row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
     cell('start', isoOfUnix(entry.dateDebut), null);
@@ -737,7 +773,7 @@
     else if (unresolved) row.state = 'tbd';
     else if (neu) row.state = 'add';
     else {
-      const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill');
+      const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill') || row.type.write;
       row.state = changed ? 'mod' : 'same';
     }
     if (!skip) {
@@ -922,6 +958,7 @@
         if (c.stat.v && c.stat.willAdd && !neededChoices.includes(c.stat.v)) neededChoices.push(c.stat.v);
         const texts = ctx.withTexts ? textFields(row) : null;
         if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
+        if (row.type.write) fields.Type_projet = row.type.edit;
         fields.comentaire_general_Suivi_projet = CREATED_NOTE;
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
@@ -936,6 +973,7 @@
         if (c.start.state === 'fill') put('Date_debut_Projet', unixOfIso(c.start.v), isEmptyDate(project.Date_debut_Projet) ? null : project.Date_debut_Projet);
         if (c.end.state === 'fill') put('Date_de_fin_Projet', unixOfIso(c.end.v), isEmptyDate(project.Date_de_fin_Projet) ? null : project.Date_de_fin_Projet);
         if (c.stat.state === 'fill') put('Statut_operationnel_projet', c.stat.v, project.Statut_operationnel_projet == null ? '' : project.Statut_operationnel_projet);
+        if (row.type.write) put('Type_projet', row.type.edit, project.Type_projet == null ? '' : project.Type_projet);
         // Les lignes à rattacher s'ajoutent à la liste de leur rang (jamais retirées, jamais déplacées d'un rang à l'autre).
         const toAddByColumn = new Map();
         row.lines.forEach((line, i) => {
@@ -1225,7 +1263,7 @@
 
   global.ImportHistoriqueLogic = {
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
-    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes,
+    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,

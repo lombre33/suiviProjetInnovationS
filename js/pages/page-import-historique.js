@@ -74,6 +74,7 @@
       isFormula: (table, col) => CoreGrist.isFormulaColumn(table, col),
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
+      typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
       withAmounts: true, withTexts: true
     });
     state.readAt = Date.now();
@@ -539,13 +540,20 @@
   };
   // Raccourcis de la suggestion : de grands boutons au-dessus de la liste fermée ; cliquer l'un choisit la valeur correspondante dans la liste (rien n'est appliqué avant Valider).
   const quickPicks = quicks => `<div class="ih-quick" role="group" aria-label="Suggestions">${quicks.map(q => `<button type="button" class="ih-quick-btn" data-ih-quick="${esc(q.value)}" aria-pressed="false"><b>${q.title}</b><small>${q.note}</small></button>`).join('')}</div>`;
-  function editorHtml(cell) {
+  // La ligne de l'export est rapprochée d'un projet de Grist (confirmé, ou piste « nom proche ») : c'est lui que les cases comparent.
+  const hasGristProject = row => !!row.target || (row.state === 'tbd' && !!row.match.projectId);
+  function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
     let control;
     const options = optionsOf(cell.kind, cell);
+    // 30/11/2026 (Antoine : « l'import confond deux projets, je veux ajouter comme dit dans l'export sans toucher au projet existant ») : le panneau du Projet ne propose pas
+    // seulement de garder le nom de Grist ou de prendre celui de l'export : ce peut être un AUTRE projet. Le projet de Grist n'est alors jamais modifié.
+    const notSame = cell.kind === 'name' && row && hasGristProject(row);
     if (cell.state === 'conf') {
-      control = listbox(attrs, [[cell.g, `Garder Grist : ${esc(shownValue(cell.kind, cell.g))}`], [cell.alt, `Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}`]], null);
+      const choices = [[cell.g, `Garder Grist : ${esc(shownValue(cell.kind, cell.g))}`], [cell.alt, `Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}`]];
+      if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet (celui de Grist n\'est pas touché)'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
+      control = listbox(attrs, choices, null);
     } else if (options && options.length) {
       const all = options.map(o => [o, esc(o)]), near = cell.state === 'bad' && cell.hint ? options.find(o => o === cell.hint) : null;
       const placeholder = `Choisir dans la liste (${options.length})…`;
@@ -566,13 +574,14 @@
     } else {
       control = `<input type="text" class="ih-in ih-big" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}" value="${esc(cell.v || '')}">`;
     }
+    if (notSame && cell.state !== 'conf') control += `<p class="ih-edit-notsame">Ce n'est pas le même projet ? <button type="button" class="ih-linkbtn" data-ih-notsame="new">Créer un nouveau projet</button> <button type="button" class="ih-linkbtn" data-ih-notsame="other">Choisir un autre projet de Grist…</button><small>Le projet de Grist n'est pas touché.</small></p>`;
     const others = L.similarBad(state.table, cell.id).length;
     if (others) control += `<label class="ih-all"><input type="checkbox" data-ih-all${state.applyAll ? ' checked' : ''}> Appliquer aussi ${others === 1 ? 'à l\'autre' : `aux ${others} autres`} « ${esc(cell.raw)} »</label>`;
     return control;
   }
   function cellInner(cell) {
     if (cell.v == null || cell.v === '') return '<span class="v ih-faint">—</span>';
-    let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>`;
+    let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
     if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
     if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
@@ -630,6 +639,17 @@
     const root = $('ih-root'); if (root) root.querySelectorAll('.ih-bubble-btn.is-on').forEach(btn => { btn.classList.remove('is-on'); btn.setAttribute('aria-expanded', 'false'); });
   }
 
+  // Type de la ligne (30/11/2026, Antoine : « si même nom, s'il a un doute il peut me l'indiquer et me proposer d'indiquer si prolongation / réattribution ») : quand Grist a déjà une ligne
+  // de ce nom, le panneau le dit et propose le type (les valeurs du Choice Projets.Type_projet de Grist). Le choix s'écrit dans Projets.Type_projet à « Écrire » (projet créé, ou ligne liée).
+  function typeBlockHtml(row) {
+    if (!row.sameName || !row.sameName.length) return '';
+    const choices = state.ctx.typeChoices || [], chosen = row.type.edit || '';
+    const names = row.sameName.map(p => `« ${esc(shortLabel(candidateName(p), 40))} »${p.type ? ` (${esc(p.type)})` : ''}`).join(', ');
+    const warn = `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} à ce nom : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`;
+    return `<div class="ih-edit-type"><p class="ih-edit-sub">Type de cette ligne</p><p class="ih-edit-note">${warn}</p>`
+      + listbox(`class="ih-in ih-list ih-type-list" data-ih-in="${esc(row.key)}|type" data-ih-type="rowtype" data-ih-row="${esc(row.key)}" aria-label="Type de la ligne"`,
+        [['', 'Ne pas indiquer (pas de changement)']].concat(choices.map(c => [c, esc(L.typeOptionLabel(c))])), chosen || '') + '</div>';
+  }
   function statusEditorHtml(row) {
     const match = row.match, d = decisionOf(row.key);
     let current = null;
@@ -639,16 +659,17 @@
     const candidates = match.candidates.slice();
     if (d.mode === 'project' && d.projectId && !candidates.some(c => c.id === d.projectId)) {
       const picked = state.ctx.projects.find(p => p.id === d.projectId);
-      candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, score: 1 });
+      candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, name: picked ? picked.name : '', type: picked ? picked.typeTag : '', score: 1 });
     }
-    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
+    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.type ? ` · ${esc(c.type)}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
     options.push(['new', 'Créer un nouveau projet'], ['other', 'Autre projet…'], ['skip', 'Écarter ce projet']);
     if (pendingOf(row).length) options.push(['remove', 'Retirer de la file d\'attente…']);
     let html = listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, options, current);
     // La liste de tous les projets de Grist n'apparaît que si « Autre projet… » est retenu (sans rien appliquer avant Valider).
     html += `<div class="ih-edit-other"${current === 'other' ? '' : ' hidden'}><p class="ih-edit-sub">Tous les projets de Grist</p>`
       + listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|other" data-ih-type="other" data-ih-row="${esc(row.key)}" aria-label="Autre projet"`,
-        state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}`]), null) + '</div>';
+        state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${p.typeTag ? ' · ' + esc(p.typeTag) : ''}`]), null) + '</div>';
+    html += typeBlockHtml(row);
     return html;
   }
   // Lignes d'un projet encore dans la file d'attente (envois à valider) : celles qu'on peut retirer.
@@ -660,7 +681,7 @@
   const candidateName = c => c.name || c.label; // le nom du projet (l'acronyme, `label`, ne parle qu'à ceux qui le connaissent)
   function tbdHow(row) {
     const m = row.match, cands = m.candidates || [];
-    const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${c.best ? ' (nom le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
+    const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${c.type ? ' (' + c.type + ')' : ''}${c.best ? ' (nom le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
     if (m.status === 'conflict') {
       const lead = m.rung === 1 ? 'N° OPE déjà dans' : m.rung === 2 ? 'N° décision cité par' : 'Même nom que';
       return `${lead} ${plural(cands.length, 'projet', 'projets')} : ${names}. Clique pour choisir.`;
@@ -668,7 +689,7 @@
     return `${m.reason}${names ? ' : ' + names : ''}. Clique pour confirmer.`;
   }
   function tbdWhy(row) {
-    const m = row.match, cands = (m.candidates || []).map(c => `« ${candidateName(c)}${c.name && c.label && c.name !== c.label ? ' (' + c.label + ')' : ''} »${c.best ? ' (nom le plus proche)' : ''}`).join(', ');
+    const m = row.match, cands = (m.candidates || []).map(c => `« ${candidateName(c)}${c.name && c.label && c.name !== c.label ? ' (' + c.label + ')' : ''} »${c.type ? ' (' + c.type + ')' : ''}${c.best ? ' (nom le plus proche)' : ''}`).join(', ');
     const decisions = m.rung === 2 && row.entry.decisions && row.entry.decisions.length ? ` (${row.entry.decisions.join(', ')})` : '';
     const why = m.status === 'conflict' ? m.reason.replace('Ce N° décision', 'Ce N° décision' + decisions) : m.reason;
     return `${why}${cands ? ' : ' + cands : ''}`;
@@ -748,9 +769,9 @@
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
       }
-      else if (cell.state === 'conf') problem = 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
+      else if (cell.state === 'conf') problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
-      body = editorHtml(cell);
+      body = editorHtml(cell, row);
     }
     return `<div class="ih-edit" id="ih-edit" role="dialog" aria-label="${esc(title)}">
       <div class="ih-edit-head"><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
@@ -849,6 +870,16 @@
     render();
   }
 
+  // « Ce n'est pas le même projet » depuis une case sans écart (pas de liste de choix) : même décision que dans la liste, en un clic ; annulable avec Ctrl+Z.
+  function notSameProject(mode) {
+    const target = findEditTarget(state.editing);
+    if (!target || !target.row) return;
+    const key = target.row.key;
+    recordChoices(`projet « ${target.row.entry.name} » : pas le même projet`, () => { setDecision(key, mode === 'new' ? { mode: 'new', projectId: null } : { mode: 'other', projectId: null }); state.edits.delete(state.editing); return true; });
+    state.editing = mode === 'other' ? key + '|status' : null; state.editDraft = null;
+    recompute(); render();
+  }
+
   // Valider : applique le choix (une étape de l'historique, annulable avec Ctrl+Z), referme le panneau et recalcule le tableau.
   function applyEdit() {
     const panel = editPanel(); if (!panel || !state.editing) return;
@@ -862,7 +893,10 @@
     if (editor.hasAttribute('data-dp') && DateInput.iso(editor) === null) { editHint('Date incomplète : jj/mm/aaaa.'); return; }
     const renaming = editor.value.startsWith && editor.value.startsWith('__rename:') ? state.ctx.programmeById.get(Number(editor.value.slice(9))) : null;
     const exportName = renaming ? (state.table.cellIndex.get(editor.getAttribute('data-ih-in')) || {}).e : '';
-    if (recordChoices(choiceLabel(editor), () => commit(editor))) { state.editing = null; state.editDraft = null; }
+    const typeControl = controls.find(control => control.getAttribute('data-ih-type') === 'rowtype');
+    const commitWithType = () => { const done = commit(editor); if (done && typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); } return done; };
+    const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
+    if (recordChoices(choiceLabel(editor), commitWithType)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
     recompute(); render();
     if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
@@ -1661,8 +1695,14 @@
       if (value === '' && editor.tagName === 'SELECT') return false;
       if (value === '') state.edits.delete(id); // champ vidé : retour à la valeur de l'export
       else if (value.startsWith('__rename:')) { if (!L.renameProgramme(state.table, state.edits, id, Number(value.slice(9)))) return false; } // le programme de Grist prend le nom d'UB Invest à l'écriture
+      else if (value === '__new' || value === '__other') { // « Ce n'est pas le même projet » : décision du rapprochement, le projet de Grist n'est pas touché
+        const target = findEditTarget(id);
+        if (!target) return false;
+        setDecision(target.row.key, value === '__new' ? { mode: 'new', projectId: null } : { mode: 'other', projectId: null });
+        state.edits.delete(id); // le nom choisi pour le projet de Grist ne vaut pas pour le nouveau projet
+      }
       else L.applyChoice(state.table, state.edits, id, value, state.applyAll);
-      if (type === 'cell') confirmLeadByEdit(id);
+      if (type === 'cell' && value !== '__new' && value !== '__other') confirmLeadByEdit(id);
     }
     state.ack = false;
     return true;
@@ -1754,6 +1794,7 @@
       const select = button.closest('.ih-edit') && button.closest('.ih-edit').querySelector('select[data-ih-in]');
       if (select) { select.value = button.getAttribute('data-ih-quick'); editChanged(select); }
     }
+    else if (button.hasAttribute('data-ih-notsame')) notSameProject(button.getAttribute('data-ih-notsame'));
     else if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();

@@ -881,7 +881,7 @@
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
-      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent), ['Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)']);
+      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent.slice(0, 40)), ['Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)', 'Ce n\'est pas le même projet : créer un n', 'Ce n\'est pas celui-là : choisir un autre']); // 30/11/2026 : deux options de plus (voir suite-import-type-projet.js)
       assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'laquelle garder');
       pickIn(KEY.alpha + '|name', 'Projet Alpha (export)'); okEdit();
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-fill'), 'valeur de l\'export prise : cellule bleue');
