@@ -262,6 +262,42 @@
     });
   });
 
+  describe('Modale Structure — depuis la modale Poste', function () {
+    it('une structure introuvable propose « + Créer la structure » ; une fois créée elle est choisie et ses tutelles sont proposées', async function () {
+      await loadFixtureState();
+      window.openCreatePosteModal();
+      const posteModal = document.getElementById('cp-poste-modal');
+      const input = posteModal.querySelector('#cpp-structure-search');
+      setValue(input, 'ZZNOUV');
+      fire(input, 'input');
+      const create = input.parentElement.querySelector('[data-create-structure]');
+      assertTrue(!!create, 'proposition de création quand rien ne correspond');
+      assertEqual(create.dataset.createStructure, 'ZZNOUV');
+      create.onclick();
+      assertEqual(q('#cps-acronyme').value, 'ZZNOUV', 'le texte cherché devient l\'acronyme');
+      typeIn('#cps-nom', 'Structure nouvelle');
+      pickSelect('#cps-tutelle', 1);
+      pickSelect('#cps-co1', 3);
+      await save();
+      const createdId = window.__TEST_CALLS__[0].id;
+      assertEqual(posteModal.querySelector('#cpp-structure').value, String(createdId), 'la structure créée est choisie dans la fiche Poste');
+      assertEqual(input.value, 'ZZNOUV');
+      const employeurs = Array.from(posteModal.querySelector('#cpp-employeur').options).filter(o => o.value).map(o => o.textContent).sort();
+      assertDeepEqual(employeurs, ['INSERM', 'UBX'], 'les employeurs de la nouvelle structure sont proposés tout de suite');
+      posteModal.remove();
+    });
+
+    it('une recherche qui trouve une structure ne propose pas la création', async function () {
+      await loadFixtureState();
+      window.openCreatePosteModal();
+      const input = document.getElementById('cp-poste-modal').querySelector('#cpp-structure-search');
+      setValue(input, 'LAB');
+      fire(input, 'input');
+      assertTrue(!input.parentElement.querySelector('[data-create-structure]'));
+      document.getElementById('cp-poste-modal').remove();
+    });
+  });
+
   describe('Modale Structure — page Annuaire', function () {
     it('un changement de structure fait relire la table Structures par la page Annuaire', async function () {
       await loadFixtureState();
