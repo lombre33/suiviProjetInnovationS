@@ -38,7 +38,7 @@
     return {
       compact: readCompact(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
-      filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, readAt: 0, writing: false,
+      filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
       prepared: [], preparedHidden: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
@@ -74,7 +74,7 @@
       isFormula: (table, col) => CoreGrist.isFormulaColumn(table, col),
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
-      withAmounts: true
+      withAmounts: true, withTexts: true
     });
     state.readAt = Date.now();
   }
@@ -569,9 +569,51 @@
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
 
+  // Description et commentaire finance d'UB Invest (30/11/2026, Antoine : « me les afficher via info-bulles au clic dans l'interface de review ») : un ⓘ dans la cellule du
+  // projet (seulement quand l'export en a), qui ouvre une bulle. Il ne change pas la hauteur de la ligne (posé en haut à droite de la cellule).
+  const hasInfo = row => !!(row.entry.description || row.entry.comment);
+  const infoBtnHtml = row => (hasInfo(row)
+    ? `<button type="button" class="ih-bubble-btn${state.info === row.key ? ' is-on' : ''}" data-ih-info="${esc(row.key)}" aria-label="Description et commentaire UB Invest de ${esc(row.entry.name)}" aria-expanded="${state.info === row.key}" title="Description et commentaire d'UB Invest (clic)">ⓘ</button>` : '');
   function cellTd(row, kind) {
-    const cell = row.cells[kind], editing = state.editing === cell.id;
-    return `<td class="c c-${cell.state}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}</td>`;
+    const cell = row.cells[kind], editing = state.editing === cell.id, info = kind === 'name' && hasInfo(row);
+    return `<td class="c c-${cell.state}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
+  }
+  const bubbleEl = () => $('ih-bubble');
+  function bubbleHtml() {
+    const row = state.info && state.table ? state.table.rows.find(item => item.key === state.info) : null;
+    if (!row || !hasInfo(row)) return '';
+    const entry = row.entry, texts = row.texts || {};
+    // Où en est ce texte dans Projets : rien d'écrit pour un projet écarté ou pas encore décidé ; sinon à écrire, remplacé (avec l'ancienne valeur) ou déjà identique.
+    const status = item => {
+      if (!item || row.plain) return '';
+      if (item.write) return item.g ? `<small class="ih-bubble-state is-diff">Remplacera dans Projets : « ${esc(shortLabel(item.g, 90))} »</small>` : '<small class="ih-bubble-state">À écrire dans Projets à l\'import</small>';
+      return '<small class="ih-bubble-state is-ok">Déjà dans Projets, identique</small>';
+    };
+    const block = (title, body, item) => `<section><h4>${title}</h4>${body}${status(item)}</section>`;
+    const commented = entry.opes.filter(ope => ope.comment);
+    let html = '';
+    if (entry.description) html += block('Description du projet', `<p>${esc(entry.description)}</p>`, texts.desc);
+    if (commented.length) html += block('Commentaire de la partie finance', commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-bubble-ope">${esc(ope.ope)}</b>` : ''}<p>${esc(ope.comment)}</p>`).join(''), texts.comment);
+    else html += '<section><h4>Commentaire de la partie finance</h4><p class="ih-faint">Aucun commentaire dans UB Invest.</p></section>';
+    if (!entry.description) html = '<section><h4>Description du projet</h4><p class="ih-faint">Aucune description dans UB Invest.</p></section>' + html;
+    return `<div class="ih-bubble" id="ih-bubble" role="dialog" aria-label="Description et commentaire UB Invest"><div class="ih-bubble-head"><h3>${esc(entry.name)}</h3><button type="button" class="ih-drawer-x" data-ih-info-close aria-label="Fermer">✕</button></div>${html}<p class="ih-bubble-foot">Lus dans UB Invest. À « Écrire », ils vont dans les colonnes <i>Description UB Invest</i> et <i>Commentaire financement UB Invest</i> de Projets.</p></div>`;
+  }
+  // Sous le ⓘ (au-dessus quand il n'y a pas la place), dans l'écran.
+  function placeBubble() {
+    const el = bubbleEl(), root = $('ih-root');
+    if (!el || !root || !state.info) return;
+    const anchor = Array.from(root.querySelectorAll('[data-ih-info]')).find(item => item.getAttribute('data-ih-info') === state.info);
+    if (!anchor || !anchor.getBoundingClientRect) return;
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+    let top = r.bottom + 6;
+    if (top + h > vh - 12) top = r.top - h - 6 >= 12 ? r.top - h - 6 : Math.max(12, vh - h - 12);
+    el.style.left = Math.max(12, Math.min(r.left, vw - w - 12)) + 'px';
+    el.style.top = top + 'px';
+  }
+  function closeInfo() {
+    state.info = null;
+    const el = bubbleEl(); if (el) el.remove();
+    const root = $('ih-root'); if (root) root.querySelectorAll('.ih-bubble-btn.is-on').forEach(btn => { btn.classList.remove('is-on'); btn.setAttribute('aria-expanded', 'false'); });
   }
 
   function statusEditorHtml(row) {
@@ -878,7 +920,7 @@
 
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !!t.left || !plan.actionCount;
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
@@ -1166,7 +1208,7 @@
       const e = r.value;
       const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
       if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
-      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
+      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
@@ -1344,10 +1386,11 @@
     if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
     const t = state.table;
     const grid = root.querySelector('.ih-grid'), scrollLeft = grid ? grid.scrollLeft : 0, scrollTop = grid ? grid.scrollTop : 0;
-    root.innerHTML = barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml();
+    root.innerHTML = barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml() + bubbleHtml();
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
     if (editPanel()) openedEditPanel();
+    if (bubbleEl()) placeBubble();
     else if (state._refocus) { const el = $(state._refocus); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (err) { /* champ sans sélection */ } } }
     state._refocus = null;
   }
@@ -1414,6 +1457,20 @@
     return missing.map(col => col.id);
   }
 
+  // Description et commentaire finance d'UB Invest (30/11/2026) : leurs deux colonnes de Projets sont créées par le widget juste avant d'écrire (texte simple, avec une bulle d'aide).
+  async function ensureTextColumns(plan) {
+    if (!plan.neededTexts) return [];
+    const known = CoreGrist.knownColumns('Projets');
+    const missing = L.TEXT_COLUMNS.filter(col => !known || !known.has(col.id)).map(({ key, ...column }) => column);
+    if (!missing.length) return [];
+    try { await CoreGrist.ensureColumns('Projets', missing); }
+    catch (error) {
+      throw Object.assign(new Error(`les colonnes de la description et du commentaire UB Invest n'ont pas pu être créées dans la table Projets (${error.message}). Rien n'a été écrit.`),
+        { cause: error, gristAccess: { op: 'write', table: 'Projets', columns: missing.map(col => col.id), what: 'création des colonnes de la description et du commentaire UB Invest dans Projets' } });
+    }
+    return missing.map(col => col.id);
+  }
+
   // Statut proposé (30/11/2026) : la liste de choix de Projets.Statut_operationnel_projet n'avait pas la valeur que l'import fabrique. Comme la modale d'un projet,
   // le widget l'ajoute à la liste avant d'écrire (les autres choix et leurs couleurs restent). Rend { added, failed } ; un refus de Grist (droits) ne bloque pas l'écriture :
   // la valeur s'écrit quand même, et le message dit qu'il faut l'ajouter à la main.
@@ -1445,9 +1502,10 @@
       await ensureJournal();
       const createdColumns = await ensureSlotColumns(t.plan);
       const amountColumns = await ensureAmountColumns(t.plan);
+      const textColumns = await ensureTextColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       state.result = { kind: 'written', value: result };
       written = !result.error;
@@ -1654,13 +1712,23 @@
     if (state.tools && !target.closest('.ih-tools')) closeTools();
     if (!target.closest('.ih-vol')) closeDrawers();
     if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
+    if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
+    const infoBtn = target.closest('[data-ih-info]');
+    if (infoBtn) {
+      const key = infoBtn.getAttribute('data-ih-info');
+      if (state.editing) closeEdit();
+      state.info = state.info === key ? null : key;
+      render();
+      return;
+    }
+    if (target.closest('[data-ih-info-close]')) { closeInfo(); return; }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.closest('select, input, label, [data-dp-open]')) return;
     const cell = target.closest('[data-ih-cell]');
     if (cell) {
       const id = cell.getAttribute('data-ih-cell');
       state.editing = state.editing === id ? null : id;
-      state.editDraft = null;
+      state.editDraft = null; state.info = null;
       render();
       return;
     }
@@ -1727,6 +1795,7 @@
 
   function onKeydown(event) {
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
+    else if (event.key === 'Escape' && state.info && !state.editing) { event.preventDefault(); closeInfo(); }
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
     else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button')) { event.preventDefault(); applyEdit(); }
     else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
@@ -1752,8 +1821,8 @@
     root.addEventListener('keydown', onKeydown);
     root.addEventListener('toggle', onToggle, true);
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select, .ih-edit [data-ih-quick]')) applyEdit(); });
-    root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); }, true);
-    global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); });
+    root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); }, true);
+    global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); });
   }
 
   async function open() {
