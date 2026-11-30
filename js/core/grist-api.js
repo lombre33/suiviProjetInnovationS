@@ -255,12 +255,26 @@
       }));
       missing.forEach(col => existingIds.add(col.id));
       // Une colonne Choice créée avec ses choix : la liste est connue tout de suite (ensureChoices / columnChoices la voient sans relire le schéma).
+      if (columnTypeMap) missing.forEach(col => { if (col.type) (columnTypeMap[tableId] = columnTypeMap[tableId] || {})[col.id] = String(col.type); });
       if (choiceOptionsMap) missing.forEach(col => { if (/^Choice/.test(String(col.type)) && col.widgetOptions) (choiceOptionsMap[tableId] = choiceOptionsMap[tableId] || {})[col.id] = String(col.widgetOptions); });
       knownSchema.set(tableId, existingIds);
       seenColumns.delete(tableId);
       sharedFetches.delete(tableId);
       await describeColumns(tableId, missing);
       await displayNewColumns(tableId, missing);
+      return true;
+    },
+    // Change le type d'une colonne existante (ex. liste de choix -> liste de références) : ModifyColumn, puis la colonne affichée d'une colonne référence (`display`), puis la description.
+    // Les valeurs déjà écrites ne sont PAS converties par Grist de façon fiable : l'appelant les relit avant et les réécrit après. Lève si Grist refuse (droits de structure).
+    async convertColumn(tableId, colId, colInfo) {
+      if (!gristInstance) throw new Error('CoreGrist not ready - call ready() first');
+      const { id, description, display, ...info } = colInfo;
+      await gristInstance.docApi.applyUserActions([['ModifyColumn', tableId, colId, info]]);
+      if (columnTypeMap) (columnTypeMap[tableId] = columnTypeMap[tableId] || {})[colId] = String(info.type);
+      if (choiceOptionsMap && choiceOptionsMap[tableId]) delete choiceOptionsMap[tableId][colId];
+      seenColumns.delete(tableId); sharedFetches.delete(tableId); displayChecked.delete(`${tableId}.${colId}`);
+      await describeColumns(tableId, [{ id: colId, description }]);
+      await displayNewColumns(tableId, [{ id: colId, type: info.type, display }]);
       return true;
     },
     // Règle l'affichage des colonnes référence DÉJÀ créées qui n'en ont pas (créées avant la règle, ou à la main sans « colonne affichée »). Une fois par

@@ -33,7 +33,7 @@
     Date_fin: UTC(2027, 12, 31), Structure: 'SCPO', Montant_attribue: 1000
   }, extra);
   const projet = (extra = {}) => Object.assign({ id: 10, Acronyme: 'PART', Projet: 'Projet partenaire', Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'En cours' }, extra);
-  const ligne = (extra = {}) => Object.assign({ id: 1, N_OPE: 'OPE-REV', installe_chez: 1, Type_ligne_OPE: 'Reversement', Bailleur: ['L', 'InnovationS'] }, extra); // bailleur déjà noté (voir suite-import-bailleur.js)
+  const ligne = (extra = {}) => Object.assign({ id: 1, N_OPE: 'OPE-REV', installe_chez: 1, Type_ligne_OPE: 'Reversement' }, extra);
 
   function build({ journal, projets, lignes, edits, confirm }) {
     const rows = journal.map((row, i) => Object.assign({ id: i + 1 }, row));

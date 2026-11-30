@@ -27,7 +27,9 @@
   const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
-  const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet']];
+  const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
+  // La colonne « Instance » n'apparaît que quand l'export donne une instance (un export d'avant n'a pas la colonne : le tableau reste comme avant).
+  const activeColumns = () => COLUMNS.filter(([kind]) => kind !== 'inst' || !!(state.table && state.table.instance && state.table.instance.shown));
   const TABLE_MAX_AGE_MS = 10 * 60 * 1000;
 
   // Mode réduit (30/11/2026, Antoine : « que ça ne prenne pas 1/3 de l'écran avant le tableau quand je fais mes reprises ») : en-tête du widget, puces et ligne de comptage
@@ -45,7 +47,7 @@
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
-      prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
+      prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
@@ -68,9 +70,10 @@
 
   async function readGrist() {
     await CoreGrist.ready();
-    const [projets, lignes, programmes, structures, detail, journal, lots] = await Promise.all(
-      ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE].map(readTable));
-    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], [L.DETAIL_TABLE]: detail || [] };
+    // Séances (Suivi_Instance) et instances (Instances) : pour rapprocher l'instance et la date de l'export ; une table illisible (null) coupe seulement cette fonction.
+    const [projets, lignes, programmes, structures, detail, journal, lots, seances, instanceTypes, grandsProgrammes] = await Promise.all(
+      ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE, 'Suivi_Instance', 'Instances', L.BAILLEUR_TABLE].map(readTable));
+    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [] };
     state.detail = detail || [];
     state.journal = journal || [];
     state.lots = lots || [];
@@ -80,7 +83,8 @@
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
-      withAmounts: true, withTexts: true, withBailleur: true
+      withAmounts: true, withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
+      seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances
     });
     state.readAt = Date.now();
   }
@@ -213,6 +217,7 @@
     const row = state.table && state.table.rows.find(item => item.key === key), name = row ? ` de « ${row.entry.name} »` : '';
     if (type === 'status' || type === 'other') return 'statut' + name;
     if (type === 'conflict') return 'choix d\'une OPE déjà reliée' + name;
+    if (type === 'insttype') return 'instance de Grist' + name;
     if (type === 'kind') return 'nature d\'une décision' + name;
     const kind = id.split('|')[1];
     return (L.KIND_LABEL[kind] ? L.KIND_LABEL[kind].toLowerCase() : 'valeur') + name;
@@ -410,9 +415,10 @@
     if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
     if (f === 'skip' && row.state !== 'skip') return false;
     if (f === 'todo' && !row.anomalies) return false;
-    if (state.bailleurFilter && !(row.entry.bailleurs || []).includes(state.bailleurFilter)) return false;
+    if (state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
     const needle = L.normalize(state.search);
-    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle) return false; // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
+    // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
+    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(row.inst && row.inst.state === 'type')) return false; // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
@@ -432,7 +438,7 @@
     return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}" title="${esc(name + ' : ' + hint)}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
   }
   const backHtml = '<button type="button" class="btn btn-secondary" id="ih-back">← Retour</button>';
-  const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}</div>`;
+  const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}${bilanPillHtml()}</div>`;
   const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml}<strong class="ih-title">Imports financiers</strong></div>`;
 
   // Interrupteur d'affichage des réattributions sous leurs projets (menu ⋯ Outils) ; seulement quand l'export en contient.
@@ -452,15 +458,18 @@
   }
 
   // Filtre « Financeur » : seulement quand l'export en cite au moins deux (sinon rien à filtrer). Nombre de projets entre parenthèses ; « Tous les financeurs » = aucun filtre.
+  // Bailleurs d'un projet : ceux de l'export, écrits comme la table Grands programmes les nomme (« IDEX » = « IdEx »), sinon tels quels.
+  const canonBailleur = name => { const gp = state.ctx && state.ctx.grands ? state.ctx.grands.byN.get(L.normalize(name)) : null; return gp ? gp.name : name; };
+  const bailleursOfRow = row => Array.from(new Set((row.entry.bailleurs || []).map(canonBailleur)));
   function bailleurCounts() {
     const counts = new Map();
-    (state.table ? state.table.rows : []).forEach(row => (row.entry.bailleurs || []).forEach(b => counts.set(b, (counts.get(b) || 0) + 1)));
+    (state.table ? state.table.rows : []).forEach(row => bailleursOfRow(row).forEach(b => counts.set(b, (counts.get(b) || 0) + 1)));
     return counts;
   }
   function bailleurSelectHtml() {
     const counts = bailleurCounts();
     if (counts.size < 2) return '';
-    const names = Array.from(counts.keys()).sort((a, b) => (a === 'InnovationS' ? -1 : b === 'InnovationS' ? 1 : a.localeCompare(b, 'fr')));
+    const names = Array.from(counts.keys()).sort((a, b) => (L.normalize(a) === 'innovations' ? -1 : L.normalize(b) === 'innovations' ? 1 : a.localeCompare(b, 'fr')));
     if (state.bailleurFilter && !counts.has(state.bailleurFilter)) names.push(state.bailleurFilter);
     return `<label class="ih-fin${state.bailleurFilter ? ' is-on' : ''}" title="Ne montre que les projets financés par ce bailleur (le financeur de l'export). Rien n'est exclu de l'écriture."><span class="visually-hidden">Financeur</span>`
       + `<select id="ih-bailleur"><option value="">Tous les financeurs</option>${names.map(name => `<option value="${esc(name)}"${state.bailleurFilter === name ? ' selected' : ''}>${esc(name)} (${counts.get(name) || 0})</option>`).join('')}</select></label>`;
@@ -479,6 +488,7 @@
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Projet, N° OPE, financeur…" autocomplete="off" value="${esc(state.search)}"></label>
       ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
+ ${bilanPillHtml()}
       <div class="ih-tools"><button type="button" class="btn btn-secondary" id="ih-tools-btn" aria-haspopup="true" aria-expanded="${state.tools}">⋯ Outils</button>${toolsMenuHtml()}</div>
     </div>`;
   }
@@ -544,6 +554,7 @@
   function optionsOf(kind, cell) {
     if (kind === 'prog') return state.ctx.programmeList.map(p => p.label);
     if (kind === 's') return state.ctx.structureList.map(s => s.label);
+    if (kind === 'inst') return state.ctx.instance.seanceList.slice().sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.label.localeCompare(b.label, 'fr'))).map(item => item.label);
     if (kind === 'stat') { const list = state.ctx.statusChoices || []; return cell && cell.willAdd && !list.includes(cell.v) ? list.concat([cell.v]) : list; }
     return null;
   }
@@ -588,6 +599,22 @@
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
     let control;
     const options = optionsOf(cell.kind, cell);
+    // Instance rattachée (30/11/2026) : instance inconnue de Grist = la liste des instances de Grist (le choix est retenu pour toutes les lignes du même nom) ; sinon les séances, celles du même jour d'abord.
+    if (cell.kind === 'inst' && row && row.inst) {
+      const m = row.inst, I = state.ctx.instance;
+      if (cell.pending === 'type') {
+        const types = I.typeList.slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')), near = new Set((m.candidates || []).map(t => t.id));
+        const items = types.map(t => [String(t.id), esc(t.name)]);
+        const top = items.filter(([v]) => near.has(Number(v)));
+        return closedList(`class="ih-in ih-list" data-ih-in="${esc(m.typeKey)}" data-ih-type="insttype" data-ih-row="${esc(row.key)}" aria-label="Instance de Grist pour « ${esc(m.name)} »"`,
+          top.length ? [{ group: 'Instances qui ressemblent', items: top.map(([v, l]) => [v, l]) }, { group: 'Toutes les instances', items: items.filter(([v]) => !near.has(Number(v))) }] : items, null, `Choisir l'instance de Grist (${items.length})…`);
+      }
+      if (cell.state !== 'conf' && options && options.length) {
+        const all = options.map(o => [o, esc(o)]), sameDay = (m.sameDay || []).filter(label => options.includes(label));
+        const groups = sameDay.length ? [{ group: 'Séances du même jour', items: sameDay.map(label => [label, esc(label)]) }, { group: 'Toutes les séances', items: all.filter(([v]) => !sameDay.includes(v)).concat([['__none', 'Ne pas renseigner']]) }] : all.concat([['__none', 'Ne pas renseigner']]);
+        return closedList(`class="ih-in ih-list" data-ih-in="${esc(cell.id)}" data-ih-type="cell" aria-label="Séance"`, groups, options.includes(cell.v) ? cell.v : null, `Choisir une séance (${options.length})…`);
+      }
+    }
     // 30/11/2026 (Antoine : « l'import confond deux projets, je veux ajouter comme dit dans l'export sans toucher au projet existant ») : le panneau du Projet ne propose pas
     // seulement de garder le nom de Grist ou de prendre celui de l'export : ce peut être un AUTRE projet. Le projet de Grist n'est alors jamais modifié.
     const notSame = cell.kind === 'name' && row && hasGristProject(row);
@@ -622,8 +649,28 @@
     if (others) control += `<label class="ih-all"><input type="checkbox" data-ih-all${state.applyAll ? ' checked' : ''}> Appliquer aussi ${others === 1 ? 'à l\'autre' : `aux ${others} autres`} « ${esc(cell.raw)} »</label>`;
     return control;
   }
+  // Instance rattachée (30/11/2026) : texte court de la case quand la séance n'existe pas encore, et son explication.
+  function instanceInfoOf(cell) { const hit = state.table && state.table.rows.find(item => item.cells.inst === cell); return hit && hit.inst ? hit.inst : null; }
+  function instancePending(cell) {
+    const m = instanceInfoOf(cell);
+    if (!m) return '';
+    if (cell.pending === 'partial') return '⚠ ' + (m.name || 'date seule');
+    if (cell.pending === 'type') return `? ${shortLabel(m.name, 30)}`;
+    return `+ ${shortLabel(m.typeName || m.name, 24)} · ${dateFr(m.date)}`;
+  }
+  function instanceTitle(cell) {
+    const m = instanceInfoOf(cell);
+    if (!m) return '';
+    if (cell.pending === 'partial') return m.why;
+    if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance ou la créer.`;
+    return `La séance « ${m.typeName} » du ${dateFr(m.date)} n'existe pas dans Grist. Clique pour la créer en un clic.`;
+  }
   function cellInner(cell) {
-    if (cell.v == null || cell.v === '') return '<span class="v ih-faint">—</span>';
+    if (cell.v == null || cell.v === '') {
+      // Instance rattachée : ce que l'export dit quand la séance n'est pas (encore) dans Grist ; un clic sur la case ouvre le panneau qui la crée.
+      if (cell.kind === 'inst' && cell.pending) return `<span class="v ih-pend" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
+      return '<span class="v ih-faint">—</span>';
+    }
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
     if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
@@ -631,7 +678,8 @@
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
     return html;
   }
-  const cellTitle = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
+  const cellTitle = cell => (cell.kind === 'inst' && cell.pending ? instanceTitle(cell) : cellTitleBase(cell));
+  const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
 
@@ -798,10 +846,13 @@
   // quand il sera écrit sur la ligne OPE (nouvelle ligne, ou bailleur qui manque à Grist).
   const bailleurTag = line => {
     const b = line.bailleur;
-    if (!b || !b.on || !b.e.length) return '';
+    if (!b || !b.on || (!b.e.length && !b.unknown.length)) return '';
     const fill = line.isNew || b.write;
-    const other = b.e.some(name => name !== 'InnovationS');
-    return ` <small class="ih-bail${other ? ' is-other' : ''}${fill ? ' is-fill' : ''}" title="${esc(fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`)}">${esc(b.e.join(' + '))}</small>`;
+    const other = b.e.some(name => L.normalize(name) !== 'innovations') || b.unknown.length > 0;
+    const shown = b.e.concat(b.unknown.map(name => name + ' ?')).join(' + ');
+    const unknown = b.unknown.length ? ` « ${b.unknown.join(', ')} » n'est pas dans la table Grands programmes : il n'est pas noté (à y ajouter, puis relire).` : '';
+    const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + unknown : unknown.trim();
+    return ` <small class="ih-bail${other ? ' is-other' : ''}${fill ? ' is-fill' : ''}" title="${esc(title)}">${esc(shown)}</small>`;
   };
   function linesTd(row) {
     const chips = row.lines.map(line => {
@@ -859,13 +910,31 @@
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
-        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.isNew || line.bailleur.write ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}`) : '');
+        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');
       if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.kind === 's' ? structureShown(cell.hint) : cell.hint}` : ''}`;
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
       }
       else if (cell.state === 'conf') problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
+      if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
+        const m = row.inst, summary = state.table.instance;
+        facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
+          + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
+          + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
+        if (cell.pending === 'partial') problem = m.why;
+        else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis l'instance de Grist (le choix vaut pour toutes les lignes qui portent ce nom) ou crée-la.`;
+        else if (cell.pending === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas dans Grist.`;
+        else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » sera créée à « Écrire » (annulable).`;
+        const sameKey = item => item.key === m.key;
+        if (cell.pending === 'create') {
+          const item = summary.create.find(sameKey), many = item ? item.projects.length : 1;
+          extra = `<div class="ih-edit-create"><button type="button" class="btn btn-primary" data-ih-seance-new="${esc(m.key)}">+ ${m.newType ? `Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance` : `Créer la séance « ${esc(shortLabel(m.typeName, 28))} »`} du ${esc(dateFr(m.date))}</button><span class="ih-muted">En un clic, sans fenêtre ${many > 1 ? `· vaut pour ${many} projets ` : ''}· écrite à « Écrire », annulable (Ctrl+Z).</span></div>`;
+        } else if (cell.pending === 'type') {
+          const picks = (m.candidates || []).slice(0, 3).map(t => `<button type="button" class="btn btn-secondary" data-ih-inst-pick="${esc(m.typeKey)}" data-ih-id="${t.id}">C'est « ${esc(shortLabel(t.name, 30))} »</button>`).join(' ');
+          extra = `<div class="ih-edit-create">${picks} <button type="button" class="btn btn-primary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">+ Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance du ${esc(dateFr(m.date))}</button><span class="ih-muted">Un clic, sans fenêtre ; écrit à « Écrire », annulable (Ctrl+Z).</span></div>`;
+        }
+      }
       body = editorHtml(cell, row) + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
@@ -1054,21 +1123,21 @@
       const amount = kind === 'ign' ? '<span class="ih-muted">—</span>' : dec.amount > 0 ? `<b class="ih-plus">+ ${money(dec.amount)} €</b>` : '<span class="ih-warn-inline">0 € · à qualifier</span>';
       const notAccepted = dec.amount === 0 && L.decisionKind(dec) === 'ign' && dec.status ? ` · ${esc(dec.status)}` : '';
       return `<tr class="ih-tr ih-child${i === kids.length - 1 ? ' is-last' : ''}" data-ih-child="${esc(row.key)}"><td class="s1"><div class="ih-indent"></div></td>`
-        + `<td colspan="6"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
+        + `<td colspan="${activeColumns().length}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
         + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td></tr>`;
     }).join('');
   }
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);
 
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${COLUMNS.map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
     const visible = state.table.rows.filter(rowMatches);
-    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${COLUMNS.slice(1).map(([, label]) => `<th>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
+    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([, label]) => `<th>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="8" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="8" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
@@ -1082,7 +1151,8 @@
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
     const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
-    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
+    const seances = t.instance && t.instance.create.length ? ` <button type="button" class="ih-linkbtn ih-seances" data-ih-seances-all title="Les séances d'instance de l'export qui n'existent pas dans Grist : une validation les crée toutes à « Écrire » (annulable)">Créer ${plural(t.instance.create.length, 'séance manquante', 'séances manquantes')}</button>` : '';
+    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>${seances}`;
   }
 
   // Note du pied de page (remplacée quelques secondes par un message d'annulation).
@@ -1103,7 +1173,7 @@
 
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${plan.bailleursInconnus && plan.bailleursInconnus.length ? `<br><b class="ih-warn-inline">⚠ ${plan.bailleursInconnus.length > 1 ? 'Financeurs absents' : 'Financeur absent'} de la table Grands programmes, non noté${plan.bailleursInconnus.length > 1 ? 's' : ''} comme bailleur :</b> ${plan.bailleursInconnus.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
@@ -1384,20 +1454,45 @@
     return boxHtml('lots', tab === 'bo' ? 'Lots BO écrits' : 'Lots UB Invest écrits et fichiers chargés', plural(lots.length, 'lot', 'lots'), `<ul class="ih-lots">${rows}</ul>`, !!undo);
   }
 
-  // Le résultat de la dernière action, puis (onglet UB Invest) le bilan de la dernière écriture quand le résultat ne le contient pas déjà.
-  function resultHtml() {
-    const r = state.result, b = state.tab === 'ubinvest' ? state.bilan : null;
-    const inside = !!(b && r && r.kind === 'written' && r.value && r.value.lot === b.lot);
-    return resultMainHtml(inside ? b : null) + (b && !inside ? bilanBannerHtml(b) : '');
+  // Le résultat de la dernière action. Le bilan d'une écriture UB Invest n'est plus un bandeau qui pousse le tableau vers le bas (30/11/2026, Antoine : « cet élément prend de la place en haut
+  // alors que l'on a besoin de place ») : c'est une bulle « Dernière écriture » ouverte depuis la barre de filtres (voir bilanPillHtml / bilanPopHtml). Sans bilan (relecture impossible),
+  // l'ancien bandeau d'une ligne reste le repli.
+  function resultHtml() { return resultMainHtml(state.tab === 'ubinvest' ? state.bilan : null); }
+
+  // Ce que l'écriture a fait, hors compteurs : colonnes créées, séances créées, statuts ajoutés, et ce qui reste à faire à la main. { text, warn } : `warn` = à lire.
+  function writeNotes(e) {
+    const out = [], add = (text, warn) => out.push({ text, warn: !!warn });
+    const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
+    if (e.error) {
+      add(n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${e.lot}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.', true);
+      return out;
+    }
+    if (e.projetsRestants) add(`${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')} : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.`, true);
+    if (e.colonnesCreees && e.colonnesCreees.length) add(`${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.`);
+    if (e.colonnesMontants && e.colonnesMontants.length) add(`${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.`);
+    if (e.colonneReversement && e.colonneReversement.length) add('Colonne « Reversé à » créée dans Lignes_OPE.');
+    if (e.colonneBailleur) add('Colonne « Bailleur » créée dans Lignes_OPE (liste de Grands programmes).');
+    if (e.bailleurConverti) add(`Colonne « Bailleur » convertie en liste de Grands programmes (${plural(e.bailleurConverti, 'ligne reportée', 'lignes reportées')}).`);
+    if (e.bailleursPerdus && e.bailleursPerdus.length) add(`Absents de Grands programmes, non reportés : ${e.bailleursPerdus.map(v => `« ${v} »`).join(', ')}.`, true);
+    if (e.bailleursInconnus && e.bailleursInconnus.length) add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »`).join(', ')} (à ajouter dans cette table).`, true);
+    if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
+    if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
+    if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
+    if (e.statutsAjoutes && e.statutsAjoutes.length) add(`${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${v} »`).join(', ')}.`);
+    if (e.statutsNonAjoutes && e.statutsNonAjoutes.length) add(`Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${v} »`).join(', ')} à la liste de choix du statut du projet (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.`, true);
+    if (e.lotError) add(`Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} : ${e.lotError}.`, true);
+    return out;
   }
+  const notesInline = notes => notes.map(note => (note.warn ? `<b>${esc(note.text)}</b>` : esc(note.text))).join(' ');
+
   function resultMainHtml(bilan) {
     const r = state.result;
     if (!r || (r.tab || 'ubinvest') !== state.tab) return '';   // le résultat d'un import ne s'affiche pas dans l'onglet de l'autre
     if (r.kind === 'written') {
+      if (bilan && r.value && r.value.lot === bilan.lot) return '';   // le bilan (bulle de la barre) dit tout : rien ne pousse le tableau
       const e = r.value;
-      const n = e.ajouts.Projets.length + e.ajouts.Lignes_OPE.length + e.modifs.Projets.length + e.modifs.Lignes_OPE.length;
-      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${n ? `${plural(n, 'écriture est passée', 'écritures sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
-      return `<div class="ih-banner ${bilan && bilan.problems.length ? 'is-warn' : 'is-ok'}" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré.${e.projetsRestants ? ` <b>${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')}</b> : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.` : ''}${e.colonnesCreees && e.colonnesCreees.length ? ` ${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.` : ''}${e.colonnesMontants && e.colonnesMontants.length ? ` ${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.` : ''}${e.colonneReversement && e.colonneReversement.length ? ' Colonne « Reversé à » créée dans Lignes_OPE.' : ''}${e.colonneBailleur ? ' Colonne « Bailleur » créée dans Lignes_OPE.' : ''}${e.bailleursAjoutes && e.bailleursAjoutes.length ? ` ${e.bailleursAjoutes.length > 1 ? 'Bailleurs ajoutés' : 'Bailleur ajouté'} à la liste de choix : ${e.bailleursAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.colonnesTextes && e.colonnesTextes.length ? ` ${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.` : ''}${e.statutsAjoutes && e.statutsAjoutes.length ? ` ${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${e.statutsNonAjoutes && e.statutsNonAjoutes.length ? ` <b>Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${esc(v)} »`).join(', ')} à la liste de choix du statut du projet</b> (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.` : ''}${e.lotError ? ` <b>Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}${bilan ? ' ' + bilanTailHtml(bilan) : ''}</div>`;
+      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))}</div>`;
+      return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré. ${notesInline(writeNotes(e))}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
@@ -1559,7 +1654,13 @@
       + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + summaryHtml() + '</div>';
   }
 
+  // La bulle du bilan est posée après le dessin de la page (position fixe : elle ne change la hauteur de rien).
   function render() {
+    renderBody();
+    const root = $('ih-root'), pop = root ? bilanPopHtml() : '';
+    if (pop) { root.insertAdjacentHTML('beforeend', pop); placeBilanPop(); }
+  }
+  function renderBody() {
     const root = $('ih-root');
     if (!root) return;
     // Le mode réduit ne s'applique qu'au tableau (c'est lui qui porte le bouton pour en sortir).
@@ -1669,26 +1770,37 @@
     return [L.REVERSE_COLUMN];
   }
 
-  // Bailleur (30/11/2026) : la colonne « Bailleur » de Lignes_OPE (liste de choix) est créée par le widget juste avant d'écrire, avec les bailleurs de l'export dans sa liste ; déjà là,
-  // on y ajoute les bailleurs qui lui manquent (au mieux : un refus de Grist laisse la valeur s'écrire quand même). Rend { created, added }.
+  // Bailleur (30/11/2026) : la colonne « Bailleur » de Lignes_OPE est une liste de références vers la table Grands programmes (colonne affichée Nom) ; le widget la crée juste avant d'écrire.
+  // Créée d'abord comme liste de choix (15:21, avant la demande d'Antoine : « le typage prend le nom de la table Grands programmes ») : elle est alors CONVERTIE, et ses valeurs
+  // (les noms déjà notés) sont relues avant, puis réécrites en références. Rend { created, converted, lost }.
+  const choiceNamesOf = value => (Array.isArray(value) ? value.filter((item, i) => typeof item === 'string' && item && !(i === 0 && item === 'L')) : typeof value === 'string' && value ? value.split(',').map(item => item.trim()).filter(Boolean) : []);
+  const CONVERTIBLE_TYPES = ['ChoiceList', 'Choice', 'Text'];
   async function ensureBailleurColumn(plan) {
-    const wanted = plan.neededBailleurs || [];
-    if (!wanted.length) return { created: false, added: [] };
-    const known = CoreGrist.knownColumns('Lignes_OPE');
+    const none = { created: false, converted: 0, lost: [] };
+    const known = CoreGrist.knownColumns('Lignes_OPE'), def = L.bailleurColumnDef(), type = (CoreGrist.columnTypes('Lignes_OPE') || {})[L.BAILLEUR_COLUMN];
+    // Une colonne « Bailleur » d'avant (liste de choix) est convertie à la première écriture, même si ce lot n'a aucun bailleur à noter : le typage est celui de Grands programmes.
+    const legacy = !!state.ctx && state.ctx.withBailleur && !!known && known.has(L.BAILLEUR_COLUMN) && !!type && CONVERTIBLE_TYPES.includes(type);
+    if (!plan.neededBailleur && !legacy) return none;
+    const fail = (what, error) => Object.assign(new Error(`${what} (${error.message}). Rien n'a été écrit.`), { cause: error, gristAccess: { op: 'write', table: 'Lignes_OPE', columns: [L.BAILLEUR_COLUMN], what } });
     if (!known || !known.has(L.BAILLEUR_COLUMN)) {
-      try { await CoreGrist.ensureColumns('Lignes_OPE', [L.bailleurColumnDef(wanted)]); }
-      catch (error) {
-        throw Object.assign(new Error(`la colonne « Bailleur » n'a pas pu être créée dans la table Lignes_OPE (${error.message}). Rien n'a été écrit.`),
-          { cause: error, gristAccess: { op: 'write', table: 'Lignes_OPE', columns: [L.BAILLEUR_COLUMN], what: 'création de la colonne « Bailleur » dans Lignes_OPE' } });
-      }
-      return { created: true, added: [] };
+      try { await CoreGrist.ensureColumns('Lignes_OPE', [def]); }
+      catch (error) { throw fail('la colonne « Bailleur » n\'a pas pu être créée dans la table Lignes_OPE', error); }
+      return Object.assign({}, none, { created: true });
     }
-    const have = CoreGrist.columnChoices('Lignes_OPE', L.BAILLEUR_COLUMN);
-    const missing = wanted.filter(value => !have.includes(value));
-    if (!missing.length) return { created: false, added: [] };
-    try { await CoreGrist.ensureChoices('Lignes_OPE', L.BAILLEUR_COLUMN, have.concat(missing)); } catch (err) { console.warn('Bailleur : liste de choix non mise à jour', err.message); }
-    const now = CoreGrist.columnChoices('Lignes_OPE', L.BAILLEUR_COLUMN);
-    return { created: false, added: missing.filter(value => now.includes(value)) };
+    if (!type || type === def.type) return none;
+    if (!CONVERTIBLE_TYPES.includes(type)) throw fail(`la colonne « Bailleur » de Lignes_OPE est de type ${type} : changez-la en liste de références vers Grands programmes (ou supprimez-la, le widget la recréera)`, new Error('type inattendu'));
+    // Colonne d'avant (liste de choix) : noms relus, colonne convertie, puis références réécrites ; un nom absent de Grands programmes est perdu (et dit).
+    const rows = (state.tables.Lignes_OPE || []).map(row => ({ id: Number(row.id), names: choiceNamesOf(row[L.BAILLEUR_COLUMN]) })).filter(row => row.names.length);
+    try { await CoreGrist.convertColumn('Lignes_OPE', L.BAILLEUR_COLUMN, def); }
+    catch (error) { throw fail('la colonne « Bailleur » n\'a pas pu être convertie en liste de Grands programmes', error); }
+    const lost = [], actions = [];
+    rows.forEach(row => {
+      const ids = row.names.map(name => { const gp = state.ctx.grands.byN.get(L.normalize(name)); if (!gp) lost.push(name); return gp ? gp.id : 0; }).filter(Boolean);
+      actions.push(['UpdateRecord', 'Lignes_OPE', row.id, { [L.BAILLEUR_COLUMN]: ['L', ...Array.from(new Set(ids))] }]);
+    });
+    try { for (let start = 0; start < actions.length; start += 200) await CoreGrist.gristInstance.docApi.applyUserActions(actions.slice(start, start + 200)); }
+    catch (error) { throw fail('les bailleurs déjà notés n\'ont pas pu être reportés dans la colonne convertie', error); }
+    return { created: false, converted: rows.length, lost: Array.from(new Set(lost)) };
   }
 
   // Description et commentaire finance d'UB Invest (30/11/2026) : leurs deux colonnes de Projets sont créées par le widget juste avant d'écrire (texte simple, avec une bulle d'aide).
@@ -1737,38 +1849,73 @@
     try {
       const bilan = L.buildBilan({ plan, tableBefore, tableAfter: state.table, result: r.kind === 'written' ? r.value : null, error: r.kind === 'error' ? r.message : '' });
       if (r.kind === 'written' && r.value.error) bilan.error = CoreUtils.failureReason(r.value.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE });
-      state.bilan = bilan; state.bilanOpen = false; saveBilan(bilan);
+      if (r.kind === 'written') bilan.notes = writeNotes(r.value);
+      state.bilan = bilan; state.bilanOpen = false; state.bilanPop = r.kind === 'written'; saveBilan(bilan); // une écriture ouvre la bulle d'elle-même ; une erreur se lit dans son bandeau
+
     } catch (err) { console.warn('Import : bilan de l\'écriture impossible :', err); }
     render();
   }
   const clockFr = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
   const moneyFr = value => (typeof value === 'number' ? money(value) : esc(String(value)));
-  // Ce que la page dit du bilan : une phrase de vérification (relu depuis Grist), les montants, ce qui reste ; « détail » ouvre les listes.
-  function bilanTailHtml(b) {
-    const written = b.problems.filter(p => p.kind === 'ecrit'), fresh = b.problems.filter(p => p.kind === 'nouveau');
-    const out = [];
-    if (b.written) out.push(written.length ? `Relu depuis Grist : <b>${b.clean} sur ${b.written}</b> projets écrits sont « déjà à jour », <b>⚠ ${plural(written.length, 'ne l\'est pas', 'ne le sont pas')}</b>.`
-      : `Relu depuis Grist : <b>${b.written > 1 ? `les ${b.written} projets écrits sont` : 'le projet écrit est'}</b> bien « déjà à jour ».`);
-    if (fresh.length) out.push(`<b>⚠ ${plural(fresh.length, 'autre projet est devenu', 'autres projets sont devenus')} « à régler »</b> sans avoir été écrit${fresh.length > 1 ? 's' : ''}.`);
-    if (b.montants && b.montants.ecrits) out.push(b.montants.absents ? `<b>⚠ Montants : ${plural(b.montants.absents, 'N° OPE sans', 'N° OPE sans')} ses montants dans Lignes_OPE</b> après l'écriture.` : `Montants : ${plural(b.montants.verifies, 'N° OPE retrouvé', 'N° OPE retrouvés')} dans Lignes_OPE.`);
-    out.push(`${b.left ? `<b>${plural(b.left, 'projet reste à régler', 'projets restent à régler')}</b>` : 'Plus aucun projet à régler'} sur ${b.total}.`);
-    return `${out.join(' ')} <button type="button" class="ih-linkbtn" data-ih-bilan-detail aria-expanded="${!!state.bilanOpen}">${state.bilanOpen ? 'réduire' : 'détail'}</button>`
-      + `<button type="button" class="ih-toast-x" data-ih-bilan-close aria-label="Fermer le bilan">✕</button>${state.bilanOpen ? bilanDetailHtml(b) : ''}`;
+  // Le bilan, en bulle (30/11/2026, Antoine : « le fond c'est bien le bilan que l'on voulait mais la forme… à faire plus sérieusement propre » et « cet élément prend de la place en haut :
+  // à minima le volet repliable, peut-être une bulle “dernières actions” dans le bandeau de filtre »). Une puce « Dernière écriture » dans la barre de filtres (aucune ligne de plus), qui ouvre
+  // une bulle flottante : en-tête court, quatre compteurs, quelques vérifications d'une ligne, ce qui a été préparé dans Grist, puis le détail par projet replié. Elle s'ouvre toute seule après
+  // une écriture ; ensuite elle se retrouve d'un clic (même après un rechargement de la page).
+  const bilanTone = b => (b.error ? 'is-error' : b.problems.length ? 'is-warn' : 'is-ok');
+  function bilanPillHtml() {
+    const b = state.tab === 'ubinvest' ? state.bilan : null;
+    if (!b) return '';
+    const glyph = b.error ? '✕' : b.problems.length ? '⚠' : '✓';
+    const hint = b.error ? 'écriture non terminée' : b.problems.length ? 'à vérifier' : 'tout est à jour';
+    return `<button type="button" class="btn btn-secondary ih-last ${bilanTone(b)}${state.bilanPop ? ' is-on' : ''}" data-ih-bilan-pop aria-haspopup="dialog" aria-expanded="${!!state.bilanPop}" title="${esc(`Bilan de la dernière écriture (${clockFr(b.at)}) : ${hint}`)}"><span class="ih-last-dot" aria-hidden="true">${glyph}</span> Dernière écriture</button>`;
   }
-  function bilanDetailHtml(b) {
-    const list = (title, rows) => (rows.length ? `<p class="ih-bilan-h">${title}</p><ul class="ih-bilan-list">${rows.join('')}</ul>` : '');
+  const bilanPopEl = () => $('ih-bilan-pop');
+  function bilanPopHtml() {
+    const b = state.tab === 'ubinvest' && state.bilanPop ? state.bilan : null;
+    if (!b) return '';
+    const m = b.made, written = b.problems.filter(p => p.kind === 'ecrit'), fresh = b.problems.filter(p => p.kind === 'nouveau');
+    const badge = b.error ? (m ? 'Écriture interrompue' : 'Écriture impossible') : b.problems.length ? '⚠ Écrit, à vérifier' : '✓ Écrit';
+    const tile = (n, one, many, always) => (n || always ? `<div class="ih-kpi${n ? '' : ' is-zero'}"><b>${n}</b> <span>${n > 1 ? many : one}</span></div>` : '');
+    const kpis = m ? tile(m.projetsCrees, 'projet créé', 'projets créés', true) + tile(m.projetsCompletes, 'projet complété', 'projets complétés', true) + tile(m.opesCreees, 'ligne OPE créée', 'lignes OPE créées', true) + tile(m.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées', true)
+      + tile(m.bailleursEcrits, 'bailleur noté', 'bailleurs notés') + tile(m.seancesCreees, 'séance créée', 'séances créées') + tile(m.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(m.reversesEcrits, 'reversé à noté', 'reversés à notés') : '';
+    const check = (ok, html) => `<li class="${ok ? 'is-ok' : 'is-warn'}"><span class="ih-chk" aria-hidden="true">${ok ? '✓' : '⚠'}</span><span>${html}</span></li>`;
+    const checks = [];
+    if (b.written) checks.push(written.length ? check(false, `Relu depuis Grist : <b>${b.clean} sur ${b.written}</b> projets écrits sont « déjà à jour », <b>${plural(written.length, 'ne l\'est pas', 'ne le sont pas')}</b>.`)
+      : check(true, `Relu depuis Grist : <b>${b.written > 1 ? `les ${b.written} projets écrits sont` : 'le projet écrit est'}</b> bien « déjà à jour ».`));
+    if (fresh.length) checks.push(check(false, `<b>${plural(fresh.length, 'autre projet est devenu', 'autres projets sont devenus')} « à régler »</b> sans avoir été écrit${fresh.length > 1 ? 's' : ''}.`));
+    if (b.montants && b.montants.ecrits) checks.push(check(!b.montants.absents, (b.montants.absents ? `<b>Montants : ${plural(b.montants.absents, 'N° OPE sans', 'N° OPE sans')} ses montants dans Lignes_OPE</b> après l'écriture.` : `Montants : ${plural(b.montants.verifies, 'N° OPE retrouvé', 'N° OPE retrouvés')} dans Lignes_OPE.`)
+      + ` <span class="ih-q" tabindex="0" role="img" aria-label="Où sont les montants ?" title="Dans la table Lignes_OPE (une ligne par N° OPE) : « Montant attribué », « Attribué 2022 » à « Attribué 2026 », « Consommé AE », « Total CP consommé », « Disponible AE », « Disponible CP » et « Données UB Invest au ». Ils ne sont pas copiés dans Projets.">?</span>`));
+    checks.push(check(!b.left, b.left ? `<b>${plural(b.left, 'projet reste à régler', 'projets restent à régler')}</b> sur ${b.total}.` : `Plus aucun projet à régler sur ${b.total}.`));
+    const notes = (b.notes || []).map(note => `<li class="${note.warn ? 'is-warn' : ''}">${esc(note.text)}</li>`).join('');
     const problems = b.problems.map(p => `<li><b>${esc(p.name)}</b> <span class="ih-muted">(${p.kind === 'ecrit' ? 'écrit, mais pas relu à l\'identique' : 'devenu à régler, non écrit'})</span> : ${esc(p.cause)}</li>`);
-    const items = b.items.map(it => `<li><b>${esc(it.name)}</b> : ${[it.projet ? `projet ${it.projet}` : '', it.opesCreees ? plural(it.opesCreees, 'ligne OPE créée', 'lignes OPE créées') : '', it.opesCompletees ? plural(it.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées') : ''].filter(Boolean).join(', ') || 'rien à écrire'}${it.ok ? '' : ' ⚠'}`
-      + `${it.montants.map(m => `<br><span class="ih-muted">${esc(m.ope)} : ${m.valeurs.map(([label, value]) => `${esc(label)} ${moneyFr(value)}`).join(' · ')}</span>`).join('')}</li>`);
-    return `<div class="ih-bilan-detail"><p class="ih-bilan-h">Où sont les montants ?</p><p>Dans la table <b>Lignes_OPE</b> (une ligne par N° OPE) : « Montant attribué », « Attribué 2022 » à « Attribué 2026 », « Consommé AE », « Total CP consommé », « Disponible AE », « Disponible CP » et « Données UB Invest au ». Ils ne sont pas copiés dans Projets (colonnes de budget c2026_…).</p>`
-      + `${list('À vérifier', problems)}${list(`Projets écrits (${b.written})`, items)}${b.itemsCut ? `<p class="ih-muted">… et ${b.itemsCut} autres.</p>` : ''}</div>`;
+    const items = (b.items || []).map(it => `<li><b>${esc(it.name)}</b> : ${[it.projet ? `projet ${it.projet}` : '', it.opesCreees ? plural(it.opesCreees, 'ligne OPE créée', 'lignes OPE créées') : '', it.opesCompletees ? plural(it.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées') : ''].filter(Boolean).join(', ') || 'rien à écrire'}${it.ok ? '' : ' ⚠'}`
+      + `${it.montants.map(mt => `<br><span class="ih-muted">${esc(mt.ope)} : ${mt.valeurs.map(([label, value]) => `${esc(label)} ${moneyFr(value)}`).join(' · ')}</span>`).join('')}</li>`);
+    const detail = items.length ? `<div class="ih-pop-more"><button type="button" class="ih-linkbtn" data-ih-bilan-detail aria-expanded="${!!state.bilanOpen}">Projets écrits (${b.written}) · ${state.bilanOpen ? 'réduire' : 'voir le détail'}</button>`
+      + `${state.bilanOpen ? `<div class="ih-bilan-detail"><ul class="ih-bilan-list">${items.join('')}</ul>${b.itemsCut ? `<p class="ih-muted">… et ${b.itemsCut} autres.</p>` : ''}</div>` : ''}</div>` : '';
+    return `<div class="ih-banner ih-bilan ih-pop ${bilanTone(b)}" id="ih-bilan-pop" role="dialog" aria-label="Dernière écriture">`
+      + `<div class="ih-pop-head"><div class="ih-pop-title"><h3>Dernière écriture</h3><span class="ih-pop-badge">${badge}</span></div><button type="button" class="ih-drawer-x" data-ih-bilan-close aria-label="Fermer">✕</button></div>`
+      + `<p class="ih-pop-sub">${esc(clockFr(b.at))} · lot ${esc(b.lot)}${b.made ? ' · journal enregistré' : ''}</p>`
+      + `${b.error ? `<p class="ih-pop-error"><b>${m ? 'Interrompue' : 'Impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'}</p>` : ''}`
+      + `${kpis ? `<div class="ih-kpis">${kpis}</div>` : ''}<ul class="ih-pop-checks">${checks.join('')}</ul>${notes ? `<ul class="ih-notes">${notes}</ul>` : ''}`
+      + `${problems.length ? `<p class="ih-bilan-h">À vérifier</p><ul class="ih-bilan-list">${problems.join('')}</ul>` : ''}${detail}`
+      + `<p class="ih-pop-foot"><button type="button" class="ih-linkbtn" data-ih-bilan-clear>Masquer ce bilan</button></p></div>`;
   }
-  // Après un rechargement : le bilan seul (le message « Écrit » n'est plus là).
-  function bilanBannerHtml(b) {
-    const m = b.made;
-    const done = m ? `Lot ${esc(b.lot)} : ${plural(m.projetsCrees, 'projet créé', 'projets créés')}, ${plural(m.projetsCompletes, 'projet complété', 'projets complétés')}, ${plural(m.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(m.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}.` : '';
-    const failed = b.error ? `<b>${m ? 'Écriture interrompue' : 'Écriture impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'} ` : '';
-    return `<div class="ih-banner ${b.error ? 'is-error' : b.problems.length ? 'is-warn' : 'is-ok'} ih-bilan" role="status"><strong>Dernière écriture (${esc(clockFr(b.at))}).</strong> ${failed}${done} ${bilanTailHtml(b)}</div>`;
+  // Sous la puce, calée à droite (au-dessus quand il n'y a pas la place), dans l'écran.
+  function placeBilanPop() {
+    const el = bilanPopEl(), root = $('ih-root');
+    if (!el || !root) return;
+    const anchor = root.querySelector('[data-ih-bilan-pop]');
+    if (!anchor || !anchor.getBoundingClientRect) return;
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+    let top = r.bottom + 6;
+    if (top + h > vh - 12) top = r.top - h - 6 >= 12 ? r.top - h - 6 : Math.max(12, vh - h - 12);
+    el.style.left = Math.max(12, Math.min(r.right - w, vw - w - 12)) + 'px';
+    el.style.top = top + 'px';
+  }
+  function closeBilanPop() {
+    state.bilanPop = false;
+    const el = bilanPopEl(); if (el) el.remove();
+    const root = $('ih-root'); if (root) root.querySelectorAll('[data-ih-bilan-pop]').forEach(btn => { btn.classList.remove('is-on'); btn.setAttribute('aria-expanded', 'false'); });
   }
 
   async function write() {
@@ -1794,7 +1941,7 @@
       const textColumns = await ensureTextColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.colonneBailleur = bailleurColumn.created; result.bailleursAjoutes = bailleurColumn.added; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; // écriture partielle : les projets à régler ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
@@ -1943,6 +2090,9 @@
     } else if (type === 'other') {
       if (!value) return false;
       setDecision(editor.getAttribute('data-ih-row'), { mode: 'project', projectId: Number(value), confirmed: true });
+    } else if (type === 'insttype') { // instance de Grist choisie pour un nom de l'export (clé inst-type|<nom>) : retenu pour toutes les lignes du même nom
+      if (!value) return false;
+      state.edits.set(id, value);
     } else if (type === 'conflict') {
       if (value === '') return false;
       if (value === 'skip') setDecision(editor.getAttribute('data-ih-row'), { mode: 'skip' });
@@ -1964,6 +2114,29 @@
     return true;
   }
 
+  // Séances de Grist à créer (30/11/2026, Antoine : « validation manuelle en un clic, pas besoin d'une modale ») : un clic pose le choix (brouillon, annulable avec Ctrl+Z) ;
+  // la séance est créée à « Écrire », avec son instance si besoin. Une même séance (type + date) vaut pour tous les projets qui la partagent.
+  function afterInstanceChoice(message) {
+    state.ack = false; state.editing = null; state.editDraft = null;
+    recompute(); render();
+    if (message) flash(message);
+  }
+  function validateSeances(keys, label) {
+    const list = keys.filter(key => key && !state.edits.get(key));
+    if (!list.length) return;
+    recordChoices(label, () => list.forEach(key => state.edits.set(key, '1')));
+    afterInstanceChoice(`${plural(list.length, 'séance sera créée', 'séances seront créées')} à « Écrire » (Ctrl+Z pour annuler).`);
+  }
+  function pickInstanceType(typeKey, id) {
+    if (!typeKey || !id) return;
+    recordChoices('instance de Grist', () => state.edits.set(typeKey, String(id)));
+    afterInstanceChoice('');
+  }
+  function newInstanceType(typeKey, nName, date) {
+    if (!typeKey || !nName || !date) return;
+    recordChoices('instance et séance à créer', () => { state.edits.set(typeKey, 'new'); state.edits.set(L.SEANCE_NEW_PREFIX + 'n:' + nName + '|' + date, '1'); });
+    afterInstanceChoice('L\'instance et sa séance seront créées à « Écrire » (Ctrl+Z pour annuler).');
+  }
   function onChange(event) {
     const target = event.target;
     if (target.id === 'ih-bailleur') { // filtre « Financeur » de la barre
@@ -2031,6 +2204,7 @@
     if (!target.closest('.ih-vol')) closeDrawers();
     if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
+    if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
       const key = infoBtn.getAttribute('data-ih-info');
@@ -2064,6 +2238,10 @@
     else if (button.hasAttribute('data-ih-notsame')) notSameProject(button.getAttribute('data-ih-notsame'));
     else if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
+    else if (button.hasAttribute('data-ih-seance-new')) validateSeances([button.getAttribute('data-ih-seance-new')], 'séance à créer');
+    else if (button.hasAttribute('data-ih-seances-all')) validateSeances(state.table.instance.create.map(item => item.key), 'séances à créer');
+    else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
+    else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
     else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
     else if (button.id === 'ih-reload') load();
@@ -2082,7 +2260,9 @@
     }
     else if (button.hasAttribute('data-ih-dismiss-info')) { if (state.result && state.result.kind === 'info') { state.result.hidden = true; clearTimeout(state.result.timer); } const el = button.closest('.ih-info-toast'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-bilan-detail')) { state.bilanOpen = !state.bilanOpen; render(); }
-    else if (button.hasAttribute('data-ih-bilan-close')) { state.bilan = null; state.bilanOpen = false; saveBilan(null); render(); }
+    else if (button.hasAttribute('data-ih-bilan-pop')) { state.bilanPop = !state.bilanPop; render(); }
+    else if (button.hasAttribute('data-ih-bilan-close')) closeBilanPop();
+    else if (button.hasAttribute('data-ih-bilan-clear')) { state.bilan = null; state.bilanOpen = false; state.bilanPop = false; saveBilan(null); render(); }
     else if (button.hasAttribute('data-ih-prepared-detail')) { state.preparedDetail = !state.preparedDetail; render(); }
     else if (button.hasAttribute('data-ih-dismiss-prepared')) { state.preparedHidden = true; if (state.preparedTimer) { clearTimeout(state.preparedTimer); state.preparedTimer = null; } const el = button.closest('.ih-prepared'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
@@ -2164,6 +2344,7 @@
   // Alt+Maj+I : ouvre l'outil (page cachée, comme le diagnostic de chargement en Alt+Maj+D).
   document.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyI') { event.preventDefault(); open(); }
+    else if (event.key === 'Escape' && state.bilanPop && !state.editing && !state.confirmWrite && !state.info) { event.preventDefault(); closeBilanPop(); } // la bulle du bilan se ferme d'Échap même sans focus dans la page
     else onHistoryKey(event);
   });
 
