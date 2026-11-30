@@ -434,6 +434,18 @@
   const isSharedOpe = (ope, ctx) => !!ope.shared || (ctx.ligneIdsByKey.get(ope.key) || []).some(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
   const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, score, why });
 
+  // Ressemblance entre le nom d'un projet de l'export (déjà normalisé) et un projet de Grist : par son nom, ou par son acronyme.
+  function nameScore(name, project) {
+    let score = 0, why = '';
+    if (project.nName) { const s = name === project.nName ? 1 : dice(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même nom' : 'nom proche'; } }
+    if (project.nAcr) {
+      const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
+      const s = name === project.nAcr ? 1 : (whole ? 0.9 : dice(name, project.nAcr));
+      if (s > score) { score = s; why = name === project.nAcr ? 'même acronyme' : (whole ? 'acronyme dans le nom' : 'acronyme proche'); }
+    }
+    return { score, why };
+  }
+
   // Résultat : { status: 'sure' | 'maybe' | 'new' | 'conflict', rung, projectId, candidates, reason }
   function matchEntry(entry, ctx) {
     if (entry.blocked) return { status: 'blocked', rung: 0, projectId: null, candidates: [], reason: entry.blocked };
@@ -454,20 +466,18 @@
     if (decisions.length) {
       const hits = ctx.projects.filter(project => project.decisionText && decisions.some(key => project.decisionText.includes(key)));
       if (hits.length === 1) return { status: 'sure', rung: 2, projectId: hits[0].id, candidates: [candidateOf(hits[0], 1, 'N° décision')], reason: `N° décision ${entry.decisions.join(', ')} déjà cité par ce projet` };
-      if (hits.length > 1) return { status: 'conflict', rung: 2, projectId: null, candidates: hits.map(p => candidateOf(p, 1, 'N° décision')), reason: 'Ce N° décision est cité par plusieurs projets de Grist' };
+      if (hits.length > 1) {
+        // 30/11/2026 (Antoine : « quelle est la problématique de cette ligne ? ») : les projets qui citent ce N° décision sont rangés par ressemblance
+        // de leur nom avec celui de l'export, et le premier est signalé (`best`) quand il se détache nettement : c'est la piste à suivre.
+        const ranked = hits.map(p => ({ p, s: nameScore(normalize(entry.name), p).score })).sort((a, b) => b.s - a.s);
+        const candidates = ranked.map(({ p }) => candidateOf(p, 1, 'N° décision'));
+        if (ranked[0].s >= MIN_SIMILARITY && ranked[0].s - ranked[1].s >= 0.15) candidates[0].best = true;
+        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist' };
+      }
     }
     // 3. nom
     const name = normalize(entry.name);
-    const scored = ctx.projects.map(project => {
-      let score = 0, why = '';
-      if (project.nName) { const s = name === project.nName ? 1 : dice(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même nom' : 'nom proche'; } }
-      if (project.nAcr) {
-        const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
-        const s = name === project.nAcr ? 1 : (whole ? 0.9 : dice(name, project.nAcr));
-        if (s > score) { score = s; why = name === project.nAcr ? 'même acronyme' : (whole ? 'acronyme dans le nom' : 'acronyme proche'); }
-      }
-      return { project, score, why };
-    }).filter(item => item.score >= MIN_CANDIDATE).sort((a, b) => b.score - a.score);
+    const scored = ctx.projects.map(project => Object.assign({ project }, nameScore(name, project))).filter(item => item.score >= MIN_CANDIDATE).sort((a, b) => b.score - a.score);
     const candidates = scored.slice(0, 3).map(item => candidateOf(item.project, Math.round(item.score * 100) / 100, item.why));
     if (scored.length >= 2 && scored[0].score >= 0.99 && scored[1].score >= 0.99) return { status: 'conflict', rung: 3, projectId: null, candidates, reason: 'Plusieurs projets de Grist portent ce nom' };
     if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, projectId: scored[0].project.id, candidates, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)` };
@@ -542,8 +552,16 @@
     return { action: 'pending', confirmed: false }; // conflit : à trancher
   }
 
-  function statusForDates(dateFin, nowSeconds) {
-    return dateFin != null && dateFin < nowSeconds ? STATUS_CLOSED : STATUS_RUNNING;
+  // Statut proposé pour un projet créé, écrit comme le libellé RÉEL de la colonne Choice de Grist (30/11/2026) : le libellé figé
+  // d'ici ne collait pas toujours (faute, accent, numéro devant), et Grist affichait alors « Absent de la liste de choix ».
+  // Cherche d'abord le libellé exact, puis le même sens (accents, casse, ponctuation et numéro devant ignorés).
+  // Rien de tel dans la liste : on propose quand même le libellé d'ici (`missing`), que l'écriture ajoutera à la liste de choix.
+  const STATUS_MEANING = { closed: /^(\d+ )?supp?ose clotur/, running: /^(\d+ )?en cours$/ };
+  function proposeStatus(dateFin, nowSeconds, choices) {
+    const closed = dateFin != null && dateFin < nowSeconds, fallback = closed ? STATUS_CLOSED : STATUS_RUNNING, list = choices || [];
+    if (!list.length || list.includes(fallback)) return { value: fallback, missing: false };
+    const same = list.find(choice => STATUS_MEANING[closed ? 'closed' : 'running'].test(normalize(choice)));
+    return same ? { value: same, missing: false } : { value: fallback, missing: true };
   }
 
   const sameText = (a, b) => normalize(a) === normalize(b);
@@ -610,8 +628,11 @@
     cell('start', isoOfUnix(entry.dateDebut), null);
     cell('end', isoOfUnix(entry.dateFin), value => { const start = row.cells.start.v; return start && value < start ? { err: 'Fin avant le début' } : null; });
     const statusChoices = ctx.statusChoices || [];
-    cell('stat', isNewHere ? statusForDates(unixOfIso(row.cells.end.v), nowSeconds) : null,
-      value => (statusChoices.length && !statusChoices.includes(value) ? { err: 'Absent de la liste de choix' } : null));
+    // Le statut proposé vient de la liste de choix de Grist ; s'il n'y est pas du tout, ce n'est pas une anomalie : l'écriture l'y ajoutera.
+    const proposal = isNewHere ? proposeStatus(unixOfIso(row.cells.end.v), nowSeconds, statusChoices) : null;
+    cell('stat', proposal ? proposal.value : null,
+      value => (statusChoices.length && !statusChoices.includes(value) && !(proposal && proposal.missing && value === proposal.value) ? { err: 'Absent de la liste de choix' } : null));
+    row.cells.stat.willAdd = !!(proposal && proposal.missing && row.cells.stat.state !== 'bad' && row.cells.stat.v === proposal.value);
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
     const slots = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []) : [];
     const current = unique(slots.flatMap(slot => slot.ids));
@@ -742,6 +763,7 @@
     const phase1 = [], phase2 = [], skipped = [], notReady = [];
     let neededRank = 1; // plus haut rang OPE (1 à 4) écrit par ce plan : au-delà de 1, ses colonnes de Projets sont à créer avant l'écriture
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
+    const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts };
     const opeRef = new Map(); // N° OPE (clé) -> id existant ou { tmp }
     const programmeId = label => { const p = ctx.programmeList.find(item => item.label === label); return p ? p.id : 0; };
@@ -793,6 +815,7 @@
         fields.Ligne_OPE = ['L'];
         row.lines.forEach((line, i) => { neededRank = Math.max(neededRank, line.rank); if (!fields[line.column]) fields[line.column] = ['L']; fields[line.column].push(refs[i]); });
         if (c.stat.v) fields.Statut_operationnel_projet = c.stat.v;
+        if (c.stat.v && c.stat.willAdd && !neededChoices.includes(c.stat.v)) neededChoices.push(c.stat.v);
         fields.comentaire_general_Suivi_projet = CREATED_NOTE;
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
@@ -825,7 +848,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts };
+    return { phase1, phase2, skipped, notReady, counts, actionCount: phase1.length + phase2.length, neededRank, neededAmounts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1090,7 +1113,7 @@
   }
 
   global.ImportHistoriqueLogic = {
-    SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, CREATED_NOTE, CHECKS, CHUNK,
+    SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes,
     KIND_LABEL, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
