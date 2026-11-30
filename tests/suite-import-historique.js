@@ -1230,6 +1230,79 @@
       assertEqual(projets.length, GRIST_INITIAL().projets + 1);
     });
 
+    it('annuler un lot dont les lignes ont été supprimées à la main : la fenêtre dit pourquoi il n\'y a rien à défaire et propose de clore le lot', async function () {
+      // Antoine : projet de test créé par l'import puis supprimé à la main ; « Annuler ce lot » restait grisé sans un mot.
+      await setup({ journal: [fictif1, fictif2].map((row, i) => Object.assign({ id: i + 1 }, row)) });
+      fixCell(KEY.fictif + '|prog', '__none');
+      await ackWrite();
+      const journal = await grist('Import_Journal');
+      assertTrue(journal.length >= 3 && journal.every(r => r.Operation === 'ajout'), 'un projet et ses lignes OPE, que des ajouts');
+      await CoreGrist.gristInstance.docApi.applyUserActions(journal.map(r => ['RemoveRecord', r.Table_modifiee, Number(r.Ligne)]));
+      document.querySelector(`[data-ih-undo="${journal[0].Lot}"]`).click();
+      await waitFor(() => document.querySelector('.ih-undo'), 'fenêtre d\'annulation');
+      const box = document.querySelector('.ih-undo');
+      assertEqual(L().undoMode(P().state.undo.plan, P().state.undo.kind).mode, 'close');
+      assertIncludes(box.textContent, 'Il n\'y a plus rien à défaire');
+      assertIncludes(box.textContent, 'n\'existent plus dans Grist'); assertIncludes(box.textContent, 'supprimées à la main');
+      assertIncludes(box.textContent, 'rien ne change dans Projets ni Lignes_OPE');
+      const confirm = box.querySelector('[data-ih-undo-confirm]');
+      assertTrue(!!confirm && !confirm.disabled, 'plus de bouton grisé');
+      assertIncludes(confirm.textContent, 'Clore le lot');
+      const before = window.__TEST_CALLS__.length;
+      confirm.click();
+      await waitFor(() => /Lot clos/.test(byId('ih-root').textContent), 'lot clos');
+      assertTrue((await grist('Import_Journal')).every(r => r.Annule === true), 'toutes les lignes du journal sont marquées annulées');
+      assertFalse(window.__TEST_CALLS__.slice(before).some(call => ['Projets', 'Lignes_OPE'].includes(call.table) && ['AddRecord', 'UpdateRecord', 'RemoveRecord'].includes(call.type)), 'rien n\'est touché dans Projets ni Lignes_OPE');
+      assertTrue(!!byId('ih-root').querySelector('[data-ih-box="lots"] .ih-tag.is-ok'), 'le lot est désormais « annulé »');
+      assertTrue(!document.querySelector(`[data-ih-undo="${journal[0].Lot}"]`), 'plus de bouton « Annuler ce lot »');
+    });
+
+    it('annuler un lot dont les lignes ont changé depuis : la fenêtre explique chaque raison et la suite, sans bouton grisé', async function () {
+      await setup();
+      await fixAndWrite();
+      const created = (await grist('Projets')).find(p => p.Projet === FICTIF);
+      const journal = await grist('Import_Journal');
+      // Le lot ne garde que l'ajout du projet créé, édité à la main depuis : rien ne peut être défait.
+      const keep = journal.find(r => r.Operation === 'ajout' && r.Table_modifiee === 'Projets' && Number(r.Ligne) === created.id);
+      window.__mockSetTable('Import_Journal', columnar(journal.filter(r => r.id === keep.id), Object.keys(journal[0]).filter(k => k !== 'id')));
+      await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Projets', created.id, { Acronyme: 'MODIF-MAIN' }]]);
+      P().state.undo = null; await P().load();
+      document.querySelector(`[data-ih-undo="${keep.Lot}"]`).click();
+      await waitFor(() => document.querySelector('.ih-undo'), 'fenêtre d\'annulation');
+      const box = document.querySelector('.ih-undo');
+      assertIncludes(box.textContent, 'Rien ne peut être défait automatiquement');
+      assertIncludes(box.textContent, 'modifiée depuis l\'import');
+      assertIncludes(box.textContent, 'défais ces changements dans Grist');
+      assertTrue(!box.querySelector('[data-ih-undo-confirm]'), 'aucun bouton de confirmation (il n\'y a rien à confirmer) ni bouton grisé');
+      assertIncludes(box.querySelector('[data-ih-undo-cancel]').textContent, 'Fermer');
+      box.querySelector('[data-ih-undo-cancel]').click();
+      assertTrue(!document.querySelector('.ih-undo'));
+    });
+
+    it('chaque lot et chaque chargement affichent leur date et leur heure (Paris), l\'identifiant restant en petit', async function () {
+      await setup();
+      await fixAndWrite();
+      const lotBox = byId('ih-root').querySelector('[data-ih-box="lots"]');
+      const item = lotBox.querySelector('li');
+      const when = item.querySelector('.ih-lot-when');
+      assertTrue(!!when && /^\d{2}\/\d{2}\/\d{4}( à)? \d{2}:\d{2}$/.test(when.textContent.trim()), 'date et heure lisibles : ' + (when && when.textContent));
+      assertTrue(/^LOT-\d{8}T\d{6}$/.test(item.querySelector('.ih-lot-id').textContent), 'l\'identifiant est gardé, en petit');
+      assertTrue(item.textContent.indexOf(when.textContent) < item.textContent.indexOf(item.querySelector('.ih-lot-id').textContent), 'la date vient avant l\'identifiant');
+    });
+
+    it('undoMode : défaire, clore (lignes disparues ou fichier déjà retiré), bloqué (lignes modifiées) ou vide', function () {
+      const row = id => ({ id, Operation: 'ajout' });
+      assertEqual(L().undoMode({ actions: [['RemoveRecord', 'Projets', 1]], skipped: [], done: [1] }, 'ecriture').mode, 'undo');
+      const gone = L().undoMode({ actions: [], skipped: [{ row: row(7), why: 'ligne disparue' }, { row: row(8), why: 'ligne disparue' }], done: [] }, 'ecriture');
+      assertEqual(gone.mode, 'close'); assertDeepEqual(gone.ids, [7, 8]);
+      assertEqual(L().undoMode({ actions: [], skipped: [{ row: row(7), why: 'ligne disparue' }, { row: row(8), why: 'modifiée depuis l\'import' }], done: [] }, 'ecriture').mode, 'blocked', 'une seule ligne modifiée suffit à bloquer la clôture');
+      assertEqual(L().undoMode({ actions: [], skipped: [{ row: row(7), why: 'encore utilisée par un projet' }], done: [] }, 'ecriture').mode, 'blocked');
+      assertEqual(L().undoMode({ actions: [], skipped: [], done: [] }, 'ecriture').mode, 'empty');
+      const unload = L().undoMode({ actions: [], skipped: [], done: [5] }, 'chargement');
+      assertEqual(unload.mode, 'close'); assertDeepEqual(unload.ids, [5]);
+      assertEqual(L().undoMode({ actions: [], skipped: [], done: [] }, 'chargement').mode, 'empty');
+    });
+
     it('si Grist refuse la création des projets, les lignes OPE déjà écrites restent annulables et l\'erreur est dite', async function () {
       await setup();
       const original = window.grist.docApi.applyUserActions;
@@ -1325,6 +1398,31 @@
       assertTrue((await grist('Import_Journal')).find(r => r.Operation === 'chargement').Annule === true, 'le journal marque le chargement annulé');
       const lots = await grist('Import_Lots');
       assertEqual(lots.length, 1); assertEqual(lots[0].Statut, 'Annule'); assertEqual(lots[0].Note, 'Chargement annulé');
+    });
+
+    it('annuler un chargement dont les lignes ont déjà été retirées : la fenêtre dit qu\'il n\'y a plus rien à retirer et permet de le clore', async function () {
+      await emptySetup();
+      pick(xlsxFile('bon', 'financements_test.xlsx'));
+      await waitFor(() => byId('ih-upload-confirm'), 'aperçu');
+      click('ih-upload-confirm');
+      await waitFor(() => document.querySelectorAll('.ih-tr').length === 1, 'journal chargé');
+      const lot = (await grist('Import_Journal')).find(r => r.Operation === 'chargement').Lot;
+      const lines = await grist('Import_Financements');
+      await CoreGrist.gristInstance.docApi.applyUserActions(lines.map(r => ['RemoveRecord', 'Import_Financements', r.id]));
+      CoreGrist.invalidateTable('Import_Financements');
+      await P().load();
+      const summary = document.querySelector('[data-ih-box="lots"] summary');
+      if (summary) summary.click();
+      document.querySelector(`[data-ih-undo="${lot}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await waitFor(() => document.querySelector('.ih-undo'), 'fenêtre d\'annulation');
+      assertIncludes(document.querySelector('.ih-undo').textContent, 'Il n\'y a plus rien à retirer');
+      const confirm = document.querySelector(`[data-ih-undo-confirm="${lot}"]`);
+      assertTrue(!!confirm && !confirm.disabled); assertIncludes(confirm.textContent, 'Clore le chargement');
+      confirm.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await waitFor(() => /Chargement clos/.test(byId('ih-root').textContent), 'chargement clos');
+      assertTrue((await grist('Import_Journal')).find(r => r.Operation === 'chargement').Annule === true);
+      const lots = await grist('Import_Lots');
+      assertEqual(lots[0].Statut, 'Annule'); assertIncludes(lots[0].Note, 'Chargement clos');
     });
 
     it('colonne absente : le fichier n\'est pas chargé et la colonne est nommée', async function () {

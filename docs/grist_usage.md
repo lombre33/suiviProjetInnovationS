@@ -1046,6 +1046,14 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
   `Projets` ni `Lignes_OPE` (seuls les choix de tri bougent). La pile n'est gardée que le temps de la séance (rechargement : le brouillon revient, pas
   la pile) et se vide après « Écrire ». Correctif lié : oublier des choix met aussitôt le brouillon à jour (sinon le rechargement qui suit le relisait et
   les ressuscitait).
+- **Annuler un lot ou un chargement : la fenêtre dit toujours quoi faire** (30/11/2026, Antoine : « Confirmer l'annulation » restait grisé sans un mot sur un lot dont
+  le projet de test avait été supprimé à la main). `undoMode(plan, kind)` donne : **undo** (des actions sont prévues : « N actions seront défaites »,
+  bouton « Confirmer l'annulation »), **close** (rien à défaire parce que toutes les lignes écrites n'existent plus, ou que le fichier n'a plus de lignes
+  dans `Import_Financements` : « Il n'y a plus rien à défaire », bouton **« Clore le lot »** / **« Clore le chargement »** qui marque les lignes du journal
+  `Annule` et le lot `Annule` dans `Import_Lots`, sans toucher à `Projets` ni `Lignes_OPE`), **blocked** (des lignes existent mais ont changé depuis ou
+  servent à un autre projet : « Rien ne peut être défait automatiquement », une phrase par raison, la suite à faire, bouton « Fermer » seul ; une seule
+  ligne modifiée empêche la clôture) ou **empty**. Chaque lot et chaque chargement de ce volet portent **date et heure** (Europe/Paris, tirées de
+  `Horodatage` ou, à défaut, de l'identifiant `LOT-AAAAMMJJTHHMMSS` en UTC), l'identifiant restant en petit à côté.
 - **Réattributions regroupées sous leur projet** (26/11/2026, demande d'Antoine ; **affichage seulement, rien n'est écrit dans `Projets`**) : le script
   ajoute à chaque ligne d'export une colonne **« Détail des décisions »** (JSON compact `[{"n":"n° de décision","d":date,"a":montant,"s":statut}]`, une
   entrée par décision de la ligne projet × financeur × OPE). Le widget la lit (`parseDecisions`, tolérant : JSON illisible, tableau absent ou date

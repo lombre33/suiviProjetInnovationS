@@ -887,6 +887,45 @@
 
   // Un lot est du BO quand sa ligne Import_Lots est de type « Détail » (fichier FD02) ; tout le reste est de l'import UB Invest.
   const boLotIds = () => new Set(state.lots.filter(row => row.Type === 'Détail').flatMap(row => [row.Lot_journal, row.Lot]).filter(Boolean));   // lot du journal (Lot_journal) ou du fichier
+  // Date et heure d'un lot (Europe/Paris) : l'horodatage du journal, sinon celui que porte l'identifiant « LOT-AAAAMMJJTHHMMSS » (UTC).
+  function lotSecondsOf(lot) {
+    const h = lot.horodatage;
+    if (typeof h === 'number' && h > 0) return h;
+    const parsed = typeof h === 'string' ? Date.parse(h) : NaN;
+    if (Number.isFinite(parsed)) return parsed / 1000;
+    const m = /^LOT-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(String(lot.lot || ''));
+    if (m) { const [y, mo, d, hh, mm, ss] = m.slice(1).map(Number); return Date.UTC(y, mo - 1, d, hh, mm, ss) / 1000; }
+    return null;
+  }
+
+  // Fenêtre d'annulation d'un lot : dit toujours ce qui va se passer, pourquoi un bouton est absent, et quoi faire ensuite.
+  function undoHtml(lot, undo) {
+    const plan = undo.plan, { mode } = L.undoMode(plan, undo.kind), table = L.SOURCE_TABLE;
+    const cancel = keepBtn('data-ih-undo-cancel', mode === 'undo' || mode === 'close' ? 'Garder' : 'Fermer');
+    const why = plan.skipped.length ? ` (${esc(Array.from(new Set(plan.skipped.map(s => s.why))).join(' ; '))})` : '';
+    if (mode === 'undo') {
+      const head = undo.kind === 'chargement'
+        ? plural(plan.actions.length, 'ligne sera retirée de ' + table, 'lignes seront retirées de ' + table) + '. Les projets déjà écrits à partir de ce fichier restent : annule d\'abord leur lot.'
+        : plural(plan.actions.length, 'action sera défaite', 'actions seront défaites');
+      return `<div class="ih-undo"><p>${head}${plan.skipped.length ? `, ${plural(plan.skipped.length, 'ligne laissée', 'lignes laissées')}${why}` : ''}.</p>
+        ${confirmBtns(dangerBtn(`data-ih-undo-confirm="${esc(lot)}"`, 'Confirmer l\'annulation'), cancel)}</div>`;
+    }
+    if (mode === 'close') {
+      const text = undo.kind === 'chargement'
+        ? `<strong>Il n'y a plus rien à retirer.</strong> Aucune ligne de ce fichier n'est dans ${table} (déjà retirées ?). « Clore le chargement » le marque annulé au journal ; rien d'autre ne change.`
+        : `<strong>Il n'y a plus rien à défaire.</strong> ${plural(plan.skipped.length, 'ligne écrite par ce lot n\'existe', 'lignes écrites par ce lot n\'existent')} plus dans Grist (supprimée${plan.skipped.length > 1 ? 's' : ''} à la main ?). « Clore le lot » le marque annulé au journal ; rien ne change dans Projets ni Lignes_OPE.`;
+      return `<div class="ih-undo"><p>${text}</p>
+        ${confirmBtns(dangerBtn(`data-ih-undo-confirm="${esc(lot)}"`, undo.kind === 'chargement' ? 'Clore le chargement' : 'Clore le lot'), cancel)}</div>`;
+    }
+    if (mode === 'blocked') {
+      const byWhy = new Map();
+      plan.skipped.forEach(item => byWhy.set(item.why, (byWhy.get(item.why) || 0) + 1));
+      const reasons = Array.from(byWhy, ([reason, n]) => `${plural(n, 'ligne', 'lignes')} : ${esc(reason)}`).join(' ; ');
+      return `<div class="ih-undo"><p><strong>Rien ne peut être défait automatiquement.</strong> ${reasons}. L'outil ne touche pas à ce qui a changé depuis l'écriture : défais ces changements dans Grist (ou retire la ligne OPE de l'autre projet), puis rouvre cette fenêtre. Sinon, laisse le lot tel quel.</p>${cancel}</div>`;
+    }
+    return `<div class="ih-undo"><p><strong>Rien à annuler.</strong> Le journal ne garde aucune écriture active pour ce lot.</p>${cancel}</div>`;
+  }
+
   function lotsHtml(tab) {
     const bo = boLotIds();
     const lots = L.summarizeLots(state.journal).filter(lot => bo.has(lot.lot) === (tab === 'bo'));
@@ -895,14 +934,12 @@
     const rows = lots.map(lot => {
       const done = lot.annules === lot.total;
       let extra = '';
-      if (undo && undo.lot === lot.lot) {
-        extra = `<div class="ih-undo"><p>${undo.kind === 'chargement' ? plural(undo.plan.actions.length, 'ligne sera retirée de ' + L.SOURCE_TABLE, 'lignes seront retirées de ' + L.SOURCE_TABLE) + '. Les projets déjà écrits à partir de ce fichier restent : annule d\'abord leur lot.' : plural(undo.plan.actions.length, 'action sera défaite', 'actions seront défaites')}${undo.plan.skipped.length ? `, ${plural(undo.plan.skipped.length, 'ligne laissée', 'lignes laissées')} (${esc(Array.from(new Set(undo.plan.skipped.map(s => s.why))).join(' ; '))})` : ''}.</p>
-          ${confirmBtns(dangerBtn(`data-ih-undo-confirm="${esc(lot.lot)}"${undo.plan.actions.length ? '' : ' disabled'}`, 'Confirmer l\'annulation'), keepBtn('data-ih-undo-cancel', 'Garder'))}</div>`;
-      }
+      if (undo && undo.lot === lot.lot) extra = undoHtml(lot.lot, undo);
       const label = lot.kind === 'chargement'
         ? `fichier ${esc((lot.info && lot.info.fichier) || '')}, ${plural((lot.info && lot.info.lignes) || 0, 'ligne', 'lignes')}`
         : `${plural(lot.ajouts, 'ajout', 'ajouts')}, ${plural(lot.modifs, 'modification', 'modifications')}${lot.annules ? `, ${lot.annules} annulé${lot.annules > 1 ? 's' : ''}` : ''}`;
-      return `<li><span class="ih-mono">${esc(lot.lot)}</span> <span class="ih-muted">· ${label}</span>
+      const seconds = lotSecondsOf(lot);
+      return `<li>${seconds ? `<strong class="ih-lot-when">${esc(whenFr(seconds))}</strong> ` : ''}<span class="ih-muted">${seconds ? '· ' : ''}${label} · </span><span class="ih-mono ih-lot-id" title="Identifiant du lot dans le journal">${esc(lot.lot)}</span>
         ${done ? '<span class="ih-tag is-ok">annulé</span>' : `<button type="button" class="btn btn-secondary" data-ih-undo="${esc(lot.lot)}">${lot.kind === 'chargement' ? 'Annuler ce chargement' : 'Annuler ce lot'}</button>`}${extra}</li>`;
     }).join('');
     return boxHtml('lots', tab === 'bo' ? 'Lots BO écrits' : 'Lots UB Invest écrits et fichiers chargés', plural(lots.length, 'lot', 'lots'), `<ul class="ih-lots">${rows}</ul>`, !!undo);
@@ -923,6 +960,7 @@
       return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(n, 'ligne ajoutée', 'lignes ajoutées')}, ${plural(m, 'ligne modifiée', 'lignes modifiées')} dans ${L.DETAIL_TABLE} (${esc(r.name)}). Journal enregistré, annulable ci-dessous.${e.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'loaded') return `<div class="ih-banner is-ok" role="status"><strong>✓ Fichier chargé.</strong> ${plural(r.count, 'ligne ajoutée', 'lignes ajoutées')} à ${L.SOURCE_TABLE} (lot ${esc(r.lotId)} « A valider », annulable plus bas).${r.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(r.lotError)}.` : ''} Relis le tableau, corrige les anomalies, puis écris.</div>`;
+    if (r.kind === 'undone' && r.closed) return `<div class="ih-banner is-ok" role="status"><strong>✓ ${r.unit ? 'Chargement clos' : 'Lot clos'}.</strong> Il n'y avait plus rien à défaire : il est marqué annulé au journal, rien n'a changé dans Projets ni Lignes_OPE.</div>`;
     if (r.kind === 'undone') return `<div class="ih-banner is-ok" role="status"><strong>${r.unit ? '✓ Chargement annulé.' : '✓ Lot annulé.'}</strong> ${r.unit ? plural(r.done, 'ligne retirée', 'lignes retirées') : plural(r.done, 'action défaite', 'actions défaites')}${r.skipped ? `, ${plural(r.skipped, 'ligne laissée', 'lignes laissées')} car modifiée${r.skipped > 1 ? 's' : ''} depuis` : ''}.</div>`;
     if (r.kind === 'info') return `<div class="ih-banner is-ok" role="status">${esc(r.message)}</div>`;
     return `<div class="ih-banner is-error" role="alert">${esc(r.message)}</div>`;
@@ -1255,8 +1293,8 @@
       if (undo.kind === 'chargement') {
         const row = state.journal.find(r => r.Lot === undo.lot && r.Operation === 'chargement');
         let info = {}; try { info = JSON.parse((row && row.Apres) || '{}'); } catch (err) { info = {}; }
-        args = { lot: info.lot, note: 'Chargement annulé' };
-      } else args = { journalLot: undo.lot, note: 'Écritures annulées' };
+        args = { lot: info.lot, note: undo.close ? 'Chargement clos : fichier déjà retiré' : 'Chargement annulé' };
+      } else args = { journalLot: undo.lot, note: undo.close ? 'Lot clos : lignes déjà supprimées' : 'Écritures annulées' };
       const actions = L.planLotCancel(state.lots, args);
       if (actions.length) await CoreGrist.gristInstance.docApi.applyUserActions(actions);
       CoreGrist.invalidateTable(L.LOTS_TABLE);
@@ -1264,12 +1302,16 @@
   }
   async function confirmUndo(lot) {
     const undo = state.undo;
-    if (!undo || undo.lot !== lot || !undo.plan.actions.length) return;
+    const { mode, ids } = undo ? L.undoMode(undo.plan, undo.kind) : { mode: 'empty', ids: [] };
+    if (!undo || undo.lot !== lot || (mode !== 'undo' && mode !== 'close')) return;
+    undo.close = mode === 'close';
     try {
-      const actions = undo.plan.actions.concat(undo.plan.done.map(id => ['UpdateRecord', L.JOURNAL_TABLE, Number(id), { Annule: true }]));
+      // « Clore » : rien à défaire (lignes déjà supprimées), seules les lignes du journal sont marquées annulées.
+      const actions = mode === 'close' ? ids.map(id => ['UpdateRecord', L.JOURNAL_TABLE, Number(id), { Annule: true }])
+        : undo.plan.actions.concat(undo.plan.done.map(id => ['UpdateRecord', L.JOURNAL_TABLE, Number(id), { Annule: true }]));
       for (let i = 0; i < actions.length; i += L.CHUNK) await CoreGrist.gristInstance.docApi.applyUserActions(actions.slice(i, i + L.CHUNK));
       await cancelLots(undo);
-      state.result = { kind: 'undone', tab: boLotIds().has(lot) ? 'bo' : 'ubinvest', done: undo.plan.actions.length, skipped: undo.plan.skipped.length, unit: undo.kind === 'chargement' };
+      state.result = { kind: 'undone', tab: boLotIds().has(lot) ? 'bo' : 'ubinvest', done: undo.plan.actions.length, skipped: undo.plan.skipped.length, unit: undo.kind === 'chargement', closed: mode === 'close' };
     } catch (err) { state.result = { kind: 'error', message: 'Annulation impossible : ' + CoreUtils.failureReason(err, { what: 'annulation d\'un lot', table: L.SOURCE_TABLE }) }; }
     state.undo = null;
     await load();
