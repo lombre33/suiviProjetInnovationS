@@ -183,7 +183,19 @@
     return n > 0 ? `${Math.round(n)} €` : '0 €';
   }
   const pctN = (cons, att) => (att > 0 ? Math.round((cons / att) * 100) : 0);
-  const pctText = (cons, att) => (att > 0 ? `${pctN(cons, att)} %` : (cons > 0 ? '—' : '0 %'));
+  // Pourcentage affiché (Antoine, 01/12/2026 : 9 994 € sur 10 000 € ne s'affichent pas « 100 % » — « en compta ce n'est pas rien » — et 1 € consommé ne s'affiche pas « 0 % ») :
+  // l'arrondi ne montre 0 % ou 100 % que si c'est exact ; sinon « <1 % », « >99 % » (et « >100 % » juste au-dessus de l'attribué).
+  function pctLabel(ratio) {
+    const r = Math.round(ratio * 100);
+    if (ratio > 0 && r < 1) return '<1 %';
+    if (ratio < 1 && r >= 100) return '>99 %';
+    if (ratio > 1 && r <= 100) return '>100 %';
+    return `${r} %`;
+  }
+  const pctText = (cons, att) => (att > 0 ? pctLabel(cons / att) : (cons > 0 ? '—' : '0 %'));
+  // Alerte orange des pourcentages (Antoine, 01/12/2026 : « si CP > AE, y compris si AE est à 0 ») : le consommé dépasse l'attribué affiché, à 1 € près
+  // (un attribué à 0 avec du consommé en fait partie : le pourcentage n'existe pas, il est signalé quand même).
+  const exceeds = (cons, att) => num(cons) - num(att) > 1;
   const statusColors = status => STATUS_COLORS[status] || STATUS_NEUTRAL;
 
   // --- Écart entre la ligne OPE et le détail des dépenses -------------------------------------------
@@ -248,7 +260,21 @@
 
   // --- Données -----------------------------------------------------------------------------------
   // projets : lignes de Projets ; programmes : Programmes ; lignes : Lignes_OPE ; depenses : Depenses_OPE (peut être vide).
-  function buildDataset({ projets = [], programmes = [], lignes = [], depenses = [] } = {}) {
+  // `Lignes_OPE.Bailleur` est une LISTE DE RÉFÉRENCES vers `Grands_Programmes` (l'import la crée ainsi, 30/11/2026) : Grist rend des identifiants (`['L', 3]`), pas des noms.
+  // On les remplace par le nom du grand programme (colonne `Nom`) avant tout calcul ; un identifiant introuvable (table illisible) est ignoré = pas de bailleur noté (repli sur
+  // Projets), jamais « Idex » par erreur. Les valeurs déjà textuelles (colonne de choix d'avant) passent telles quelles.
+  function withBailleurNames(lignes, grandsProgrammes) {
+    const names = new Map();
+    (grandsProgrammes || []).forEach(row => { const name = text(row.Nom) || text(row.Acronymes) || text(row.Acronyme); if (name && Number(row.id)) names.set(Number(row.id), name); });
+    return lignes.map(line => {
+      const value = line.Bailleur;
+      const items = Array.isArray(value) ? (value[0] === 'L' ? value.slice(1) : value) : (typeof value === 'number' ? [value] : []);
+      if (!items.some(item => typeof item === 'number')) return line;
+      return Object.assign({}, line, { Bailleur: ['L'].concat(items.map(item => (typeof item === 'number' ? names.get(item) : item)).filter(Boolean)) });
+    });
+  }
+  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [] } = {}) {
+    const lignes = withBailleurNames(rawLignes, grandsProgrammes);
     const programmeInfo = new Map(programmes.map(row => [row.id, { label: text(row.Programme), axe: text(row.Axe_InnovationS), actions: choiceList(row.Actions_InnovationS) }]));
     const axeAvailable = programmes.some(row => text(row.Axe_InnovationS) || choiceList(row.Actions_InnovationS).length);
     const ligneById = new Map(lignes.map(row => [row.id, row]));
@@ -449,7 +475,7 @@
       return {
         level, dim: level < 2 ? dims[level] : '', crumbs,
         items: items.map(group => ({
-          key: group.key, label: group.label, att: group.att, cons: group.cons, over: group.dated > group.att,
+          key: group.key, label: group.label, att: group.att, cons: group.cons, over: group.dated > group.att, warn: !(groupBy === 'year' && group.key === NO_YEAR) && exceeds(group.cons, group.att),
           pct: pctText(group.cons, group.att), ratio: { att: group.att / max, cons: group.cons / max }
         }))
       };
@@ -474,7 +500,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -622,7 +648,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

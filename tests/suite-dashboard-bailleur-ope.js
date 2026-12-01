@@ -261,18 +261,26 @@
       unload();
     });
 
-    it('un projet à une seule OPE ouvre directement ses trois blocs par masse (fonctionnement, investissement, personnel)', async function () {
+    it('un projet à une seule OPE montre quand même sa ligne OPE ; ses filtres et ses trois blocs par masse sont dans son volet, replié par défaut (01/12/2026)', async function () {
       await load();
       openProject('INNO');
-      const exp = prow('INNO').nextElementSibling;
+      const detail = () => prow('INNO').nextElementSibling;
+      const exp = detail();
       assertTrue(exp && exp.classList.contains('db-exp'), 'le détail suit la ligne projet');
-      assertEqual(exp.querySelectorAll('.db-orow').length, 0, 'une seule OPE : pas de ligne OPE intermédiaire');
-      const masses = Array.from(exp.querySelectorAll('[data-db-masse]')).map(b => b.dataset.dbMasse);
+      assertEqual(exp.querySelectorAll('.db-orow').length, 1, 'la ligne OPE est affichée, même seule');
+      assertIncludes(norm(exp.querySelector('.db-orow').textContent), 'OPE-A1', 'avec son numéro');
+      assertEqual(exp.querySelector('.db-orow .db-opn').textContent, 'OPE', 'une seule OPE : pas de rang');
+      assertEqual(exp.querySelectorAll('[data-db-opepanel], [data-db-masse], .db-ope-tools').length, 0, 'filtres et blocs de dépenses repliés par défaut');
+      click(exp.querySelector('.db-orow [data-db-ope]'));
+      const open = detail();
+      const masses = Array.from(open.querySelectorAll('[data-db-masse]')).map(b => b.dataset.dbMasse);
       assertDeepEqual(masses, ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel']);
-      assertDeepEqual(rowsOf(block(exp, 'M10_Fonctionnement')), ['ACME']);
-      assertDeepEqual(rowsOf(block(exp, 'M30_Personnel')), ['RH']);
-      assertIncludes(block(exp, 'M20_Investissement').textContent, 'Aucune dépense détaillée');
-      assertIncludes(norm(block(exp, 'M10_Fonctionnement').querySelector('.db-mhead').textContent), '800 €', 'attribué de la masse');
+      assertDeepEqual(rowsOf(block(open, 'M10_Fonctionnement')), ['ACME']);
+      assertDeepEqual(rowsOf(block(open, 'M30_Personnel')), ['RH']);
+      assertIncludes(block(open, 'M20_Investissement').textContent, 'Aucune dépense détaillée');
+      assertIncludes(norm(block(open, 'M10_Fonctionnement').querySelector('.db-mhead').textContent), '800 €', 'attribué de la masse');
+      click(open.querySelector('.db-orow [data-db-ope]'));
+      assertEqual(detail().querySelectorAll('[data-db-masse]').length, 0, 'se replie');
       unload();
     });
 
@@ -311,6 +319,7 @@
     it('filtres d\'une OPE : recherche texte et dates réécrivent les blocs sans refermer le volet ; « Effacer les filtres » les remet', async function () {
       await load();
       openProject('INNO');
+      click(orow('1:1').querySelector('[data-db-ope]'));
       const scope = () => panel('1:1');
       const q = scope().querySelector('[data-db-opeq]');
       assertEqual(scope().querySelector('[data-db-opeclear]').hidden, true, 'rien à effacer au départ');
@@ -336,6 +345,7 @@
     it('tri d\'un bloc : par défaut la dépense la plus récente d\'abord ; un clic sur une colonne trie, le second inverse', async function () {
       await load([{ id: 20, Exercice: 2026, Code_operation: 'OPE-A1', Nature_depense: 'M10', CP_consomme: 40, AE_consomme: 40, Fournisseur: 'BOLT', Date_creation: Date.UTC(2026, 4, 1) / 1000 }]);
       openProject('INNO');
+      click(orow('1:1').querySelector('[data-db-ope]'));
       const m10 = () => block(panel('1:1'), 'M10_Fonctionnement');
       assertDeepEqual(rowsOf(m10()), ['BOLT', 'ACME'], 'date décroissante');
       click(m10().querySelector('[data-db-opesort$=":fournisseur"]'));
@@ -352,6 +362,7 @@
     it('le consommé affiché sur chaque ligne OPE et le total des blocs suivent la mesure AE / CP', async function () {
       await load();
       openProject('INNO');
+      click(orow('1:1').querySelector('[data-db-ope]'));
       const m10 = () => block(panel('1:1'), 'M10_Fonctionnement');
       assertIncludes(norm(m10().querySelector('.db-mhead').textContent), 'Consommé CP 100 €');
       click(view().querySelector('[data-db-measure="AE"]'));

@@ -22,6 +22,64 @@
     return value;
   };
 
+  // Colonnes de Lignes_OPE écrites par l'import UB Invest, montrées en LECTURE SEULE dans la fiche (Antoine, 01/12/2026 : « la modale OPE affiche les éléments
+  // nouvellement créés dans la table OPE »). Rien ne s'y écrit depuis le widget : seul l'import les alimente (contrôle de gestion). Une colonne absente de la
+  // ligne (pas encore créée par l'import) n'est pas montrée.
+  const UB_FIELDS = [
+    ['N_OPE_LibelleOperation', 'Libellé de l\'opération', 'text', true],
+    ['Bailleur', 'Bailleur', 'list'], ['Reverse_a', 'Reversé à', 'structure'], ['Date_fin_OPE', 'Date de fin de l\'OPE', 'date'],
+    ['Montant_attribue', 'Montant attribué (AE)', 'money'], ['Consomme_AE', 'Consommé AE', 'money'],
+    ['totalCPConsomme', 'Consommé CP', 'money'], ['Disponible_AE', 'Disponible AE', 'money'], ['Disponible_CP', 'Disponible CP', 'money'],
+    ['Attribue_2022', 'Attribué 2022', 'money'], ['Attribue_2023', 'Attribué 2023', 'money'], ['Attribue_2024', 'Attribué 2024', 'money'],
+    ['Attribue_2025', 'Attribué 2025', 'money'], ['Attribue_2026', 'Attribué 2026', 'money'],
+    ['Date_maj_conso', 'Données UB Invest au', 'date']
+  ];
+  const isEmpty = value => value == null || value === '' || (Array.isArray(value) && value.filter(item => item !== 'L').length === 0);
+  function formatUb(value, kind) {
+    if (isEmpty(value)) return '—';
+    if (kind === 'money') {
+      const n = Math.round(Number(value));
+      return Number.isFinite(n) ? `${n < 0 ? '-' : ''}${String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')}\u00a0€` : text(value);
+    }
+    if (kind === 'date') {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return text(value);
+      const d = new Date(n * 1000);
+      return `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+    }
+    if (kind === 'list') return listItems(value).map(text).join(', ');
+    if (kind === 'structure') { const s = rows('Structures').find(row => Number(row.id) === Number(value)); return s ? text(s.Acronyme) || text(s.Structure) || '—' : '—'; }
+    return text(value);
+  }
+  const listItems = value => (Array.isArray(value) ? value.filter(item => item !== 'L') : [value]);
+  // Bailleur = liste de références vers Grands_Programmes (colonne créée par l'import) : Grist rend des identifiants, on affiche les noms (lecture de la table à l'ouverture).
+  function fillBailleurNames(cell, value) {
+    const items = listItems(value);
+    if (!items.some(item => typeof item === 'number') || !global.CoreGrist || typeof global.CoreGrist.getTable !== 'function') return;
+    cell.textContent = '…';
+    Promise.resolve(global.CoreGrist.getTable('Grands_Programmes')).then(table => {
+      const names = new Map((table || []).map(row => [Number(row.id), text(row.Nom) || text(row.Acronymes) || text(row.Acronyme)]));
+      cell.textContent = items.map(item => (typeof item === 'number' ? names.get(item) : text(item))).filter(Boolean).join(', ') || '—';
+    }).catch(() => { cell.textContent = '—'; });
+  }
+  function ubSection(existing) {
+    const present = UB_FIELDS.filter(([colId]) => Object.prototype.hasOwnProperty.call(existing, colId));
+    if (!present.length) return null;
+    const box = document.createElement('div');
+    box.className = 'cp-full cp-ub';
+    box.innerHTML = '<h3 class="cp-ro-title">Données de l\'import UB Invest</h3><small class="cp-hint">Lecture seule : seul l\'import UB Invest écrit ces colonnes (contrôle de gestion).</small><div class="cp-grid cp-ub-grid"></div>';
+    const grid = box.querySelector('.cp-ub-grid');
+    present.forEach(([colId, label, kind, full]) => {
+      const field = document.createElement('div');
+      field.className = `cp-field${full ? ' cp-full' : ''}`;
+      field.innerHTML = `<label>${esc(label)}</label><div class="cp-ro" data-ub-col="${esc(colId)}">${esc(formatUb(existing[colId], kind))}</div>`;
+      withHelp(field.querySelector('label'), colId);
+      if (colId === 'Bailleur') fillBailleurNames(field.querySelector('.cp-ro'), existing[colId]);
+      grid.appendChild(field);
+    });
+    return box;
+  }
+
   function addRecord(fields) {
     return api().docApi.applyUserActions([['AddRecord', 'Lignes_OPE', null, fields]]);
   }
@@ -89,6 +147,10 @@
     form.appendChild(typeWrap);
     const typeSelect = typeWrap.querySelector('select');
     if (existing && global.CoreOpes.LINE_TYPES.includes(text(existing[global.CoreOpes.LINE_TYPE_COLUMN]))) typeSelect.value = text(existing[global.CoreOpes.LINE_TYPE_COLUMN]);
+
+    // Les montants et dates de l'import (lecture seule), seulement pour une ligne existante.
+    const ub = existing ? ubSection(existing) : null;
+    if (ub) form.appendChild(ub);
 
     const close = () => modal.remove();
     modal.querySelector('[data-cp-close]').onclick = close;

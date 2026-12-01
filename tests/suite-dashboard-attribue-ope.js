@@ -191,6 +191,7 @@
       assertIncludes(norm(row.querySelector('.db-att').textContent), '250 000 €');
       click(row.querySelector('[data-db-exp]'));
       assertEqual(prow('TECHNICIEN').querySelector('.db-att').title, 'Attribué d\'après la ligne OPE (import UB Invest)');
+      click(list().querySelector('.db-orow [data-db-ope]'));
       const blocks = list().querySelectorAll('[data-db-opepanel] [data-db-masse]');
       assertTrue(blocks.length >= 2, 'blocs par masse présents');
       assertTrue(!/Attribué/.test(blocks[0].querySelector('.db-mfig').textContent), 'UB Invest ne répartit pas l\'attribué par masse');
@@ -205,6 +206,7 @@
       const row = prow('SAISI');
       click(row.querySelector('[data-db-exp]'));
       assertIncludes(prow('SAISI').querySelector('.db-att').title, 'saisi dans Projets');
+      click(list().querySelector('.db-orow [data-db-ope]'));
       const m10 = list().querySelector('[data-db-opepanel] [data-db-masse="M10_Fonctionnement"] .db-mfig');
       assertIncludes(norm(m10.textContent), 'Attribué 700 €');
       unload();
@@ -218,6 +220,52 @@
       const kid = list().querySelector('.db-kid');
       assertTrue(!!kid, 'la réattribution reste visible : son complément est dans l\'attribué de l\'OPE, elle n\'a plus de montant propre');
       assertIncludes(kid.querySelector('.db-att').title, 'Compris dans l\'attribué de l\'OPE');
+      unload();
+    });
+    it('« consommé > attribué » : le pourcentage passe en orange, y compris quand l\'attribué est à 0 (01/12/2026)', async function () {
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-OK', totalCPConsomme: 400, Montant_attribue: 1000, Attribue_2026: 1000 },
+        { id: 2, N_OPE: 'OPE-DEP', totalCPConsomme: 1500, Montant_attribue: 1000, Attribue_2026: 1000 },
+        { id: 3, N_OPE: 'OPE-ZERO', totalCPConsomme: 900, Montant_attribue: 0 }
+      ];
+      const projets = [p(1, 'SOUS', { Ligne_OPE: ['L', 1] }), p(2, 'DEPASSE', { Ligne_OPE: ['L', 2] }), p(3, 'SANSATTR', { Ligne_OPE: ['L', 3] })];
+      await load(projets, lignes, [], null);
+      const pp = acr => prow(acr).querySelector('.db-pp');
+      assertTrue(!pp('SOUS').classList.contains('is-warn'), 'consommé sous l\'attribué : pas d\'alerte');
+      assertTrue(pp('DEPASSE').classList.contains('is-warn'), 'consommé au-dessus de l\'attribué : orange');
+      assertIncludes(norm(pp('DEPASSE').title), 'supérieur à l\'attribué');
+      assertTrue(pp('SANSATTR').classList.contains('is-warn'), 'attribué à 0 avec du consommé : orange aussi');
+      assertEqual(pp('SANSATTR').textContent, '—');
+      assertIncludes(norm(pp('SANSATTR').title), 'rien n\'est attribué');
+      assertTrue(list().querySelector('.db-totalrow .db-pp').classList.contains('is-warn'), 'le total de la liste (2 800 consommés pour 2 000 attribués) l\'est aussi');
+      assertTrue(L().exceeds(1001, 1000) === false && L().exceeds(1002, 1000) === true && L().exceeds(0, 0) === false && L().exceeds(5, 0) === true, 'tolérance de 1 €, attribué à 0 compris');
+      unload();
+    });
+
+    it('le numéro de l\'OPE est un bouton qui ouvre la ligne OPE : projet à une OPE comme projet à plusieurs OPE (01/12/2026)', async function () {
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-UNE', totalCPConsomme: 100, Montant_attribue: 1000, Attribue_2026: 1000 },
+        { id: 2, N_OPE: 'OPE-DEUX-A', totalCPConsomme: 100, Montant_attribue: 1000, Attribue_2026: 1000 },
+        { id: 3, N_OPE: 'OPE-DEUX-B', totalCPConsomme: 100, Montant_attribue: 1000, Attribue_2026: 1000 }
+      ];
+      const projets = [p(1, 'UNE', { Ligne_OPE: ['L', 1] }), p(2, 'DEUX', { Ligne_OPE: ['L', 2], Ligne_OPE_2: ['L', 3], c2026_M10_Fonctionnement: 1000, c2026_M10_Fonctionnement_2: 1000 })];
+      await load(projets, lignes, [], null);
+      click(prow('UNE').querySelector('[data-db-exp]'));
+      const single = list().querySelector('.db-orow [data-db-ope-open]');
+      assertTrue(!!single, 'même seule, l\'OPE a sa ligne, avec son numéro cliquable');
+      assertEqual(single.textContent, 'OPE-UNE');
+      assertEqual(list().querySelectorAll('[data-db-opepanel]').length, 0, 'le détail des dépenses reste replié');
+      click(single);
+      assertTrue(!!byId('cp-ope-modal'), 'la modale de la ligne OPE s\'ouvre');
+      assertEqual(byId('cp-ope-modal').querySelector('#cpo-nope').value, 'OPE-UNE');
+      assertEqual(byId('cp-ope-modal').querySelector('h2').textContent, 'Modifier la ligne OPE');
+      byId('cp-ope-modal').remove();
+      click(prow('DEUX').querySelector('[data-db-exp]'));
+      const multi = prow('DEUX').nextElementSibling.querySelectorAll('.db-orow [data-db-ope-open]');
+      assertEqual(multi.length, 2, 'un bouton par OPE');
+      click(multi[1]);
+      assertEqual(byId('cp-ope-modal').querySelector('#cpo-nope').value, 'OPE-DEUX-B');
+      byId('cp-ope-modal').remove();
       unload();
     });
   });

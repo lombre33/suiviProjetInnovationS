@@ -260,5 +260,19 @@
       assertEqual(bailleurOf(projet, [{ id: 1, N_OPE: 'OPE-1', Bailleur: ['L', 'Idex', 'InnovationS'] }]), 'InnovationS', 'part Idex non séparable : l\'OPE reste dans la vue InnovationS');
       assertEqual(L().bailleurClass(bailleurOf(projet, [{ id: 1, N_OPE: 'OPE-1', Bailleur: ['L', 'Région'] }])), 'idx', 'un autre financeur que InnovationS est hors de la vue par défaut');
     });
+
+    // L'import crée `Lignes_OPE.Bailleur` en liste de références vers Grands_Programmes (30/11/2026) : Grist rend des identifiants, pas des noms.
+    it('une liste de références vers Grands_Programmes est lue par le nom du grand programme (jamais l\'identifiant, qui ferait passer toute OPE pour « Idex »)', function () {
+      const grandsProgrammes = [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }, { id: 3, Nom: 'PUI' }];
+      const projet = base(1, 'REF', 'en cours', { Ligne_OPE: ['L', 1] });
+      const bailleur = (value, grands) => L().buildDataset({ projets: [projet], programmes: [], lignes: [{ id: 1, N_OPE: 'OPE-1', Bailleur: value }], depenses: [], grandsProgrammes: grands }).projects[0].opes[0].bailleur;
+      assertEqual(bailleur(['L', 1], grandsProgrammes), 'InnovationS');
+      assertEqual(L().bailleurClass(bailleur(['L', 1], grandsProgrammes)), 'inn', 'InnovationS reste dans la vue par défaut');
+      assertEqual(bailleur(['L', 2], grandsProgrammes), 'IdEx');
+      assertEqual(L().bailleurClass(bailleur(['L', 3], grandsProgrammes)), 'idx', 'un autre grand programme est hors de la vue par défaut');
+      assertEqual(bailleur(['L', 2, 1], grandsProgrammes), 'InnovationS', 'InnovationS + IdEx : l\'OPE reste côté InnovationS');
+      assertEqual(bailleur(['L', 2], []), 'InnovationS', 'table Grands_Programmes illisible : pas de bailleur noté (repli sur Projets, InnovationS par défaut), pas « Idex » ni un numéro');
+      assertEqual(bailleur(['L', 99], grandsProgrammes), 'InnovationS', 'identifiant inconnu ignoré (même repli)');
+    });
   });
 })();

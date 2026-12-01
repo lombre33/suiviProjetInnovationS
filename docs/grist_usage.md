@@ -827,6 +827,13 @@ sera ouverte (`installe_chez`) est acceptée ; le widget l'affiche « N° à ven
 lues par le widget ; `Projets.Ligne_OPE_installe_chez` (formule) sert encore à l'onglet
 Installation de la page To Do.
 
+**Données de l'import UB Invest dans la modale** (01/12/2026, Antoine : « la modale OPE affiche les éléments nouvellement créés dans la table OPE ») : en modification (pas à
+la création), la modale montre sous « Installée chez » un bloc **« Données de l'import UB Invest », en lecture seule** (`js/components/ope-modal.js`, `UB_FIELDS`) : libellé de
+l'opération, bailleur (noms lus dans `Grands_Programmes`), reversé à (acronyme de la structure), date de fin de l'OPE, montant attribué (AE), consommé AE et CP, disponible AE et CP,
+attribué 2022 à 2026, « Données UB Invest au ». Seules les colonnes **présentes dans la table** sont montrées (une colonne que l'import n'a pas encore créée n'apparaît pas ; une
+colonne créée mais vide s'affiche « — ») ; aucune n'est un champ de saisie, l'enregistrement n'écrit toujours que `N_OPE` et `installe_chez`. Une bulle « ? » donne la description
+de la colonne. Autre colonne importée plus tard : l'ajouter à `UB_FIELDS`. La modale s'ouvre aussi d'un clic sur le N° OPE dans le Dashboard.
+
 ## Installation des fonds (12/11/2026)
 
 Page en **frise de jalons**, deux zones empilées : **Création** puis **Prolongation/réabondement**, et une bascule
@@ -962,7 +969,7 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   plate de Grist-BI suivent ce choix. Retenu par personne : `Dash_bailleurs` (vide = InnovationS, `idex`, `les-deux`). Logique :
   `DashboardLogic.bailleurClass`, `compute(...).bailleur`.
 - **Dépenses détaillées par OPE puis par grande masse (26/11/2026)** : sous un projet, le volet « Dépenses » montre **une ligne par OPE** (numéro,
-  libellé, bailleur si Idex, attribué, consommé ; un projet à une seule OPE ouvre directement le détail). Chaque OPE s'ouvre sur **trois blocs** :
+  libellé, bailleur si Idex, attribué, consommé ; un projet à une seule OPE a aussi sa ligne, depuis le 01/12/2026 ; son détail est replié par défaut, voir plus bas). Chaque OPE s'ouvre sur **trois blocs** :
   Fonctionnement, Investissement, Personnel (attribué de la masse = `cAAAA_M10/M20/M30`, consommé de la masse = somme des dépenses de la mesure
   choisie), plus un bloc « Autres dépenses (masse non reconnue) » seulement si une dépense n'est pas classée. Le classement lit
   `Depenses_OPE.Nature_depense` (`M10…`, `M20…`, `M30…` ou le libellé « Fonctionnement / Investissement / Personnel » ; **à confirmer sur les
@@ -1024,8 +1031,24 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     projets). Statuts : égale (écart ≤ 1 €), différente, montant OPE absent (à importer), montant projet absent, **consommé sans attribué** (la ligne a du consommé et aucun attribué, ni sur l'OPE ni dans les projets : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir ; 01/12/2026). Détail par année (2023-2026) quand les colonnes
     `Attribue_AAAA` existent, financeurs de la ligne, remarque pour une OPE à plusieurs financeurs (une seule ligne, montants additionnés : l'écart peut venir de la
     part de l'autre financeur). Sans colonne `Montant_attribue`, l'onglet dit que l'import ne les a pas encore écrits. Pas compté dans le nombre du bouton.
-  - **Bailleur** : lu sur `Lignes_OPE.Bailleur` (ChoiceList notée par l'import) ; `Projets.Bailleur[_n]` ne sert plus que tant qu'aucune ligne de l'OPE n'a de bailleur.
-    Une OPE InnovationS + Idex reste côté InnovationS (la part Idex n'est pas séparable).
+  - **Bailleur** : lu sur `Lignes_OPE.Bailleur` ; `Projets.Bailleur[_n]` ne sert plus que tant qu'aucune ligne de l'OPE n'a de bailleur. L'import crée cette colonne en
+    **liste de références vers `Grands_Programmes`** (Grist rend des identifiants) : le Dashboard lit la table `Grands_Programmes` (colonne `Nom`, à l'ouverture, avec les dépenses)
+    et remplace les identifiants par les noms avant tout calcul (`withBailleurNames`) ; un identifiant introuvable (table illisible) est ignoré, jamais pris pour « Idex ». Les valeurs
+    déjà textuelles (ancienne colonne de choix) passent telles quelles. Une OPE InnovationS + Idex reste côté InnovationS (la part Idex n'est pas séparable).
+  - **Pourcentages en orange** (01/12/2026, Antoine : « si CP > AE, c'est une alerte en orange dans les pourcentages, y compris si AE est à 0 ») : quand le consommé (CP, ou AE selon la
+    mesure choisie) dépasse l'attribué affiché de plus de 1 €, le pourcentage prend une pastille orange (jetons `--warning*`) avec une bulle qui donne les deux montants : lignes de la
+    liste à tous les niveaux (volet, projet, OPE), ligne « Total », pourcentage du bloc de totaux et des graphiques (sauf le groupe « Sans année », cumul depuis l'origine sans attribué).
+    Un attribué à 0 avec du consommé est signalé aussi (le pourcentage s'affiche « — »). C'est un repère de plus que le rouge de `over` (consommé daté > attribué, barre et montant).
+    `DashboardLogic.exceeds(cons, att)`.
+  - **Une ligne par OPE, repliée** (01/12/2026, Antoine : « en plus de l'affichage de la ligne OPE, ce truc [les filtres et les blocs de dépenses] uniquement derrière un volet replié par défaut ») :
+    sous un projet ouvert, chaque OPE a sa ligne (pastille « OPE » seule, ou « OPE 1 », « OPE 2 »… quand le projet en a plusieurs ; numéro, libellé, bailleur si Idex, pourcentage, attribué,
+    consommé), **y compris quand le projet n'en a qu'une**. Les dates, la recherche et les trois blocs par masse sont dans le volet de cette ligne (chevron), **replié par défaut** ; l'état
+    n'est pas retenu. Sans ligne OPE rattachée, la ligne le dit (« aucune ligne OPE ») et le volet explique pourquoi il n'y a pas de dépense détaillée.
+  - **Numéro d'OPE cliquable** (01/12/2026) : le N° OPE est un bouton (`data-db-ope-open`, id de la ligne `Lignes_OPE`) qui ouvre la modale « Modifier la ligne OPE » (`openEditOpeModal`) :
+    sur chaque ligne d'OPE et sur les fiches de l'onglet Écarts. Une OPE sans numéro s'affiche « N° à venir ».
+  - **Pourcentages sans arrondi trompeur** (01/12/2026, Antoine : 9 994 € sur 10 000 € s'affichaient « 100 % » : « en compta ce n'est pas rien ») : `DashboardLogic.pctLabel` n'affiche 0 % ou
+    100 % que si c'est exact ; un euro consommé donne « <1 % », 99,5 % à 99,99 % donne « >99 % », juste au-dessus de l'attribué « >100 % » ; partout (liste, total, graphiques, alertes).
+    La barre montre au moins un trait dès qu'il y a du consommé.
 - Pas dans cette version : export.
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)
