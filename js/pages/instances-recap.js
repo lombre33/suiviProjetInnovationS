@@ -1,6 +1,11 @@
 /** Récap des instances à venir (page Instances, demande d'Antoine du 30/11/2026, maquette A « Colonnes » + liens).
  * https://claude.ai/artifact/LT8JaSDYrppVN9P8dyTENb
  *
+ * RECHERCHE (Antoine, 01/12/2026) : un champ dans le bandeau retrouve, dans les ordres du jour PASSÉS des deux instances, les points (et sous-points) qui
+ * correspondent — titre, projet (acronyme, titre, type), présentateur, nature ; sans casse ni accents, chaque mot tapé doit s'y trouver. Les résultats gardent
+ * leur instance (colonne gauche ou droite) et leur séance (carte, la plus récente en haut) ; un sous-point trouvé s'affiche sous son point (en gris, simple repère).
+ * Les liens entre points relient les résultats entre eux : chercher un projet montre son parcours d'une instance à l'autre.
+ *
  * Logique pure, sans DOM ni Grist : les séances à venir des deux instances principales (CTO Innovation à gauche, Comité innovation
  * à droite) sur un horizon de 6 ou 12 mois, avec leur ordre du jour, et la grille qui les range en regard l'une de l'autre. Le rendu
  * (HTML, clics) est dans page-instances.js ; l'apparence dans css/instances.css (classes « in-rc… »).
@@ -23,6 +28,7 @@
   const DENSITIES = ['detail', 'compact'];
   const MAX_SHIFT = 4;   // décalage maximal (en lignes) accepté pour mettre deux points reliés face à face
   const LANES = 4;       // voies de la gouttière pour les liens d'un mois à l'autre
+  const MAX_QUERY = 80;  // longueur de la recherche retenue
   const GUTTER_FROM = 2, GUTTER_TO = 7; // colonnes de la grille : gouttière = 2 à 6 (« 2 / 7 »), droite = 7
   const COLS = [1, 7];
   const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -31,7 +37,7 @@
   const pad2 = n => (n < 10 ? '0' : '') + n;
 
   // --- Réglages retenus par utilisateur (Preferences_Widget.Inst_recap, JSON) ---
-  const defaults = () => ({ actif: false, horizon: 6, dens: 'detail', vides: true, liens: true });
+  const defaults = () => ({ actif: false, horizon: 6, dens: 'detail', vides: true, liens: true, q: '' });
   function parse(raw) {
     const o = defaults();
     try {
@@ -42,11 +48,13 @@
         if (DENSITIES.indexOf(v.dens) >= 0) o.dens = v.dens;
         o.vides = v.vides !== false;
         o.liens = v.liens !== false;
+        o.q = typeof v.q === 'string' ? v.q.slice(0, MAX_QUERY) : '';
       }
     } catch (err) { /* valeur illisible : réglages par défaut */ }
     return o;
   }
-  const serialize = o => JSON.stringify({ actif: o.actif === true, horizon: o.horizon, dens: o.dens, vides: o.vides !== false, liens: o.liens !== false });
+  const serialize = o => JSON.stringify({ actif: o.actif === true, horizon: o.horizon, dens: o.dens, vides: o.vides !== false, liens: o.liens !== false, q: String(o.q || '').slice(0, MAX_QUERY) });
+  const isSearch = q => !!L.normName(q); // une recherche est active dès qu'il reste un mot une fois les espaces, accents et signes ôtés
 
   // --- Dates ---
   // « Dans n mois » : même quantième, ramené au dernier jour du mois quand il n'existe pas (30/08 + 6 mois = 28/02 ou 29/02).
@@ -71,10 +79,15 @@
       return {
         id: key + ':' + idx, pointId: p.id, parentId: r.sub ? r.parentId : 0, sub: !!r.sub, nature: p.nature, natureLabel: L.CHOICES.nature[p.nature] || '',
         title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
-        projKeys: (p.projets || []).slice(),
+        projKeys: (p.projets || []).slice(), ctx: false,
         projs: (p.projets || []).map(id => { const pr = m.projectsById[id] || { acro: '?' }; return { id, acro: pr.acro, label: pr.label || pr.acro }; }),
         pres: (p.presentateurs || []).map(id => { const name = (m.peopleById[id] || { name: '?' }).name; return { id, name, ini: L.initials(name) }; })
       };
+    });
+    // Texte que la recherche parcourt, par point : titre, projets (acronyme, titre, type), présentateurs, nature
+    rows.forEach((row, i) => {
+      const p = sched.all[i].p;
+      row.hay = L.normName([row.title].concat((p.projets || []).map(id => { const pr = m.projectsById[id] || {}; return [pr.acro, pr.titre, pr.typeText].join(' '); }), row.pres.map(x => x.name), [row.natureLabel]).join(' '));
     });
     const sum = sched.top.reduce((t, r) => t + (r.end - r.start), 0), total = Number(inst.cfg.duree) || 0;
     const folded = !!(o.folded && o.folded[key]), hasPts = rows.length > 0;
@@ -101,12 +114,37 @@
     return cards.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : (a.time < b.time ? -1 : a.time > b.time ? 1 : a.side - b.side || a.seanceId - b.seanceId)));
   }
 
+  // Recherche : les points des séances PASSÉES (avant aujourd'hui) qui correspondent, une carte par séance concernée, la plus récente d'abord. Une carte ne garde que
+  // ses points trouvés (+ le point d'un sous-point trouvé, marqué `ctx`) ; les identifiants de ligne sont ceux de la carte entière, donc stables. Sans mot : aucune carte.
+  function searchCards(m, o) {
+    const q = L.normName(o.query);
+    if (!q) return [];
+    const cards = [];
+    (m.instancesMain || []).slice(0, 2).forEach((inst, side) => {
+      inst.seances.filter(se => se.date && se.date < o.today).forEach(se => {
+        const c = cardOf(m, inst, side, se, false, o);
+        const hit = c.rows.filter(r => L.matchesSearch(r.hay, q));
+        if (!hit.length) return;
+        const keep = new Set(hit.map(r => r.id));
+        hit.forEach(r => {
+          if (!r.sub) return;
+          const par = c.rows.find(x => !x.sub && x.pointId === r.parentId);
+          if (par && !keep.has(par.id)) { keep.add(par.id); par.ctx = true; }
+        });
+        c.rows = c.rows.filter(r => keep.has(r.id));
+        c.nMatch = hit.length; c.nPts = hit.length; c.hasPts = true; c.empty = false; c.expanded = !c.folded;
+        cards.push(c);
+      });
+    });
+    return cards.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.time < b.time ? 1 : a.time > b.time ? -1 : b.side - a.side || b.seanceId - a.seanceId)));
+  }
+
   // --- Liens entre points d'un même projet ---
   // { list: [{ a, b }] (identifiants de ligne, a avant b dans le temps), set: Set de 'a|b' et 'b|a' }
   function linkPairs(cards) {
     const passages = {};
     let n = 0;
-    cards.forEach(c => c.rows.forEach(r => (r.projKeys || []).forEach(pid => {
+    cards.forEach(c => c.rows.forEach(r => (r.ctx ? [] : (r.projKeys || [])).forEach(pid => {
       (passages[pid] = passages[pid] || []).push({ rowId: r.id, side: c.side, key: c.date + ' ' + c.time, n: n++ });
     })));
     const list = [], set = new Set();
@@ -213,7 +251,7 @@
     return { cells, rowAt, routes, links: links.list, rows: R - 2 };
   }
 
-  const api = { HORIZONS, DENSITIES, MAX_SHIFT, LANES, COLS, defaults, parse, serialize, addMonths, dowOf, cardOf, buildCards, linkPairs, layout };
+  const api = { HORIZONS, DENSITIES, MAX_SHIFT, LANES, MAX_QUERY, COLS, defaults, parse, serialize, isSearch, addMonths, dowOf, cardOf, buildCards, searchCards, linkPairs, layout };
   global.InstancesRecap = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

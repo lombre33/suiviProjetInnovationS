@@ -57,10 +57,10 @@
     });
 
     it('réglages : valeurs par défaut, lecture tolérante d\'une valeur illisible, aller-retour', function () {
-      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'detail', vides: true, liens: true });
+      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'detail', vides: true, liens: true, q: '' });
       assertDeepEqual(R.parse('pas du JSON'), R.defaults(), 'illisible : réglages par défaut');
-      assertDeepEqual(R.parse('{"actif":true,"horizon":9,"dens":"autre","vides":false,"liens":false}'), { actif: true, horizon: 6, dens: 'detail', vides: false, liens: false }, 'horizon et densité inconnus ignorés');
-      const o = { actif: true, horizon: 12, dens: 'compact', vides: false, liens: true };
+      assertDeepEqual(R.parse('{"actif":true,"horizon":9,"dens":"autre","vides":false,"liens":false,"q":3}'), { actif: true, horizon: 6, dens: 'detail', vides: false, liens: false, q: '' }, 'horizon, densité et recherche inconnus ignorés');
+      const o = { actif: true, horizon: 12, dens: 'compact', vides: false, liens: true, q: 'innovx étape' };
       assertDeepEqual(R.parse(R.serialize(o)), o);
     });
 
@@ -110,6 +110,90 @@
       assertEqual(a.load.pct, 100, 'la jauge ne dépasse pas 100 %');
       assertEqual(b.load.txt, '1 h 45');
       assertTrue(b.empty && !b.hasPts && !b.expanded);
+    });
+  });
+
+  describe('Récap — recherche dans les ordres du jour passés (01/12/2026)', function () {
+    const searchOf = (m, query, o) => R.searchCards(m, Object.assign({ today: '2026-11-30', query, folded: {}, progress: () => ({ done: 0, total: 6 }) }, o || {}));
+    const rowTitles = c => c.rows.map(r => r.title);
+    function history() {
+      const f = fakeModel();
+      f.m.projectsById[1].titre = 'Nouvelle offre de valorisation'; f.m.projectsById[1].typeText = 'prolongation';
+      addSeance(f.cto, 27, '2026-09-14', '09:00', [pt('Point d’étape du programme', 'information', 15), pt('NOVA — demande', 'validation', 20, ['NOVA']), pt('Bilan', 'discussion', 20, [], [pt('Sous-point étape', 'information', 10)])]);
+      addSeance(f.cto, 28, '2026-10-19', '09:00', [pt('ALTEA — avenant', 'validation', 20, ['ALTEA'])]);
+      addSeance(f.com, 12, '2026-10-26', '14:00', [pt('NOVA — financement', 'validation', 30, ['NOVA'])]);
+      addSeance(f.cto, 29, '2026-11-30', '09:00', [pt('Aujourd’hui NOVA', 'information', 10, ['NOVA'])]);
+      addSeance(f.com, 13, '2026-12-17', '14:00', [pt('À venir NOVA', 'information', 10, ['NOVA'])]);
+      return f;
+    }
+
+    it('une recherche est active dès qu\'il reste un mot (espaces, accents et signes ôtés)', function () {
+      assertFalse(R.isSearch('')); assertFalse(R.isSearch('   ')); assertFalse(R.isSearch('—'));
+      assertTrue(R.isSearch('nova')); assertTrue(R.isSearch(' é '));
+      assertDeepEqual(searchOf(history().m, '  '), [], 'sans mot : aucune carte');
+    });
+
+    it('seules les séances passées (avant aujourd\'hui), la plus récente d\'abord, chacune gardant son instance et ne montrant que ses points trouvés', function () {
+      const { m } = history();
+      const cards = searchOf(m, 'nova');
+      assertDeepEqual(cards.map(c => c.instName[0] + c.num), ['C12', 'C27'], 'ni la séance du jour ni celles à venir ; la plus récente en premier');
+      assertDeepEqual(cards.map(c => c.side), [1, 0], 'le Comité à droite (1), le CTO à gauche (0)');
+      assertDeepEqual(rowTitles(cards[1]), ['NOVA — demande'], 'les autres points de la séance sont masqués');
+      assertEqual(cards[1].nPts, 1);
+      assertTrue(cards[1].hasPts && cards[1].expanded && !cards[1].empty);
+      assertDeepEqual(searchOf(m, 'nova', { folded: { ['1:1']: true } })[1].expanded, false, 'le repli d\'une carte vaut aussi en recherche');
+    });
+
+    it('sans casse ni accents ; chaque mot tapé doit se trouver (dans n\'importe quel ordre)', function () {
+      const { m } = history();
+      const c = searchOf(m, 'ETAPE')[0];
+      assertDeepEqual(rowTitles(c), ['Point d’étape du programme', 'Bilan', 'Sous-point étape'], 'ÉTAPE ~ étape : le point, et le sous-point précédé de son point (repère)');
+      assertDeepEqual(c.rows.map(r => r.ctx), [false, true, false]);
+      assertEqual(searchOf(m, 'programme etape').length, 1, 'deux mots, dans le désordre');
+      assertEqual(searchOf(m, 'étape inconnu').length, 0, 'un mot absent : rien');
+    });
+
+    it('trouve aussi par projet (acronyme, titre, type), par présentateur et par nature', function () {
+      const { m } = history();
+      m.peopleById[2] = { id: 2, name: 'Étienne Roux' };
+      const se = m.instancesMain[0].seances.find(x => x.num === '28');
+      se.points[0].presentateurs = [2];
+      assertEqual(searchOf(m, 'valorisation').map(c => c.num).join(), '12,27', 'titre du projet NOVA (mot qui n\'est pas dans le titre du point)');
+      assertEqual(searchOf(m, 'prolongation').length, 2, 'type du projet');
+      assertEqual(searchOf(m, 'altea').map(c => c.num).join(), '28', 'acronyme du projet');
+      assertEqual(searchOf(m, 'etienne').map(c => c.num).join(), '28', 'présentateur');
+      assertEqual(searchOf(m, 'discussion').map(c => c.num).join(), '27', 'nature du point (Bilan est une discussion)');
+    });
+
+    it('un sous-point trouvé s\'affiche sous son point, en simple repère (non compté) ; les identifiants de ligne sont ceux de la carte entière', function () {
+      const { m } = history();
+      const full = R.cardOf(m, m.instancesMain[0], 0, m.instancesMain[0].seances.find(x => x.num === '27'), false, { folded: {} });
+      const c = searchOf(m, 'sous-point')[0];
+      assertDeepEqual(rowTitles(c), ['Bilan', 'Sous-point étape']);
+      assertDeepEqual(c.rows.map(r => r.ctx), [true, false], 'le point parent est un repère');
+      assertDeepEqual(c.rows.map(r => r.sub), [false, true]);
+      assertEqual(c.nPts, 1, 'un seul point trouvé');
+      assertDeepEqual(c.rows.map(r => r.id), full.rows.filter(r => r.title === 'Bilan' || r.title === 'Sous-point étape').map(r => r.id), 'mêmes identifiants (les liens s\'y accrochent)');
+    });
+
+    it('les liens relient les résultats entre eux, jamais un repère : chercher un projet montre son parcours d\'une instance à l\'autre', function () {
+      const { m } = history();
+      const cards = searchOf(m, 'nova');
+      const g = R.layout(cards);
+      assertDeepEqual(g.routes.map(r => r.kind), ['lane'], 'CTO n°27 (septembre) ~ Comité n°12 (octobre) : autre mois, par la gouttière');
+      const f2 = history();
+      f2.m.instancesMain[0].seances.find(x => x.num === '27').points[2].projets = [1]; // le point parent « Bilan » porte NOVA : c'est un repère quand on cherche le sous-point
+      const ctx = searchOf(f2.m, 'sous-point');
+      assertTrue(ctx[0].rows[0].ctx);
+      assertEqual(R.linkPairs(ctx).list.length, 0, 'le repère ne crée aucun lien');
+    });
+
+    it('même mois : les deux résultats se font face', function () {
+      const { m } = history();
+      m.instancesMain[0].seances.find(x => x.num === '28').points[0].projets = [1]; // ALTEA -> NOVA, le 19/10 ; le Comité passe le 26/10
+      const cards = searchOf(m, 'nova'), g = R.layout(cards);
+      assertEqual(cards.length, 3);
+      assertEqual(g.routes.filter(r => r.kind === 'face').length, 1, 'octobre : CTO n°28 ~ Comité n°12 en face');
     });
   });
 
@@ -522,6 +606,180 @@
       click('step', { v: 'macro' });
       assertTrue(!!q('.in-macro, .in-panel, .in-ov') || qa('.in-wrap *').length > 10);
       assertEqual(lastFields('UpdateRecord', 'Preferences_Widget').Inst_etape, 'macro');
+    });
+  });
+
+  // Historique pour la recherche (01/12/2026) : séances PASSÉES (« aujourd'hui » = 09/11/2026), en plus de la n°13 du jeu de base (id 1, 19/10, point 4).
+  //   CTO n°12 (id 9, 14/09) : point 16 « Appel à projets — cadrage », point 17 « INNOVX — lancement » (projet 10) ;
+  //   CTO n°13 (id 1, 19/10) : + point 12 « INNOVX — revue intermédiaire » (projet 10) ;
+  //   Comité n°21 (id 10, 26/10) : point 13 « INNOVX — avis du comité » (projet 10, présenté par la personne 1), point 14 « Budget annuel » et son sous-point 15 « INNOVX — frais de mission » (projet 10).
+  function histRows(d) {
+    d.Suivi_Instance.push(seanceRow(9, 1, 12, '2026-09-14', '09:30'), seanceRow(10, 2, 21, '2026-10-26', '14:00'));
+    d.Instance_Points.push(
+      pointRow(12, 1, 2, 'INNOVX — revue intermédiaire', 'Discussion', 20, [10]),
+      pointRow(13, 10, 1, 'INNOVX — avis du comité', 'Validation', 25, [10], { Presentateurs: ['L', 1] }),
+      pointRow(14, 10, 2, 'Budget annuel', 'Discussion', 30),
+      pointRow(15, 10, 2, 'INNOVX — frais de mission', 'Information', 10, [10], { Parent: 14 }),
+      pointRow(16, 9, 1, 'Appel à projets — cadrage', 'Discussion', 30),
+      pointRow(17, 9, 2, 'INNOVX — lancement', 'Validation', 20, [10])
+    );
+  }
+  const openHist = opts => openRecap(Object.assign({}, opts, { rows: d => { histRows(d); if (opts && opts.rows) opts.rows(d); } }));
+  const typeIn = value => { const el = q('.in-rcqin'); el.value = value; fire(el, 'input'); return el; };
+  const shown = () => qa('.in-rcp:not(.in-ctx)').map(b => Number(b.dataset.pt)).sort((a, b) => a - b);
+
+  describe('Récap — recherche dans les ordres du jour passés (page)', function () {
+    it('le champ est dans le bandeau (aucune ligne de plus) ; sans recherche, rien ne change', async function () {
+      await openHist();
+      assertEqual(qa('.in-band').length, 1);
+      assertTrue(!!q('.in-band .in-rcq .in-rcqin'), 'champ dans le bandeau du récap');
+      assertEqual(q('.in-rcqin').value, '');
+      assertFalse(q('.in-band').hasAttribute('data-q'), 'pas de recherche : horizon et séances vides actifs');
+      assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°22', 'n°23'], 'les séances à venir comme avant');
+      assertEqual(q('.in-rcqin').getAttribute('aria-label'), 'Chercher un point dans les ordres du jour passés');
+    });
+
+    it('taper un mot montre les points des ODJ PASSÉS qui correspondent, chacun dans la colonne de son instance et la carte de sa séance (la plus récente en haut)', async function () {
+      await openHist();
+      typeIn('innovx');
+      assertDeepEqual(cardTitles().sort(), ['n°12', 'n°13', 'n°21'], 'les séances à venir disparaissent, seules les passées avec un point trouvé restent');
+      assertDeepEqual(qa('.in-rcm').map(e => e.textContent), ['octobre 2026', 'septembre 2026'], 'le plus récent en haut');
+      assertDeepEqual(shown(), [12, 13, 15, 17], 'les points trouvés ; « Appel à projets » (16) et l\'ancien point (4) sont masqués');
+      assertEqual(gridCol(ptBtn(12)), 1, 'CTO n°13 : colonne de gauche'); assertEqual(gridCol(ptBtn(17)), 1);
+      assertEqual(gridCol(ptBtn(13)), 7, 'Comité n°21 : colonne de droite'); assertEqual(gridCol(ptBtn(15)), 7);
+      const heads = qa('.in-rchead').map(h => Array.from(h.querySelectorAll('.in-rcstat')).map(e => e.textContent.trim()));
+      assertDeepEqual(heads, [['2 séances', '2 points'], ['1 séance', '2 points']], 'le point-repère « Budget annuel » n\'est pas compté');
+      assertTrue(q('.in-band').hasAttribute('data-q'), 'horizon et séances vides n\'ont plus d\'effet : grisés');
+      assertTrue(ptBtn(14).classList.contains('in-ctx') && ptBtn(14).title.indexOf('Point du sous-point trouvé') === 0, 'le point d\'un sous-point trouvé est un repère');
+      assertTrue(ptBtn(15).parentNode.classList.contains('in-sub'), 'le sous-point reste indenté sous son point');
+    });
+
+    it('sans casse ni accents, tous les mots tapés doivent se trouver', async function () {
+      await openHist();
+      typeIn('APPEL a Projets');
+      assertDeepEqual(shown(), [16]);
+      typeIn('projets cadrage');
+      assertDeepEqual(shown(), [16], 'mots dans le désordre');
+      typeIn('cadrage lancement');
+      assertDeepEqual(shown(), [], 'un mot par point, aucun point ne les a tous');
+      assertIncludes(text('.in-rcnone.in-all'), 'Aucun point passé ne correspond à « cadrage lancement »');
+    });
+
+    it('trouve aussi par titre du projet et par présentateur', async function () {
+      await openHist();
+      const model = window.InstancesPage.state.model;
+      assertEqual(model.projectsById[10].titre, 'Projet Instruction');
+      typeIn('INSTRUCTION');
+      assertDeepEqual(shown(), [12, 13, 15, 17], 'par le titre du projet (mot absent du titre des points)');
+      typeIn(model.peopleById[1].name.split(' ')[0]);
+      assertDeepEqual(shown(), [13], 'par le présentateur');
+    });
+
+    it('seuls les ODJ passés sont cherchés : un point à venir n\'est pas trouvé', async function () {
+      await openHist();
+      typeIn('jalon'); // point 2 « INNOVX — jalon » : séance n°14 du 23/11, à venir
+      assertEqual(qa('.in-rcp').length, 0);
+      assertIncludes(text('.in-rcnone.in-all'), 'Aucun point passé ne correspond à « jalon »');
+    });
+
+    it('les liens relient les résultats : INNOVX, CTO n°13 et Comité n°21 le même mois, face à face', async function () {
+      await openHist();
+      typeIn('innovx');
+      assertEqual(gridRow(ptBtn(12)), gridRow(ptBtn(13)), 'octobre : même ligne');
+      assertEqual(qa('.in-rcface').length, 1);
+      click('recap-liens');
+      assertEqual(qa('.in-rcface').length, 0, '« Liens » vaut aussi en recherche');
+      assertEqual(q('.in-rcqin').value, 'innovx', 'le champ garde sa valeur');
+    });
+
+    it('la recherche est retenue par utilisateur à la fin de la saisie, retrouvée au rechargement ; une valeur illisible l\'ignore', async function () {
+      await openHist();
+      const el = typeIn('innovx');
+      assertEqual(window.InstancesPage.state.prefs.recap.q, 'innovx', 'tout de suite en mémoire');
+      fire(el, 'change');
+      await waitFor(() => prefsNow().q === 'innovx', 'recherche enregistrée');
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertEqual(q('.in-rcqin').value, 'innovx');
+      assertDeepEqual(shown(), [12, 13, 15, 17], 'résultats retrouvés');
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"actif":true,"q":5}' }]]);
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertEqual(q('.in-rcqin').value, '');
+      assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°22', 'n°23'], 'recherche illisible : les séances à venir');
+    });
+
+    it('effacer : la croix du champ et Échap remettent les séances à venir, et le retiennent', async function () {
+      await withLayout(async () => {
+        await openHist();
+        const el = typeIn('innovx');
+        el.focus();
+        assertTrue(!!q('.in-rcqx') && getComputedStyle(q('.in-rcqx')).display !== 'none', 'la croix apparaît quand il y a une recherche');
+        click('recap-q-clear');
+        assertEqual(q('.in-rcqin').value, '');
+        assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°22', 'n°23']);
+        assertFalse(q('.in-band').hasAttribute('data-q'));
+        await waitFor(() => prefsNow().q === '', 'effacement enregistré');
+        assertTrue(document.activeElement === q('.in-rcqin'), 'le curseur revient dans le champ');
+        assertEqual(getComputedStyle(q('.in-rcqx')).display, 'none', 'champ vide : pas de croix');
+        const el2 = typeIn('innovx');
+        el2.focus();
+        fireKey(el2, 'Escape');
+        assertEqual(q('.in-rcqin').value, '', 'Échap efface');
+        assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°22', 'n°23']);
+      });
+    });
+
+    it('la saisie ne fait pas perdre le focus du champ (seule la grille se redessine)', async function () {
+      await withLayout(async () => {
+        await openHist();
+        const el = q('.in-rcqin');
+        el.focus();
+        el.value = 'inn'; fire(el, 'input');
+        el.value = 'innovx'; fire(el, 'input');
+        assertTrue(document.activeElement === el && q('.in-rcqin') === el, 'même champ, même focus');
+        assertEqual(el.value, 'innovx');
+        assertDeepEqual(shown(), [12, 13, 15, 17]);
+      });
+    });
+
+    it('cliquer un résultat ouvre la séance passée à son ordre du jour ; en revenant au récap, la recherche est toujours là', async function () {
+      await openHist();
+      typeIn('innovx');
+      click('recap-go', { inst: 2, id: 10, pt: 13 }); // Comité n°21
+      assertIncludes(text('.in-band .in-sel'), 'n°21');
+      assertTrue(!!q('.in-pt[data-pt="13"]'), 'le point cliqué est dans l\'ordre du jour');
+      click('recap-open');
+      assertEqual(q('.in-rcqin').value, 'innovx');
+      assertDeepEqual(shown(), [12, 13, 15, 17]);
+    });
+
+    it('densité compacte et repli valent aussi pour les résultats', async function () {
+      await openHist();
+      typeIn('innovx');
+      click('recap-dens', { v: 'compact' });
+      assertTrue(qa('.in-rcp').length > 0 && qa('.in-rcp:not(.in-rcl)').length === 0);
+      assertEqual(q('.in-rcqin').value, 'innovx');
+      click('recap-fold', { id: '2:10' });
+      assertFalse(!!ptBtn(13), 'la séance n°21 est repliée');
+      assertTrue(!!ptBtn(12));
+    });
+
+    it('mise en page : le bandeau reste sur une ligne avec le champ ; les boutons gardent leur icône quand la place manque', async function () {
+      await withLayout(async () => {
+        await openHist();
+        const band = q('.in-band');
+        assertTrue(band.getBoundingClientRect().height < 60, 'une ligne : ' + band.getBoundingClientRect().height);
+        const r = q('.in-rcq').getBoundingClientRect();
+        assertTrue(r.width >= 139 && r.width <= 262, 'le champ : ' + r.width);
+        const host = document.getElementById('app-dom'), before = host.style.width;
+        host.style.width = '1050px';
+        window.InstancesPage.render();
+        const lab = q('[data-act="recap-liens"] .in-rcbl');
+        assertEqual(getComputedStyle(lab).display, 'none', 'bandeau étroit : icône seule');
+        assertEqual(q('[data-act="recap-liens"]').getAttribute('aria-label'), 'Liens', 'le nom reste lisible par les lecteurs d\'écran');
+        host.style.width = before;
+      });
     });
   });
 
