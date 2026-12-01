@@ -579,6 +579,7 @@
       const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
       checkbox.checked = true;
       fire(checkbox, 'change');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
 
       await modalEl().querySelector('[data-cp-save]').onclick();
 
@@ -596,6 +597,7 @@
       const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
       checkbox.checked = true;
       fire(checkbox, 'change');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
 
       await modalEl().querySelector('[data-cp-save]').onclick();
 

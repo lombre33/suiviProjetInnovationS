@@ -53,10 +53,12 @@
     fire(partner, 'focus');
     partner.parentElement.querySelector('.cp-ref-list button').click();
   }
+  // Cocher la convention exige aussi la description du projet à la création (01/12/2026) : on la renseigne pour que ces tests restent sur leur sujet.
   function setConvention(checked) {
     const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
     checkbox.checked = checked;
     fire(checkbox, 'change');
+    if (checked) setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
   }
   const save = () => modalEl().querySelector('[data-cp-save]').onclick();
   const errorText = () => modalEl().querySelector('#cp-project-error').textContent;
@@ -185,6 +187,129 @@
       await save();
       assertEqual(projectWrites().length, 1, 'enregistré après correction');
       assertTrue(modalEl().classList.contains('cp-hidden'), 'la modale se referme');
+    });
+  });
+
+  // Demande d'Antoine du 01/12/2026 : « si Convention de reversement est cliqué, afficher le statut de description du projet de manière obligatoire »
+  // (colonne `Description_rapide_projet`, choisie par Antoine sur la carte de décision). Affichée seulement convention cochée, exigée à la création
+  // seulement (comme les autres champs obligatoires : une fiche ancienne reste modifiable), écrite par la modale (donc dans MODAL_FIELDS).
+  describe('Modale Projet — description du projet exigée quand « Convention de reversement » est cochée (01/12/2026)', function () {
+    const tick = checked => {
+      const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
+      checkbox.checked = checked;
+      fire(checkbox, 'change');
+    };
+    const descriptionInput = () => modalEl().querySelector('#cp-Description_rapide_projet');
+    const descriptionWrap = () => document.getElementById('cp-description-wrap');
+    const writtenFields = () => projectWrites()[0].fields;
+
+    it('le champ n\'apparaît que lorsque la case est cochée, et disparaît quand on la décoche (aucune hauteur prise sans convention)', async function () {
+      await loadFixtureState();
+      window.ProjectModal.open();
+      assertTrue(descriptionWrap().classList.contains('cp-hidden'), 'masqué à l\'ouverture d\'une création : case décochée');
+      tick(true);
+      assertFalse(descriptionWrap().classList.contains('cp-hidden'), 'affiché dès que la case est cochée');
+      assertIncludes(descriptionWrap().querySelector('label').textContent, 'Description du projet *', 'le libellé porte l\'astérisque des champs obligatoires');
+      tick(false);
+      assertTrue(descriptionWrap().classList.contains('cp-hidden'), 'masqué de nouveau quand on décoche');
+    });
+
+    it('création avec la convention cochée et sans description : refusée, message « Description du projet », onglet Convention, aucun appel Grist', async function () {
+      await loadFixtureState();
+      await fillMinimalValidProject();
+      tick(true);
+      addPartner();
+      setPartners(1000, 0);
+      assertEqual(descriptionInput().value, '', 'vide par défaut');
+      await save();
+      assertIncludes(errorText(), 'Description du projet');
+      assertTrue(!errorText().includes('Partenaire') && !errorText().includes('Montant'), 'seule la description manque : partenaires et montant sont remplis');
+      assertEqual(modalEl().dataset.activeTab, 'conventions', 'la modale ouvre l\'onglet Convention, où le champ est visible');
+      assertFalse(descriptionWrap().classList.contains('cp-hidden'), 'le champ manquant est affiché');
+      assertEqual(projectWrites().length, 0, 'aucun appel Grist');
+    });
+
+    it('une description faite seulement d\'espaces compte comme vide', async function () {
+      await loadFixtureState();
+      await fillMinimalValidProject();
+      tick(true);
+      addPartner();
+      setPartners(1000, 0);
+      setValue(descriptionInput(), '   \n  ');
+      await save();
+      assertIncludes(errorText(), 'Description du projet');
+      assertEqual(projectWrites().length, 0);
+    });
+
+    it('avec la description renseignée la création passe, et le texte est écrit dans Projets.Description_rapide_projet', async function () {
+      await loadFixtureState();
+      await fillMinimalValidProject();
+      tick(true);
+      addPartner();
+      setPartners(1000, 0);
+      setValue(descriptionInput(), 'Déploiement d\'un outil de suivi pour les laboratoires.');
+      await save();
+      assertEqual(errorText(), '');
+      assertEqual(projectWrites().length, 1, 'projet créé');
+      assertEqual(writtenFields().Description_rapide_projet, 'Déploiement d\'un outil de suivi pour les laboratoires.');
+    });
+
+    it('case décochée : la description n\'est pas exigée (création possible sans) et le message ne la cite pas', async function () {
+      await loadFixtureState();
+      await fillMinimalValidProject();
+      await save();
+      assertEqual(errorText(), '');
+      assertEqual(projectWrites().length, 1, 'création sans convention ni description');
+      assertEqual(writtenFields().Description_rapide_projet, '', 'écrite vide, sans effet');
+    });
+
+    it('cocher puis décocher la case : la description n\'est plus exigée', async function () {
+      await loadFixtureState();
+      await fillMinimalValidProject();
+      tick(true);
+      tick(false);
+      await save();
+      assertEqual(projectWrites().length, 1);
+    });
+
+    it('en édition d\'une fiche à convention sans description : jamais bloquant, mais le bandeau orange la liste ; la description saisie est écrite', async function () {
+      const tables = await loadFixtureState();
+      const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX'); // Convention_de_reversement déjà activée, description vide dans la fixture
+      window.ProjectModal.open(record);
+      assertFalse(descriptionWrap().classList.contains('cp-hidden'), 'affiché à l\'ouverture : la convention est déjà active');
+      assertEqual(descriptionInput().value, '', 'reprend la valeur de la fiche');
+      setValue(descriptionInput(), 'Texte saisi en édition');
+      await save();
+      assertEqual(projectWrites().length, 1, 'l\'édition n\'est pas bloquée par la description');
+      assertEqual(writtenFields().Description_rapide_projet, 'Texte saisi en édition');
+    });
+
+    it('en édition : le bandeau orange liste la description manquante d\'une fiche à convention, sans rien bloquer', async function () {
+      const tables = await loadFixtureState();
+      const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX');
+      window.ProjectModal.open(record);
+      await save();
+      assertIncludes(modalEl().querySelector('#cp-project-warning').textContent, 'Description du projet');
+      assertEqual(projectWrites().length, 1, 'le bandeau est informatif');
+    });
+
+    it('la description d\'une fiche existante est reprise telle quelle (même masquée, case décochée) et réécrite sans changement', async function () {
+      const tables = await loadFixtureState();
+      const record = tables.Projets.find(p => p.Acronyme === 'INNOVX');
+      record.Description_rapide_projet = 'Description déjà saisie dans Grist';
+      window.ProjectModal.open(record);
+      assertTrue(descriptionWrap().classList.contains('cp-hidden'), 'convention non activée : champ masqué');
+      assertEqual(descriptionInput().value, 'Description déjà saisie dans Grist');
+      await save();
+      assertEqual(writtenFields().Description_rapide_projet, 'Description déjà saisie dans Grist', 'le texte masqué n\'est jamais effacé à l\'enregistrement');
+    });
+
+    it('rouvrir la modale sur un autre projet recalcule l\'affichage du champ', async function () {
+      const tables = await loadFixtureState();
+      window.ProjectModal.open(tables.Projets.find(p => p.Acronyme === 'CONVENTIX'));
+      assertFalse(descriptionWrap().classList.contains('cp-hidden'));
+      window.ProjectModal.open(tables.Projets.find(p => p.Acronyme === 'INNOVX'));
+      assertTrue(descriptionWrap().classList.contains('cp-hidden'), 'INNOVX n\'a pas de convention : le champ du projet précédent ne reste pas affiché');
     });
   });
 })();
