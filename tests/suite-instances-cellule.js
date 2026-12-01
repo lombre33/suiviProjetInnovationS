@@ -32,6 +32,7 @@
   const calls = (type, table) => window.__TEST_CALLS__.filter(c => c.type === type && c.table === table);
   const cmtWrites = () => calls('UpdateRecord', 'Instance_Points').filter(c => 'Notes_cellule_op' in c.fields);
   const cmt = id => q(`textarea[data-chg="co-cmt"][data-id="${id}"]`);
+  const lastPrefs = () => { const list = calls('UpdateRecord', 'Preferences_Widget'); return list.length ? list[list.length - 1].fields : {}; };
   const rowOf = id => q(`.in-coc[data-copt="${id}"]`);
   const ptRow = (id, seance, ordre, titre, extra) => Object.assign({ id, Seance: seance, Ordre: ordre, Titre: titre, Nature: 'Discussion', Duree_min: 20, Projets: ['L'], Invites: ['L'], Lien_type: '', Lien: '' }, extra || {});
   // Dans le jeu de suite-instances.js : CTO n°14 (séance 2, affichée) avec les points 1 (validation), 2 (discussion), 3 (validation). On y ajoute un sous-point (23) du point 2.
@@ -189,6 +190,35 @@
       assertEqual(text('.in-toolbar .in-total'), '4 lignes · 2 avec notes de l\'ODJ · 2 commentaires de la cellule op', 'le résumé suit');
       change('co-cmt', { id: 3 }, '');
       await waitFor(() => cmtWrites().length === 2 && cmtWrites()[1].fields.Notes_cellule_op === '', 'commentaire effacé');
+    });
+
+    it('classement des points (même choix que l\'ordre du jour) : Par type et Par programme groupent les lignes sous un intitulé, chaque point suivi de ses sous-points ; le choix est retenu et partagé avec l\'ordre du jour', async function () {
+      await setup({ rows: d => { withData(d); d.Grands_Programmes = [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'PUI' }]; d.Instance_Points.find(p => p.id === 1).Grands_programmes = ['L', 2]; d.Instance_Points.find(p => p.id === 2).Grands_programmes = ['L', 1]; } });
+      click('step', { v: 'cellule' });
+      assertEqual(qa('.in-toolbar .in-seg [data-act="odj-vue"]').length, 3, 'Timing, Par type, Par programme dans la barre de l\'étape (aucune ligne de plus)');
+      assertEqual(qa('.in-cogh, .in-cotbl > .in-grph').length, 0, 'Timing : aucun intitulé');
+      click('odj-vue', { v: 'programme' });
+      assertDeepEqual(qa('.in-cotbl > .in-grph').map(e => e.textContent.replace(/\s+/g, ' ').trim()), ['ISInnovationS1', 'PUI1', '—Sans programme1'], 'groupes dans l\'ordre de la table, sans programme en dernier (nombre de points, sous-points non comptés)');
+      assertDeepEqual(qa('.in-coc[data-copt]').map(e => e.dataset.copt), ['2', '23', '1', '3'], 'InnovationS : point 2 et son sous-point 23 ; PUI : point 1 ; sans programme : point 3');
+      assertEqual(lastPrefs().Inst_odj_vue, 'programme', 'retenu par utilisateur');
+      click('odj-vue', { v: 'type' });
+      assertDeepEqual(qa('.in-coc[data-copt]').map(e => e.dataset.copt), ['1', '3', '2', '23'], 'pour validation (1, 3), puis pour discussion (2 et son sous-point)');
+      assertEqual(qa('.in-cotbl > .in-grph').length, 2);
+      click('step', { v: 'odj' });
+      assertTrue(q('[data-act="odj-vue"][data-v="type"]').classList.contains('in-on'), 'même choix dans l\'ordre du jour');
+      click('step', { v: 'cellule' });
+      click('odj-vue', { v: 'timing' });
+      assertDeepEqual(qa('.in-coc[data-copt]').map(e => e.dataset.copt), ['1', '2', '23', '3'], 'Timing : l\'ordre de passage');
+      assertEqual(text('.in-coc[data-copt="2"] .in-cotime'), '09:4009:45', 'l\'heure d\'un point ne change pas avec le classement');
+    });
+
+    it('classement : sans table des grands programmes, pas de bouton « Par programme » ; sans point, pas de classement', async function () {
+      await setup({ rows: withData });
+      click('step', { v: 'cellule' });
+      assertEqual(qa('.in-toolbar .in-seg [data-act="odj-vue"]').length, 2);
+      await setup({ rows: d => { d.Instance_Points.length = 0; } });
+      click('step', { v: 'cellule' });
+      assertEqual(qa('.in-toolbar .in-seg').length, 0, 'aucun point : rien à classer');
     });
 
     it('« Modifier dans l\'ODJ » : ouvre l\'ordre du jour, la zone de notes du point ouverte, le curseur dedans (sous-points dépliés pour un sous-point)', async function () {

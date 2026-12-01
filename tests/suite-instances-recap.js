@@ -6,7 +6,9 @@
  *   - CTO Innovation : n°14 (id 2, 23/11/2026, points 1 à 3), n°15 (id 5, 18/01/2027, point 6), n°16 (id 6, 15/02/2027, vide), n°20 (id 8, 13/09/2027, point 10) ;
  *   - Comité innovation : n°22 (id 3, 30/11/2026, points 9 et 5), n°23 (id 7, 29/03/2027, point 7 et son sous-point 8) ;
  *   - projets : INNOVX (10) au point 2 (CTO n°14), au point 5 (Comité n°22) et au point 6 (CTO n°15) ; NOTIFY (11) au point 3 (CTO n°14) et au sous-point 8 (Comité n°23).
- *   Liens attendus : INNOVX 2 ↔ 5 (même mois : face à face) ; INNOVX 5 ↔ 6 et NOTIFY 3 ↔ 8 (autres mois : voies de la gouttière) ; jamais deux points de la même instance.
+ *   Liens attendus : INNOVX 2 ↔ 5 (même ligne de la grille par hasard : trait en face) ; INNOVX 5 ↔ 6 et NOTIFY 3 ↔ 8 (voies de la gouttière) ; jamais deux points de la même instance.
+ *   Depuis le 01/12/2026 (15:31) : les traits ne sont plus affichés en permanence ni les points mis face à face — ils se dessinent au SURVOL d'une ligne reliée (`data-lns` / `data-ln`).
+ *   Les sous-points sont repliés par défaut (bouton « n ▸ » : openSubs() les déplie dans les tests qui en ont besoin) ; le tri (Heure / Type / Programme) est un réglage global.
  */
 (function () {
   'use strict';
@@ -57,16 +59,16 @@
     });
 
     it('réglages : valeurs par défaut, lecture tolérante d\'une valeur illisible, aller-retour', function () {
-      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'compact', passees: false, vides: true, liens: true, q: '' }, 'Compact par défaut (Antoine, 01/12/2026), sans séances passées');
+      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'compact', passees: false, vides: true, tri: 'heure', q: '' }, 'Compact par défaut (Antoine, 01/12/2026), sans séances passées, points par heure');
       assertDeepEqual(R.parse('pas du JSON'), R.defaults(), 'illisible : réglages par défaut');
-      assertDeepEqual(R.parse('{"v":2,"actif":true,"horizon":9,"dens":"autre","passees":"oui","vides":false,"liens":false,"q":3}'), { actif: true, horizon: 6, dens: 'compact', passees: false, vides: false, liens: false, q: '' }, 'horizon, densité, passées et recherche inconnus ignorés');
-      const o = { actif: true, horizon: 12, dens: 'detail', passees: true, vides: false, liens: true, q: 'innovx étape' };
+      assertDeepEqual(R.parse('{"v":2,"actif":true,"horizon":9,"dens":"autre","passees":"oui","vides":false,"liens":false,"tri":"couleur","q":3}'), { actif: true, horizon: 6, dens: 'compact', passees: false, vides: false, tri: 'heure', q: '' }, 'horizon, densité, passées, tri et recherche inconnus ignorés (l\'ancien réglage « liens » aussi)');
+      const o = { actif: true, horizon: 12, dens: 'detail', passees: true, vides: false, tri: 'programme', q: 'innovx étape' };
       assertDeepEqual(R.parse(R.serialize(o)), o, 'aller-retour : « Détail » choisi est retenu');
       assertEqual(JSON.parse(R.serialize(o)).v, R.PREFS_VERSION, 'la version est écrite');
     });
 
     it('un réglage enregistré avant le 01/12/2026 (sans version) ne garde pas « Détail » : Compact une fois ; les autres choix restent', function () {
-      assertDeepEqual(R.parse('{"actif":true,"horizon":12,"dens":"detail","vides":false,"liens":false,"q":"innovx"}'), { actif: true, horizon: 12, dens: 'compact', passees: false, vides: false, liens: false, q: 'innovx' });
+      assertDeepEqual(R.parse('{"actif":true,"horizon":12,"dens":"detail","vides":false,"liens":false,"q":"innovx"}'), { actif: true, horizon: 12, dens: 'compact', passees: false, vides: false, tri: 'heure', q: 'innovx' });
       assertEqual(R.parse('{"actif":true,"dens":"detail","v":2}').dens, 'detail', 'depuis, « Détail » est un vrai choix');
     });
 
@@ -307,36 +309,85 @@
     const cellsOf = (grid, t) => grid.cells.filter(c => c.t === t);
     const rowOfTitle = (grid, cards, title) => { let row = 0; cards.forEach(c => c.rows.forEach(r => { if (r.title === title) row = grid.rowAt[r.id].row; })); return row; };
 
-    it('même mois : les deux points sont sur la même ligne (la colonne la plus courte est complétée), un trait les joint', function () {
+    it('même mois : plus de décalage dans les cartes (les colonnes ne s\'alignent plus sur les liens) ; le trait passe par la gouttière et chaque ligne reliée porte le numéro du lien', function () {
       const { cto, com, m } = fakeModel();
       addSeance(cto, 30, '2026-12-14', '09:00', [pt('Un', 'information', 10), pt('NOVA CTO', 'validation', 20, ['NOVA']), pt('Trois', 'information', 10)]);
       addSeance(com, 14, '2026-12-17', '14:00', [pt('NOVA Comité', 'validation', 20, ['NOVA'])]);
       const cards = cardsOf(m), grid = R.layout(cards);
-      assertEqual(rowOfTitle(grid, cards, 'NOVA CTO'), rowOfTitle(grid, cards, 'NOVA Comité'), 'face à face');
-      assertDeepEqual(grid.routes.map(r => r.kind), ['face']);
-      assertEqual(cellsOf(grid, 'face').length, 1);
-      assertTrue(cellsOf(grid, 'fill').length >= 1, 'la carte du Comité est prolongée par des lignes de décalage (bordures latérales)');
+      assertEqual(rowOfTitle(grid, cards, 'NOVA CTO'), 5, 'CTO : mois (ligne 2), en-tête, « Un », puis « NOVA CTO » à la ligne 5 — rien n\'est décalé');
+      assertEqual(rowOfTitle(grid, cards, 'NOVA Comité'), 4, 'Comité : juste sous son en-tête');
+      assertEqual(cellsOf(grid, 'fill').length, 0, 'aucune ligne de décalage dans les cartes');
+      assertDeepEqual(grid.routes.map(r => r.kind), ['lane'], 'lignes différentes : un trait par la gouttière');
+      assertEqual(grid.rows, 1 + 5, 'le mois, puis la plus longue des deux colonnes : en-tête, trois points, pied (rien de plus)');
+      const link = cellsOf(grid, 'end').concat(cellsOf(grid, 'lane'));
+      assertTrue(link.length === 2 && link.every(c => c.ln === 0), 'les deux extrémités du trait (les lignes se touchent : pas de segment de voie) portent le numéro du lien (0)');
+      const pts = cellsOf(grid, 'pt').filter(c => c.r.title.indexOf('NOVA') === 0);
+      assertDeepEqual(pts.map(c => c.lns), [[0], [0]], 'les deux lignes reliées portent le numéro du lien');
+      assertDeepEqual(cellsOf(grid, 'pt').filter(c => c.r.title.indexOf('NOVA') < 0).map(c => c.lns), [[], []], 'les autres lignes : aucun lien');
       const month = cellsOf(grid, 'month')[0];
       assertEqual(month.row, 2);
       assertEqual(month.label, 'décembre 2026');
     });
 
-    it('au-delà de 4 lignes de décalage, pas de face à face : le lien passe par la gouttière', function () {
+    it('deux points reliés qui tombent sur la même ligne de la grille : un trait en face', function () {
+      const { cto, com, m } = fakeModel();
+      addSeance(cto, 30, '2026-12-14', '09:00', [pt('Un', 'information', 10), pt('NOVA CTO', 'validation', 20, ['NOVA'])]);
+      addSeance(com, 14, '2026-12-17', '14:00', [pt('Deux', 'information', 10), pt('NOVA Comité', 'validation', 20, ['NOVA'])]);
+      const cards = cardsOf(m), grid = R.layout(cards);
+      assertEqual(rowOfTitle(grid, cards, 'NOVA CTO'), rowOfTitle(grid, cards, 'NOVA Comité'), 'même ligne par hasard');
+      assertDeepEqual(grid.routes.map(r => r.kind), ['face']);
+      assertEqual(cellsOf(grid, 'face').length, 1);
+      assertEqual(cellsOf(grid, 'face')[0].ln, 0);
+    });
+
+    it('la distance n\'a plus d\'importance : un lien par la gouttière, aussi loin soient les deux lignes', function () {
       const { cto, com, m } = fakeModel();
       const filler = n => Array.from({ length: n }, (_, i) => pt('F' + n + '-' + i, 'information', 5));
-      addSeance(cto, 30, '2026-12-14', '09:00', filler(MAX + 1).concat([pt('NOVA CTO', 'validation', 20, ['NOVA'])]));
+      addSeance(cto, 30, '2026-12-14', '09:00', filler(9).concat([pt('NOVA CTO', 'validation', 20, ['NOVA'])]));
       addSeance(com, 14, '2026-12-17', '14:00', [pt('NOVA Comité', 'validation', 20, ['NOVA'])]);
       const cards = cardsOf(m), grid = R.layout(cards);
-      assertDeepEqual(grid.routes.map(r => r.kind), ['lane'], 'décalage trop grand');
-      assertTrue(rowOfTitle(grid, cards, 'NOVA CTO') !== rowOfTitle(grid, cards, 'NOVA Comité'));
-      // à la limite : encore face à face
-      const b = fakeModel();
-      addSeance(b.cto, 30, '2026-12-14', '09:00', filler(MAX).concat([pt('NOVA CTO', 'validation', 20, ['NOVA'])]));
-      addSeance(b.com, 14, '2026-12-17', '14:00', [pt('NOVA Comité', 'validation', 20, ['NOVA'])]);
-      const cards2 = cardsOf(b.m);
-      assertDeepEqual(R.layout(cards2).routes.map(r => r.kind), ['face'], 'jusqu\'à 4 lignes de décalage');
+      assertDeepEqual(grid.routes.map(r => r.kind), ['lane']);
+      assertEqual(cellsOf(grid, 'fill').length, 0);
     });
-    const MAX = R.MAX_SHIFT;
+
+    it('sous-points repliés : un sous-point relié accroche son lien à la ligne de son point ; une séance repliée, à son en-tête', function () {
+      const { cto, com, m } = fakeModel();
+      addSeance(cto, 30, '2026-12-14', '09:00', [pt('Parent', 'validation', 30, [], [pt('Sous NOVA', 'information', 10, ['NOVA'])])]);
+      addSeance(com, 14, '2026-12-17', '14:00', [pt('NOVA Comité', 'validation', 20, ['NOVA'])]);
+      let cards = cardsOf(m), grid = R.layout(cards);
+      const parent = cards[0].rows.find(r => r.title === 'Parent'), sub = cards[0].rows.find(r => r.title === 'Sous NOVA');
+      assertTrue(sub.hidden && !parent.hidden, 'le sous-point est replié par défaut');
+      assertEqual(parent.subCount, 1);
+      assertEqual(cellsOf(grid, 'pt').filter(c => c.r.title === 'Sous NOVA').length, 0, 'aucune ligne pour le sous-point replié');
+      assertEqual(grid.rowAt[sub.id].row, grid.rowAt[parent.id].row, 'le lien se lit sur la ligne du point');
+      assertDeepEqual(cellsOf(grid, 'pt').find(c => c.r.title === 'Parent').lns, [0], 'la ligne du point porte le numéro du lien de son sous-point');
+      cards = cardsOf(m, { subsOpen: { [parent.pointId]: true } }); grid = R.layout(cards);
+      assertEqual(cellsOf(grid, 'pt').filter(c => c.r.title === 'Sous NOVA').length, 1, 'déplié : la ligne du sous-point existe');
+      assertDeepEqual(cellsOf(grid, 'pt').find(c => c.r.title === 'Parent').lns, [], 'le point ne porte plus le lien');
+      assertDeepEqual(cellsOf(grid, 'pt').find(c => c.r.title === 'Sous NOVA').lns, [0]);
+      cards = cardsOf(m, { folded: { '1:1': true } }); grid = R.layout(cards);
+      const hdr = cellsOf(grid, 'hdr').find(c => c.card.key === '1:1');
+      assertDeepEqual(hdr.lns, [0], 'séance repliée : son en-tête porte les liens de ses points');
+    });
+
+    it('tri des points de chaque séance : Heure (ordre de passage), Type (validation, discussion, information) ou Programme (ordre de la table, sans programme en dernier) ; un sous-point suit son point', function () {
+      const { cto, m } = fakeModel();
+      m.grands = [{ id: 7, nom: 'InnovationS', court: 'IS', tone: 0 }, { id: 8, nom: 'PUI', court: 'PUI', tone: 1 }];
+      m.grandsById = { 7: m.grands[0], 8: m.grands[1] };
+      const a = pt('A info', 'information', 10, [], [pt('A-sous', 'discussion', 5)]), b = pt('B valid', 'validation', 10), c = pt('C discu', 'discussion', 10), d = pt('D valid', 'validation', 10), e = pt('E', 'information', 10);
+      a.grands = [8]; b.grands = [7, 8]; c.grands = [7]; d.grands = []; e.grands = [8, 7];
+      addSeance(cto, 30, '2026-12-14', '09:00', [a, b, c, d, e]);
+      const titles = tri => cardsOf(m, { tri })[0].rows.map(r => r.title);
+      assertDeepEqual(titles('heure'), ['A info', 'A-sous', 'B valid', 'C discu', 'D valid', 'E'], 'ordre de passage');
+      assertDeepEqual(titles('type'), ['B valid', 'D valid', 'C discu', 'A info', 'A-sous', 'E'], 'validation, discussion, information ; à égalité l\'ordre de passage ; le sous-point suit son point');
+      assertDeepEqual(titles('programme'), ['B valid', 'C discu', 'E', 'A info', 'A-sous', 'D valid'], 'premier programme de la table : InnovationS (B, C, E), puis PUI (A) ; sans programme : D en dernier');
+      assertDeepEqual(titles('inconnu'), titles('heure'), 'un tri inconnu se lit comme Heure');
+      const idOf = (tri, title) => cardsOf(m, { tri })[0].rows.find(r => r.title === title).id;
+      assertEqual(idOf('type', 'B valid'), idOf('heure', 'B valid'), 'les identifiants de ligne ne changent pas avec le tri (ordre de passage d\'origine)');
+      const none = fakeModel(); addSeance(none.cto, 30, '2026-12-14', '09:00', [pt('X', 'information', 10), pt('Y', 'validation', 10)]);
+      assertDeepEqual(cardsOf(none.m, { tri: 'programme' })[0].rows.map(r => r.title), ['X', 'Y'], 'sans table de programmes, « Programme » se lit comme Heure');
+      assertEqual(R.effectiveTri('programme', none.m), 'heure'); assertEqual(R.effectiveTri('programme', m), 'programme'); assertEqual(R.effectiveTri('type', none.m), 'type');
+    });
 
     it('autre mois : trait à angle droit par une voie ; deux extrémités et un segment vertical, chaque trait sur sa voie tant qu\'ils se chevauchent', function () {
       const { cto, com, m } = fakeModel();
@@ -419,6 +470,9 @@
   const gridRow = el => parseInt(el.parentNode.style.gridRow, 10);
   const gridCol = el => parseInt(el.parentNode.style.gridColumn, 10);
   const ptBtn = id => q(`.in-rcp[data-pt="${id}"]`);
+  // Les sous-points sont repliés par défaut : déplie tous les points qui en ont (un clic sur chaque bouton « n ▸ », le rendu est refait à chaque fois)
+  const openSubs = () => { for (let n = 0; n < 20; n++) { const b = q('.in-rcsubt.in-shut'); if (!b) return; fireMouse(b, 'click'); } };
+  const lanesOf = () => qa('.in-rclane, .in-rcend, .in-rcface');
 
   // Le CSS de la page (non chargé par les tests) et la page visible : pour la mise en page réelle et le focus clavier ; tout est remis comme avant.
   async function withLayout(fn) {
@@ -448,9 +502,10 @@
       assertEqual(qa('.in-instsw [role="radio"]').map(b => b.getAttribute('aria-checked')).join(), 'false,false,true', 'Récap est coché, aucune instance ne l\'est');
       assertFalse(!!q('.in-stepper'), 'plus d\'étapes de séance');
       assertEqual(qa('.in-band').length, 1, 'un seul bandeau : aucune ligne de plus');
-      assertDeepEqual(qa('.in-band > .in-seg').map(g => g.getAttribute('aria-label')), ['Horizon', 'Densité des séances']);
+      assertDeepEqual(qa('.in-band > .in-seg').map(g => g.getAttribute('aria-label')), ['Horizon', 'Densité des séances', 'Tri des points de chaque séance']);
       assertEqual(text('.in-band .in-seg[aria-label="Horizon"]'), '6 mois12 mois');
-      assertTrue(!!q('.in-band [data-act="recap-vides"]') && !!q('.in-band [data-act="recap-liens"]'), 'séances vides et liens dans le même bandeau');
+      assertTrue(!!q('.in-band [data-act="recap-vides"]') && !!q('.in-band [data-act="recap-tri"]'), 'séances vides et tri dans le même bandeau');
+      assertFalse(!!q('[data-act="recap-liens"]'), 'plus de bouton « Liens » : les traits se dessinent au survol d\'un point');
       assertEqual(q('[data-region="viewer"]').hidden, true, 'ni GFS ni PDF dans le récap');
     });
 
@@ -469,6 +524,7 @@
     it('chaque point : heure, titre, présentateurs (initiales), projets, durée ; la teinte suit la nature ; un sous-point est indenté ; un titre vide est signalé', async function () {
       await openRecap({ rows: d => { d.Instance_Points.push(pointRow(11, 6, 1, '', 'Discussion', 15)); } });
       click('recap-dens', { v: 'detail' }); // l'heure, les initiales et les projets en étiquettes : le mode « Détail »
+      openSubs();
       const b = ptBtn(5);
       assertTrue(b.classList.contains('in-n-validation'), 'validation : bleu');
       assertTrue(ptBtn(9).classList.contains('in-n-information'));
@@ -488,9 +544,9 @@
       assertTrue(ptBtn(11).querySelector('.in-rctt').classList.contains('in-ph'));
     });
 
-    it('les points reliés par un même projet : face à face le même mois ; sinon un trait pointillé par la gouttière, sur sa propre voie', async function () {
+    it('les points reliés par un même projet : un trait en face quand ils tombent sur la même ligne, sinon un trait pointillé par la gouttière, sur sa propre voie (cachés : ils se montrent au survol)', async function () {
       await openRecap();
-      // INNOVX (10) : point 2 (CTO n°14, 23/11) et point 5 (Comité n°22, 30/11) = même mois = face à face
+      // INNOVX (10) : point 2 (CTO n°14, 23/11) et point 5 (Comité n°22, 30/11) : 2e ligne de chaque carte, donc en face (par hasard : plus aucun alignement)
       assertEqual(gridRow(ptBtn(2)), gridRow(ptBtn(5)), 'même ligne de la grille');
       assertEqual(gridCol(ptBtn(2)), 1); assertEqual(gridCol(ptBtn(5)), 7);
       assertEqual(qa('.in-rcface').length, 1);
@@ -502,25 +558,58 @@
       assertEqual(cols[0] !== cols[1], true, 'deux voies différentes (les liens se chevauchent)');
       // jamais de lien entre deux points de la même instance : INNOVX 2 (CTO) n'est pas relié à 6 (CTO)
       assertEqual(qa('.in-rcface, .in-rcend').length, 5);
+      assertEqual(qa('.in-rcface, .in-rcend, .in-rclane').filter(e => e.classList.contains('in-lkon')).length, 0, 'aucun trait n\'est montré tant qu\'on ne survole rien');
     });
 
-    it('un sous-point compte pour le lien : NOTIFY relie le point 3 du CTO n°14 au sous-point 8 du Comité n°23', async function () {
+    it('au survol d\'un point : ses traits se dessinent et les points reliés sont en surbrillance ; en quittant, tout disparaît ; les autres liens ne bougent pas', async function () {
+      await withLayout(async () => {
+        await openRecap();
+        const lns = id => ptBtn(id).parentNode.dataset.lns;
+        assertEqual(lns(2) !== undefined && lns(5) !== undefined, true, 'les points reliés portent leurs numéros de lien');
+        assertEqual(lns(1), undefined, 'un point sans lien n\'en porte pas');
+        assertEqual(getComputedStyle(q('.in-rcface')).opacity, '0', 'trait invisible au repos');
+        const row2 = ptBtn(2).parentNode;
+        fireMouse(ptBtn(2), 'mouseover');
+        assertTrue(q('.in-rcface').classList.contains('in-lkon'), 'le trait en face INNOVX 2 ↔ 5 est montré');
+        await waitFor(() => getComputedStyle(q('.in-rcface')).opacity === '1', 'le trait apparaît (fondu de 0,1 s)');
+        assertTrue(ptBtn(5).parentNode.classList.contains('in-lkhl'), 'le point 5, relié, est en surbrillance');
+        assertFalse(row2.classList.contains('in-lkhl'), 'le point survolé n\'est pas « relié à lui-même »');
+        assertFalse(ptBtn(6).parentNode.classList.contains('in-lkhl'), 'le point 6 (autre lien) n\'est pas touché');
+        assertEqual(qa('.in-rclane.in-lkon, .in-rcend.in-lkon').length, 0, 'les autres traits restent cachés');
+        fireMouse(ptBtn(1), 'mouseover');
+        assertEqual(qa('.in-lkon, .in-lkhl').length, 0, 'sur un point sans lien : plus rien de montré');
+        fireMouse(ptBtn(5), 'mouseover');
+        assertTrue(q('.in-rcface').classList.contains('in-lkon'), 'le point 5 a un lien en face (avec 2)…');
+        assertEqual(qa('.in-rcend.in-lkon').length, 2, '… et un lien par la gouttière (avec 6) : ses deux extrémités');
+        assertTrue(ptBtn(2).parentNode.classList.contains('in-lkhl') && ptBtn(6).parentNode.classList.contains('in-lkhl'), 'les deux points reliés sont en surbrillance');
+        assertFalse(ptBtn(3).parentNode.classList.contains('in-lkhl'), 'le point 3 (lien NOTIFY) n\'est pas touché');
+        fireMouse(root(), 'mouseout');
+        assertEqual(qa('.in-lkon, .in-lkhl').length, 0, 'en quittant la grille, tout disparaît');
+      });
+    });
+
+    it('un sous-point compte pour le lien : NOTIFY relie le point 3 du CTO n°14 au sous-point 8 du Comité n°23 (replié, son lien se lit sur la ligne de son point 7)', async function () {
       await openRecap();
+      assertFalse(!!ptBtn(8), 'le sous-point 8 est replié par défaut');
+      assertEqual(qa('.in-rcend').map(e => parseInt(e.style.gridRow, 10)).indexOf(gridRow(ptBtn(7))) >= 0, true, 'replié : l\'extrémité est sur la ligne de son point (7)');
+      fireMouse(ptBtn(7), 'mouseover');
+      assertTrue(ptBtn(3).parentNode.classList.contains('in-lkhl'), 'au survol du point 7, le point 3 est en surbrillance');
+      fireMouse(root(), 'mouseout');
+      openSubs();
       const ends = qa('.in-rcend');
       const rows = ends.map(e => parseInt(e.style.gridRow, 10));
       assertTrue(rows.indexOf(gridRow(ptBtn(3))) >= 0, 'extrémité sur la ligne du point 3');
       assertTrue(rows.indexOf(gridRow(ptBtn(8))) >= 0, 'extrémité sur la ligne du sous-point 8');
     });
 
-    it('« Liens » masque les traits et les décalages ; « Séances vides » masque la séance n°16 ; « 12 mois » ajoute la n°20 ; « Compact » : une ligne par point ; tout est retenu par utilisateur', async function () {
+    it('« Séances vides » masque la séance n°16 ; « 12 mois » ajoute la n°20 ; « Compact » : une ligne par point ; le tri est global et tout est retenu par utilisateur', async function () {
       await openRecap();
-      click('recap-liens');
-      assertEqual(qa('.in-rcface, .in-rcend, .in-rclane').length, 0, 'aucun trait');
-      assertFalse(q('[data-act="recap-liens"]').classList.contains('in-on'));
-      assertEqual(q('[data-act="recap-liens"]').getAttribute('aria-pressed'), 'false');
-      assertEqual(prefsNow().liens, false);
-      click('recap-liens');
       assertEqual(qa('.in-rcface').length, 1);
+      assertTrue(q('[data-act="recap-tri"][data-v="heure"]').classList.contains('in-on'), 'Heure par défaut');
+      click('recap-tri', { v: 'type' });
+      assertTrue(q('[data-act="recap-tri"][data-v="type"]').classList.contains('in-on'));
+      assertEqual(q('[data-act="recap-tri"][data-v="type"]').getAttribute('aria-pressed'), 'true');
+      assertEqual(prefsNow().tri, 'type');
       click('recap-vides');
       assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°22', 'n°23'], 'la séance vide n°16 est masquée');
       assertEqual(prefsNow().vides, false);
@@ -533,17 +622,17 @@
       assertEqual(qa('.in-rcp.in-rcl').length > 0 && qa('.in-rcp:not(.in-rcl)').length === 0, true, 'chaque point tient sur une ligne');
       assertEqual(qa('.in-rct').length, 0, 'plus d\'heure empilée');
       const p = prefsNow();
-      assertDeepEqual([p.actif, p.horizon, p.dens, p.vides, p.liens], [true, 12, 'compact', false, true]);
+      assertDeepEqual([p.actif, p.horizon, p.dens, p.vides, p.tri], [true, 12, 'compact', false, 'type']);
     });
 
     it('au rechargement, le récap est retrouvé tel qu\'il a été laissé ; une valeur illisible redonne les réglages par défaut', async function () {
       await recapSetup();
-      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"actif":true,"horizon":12,"dens":"compact","vides":false,"liens":false}' }]]);
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"actif":true,"horizon":12,"dens":"compact","vides":false,"liens":false,"tri":"type"}' }]]);
       await window.loadInstancesUserPreferences();
       window.InstancesPage.render();
       assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°20', 'n°22', 'n°23'], '12 mois, séances vides masquées');
       assertTrue(qa('.in-rcp.in-rcl').length > 0, 'compact');
-      assertEqual(qa('.in-rcface, .in-rcend').length, 0, 'liens masqués');
+      assertTrue(q('[data-act="recap-tri"][data-v="type"]').classList.contains('in-on'), 'le tri retenu est retrouvé');
       await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: 'pas du JSON' }]]);
       await window.loadInstancesUserPreferences();
       window.InstancesPage.render();
@@ -573,6 +662,7 @@
 
     it('cliquer un point amène à ce point ; un sous-point déplie son point', async function () {
       await openRecap();
+      openSubs(); // les sous-points sont repliés par défaut
       click('recap-go', { inst: 2, id: 7, pt: 8, sub: 7 }); // sous-point « NOTIFY — retex » du Comité n°23
       assertIncludes(text('.in-band .in-sel'), 'n°23');
       assertTrue(!!q('.in-pt[data-pt="8"]'), 'le sous-point est visible (son point est déplié)');
@@ -746,13 +836,14 @@
       assertIncludes(text('.in-rcnone.in-all'), 'Aucun point passé ne correspond à « jalon »');
     });
 
-    it('les liens relient les résultats : INNOVX, CTO n°13 et Comité n°21 le même mois, face à face', async function () {
+    it('les liens relient les résultats : INNOVX, CTO n°13 et Comité n°21 le même mois, sur la même ligne (trait en face au survol)', async function () {
       await openHist();
       typeIn('innovx');
       assertEqual(gridRow(ptBtn(12)), gridRow(ptBtn(13)), 'octobre : même ligne');
       assertEqual(qa('.in-rcface').length, 1);
-      click('recap-liens');
-      assertEqual(qa('.in-rcface').length, 0, '« Liens » vaut aussi en recherche');
+      fireMouse(ptBtn(12), 'mouseover');
+      assertTrue(q('.in-rcface').classList.contains('in-lkon') && ptBtn(13).parentNode.classList.contains('in-lkhl'), 'les liens se dessinent aussi au survol d\'un résultat de recherche');
+      fireMouse(root(), 'mouseout');
       assertEqual(q('.in-rcqin').value, 'innovx', 'le champ garde sa valeur');
     });
 
@@ -839,9 +930,11 @@
         const host = document.getElementById('app-dom'), before = host.style.width;
         host.style.width = '1050px';
         window.InstancesPage.render();
-        const lab = q('[data-act="recap-liens"] .in-rcbl');
+        const lab = q('[data-act="recap-vides"] .in-rcbl');
         assertEqual(getComputedStyle(lab).display, 'none', 'bandeau étroit : icône seule');
-        assertEqual(q('[data-act="recap-liens"]').getAttribute('aria-label'), 'Liens', 'le nom reste lisible par les lecteurs d\'écran');
+        assertEqual(q('[data-act="recap-vides"]').getAttribute('aria-label'), 'Séances vides', 'le nom reste lisible par les lecteurs d\'écran');
+        assertEqual(getComputedStyle(q('[data-act="recap-tri"] .in-rcbl2')).display, 'none', 'le tri aussi : icônes seules (noms en infobulle)');
+        assertTrue(!!q('[data-act="recap-tri"]').title, 'chaque bouton de tri a son nom en infobulle');
         host.style.width = before;
       });
     });
@@ -919,7 +1012,7 @@
         click('recap-passees');
         assertEqual(seen.length, 1, 'un saut');
         assertEqual(seen[0].textContent, 'novembre 2026');
-        click('recap-liens');
+        click('recap-tri', { v: 'type' });
         click('recap-dens', { v: 'detail' });
         assertEqual(seen.length, 1, 'les autres réglages ne bougent pas la page');
         click('recap-hz', { v: '12' });
@@ -1043,6 +1136,124 @@
         await openRecap();
         const hdrs = qa('.in-rcard.in-rch').filter(e => gridCol(e.firstChild) === 1 || e.style.gridColumn === '1').map(e => e.getBoundingClientRect());
         for (let i = 1; i < hdrs.length; i++) assertTrue(hdrs[i].top > hdrs[i - 1].bottom, 'séances successives dans l\'ordre, sans chevauchement');
+      });
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  // Sous-points repliés, tri global, pastilles contenues (Antoine, 01/12/2026, 15:26 à 15:34)
+  // ---------------------------------------------------------------------------------------------
+  describe('Récap — sous-points repliés, tri global, pastilles contenues', function () {
+    const leftIds = () => qa('.in-rcp').filter(b => gridCol(b) === 1).map(b => Number(b.dataset.pt));
+    const rightIds = () => qa('.in-rcp').filter(b => gridCol(b) === 7).map(b => Number(b.dataset.pt));
+    const withGrands = d => {
+      d.Grands_Programmes = [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'PUI' }];
+      d.Instance_Points.find(p => p.id === 1).Grands_programmes = ['L', 2];
+      d.Instance_Points.find(p => p.id === 2).Grands_programmes = ['L', 1];
+    };
+
+    it('sous-points repliés par défaut : une ligne par point, un bouton « n ▸ » sur celui qui en porte ; il les montre ou les cache, sans changer le compte de points de la séance', async function () {
+      await openRecap();
+      assertFalse(!!ptBtn(8), 'le sous-point « NOTIFY — retex » est replié');
+      assertTrue(!!ptBtn(7), 'son point est là');
+      const toggle = ptBtn(7).parentNode.querySelector('.in-rcsubt');
+      assertTrue(!!toggle, 'bouton sur le point 7');
+      assertEqual(toggle.textContent.trim(), '1');
+      assertEqual(toggle.getAttribute('aria-expanded'), 'false');
+      assertEqual(toggle.getAttribute('aria-label'), 'Afficher 1 sous-point');
+      assertEqual(qa('.in-rcsubt').length, 1, 'aucun bouton sur les points sans sous-point');
+      assertDeepEqual(qa('.in-rchead').map(h => Array.from(h.querySelectorAll('.in-rcstat')).map(e => e.textContent.trim())), [['3 séances', '4 points'], ['2 séances', '4 points']], 'le sous-point reste compté dans la séance');
+      click('recap-subs', { id: 7 });
+      assertTrue(!!ptBtn(8) && ptBtn(8).parentNode.classList.contains('in-sub'), 'déplié : le sous-point, en retrait');
+      assertEqual(q('.in-rcsubt').getAttribute('aria-expanded'), 'true');
+      assertEqual(q('.in-rcsubt').getAttribute('aria-label'), 'Masquer 1 sous-point');
+      click('recap-subs', { id: 7 });
+      assertFalse(!!ptBtn(8), 'replié de nouveau');
+      assertEqual(qa('.in-rcsubt.in-shut').length, 1);
+    });
+
+    it('aller vers un sous-point depuis le récap reste possible une fois déplié ; le bouton « n ▸ » n\'ouvre pas la séance', async function () {
+      await openRecap();
+      click('recap-subs', { id: 7 });
+      assertTrue(!!q('.in-rcg, .in-rcgrid'), 'toujours dans le récap après le clic sur le bouton');
+      assertEqual(calls('UpdateRecord', 'Preferences_Widget').filter(c => c.fields.Inst_etape === 'odj').length, 0, 'aucune séance ouverte');
+    });
+
+    it('tri global : Type range validation, puis discussion, puis information dans CHAQUE séance ; Heure remet l\'ordre de passage ; le choix est retenu', async function () {
+      await openRecap();
+      assertDeepEqual(leftIds().slice(0, 3), [1, 2, 3], 'Heure : CTO n°14 dans l\'ordre de passage');
+      assertDeepEqual(rightIds().slice(0, 2), [9, 5], 'Comité n°22 : Bilan (information) puis INNOVX (validation)');
+      click('recap-tri', { v: 'type' });
+      assertDeepEqual(leftIds().slice(0, 3), [1, 3, 2], 'CTO n°14 : validations (1, 3) puis discussion (2)');
+      assertDeepEqual(rightIds().slice(0, 2), [5, 9], 'Comité n°22 : la validation d\'abord : un seul réglage pour toutes les séances');
+      assertEqual(prefsNow().tri, 'type');
+      assertEqual(qa('.in-rcp .in-pgm').length, 0, 'pas de pastille de programme hors du tri par programme');
+      click('recap-tri', { v: 'heure' });
+      assertDeepEqual(leftIds().slice(0, 3), [1, 2, 3]);
+      assertEqual(prefsNow().tri, 'heure');
+    });
+
+    it('tri par programme : chaque point sous son premier programme (ordre de la table), sans programme en dernier, avec la pastille du programme sur la ligne ; sans table de programmes, pas de bouton', async function () {
+      await openRecap({ rows: withGrands });
+      click('recap-tri', { v: 'programme' });
+      assertDeepEqual(leftIds().slice(0, 3), [2, 1, 3], 'CTO n°14 : InnovationS (2), puis PUI (1), puis le point sans programme (3)');
+      assertDeepEqual(Array.from(ptBtn(2).querySelectorAll('.in-pgm')).map(e => e.textContent), ['IS'], 'pastille « IS » sur la ligne');
+      assertDeepEqual(Array.from(ptBtn(1).querySelectorAll('.in-pgm')).map(e => e.textContent), ['PUI']);
+      assertEqual(ptBtn(3).querySelectorAll('.in-pgm').length, 0);
+      assertEqual(prefsNow().tri, 'programme');
+    });
+
+    it('sans table Grands_Programmes : pas de tri par programme (seulement Heure et Type)', async function () {
+      await openRecap();
+      assertFalse(!!q('[data-act="recap-tri"][data-v="programme"]'), 'sans table Grands_Programmes : pas de tri par programme');
+      assertEqual(qa('[data-act="recap-tri"]').length, 2);
+    });
+
+    it('un tri « programme » retenu mais sans table de programmes se lit comme Heure, sans erreur', async function () {
+      await recapSetup();
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"v":2,"actif":true,"horizon":6,"dens":"compact","tri":"programme"}' }]]);
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertDeepEqual(leftIds().slice(0, 3), [1, 2, 3]);
+      assertTrue(q('[data-act="recap-tri"][data-v="heure"]').classList.contains('in-on'));
+    });
+
+    it('un sous-point suit son point quand le tri change ; replié, il ne compte pas dans l\'ordre affiché', async function () {
+      await openRecap();
+      click('recap-subs', { id: 7 });
+      click('recap-tri', { v: 'type' });
+      assertDeepEqual(rightIds().filter(id => id === 7 || id === 8), [7, 8], 'le sous-point 8 reste juste sous son point 7');
+      assertTrue(ptBtn(8).parentNode.classList.contains('in-sub'));
+    });
+
+    it('pastilles de projet : au plus 2 en Compact (3 en Détail) puis « +N », la liste complète en infobulle ; elles restent dans la carte', async function () {
+      await withLayout(async () => {
+        await openRecap({ rows: d => { d.Instance_Points.push(pointRow(30, 5, 2, 'Point chargé en projets', 'Validation', 20, [10, 11, 12, 10, 11, 12])); } });
+        const card = () => ptBtn(30).closest('.in-rcard');
+        const inside = () => { const c = card().getBoundingClientRect(); return Array.from(ptBtn(30).querySelectorAll('*')).concat([ptBtn(30)]).every(e => e.getBoundingClientRect().right <= c.right + 0.5 && e.getBoundingClientRect().left >= c.left - 0.5); };
+        assertEqual(ptBtn(30).querySelectorAll('.in-rcproj:not(.in-rcmore)').length, 2, 'Compact : deux pastilles');
+        assertEqual(ptBtn(30).querySelector('.in-rcmore').textContent, '+4');
+        assertTrue(ptBtn(30).querySelector('.in-rcmore').title.indexOf('INNOVX') >= 0 || ptBtn(30).querySelector('.in-rcmore').title.length > 0, 'la liste des autres projets en infobulle');
+        assertTrue(inside(), 'Compact : tout reste dans la carte');
+        assertTrue(ptBtn(30).getBoundingClientRect().height < 34, 'une ligne : ' + ptBtn(30).getBoundingClientRect().height);
+        assertTrue(ptBtn(30).querySelector('.in-rclt').getBoundingClientRect().width >= 80, 'le titre garde de la place');
+        click('recap-dens', { v: 'detail' });
+        assertEqual(ptBtn(30).querySelectorAll('.in-rcproj:not(.in-rcmore)').length, 3, 'Détail : trois pastilles');
+        assertEqual(ptBtn(30).querySelector('.in-rcmore').textContent, '+3');
+        assertTrue(inside(), 'Détail : tout reste dans la carte');
+      });
+    });
+
+    it('même avec une carte étroite, aucune pastille ne passe sur la séance voisine (la cellule coupe ce qui dépasse)', async function () {
+      await withLayout(async () => {
+        await openRecap({ rows: d => { d.Instance_Points.push(pointRow(30, 5, 2, 'Prolongations', 'Validation', 20, [10, 11, 12, 10, 11, 12])); } });
+        const host = document.getElementById('app-dom'), before = host.style.width;
+        host.style.width = '900px';
+        window.InstancesPage.render();
+        const c = ptBtn(30).closest('.in-rcard').getBoundingClientRect(), r = ptBtn(30).getBoundingClientRect();
+        assertTrue(r.right <= c.right + 0.5, 'la ligne reste dans la carte : ' + r.right + ' / ' + c.right);
+        assertEqual(getComputedStyle(ptBtn(30).parentNode).overflow, 'hidden', 'la cellule coupe ce qui irait au-delà');
+        host.style.width = before;
       });
     });
   });

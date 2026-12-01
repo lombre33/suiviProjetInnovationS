@@ -77,7 +77,7 @@
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -433,8 +433,9 @@
     const inst = currentInstance();
     return { m: S.model, inst, cfg: inst && inst.cfg, s: null, today: todayIso(), recap: true };
   }
+  const recapTri = m => RC.effectiveTri(S.prefs.recap.tri, m);
   function recapBandHtml(V) {
-    const o = S.prefs.recap;
+    const o = S.prefs.recap, tri = recapTri(V.m);
     const seg = (act, v, on, label, icon, title) => '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (title ? ' title="' + esc(title) + '"' : '') + ' ' + da(act, { v }) + '>' + (icon ? ic(icon, 's') : '') + label + '</button>';
     const tog = (act, on, label, icon, title, extra) => '<button type="button" class="pillbtn ghost tog' + (on ? ' on' : '') + (extra ? ' ' + extra : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(label) + '" title="' + esc(title) + '" ' + da(act) + '>' + ic(icon, 's') + '<span class="rcbl">' + label + '</span></button>';
     // Recherche (01/12/2026) : un champ dans le bandeau (aucune ligne de plus) ; pendant une recherche, l'horizon et les séances vides n'ont plus d'effet (grisés, `data-q`).
@@ -444,32 +445,46 @@
     return '<section class="band rc"' + (RC.isSearch(o.q) ? ' data-q="1"' : '') + ' aria-label="Instances et horizon">' + instSwitchHtml(V)
       + '<div class="seg rcnoq" role="group" aria-label="Horizon">' + seg('recap-hz', '6', o.horizon === 6, '6 mois') + seg('recap-hz', '12', o.horizon === 12, '12 mois') + '</div>'
       + '<div class="seg" role="group" aria-label="Densité des séances">' + seg('recap-dens', 'detail', o.dens === 'detail', 'Détail', 'rows') + seg('recap-dens', 'compact', o.dens === 'compact', 'Compact', 'lines') + '</div>'
+      // Tri des points de CHAQUE séance (01/12/2026, un seul réglage pour toutes, retenu par utilisateur) : à la place de l'ancien bouton « Liens » (les liens se dessinent au survol d'un point)
+      + '<div class="seg" role="group" aria-label="Tri des points de chaque séance">' + seg('recap-tri', 'heure', tri === 'heure', '<span class="rcbl2">Heure</span>', 'clock', 'Points dans l\'ordre de passage (heure)')
+      + seg('recap-tri', 'type', tri === 'type', '<span class="rcbl2">Type</span>', 'list', 'Points classés par type de décision : pour validation, puis discussion, puis information')
+      + (V.m.grands.length ? seg('recap-tri', 'programme', tri === 'programme', '<span class="rcbl2">Programme</span>', 'tag', 'Points classés par grand programme') : '') + '</div>'
       + tog('recap-passees', o.passees, 'Passées', 'history', 'Afficher aussi les séances passées, sur la même durée que l\'horizon (6 ou 12 mois en arrière)', 'rcnoq')
       + tog('recap-vides', o.vides, 'Séances vides', o.vides ? 'eye' : 'eyeOff', 'Afficher ou masquer les séances sans point inscrit', 'rcnoq')
-      + tog('recap-liens', o.liens, 'Liens', 'link', 'Relier les points qui partagent un projet : face à face dans le même mois, trait pointillé sinon')
       + search + '<button type="button" class="rbtn ghost" title="Paramétrage de l\'instance ' + esc(V.inst.nom) + '" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
   }
-  function recapCellHtml(c, dens) {
+  // Pastilles d'une ligne du récap, contenues dans la carte (01/12/2026, « des trucs qui dépassent ») : au plus RC_CHIPS_MAX pastilles de projet (2 en Compact, 3 en Détail), puis « +N » (la liste
+  // complète est dans l'infobulle) ; chaque pastille se raccourcit avec des points de suspension si son nom est long (voir `.in-rcchips`).
+  const RC_CHIPS_MAX = { compact: 2, detail: 3 };
+  function recapChips(r, dens, tri) {
+    const max = RC_CHIPS_MAX[dens] || 2, shown = r.projs.slice(0, max), more = r.projs.slice(max);
+    const lk = r.links && r.links.length && !r.ctx ? '<span class="rclk" aria-label="Lié à un autre point" title="' + esc(r.links.map(x => (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join(' · ')) + '">' + ic('link', 'xs') + '</span>' : '';
+    const pgm = tri === 'programme' ? (r.grands || []).map(g => '<span class="pgm pc' + g.tone + '" title="' + esc('Grand programme : ' + g.nom) + '">' + esc(g.court) + '</span>').join('') : '';
+    return lk + pgm + shown.map(x => '<span class="rctg rcproj" title="' + esc(x.label) + '">' + esc(x.label) + '</span>').join('')
+      + (more.length ? '<span class="rctg rcproj rcmore" title="' + esc(more.map(x => x.label).join(', ')) + '">+' + more.length + '</span>' : '');
+  }
+  function recapCellHtml(c, ctx) {
+    const dens = ctx.dens, tri = ctx.tri;
     const at = (col, row, extra) => ' style="grid-column:' + col + ';grid-row:' + row + (extra || '') + '"';
+    const lnsAttr = lns => (lns && lns.length ? ' data-lns="' + lns.join(',') + '"' : ''); // liens de la ligne : dessinés au survol (voir recapHover)
     if (c.t === 'month') return '<div class="rcm"' + (c.now ? ' data-now="1"' : '') + at('1 / 8', c.row) + '><span>' + esc(c.label) + '</span><i></i></div>';
     const hd = c.hand ? ' hand' : ''; // lien posé à la main (« Lier à un autre point ») : trait plein bleu
-    if (c.t === 'face') return '<i class="rcface' + hd + '"' + at('2 / 7', c.row) + '></i>';
-    if (c.t === 'lane') return '<i class="rclane' + hd + '"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
+    if (c.t === 'face') return '<i class="rcface' + hd + '" data-ln="' + c.ln + '"' + at('2 / 7', c.row) + '></i>';
+    if (c.t === 'lane') return '<i class="rclane' + hd + '" data-ln="' + c.ln + '"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
     if (c.t === 'end') {
       const bar = c.side === 0 ? 'rcbar0' : 'rcbar1';
-      return '<div class="rcend' + hd + '"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
+      return '<div class="rcend' + hd + '" data-ln="' + c.ln + '"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
     }
     const card = c.card, nx = card.isNext ? ' nx' : '', pst = card.past ? ' past' : '', col = RC.COLS[c.side];
     const go = (extra) => da('recap-go', Object.assign({ inst: card.instId, id: card.seanceId }, extra || {}));
     const num = esc(card.num || '?');
-    if (c.t === 'fill') return '<div class="rcc rcard' + nx + pst + '"' + at(col, c.row) + '></div>';
     if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + pst + '"' + at(col, c.row) + '></div>';
     if (c.t === 'none') {
       return '<div class="rcc rcard rcr' + nx + pst + '"' + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
     }
     if (c.t === 'hdr') {
       const p = card.prog, st = p.total > 0 && p.done >= p.total ? ' ok' : (p.done > 0 ? ' part' : '');
-      return '<div class="rcc rcard rch' + nx + pst + '"' + at(col, c.row) + '>'
+      return '<div class="rcc rcard rch' + nx + pst + '"' + lnsAttr(c.lns) + at(col, c.row) + '>'
         + '<button type="button" class="rcopen" title="Ouvrir la séance" aria-label="Ouvrir ' + esc(card.instName) + ' n°' + num + ', ' + esc(card.dateLong) + '" ' + go() + '>'
         + '<span class="rctile' + nx + '"><span>' + esc(card.dow) + '</span><b>' + card.day + '</b><span>' + esc(card.mon) + '</span></span>'
         + '<span class="rcinfo"><span class="rcl1"><strong>n°' + num + '</strong>' + (card.isNext ? '<span class="rctag">Prochaine</span>' : '') + '</span>'
@@ -484,24 +499,27 @@
     const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.grands && r.grands.length ? ' · ' + r.grands.map(g => g.nom).join(' + ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
       + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('');
     // ⛓ : le point a un lien posé à la main (avec l'une ou l'autre instance) ; le détail est dans l'infobulle
-    const chain = lks.length && !r.ctx ? '<span class="rclk" aria-label="Lié à un autre point" title="' + esc(lks.map(x => (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join(' · ')) + '">' + ic('link', 'xs') + '</span>' : '';
-    const projs = chain + r.projs.map(x => '<span class="rctg rcproj">' + esc(x.label) + '</span>').join('');
+    const chips = recapChips(r, dens, tri);
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
     const body = dens === 'compact'
-      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
+      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + (chips ? '<span class="rcchips">' + chips + '</span>' : '') + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
       : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
         + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
-        + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + projs + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
-    return '<div class="rcc rcard rcr' + nx + pst + (r.sub ? ' sub' : '') + '"' + at(col, c.row) + '>' + body + '</div>';
+        + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + chips + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
+    // Sous-points repliés par défaut (01/12/2026) : un petit bouton « n ▸ » à droite de la ligne du point les montre ou les cache (le réglage vaut pour cette session)
+    const open = !!ctx.subsOpen[r.pointId];
+    const toggle = r.subCount ? '<button type="button" class="rcsubt' + (open ? '' : ' shut') + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + (open ? 'Masquer' : 'Afficher') + ' ' + plural(r.subCount, 'sous-point', 'sous-points') + '" title="' + (open ? 'Masquer' : 'Afficher') + ' ' + plural(r.subCount, 'sous-point', 'sous-points') + '" ' + da('recap-subs', { id: r.pointId }) + '><b>' + r.subCount + '</b>' + ic('chevron', 'xs') + '</button>' : '';
+    return '<div class="rcc rcard rcr' + nx + pst + (r.sub ? ' sub' : '') + '"' + lnsAttr(c.lns) + at(col, c.row) + '>' + body + toggle + '</div>';
   }
   function recapGridHtml(V) {
     const o = S.prefs.recap, sides = V.m.instancesMain.slice(0, 2);
     // Recherche (01/12/2026) : les points trouvés dans les séances passées, à la place des séances à venir (mêmes colonnes, mêmes liens)
     const searching = RC.isSearch(o.q);
     const cards = searching
-      ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, progress: recapProgress })
-      : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, passees: o.passees, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
-    const grid = RC.layout(cards, { liens: o.liens, hand: IL.pairs(V.m) });
+      ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, tri: o.tri, progress: recapProgress })
+      : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, passees: o.passees, vides: o.vides, folded: S.ui.recapFolded, tri: o.tri, subsOpen: S.ui.recapSubs, progress: recapProgress });
+    const grid = RC.layout(cards, { hand: IL.pairs(V.m) });
+    const ctx = { dens: o.dens, tri: recapTri(V.m), subsOpen: S.ui.recapSubs };
     const head = side => {
       const list = cards.filter(c => c.side === side), inst = sides[side];
       return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
@@ -510,7 +528,7 @@
     };
     const none = searching ? 'Aucun point passé ne correspond à « ' + esc(o.q.trim()) + ' »' : 'Aucune séance sur cet horizon';
     return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="' + (searching ? 'Points trouvés dans les séances passées de ' : (o.passees ? 'Séances passées et à venir de ' : 'Séances à venir de ')) + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
-      + (cards.length ? grid.cells.map(c => recapCellHtml(c, o.dens)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">' + none + '</div>') + '</div></div>';
+      + (cards.length ? grid.cells.map(c => recapCellHtml(c, ctx)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">' + none + '</div>') + '</div></div>';
   }
   // Ouvre une séance de l'une des deux instances à l'étape « Ordre du jour » (le point cliqué est amené à l'écran, sous-points dépliés).
   function recapOpenSeance(instId, seanceId, ptId, parentId) {
@@ -932,11 +950,24 @@
   // seconde zone de texte par point (Instance_Points.Notes_cellule_op), enregistrée à la sortie du champ (« Enregistré à HH:MM »). Plus tard, des To Do se rattacheront à la ligne du point :
   // rien n'est codé pour eux, mais le point (`p.id`) est déjà la clé de la ligne. L'étape se valide comme les autres (date et personne dans Instance_Validations).
   function celluleHtml(V) {
-    const { m } = V, rows = V.schedAll, st = L.celluleStats(rows);
-    let h = '<div class="toolbar"><span class="total">' + plural(st.lines, 'ligne', 'lignes') + ' · ' + st.withNotes + ' avec notes de l\'ODJ · ' + plural(st.withComment, 'commentaire', 'commentaires') + ' de la cellule op</span><span class="sp"></span></div>';
+    const { m } = V, rows = V.schedAll, st = L.celluleStats(rows), vue = odjVue(m);
+    let h = '<div class="toolbar"><span class="total">' + plural(st.lines, 'ligne', 'lignes') + ' · ' + st.withNotes + ' avec notes de l\'ODJ · ' + plural(st.withComment, 'commentaire', 'commentaires') + ' de la cellule op</span>'
+      + (rows.length ? odjSegHtml(m, 'Classement des points') : '') + '<span class="sp"></span></div>';
     if (!rows.length) return h + '<div class="empty">Aucun point à l\'ordre du jour : rien à examiner</div>';
     h += '<div class="cowrap"><div class="cotbl" role="table" aria-label="Points de l\'ordre du jour"><div class="coth" role="columnheader">Sujet de l\'ODJ</div><div class="coth" role="columnheader">Notes de l\'ODJ</div><div class="coth" role="columnheader">Commentaires de la cellule op</div>';
-    rows.forEach(r => {
+    // Classement (même choix que l'ordre du jour) : par type ou par programme, les points sont groupés sous un intitulé sur toute la largeur, chacun suivi de ses sous-points ; l'ordre de passage
+    // (heure de début, durée) reste celui de la séance, seul l'ordre d'affichage change.
+    const withSubs = list => list.reduce((out, row) => out.concat([row], row.subRows || []), []);
+    const groups = vue === 'programme' ? L.groupByProgramme(V.sched, m.grands).map(g => ({ head: '<div class="grph cogh"><span class="pgm pc' + (g.grand ? g.grand.tone : 'x') + '">' + esc(g.grand ? g.grand.court : '—') + '</span>' + (g.grand && g.grand.court.toLowerCase() === g.grand.nom.toLowerCase() ? '' : esc(g.grand ? g.grand.nom : 'Sans programme')) + '<span class="tag-soft">' + g.rows.length + '</span></div>', rows: withSubs(g.rows) }))
+      : (vue === 'type' ? L.groupByNature(V.sched).map(g => ({ head: '<div class="grph cogh t-' + g.nature + '"><span class="ndot ' + g.nature + '"></span>' + NATURE_GROUP_LABEL[g.nature] + '<span class="tag-soft">' + g.rows.length + '</span></div>', rows: withSubs(g.rows) }))
+        : [{ head: '', rows }]);
+    groups.forEach(g => { h += g.head; g.rows.forEach(r => { h += celluleRowHtml(V, r); }); });
+    return h + '</div></div>';
+  }
+  function celluleRowHtml(V, r) {
+    const { m } = V;
+    let h = '';
+    {
       const p = r.p, first = r.sub ? '' : ' first', note = String(p.notes || '').trim(), cmt = String(p.celluleOp || ''), saved = S.ui.coSaved[p.id];
       const grands = (p.grands || []).map(id => m.grandsById[id]).filter(Boolean);
       const meta = '<span class="conat ' + p.nature + '" title="' + esc(C.nature[p.nature]) + '">' + ic(p.nature, 'xs') + esc(C.nature[p.nature]) + '</span>'
@@ -951,8 +982,8 @@
           : '<div class="conone" title="Aucune note dans l\'ODJ" aria-label="Aucune note dans l\'ODJ">—</div>') + '</div>';
       h += '<div class="coc' + first + (r.sub ? ' subm' : '') + '" role="cell"><span class="colbl">Commentaire de la cellule op</span><div class="cofld"><textarea rows="1" class="inp cocmt' + (cmt.trim() ? ' has' : '') + '" placeholder="Commentaire de la cellule op…" aria-label="'
         + esc('Commentaire de la cellule op — ' + (String(p.titre).trim() || 'sans titre')) + '" data-chg="co-cmt" data-id="' + p.id + '">' + esc(cmt) + '</textarea><span class="cosaved" role="status">' + (saved ? 'Enregistré à ' + esc(saved) : '') + '</span></div></div>';
-    });
-    return h + '</div></div>';
+    }
+    return h;
   }
 
   // Un point et, dessous, ses sous-points (repliés par défaut) : même ligne, mêmes propriétés. Sous le dernier sous-point, une ligne
@@ -977,14 +1008,20 @@
   const NATURE_GROUP_LABEL = { validation: 'Pour validation', discussion: 'Pour discussion', information: 'Pour information' };
   // Vue effective : « par programme » n'existe que si la table des grands programmes a des lignes (sinon, l'ordre de passage).
   const odjVue = m => (S.prefs.odjVue === 'programme' && !(m && m.grands && m.grands.length) ? 'timing' : S.prefs.odjVue);
+  // Les trois classements des points (Timing / Par type / Par programme) : un seul choix, retenu par utilisateur (Preferences_Widget.Inst_odj_vue), pour l'ordre du jour ET l'étape « Cellule op »
+  // (Antoine, 01/12/2026 : « dans cellule op pouvoir trier mes points par programme ») ; le bouton est donc dans la barre de chacune des deux étapes, sans ligne de plus.
+  function odjSegHtml(m, label) {
+    const vue = odjVue(m);
+    return '<div class="seg" role="group" aria-label="' + esc(label) + '">'
+      + '<button type="button" class="' + (vue === 'timing' ? 'on' : '') + '" title="Dans l\'ordre de passage" ' + da('odj-vue', { v: 'timing' }) + '>' + ic('clock', 's') + 'Timing</button>'
+      + '<button type="button" class="' + (vue === 'type' ? 'on' : '') + '" title="Tous les points, d\'abord pour validation, puis discussion, puis information" ' + da('odj-vue', { v: 'type' }) + '>' + ic('list', 's') + 'Par type</button>'
+      + (m.grands.length ? '<button type="button" class="' + (vue === 'programme' ? 'on' : '') + '" title="Les points classés par grand programme" ' + da('odj-vue', { v: 'programme' }) + '>' + ic('tag', 's') + 'Par programme</button>' : '') + '</div>';
+  }
   function odjHtml(V) {
     const { s } = V;
     const vue = odjVue(V.m), typeView = vue !== 'timing'; // `typeView` : liste groupée, ordre de passage non modifiable ici
     let h = '<div class="toolbar"><span class="total ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + ' · ' + L.durTxt(V.lastEnd - V.startMin) + ' · fin ' + L.hhmm(V.lastEnd)
-      + '</span><div class="seg" role="group" aria-label="Affichage de l\'ordre du jour">'
-      + '<button type="button" class="' + (typeView ? '' : 'on') + '" title="Dans l\'ordre de passage" ' + da('odj-vue', { v: 'timing' }) + '>' + ic('clock', 's') + 'Timing</button>'
-      + '<button type="button" class="' + (vue === 'type' ? 'on' : '') + '" title="Tous les points, d\'abord pour validation, puis discussion, puis information" ' + da('odj-vue', { v: 'type' }) + '>' + ic('list', 's') + 'Par type</button>'
-      + (V.m.grands.length ? '<button type="button" class="' + (vue === 'programme' ? 'on' : '') + '" title="Les points classés par grand programme" ' + da('odj-vue', { v: 'programme' }) + '>' + ic('tag', 's') + 'Par programme</button>' : '') + '</div>'
+      + '</span>' + odjSegHtml(V.m, 'Affichage de l\'ordre du jour')
       + '<span class="sp"></span><button type="button" class="rbtn primary" title="Ajouter un point" aria-label="Ajouter un point" ' + da('pt-add') + '>' + ic('plus') + '</button></div>';
     if (!s.points.length) h += '<div class="empty">Aucun point</div>';
     h += '<div class="pts">';
@@ -2354,7 +2391,8 @@
     'recap-passees': () => { S.ui.recapJump = true; recapSet({ passees: !S.prefs.recap.passees }); },
     'recap-dens': el => { if (RC.DENSITIES.indexOf(el.dataset.v) >= 0) recapSet({ dens: el.dataset.v }); },
     'recap-vides': () => recapSet({ vides: !S.prefs.recap.vides }),
-    'recap-liens': () => recapSet({ liens: !S.prefs.recap.liens }),
+    'recap-tri': el => { if (RC.TRIS.indexOf(el.dataset.v) >= 0) recapSet({ tri: el.dataset.v }); },
+    'recap-subs': el => { const k = Number(el.dataset.id); S.ui.recapSubs[k] = !S.ui.recapSubs[k]; S.ui.menu = null; render(); },
     'recap-q-clear': () => recapClearQuery(),
     'recap-fold': el => { const k = el.dataset.id; S.ui.recapFolded[k] = !S.ui.recapFolded[k]; S.ui.menu = null; render(); },
     'recap-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
@@ -2604,6 +2642,28 @@
     'recap-q': el => { S.prefs.recap.q = el.value.slice(0, RC.MAX_QUERY); savePrefs(); } // fin de la saisie : la recherche est retenue par utilisateur
   };
 
+  // Liens au survol (Antoine, 01/12/2026) : les traits entre points reliés (même projet, ou lien posé à la main) ne sont plus affichés en permanence. Chaque ligne du récap qui a des liens porte
+  // `data-lns` (les numéros de ses liens) et chaque cellule de trait `data-ln` : survoler (ou focaliser au clavier) une telle ligne montre ses traits et met en surbrillance les autres lignes
+  // reliées. Aucun rendu : seulement des classes posées puis retirées (le DOM de la grille ne bouge pas, donc aucun saut de mise en page).
+  let lkHot = null;
+  function lkClear() {
+    lkHot = null;
+    const root = rootEl(); if (!root) return;
+    root.querySelectorAll('.in-lkon, .in-lkhl').forEach(n => n.classList.remove('in-lkon', 'in-lkhl'));
+  }
+  function lkSet(el) {
+    if (el === lkHot) return;
+    lkClear();
+    const grid = el && el.closest('.in-rcgrid'); if (!grid) return;
+    lkHot = el;
+    const ids = el.dataset.lns.split(',');
+    ids.forEach(id => grid.querySelectorAll('[data-ln="' + id + '"]').forEach(n => n.classList.add('in-lkon')));
+    grid.querySelectorAll('[data-lns]').forEach(n => { if (n !== el && n.dataset.lns.split(',').some(x => ids.indexOf(x) >= 0)) n.classList.add('in-lkhl'); });
+  }
+  const lkRow = e => (e.target && e.target.closest ? e.target.closest('[data-lns]') : null);
+  function onLinkEnter(e) { if (lkHot || lkRow(e)) lkSet(lkRow(e)); }
+  function onLinkLeave(e) { if (lkHot && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('[data-lns]'))) lkClear(); }
+
   function currentView() { return S.loaded && S.model && S.model.instances.length ? computeView() : null; }
   function onClick(e) {
     const el = e.target.closest('[data-act]');
@@ -2751,6 +2811,10 @@
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
     root.addEventListener('keydown', onKey);
+    root.addEventListener('mouseover', onLinkEnter);
+    root.addEventListener('mouseout', onLinkLeave);
+    root.addEventListener('focusin', onLinkEnter);
+    root.addEventListener('focusout', onLinkLeave);
     root.addEventListener('dragstart', onDragStart);
     root.addEventListener('dragover', onDragOver);
     root.addEventListener('drop', onDrop);
@@ -2775,7 +2839,7 @@
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
