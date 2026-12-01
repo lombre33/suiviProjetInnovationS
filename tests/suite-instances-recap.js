@@ -633,7 +633,7 @@
       await openRecap({ rows: d => { d.Instance_Validations.push({ id: 1, Seance: 2, Etape: 'Ordre du jour', Date: gd('2026-11-05'), Par: 0 }); } });
       assertFalse(!!q('[data-act="recap-fold"][data-id="1:6"]'), 'n°16 est vide');
       const prog = id => q(`[data-act="recap-go"][data-id="${id}"]`).closest('.in-rch').querySelector('.in-rcprog');
-      assertEqual(prog(2).textContent.trim(), '1/6', 'CTO : 6 étapes, la première validée');
+      assertEqual(prog(2).textContent.trim(), '1/7', 'CTO : 7 étapes, la première validée');
       assertTrue(prog(2).classList.contains('in-part'));
       assertEqual(prog(3).textContent.trim(), '0/4', 'Comité innovation : 4 étapes');
       assertFalse(prog(3).classList.contains('in-part'));

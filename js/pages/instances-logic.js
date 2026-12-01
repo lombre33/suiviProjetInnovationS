@@ -13,6 +13,8 @@
   // (Instances.Etapes_actives, Instance_Validations.Etape). ---
   const STEPS = [
     { key: 'odj', label: 'Ordre du jour', short: 'Ordre du jour', chip: 'ODJ', stored: 'Ordre du jour' },
+    // Cellule op (Antoine, 01/12/2026) : juste après l'ordre du jour, elle reprend ses points et leurs notes et note ses propres commentaires (Instance_Points.Notes_cellule_op).
+    { key: 'cellule', label: 'Cellule op', short: 'Cellule op', chip: 'Cellule op', stored: 'Cellule op' },
     { key: 'invites', label: 'Invités', short: 'Invités', chip: 'Invités', stored: 'Invités' },
     { key: 'invitation', label: "Mail d'invitation", short: 'Invitation', chip: 'Invitation', stored: "Mail d'invitation" },
     { key: 'cr', label: 'Compte rendu', short: 'Compte rendu', chip: 'CR', stored: 'Compte rendu' },
@@ -33,7 +35,7 @@
     // duree : durée par défaut tant que Instances.Duree_min est vide (un CTO dure 1 h 45)
     // principal : instance proposée d'un clic (boutons CTO / Comité) dans le bandeau de la page ; les autres (COPIL, COT, plus tard) sont derrière l'icône « Autres instances »
     { match: 'cto innovation', principal: true, steps: ALL_STEP_KEYS.slice(), heures: ['09:00', '10:45'], duree: 105 },
-    { match: 'comite innovation', principal: true, steps: ['odj', 'invites', 'invitation', 'cr'] }
+    { match: 'comite innovation', principal: true, steps: ['odj', 'invites', 'invitation', 'cr'] } // (le Comité n'a pas la Cellule op : à activer dans le paramétrage de l'instance)
   ];
   function instanceRule(name) {
     const padded = ' ' + normName(name) + ' ';
@@ -231,6 +233,12 @@
     groups.push({ id: 0, grand: null, rows: sched.filter(r => !first(r)) });
     return groups.filter(g => g.rows.length);
   }
+  // Étape « Cellule op » : ce que la ligne de résumé et le jalon de la vue d'ensemble comptent, sur tous les points ET sous-points (`rows` = lignes à plat de scheduleWithSubs).
+  // lines : lignes ; withNotes : lignes dont l'ordre du jour porte une note ; withComment : lignes qui ont un commentaire de la cellule op (un texte vide ou d'espaces ne compte pas).
+  function celluleStats(rows) {
+    const filled = v => String(v == null ? '' : v).trim() !== '';
+    return { lines: rows.length, withNotes: rows.filter(r => filled(r.p.notes)).length, withComment: rows.filter(r => filled(r.p.celluleOp)).length };
+  }
   function guestClash(guest, start, end, name) {
     if (!guest) return '';
     if (guest.reponse === 'excuse') return name + ' : excusé(e)';
@@ -342,6 +350,7 @@
         { warn: true, ok: end <= lim, text: 'Fin prévue ' + hhmm(end) + ', après la fin de l\'instance (' + hhmm(lim) + ')' }
       ];
     }
+    if (key === 'cellule') return [{ ok: seance.points.length > 0, text: "Au moins un point à l'ordre du jour" }];
     if (key === 'invites') {
       const nAsk = guests.filter(g => !hasAnswered(g)).length;
       return [
@@ -517,7 +526,7 @@
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
     toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
-    schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
+    schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, celluleStats, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
   };
   root.InstancesLogic = api;

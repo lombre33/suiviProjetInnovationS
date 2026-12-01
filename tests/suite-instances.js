@@ -370,7 +370,8 @@
       assertTrue(!!L.instanceRule('Comité Innovation 2026'));
       ['CTO FARE', 'COPIL', 'COT', 'CTO', 'Comité de pilotage', '', null].forEach(name => assertEqual(L.instanceRule(name), null, String(name)));
       assertDeepEqual(L.instanceRule('Comité innovation').steps, ['odj', 'invites', 'invitation', 'cr'], 'ni envoi du CR ni notifications');
-      assertEqual(L.instanceRule('CTO Innovation').steps.length, 6);
+      assertEqual(L.instanceRule('CTO Innovation').steps.length, 7, 'toutes les étapes, la Cellule op (01/12/2026) comprise');
+      assertEqual(L.STEPS[1].key, 'cellule', 'la Cellule op vient juste après l\'ordre du jour');
     });
 
     it('séances : la prochaine et la dernière épinglées, puis « à venir » (la plus proche d\'abord) et « passées » (la plus récente d\'abord)', function () {
@@ -423,7 +424,7 @@
       await window.CoreGrist.loadAllTables();
       await window.InstancesPage.open();
       const added = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Instance_Points');
-      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a', 'Notes'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance, Notes : les notes à la main sur un point (01/12/2026, voir suite-instances-links.js et suite-instances-notes.js)');
+      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a', 'Notes', 'Notes_cellule_op'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance, Notes : les notes à la main sur un point, Notes_cellule_op : les commentaires de la cellule op (01/12/2026, voir suite-instances-links.js, suite-instances-notes.js et suite-instances-cellule.js)');
       assertEqual(added[0].colInfo.type, 'RefList:Annuaire');
       assertEqual(added[1].colInfo.type, 'Ref:Instance_Points', 'Parent : un sous-point pointe vers son point');
       assertEqual(added[2].colInfo.type, 'Ref:Instance_Points', 'Lie_a : une référence, jamais du texte');
@@ -443,7 +444,7 @@
       assertDeepEqual(cto.seances.map(s => s.num), ['14', '13']);
       assertDeepEqual(cto.seances[0].points.map(p => p.id), [1, 2, 3]);
       assertEqual(cto.seances[0].heure, '09:30');
-      assertEqual(cto.cfg.steps.length, 6, 'Etapes_actives vide : toutes les étapes');
+      assertEqual(cto.cfg.steps.length, 7, 'Etapes_actives vide : toutes les étapes');
       assertDeepEqual(model.instById[2].cfg.steps, ['odj', 'invites', 'invitation', 'cr'], 'Comité innovation : ni envoi du CR ni notifications par défaut');
       assertDeepEqual(cto.cfg.relecteurs, [1, 2]);
       assertEqual(model.seanceById[2].guests.find(g => g.id === 3).origine, 'point');
@@ -491,9 +492,9 @@
       assertIncludes(text('.in-band .in-tp'), '09:30');
       assertIncludes(text('.in-band .in-tp'), '→ 12:30');
       assertIncludes(root().textContent, 'Salle Condorcet');
-      assertEqual(qa('.in-chip').length, 7, 'puce « vue d\'ensemble » + 6 étapes');
-      assertEqual(qa('.in-chip.in-off').length, 0, 'le CTO Innovation suit les 6 étapes');
-      assertEqual(text('.in-chip.in-macro'), '0/6');
+      assertEqual(qa('.in-chip').length, 8, 'puce « vue d\'ensemble » + 7 étapes');
+      assertEqual(qa('.in-chip.in-off').length, 0, 'le CTO Innovation suit les 7 étapes');
+      assertEqual(text('.in-chip.in-macro'), '0/7');
     });
 
     it('Comité innovation : « Envoi du CR » et « Notifications » grisées en haut, absentes de la frise, compteur sur 4 étapes', async function () {
@@ -504,9 +505,9 @@
       await window.loadInstancesUserPreferences();
       await window.InstancesPage.open();
       assertEqual(text('.in-inst-badge'), 'Comité innovation');
-      assertEqual(qa('.in-chip').length, 7, 'les 6 étapes restent visibles + la vue d\'ensemble');
+      assertEqual(qa('.in-chip').length, 8, 'les 7 étapes restent visibles + la vue d\'ensemble');
       const off = qa('.in-chip.in-off');
-      assertDeepEqual(off.map(c => c.textContent.replace(/[–\s]+/g, ' ').trim()), ['Envoi CR', 'Notifs']);
+      assertDeepEqual(off.map(c => c.textContent.replace(/[–\s]+/g, ' ').trim()), ['Cellule op', 'Envoi CR', 'Notifs'], 'la Cellule op n\'est pas proposée d\'office au Comité (activable dans le paramétrage)');
       assertTrue(off.every(c => c.tagName !== 'BUTTON' && !c.hasAttribute('data-act') && c.getAttribute('aria-disabled') === 'true'), 'grisées et sans action');
       assertIncludes(off[0].title, 'non suivie par cette instance');
       assertDeepEqual(qa('.in-chip:not(.in-off):not(.in-macro)').map(c => c.textContent.replace(/\s+/g, ' ').trim().replace(/^[\d]+\s*/, '')), ['ODJ', 'Invités', 'Invitation', 'CR'], 'les puces actives sont numérotées de 1 à 4');
@@ -516,7 +517,7 @@
       assertFalse(root().textContent.includes('Notifications liées'));
     });
 
-    it('vue d\'ensemble : 4 carrés, tuiles ODJ et invités, rail complet par défaut (7 jalons : étapes 1 à 6 + timing), variante A à 5 jalons, choix retenu', async function () {
+    it('vue d\'ensemble : 4 carrés, tuiles ODJ et invités, rail complet par défaut (8 jalons : étapes 1 à 7 + timing), variante A à 5 jalons, choix retenu', async function () {
       await setup();
       const kpis = qa('.in-ksq').map(k => k.textContent.replace(/\s+/g, ' ').trim());
       assertEqual(kpis.length, 4);
@@ -527,10 +528,10 @@
       assertEqual(qa('.in-tile').length, 2);
       assertIncludes(text('.in-tile .in-alert-pill'), '1', 'le conflit de Chloé alerte sur la tuile ODJ');
       assertTrue(!!q('.in-dash.in-vc'), 'le rail complet est la vue par défaut');
-      assertEqual(qa('.in-thread .in-ms').length, 7, 'étapes 1 à 6 + « Timing envoyé aux invités »');
-      assertDeepEqual(qa('.in-thread .in-msn').map(e => e.textContent.trim()).filter(Boolean), ['1', '2', '3', '4', '5', '6'], 'les numéros restent ceux des étapes (le jalon timing n\'en porte pas)');
+      assertEqual(qa('.in-thread .in-ms').length, 8, 'étapes 1 à 7 + « Timing envoyé aux invités »');
+      assertDeepEqual(qa('.in-thread .in-msn').map(e => e.textContent.trim()).filter(Boolean), ['1', '2', '3', '4', '5', '6', '7'], 'les numéros restent ceux des étapes (le jalon timing n\'en porte pas)');
       click('vue', { v: 'A' });
-      assertEqual(qa('.in-thread .in-ms').length, 5, 'variante A : sans ODJ ni invités (tuiles), avec le timing');
+      assertEqual(qa('.in-thread .in-ms').length, 6, 'variante A : sans ODJ ni invités (tuiles), avec la Cellule op et le timing');
       assertTrue(!q('.in-dash.in-vc'));
       await waitFor(() => (lastFields('UpdateRecord', 'Preferences_Widget') || {}).Inst_vue_ensemble === 'A', 'variante enregistrée');
     });
@@ -543,11 +544,12 @@
       assertEqual(r[0].t, 'ODJ validé');
       assertFalse(r[0].done, 'ODJ pas encore validé');
       assertIncludes(r[0].v, '3 points');
-      assertEqual(r[1].t, 'Présence invités confirmée');
-      assertEqual(r[1].v, '1/3 confirmés', 'Alice a répondu (viendra) ; Bob et Chloé restent à confirmer');
-      assertIncludes(r[1].sub, '1 viendra');
-      assertIncludes(r[1].sub, '2 à confirmer');
-      assertFalse(r[1].done);
+      assertEqual(r[1].t, 'Cellule op', 'le jalon de la Cellule op vient juste après l\'ODJ');
+      assertEqual(r[2].t, 'Présence invités confirmée');
+      assertEqual(r[2].v, '1/3 confirmés', 'Alice a répondu (viendra) ; Bob et Chloé restent à confirmer');
+      assertIncludes(r[2].sub, '1 viendra');
+      assertIncludes(r[2].sub, '2 à confirmer');
+      assertFalse(r[2].done);
       // un jalon d'étape ouvre toujours son étape
       click('step', { v: 'invites' });
       assertIncludes(text('.in-panel h2'), 'Invités');
@@ -558,7 +560,7 @@
       await waitFor(() => calls('AddRecord', 'Instance_Validations').length === 1, 'étape Invités validée');
       click('step', { v: 'macro' });
       r = rail();
-      assertTrue(r[1].done, 'Présence invités confirmée validée');
+      assertTrue(r[2].done, 'Présence invités confirmée validée');
     });
 
     it('rail : jalon « Timing envoyé aux invités » (horaires de passage), sans numéro, qui ouvre l\'étape Invités', async function () {
@@ -789,7 +791,7 @@
       click('inst-pick', { id: 2 });
       assertEqual(text('.in-inst-badge'), 'Comité innovation');
       assertDeepEqual(qa('.in-instsw [role="radio"]').map(r => r.getAttribute('aria-checked')), ['false', 'true', 'false']);
-      assertEqual(qa('.in-chip.in-off').length, 2, 'les étapes du Comité : Envoi du CR et Notifications grisées');
+      assertEqual(qa('.in-chip.in-off').length, 3, 'les étapes du Comité : Cellule op, Envoi du CR et Notifications grisées');
       await waitFor(() => String((lastFields('UpdateRecord', 'Preferences_Widget') || {}).Inst_instance) === '2', 'instance retenue');
       click('inst-pick', { id: 1 });
       assertEqual(text('.in-inst-badge'), 'CTO Innovation');
@@ -1872,11 +1874,11 @@
       assertEqual(added.Date, gd(TODAY));
       assertEqual(added.Par, 0);
       await waitFor(() => q('.in-chip.in-done'), 'puce validée');
-      assertEqual(text('.in-chip.in-macro'), '1/6');
+      assertEqual(text('.in-chip.in-macro'), '1/7');
       assertIncludes(text('.in-panel .in-stt'), 'Validé le 09/11/2026');
       click('reopen');
       assertEqual(calls('RemoveRecord', 'Instance_Validations').length, 1);
-      assertEqual(text('.in-chip.in-macro'), '0/6');
+      assertEqual(text('.in-chip.in-macro'), '0/7');
     });
 
     it('« Par » : la personne validant est retrouvée par son e-mail (Annuaire.Email)', async function () {
@@ -2963,11 +2965,11 @@
       click('cfg-step', { v: 'odj' });
       assertEqual(calls('UpdateRecord', 'Instances').length, 0, 'l\'ordre du jour est verrouillé');
       click('cfg-step', { v: 'crmail' });
-      assertDeepEqual(lastFields('UpdateRecord', 'Instances', 1).Etapes_actives, ['L', 'Ordre du jour', 'Invités', "Mail d'invitation", 'Compte rendu', 'Notifications liées']);
+      assertDeepEqual(lastFields('UpdateRecord', 'Instances', 1).Etapes_actives, ['L', 'Ordre du jour', 'Cellule op', 'Invités', "Mail d'invitation", 'Compte rendu', 'Notifications liées']);
       click('settings-close');
-      assertEqual(qa('.in-chip').length, 7, 'les 6 étapes restent visibles + la vue d\'ensemble');
+      assertEqual(qa('.in-chip').length, 8, 'les 7 étapes restent visibles + la vue d\'ensemble');
       assertEqual(qa('.in-chip.in-off').length, 1, 'l\'étape retirée est grisée, plus cliquable');
-      assertEqual(text('.in-chip.in-macro'), '0/5');
+      assertEqual(text('.in-chip.in-macro'), '0/6');
     });
 
     it('relecteurs et invités permanents : RefList vers Annuaire', async function () {
