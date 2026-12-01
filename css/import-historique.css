@@ -75,7 +75,10 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-t .s2 { position:sticky; left:112px; z-index:2; width:170px; min-width:170px; max-width:170px; box-shadow:1px 0 0 var(--border); }
 .ih-t th.s1, .ih-t th.s2 { z-index:4; }
 .ih-t td.st small, .ih-t td small { display:block; color:var(--text-muted); font-size:11px; margin-top:2px; line-height:1.25; white-space:normal; }
-.ih-t td.st.c-bad small { color:var(--ih-bad); font-weight:700; }
+/* 01/12/2026 (Antoine : « je ne comprends pas ce que fait l'erreur sur la colonne 1 ») : « À confirmer » est une question, pas une erreur de l'export : le texte n'est plus rouge gras, et il tient en 3 lignes
+   (la hauteur de la ligne ne grandit pas ; le texte entier est au survol et dans la fenêtre du clic). */
+.ih-t td.st small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; overflow-wrap:anywhere; }
+.ih-t td.st.c-bad small { color:var(--text); font-weight:600; }
 .ih-t tr.is-skip td { opacity:.55; }
 .ih-pill { display:inline-block; font-size:11.5px; font-weight:800; border-radius:999px; padding:1px 9px; white-space:nowrap; }
 .ih-pill.is-add { color:var(--ih-sure); background:var(--ih-sure-soft); }
@@ -108,13 +111,26 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 
 /* Panneau d'édition d'une case (30/11/2026) : s'ouvre sous la case cliquée, grand et lisible ; rien ne s'applique avant « Valider ». */
 .ih-edit { position:fixed; top:80px; left:12px; z-index:125; box-sizing:border-box; width:min(480px,calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-x:hidden; overflow-y:auto; padding:0 18px 14px; border:2px solid var(--accent); border-radius:14px; background:var(--surface); box-shadow:0 18px 48px rgba(10,14,24,.30); }
+/* Fenêtre déplaçable par son en-tête (01/12/2026) : poignée ⠿, curseur « main », pas de sélection de texte pendant le glissement. */
+.ih-edit-head[data-ih-drag] { cursor:grab; user-select:none; -webkit-user-select:none; touch-action:none; }
+.ih-edit.is-dragging .ih-edit-head[data-ih-drag] { cursor:grabbing; }
+.ih-edit.is-dragging { box-shadow:0 14px 40px rgba(20,24,40,.28); }
+.ih-edit-grip { flex:none; color:var(--text-muted); font-size:15px; line-height:1; margin-right:-2px; }
 .ih-edit-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 -18px 12px; padding:12px 12px 10px 18px; border-bottom:1px solid var(--border); background:var(--surface); }
-.ih-edit-title { margin:0; font-size:15px; font-weight:800; line-height:1.3; }
+.ih-edit-title { flex:1; min-width:0; margin:0; font-size:15px; font-weight:800; line-height:1.3; }
 .ih-edit-facts { display:grid; gap:4px; margin:0 0 10px; }
 .ih-edit-fact { display:grid; grid-template-columns:116px minmax(0,1fr); gap:8px; font-size:13px; line-height:1.4; }
 .ih-edit-fact dt { color:var(--text-muted); font-weight:600; }
 .ih-edit-fact dd { margin:0; font-weight:700; overflow-wrap:anywhere; }
+/* Le souci / À faire d'une ligne « À confirmer » : deux phrases sur fond neutre (pas de rouge : le widget demande de trancher, l'export n'est pas en faute). */
+.ih-edit-ask { margin:0 0 12px; padding:9px 11px; border:1px solid var(--border); border-left:3px solid var(--ih-maybe); border-radius:8px; background:var(--surface-sunken); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.ih-edit-ask p { margin:0; }
+.ih-edit-ask p + p { margin-top:6px; }
+.ih-edit-listnote { margin:6px 0 0; }
+.ih-edit-added { margin:0 0 10px; padding:7px 10px; border-radius:8px; background:var(--ih-new-soft); color:var(--text); overflow-wrap:anywhere; }
 .ih-edit-problem { margin:0 0 12px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad); font-size:13px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
+/* Écart Grist / export (case orange dans le tableau) : le bandeau a la même couleur que la case, pas le rouge des anomalies. */
+.ih-edit-problem.is-soft { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
 .ih-edit-body .ih-in { height:auto; margin-top:0; padding:8px 10px; border:1.5px solid var(--border); border-radius:8px; font-size:14px; }
 .ih-edit-body input.ih-in, .ih-edit-body .ih-big { height:40px; }
 .ih-edit-body select.ih-list { padding:4px; }

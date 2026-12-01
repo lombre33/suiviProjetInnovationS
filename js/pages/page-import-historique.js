@@ -374,6 +374,7 @@
       await syncFormFields();
       await restoreDraft();
       analyse();
+      if (confirmLeadsOfSavedEdits()) { recompute(); scheduleDraft(); }   // rétroactif : un brouillon d'avant la règle « corriger une case = accord sur la piste »
       state.phase = 'ready';
       if (!state.bilan) state.bilan = readBilan();   // le bilan de la dernière écriture survit au rechargement de la page
     } catch (err) {
@@ -399,6 +400,21 @@
     const row = target.row;
     if (row.state !== 'tbd' || row.match.status !== 'maybe' || !row.match.projectId || decisionOf(row.key).mode !== 'auto') return;
     setDecision(row.key, { mode: 'project', projectId: row.match.projectId, confirmed: true });
+  }
+
+  // 01/12/2026 (Antoine : « le bug de la première colonne qui passe en erreur pour un problème lié au nom ne semble pas avoir été corrigé rétroactivement ») : la règle ci-dessus ne jouait qu'au moment
+  // de la correction. Un brouillon enregistré avant elle garde donc des projets « À confirmer » dont une case est déjà corrigée : à la réouverture, ces corrections valent accord sur la piste,
+  // comme si elles venaient d'être faites. Seul un statut « À confirmer » avec une piste unique et sans choix déjà fait (mode auto) est touché ; renvoie vrai si une décision a changé.
+  function confirmLeadsOfSavedEdits() {
+    if (!state.edits.size || !state.table) return false;
+    const rows = new Set();
+    state.edits.forEach((value, id) => { const target = findEditTarget(id); if (target && target.kind === 'cell' && target.row) rows.add(target.row); });
+    let changed = false;
+    rows.forEach(row => {
+      if (row.state !== 'tbd' || row.match.status !== 'maybe' || !row.match.projectId || decisionOf(row.key).mode !== 'auto') return;
+      state.decisions.set(row.key, { mode: 'project', projectId: row.match.projectId, confirmed: true }); changed = true;
+    });
+    return changed;
   }
 
   // N° de ligne (30/11/2026, demande d'Antoine : « pour s'y retrouver ») : la place du projet dans la liste complète (ordre alphabétique des projets),
@@ -568,13 +584,16 @@
   const searchAttr = (options, mode) => (optionCount(options) >= SEARCH_MIN ? ` data-ss="${mode}"` : '');
   const listbox = (attrs, options, selected) => {
     const rows = options.reduce((n, o) => n + (o.group ? o.items.length + 1 : 1), 0);
-    const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
+    const one = ([value, label]) => `<option value="${esc(value)}" title="${esc(String(label).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'))}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
     return `<select size="${Math.min(Math.max(rows, 3), 9)}"${searchAttr(options, 'open')} ${attrs}>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
   };
+  // Liste à une seule ligne, sans « size » (01/12/2026, Antoine : « je ne comprends rien du tout » devant une fenêtre dont la moitié était une grande liste de types) : le type d'une ligne est
+  // facultatif, il n'a pas à occuper 9 lignes ; la valeur par défaut « Ne pas indiquer » reste visible.
+  const plainSelect = (attrs, options, selected) => `<select ${attrs}>${options.map(([value, label]) => `<option value="${esc(value)}"${value === selected ? ' selected' : ''}>${label}</option>`).join('')}</select>`;
   // Liste FERMÉE (30/11/2026, Antoine : « trop long d'avoir la dropdown déjà ouverte ») : pour les longues listes (programmes, structures, statuts), le panneau ne montre qu'une
   // ligne ; un clic l'ouvre. Le premier choix est une invite grisée : tant qu'on n'a rien choisi, Valider reste indisponible.
   const closedList = (attrs, options, selected, placeholder) => {
-    const one = ([value, label]) => `<option value="${esc(value)}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
+    const one = ([value, label]) => `<option value="${esc(value)}" title="${esc(String(label).replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'))}"${selected != null && value === selected ? ' selected' : ''}>${label}</option>`;
     return `<select${searchAttr(options, 'closed')} ${attrs}><option value=""${selected == null ? ' selected' : ''} disabled hidden>${esc(placeholder)}</option>${options.map(o => (o.group ? `<optgroup label="${esc(o.group)}">${o.items.map(one).join('')}</optgroup>` : one(o))).join('')}</select>`;
   };
   // Raccourcis de la suggestion : de grands boutons au-dessus de la liste fermée ; cliquer l'un choisit la valeur correspondante dans la liste (rien n'est appliqué avant Valider).
@@ -592,7 +611,8 @@
     if (!comment || row.state === 'skip') return '';
     const value = comment.edit !== null ? comment.edit : comment.g;
     const note = comment.g ? 'Ce que tu écris remplace le commentaire actuel de Grist (affiché ici) ; vide, il l\'efface.' : (row.target ? 'Vide dans Grist : ce que tu écris y sera ajouté.' : 'Écrit dans le projet à sa création.');
-    return `<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
+    const added = comment.note ? `<p class="ih-edit-note ih-edit-added"><b>Ajouté à la suite, sans rien effacer :</b> ${esc(comment.note)}</p>` : '';
+    return `${added}<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
   }
   function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
@@ -619,9 +639,12 @@
     // seulement de garder le nom de Grist ou de prendre celui de l'export : ce peut être un AUTRE projet. Le projet de Grist n'est alors jamais modifié.
     const notSame = cell.kind === 'name' && row && hasGristProject(row);
     if (cell.state === 'conf') {
-      const choices = [[cell.g, `Garder Grist : ${esc(shownValue(cell.kind, cell.g))}`], [cell.alt, `Prendre l'export : ${esc(shownValue(cell.kind, cell.alt))}`]];
-      if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet (celui de Grist n\'est pas touché)'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
-      control = listbox(attrs, choices, null);
+      // 01/12/2026 (Antoine : « on ne lit pas la fin de la ligne ») : une liste ouverte ne passe pas à la ligne, le texte long était coupé à droite. Les libellés restent courts ;
+      // les valeurs entières sont dans les faits du haut du panneau, et l'explication de « nouveau projet » est dans la note sous la liste.
+      const clip = value => esc(shortLabel(shownValue(cell.kind, value), 34));
+      const choices = [[cell.g, `Garder Grist : ${clip(cell.g)}`], [cell.alt, `Prendre l'export : ${clip(cell.alt)}`]];
+      if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
+      control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '');
     } else if (options && options.length) {
       // Une structure se retrouve par son nom complet autant que par son acronyme (la valeur écrite reste l'acronyme) : le nom suit l'acronyme dans la liste, et la recherche le lit.
       const shownOf = o => esc(cell.kind === 's' ? structureShown(o) : o);
@@ -740,7 +763,7 @@
       ? `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} à ce nom : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`
       : 'Prolongation, réattribution… : le type de cette nouvelle ligne.';
     return `<div class="ih-edit-type"${always || childChosen ? '' : ' hidden'}${always ? ' data-ih-always="1"' : ''}><p class="ih-edit-sub">Type de cette ligne</p><p class="ih-edit-note">${warn}</p>`
-      + listbox(`class="ih-in ih-list ih-type-list" data-ih-in="${esc(row.key)}|type" data-ih-type="rowtype" data-ih-row="${esc(row.key)}" aria-label="Type de la ligne"`,
+      + plainSelect(`class="ih-in ih-list ih-type-list" data-ih-in="${esc(row.key)}|type" data-ih-type="rowtype" data-ih-row="${esc(row.key)}" aria-label="Type de la ligne"`,
         [['', 'Ne pas indiquer (pas de changement)']].concat(choices.map(c => [c, esc(L.typeOptionLabel(c))])), chosen || '') + '</div>';
   }
   // Ligne fille (30/11/2026, Antoine : « ici il faudrait pouvoir rattacher à un projet parent/fils ») : créer le projet de l'export comme prolongation ou réattribution d'un projet de Grist,
@@ -774,9 +797,9 @@
       const picked = state.ctx.projects.find(p => p.id === d.projectId);
       candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, name: picked ? picked.name : '', type: picked ? picked.typeTag : '', score: 1 });
     }
-    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.type ? ` · ${esc(c.type)}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
+    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(shortLabel(candidateName(c), 38))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${c.type ? ` · ${esc(c.type)}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
     options.push(['new', 'Créer un nouveau projet']);
-    if (canChild()) options.push(['child', 'Créer une ligne fille (prolongation, réattribution) d\'un projet de Grist…']);
+    if (canChild()) options.push(['child', 'Créer une ligne fille (prolongation, réattribution)…']);
     options.push(['other', 'Autre projet…'], ['skip', 'Écarter ce projet']);
     if (pendingOf(row).length) options.push(['remove', 'Retirer de la file d\'attente…']);
     let html = listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, options, current);
@@ -794,6 +817,10 @@
   // celui de cette ligne de l'export (le sien, pour le compléter, ou aucun, pour en créer un). Le message nomme les projets en cause et dit quoi faire.
   const shortLabel = (label, max = 26) => (label.length > max ? label.slice(0, max - 1).trimEnd() + '…' : label);
   const candidateName = c => c.name || c.label; // le nom du projet (l'acronyme, `label`, ne parle qu'à ceux qui le connaissent)
+  const leadOf = row => { const m = row.match, cands = m.candidates || []; return cands.find(c => c.id === m.projectId) || cands[0] || null; };
+  const pctOf = m => { const hit = /\((\d+) %\)/.exec(m.reason || ''); return hit ? Number(hit[1]) : 0; };
+  // Une piste « par le nom » seulement (aucun N° OPE ni N° de décision en commun) : la raison commence par la nature de la ressemblance.
+  const nameLead = row => row.match.status === 'maybe' && !row.match.byType && !row.match.byName && /^(même nom|nom proche|même acronyme|acronyme)/.test(row.match.reason || '');
   function tbdHow(row) {
     const m = row.match, cands = m.candidates || [];
     const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${c.type ? ' (' + c.type + ')' : ''}${c.best ? ' (nom le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
@@ -801,6 +828,9 @@
       const lead = m.rung === 1 ? 'N° OPE déjà dans' : m.rung === 2 ? 'N° décision cité par' : 'Même nom que';
       return `${lead} ${plural(cands.length, 'projet', 'projets')} : ${names}. Clique pour choisir.`;
     }
+    // Une piste par le nom : une question, pas un diagnostic (la fenêtre explique le reste). Le pourcentage est dit seulement s'il n'est pas de 100 %.
+    const lead = leadOf(row);
+    if (lead && nameLead(row)) { const pct = pctOf(m); return `même projet que « ${shortLabel(candidateName(lead), 34)} » ?${pct && pct < 100 ? ` (${pct} %)` : ''}`; }
     return `${m.reason}${names ? ' : ' + names : ''}. Clique pour confirmer.`;
   }
   function tbdWhy(row) {
@@ -809,7 +839,35 @@
     const why = m.status === 'conflict' ? m.reason.replace('Ce N° décision', 'Ce N° décision' + decisions) : m.reason;
     return `${why}${cands ? ' : ' + cands : ''}`;
   }
-  const tbdTitle = row => `${tbdWhy(row)}. Cliquer pour dire quel projet de Grist est celui de cette ligne, créer un nouveau projet, ou écarter celle-ci.`;
+  const tbdTitle = row => `À confirmer : le widget hésite sur le projet de Grist qui correspond à cette ligne. ${tbdWhy(row)}. Cliquer pour dire quel projet de Grist est celui de cette ligne, créer un nouveau projet, ou écarter celle-ci. Tant que ce n'est pas décidé, ce projet n'est pas écrit.`;
+  // Le texte de la fenêtre « Quel projet de Grist ? » (01/12/2026, Antoine : « sur cette modale je ne comprends rien du tout sur le souci et ce que je dois faire ») : le souci, puis ce qu'il faut faire,
+  // en deux phrases simples, sans pourcentage ni jargon. Rien de rouge : ce n'est pas une erreur de l'export, le widget demande seulement de trancher.
+  function tbdAsk(row) {
+    const m = row.match, cands = m.candidates || [], lead = leadOf(row);
+    const q = c => `« ${esc(candidateName(c))} »${c.type ? ` (${esc(c.type)})` : ''}`;
+    const exportName = `« ${esc(row.entry.name)} »`;
+    const names = cands.slice(0, 3).map(q).join(', ') + (cands.length > 3 ? ` et ${cands.length - 3} autre${cands.length > 4 ? 's' : ''}` : '');
+    const decisions = (row.entry.decisions || []).join(', ');
+    let what, todo;
+    if (m.status === 'conflict') {
+      what = m.rung === 1 ? `Les N° OPE de ${exportName} sont déjà dans plusieurs projets de Grist : ${names}.`
+        : m.rung === 2 ? `Le N° de décision de ${exportName}${decisions ? ` (${esc(decisions)})` : ''} est cité par plusieurs projets de Grist : ${names}, et le nom de l'export ne permet pas de choisir.`
+          : `Plusieurs projets de Grist portent le même nom que ${exportName} : ${names}.`;
+      todo = 'Choisis ci-dessous le projet de Grist qui correspond à cette ligne. Si aucun ne convient, « Créer un nouveau projet ».';
+    } else if (lead && nameLead(row)) {
+      const pct = pctOf(m), why = m.reason || '';
+      what = /^même nom/.test(why) ? `${exportName} porte le même nom que le projet ${q(lead)} déjà dans Grist.`
+        : /^nom proche/.test(why) ? `Le nom de ${exportName} est proche (${pct} %) de celui du projet ${q(lead)} déjà dans Grist, sans être identique.`
+          : `${exportName} rappelle l'acronyme du projet ${q(lead)} déjà dans Grist.`;
+      what += ' Mais aucun N° OPE ni N° de décision de l\'export n\'est déjà dans ce projet : le widget ne peut pas savoir si c\'est le même.';
+      if (m.pool) what += ` Il a cherché parmi les ${m.pool.size} projets qui portent la même ligne OPE (${esc(m.pool.opes.join(', '))}), donc le même programme.`;
+      todo = `Même projet ? Choisis « → ${esc(candidateName(lead))} » puis Valider : l'import le complète (ce qui est déjà rempli dans Grist ne change que si tu le décides). Sinon, « Créer un nouveau projet ».`;
+    } else {
+      what = `${esc(m.reason)}${names ? ` : ${names}` : ''}.`;
+      todo = 'Choisis la ligne de Grist qui correspond ; si l\'export est une prolongation ou une réattribution, indique son type plus bas.';
+    }
+    return `<p><b>Le souci :</b> ${what}</p><p><b>À faire :</b> ${todo} Tant que ce n'est pas décidé, ce projet n'est pas écrit.</p>`;
+  }
 
   function statusTd(row) {
     if (state.removing === row.key) {
@@ -861,7 +919,7 @@
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `${rankTag(row, line)} ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}${bailleurTag(line)}`
           + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
-          + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.edit)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
+          + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.final)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
       return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc(line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist')}">${inner}</span>`;
     }).join('');
@@ -890,11 +948,12 @@
     const target = findEditTarget(state.editing);
     if (!target) return '';
     const { row } = target;
-    let title, facts = '', problem = '', extra = '', body;
+    let title, facts = '', problem = '', ask = '', extra = '', body, soft = false;
     if (target.kind === 'status') {
       title = 'Quel projet de Grist ?';
-      facts = editFact('Ligne de l\'export', esc(row.entry.name));
-      problem = row.state === 'tbd' ? tbdWhy(row) : row.match.reason;
+      const opes = Array.from(new Set((row.entry.opes || []).map(ope => ope.ope))).join(', '), decisions = (row.entry.decisions || []).join(', ');
+      facts = editFact('Ligne de l\'export', esc(row.entry.name)) + (opes ? editFact('N° OPE', `<span class="ih-mono">${esc(opes)}</span>`) : '') + (decisions ? editFact('N° décision', esc(decisions)) : '');
+      if (row.state === 'tbd') ask = tbdAsk(row); else problem = row.match.reason;
       body = statusEditorHtml(row);
     } else if (target.kind === 'conflict') {
       const { line } = target;
@@ -915,8 +974,9 @@
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
       }
-      else if (cell.state === 'conf') problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
+      else if (cell.state === 'conf') soft = true, problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
+      if ((cell.kind === 'start' || cell.kind === 'end') && row.dateNote) extra = `<p class="ih-edit-note ih-edit-added"><b>Quel que soit ton choix</b>, il est noté avec les deux dates dans le commentaire de la ligne OPE (colonne « ${esc(row.dateNote.column.replace(/_/g, ' '))} »), à la suite de ce qui y est déjà :<br>${esc(row.dateNote.text)}</p>`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
         const m = row.inst, summary = state.table.instance;
         facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
@@ -939,9 +999,9 @@
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
     return `<div class="ih-edit" id="ih-edit" role="dialog" aria-label="${esc(title)}">
-      <div class="ih-edit-head"><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
+      <div class="ih-edit-head" data-ih-drag title="Glisser pour déplacer cette fenêtre (double-clic : la remettre sous la case)"><span class="ih-edit-grip" aria-hidden="true">⠿</span><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
       <dl class="ih-edit-facts">${facts}</dl>
-      ${problem ? `<p class="ih-edit-problem">${esc(problem)}</p>` : ''}
+      ${problem ? `<p class="ih-edit-problem${soft ? ' is-soft' : ''}">${esc(problem)}</p>` : ''}${ask ? `<div class="ih-edit-ask">${ask}</div>` : ''}
       ${extra}
       <div class="ih-edit-body">${body}</div>
       <p class="ih-edit-hint" role="status"></p>
@@ -956,6 +1016,14 @@
     const anchor = Array.from(root.querySelectorAll('[data-ih-cell]')).find(el => el.getAttribute('data-ih-cell') === state.editing);
     if (!anchor || !anchor.getBoundingClientRect) return;
     const r = anchor.getBoundingClientRect(), pw = panel.offsetWidth, ph = panel.offsetHeight, vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+    // Fenêtre déplacée à la main (01/12/2026, Antoine : « pouvoir la glisser où l'on veut pour lire les colonnes cachées derrière ») : elle reste là où elle a été posée (fixe à l'écran, le tableau
+    // défile dessous), seulement ramenée dans l'écran si la fenêtre ou la taille de l'écran change.
+    if (state.editPos && state.editPos.id === state.editing) {
+      panel.classList.add('is-moved');
+      panel.style.left = Math.max(12, Math.min(state.editPos.left, vw - pw - 12)) + 'px';
+      panel.style.top = Math.max(12, Math.min(state.editPos.top, vh - Math.min(ph, 120) - 12)) + 'px';
+      return;
+    }
     let top = r.bottom + 6;
     if (top + ph > vh - 12) top = r.top - ph - 6 >= 12 ? r.top - ph - 6 : Math.max(12, vh - ph - 12);
     panel.style.left = Math.max(12, Math.min(r.left, vw - pw - 12)) + 'px';
@@ -1003,8 +1071,26 @@
     else if (first) first.focus({ preventScroll: true });
     placeEditPanel();
   }
+  // Glisser la fenêtre par son en-tête (souris, stylet ou doigt) ; la position est retenue tant que la fenêtre reste ouverte sur cette case.
+  function startEditDrag(event) {
+    const panel = editPanel(), head = event.target.closest && event.target.closest('[data-ih-drag]');
+    if (!panel || !head || (event.target.closest && event.target.closest('button')) || (event.button != null && event.button !== 0)) return;
+    const box = panel.getBoundingClientRect(), dx = event.clientX - box.left, dy = event.clientY - box.top, id = state.editing;
+    const move = ev => {
+      const vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+      const left = Math.max(12, Math.min(ev.clientX - dx, vw - panel.offsetWidth - 12)), top = Math.max(12, Math.min(ev.clientY - dy, vh - 60));
+      panel.style.left = left + 'px'; panel.style.top = top + 'px'; state.editPos = { id, left, top };
+      panel.classList.add('is-moved');
+    };
+    const stop = () => { global.removeEventListener('pointermove', move); global.removeEventListener('pointerup', stop); global.removeEventListener('pointercancel', stop); panel.classList.remove('is-dragging'); };
+    panel.classList.add('is-dragging');
+    try { if (head.setPointerCapture && event.pointerId != null) head.setPointerCapture(event.pointerId); } catch (err) { /* sans capture, le glissement suit quand même la fenêtre */ }
+    global.addEventListener('pointermove', move); global.addEventListener('pointerup', stop); global.addEventListener('pointercancel', stop);
+    event.preventDefault();
+  }
+  function resetEditPos() { state.editPos = null; const panel = editPanel(); if (panel) panel.classList.remove('is-moved'); placeEditPanel(); }
   function closeEdit() {
-    state.editing = null; state.editDraft = null;
+    state.editing = null; state.editDraft = null; state.editPos = null;
     const panel = editPanel(); if (panel) panel.remove();
     const root = $('ih-root'); if (root) root.querySelectorAll('.editing').forEach(el => el.classList.remove('editing'));
   }
@@ -2327,6 +2413,8 @@
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKeydown);
     root.addEventListener('toggle', onToggle, true);
+    root.addEventListener('pointerdown', startEditDrag);
+    root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('[data-ih-drag]') && !event.target.closest('button')) { resetEditPos(); return; } });
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select, .ih-edit [data-ih-quick]')) applyEdit(); });
     root.addEventListener('ss-layout', () => { if (state.editing) placeEditPanel(); }); // une liste de recherche s'ouvre ou se réduit : le panneau change de hauteur
     root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); }, true);
