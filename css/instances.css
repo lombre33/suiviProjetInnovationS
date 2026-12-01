@@ -169,19 +169,19 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 /* Liste des points = UNE grille : les colonnes (poignée, heure, titre, nature, durée, projets/personnes/dossier, corbeille) sont communes à
    toutes les lignes (sous-grille). Chaque ligne reste sur une seule ligne et le titre prend TOUT l'espace restant (il se replie sur
    plusieurs lignes dans sa colonne, jamais coupé). La colonne des projets / présentateurs / invités / dossier fait la largeur de la
-   ligne la plus chargée (jamais moins de 300 px, jamais plus de 45 % de la liste) : tant qu'on ajoute quelqu'un dans cette réserve, rien ne
+   ligne la plus chargée (jamais moins de 340 px, jamais plus de 49 % de la liste ; 300 px et 45 % avant le bouton « ⛓ » du 01/12/2026, qui prend ~35 px de plus par ligne) : tant qu'on ajoute quelqu'un dans cette réserve, rien ne
    bouge ; au-delà, seule cette colonne grandit (c'est le titre qui rend la place). Les noms passent en initiales avant d'en arriver à
-   manquer de place (@container). Si même 45 % ne suffisent pas, ce sont les étiquettes qui passent à la ligne DANS leur colonne. */
-.in-pts{display:grid;grid-template-columns:auto auto minmax(140px,1fr) auto auto fit-content(45%) auto;column-gap:8px;row-gap:5px;align-items:stretch}
+   manquer de place (@container). Si même 49 % ne suffisent pas, ce sont les étiquettes qui passent à la ligne DANS leur colonne. */
+.in-pts{display:grid;grid-template-columns:auto auto minmax(140px,1fr) auto auto fit-content(49%) auto;column-gap:8px;row-gap:5px;align-items:stretch}
 .in-pts>.in-grph{grid-column:1/-1}
 .in-pt{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;box-sizing:border-box;padding:8px 16px 8px 4px;border:1px solid var(--border);border-left:4px solid var(--tone,var(--border));border-radius:12px;background:var(--tone-s,var(--surface));position:relative}
 .in-pt>.in-ptitle{width:100%;min-width:0}
-.in-pt>.in-pgroups{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:300px}
+.in-pt>.in-pgroups{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:340px}
 .in-pgroups>.in-group{flex:0 0 auto;max-width:100%;gap:4px}
 .in-pt .in-tag{gap:3px;padding:0 3px 0 8px}
 .in-pt>.in-ptrash{align-self:center}
 .in-pt .in-ini{display:none}
-@container pts (min-width:1561px){.in-pt>.in-pgroups{min-width:440px}}
+@container pts (min-width:1561px){.in-pt>.in-pgroups{min-width:480px}}
 @container pts (max-width:1560px){.in-pt .in-nm{display:none}.in-pt .in-ini{display:inline}}
 /* Couleurs (Antoine 12/11 : pas de couleur par heure) : par ordre de priorité, la validation ressort franchement (bleu franc, fond
    teinté), la discussion reste discrète (lavande pâle : le violet plein ressortait trop), l'information garde la couleur par défaut.
@@ -642,9 +642,17 @@ select.in-inp{padding-right:28px}
 .in-rcend{display:grid;grid-template-rows:1fr 1fr}
 .in-rcend i{display:block}
 .in-rce1{border-bottom:2px dotted var(--link)}
-.in-rcardar0{border-right:2px dotted var(--link)}
-.in-rcardar1{border-left:2px dotted var(--link)}
+.in-rcbar0{border-right:2px dotted var(--link)}
+.in-rcbar1{border-left:2px dotted var(--link)}
 .in-rclane{border-left:2px dotted var(--link)}
+/* liens POSÉS À LA MAIN (« Lier à un autre point », 01/12/2026) : trait plein bleu, par-dessus le pointillé discret des liens par projet */
+.in-rcgrid{--hand:#2f6fed}
+.in-rcface.in-hand{border-top:2px solid var(--hand)}
+.in-rcend.in-hand .in-rce1{border-bottom:2px solid var(--hand)}
+.in-rcend.in-hand .in-rcbar0{border-right:2px solid var(--hand)}
+.in-rcend.in-hand .in-rcbar1{border-left:2px solid var(--hand)}
+.in-rclane.in-hand{border-left:2px solid var(--hand)}
+.in-rclk{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:50%;background:var(--accent-s);color:var(--accent-h)}
 /* interrupteurs du bandeau du récap (séances vides, liens) */
 .in-root .in-pillbtn.in-ghost.in-tog{background:var(--surface);border-color:var(--border2);color:var(--muted);padding:0 12px}
 .in-root .in-pillbtn.in-ghost.in-tog:hover{color:var(--text)}
@@ -664,3 +672,34 @@ select.in-inp{padding-right:28px}
 .in-rcqin:placeholder-shown+.in-rcqx{display:none}
 .in-band[data-q] .in-rcnoq{opacity:.4}
 .in-rcp.in-ctx{opacity:.6}
+
+/* « Lier à un autre point » (Antoine, 01/12/2026) : un groupe « ⛓ + » sur la ligne du point, des puces « ← CTO n°13 » / « → Comité n°22 » (clic = ouvrir la séance, × = retirer le lien) et une fenêtre
+   avec recherche, suggestions et séances proches. Les noms de classe sont tous nouveaux : les vérifier avec grep avant d'en ajouter (voir css-noms-de-classe-collision). */
+.in-pt .in-tag.in-suite{padding:0 3px 0 4px;background:var(--sunken);border-color:var(--border2);color:var(--text)}
+.in-tag .in-sgo{width:auto;height:20px;padding:0 5px 0 4px;border-radius:999px;font:inherit;font-weight:700;color:inherit;white-space:nowrap}
+.in-menu.in-suitem{width:440px;max-width:min(440px,86vw);max-height:min(470px,72vh);padding:0;gap:0;overflow:hidden}
+.in-sthead{display:flex;flex-direction:column;gap:1px;padding:11px 14px 2px}
+.in-sthead b{font-size:13px}
+.in-sthead span{font-size:11.5px;font-weight:600;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.in-suitem .in-mform{flex:none;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px}
+.in-suitem .in-mform .in-inp{flex:1 1 150px;min-width:0}
+.in-suitebody{flex:1 1 auto;min-height:0;overflow:auto;padding:0 5px 5px;display:flex;flex-direction:column;gap:1px}
+.in-stnote{flex:none;padding:8px 14px;border-top:1px solid var(--border);background:var(--sunken);font-size:11px;font-weight:600;color:var(--muted);line-height:1.35}
+.in-mi.in-stc{align-items:flex-start}
+.in-sttl{font-size:12.5px;font-weight:700;line-height:1.25;white-space:normal}
+.in-stsub{color:var(--muted);margin-right:4px}
+.in-mi.in-stc .in-stm{white-space:normal}
+.in-stwhy{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
+.in-stw{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;font-size:10.5px;font-weight:800}
+.in-stw.in-sttitre{background:#dfeaff;color:#1f4fb3}
+.in-stw.in-stprj{background:#e5f6ee;color:#12744b}
+.in-stside{display:flex;align-items:center;gap:5px;flex:none;padding-top:1px}
+.in-stproj{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;background:var(--accent-s);color:var(--accent-h);font-size:10.5px;font-weight:800}
+.in-sta{font-size:11.5px;font-weight:800;color:var(--accent-h)}
+.in-mi.in-on .in-sta{color:#fff}
+.in-mi.in-on .in-stproj{background:rgba(255,255,255,.22);color:#fff}
+.in-hl{background:#dfeaff;color:#1f4fb3;border-radius:4px;padding:0 2px;margin:0 -2px;font-weight:800}
+.in-mi.in-on .in-hl{background:rgba(255,255,255,.25);color:#fff}
+.in-mh.in-stg{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:4px;text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--text)}
+.in-stgm{font-size:11px;font-weight:600;color:var(--muted)}
+.in-stnone{padding:6px 10px 8px;font-size:11.5px;font-weight:600;color:var(--muted)}

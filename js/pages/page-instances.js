@@ -26,7 +26,7 @@
  */
 (function (global) {
   'use strict';
-  const L = global.InstancesLogic, D = global.InstancesData, RC = global.InstancesRecap;
+  const L = global.InstancesLogic, D = global.InstancesData, RC = global.InstancesRecap, IL = global.InstancesLinks;
   const C = L.CHOICES;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const text = D.text;
@@ -76,8 +76,8 @@
 
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
-    prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true }
+    prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '' }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -218,6 +218,7 @@
       S.prefs.notifLarge = NOTIF_LARGE.indexOf(text(row.Inst_notif_large)) >= 0 ? text(row.Inst_notif_large) : '';
       try { const list = JSON.parse(text(row.Inst_notif_programmes) || '[]'); S.prefs.notifProgs = Array.isArray(list) ? list.filter(x => typeof x === 'string' && x) : []; } catch (err) { S.prefs.notifProgs = []; }
       S.prefs.recap = RC.parse(text(row.Inst_recap));
+      S.prefs.suitePortee = IL.cleanPortee(text(row.Inst_lien_portee));
     } catch (err) {
       console.warn('Chargement des préférences Instances a échoué :', err.message);
     }
@@ -228,7 +229,7 @@
       await global.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, S.prefsRowId, {
         Inst_instance: S.prefs.instanceId || 0, Inst_seances: JSON.stringify(S.prefs.seances),
         Inst_etape: S.prefs.etape, Inst_vue_ensemble: S.prefs.vue, Inst_odj_vue: S.prefs.odjVue, Inst_cadre: JSON.stringify(S.prefs.cadre), Inst_tri_invites: S.prefs.invTri,
-        Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs), Inst_recap: RC.serialize(S.prefs.recap)
+        Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs), Inst_recap: RC.serialize(S.prefs.recap), Inst_lien_portee: S.prefs.suitePortee
       }]]);
     } catch (err) { console.warn('Enregistrement des préférences Instances a échoué :', err.message); }
   }
@@ -449,11 +450,12 @@
   function recapCellHtml(c, dens) {
     const at = (col, row, extra) => ' style="grid-column:' + col + ';grid-row:' + row + (extra || '') + '"';
     if (c.t === 'month') return '<div class="rcm"' + (c.now ? ' data-now="1"' : '') + at('1 / 8', c.row) + '><span>' + esc(c.label) + '</span><i></i></div>';
-    if (c.t === 'face') return '<i class="rcface"' + at('2 / 7', c.row) + '></i>';
-    if (c.t === 'lane') return '<i class="rclane"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
+    const hd = c.hand ? ' hand' : ''; // lien posé à la main (« Lier à un autre point ») : trait plein bleu
+    if (c.t === 'face') return '<i class="rcface' + hd + '"' + at('2 / 7', c.row) + '></i>';
+    if (c.t === 'lane') return '<i class="rclane' + hd + '"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
     if (c.t === 'end') {
       const bar = c.side === 0 ? 'rcbar0' : 'rcbar1';
-      return '<div class="rcend"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
+      return '<div class="rcend' + hd + '"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
     }
     const card = c.card, nx = card.isNext ? ' nx' : '', pst = card.past ? ' past' : '', col = RC.COLS[c.side];
     const go = (extra) => da('recap-go', Object.assign({ inst: card.instId, id: card.seanceId }, extra || {}));
@@ -476,8 +478,12 @@
     }
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
-    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
-    const projs = r.projs.map(x => '<span class="rctg rcproj">' + esc(x.label) + '</span>').join('');
+    const lks = r.links || [];
+    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
+      + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('');
+    // ⛓ : le point a un lien posé à la main (avec l'une ou l'autre instance) ; le détail est dans l'infobulle
+    const chain = lks.length && !r.ctx ? '<span class="rclk" aria-label="Lié à un autre point" title="' + esc(lks.map(x => (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join(' · ')) + '">' + ic('link', 'xs') + '</span>' : '';
+    const projs = chain + r.projs.map(x => '<span class="rctg rcproj">' + esc(x.label) + '</span>').join('');
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
     const body = dens === 'compact'
       ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
@@ -493,7 +499,7 @@
     const cards = searching
       ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, progress: recapProgress })
       : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, passees: o.passees, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
-    const grid = RC.layout(cards, { liens: o.liens });
+    const grid = RC.layout(cards, { liens: o.liens, hand: IL.pairs(V.m) });
     const head = side => {
       const list = cards.filter(c => c.side === side), inst = sides[side];
       return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
@@ -626,6 +632,96 @@
   }
   const linkLabel = (V, type, link) => type === 'gfs' ? (V.m.gfsByIdent[link] ? V.m.gfsByIdent[link].nom : '') : ((link || '').replace(/^https?:\/\//, '').split('/')[0]);
 
+  // ---------------------------------------------------------------------------------------------
+  // « Lier à un autre point » (Antoine, 01/12/2026 : les projets ne suffisent pas pour relier les points d'une instance à l'autre ; maquette A validée le jour même)
+  // https://claude.ai/artifact/4hDyCs1XR2nUAZFXSuExvF — logique (suggestions, sens du lien, recherche) dans instances-links.js ; la colonne Instance_Points.Lie_a porte le lien.
+  // Un petit groupe « ⛓ » sur la ligne du point (même gabarit que projets et présentateurs, aucune ligne de plus) : les puces « ← CTO n°13 » (fait suite à) et
+  // « → Comité n°22 » (repris dans) se lisent sur les DEUX points ; le « + » ouvre la fenêtre. Un clic sur un point la ferme et pose le lien (un clic sur un point déjà lié
+  // le retire) ; le message en bas de l'écran l'annule d'un clic.
+  // ---------------------------------------------------------------------------------------------
+  const hlHtml = parts => parts.map(x => (x.hit ? '<span class="hl">' + esc(x.t) + '</span>' : esc(x.t))).join('');
+  // Ligne d'un point candidat. `o` : { hit (mots à mettre en évidence), meta (ligne grise), why (raisons de la suggestion) }.
+  function suiteRow(V, src, c, o) {
+    const linked = IL.isLinked(V.m, src.id, c.id);
+    const projs = IL.projLabels(V.m, c).map(a => '<span class="stproj">' + esc(a) + '</span>').join('');
+    return '<button type="button" class="mi stc' + (linked ? ' on' : '') + '" ' + da('suite-pick', { id: src.id, v: c.id }) + '>'
+      + '<span class="mi-main"><span class="sttl">' + (c.sub ? '<span class="stsub" aria-hidden="true">↳</span>' : '') + hlHtml(IL.highlight(IL.titleOf(c), o.hit)) + '</span>'
+      + (o.meta ? '<span class="mi-sub stm">' + esc(o.meta) + '</span>' : '')
+      + (o.why && o.why.length ? '<span class="stwhy">' + o.why.map(w => '<span class="stw ' + w.cls + '">' + esc(w.text) + '</span>').join('') + '</span>' : '') + '</span>'
+      + '<span class="stside">' + projs + '<span class="sta">' + (linked ? 'Délier' : 'Lier') + '</span></span></button>';
+  }
+  const suiteMeta = (V, src, c) => IL.label(V.m, c) + ' · ' + IL.dateShort(c.se.date) + ' · ' + (c.se.date < V.today ? 'passée' : 'à venir') + (c.se.id !== src.se.id ? (IL.seanceBefore(c.se, src.se) ? ' · avant ce point' : ' · après ce point') : '');
+  // Le contenu qui change à chaque lettre tapée : suggestions et séances proches, ou résultats de la recherche.
+  function suiteBodyHtml(V, src) {
+    const m = V.m, portee = S.prefs.suitePortee, q = S.ui.suiteQ;
+    if (IL.words(q).length) {
+      const r = IL.search(m, src, portee, q), hit = IL.hitQuery(r.words);
+      if (!r.entries.length) return '<div class="mh">— Aucun point ne correspond —</div>';
+      return '<div class="mh">Résultats · les plus proches en date d\'abord</div>' + r.entries.map(c => suiteRow(V, src, c, { hit, meta: suiteMeta(V, src, c) })).join('')
+        + (r.total > r.entries.length ? '<div class="mh">… et ' + (r.total - r.entries.length) + ' autre' + (r.total - r.entries.length > 1 ? 's' : '') + ' : précisez la recherche</div>' : '');
+    }
+    const sugs = IL.suggestions(m, src, portee), groups = IL.groups(m, src, portee, V.today), same = IL.hitTokens(IL.tokens(src.p.titre));
+    let h = '<div class="mh">Suggestions</div>';
+    if (sugs.length) {
+      h += sugs.map(x => suiteRow(V, src, x.e, { hit: IL.hitTokens(x.common), meta: suiteMeta(V, src, x.e),
+        why: (x.common.length ? [{ cls: 'sttitre', text: 'titre proche' }] : []).concat(x.sameProj.length ? [{ cls: 'stprj', text: 'même projet : ' + x.sameProj.join(', ') }] : []) })).join('');
+    } else h += '<div class="stnone">Aucun titre ni projet en commun avec les séances proches : parcourez-les ci-dessous ou tapez quelques mots.</div>';
+    h += groups.map(g => '<div class="mh stg"><span>' + esc(g.name) + '</span><span class="stgm">' + esc(g.meta) + '</span></div>'
+      + (g.rows.length ? g.rows.map(c => suiteRow(V, src, c, { hit: same })).join('') : '<div class="stnone">Aucun point inscrit</div>')).join('');
+    return h + (groups.length ? '' : '<div class="mh">— Aucune séance proche —</div>');
+  }
+  function suiteMenu(V, p) {
+    const src = IL.entryOf(V.m, p.id); if (!src) return '';
+    const sc = IL.scope(V.m, src, S.prefs.suitePortee);
+    const seg = (v, label) => '<button type="button" class="' + (sc.scope === v ? 'on' : '') + '" ' + da('suite-portee', { v }) + '>' + esc(label) + '</button>';
+    return '<div class="menu suitem" role="dialog" aria-label="Lier à un autre point"><div class="sthead"><b>Lier à un autre point</b><span>« ' + esc(L.cut(IL.titleOf(src), 60)) + ' » · ' + esc(IL.label(V.m, src)) + ' · ' + esc(IL.dateShort(src.se.date)) + '</span></div>'
+      + '<div class="mform"><input type="search" class="inp" placeholder="Rechercher un point…" title="Cherche dans le titre et les projets des points des séances proposées" aria-label="Rechercher un point à relier" autocomplete="off" value="' + esc(S.ui.suiteQ) + '" data-suite-q data-autofocus>'
+      + (sc.hasOther ? '<div class="seg" role="group" aria-label="Instances proposées">' + seg('other', sc.otherLabel) + seg('all', 'Toutes') + '</div>' : '') + '</div>'
+      + '<div class="suitebody">' + suiteBodyHtml(V, src) + '</div>'
+      + '<div class="stnote">Le lien s\'affiche sur les deux points et dans le Récap. Un point fait suite à un seul point ; plusieurs points peuvent faire suite au même.</div></div>';
+  }
+  // Les liens d'un point (puces) puis le bouton « + » : ouvrir la séance liée, ou retirer le lien (le point le plus récent le porte).
+  function suiteGroupHtml(V, p) {
+    const open = isOpen('suite:' + p.id);
+    const chips = IL.chips(V.m, p.id).map(c => '<span class="tag suite" title="' + esc(c.tip) + '"><button type="button" class="sgo" ' + da('suite-go', { inst: c.instId, id: c.seanceId, pt: c.id, sub: c.parentId || '' }) + '>' + esc(c.text) + '</button>'
+      + '<button type="button" aria-label="' + esc('Retirer le lien avec « ' + c.title + ' »') + '" ' + da('suite-del', { id: p.id, v: c.owner }) + '>' + ic('x', 'xs') + '</button></span>').join('');
+    // Un seul bouton à l'icône ⛓ (comme le dossier du point, à son image) plutôt qu'une icône de groupe + un « + » : 20 px de moins par ligne, pour que la colonne de droite ne rogne pas le titre.
+    return '<div class="group g-suite">' + chips
+      + '<div class="rel"><button type="button" class="addb ' + (open ? 'on' : '') + '" title="Lier à un autre point (suite d\'un point d\'une autre séance)" aria-label="Lier à un autre point" ' + da('menu', { v: 'suite:' + p.id }) + '>' + ic('link', 'xs') + '</button>'
+      + (open ? suiteMenu(V, p) : '') + '</div></div>';
+  }
+  // Annulation d'un clic : le message en bas de l'écran remet l'ancienne valeur de Lie_a (celle d'avant le clic).
+  function suiteToast(msg, ownerId, before) {
+    if (!global.CoreUtils) return;
+    global.CoreUtils.showToast(msg + ' — cliquez ici pour annuler', false, { duration: 8000, title: 'Annuler ce changement', onClick: () => { write([upd('Instance_Points', ownerId, { Lie_a: before })]); } });
+  }
+  function suitePick(V, srcId, candId) {
+    const r = IL.toggle(V.m, srcId, candId); if (!r) return;
+    const cand = r.cand, what = '« ' + IL.titleOf(cand) + ' » (' + IL.label(V.m, cand) + ')', candIsEarlier = cand.id === r.earlier.id;
+    if (r.action !== 'unlink') S.ui.menu = null; // lier ferme la fenêtre ; délier la laisse ouverte (on en retire souvent plusieurs)
+    write([upd('Instance_Points', r.owner, { Lie_a: r.lieA })]);
+    suiteToast(r.action === 'unlink' ? 'Lien retiré avec ' + what : (r.action === 'replace' ? 'Lien remplacé : ' : 'Lié : ') + (candIsEarlier ? what + ' → ce point' : 'ce point → ' + what), r.owner, r.before);
+  }
+  // La fenêtre s'ouvre vers la droite du bouton « + » ; si elle dépasse de l'écran de ce côté, elle s'ouvre vers la gauche (celui des deux côtés qui dépasse le moins).
+  function fitSuiteMenu(main) {
+    const menu = main && main.querySelector('.in-menu.in-suitem'); if (!menu) return;
+    menu.classList.remove('in-right');
+    const vw = document.documentElement.clientWidth || window.innerWidth || 0, r = menu.getBoundingClientRect();
+    if (!vw || !r.width || r.right <= vw - 8) return;
+    menu.classList.add('in-right');
+    const r2 = menu.getBoundingClientRect();
+    if (8 - r2.left > r.right - (vw - 8)) menu.classList.remove('in-right');
+  }
+  // Seul le corps de la fenêtre se redessine à chaque lettre tapée (le champ garde le focus et le curseur).
+  function suiteRepaint() {
+    const key = S.ui.menu || '', V = S.view, root = rootEl();
+    if (key.indexOf('suite:') !== 0 || !V || !V.m || !root) return;
+    const body = root.querySelector('.in-suitebody'), src = IL.entryOf(V.m, Number(key.slice(6)));
+    if (!body || !src) return;
+    body.innerHTML = withPrefix(suiteBodyHtml(V, src));
+    const menu = body.closest('.in-menu'); if (menu) setMenuActive(menu, S.ui.suiteQ.trim() ? 0 : -1);
+  }
+
   // Étiquette de personne : le nom court quand la place le permet, les initiales quand la ligne est étroite (voir css/instances.css,
   // @container pts) — le nom complet reste toujours dans l'infobulle.
   // Classe de couleur d'une personne selon son grade (VP, directeur.trice d'établissement) : 'gvp' | 'gdir' | ''.
@@ -682,6 +778,8 @@
         const g = s.guests.find(x => x.personneId === pp.id), on = g && p.invites.indexOf(g.id) >= 0;
         return '<button type="button" class="mi ' + (on ? 'on' : '') + '" ' + da('pt-inv', { id: p.id, v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span><span class="mi-sub">' + (on ? 'invité sur ce point' : (g ? 'déjà dans la liste' : 'ajout à la liste')) + '</span></button>';
       }).join('') + '</div>' : '') + '</div></div>'
+      // suite d'un autre point (liens posés à la main entre séances, 01/12/2026)
+      + suiteGroupHtml(V, p)
       // dossier
       + '<div class="group g-doc"><div class="rel"><button type="button" class="addb ' + (lkHas ? 'on' : '') + '" title="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" aria-label="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" ' + da('menu', { v: 'lien:' + p.id }) + '>' + ic('clip', 's') + '</button>'
       + (lkOpen ? linkMenu(V, 'lien:' + p.id, 'pt', p.id, p.lienType, p.lien) : '') + '</div></div></div>'
@@ -1588,6 +1686,7 @@
     // Case ou bouton de la relecture des notifications : le rendu les recrée (aussi quand le mail finit de se lire), le focus clavier revient dessus.
     const back = S.ui.rev.focusSel || reviewFocusSel(active); S.ui.rev.focusSel = '';
     main.innerHTML = buildMain();
+    fitSuiteMenu(main);
     const focus = main.querySelector('[data-autofocus]');
     if (focus && active && !main.contains(active)) focus.focus();
     const again = back && main.querySelector(back); if (again) again.focus();
@@ -1907,7 +2006,7 @@
   // ---------------------------------------------------------------------------------------------
   const toast = (msg, isErr) => { if (global.CoreUtils) global.CoreUtils.showToast(msg, !!isErr); };
   const gristDay = iso => (iso ? L.isoToGristDate(iso) : null);
-  const setMenu = key => { S.ui.menu = S.ui.menu === key ? null : key; render(); };
+  const setMenu = key => { S.ui.menu = S.ui.menu === key ? null : key; S.ui.suiteQ = ''; render(); };
   function setStep(key) { S.prefs.etape = key; S.ui.menu = null; render(); savePrefs(); }
   const pointOf = (V, id) => L.allPoints(V.s).find(p => p.id === Number(id));
   // Sous-points : le parent d'un sous-point (undefined pour un point), et les « frères » à réordonner entre eux.
@@ -1967,7 +2066,7 @@
   function deletePoint(V, p) {
     const ids = [p.id].concat((p.subs || []).map(q => q.id));
     delete S.ui.subs[p.id];
-    write(ids.map(id => delOp('Instance_Points', id)).concat(orphanGuestOps(V, ids)));
+    write(ids.map(id => delOp('Instance_Points', id)).concat(IL.followersOf(V.m, ids).map(id => upd('Instance_Points', id, { Lie_a: 0 }))).concat(orphanGuestOps(V, ids)));
   }
   // Invités « ajoutés sur un point » devenus orphelins (aucun point, jamais écrits) : retirés de la liste.
   const orphanGuestOps = (V, removedPointIds) => V.s.guests.filter(g => g.origine === 'point' && !g.ecritLe && !g.passageLe
@@ -2089,6 +2188,16 @@
     'recap-q-clear': () => recapClearQuery(),
     'recap-fold': el => { const k = el.dataset.id; S.ui.recapFolded[k] = !S.ui.recapFolded[k]; S.ui.menu = null; render(); },
     'recap-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
+    // « Lier à un autre point » (01/12/2026)
+    'suite-pick': (el, V) => suitePick(V, Number(el.dataset.id), Number(el.dataset.v)),
+    'suite-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
+    'suite-del': (el, V) => {
+      const owner = IL.entryOf(V.m, Number(el.dataset.v)); if (!owner || !owner.p.lieA) return;
+      const before = owner.p.lieA, other = owner.id === Number(el.dataset.id) ? IL.entryOf(V.m, before) : owner; // « avec » l'AUTRE point que celui dont on a cliqué la puce
+      write([upd('Instance_Points', owner.id, { Lie_a: 0 })]);
+      suiteToast('Lien retiré' + (other ? ' avec « ' + IL.titleOf(other) + ' » (' + IL.label(V.m, other) + ')' : ''), owner.id, before);
+    },
+    'suite-portee': el => { S.prefs.suitePortee = IL.cleanPortee(el.dataset.v); render(); savePrefs(); },
     'recap-add': el => { recapOpenSeance(el.dataset.inst, el.dataset.id, 0, 0); if (S.view && S.view.s) addPoint(S.view, null); },
     'seance-pick': (el, V) => { S.prefs.seances[V.inst.id] = Number(el.dataset.id); S.prefs.etape = 'macro'; S.ui.menu = null; render(); savePrefs(); },
     'seance-new': (el, V) => newSeance(V),
@@ -2323,6 +2432,7 @@
   function onInput(e) {
     if (e.target.matches && e.target.matches('textarea.in-ptitle')) { autosizeTitles(); return; }
     if (e.target.matches && e.target.matches('input[data-chg="recap-q"]')) { recapQuery(e.target.value); return; }
+    if (e.target.matches && e.target.matches('input[data-suite-q]')) { S.ui.suiteQ = String(e.target.value || '').slice(0, 80); suiteRepaint(); return; }
     const el = e.target.closest('[data-filter]'); if (!el) return;
     const menu = el.closest('.in-menu'); if (!menu) return;
     // Recherche tolérante : sans casse ni accents ni ponctuation, et chaque mot tapé doit se trouver quelque part (« jean dupont » trouve « Dupont Jean »).
@@ -2366,7 +2476,7 @@
       const next = radios[(at + (e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1) + radios.length) % radios.length];
       e.preventDefault();
       if (next && next !== e.target) { next.click(); const on = rootEl().querySelector('.in-instsw [aria-checked="true"]'); if (on) on.focus(); }
-    } else if (e.target.matches && e.target.matches('input[data-filter]') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
+    } else if (e.target.matches && e.target.matches('input[data-filter], input[data-suite-q]') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
       menuKeyNav(e, e.target);
     } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]')) {
       onEnter(e);
@@ -2471,8 +2581,8 @@
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
-      S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true };
+      S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '' };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
