@@ -48,7 +48,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
-    expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
   });
   let model = null;
@@ -67,7 +67,7 @@
 
   // --- Données ----------------------------------------------------------------------------------------
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
@@ -83,6 +83,8 @@
     try {
       try { await CoreGrist.ensureTable(EXPENSES_TABLE, EXPENSES_COLUMNS); }
       catch (err) { console.warn(`Création de ${EXPENSES_TABLE} impossible (droits ?) :`, err.message); }
+      // Grands programmes : les noms des bailleurs notés sur les lignes OPE (liste de références) ; table illisible = pas de nom, le Dashboard ne s'arrête pas.
+      state.grands = await CoreGrist.getTable('Grands_Programmes').catch(() => []);
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -105,7 +107,7 @@
       const attrs = chart.level < 2 ? ` type="button" data-db-bar="${chartKey}:${index}"` : '';
       return `<${tag} class="db-col${item.over ? ' is-over' : ''}${chart.level < 2 ? '' : ' is-static'}"${attrs} aria-label="${esc(`${item.label} : attribué ${L.eur(item.att)}, consommé ${L.eur(item.cons)}`)}">` +
         `<span class="db-tip"><span>Attribué ${esc(L.eur(item.att))}</span><span>Consommé ${esc(L.eur(item.cons))}</span></span>` +
-        `<span class="db-pct">${esc(item.pct)}</span>` +
+        `<span class="db-pct${item.warn ? ' is-warn' : (item.full ? ' is-full' : '')}">${esc(item.pct)}</span>` +
         `<span class="db-vbar" style="height:${Math.max(hAtt, hCons)}px"><span class="db-vfill" style="height:${hCons}px"></span></span>` +
         `<span class="db-lbl"><b>${esc(item.label)}</b><span>${esc(L.compact(item.att))}</span></span></${tag}>`;
     }).join('')}</div>`;
@@ -117,7 +119,7 @@
       return `<${tag} class="db-hrow${item.over ? ' is-over' : ''}${chart.level < 2 ? '' : ' is-static'}"${attrs} title="${esc(`Attribué ${L.eur(item.att)} · Consommé ${L.eur(item.cons)}`)}">` +
         `<span class="db-hname">${esc(item.label)}</span>` +
         `<span class="db-htrack"><span class="db-hatt" style="width:${(item.ratio.att * 100).toFixed(1)}%"></span><span class="db-hcons" style="width:${(item.ratio.cons * 100).toFixed(1)}%"></span></span>` +
-        `<span class="db-hpct">${esc(item.pct)}</span><span class="db-hamt">${esc(L.compact(item.att))}</span></${tag}>`;
+        `<span class="db-hpct${item.warn ? ' is-warn' : (item.full ? ' is-full' : '')}">${esc(item.pct)}</span><span class="db-hamt">${esc(L.compact(item.att))}</span></${tag}>`;
     }).join('')}</div>`;
   }
   function chartCard(chartKey, chart, vertical) {
@@ -133,7 +135,7 @@
       `<div><span class="db-kl"><i class="db-sw db-sw-att"></i>Attribué</span><strong class="db-kv" id="db-kpi-att">${esc(L.eur(kpi.att))}</strong></div>` +
       `<div><span class="db-kl"><i class="db-sw db-sw-cons"></i>Consommé (${m.measure})</span><strong class="db-kv" id="db-kpi-cons">${esc(L.eur(kpi.cons))}</strong>` +
       `<div class="db-kbar"><div class="db-kfill${kpi.over ? ' is-over' : ''}" style="width:${Math.min(100, kpi.pctN)}%"></div></div>` +
-      `<span class="db-kp">${esc(kpi.pct)} · reste ${esc(L.eur(kpi.reste))}</span></div></div>` +
+      `<span class="db-kp"><b class="db-kpp${L.exceeds(kpi.cons, kpi.att) ? ' is-warn' : (L.isFull(kpi.cons, kpi.att) ? ' is-full' : '')}">${esc(kpi.pct)}</b> · reste ${esc(L.eur(kpi.reste))}</span></div></div>` +
       chartCard('A', m.chartA, m.chartA.items.length <= VERTICAL_MAX) + chartCard('B', m.chartB, false) + '</div>';
   }
 
@@ -204,12 +206,22 @@
     const f = opeFilter(ope.key), on = f.sort === key;
     return `<th${extraClass ? ` class="${extraClass}"` : ''} aria-sort="${on ? (f.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="db-sortbtn${on ? ' is-sorted' : ''}" data-db-opesort="${esc(ope.key)}:${key}" title="Trier par ${esc(label.toLowerCase())}">${esc(label)}${on ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>`;
   }
+  // D'où vient l'attribué d'une OPE (bulle sur le montant) : la ligne OPE (import UB Invest) par défaut, le saisi dans Projets en repli.
+  function attTitle(ope) {
+    if (ope.attSource !== 'ope') return ope.withoutLine ? 'Aucune ligne OPE reliée : attribué saisi dans Projets' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
+    return ope.shared ? 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)' : 'Attribué d\'après la ligne OPE (import UB Invest)';
+  }
+  function projectAttTitle(entry) {
+    if (entry.attShared) return 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)';
+    if (entry.attSource === 'ope') return 'Attribué d\'après la ligne OPE (import UB Invest)';
+    return entry.attSource === 'mixte' ? 'Attribué : ligne OPE (import UB Invest) pour certaines OPE, saisi dans Projets pour les autres' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
+  }
   function masseBlockHtml(ope, mass, label, list) {
     const m = model ? model.measure : 'CP';
     const rows = list.filter(e => e.masse === mass);
     const cons = rows.reduce((sum, e) => sum + e[m], 0);
-    const att = mass ? ope.attMasse[mass] : 0;
-    const fig = mass ? `<span>Attribué <b>${esc(L.eur(att))}</b></span><span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>` : `<span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>`;
+    const att = mass && ope.attMasse ? ope.attMasse[mass] : null; // null : attribué lu sur la ligne OPE, UB Invest ne le répartit pas par masse
+    const fig = att !== null ? `<span>Attribué <b>${esc(L.eur(att))}</b></span><span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>` : `<span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>`;
     const head = `<div class="db-mhead"><b>${esc(label)}</b><span class="db-tag">${rows.length} dépense${rows.length > 1 ? 's' : ''}</span><span class="db-mfig">${fig}</span></div>`;
     if (!rows.length) return `<div class="db-mblock" data-db-masse="${esc(mass || 'autres')}">${head}<p class="db-exp-empty">Aucune dépense détaillée${opeFilterActive(opeFilter(ope.key)) ? ' pour ce filtre' : ' pour ces années'}.</p></div>`;
     const ae = rows.reduce((sum, e) => sum + e.AE, 0), cp = rows.reduce((sum, e) => sum + e.CP, 0);
@@ -226,6 +238,8 @@
     const hasOther = list.some(e => !e.masse);
     return MASSE_BLOCKS.filter(([mass]) => mass || hasOther).map(([mass, label]) => masseBlockHtml(ope, mass, label, list)).join('');
   }
+  // Le numéro d'une OPE est un bouton qui ouvre sa fiche (modale « Modifier la ligne OPE », Antoine 01/12/2026) : un bouton par ligne OPE.
+  const opeCodeButtons = lines => lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${esc(line.code || 'N° à venir')}</button>`).join('<span class="db-ocode-sep">, </span>');
   function opePanelHtml(entry, ope) {
     const f = opeFilter(ope.key);
     const tools = `<div class="db-ope-tools"><label>Du ${DateInput.markup({ cls: 'db-dp', iso: f.from, aria: `Dépenses de ${ope.codes[0] || 'l\'OPE'} à partir du`, attrs: `data-db-opedate="from:${esc(ope.key)}"` })}</label>` +
@@ -242,16 +256,17 @@
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
-      `<span class="db-opn">OPE ${ope.rank}</span><span class="db-ocode">${esc(ope.codes.join(', ') || '(sans numéro)')}</span>${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
+      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
-      `<span class="db-att">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
+      `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
   }
-  // Un projet à une seule OPE : les trois blocs directement sous le projet ; plusieurs OPE : une ligne par OPE, dépliable.
+  // Une ligne par OPE du projet (aussi quand il n'en a qu'une : Antoine, 01/12/2026, « en plus de l'affichage de la ligne OPE, ce truc [filtres + blocs de dépenses] uniquement
+  // derrière un volet replié par défaut ») : son N° (bouton qui ouvre la ligne OPE), ses montants, et le détail des dépenses dans son volet, replié.
   function projectDetailHtml(entry) {
     const gap = gapNoteHtml(entry.project.gap);
-    if (entry.opes.length === 1) return `<div class="db-exp db-exp-opes">${opePanelHtml(entry, entry.opes[0])}${gap ? `<div class="db-opep">${gap}</div>` : ''}</div>`;
-    return `<div class="db-exp db-exp-opes">${entry.opes.map(ope => opeRowHtml(entry, ope, true)).join('')}${gap ? `<div class="db-opep">${gap}</div>` : ''}</div>`;
+    const many = entry.opes.length === 1 ? 'one' : 'many';
+    return `<div class="db-exp db-exp-opes">${entry.opes.map(ope => opeRowHtml(entry, ope, many)).join('')}${gap ? `<div class="db-opep">${gap}</div>` : ''}</div>`;
   }
 
   const frDate = iso => String(iso || '').split('-').reverse().join('/');
@@ -291,7 +306,7 @@
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
         `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
         `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
-        `<span class="db-att">${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
+        `<span class="db-att"${kid.attShared ? ' title="Compris dans l\'attribué de l\'OPE du projet d\'origine (même ligne OPE)"' : ''}>${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
   }
 
@@ -309,12 +324,18 @@
       `${project.titre ? `<span class="db-cap" title="${esc(project.titre)}">${esc(project.titre)}</span>` : ''}</span></span>` +
       `<span class="db-st"><span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${dot}"></i>${select}<svg class="db-stchev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><span class="db-saved" data-db-saved="${esc(project.id)}" hidden>${ICON_CHECK}Enregistré</span></span>` +
       `<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
-      `<span class="db-att">${esc(L.eur(entry.att))}</span><span class="db-cons${entry.over ? ' is-over' : ''}"${entry.role === 'reattrib' && !entry.cons ? ' title="Même ligne OPE que le projet d\'origine : le consommé est compté sur celui-ci"' : ''}>${entry.role === 'reattrib' && !entry.cons ? '—' : esc(L.eur(entry.cons))}</span></div>` +
+      `<span class="db-att" title="${esc(projectAttTitle(entry))}">${esc(L.eur(entry.att))}</span><span class="db-cons${entry.over ? ' is-over' : ''}"${entry.role === 'reattrib' && !entry.cons ? ' title="Même ligne OPE que le projet d\'origine : le consommé est compté sur celui-ci"' : ''}>${entry.role === 'reattrib' && !entry.cons ? '—' : esc(L.eur(entry.cons))}</span></div>` +
       kidRowsHtml(entry) + (open ? projectDetailHtml(entry) : '');
   }
+  // Alerte orange du pourcentage : consommé > attribué, y compris quand l'attribué est à 0 (le pourcentage s'affiche alors « — »).
+  function warnTitle(cons, att) {
+    const measure = state.measure === 'AE' ? 'AE' : 'CP';
+    return att > 0 ? `Consommé (${measure}) ${L.eur(cons)} supérieur à l'attribué ${L.eur(att)} : ${L.eur(cons - att)} de plus` : `Consommé (${measure}) ${L.eur(cons)} alors que rien n'est attribué (attribué à 0 €) : à vérifier`;
+  }
   function progressHtml(cons, att, pct, over) {
-    const w = att > 0 ? Math.min(100, Math.round((cons / att) * 100)) : 0;
-    return `<span class="db-mini"><span class="db-mf${over ? ' is-over' : ''}" style="width:${w}%"></span></span><b class="db-pp">${esc(pct)}</b>`;
+    const w = att > 0 ? Math.min(100, Math.max(cons > 0 ? 2 : 0, Math.round((cons / att) * 100))) : 0; // un euro consommé se voit déjà dans la barre
+    const warn = L.exceeds(cons, att);
+    return `<span class="db-mini"><span class="db-mf${over ? ' is-over' : ''}" style="width:${w}%"></span></span><b class="db-pp${warn ? ' is-warn' : (L.isFull(cons, att) ? ' is-full' : '')}"${warn ? ` title="${esc(warnTitle(cons, att))}"` : ''}>${esc(pct)}</b>`;
   }
   function volHtml(group, m, statuses, helpHtml) {
     const open = state.openProgrammes.has(group.programme);
@@ -518,7 +539,7 @@
   // supposés clos). Calcul : AlertsLogic.compute (mêmes bailleurs comptés que la liste). Aucun envoi, aucune écriture : on ouvre la fiche du projet.
   const RISK_LABELS = { late: 'Échue', high: 'Risque élevé', mid: 'Risque moyen', ok: 'Dans le rythme' };
   const plural = (n, word) => `${n} ${word}${n > 1 ? 's' : ''}`;
-  const pctOf = ratio => `${Math.round(ratio * 100)} %`;
+  const pctOf = ratio => L.pctLabel(ratio);
   const barW = ratio => `${Math.max(0, Math.min(100, ratio * 100))}%`;
   function alertChipHtml(project) {
     const chip = alerts && global.AlertsLogic ? global.AlertsLogic.chipFor(alerts, project.id) : null;
@@ -614,9 +635,9 @@
   }
 
   // Écarts (30/11/2026, Antoine : « vérifier que les montants attribués (AE) de l'export UB Invest sur la table OPE correspondent au montant attribué au total dans Projet »).
-  const ECART_TONES = { diff: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
+  const ECART_TONES = { diff: 'is-high', noattrib: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
   function ecartCard(item) {
-    const codes = item.codes.map(code => `<b>${esc(code)}</b>`).join(' + ');
+    const codes = item.lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${esc(line.code || 'N° à venir')}</button>`).join(' + ');
     const bailleurs = item.bailleurs.length ? `<span class="db-acs"> · ${esc(item.bailleurs.join(', '))}</span>` : '';
     const projects = item.projects.slice(0, 3).map(project => `<button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.label)}</button><span class="db-acs"> ${esc(L.compact(project.amount))}</span>`).join('<span class="db-acs"> · </span>') +
       (item.projects.length > 3 ? `<span class="db-acs"> · +${item.projects.length - 3}</span>` : '');
@@ -624,6 +645,7 @@
     const notes = [];
     if (item.bailleurs.length > 1) notes.push('OPE à plusieurs financeurs : l\'écart peut venir de la part de l\'autre financeur.');
     if (item.multi) notes.push('Plusieurs lignes OPE sur un même rang : comparées ensemble.');
+    if (item.status === 'noattrib') notes.push(`Consommé (CP ${L.eur(item.consumedCP)}, AE ${L.eur(item.consumedAE)}) sans aucun attribué, ni sur l'OPE ni dans les projets : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir.`);
     if (item.status === 'noope') notes.push('Montant à importer : « Écrire » dans l\'import UB Invest.');
     if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
     return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
@@ -637,7 +659,7 @@
     const gaps = c.items.filter(item => item.status !== 'ok'), shown = state.alertsMore ? gaps : gaps.slice(0, 8);
     const more = gaps.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${gaps.length - 8} autres`}</button>` : '';
     return `<div class="db-asum is-gap"><div><div class="db-asl">Écart cumulé (OPE différentes)</div><div class="db-asv">${esc(L.eur(c.diffTotal))}</div></div><div class="db-asr"><span>OPE à vérifier</span><b>${gaps.length}</b></div><div class="db-asr"><span>OPE égales</span><b>${c.counts.ok}</b></div></div>` +
-      `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets.</p>` +
+      `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets, ${c.counts.noattrib} avec du consommé et aucun attribué.</p>` +
       (shown.map(ecartCard).join('') || '<div class="db-aempty">Les montants de toutes les OPE concordent.</div>') + more;
   }
   function renderAlerts() {
@@ -722,7 +744,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -735,6 +757,8 @@
       state.alertsHorizon = Number(target.dataset.dbAlertHorizon); state.alertsMore = false; render(); persist();
     } else if (target.dataset.dbAlertMore !== undefined) {
       state.alertsMore = !state.alertsMore; renderAlerts();
+    } else if (target.dataset.dbOpeOpen !== undefined) {
+      if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.dataset.dbOpeOpen), () => render());
     } else if (target.dataset.dbAlertFix !== undefined) {
       const row = projectRow(target.dataset.dbAlertFix);
       setAlertsOpen(false);

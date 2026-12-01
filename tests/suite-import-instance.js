@@ -93,9 +93,17 @@
       assertEqual(match('CTO', '2026-03-05').state, 'type', '« CTO » est contenu dans les deux instances : on ne devine pas');
     });
 
-    it('instance connue, aucune séance ce jour-là : à créer (jamais créée toute seule)', function () {
+    it('instance connue, aucune séance ce jour-là : à créer, et créée À « ÉCRIRE » sans validation (01/12/2026, Antoine : « juste créer les instances CTO auto, ne garder que si anomalie »)', function () {
       const m = match('CTO Innovation', '2026-04-09');
-      assertEqual(m.state, 'create'); assertFalse(m.validated); assertEqual(m.type.id, 1); assertIncludes(m.key, 'seance-new|1|2026-04-09');
+      assertEqual(m.state, 'create'); assertTrue(m.validated); assertEqual(m.type.id, 1); assertIncludes(m.key, 'seance-new|1|2026-04-09');
+    });
+
+    it('« CTO Institution » (nom d\'UB Invest) est « CTO Innovation » d\'office : aucune question ; un choix de l\'utilisateur passe avant', function () {
+      const auto = match('CTO Institution', '2026-03-05');
+      assertEqual(auto.state, 'found'); assertEqual(auto.type.name, 'CTO Innovation'); assertEqual(auto.seance.id, 1);
+      assertEqual(match('CTO Institution', '2026-04-09').state, 'create', 'séance manquante : créée à l\'écriture');
+      const chosen = match('CTO Institution', '2026-03-05', { edits: new Map([[L().INSTANCE_TYPE_PREFIX + L().normalize('CTO Institution'), '2']]) });
+      assertEqual(chosen.type.name, 'CTO FARE', 'le choix de la personne l\'emporte sur l\'alias');
     });
 
     it('une séance du même jour mais d\'une AUTRE instance ne convient pas : la séance est à créer', function () {
@@ -142,15 +150,43 @@
       assertEqual(projetOps(plan).length, 0);
     });
 
-    it('séance à créer NON validée : le projet est écrit sans instance, aucune séance n\'est créée', function () {
-      const { cell, plan, table } = build({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
-      assertEqual(cell.pending, 'create'); assertEqual(cell.v, null); assertEqual(plan.phase1.filter(op => op.table === 'Suivi_Instance').length, 0);
-      assertEqual(table.instance.create.length, 1); assertEqual(table.instance.create[0].projects.length, 1);
+    it('séance manquante d\'une instance connue : créée automatiquement à l\'écriture, le projet n\'est PAS à régler (rien à valider)', function () {
+      const { cell, plan, table, row } = build({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
+      assertEqual(cell.pending, ''); assertEqual(cell.state, 'fill'); assertIncludes(cell.v, '(nouvelle séance)'); assertFalse(!!cell.toSettle);
+      assertEqual(plan.counts.seancesCreees, 1); assertEqual(plan.phase1.filter(op => op.table === 'Suivi_Instance').length, 1);
+      assertEqual(row.anomalies, 0); assertEqual(table.todo, 0); assertEqual(plan.notReady.length, 0);
     });
 
-    it('séance à créer VALIDÉE d\'un clic : une séance (instance, date, sans numéro inventé) puis le projet qui la rattache', function () {
-      const key = 'seance-new|1|2026-04-09';
-      const { cell, plan } = build({ journal: [exportLine({ Date_instance: '2026-04-09' })], edits: new Map([[key, '1']]) });
+    it('01/12/2026 (Antoine : « des projets dans Inchangés avec l\'instance qui n\'est pas validée, même pas en orange ») : une instance inconnue de Grist est à régler (orange, pas « Inchangé »)', function () {
+      const { cell, row, table } = build({ journal: [exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-03-05' })] });
+      assertEqual(row.inst.state, 'type'); assertTrue(cell.toSettle); assertEqual(row.anomalies, 1); assertEqual(table.okSame, 0);
+    });
+
+    it('instance connue : rien à régler ; une instance dont l\'export ne donne que le nom ou la date n\'est qu\'un avertissement', function () {
+      const known = build({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
+      assertFalse(!!known.cell.toSettle); assertEqual(known.row.anomalies, 0);
+      const partial = build({ journal: [exportLine({ Date_instance: '' })] });
+      assertEqual(partial.cell.pending, 'partial'); assertFalse(!!partial.cell.toSettle); assertEqual(partial.row.anomalies, 0);
+    });
+
+    it('un projet qui a déjà une instance rattachée dans Grist n\'est pas à régler pour une instance inconnue de l\'export', function () {
+      const unknown = build({ journal: [exportLine({ Instance: 'Comité de sélection' })], projets: [projet({ Instance_ratachee: 1 })] });
+      assertFalse(!!unknown.cell.toSettle); assertEqual(unknown.row.anomalies, 0);
+    });
+
+    it('« Pas d\'instance pour ce projet » (clé <projet>|noinst) règle la case : plus à régler, aucune séance créée, rien proposé', function () {
+      const base = build({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
+      const key = L().noInstanceKey(base.row.key);
+      const created = build({ journal: [exportLine({ Date_instance: '2026-04-09' })], edits: new Map([[key, '1']]) });
+      assertTrue(created.cell.none); assertEqual(created.cell.v, null); assertEqual(created.table.plan.counts.seancesCreees, 0);
+      assertEqual(created.table.plan.phase1.filter(op => op.table === 'Suivi_Instance').length, 0);
+      const unknown = build({ journal: [exportLine({ Instance: 'Comité de sélection' })] });
+      const decided = build({ journal: [exportLine({ Instance: 'Comité de sélection' })], edits: new Map([[L().noInstanceKey(unknown.row.key), '1']]) });
+      assertTrue(decided.cell.none); assertFalse(decided.cell.toSettle); assertEqual(decided.row.anomalies, 0); assertEqual(decided.table.todo, 0); assertEqual(decided.table.instance.types.length, 0);
+    });
+
+    it('séance à créer : une séance (instance, date, sans numéro inventé) puis le projet qui la rattache', function () {
+      const { cell, plan } = build({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
       assertEqual(cell.state, 'fill');
       const add = plan.phase1.find(op => op.table === 'Suivi_Instance');
       assertDeepEqual(add.fields, { Instance: 1, date: UTC(2026, 4, 9), Numero: '' }); assertEqual(plan.counts.seancesCreees, 1);
@@ -159,9 +195,8 @@
 
     it('une même séance partagée par deux projets n\'est créée qu\'une fois', function () {
       const journal = [exportLine({ Date_instance: '2026-04-09' }), exportLine({ id: 2, Projet: 'Projet B', N_OPE: 'OPE-B', Date_instance: '2026-04-09' })];
-      const { table, plan } = build({ journal, projets: [], lignes: [], edits: new Map([['seance-new|1|2026-04-09', '1']]) });
+      const { plan } = build({ journal, projets: [], lignes: [] });
       assertEqual(plan.phase1.filter(op => op.table === 'Suivi_Instance').length, 1); assertEqual(plan.counts.seancesCreees, 1);
-      assertEqual(table.instance.create.length, 0);
       assertEqual(plan.phase2.filter(op => op.table === 'Projets' && op.fields.Instance_ratachee).length, 2, 'les deux projets créés la rattachent');
     });
 
@@ -255,17 +290,14 @@
       assertEqual(P().state.bilan.problems.length, 0, JSON.stringify(P().state.bilan.problems));
     });
 
-    it('séance absente : la case propose « + CTO Innovation · 09/04/2026 » ; le panneau la crée EN UN CLIC (sans fenêtre) ; « Écrire » crée la séance et la rattache', async function () {
+    it('séance absente d\'une instance connue (01/12/2026, Antoine : « juste créer les instances CTO auto, ne garder que si anomalie ») : aucune validation, le projet n\'est pas à régler ; « Écrire » crée la séance et la rattache', async function () {
       await setup({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
-      document.querySelector('[data-ih-filter="same"]').click(); // un projet sans autre écriture est dans « Inchangés » ; la séance se règle ici ou en bloc
       const td = document.querySelector('[data-ih-cell$="|inst"]');
-      assertIncludes(td.textContent, '+ CTO Innovation · 09/04/2026'); assertEqual(P().state.table.plan.counts.seancesCreees, 0);
-      click(td);
-      const button = byId('ih-edit').querySelector('[data-ih-seance-new]');
-      assertTrue(!!button, 'le bouton est dans le panneau'); assertIncludes(button.textContent, 'Créer la séance'); assertIncludes(button.textContent, '09/04/2026');
-      assertFalse(!!global_ModalOpen(), 'aucune fenêtre ne s\'ouvre');
-      click(button);
-      assertEqual(P().state.table.plan.counts.seancesCreees, 1); assertFalse(!!byId('ih-edit'), 'le panneau se referme');
+      assertIncludes(td.textContent, 'CTO Innovation - 2026-04-09 (nouvelle séance)'); assertTrue(td.classList.contains('c-fill'), 'bleue : à écrire');
+      assertFalse(td.classList.contains('c-open'), 'pas orange'); assertFalse(!!document.querySelector('[data-ih-seances-all], [data-ih-seance-new]'), 'plus de bouton de validation');
+      assertEqual(P().state.table.plan.counts.seancesCreees, 1); assertEqual(P().state.table.todo, 0);
+      click(byId('ih-write-open'));
+      assertIncludes(byId('ih-write-modal').textContent.replace(/\s+/g, ' '), '1 séance d\'instance créée', 'la confirmation le dit');
       await write();
       const seances = await CoreGrist.getTable('Suivi_Instance');
       assertEqual(seances.length, 2); assertEqual(seances[1].Instance, 1); assertEqual(seances[1].date, UTC(2026, 4, 9));
@@ -278,23 +310,30 @@
       assertIncludes(pop.querySelector('.ih-notes').textContent, '1 séance créée dans Suivi_Instance');
     });
 
-    it('Ctrl+Z annule la validation d\'une séance (rien n\'est écrit avant « Écrire »)', async function () {
+    it('séance à créer : « Pas d\'instance pour ce projet » empêche sa création, Ctrl+Z la rétablit (rien n\'est écrit avant « Écrire »)', async function () {
       await setup({ journal: [exportLine({ Date_instance: '2026-04-09' })] });
-      document.querySelector('[data-ih-filter="same"]').click();
       click(document.querySelector('[data-ih-cell$="|inst"]'));
-      click(byId('ih-edit').querySelector('[data-ih-seance-new]'));
-      assertEqual(P().state.table.plan.counts.seancesCreees, 1);
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      const none = byId('ih-edit').querySelector('[data-ih-inst-none]');
+      assertTrue(!!none, 'le bouton est dans le panneau de la séance à créer');
+      click(none);
       assertEqual(P().state.table.plan.counts.seancesCreees, 0);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      assertEqual(P().state.table.plan.counts.seancesCreees, 1);
     });
 
-    it('« Créer N séances manquantes » valide toutes les séances d\'un coup (une par instance + date)', async function () {
-      const journal = [exportLine({ Date_instance: '2026-04-09' }), exportLine({ id: 2, Projet: 'Projet B', N_OPE: 'OPE-B', Date_instance: '2026-04-09' }), exportLine({ id: 3, Projet: 'Projet C', N_OPE: 'OPE-C', Instance: 'CTO FARE', Date_instance: '2026-05-14' })];
+    it('plusieurs projets et plusieurs dates : toutes les séances manquantes sont créées d\'un coup à « Écrire » (une par instance + date), sans rien valider', async function () {
+      const journal = [exportLine({ Date_instance: '2026-04-09' }), exportLine({ id: 2, Projet: 'Projet B', N_OPE: 'OPE-B', Date_instance: '2026-04-09' }), exportLine({ id: 3, Projet: 'Projet C', N_OPE: 'OPE-C', Instance: 'CTO FARE', Date_instance: '2026-05-14' }), exportLine({ id: 4, Projet: 'Projet D', N_OPE: 'OPE-D', Instance: 'CTO Institution', Date_instance: '2026-06-18' })];
       await setup({ journal, projets: [], lignes: [] });
-      const bulk = document.querySelector('[data-ih-seances-all]');
-      assertIncludes(bulk.textContent, '2 séances manquantes', '3 projets mais 2 séances (même instance, même jour)');
-      click(bulk);
-      assertEqual(P().state.table.plan.counts.seancesCreees, 2); assertFalse(!!document.querySelector('[data-ih-seances-all]'));
+      assertFalse(!!document.querySelector('[data-ih-seances-all]'), 'plus de bouton « Créer N séances manquantes »');
+      assertEqual(P().state.table.plan.counts.seancesCreees, 3, '4 projets mais 3 séances (CTO Innovation 09/04 partagée, CTO FARE 14/05, « CTO Institution » = CTO Innovation 18/06)');
+      assertEqual(P().state.table.todo, 0, 'aucun à régler : « CTO Institution » est reconnu d\'office');
+    });
+
+    it('« CTO Institution » : reconnu d\'office comme CTO Innovation, la séance du jour est retrouvée sans aucune question', async function () {
+      await setup({ journal: [exportLine({ Instance: 'CTO Institution', Date_instance: '2026-03-05' })] });
+      const td = document.querySelector('[data-ih-cell$="|inst"]');
+      assertIncludes(td.textContent, 'CTO Innovation#3 - 2026-03-05'); assertFalse(td.classList.contains('c-open'));
+      assertEqual(P().state.table.todo, 0); assertEqual(P().state.table.plan.counts.instancesRattachees, 1);
     });
 
     it('instance inconnue : le panneau offre de choisir l\'instance de Grist ou de la CRÉER d\'un clic avec sa séance', async function () {
@@ -316,11 +355,11 @@
     });
 
     it('instance inconnue (01/12/2026, Antoine : « CTO Institution c\'est le CTO Innovation : ça le fait pour chaque ligne ? ») : le choix du type vaut pour TOUS les projets du même nom, la séance se règle date par date ; le panneau le dit, la liste passe avant « créer »', async function () {
-      const a = exportLine({ Instance: 'CTO Institution', Date_instance: '2026-03-05', Projet: 'Projet A', N_OPE: 'OPE-A' });
-      const b = exportLine({ Instance: 'CTO Institution', Date_instance: '2026-06-18', Projet: 'Projet B', N_OPE: 'OPE-B' });
+      const a = exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-03-05', Projet: 'Projet A', N_OPE: 'OPE-A' });
+      const b = exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-06-18', Projet: 'Projet B', N_OPE: 'OPE-B' });
       await setup({ journal: [a, b], projets: [projet(), projet({ id: 11, Acronyme: 'PB', Projet: 'Projet B', Ligne_OPE: ['L', 2] })], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })] });
       const cells = () => Array.from(document.querySelectorAll('[data-ih-cell$="|inst"]'));
-      assertEqual(cells().length, 2); cells().forEach(td => assertIncludes(td.textContent, '? CTO Institution'));
+      assertEqual(cells().length, 2); cells().forEach(td => assertIncludes(td.textContent, '? Comité de sélection'));
       click(cells()[0]);
       const panel = byId('ih-edit');
       assertIncludes(panel.querySelector('.ih-edit-added').textContent, 'Ton choix vaut pour 2 projets');
@@ -328,9 +367,43 @@
       const select = panel.querySelector('[data-ih-type="insttype"]');
       select.value = '1'; fire(select, 'change');
       click(panel.querySelector('[data-ih-edit-ok]'));
-      assertFalse(cells().some(td => td.textContent.includes('? CTO Institution')), 'les DEUX projets ont reçu le type : plus aucune question');
+      assertFalse(cells().some(td => td.textContent.includes('? Comité de sélection')), 'les DEUX projets ont reçu le type : plus aucune question');
       const states = P().state.table.rows.map(row => row.inst.state);
       assertDeepEqual(states, ['found', 'create'], 'la séance du 05/03 existe dans Grist ; celle du 18/06 est à créer (un clic), date par date');
+    });
+
+    it('01/12/2026 : une instance non résolue est ORANGE et le projet est dans « À régler », jamais dans « Inchangés » ; « Prochaine » y mène', async function () {
+      await setup({ journal: [exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-03-05' })] });
+      const count = f => document.querySelector(`[data-ih-filter="${f}"] .kanban-count`).textContent;
+      assertEqual(count('todo'), '1'); assertEqual(count('same'), '0', 'pas dans Inchangés');
+      const td = document.querySelector('[data-ih-cell$="|inst"]');
+      assertTrue(td.classList.contains('c-open'), 'case orange'); assertIncludes(td.textContent, '? Comité de sélection');
+      assertIncludes(td.getAttribute('title'), 'À régler');
+      assertIncludes(document.querySelector('.ih-tr .ih-pill').textContent, 'À régler');
+      assertFalse(byId('ih-next').disabled);
+      click(byId('ih-next'));
+      assertTrue(td.classList.contains('flash'), '« Prochaine » atteint cette case orange');
+    });
+
+    it('« Pas d\'instance pour ce projet » : la case n\'est plus orange, le projet quitte « À régler », Ctrl+Z et « Rattacher quand même » reviennent en arrière', async function () {
+      await setup({ journal: [exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-03-05' })] });
+      click(document.querySelector('[data-ih-cell$="|inst"]'));
+      const none = byId('ih-edit').querySelector('[data-ih-inst-none]');
+      assertTrue(!!none, 'le bouton est dans le panneau'); assertIncludes(none.textContent, 'Pas d\'instance');
+      click(none);
+      const count = f => document.querySelector(`[data-ih-filter="${f}"] .kanban-count`).textContent;
+      assertEqual(count('todo'), '0'); assertFalse(byId('ih-edit') != null, 'le panneau se referme');
+      let td = document.querySelector('[data-ih-cell$="|inst"]') || (document.querySelector('[data-ih-filter="all"]').click(), document.querySelector('[data-ih-cell$="|inst"]'));
+      if (td) { assertFalse(td.classList.contains('c-open')); assertIncludes(td.textContent, 'sans instance'); }
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true }));
+      assertEqual(count('todo'), '1', 'Ctrl+Z : de nouveau à régler');
+      click(document.querySelector('[data-ih-cell$="|inst"]')); click(byId('ih-edit').querySelector('[data-ih-inst-none]'));
+      assertEqual(count('todo'), '0');
+      document.querySelector('[data-ih-filter="all"]').click();
+      click(document.querySelector('[data-ih-cell$="|inst"]'));
+      const back = byId('ih-edit').querySelector('[data-ih-inst-some]');
+      assertTrue(!!back, '« Rattacher quand même » remplace le bouton'); click(back);
+      assertEqual(count('todo'), '1');
     });
 
     it('instance inconnue : choisir l\'instance de Grist dans la liste (Valider) retrouve la séance du jour', async function () {

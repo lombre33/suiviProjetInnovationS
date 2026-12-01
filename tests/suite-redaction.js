@@ -965,7 +965,7 @@
       `${group.querySelector('h5').textContent} => ${Array.from(group.querySelectorAll('li')).map(li => li.textContent).join(', ')}`);
 
     it('le modèle affiché est analysé : la pastille compte les variables que la modale ne modifie pas, le panneau les liste par table', async function () {
-      const content = para(badge('Projets', 'Acronyme'), badge('Projets', 'Description_rapide_projet'), badge('Projets', 'Date_debut_Projet'), badge('Annuaire', 'Email'));
+      const content = para(badge('Projets', 'Acronyme'), badge('Projets', 'next_step'), badge('Projets', 'Date_debut_Projet'), badge('Annuaire', 'Email'));
       await openWithTemplates([{ id: 1, Nom: 'Courrier de notification', Contenu: content }], async () => {
         assertTrue(pill().hidden, 'rien à signaler tant qu\'aucun modèle n\'est ouvert');
         selectTemplate(1);
@@ -978,7 +978,7 @@
         assertFalse(panel().hidden);
         assertEqual(pill().getAttribute('aria-expanded'), 'true');
         assertIncludes(byId('redaction-vars-title').textContent, 'Courrier de notification');
-        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => Description_rapide_projet', 'Table Annuaire (hors modale projet) => Email']);
+        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => next_step', 'Table Annuaire (hors modale projet) => Email']);
         assertIncludes(panel().querySelector('.redaction-vars-summary').textContent, '2 variables du modèle sur 4 se modifient dans la modale');
         fireMouse(pill(), 'click');
         assertTrue(panel().hidden, 'un second clic referme le panneau');
@@ -987,7 +987,7 @@
     });
 
     it('document aux noms anglais de Publipostage+ (Publipostage_Templates : Name, Content, TemplateType) : le modèle est analysé de même', async function () {
-      const content = para(badge('Projets', 'Acronyme'), badge('Projets', 'Description_rapide_projet'));
+      const content = para(badge('Projets', 'Acronyme'), badge('Projets', 'next_step'));
       await openWithTemplates(null, async () => {
         window.__mockSetTable('Publipostage_Templates', { id: [1], Name: ['Courrier'], Content: [content], HeaderFooter: [''], TemplateType: ['document'] });
         selectTemplate(1);
@@ -1037,7 +1037,7 @@
       await openWithTemplates([
         { id: 1, Contenu: para(badge('Projets', 'Acronyme')) },
         { id: 2, Nom: 'Autre', Contenu: para(badge('Projets', 'Lien_convention')) },
-        { id: 3, Nom: 'Troisième', Contenu: para(badge('Projets', 'Description_rapide_projet'), badge('Annuaire', 'Email')) }
+        { id: 3, Nom: 'Troisième', Contenu: para(badge('Projets', 'next_step'), badge('Annuaire', 'Email')) }
       ], async () => {
         selectTemplate(1);
         await waitFor(analysed, 'modèle 1 analysé');
@@ -1053,7 +1053,7 @@
         assertEqual(byId('redaction-vars-words').textContent, 'variables hors modale', 'pluriel');
         assertFalse(panel().hidden, 'le panneau reste ouvert');
         assertIncludes(byId('redaction-vars-title').textContent, 'Troisième');
-        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => Description_rapide_projet', 'Table Annuaire (hors modale projet) => Email']);
+        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => next_step', 'Table Annuaire (hors modale projet) => Email']);
         selectTemplate(1);
         await waitFor(() => pill().hidden, 'pastille retirée');
         assertTrue(panel().hidden, 'plus rien à signaler : le panneau ouvert se ferme');
@@ -1093,13 +1093,13 @@
     });
 
     it('les colonnes calculées par une formule sont à part, non comptées, et la pastille ne parle que de ce que la modale pourrait changer', async function () {
-      const content = para(badge('Projets', 'Statut_Macro'), badge('Projets', 'Acronyme'), badge('Projets', 'Description_rapide_projet'), badge('Projets', 'Lien_convention'), badge('Projets', 'Note_interne'));
+      const content = para(badge('Projets', 'Statut_Macro'), badge('Projets', 'Acronyme'), badge('Projets', 'next_step'), badge('Projets', 'Lien_convention'), badge('Projets', 'Note_interne'));
       await openWithTemplates([{ id: 1, Contenu: content }], async () => {
         window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Notifications'], summarySourceTable: [0, 0] });
         // Statut_Macro : formule. Lien_convention : colonne vide (isFormula sans formule). Note_interne : formule déclenchée (isFormula faux, formule non vide) :
         // ces deux-là se modifient à la main, elles ne sont pas « calculées ».
         window.__mockSetTable('_grist_Tables_column', {
-          id: [1, 2, 3, 4, 5, 6], parentId: [1, 1, 1, 1, 1, 2], colId: ['Statut_Macro', 'Acronyme', 'Description_rapide_projet', 'Lien_convention', 'Note_interne', 'Projet'],
+          id: [1, 2, 3, 4, 5, 6], parentId: [1, 1, 1, 1, 1, 2], colId: ['Statut_Macro', 'Acronyme', 'next_step', 'Lien_convention', 'Note_interne', 'Projet'],
           type: ['Text', 'Text', 'Text', 'Text', 'Text', 'Ref:Projets'], isFormula: [true, false, false, true, false, false], formula: ['$Statut', '', '', '', '$Acronyme', ''],
           displayCol: [0, 0, 0, 0, 0, 0], parentPos: [1, 2, 3, 4, 5, 1]
         });
@@ -1110,7 +1110,7 @@
         await waitFor(() => !pill().hidden, 'pastille affichée');
         assertEqual(byId('redaction-vars-count').textContent, '3', 'Statut_Macro (calculée) n\'est pas comptée ; la colonne vide et la formule déclenchée le sont');
         fireMouse(pill(), 'click');
-        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => Description_rapide_projet, Lien_convention, Note_interne', 'Calculées par Grist, non modifiables => Statut_Macro']);
+        assertDeepEqual(groupsOf(), ['Colonnes de Projets absentes de la modale => next_step, Lien_convention, Note_interne', 'Calculées par Grist, non modifiables => Statut_Macro']);
         assertTrue(panel().querySelector('.redaction-vars-group.is-muted') !== null, 'groupe des colonnes calculées estompé');
       });
     });
@@ -1244,7 +1244,7 @@
     it('page masquée (Retour) : le panneau se referme et la lecture du modèle est suspendue ; elle reprend dès que la page est de nouveau affichée', async function () {
       await openWithTemplates([
         { id: 1, Contenu: para(badge('Projets', 'Lien_convention')) },
-        { id: 2, Contenu: para(badge('Projets', 'Lien_convention'), badge('Projets', 'Description_rapide_projet')) }
+        { id: 2, Contenu: para(badge('Projets', 'Lien_convention'), badge('Projets', 'next_step')) }
       ], async () => {
         selectTemplate(1);
         await waitFor(() => !pill().hidden, 'pastille affichée');

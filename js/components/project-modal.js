@@ -969,8 +969,16 @@
     p2Wrap.innerHTML = '<label for="cp-Convention_montant_partenaire_2">Montant partenaire 2</label><input id="cp-Convention_montant_partenaire_2" type="number" min="0" step="any">';
     withHelp(p2Wrap.querySelector('label'), 'Convention_montant_partenaire_2');
     panels.conventions.appendChild(p2Wrap);
+    // Description du projet (demande d'Antoine du 01/12/2026) : le mail de demande de visa de la convention la reprend (formule `visas_corps`), donc elle est
+    // affichée et exigée (à la création) dès que « Convention de reversement » est cochée, et masquée sinon : l'onglet ne grandit pas pour un projet sans convention.
+    const descriptionWrap = document.createElement('div');
+    descriptionWrap.className = 'cp-field cp-full cp-hidden';
+    descriptionWrap.id = 'cp-description-wrap';
+    descriptionWrap.innerHTML = '<label for="cp-Description_rapide_projet">Description du projet *</label><textarea id="cp-Description_rapide_projet" rows="2"></textarea>';
+    withHelp(descriptionWrap.querySelector('label'), 'Description_rapide_projet');
+    panels.conventions.appendChild(descriptionWrap);
     const p1 = p1Wrap.querySelector('input'), p2 = p2Wrap.querySelector('input');
-    p1.oninput = () => { m._conventionPartner1Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
+    p1.oninput =() => { m._conventionPartner1Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
     p2.oninput = () => { m._conventionPartner2Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
 
     // Onglets + indicateur d'étape (points, cf. maquette).
@@ -1070,8 +1078,11 @@
     refs._convention7030Notice = convention7030Notice;
 
     const refreshBudgetConventionNotice = () => budgetConventionNotice.classList.toggle('cp-hidden', !conventionField.querySelector('#cp-Convention_de_reversement').checked);
+    const refreshDescriptionField = () => descriptionWrap.classList.toggle('cp-hidden', !conventionField.querySelector('#cp-Convention_de_reversement').checked);
+    refs._refreshConventionDescription = refreshDescriptionField;
     conventionField.querySelector('#cp-Convention_de_reversement').addEventListener('change', event => {
       refreshBudgetConventionNotice();
+      refreshDescriptionField();
       if (event.target.checked) conventionNotice.classList.remove('cp-hidden');
       checkConvention7030(m);
       refreshProjectTotals(m);
@@ -1423,6 +1434,8 @@
     const conventionCheck = m.querySelector('#cp-Convention_de_reversement');
     if (conventionCheck) conventionCheck.checked = Boolean(conventionEnabled === true || conventionEnabled === 1 || conventionEnabled === 'true');
     refs._refreshBudgetConventionNotice();
+    set('cp-Description_rapide_projet', ['Description_rapide_projet']);
+    refs._refreshConventionDescription();
     refs.Partenaire_s_convention_reversement.wrap._setIds(valueOf(record, ['Partenaire_s_convention_reversement']));
 
     // Toutes les années (2026 à 2029) de toutes les OPE, lues dans les colonnes de montants : Montant_attribue_Total (formule Grist) n'est fiable que pour
@@ -1480,7 +1493,8 @@
       Convention_de_reversement: m.querySelector('#cp-Convention_de_reversement').checked,
       Partenaire_s_convention_reversement: ['L', ...refs.Partenaire_s_convention_reversement.ids],
       Convention_montant_partenaire_1: Number(m.querySelector('#cp-Convention_montant_partenaire_1').value) || 0,
-      Convention_montant_partenaire_2: Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0
+      Convention_montant_partenaire_2: Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0,
+      Description_rapide_projet: get('cp-Description_rapide_projet')
     };
     const saved = refs._opeCountToSave();
     refs._opes.slice(0, saved).forEach(card => card.el.querySelectorAll('[data-fin]').forEach(i => { fields[i.dataset.fin] = normaliseBudgetValue(i.value); }));
@@ -1574,6 +1588,7 @@
         (Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0);
       checks.push({ tab: 'conventions', label: 'Partenaire(s) de convention', ok: refs.Partenaire_s_convention_reversement.ids.length >= 1 });
       checks.push({ tab: 'conventions', label: 'Montant de convention (ne peut pas être à 0)', ok: conventionAmount !== 0 });
+      checks.push({ tab: 'conventions', label: 'Description du projet', ok: !!get('cp-Description_rapide_projet') });
     }
     return checks.filter(c => !c.ok);
   }

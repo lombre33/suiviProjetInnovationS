@@ -40,10 +40,27 @@
   // une préférence d'affichage retenue dans ce navigateur. Rien n'est exclu de l'écriture : il ne fait que réduire la liste.
   const BAILLEUR_FILTER_KEY = 'suiviProjetInnovationS:importFinanceur';
   const readBailleurFilter = () => { try { return localStorage.getItem(BAILLEUR_FILTER_KEY) || ''; } catch (err) { return ''; } };
+  // Colonnes facultatives (01/12/2026, Antoine : « le tableau d'import doit proposer une colonne pour chaque élément importé, pour la transparence et la clarté » ; menu « Colonnes ») :
+  // Description et commentaire d'UB Invest, commentaire de la ligne OPE (ce qui sera écrit), bailleur, montants. Rien n'est affiché d'office (la page reste aussi légère qu'avant) ;
+  // le choix est retenu dans ce navigateur. Chaque case montre deux lignes au plus (un clic la déplie en entier) et se pose À DROITE de « Lignes OPE · structure » : les colonnes
+  // habituelles gardent leur place.
+  const COLS_KEY = 'suiviProjetInnovationS:importColonnes';
+  const EXTRA_COLUMNS = [
+    ['desc', 'Description UB Invest', 230, 'La description du projet, lue dans UB Invest.'],
+    ['cmt', 'Commentaire UB Invest', 230, 'Le commentaire de la partie finance d\'UB Invest, par OPE.'],
+    ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
+    ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après l\'export, et ce qui sera noté sur la ligne OPE.'],
+    ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.']
+  ];
+  const LINES_WIDTH = 340; // « Lignes OPE · structure » garde une largeur confortable quand des colonnes facultatives font défiler le tableau (852 px = colonnes fixes, 980 avec Instance)
+  const EXTRA_IDS = new Set(EXTRA_COLUMNS.map(item => item[0]));
+  const readCols = () => { try { const list = JSON.parse(localStorage.getItem(COLS_KEY) || '[]'); return new Set(Array.isArray(list) ? list.filter(id => EXTRA_IDS.has(id)) : []); } catch (err) { return new Set(); } };
+  const saveCols = () => { try { if (state.cols.size) localStorage.setItem(COLS_KEY, JSON.stringify(Array.from(state.cols))); else localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance seulement */ } };
+  const extraColumns = () => EXTRA_COLUMNS.filter(item => state.cols.has(item[0]));
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), cols: readCols(), colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -51,9 +68,10 @@
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
-  function resetState() {
+  // `keepColumns` : garde le choix de colonnes retenu dans le navigateur (les tests y simulent le rechargement de la page).
+  function resetState(options) {
     clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
-    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué */ }
+    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); if (!(options && options.keepColumns)) localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
 
@@ -491,6 +509,81 @@
       + `<select id="ih-bailleur"><option value="">Tous les financeurs</option>${names.map(name => `<option value="${esc(name)}"${state.bailleurFilter === name ? ' selected' : ''}>${esc(name)} (${counts.get(name) || 0})</option>`).join('')}</select></label>`;
   }
 
+  // Menu « Colonnes » (01/12/2026) : un bouton dans la barre (même ligne, pas de place perdue) ; chaque entrée coche une colonne facultative, avec le nombre de projets qui ont une valeur.
+  // Le menu reste ouvert pendant qu'on coche (on voit le tableau changer) ; Échap ou un clic ailleurs le ferme.
+  function colsHtml() {
+    if (!state.table) return '';
+    const items = EXTRA_COLUMNS.map(([id, label, , hint]) => {
+      const n = state.table.rows.filter(row => !xcContent(row, id).empty).length, on = state.cols.has(id);
+      return `<button type="button" class="ih-item ih-colitem" role="menuitemcheckbox" aria-checked="${on}" data-ih-col="${id}" title="${esc(hint)}"><span><i class="ih-ck${on ? ' is-on' : ''}" aria-hidden="true">${on ? '✓' : ''}</i>${esc(label)}</span><span class="ih-muted">${n}</span></button>`;
+    }).join('');
+    const n = state.cols.size;
+    return `<div class="ih-cols"><button type="button" class="btn btn-secondary${n ? ' is-on' : ''}" id="ih-cols-btn" aria-haspopup="true" aria-expanded="${state.colsMenu}" title="Choisir les colonnes d'éléments importés à ajouter au tableau (description, commentaires, bailleur, montants). Retenu pour toi.">Colonnes${n ? ` <span class="kanban-count">${n}</span>` : ''}</button>`
+      + `<div class="ih-menu ih-menu-cols" id="ih-cols-menu" role="menu"${state.colsMenu ? '' : ' hidden'}>${items}<div class="ih-menu-sep"></div><p class="ih-menu-note">Le nombre est celui des projets qui ont une valeur. Deux lignes au plus par case : un clic la déplie.</p>${n ? '<button type="button" class="ih-item" data-ih-cols-none="1">Tout masquer</button>' : ''}</div></div>`;
+  }
+  function closeCols() {
+    state.colsMenu = false;
+    const menu = $('ih-cols-menu'), btn = $('ih-cols-btn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // Contenu d'une colonne facultative pour un projet : { empty, html, write, status } — `write` quand la valeur sera écrite dans Grist (barre bleue à gauche de la case), `status` dit où elle en est.
+  // Un projet écarté ou pas encore décidé n'écrit rien (`row.plain`).
+  const FAINT = '<span class="ih-faint">—</span>';
+  const opeTag = (row, line) => (row.lines.length > 1 ? `<b class="ih-xo">${esc(line.ope)}</b> ` : '');
+  let amountIndex = null; // « entrée|OPE » -> changements de montants du plan, recalculé à chaque rendu du tableau (seulement quand la colonne Montants est affichée)
+  function xcContent(row, id) {
+    const entry = row.entry, written = !row.plain;
+    if (id === 'desc' || id === 'cmt') {
+      const item = row.texts && row.texts[id === 'desc' ? 'desc' : 'comment'];
+      const commented = entry.opes.filter(ope => ope.comment);
+      const body = id === 'desc' ? esc(entry.description || '') : commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-xo">${esc(ope.ope)}</b> ` : ''}${esc(ope.comment)}`).join('<br>');
+      if (!(id === 'desc' ? entry.description : commented.length)) return { empty: true, html: FAINT, write: false, status: id === 'desc' ? 'Aucune description dans UB Invest.' : 'Aucun commentaire dans UB Invest.' };
+      const write = written && !!item && item.write;
+      const status = !item || !written ? 'Lu dans UB Invest.' : item.write ? (item.g ? 'Remplacera le texte de Projets (l\'ancien reste au journal).' : 'Sera écrit dans Projets à l\'import.') : 'Déjà dans Projets, identique.';
+      return { empty: false, html: body, write, status };
+    }
+    if (id === 'note') {
+      const shown = row.lines.map(line => ({ line, text: line.comment && line.comment.write ? line.comment.final : (line.comment ? line.comment.g : ''), write: !!(line.comment && line.comment.write) })).filter(item => item.text);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun commentaire de ligne OPE, rien à écrire.' };
+      const write = written && shown.some(item => item.write);
+      const column = shown[0].line.comment.column.replace(/_/g, ' ');
+      return {
+        empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.text).replace(/\n/g, '<br>')}`).join('<br>'),
+        status: write ? `Sera écrit dans « ${column} » de Projets, à la suite de ce qui y est déjà (rien n'est effacé).` : `Déjà dans « ${column} » de Projets : rien à écrire.`
+      };
+    }
+    if (id === 'bail') {
+      const shown = row.lines.map(line => {
+        const raw = (entry.opes.find(ope => ope.key === line.key) || {}).bailleurs || [], b = line.bailleur;
+        const names = b && b.e.length ? b.e.concat(b.unknown.map(name => name + ' ?')) : raw.map(canonBailleur);
+        return { line, names, fill: !!(written && b && b.on && (line.isNew || b.write) && b.e.length) };
+      }).filter(item => item.names.length);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun financeur dans l\'export.' };
+      const write = shown.some(item => item.fill);
+      return {
+        empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.names.join(' + '))}`).join('<br>'),
+        status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur de l\'export ; déjà noté sur la ligne OPE ou rien à noter.'
+      };
+    }
+    // Montants : l'attribué et le consommé / disponible de chaque OPE, tels que l'export les donne.
+    const amt = row.lines.filter(line => line.amounts && Object.keys(line.amounts).some(k => k !== 'conflict' && line.amounts[k] != null));
+    if (!amt.length) return { empty: true, html: FAINT, write: false, status: 'Aucun montant dans l\'export.' };
+    const fmt = v => (v == null ? '—' : money(v) + ' €');
+    const changed = row.lines.filter(line => amountIndex && amountIndex.has(row.key + '|' + line.ope));
+    return {
+      empty: false, write: written && changed.length > 0,
+      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}${a.Date_fin_OPE != null ? ` · fin de l'OPE ${dayFr(a.Date_fin_OPE)}` : ''}`; }).join('<br>'),
+      status: written && changed.length ? `Change dans Lignes_OPE : ${changed.map(line => `${line.ope} (${amountIndex.get(row.key + '|' + line.ope).changes.map(c => c.label).join(', ')})`).join(' ; ')}.` : 'Montants déjà identiques dans Lignes_OPE, ou projet pas écrit.'
+    };
+  }
+  function xcTd(row, id) {
+    const c = xcContent(row, id), key = row.key + '|' + id, open = state.xOpen.has(key);
+    const wait = c.write && row.anomalies ? ' Pas encore : le projet est « À régler » et n\'est pas écrit tant qu\'il ne l\'est pas.' : '';
+    return `<td class="ih-xc ih-xc-${id}${open ? ' is-open' : ''}${c.write ? ' is-write' : ''}${c.empty ? ' is-empty' : ''}" data-ih-xc="${esc(key)}" tabindex="0" aria-expanded="${open}" title="${esc(c.status + wait + (c.empty ? '' : ' Clic : ' + (open ? 'replier' : 'tout lire') + '.'))}"><div class="ih-xb">${c.html}</div></td>`;
+  }
+
   function barHtml() {
     const t = state.table;
     // Après un import validé, un nouvel envoi du script ramène TOUS les projets : ceux qui n'ont aucune différence avec Grist (« Inchangés ») ne sont plus proposés d'office
@@ -505,6 +598,7 @@
       ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
  ${bilanPillHtml()}
+      ${colsHtml()}
       <div class="ih-tools"><button type="button" class="btn btn-secondary" id="ih-tools-btn" aria-haspopup="true" aria-expanded="${state.tools}">⋯ Outils</button>${toolsMenuHtml()}</div>
     </div>`;
   }
@@ -614,6 +708,29 @@
     const added = comment.note ? `<p class="ih-edit-note ih-edit-added"><b>Ajouté à la suite, sans rien effacer :</b> ${esc(comment.note)}</p>` : '';
     return `${added}<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
   }
+  // Appliquer un choix d'écart à plusieurs projets (01/12/2026, Antoine : « valider, valider pour toutes les valeurs similaires, valider pour toute la colonne, avec une confirmation ») :
+  // sous la liste « Garder Grist / Prendre l'export », trois portées (ce projet seulement, d'office ; les semblables ; toute la colonne parmi les projets affichés) puis le même « Valider » ;
+  // hors « ce projet seulement », une confirmation en boutons colorés dit combien de projets sont touchés. Un seul Ctrl+Z défait le tout. La portée est oubliée à chaque case ouverte.
+  const visibleKeySet = () => new Set(state.table.rows.filter(rowMatches).map(row => row.key));
+  const scopeOf = () => (state.scope && state.scope.id === state.editing ? state.scope.value : 'one');
+  function scopeHtml(cell) {
+    const { similar, column } = L.bulkConf(state.table, cell.id, visibleKeySet());
+    if (!similar.length && !column.length) return '';
+    const scope = scopeOf() === 'similar' && !similar.length ? 'one' : scopeOf() === 'column' && !column.length ? 'one' : scopeOf();
+    const opt = (value, label, hint) => `<label class="ih-scope-opt"><input type="radio" name="ih-scope" data-ih-scope="${value}"${scope === value ? ' checked' : ''}> ${label}${hint ? ` <small>${hint}</small>` : ''}</label>`;
+    return `<fieldset class="ih-scope"><legend class="ih-edit-sub">Appliquer ce choix à</legend>${opt('one', 'ce projet seulement')}`
+      + (similar.length ? opt('similar', `${similar.length === 1 ? 'l\'autre écart semblable' : `les ${similar.length} écarts semblables`}`, 'affichés, même valeur dans Grist et dans l\'export') : '')
+      + (column.length ? opt('column', `toute la colonne « ${esc(L.KIND_LABEL[cell.kind])} »`, `${plural(column.length, 'autre écart affiché', 'autres écarts affichés')}`) : '') + '</fieldset>';
+  }
+  const goBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-go" ${attrs}>${label}</button>`;
+  function bulkFootHtml(cell, pending) {
+    const total = pending.n + 1, label = L.KIND_LABEL[cell.kind];
+    const what = pending.side === 'grist' ? 'garder Grist' : 'prendre l\'export';
+    return `<div class="ih-edit-foot ih-edit-bulk" role="alertdialog" aria-label="Confirmer"><p class="ih-edit-bulktext"><b>${what.charAt(0).toUpperCase() + what.slice(1)} pour ${plural(total, 'projet', 'projets')} ?</b> `
+      + `${pending.scope === 'similar' ? `Écarts « ${esc(label)} » affichés qui disent la même chose (même valeur dans Grist et dans l'export), pas ceux que le filtre masque.` : `Tous les écarts « ${esc(label)} » affichés dans le tableau, pas ceux que le filtre masque.`} `
+      + 'Rien n\'est écrit dans Grist avant « Écrire » ; un seul Ctrl+Z défait tout.</p>'
+      + `${confirmBtns(goBtn('data-ih-bulk-yes="1"', `Oui, ${what} pour ${total}`), keepBtn('data-ih-bulk-one="1"', 'Seulement celui-ci'))} <button type="button" class="btn btn-secondary" data-ih-bulk-no="1">Retour</button></div>`;
+  }
   function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
@@ -644,7 +761,7 @@
       const clip = value => esc(shortLabel(shownValue(cell.kind, value), 34));
       const choices = [[cell.g, `Garder Grist : ${clip(cell.g)}`], [cell.alt, `Prendre l'export : ${clip(cell.alt)}`]];
       if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
-      control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '');
+      control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
     } else if (options && options.length) {
       // Une structure se retrouve par son nom complet autant que par son acronyme (la valeur écrite reste l'acronyme) : le nom suit l'acronyme dans la liste, et la recherche le lit.
       const shownOf = o => esc(cell.kind === 's' ? structureShown(o) : o);
@@ -679,18 +796,21 @@
     if (!m) return '';
     if (cell.pending === 'partial') return '⚠ ' + (m.name || 'date seule');
     if (cell.pending === 'type') return `? ${shortLabel(m.name, 30)}`;
-    return `+ ${shortLabel(m.typeName || m.name, 24)} · ${dateFr(m.date)}`;
+    return '';
   }
   function instanceTitle(cell) {
     const m = instanceInfoOf(cell);
     if (!m) return '';
+    if (cell.none) return `Tu as choisi de ne pas rattacher d'instance à ce projet (« ${m.name} », ${dateFr(m.date)}). Clique pour revenir dessus.`;
     if (cell.pending === 'partial') return m.why;
-    if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance ou la créer.`;
-    return `La séance « ${m.typeName} » du ${dateFr(m.date)} n'existe pas dans Grist. Clique pour la créer en un clic.`;
+    const wait = cell.toSettle ? ' Le projet reste « À régler » tant que ce n\'est pas tranché.' : '';
+    if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance, la créer ou ne rien rattacher.${wait}`;
+    return '';
   }
   function cellInner(cell) {
     if (cell.v == null || cell.v === '') {
       // Instance rattachée : ce que l'export dit quand la séance n'est pas (encore) dans Grist ; un clic sur la case ouvre le panneau qui la crée.
+      if (cell.kind === 'inst' && cell.none) return `<span class="v ih-faint" title="${esc(instanceTitle(cell))}">sans instance</span>`;
       if (cell.kind === 'inst' && cell.pending) return `<span class="v ih-pend" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
       return '<span class="v ih-faint">—</span>';
     }
@@ -713,7 +833,7 @@
     ? `<button type="button" class="ih-bubble-btn${state.info === row.key ? ' is-on' : ''}" data-ih-info="${esc(row.key)}" aria-label="Description et commentaire UB Invest de ${esc(row.entry.name)}" aria-expanded="${state.info === row.key}" title="Description et commentaire d'UB Invest (clic)">ⓘ</button>` : '');
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id, info = kind === 'name' && hasInfo(row);
-    return `<td class="c c-${cell.state}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
+    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
   }
   const bubbleEl = () => $('ih-bubble');
   function bubbleHtml() {
@@ -881,7 +1001,11 @@
     else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${row.parent.typeTag ? ' (' + row.parent.typeTag + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
-    const inner = `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
+    // 01/12/2026 (Antoine : « si orange quelque part → à régler ») : la pastille dit la même chose que la puce « À régler » et le pied de page. Un projet qui a une case rouge ou orange est « À régler » ;
+    // sa nature (ajout, modification, inchangé) passe dans la ligne du dessous.
+    const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state);
+    if (todo) how = `${ROW_LABEL[row.state].toLowerCase()} · ${how}`;
+    const inner = `<span class="ih-pill ${todo ? 'is-bad' : ROW_CLASS[row.state]}">${todo ? 'À régler' : ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
@@ -978,27 +1102,29 @@
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
       if ((cell.kind === 'start' || cell.kind === 'end') && row.dateNote) extra = `<p class="ih-edit-note ih-edit-added"><b>Quel que soit ton choix</b>, il est noté avec les deux dates dans le commentaire de la ligne OPE (colonne « ${esc(row.dateNote.column.replace(/_/g, ' '))} »), à la suite de ce qui y est déjà :<br>${esc(row.dateNote.text)}</p>`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
-        const m = row.inst, summary = state.table.instance;
+        const m = row.inst;
         facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
           + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
           + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
-        if (cell.pending === 'partial') problem = m.why;
+        if (cell.none) problem = 'Ce projet n\'aura pas d\'instance rattachée : il peut être écrit comme cela.';
+        else if (cell.pending === 'partial') problem = m.why;
         else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis dans la liste l'instance de Grist qui correspond.`;
-        else if (cell.pending === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas dans Grist.`;
-        else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » sera créée à « Écrire » (annulable).`;
-        const sameKey = item => item.key === m.key;
-        if (cell.pending === 'create') {
-          const item = summary.create.find(sameKey), many = item ? item.projects.length : 1;
-          extra = `<div class="ih-edit-create"><button type="button" class="btn btn-primary" data-ih-seance-new="${esc(m.key)}">+ ${m.newType ? `Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance` : `Créer la séance « ${esc(shortLabel(m.typeName, 28))} »`} du ${esc(dateFr(m.date))}</button><span class="ih-muted">En un clic, sans fenêtre ${many > 1 ? `· vaut pour ${many} projets ` : ''}· écrite à « Écrire », annulable (Ctrl+Z).</span></div>`;
-        } else if (cell.pending === 'type') {
+        else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas encore dans Grist : elle sera créée à « Écrire » (annulable avec le lot).`;
+        const noneBtn = cell.none
+          ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-some="${esc(row.key)}">Rattacher quand même une instance</button><span class="ih-muted">Annulable (Ctrl+Z).</span></div>`
+          : (cell.pending === 'type' || m.state === 'create')
+            ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-none="${esc(row.key)}">Pas d'instance pour ce projet</button><span class="ih-muted">Le projet est écrit sans instance rattachée · annulable (Ctrl+Z).</span></div>` : '';
+        if (cell.none) extra = noneBtn;
+        else if (cell.pending === 'type') {
           const picks = (m.candidates || []).slice(0, 3).map(t => `<button type="button" class="btn btn-secondary" data-ih-inst-pick="${esc(m.typeKey)}" data-ih-id="${t.id}">C'est « ${esc(shortLabel(t.name, 30))} »</button>`).join(' ');
           // 01/12/2026 (Antoine : « CTO Institution c'est le CTO Innovation : si je valide, ça le fait pour chaque ligne ? ») : choisir l'instance de Grist est le geste normal et vaut pour TOUTES les lignes de
           // l'export qui portent ce nom ; la séance (la date) se règle ensuite ligne par ligne. « Créer une instance » est l'exception : sous la liste, en bouton discret.
           if (picks) extra = `<div class="ih-edit-create">${picks}</div>`;
           const sameName = state.table.rows.filter(item => item.inst && item.inst.state === 'type' && item.inst.nName === m.nName).length;
-          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; la séance (la date) se rattache ensuite projet par projet, et se crée d'un clic si elle n'existe pas.</p>`
+          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; les séances (une par date) se rattachent d'elles-mêmes, et celles qui n'existent pas encore dans Grist sont créées à « Écrire » (annulable avec le lot).</p>`
             + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">Aucune ne convient : créer l'instance « ${esc(shortLabel(m.name, 24))} »</button><span class="ih-muted">Avec sa séance du ${esc(dateFr(m.date))} ; un clic, annulable (Ctrl+Z).</span></div>`;
         }
+        if (!cell.none && noneBtn) { if (cell.pending === 'type') typeAfter += noneBtn; else extra = (extra || '') + noneBtn; }
       }
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
@@ -1010,7 +1136,7 @@
       ${extra}
       <div class="ih-edit-body">${body}</div>
       <p class="ih-edit-hint" role="status"></p>
-      <div class="ih-edit-foot"><span class="ih-edit-keys">Entrée valide · Échap annule</span><button type="button" class="btn btn-secondary" data-ih-edit-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ih-edit-ok>Valider</button></div>
+      ${target.kind === 'cell' && state.bulk && state.bulk.id === state.editing ? bulkFootHtml(target.cell, state.bulk) : '<div class="ih-edit-foot"><span class="ih-edit-keys">Entrée valide · Échap annule</span><button type="button" class="btn btn-secondary" data-ih-edit-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ih-edit-ok>Valider</button></div>'}
     </div>`;
   }
   const editPanel = () => $('ih-edit');
@@ -1095,7 +1221,7 @@
   }
   function resetEditPos() { state.editPos = null; const panel = editPanel(); if (panel) panel.classList.remove('is-moved'); placeEditPanel(); }
   function closeEdit() {
-    state.editing = null; state.editDraft = null; state.editPos = null;
+    state.editing = null; state.editDraft = null; state.editPos = null; state.scope = null; state.bulk = null;
     const panel = editPanel(); if (panel) panel.remove();
     const root = $('ih-root'); if (root) root.querySelectorAll('.editing').forEach(el => el.classList.remove('editing'));
   }
@@ -1153,8 +1279,9 @@
   }
 
   // Valider : applique le choix (une étape de l'historique, annulable avec Ctrl+Z), referme le panneau et recalcule le tableau.
-  function applyEdit() {
+  function applyEdit(options = {}) {
     const panel = editPanel(); if (!panel || !state.editing) return;
+    if (state.bulk && state.bulk.id === state.editing && !options.confirmed && !options.single) return; // une confirmation est ouverte : Entrée ne la valide pas à la place de la personne
     const controls = Array.from(panel.querySelectorAll('[data-ih-in]'));
     let editor = controls[0];
     if (!editor) return;
@@ -1175,6 +1302,19 @@
       if (!parent || !parent.value) { editHint('Choisis le projet parent dans la liste.'); return; }
       if (!typeControl || !typeControl.value) { editHint('Choisis le type de la ligne : prolongation, réattribution…'); return; }
     }
+    // Écart orange : « Appliquer à… » plusieurs projets (les semblables, toute la colonne) demande d'abord une confirmation, qui dit combien de projets sont touchés ; rien ne change avant.
+    let bulk = null;
+    if (!options.single && editor.tagName === 'SELECT' && editor.getAttribute('data-ih-type') === 'cell' && scopeOf() !== 'one') {
+      const target = findEditTarget(state.editing), cell = target && target.kind === 'cell' ? target.cell : null;
+      const side = cell && cell.state === 'conf' ? (editor.value === String(cell.g) ? 'grist' : editor.value === String(cell.alt) ? 'export' : null) : null;
+      if (side) {
+        const found = L.bulkConf(state.table, cell.id, visibleKeySet()), cells = scopeOf() === 'similar' ? found.similar : found.column;
+        if (cells.length) {
+          if (!options.confirmed) { state.bulk = { id: state.editing, scope: scopeOf(), side, n: cells.length }; render(); return; }
+          bulk = { side, cells };
+        }
+      }
+    }
     // Les commentaires saisis dans le panneau : une saisie identique à celle de Grist ne laisse aucun choix.
     const saveComments = () => commentControls.forEach(control => {
       const id = control.getAttribute('data-ih-in'), value = trimEnd(control.value);
@@ -1183,13 +1323,16 @@
     const commitAll = () => {
       const done = commentOnly ? true : commit(editor);
       if (!done) return false;
+      if (bulk) L.applySide(state.edits, bulk.cells, bulk.side);
       saveComments();
       if (typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); }
       return true;
     };
     const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
-    if (recordChoices(choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    if (recordChoices(bulk ? `${bulk.side === 'grist' ? 'Grist gardé' : 'export pris'} pour ${bulk.cells.length + 1} projets (${L.KIND_LABEL[bulk.cells[0].kind].toLowerCase()})` : choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    state.scope = null; state.bulk = null;
     recompute(); render();
+    if (bulk) flash(`${bulk.side === 'grist' ? 'Grist gardé' : 'Valeur de l\'export prise'} pour ${bulk.cells.length + 1} projets (Ctrl+Z pour annuler d'un coup).`);
     if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
 
@@ -1205,6 +1348,7 @@
       return { line, dec, kind: chosen && L.DECISION_KINDS[chosen] ? chosen : L.decisionKind(dec) };
     }));
   }
+  const extraFill = () => (state.cols.size ? `<td colspan="${state.cols.size}"></td>` : '');
   function childRowsHtml(row) {
     const kids = childrenOf(row);
     return kids.map((child, i) => {
@@ -1215,22 +1359,26 @@
       const notAccepted = dec.amount === 0 && L.decisionKind(dec) === 'ign' && dec.status ? ` · ${esc(dec.status)}` : '';
       return `<tr class="ih-tr ih-child${i === kids.length - 1 ? ' is-last' : ''}" data-ih-child="${esc(row.key)}"><td class="s1"><div class="ih-indent"></div></td>`
         + `<td colspan="${activeColumns().length}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
-        + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td></tr>`;
+        + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td>${extraFill()}</tr>`;
     }).join('');
   }
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);
 
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
     const visible = state.table.rows.filter(rowMatches);
-    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
+    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>Lignes OPE · structure</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
+    // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
+    const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
+    if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 980 : 852) + LINES_WIDTH + extraWidth}px"` : '';
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -1243,8 +1391,7 @@
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
     const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
-    const seances = t.instance && t.instance.create.length ? ` <button type="button" class="ih-linkbtn ih-seances" data-ih-seances-all title="Les séances d'instance de l'export qui n'existent pas dans Grist : une validation les crée toutes à « Écrire » (annulable)">Créer ${plural(t.instance.create.length, 'séance manquante', 'séances manquantes')}</button>` : '';
-    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>${seances}`;
+    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
   // Note du pied de page (remplacée quelques secondes par un message d'annulation).
@@ -1263,9 +1410,17 @@
     return `<span class="ih-hist"><button type="button" class="ih-hbtn" id="ih-hist-undo" title="${esc(undoTitle)}" aria-label="Annuler la dernière correction"${past.length ? '' : ' disabled'}>↶</button><button type="button" class="ih-hbtn" id="ih-hist-redo" title="${esc(redoTitle)}" aria-label="Rétablir la correction annulée"${future.length ? '' : ' disabled'}>↷</button></span>`;
   }
 
+  // Financeurs de l'export absents de la table Grands programmes (01/12/2026, Antoine : « le truc en orange, c'est forcément dans les projets à régler ? pas dans ceux qui seront écrits ? ») :
+  // ce n'est PAS un écart de case (donc pas orange, jamais « À régler »), c'est une information sur les projets ÉCRITS : on dit combien, et comment noter le bailleur.
+  function bailleurGapHtml(plan) {
+    const gaps = (plan.bailleursManquants || []).filter(g => g.name);
+    if (!gaps.length) return '';
+    const list = gaps.map(g => `« ${esc(g.name)} » (${plural(g.lignes, 'ligne OPE', 'lignes OPE')}, ${plural(g.projets, 'projet écrit', 'projets écrits')})`).join(', ');
+    return `<br><b class="ih-info-inline">ⓘ Bailleur non noté pour ${gaps.length > 1 ? 'ces financeurs' : 'ce financeur'} (l'écriture n'est pas bloquée) :</b> ${list} ${gaps.length > 1 ? 'ne sont pas' : 'n\'est pas'} dans la table Grands programmes. Les projets sont écrits quand même, sans ${gaps.length > 1 ? 'eux' : 'lui'} comme bailleur : ajoute ${gaps.length > 1 ? 'les financeurs' : 'le financeur'} dans Grands programmes, ${gaps.length > 1 ? 'ils seront notés' : 'il sera noté'} au prochain import.`;
+  }
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${plan.bailleursInconnus && plan.bailleursInconnus.length ? `<br><b class="ih-warn-inline">⚠ ${plan.bailleursInconnus.length > 1 ? 'Financeurs absents' : 'Financeur absent'} de la table Grands programmes, non noté${plan.bailleursInconnus.length > 1 ? 's' : ''} comme bailleur :</b> ${plan.bailleursInconnus.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
@@ -1322,7 +1477,7 @@
     return String(value);
   }
 
-  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP']);
+  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE']);
   function montantsHtml() {
     const t = state.table, changes = K.amountChanges(t.plan);
     const names = new Map(t.rows.map(row => [row.key, row.entry.name]));
@@ -1566,7 +1721,10 @@
     if (e.colonneBailleur) add('Colonne « Bailleur » créée dans Lignes_OPE (liste de Grands programmes).');
     if (e.bailleurConverti) add(`Colonne « Bailleur » convertie en liste de Grands programmes (${plural(e.bailleurConverti, 'ligne reportée', 'lignes reportées')}).`);
     if (e.bailleursPerdus && e.bailleursPerdus.length) add(`Absents de Grands programmes, non reportés : ${e.bailleursPerdus.map(v => `« ${v} »`).join(', ')}.`, true);
-    if (e.bailleursInconnus && e.bailleursInconnus.length) add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »`).join(', ')} (à ajouter dans cette table).`, true);
+    if (e.bailleursInconnus && e.bailleursInconnus.length) {
+      const counted = new Map((e.bailleursManquants || []).map(g => [g.name, g]));
+      add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »${counted.has(v) ? ` (${plural(counted.get(v).lignes, 'ligne OPE', 'lignes OPE')})` : ''}`).join(', ')}. Ajoute-le dans cette table : il sera noté au prochain import.`, true);
+    }
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
@@ -2033,7 +2191,7 @@
       const textColumns = await ensureTextColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; // écriture partielle : les projets à régler ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
@@ -2206,18 +2364,19 @@
     return true;
   }
 
-  // Séances de Grist à créer (30/11/2026, Antoine : « validation manuelle en un clic, pas besoin d'une modale ») : un clic pose le choix (brouillon, annulable avec Ctrl+Z) ;
-  // la séance est créée à « Écrire », avec son instance si besoin. Une même séance (type + date) vaut pour tous les projets qui la partagent.
+  // Séances de Grist à créer : depuis le 01/12/2026 (Antoine : « juste créer les instances CTO auto, ne garder que si anomalie ») elles sont créées à « Écrire » sans validation quand l'instance est
+  // connue ; seul le choix de l'instance de Grist pour un nom inconnu (ou « Pas d'instance pour ce projet ») est un choix de tri : brouillon, annulable avec Ctrl+Z.
   function afterInstanceChoice(message) {
     state.ack = false; state.editing = null; state.editDraft = null;
     recompute(); render();
     if (message) flash(message);
   }
-  function validateSeances(keys, label) {
-    const list = keys.filter(key => key && !state.edits.get(key));
-    if (!list.length) return;
-    recordChoices(label, () => list.forEach(key => state.edits.set(key, '1')));
-    afterInstanceChoice(`${plural(list.length, 'séance sera créée', 'séances seront créées')} à « Écrire » (Ctrl+Z pour annuler).`);
+
+  // « Pas d'instance pour ce projet » (01/12/2026) : règle la case orange d'une instance qu'on ne veut pas rattacher ; le projet s'écrit sans. Un choix par projet, annulable.
+  function noInstance(rowKey, on) {
+    if (!rowKey) return;
+    recordChoices(on ? 'projet sans instance' : 'instance à rattacher', () => { if (on) state.edits.set(L.noInstanceKey(rowKey), '1'); else state.edits.delete(L.noInstanceKey(rowKey)); });
+    afterInstanceChoice(on ? 'Ce projet sera écrit sans instance rattachée (Ctrl+Z pour annuler).' : '');
   }
   function pickInstanceType(typeKey, id) {
     if (!typeKey || !id) return;
@@ -2226,8 +2385,8 @@
   }
   function newInstanceType(typeKey, nName, date) {
     if (!typeKey || !nName || !date) return;
-    recordChoices('instance et séance à créer', () => { state.edits.set(typeKey, 'new'); state.edits.set(L.SEANCE_NEW_PREFIX + 'n:' + nName + '|' + date, '1'); });
-    afterInstanceChoice('L\'instance et sa séance seront créées à « Écrire » (Ctrl+Z pour annuler).');
+    recordChoices('instance à créer', () => state.edits.set(typeKey, 'new'));
+    afterInstanceChoice('L\'instance et ses séances seront créées à « Écrire » (Ctrl+Z pour annuler).');
   }
   function onChange(event) {
     const target = event.target;
@@ -2245,6 +2404,8 @@
       recompute(); render();
     } else if (target.matches('[data-ih-all]')) {
       state.applyAll = target.checked;
+    } else if (target.matches('[data-ih-scope]')) {
+      state.scope = { id: state.editing, value: target.getAttribute('data-ih-scope') }; state.bulk = null;
     } else if (target.id === 'ih-fd-ack') {
       state.fdAck = target.checked;
       const write = $('ih-fd-write'); if (write) write.disabled = !target.checked || !state.fd || !state.fd.plan.actionCount;
@@ -2265,7 +2426,8 @@
 
   function goToNextAnomaly() {
     const root = $('ih-root');
-    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .c-bad')) : [];
+    // Les cases rouges ET orange (01/12/2026 : un projet n'est « À régler » que par elles) : sans cela « Prochaine » ne trouvait rien quand il ne restait que des écarts orange.
+    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .c-bad, .ih-grid .c-conf, .ih-grid .c-open')) : [];
     if (!bad.length) return;
     state.nextBad = state.nextBad % bad.length;
     const target = bad[state.nextBad++];
@@ -2293,6 +2455,7 @@
   function onClick(event) {
     const target = event.target;
     if (state.tools && !target.closest('.ih-tools')) closeTools();
+    if (state.colsMenu && !target.closest('.ih-cols')) closeCols();
     if (!target.closest('.ih-vol')) closeDrawers();
     if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
@@ -2306,6 +2469,15 @@
       return;
     }
     if (target.closest('[data-ih-info-close]')) { closeInfo(); return; }
+    // Colonne facultative : un clic déplie la case (tout le texte), un second la replie. Sélectionner du texte à la souris ne la plie pas.
+    const xc = target.closest('[data-ih-xc]');
+    if (xc && !target.closest('button')) {
+      if (global.getSelection && String(global.getSelection() || '').length) return;
+      const key = xc.getAttribute('data-ih-xc');
+      if (state.xOpen.has(key)) state.xOpen.delete(key); else state.xOpen.add(key);
+      render();
+      return;
+    }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
       // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.
@@ -2317,7 +2489,7 @@
     if (cell) {
       const id = cell.getAttribute('data-ih-cell');
       state.editing = state.editing === id ? null : id;
-      state.editDraft = null; state.info = null;
+      state.editDraft = null; state.info = null; state.scope = null; state.bulk = null;
       render();
       return;
     }
@@ -2329,9 +2501,12 @@
     }
     else if (button.hasAttribute('data-ih-notsame')) notSameProject(button.getAttribute('data-ih-notsame'));
     else if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
+    else if (button.hasAttribute('data-ih-bulk-yes')) applyEdit({ confirmed: true });
+    else if (button.hasAttribute('data-ih-bulk-one')) { state.scope = null; state.bulk = null; applyEdit({ single: true }); }
+    else if (button.hasAttribute('data-ih-bulk-no')) { state.bulk = null; render(); }
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
-    else if (button.hasAttribute('data-ih-seance-new')) validateSeances([button.getAttribute('data-ih-seance-new')], 'séance à créer');
-    else if (button.hasAttribute('data-ih-seances-all')) validateSeances(state.table.instance.create.map(item => item.key), 'séances à créer');
+    else if (button.hasAttribute('data-ih-inst-none')) noInstance(button.getAttribute('data-ih-inst-none'), true);
+    else if (button.hasAttribute('data-ih-inst-some')) noInstance(button.getAttribute('data-ih-inst-some'), false);
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
     else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
@@ -2342,6 +2517,17 @@
       const menu = $('ih-tools-menu'); if (menu) menu.hidden = !state.tools;
       button.setAttribute('aria-expanded', String(state.tools));
     }
+    else if (button.id === 'ih-cols-btn') {
+      state.colsMenu = !state.colsMenu;
+      const menu = $('ih-cols-menu'); if (menu) menu.hidden = !state.colsMenu;
+      button.setAttribute('aria-expanded', String(state.colsMenu));
+    }
+    else if (button.hasAttribute('data-ih-col')) {
+      const id = button.getAttribute('data-ih-col');
+      if (state.cols.has(id)) state.cols.delete(id); else state.cols.add(id);
+      saveCols(); state.editing = null; render();
+    }
+    else if (button.hasAttribute('data-ih-cols-none')) { state.cols.clear(); saveCols(); state.editing = null; render(); }
     else if (button.id === 'ih-pick') { closeTools(); ensureFileInput().click(); }
     else if (button.hasAttribute('data-ih-open-box')) { const id = button.getAttribute('data-ih-open-box'); state.tools = false; closeDrawers(); state.openBoxes.add(id); render(); }
     else if (button.hasAttribute('data-ih-close-box')) { const box = button.closest('[data-ih-box]'); if (box) box.open = false; }
@@ -2393,11 +2579,12 @@
   }
 
   function onKeydown(event) {
+    if (event.key === 'Escape' && state.colsMenu) { closeCols(); return; }
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
     else if (event.key === 'Escape' && state.info && !state.editing) { event.preventDefault(); closeInfo(); }
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
     else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button') && (event.target.tagName !== 'TEXTAREA' || event.ctrlKey || event.metaKey)) { event.preventDefault(); applyEdit(); } // dans un commentaire, Entrée passe à la ligne ; Ctrl+Entrée valide
-    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
+    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell], [data-ih-xc]')) event.target.click();
   }
 
   function onToggle(event) {

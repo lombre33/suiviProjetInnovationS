@@ -183,16 +183,18 @@
       assertFalse('Consomme_AE' in a);
     });
 
-    it('« Données UB Invest au » vient de la date de l\'envoi ; ni financeur, ni ligne budgétaire, ni dates d\'OPE, ni identifiant d\'envoi ne sont écrits sur Lignes_OPE', function () {
+    it('« Données UB Invest au » vient de la date de l\'envoi ; la fin de l\'OPE est la plus tardive de ses lignes ; ni financeur, ni ligne budgétaire, ni début d\'OPE, ni identifiant d\'envoi ne sont écrits sur Lignes_OPE', function () {
       nextId = 1;
       const a = L().aggregateOpe([row(T2, 'OPE-1', { Date_debut: UTC(2024, 3, 1), Date_fin: UTC(2025, 6, 30) }), row(T2, 'OPE-1', { Ligne_budgetaire: 'L2', Date_debut: UTC(2023, 9, 1), Date_fin: UTC(2026, 1, 31) })]);
       assertEqual(a.Date_maj_conso, UTC(2026, 11, 24));
-      ['Financeur', 'Ligne_budgetaire', 'Date_debut_OPE', 'Date_fin_OPE', 'Lot_maj', 'Consomme_CP'].forEach(id => assertFalse(id in a, id + ' ne doit pas être écrit'));
+      assertEqual(a.Date_fin_OPE, UTC(2026, 1, 31), '01/12/2026 (Antoine, fil Dashboard) : la fin de l\'OPE, la plus tardive de ses lignes de financement');
+      ['Financeur', 'Ligne_budgetaire', 'Date_debut_OPE', 'Lot_maj', 'Consomme_CP'].forEach(id => assertFalse(id in a, id + ' ne doit pas être écrit'));
     });
 
-    it('les colonnes de Lignes_OPE que l\'import écrit : 5 montants dont le Total CP consommé (colonne déjà là), 5 années, une date ; rien d\'autre', function () {
+    it('les colonnes de Lignes_OPE que l\'import écrit : 5 montants dont le Total CP consommé (colonne déjà là), 5 années, la fin de l\'OPE et la date des données ; rien d\'autre', function () {
       assertDeepEqual(L().AMOUNT_COLUMNS.map(col => col.id), ['Montant_attribue', 'Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026',
-        'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_maj_conso']);
+        'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_maj_conso']);
+      assertEqual(L().AMOUNT_COLUMNS.find(col => col.id === 'Date_fin_OPE').type, 'Date', 'colonne Date, comme le Dashboard la lit');
       assertEqual(L().CP_COLUMN, 'totalCPConsomme');
     });
   });
@@ -237,6 +239,24 @@
       assertEqual(update.fields.totalCPConsomme, 300); assertEqual(update.before.totalCPConsomme, 250);
       assertFalse('Consomme_AE' in update.fields, 'une valeur identique n\'est pas réécrite');
       assertEqual(update.fields.Date_maj_conso, UTC(2026, 11, 24)); assertEqual(update.before.Date_maj_conso, null);
+    });
+
+    it('fin de l\'OPE (01/12/2026, fil Dashboard) : écrite dans Lignes_OPE.Date_fin_OPE, la plus tardive des lignes de financement ; une fin identique n\'est pas réécrite ; une fin qui bouge n\'écrit que cette date', function () {
+      nextId = 1;
+      const created = plan({ journal: [row(T1, 'OPE-1', { Date_fin: UTC(2026, 6, 30) }), row(T1, 'OPE-1', { Financeur: 'IDEX', Date_fin: UTC(2027, 3, 31) })] });
+      const add = created.phase1.find(op => op.table === 'Lignes_OPE' && op.kind === 'add');
+      assertEqual(add.fields.Date_fin_OPE, UTC(2027, 3, 31), 'la plus tardive des deux lignes de financement');
+      assertEqual(created.neededAmounts, true, 'la colonne est créée par le widget avec les autres colonnes de montants');
+      const projets = [{ id: 10, Projet: 'Projet fictif', Acronyme: 'PF', Programme: 1, Ligne_OPE: ['L', 5] }];
+      const a = L().aggregateOpe([row(T2, 'OPE-1', { Date_fin: UTC(2027, 3, 31) })]);
+      const same = plan({ journal: [row(T2, 'OPE-1', { Date_fin: UTC(2027, 3, 31) })], projets, lignes: [Object.assign({ id: 5, N_OPE: 'OPE-1', installe_chez: 1 }, a)] });
+      assertEqual(same.phase1.filter(op => op.table === 'Lignes_OPE').length, 0, 'même fin : rien à écrire');
+      const moved = plan({ journal: [row(T2, 'OPE-1', { Date_fin: UTC(2028, 0, 31) })], projets, lignes: [Object.assign({ id: 5, N_OPE: 'OPE-1', installe_chez: 1 }, a)] });
+      const update = moved.phase1.find(op => op.table === 'Lignes_OPE' && op.id === 5);
+      assertEqual(update.fields.Date_fin_OPE, UTC(2028, 0, 31)); assertEqual(update.before.Date_fin_OPE, UTC(2027, 3, 31), 'la valeur d\'avant est gardée pour annuler');
+      assertDeepEqual(Object.keys(update.fields).filter(col => col !== 'Date_maj_conso'), ['Date_fin_OPE'], 'seule la fin change');
+      const noEnd = L().aggregateOpe([row(T1, 'OPE-1', { Date_fin: null })]);
+      assertFalse('Date_fin_OPE' in noEnd, 'une fin absente de l\'export n\'efface rien');
     });
 
     it('un deuxième envoi identique n\'écrit plus rien (ni date ni lot)', function () {
@@ -606,7 +626,7 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Écrit');
       assertIncludes(document.querySelector('.ih-banner').textContent, 'colonnes de montants créées dans Lignes_OPE');
       const added = window.__TEST_CALLS__.filter(call => call.type === 'AddColumn' && call.table === 'Lignes_OPE').map(call => call.colId);
-      assertDeepEqual(added, ['Montant_attribue', 'Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026', 'Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_maj_conso'],
+      assertDeepEqual(added, ['Montant_attribue', 'Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026', 'Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_maj_conso'],
         'seules les colonnes manquantes sont créées (pas totalCPConsomme, déjà là) : ' + added.join(', '));
       const firstWrite = window.__TEST_CALLS__.findIndex(call => ['AddRecord', 'UpdateRecord'].includes(call.type) && call.table === 'Lignes_OPE');
       assertTrue(window.__TEST_CALLS__.findIndex(call => call.colId === 'Consomme_AE') < firstWrite, 'les colonnes existent avant la première écriture');
