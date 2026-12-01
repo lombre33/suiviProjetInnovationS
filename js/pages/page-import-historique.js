@@ -801,13 +801,16 @@
   function instanceTitle(cell) {
     const m = instanceInfoOf(cell);
     if (!m) return '';
+    if (cell.none) return `Tu as choisi de ne pas rattacher d'instance à ce projet (« ${m.name} », ${dateFr(m.date)}). Clique pour revenir dessus.`;
     if (cell.pending === 'partial') return m.why;
-    if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance ou la créer.`;
-    return `La séance « ${m.typeName} » du ${dateFr(m.date)} n'existe pas dans Grist. Clique pour la créer en un clic.`;
+    const wait = cell.toSettle ? ' Le projet reste « À régler » tant que ce n\'est pas tranché.' : '';
+    if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance, la créer ou ne rien rattacher.${wait}`;
+    return `La séance « ${m.typeName} » du ${dateFr(m.date)} n'existe pas dans Grist. Clique pour la créer en un clic (ou ne rien rattacher).${wait}`;
   }
   function cellInner(cell) {
     if (cell.v == null || cell.v === '') {
       // Instance rattachée : ce que l'export dit quand la séance n'est pas (encore) dans Grist ; un clic sur la case ouvre le panneau qui la crée.
+      if (cell.kind === 'inst' && cell.none) return `<span class="v ih-faint" title="${esc(instanceTitle(cell))}">sans instance</span>`;
       if (cell.kind === 'inst' && cell.pending) return `<span class="v ih-pend" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
       return '<span class="v ih-faint">—</span>';
     }
@@ -830,7 +833,7 @@
     ? `<button type="button" class="ih-bubble-btn${state.info === row.key ? ' is-on' : ''}" data-ih-info="${esc(row.key)}" aria-label="Description et commentaire UB Invest de ${esc(row.entry.name)}" aria-expanded="${state.info === row.key}" title="Description et commentaire d'UB Invest (clic)">ⓘ</button>` : '');
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id, info = kind === 'name' && hasInfo(row);
-    return `<td class="c c-${cell.state}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
+    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
   }
   const bubbleEl = () => $('ih-bubble');
   function bubbleHtml() {
@@ -1103,12 +1106,18 @@
         facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
           + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
           + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
-        if (cell.pending === 'partial') problem = m.why;
+        if (cell.none) problem = 'Ce projet n\'aura pas d\'instance rattachée : il peut être écrit comme cela.';
+        else if (cell.pending === 'partial') problem = m.why;
         else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis dans la liste l'instance de Grist qui correspond.`;
         else if (cell.pending === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas dans Grist.`;
         else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » sera créée à « Écrire » (annulable).`;
         const sameKey = item => item.key === m.key;
-        if (cell.pending === 'create') {
+        const noneBtn = cell.none
+          ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-some="${esc(row.key)}">Rattacher quand même une instance</button><span class="ih-muted">Annulable (Ctrl+Z).</span></div>`
+          : (cell.pending === 'type' || cell.pending === 'create')
+            ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-none="${esc(row.key)}">Pas d'instance pour ce projet</button><span class="ih-muted">Le projet est écrit sans instance rattachée · annulable (Ctrl+Z).</span></div>` : '';
+        if (cell.none) extra = noneBtn;
+        else if (cell.pending === 'create') {
           const item = summary.create.find(sameKey), many = item ? item.projects.length : 1;
           extra = `<div class="ih-edit-create"><button type="button" class="btn btn-primary" data-ih-seance-new="${esc(m.key)}">+ ${m.newType ? `Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance` : `Créer la séance « ${esc(shortLabel(m.typeName, 28))} »`} du ${esc(dateFr(m.date))}</button><span class="ih-muted">En un clic, sans fenêtre ${many > 1 ? `· vaut pour ${many} projets ` : ''}· écrite à « Écrire », annulable (Ctrl+Z).</span></div>`;
         } else if (cell.pending === 'type') {
@@ -1120,6 +1129,7 @@
           typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; la séance (la date) se rattache ensuite projet par projet, et se crée d'un clic si elle n'existe pas.</p>`
             + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">Aucune ne convient : créer l'instance « ${esc(shortLabel(m.name, 24))} »</button><span class="ih-muted">Avec sa séance du ${esc(dateFr(m.date))} ; un clic, annulable (Ctrl+Z).</span></div>`;
         }
+        if (!cell.none && noneBtn) { if (cell.pending === 'create') extra += noneBtn; else typeAfter += noneBtn; }
       }
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
@@ -1406,9 +1416,17 @@
     return `<span class="ih-hist"><button type="button" class="ih-hbtn" id="ih-hist-undo" title="${esc(undoTitle)}" aria-label="Annuler la dernière correction"${past.length ? '' : ' disabled'}>↶</button><button type="button" class="ih-hbtn" id="ih-hist-redo" title="${esc(redoTitle)}" aria-label="Rétablir la correction annulée"${future.length ? '' : ' disabled'}>↷</button></span>`;
   }
 
+  // Financeurs de l'export absents de la table Grands programmes (01/12/2026, Antoine : « le truc en orange, c'est forcément dans les projets à régler ? pas dans ceux qui seront écrits ? ») :
+  // ce n'est PAS un écart de case (donc pas orange, jamais « À régler »), c'est une information sur les projets ÉCRITS : on dit combien, et comment noter le bailleur.
+  function bailleurGapHtml(plan) {
+    const gaps = (plan.bailleursManquants || []).filter(g => g.name);
+    if (!gaps.length) return '';
+    const list = gaps.map(g => `« ${esc(g.name)} » (${plural(g.lignes, 'ligne OPE', 'lignes OPE')}, ${plural(g.projets, 'projet écrit', 'projets écrits')})`).join(', ');
+    return `<br><b class="ih-info-inline">ⓘ Bailleur non noté pour ${gaps.length > 1 ? 'ces financeurs' : 'ce financeur'} (l'écriture n'est pas bloquée) :</b> ${list} ${gaps.length > 1 ? 'ne sont pas' : 'n\'est pas'} dans la table Grands programmes. Les projets sont écrits quand même, sans ${gaps.length > 1 ? 'eux' : 'lui'} comme bailleur : ajoute ${gaps.length > 1 ? 'les financeurs' : 'le financeur'} dans Grands programmes, ${gaps.length > 1 ? 'ils seront notés' : 'il sera noté'} au prochain import.`;
+  }
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${plan.bailleursInconnus && plan.bailleursInconnus.length ? `<br><b class="ih-warn-inline">⚠ ${plan.bailleursInconnus.length > 1 ? 'Financeurs absents' : 'Financeur absent'} de la table Grands programmes, non noté${plan.bailleursInconnus.length > 1 ? 's' : ''} comme bailleur :</b> ${plan.bailleursInconnus.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
@@ -1709,7 +1727,10 @@
     if (e.colonneBailleur) add('Colonne « Bailleur » créée dans Lignes_OPE (liste de Grands programmes).');
     if (e.bailleurConverti) add(`Colonne « Bailleur » convertie en liste de Grands programmes (${plural(e.bailleurConverti, 'ligne reportée', 'lignes reportées')}).`);
     if (e.bailleursPerdus && e.bailleursPerdus.length) add(`Absents de Grands programmes, non reportés : ${e.bailleursPerdus.map(v => `« ${v} »`).join(', ')}.`, true);
-    if (e.bailleursInconnus && e.bailleursInconnus.length) add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »`).join(', ')} (à ajouter dans cette table).`, true);
+    if (e.bailleursInconnus && e.bailleursInconnus.length) {
+      const counted = new Map((e.bailleursManquants || []).map(g => [g.name, g]));
+      add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »${counted.has(v) ? ` (${plural(counted.get(v).lignes, 'ligne OPE', 'lignes OPE')})` : ''}`).join(', ')}. Ajoute-le dans cette table : il sera noté au prochain import.`, true);
+    }
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
@@ -2176,7 +2197,7 @@
       const textColumns = await ensureTextColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; // écriture partielle : les projets à régler ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
@@ -2362,6 +2383,12 @@
     recordChoices(label, () => list.forEach(key => state.edits.set(key, '1')));
     afterInstanceChoice(`${plural(list.length, 'séance sera créée', 'séances seront créées')} à « Écrire » (Ctrl+Z pour annuler).`);
   }
+  // « Pas d'instance pour ce projet » (01/12/2026) : règle la case orange d'une instance qu'on ne veut pas rattacher ; le projet s'écrit sans. Un choix par projet, annulable.
+  function noInstance(rowKey, on) {
+    if (!rowKey) return;
+    recordChoices(on ? 'projet sans instance' : 'instance à rattacher', () => { if (on) state.edits.set(L.noInstanceKey(rowKey), '1'); else state.edits.delete(L.noInstanceKey(rowKey)); });
+    afterInstanceChoice(on ? 'Ce projet sera écrit sans instance rattachée (Ctrl+Z pour annuler).' : '');
+  }
   function pickInstanceType(typeKey, id) {
     if (!typeKey || !id) return;
     recordChoices('instance de Grist', () => state.edits.set(typeKey, String(id)));
@@ -2410,7 +2437,8 @@
 
   function goToNextAnomaly() {
     const root = $('ih-root');
-    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .c-bad')) : [];
+    // Les cases rouges ET orange (01/12/2026 : un projet n'est « À régler » que par elles) : sans cela « Prochaine » ne trouvait rien quand il ne restait que des écarts orange.
+    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .c-bad, .ih-grid .c-conf, .ih-grid .c-open')) : [];
     if (!bad.length) return;
     state.nextBad = state.nextBad % bad.length;
     const target = bad[state.nextBad++];
@@ -2490,6 +2518,8 @@
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
     else if (button.hasAttribute('data-ih-seance-new')) validateSeances([button.getAttribute('data-ih-seance-new')], 'séance à créer');
     else if (button.hasAttribute('data-ih-seances-all')) validateSeances(state.table.instance.create.map(item => item.key), 'séances à créer');
+    else if (button.hasAttribute('data-ih-inst-none')) noInstance(button.getAttribute('data-ih-inst-none'), true);
+    else if (button.hasAttribute('data-ih-inst-some')) noInstance(button.getAttribute('data-ih-inst-some'), false);
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
     else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
