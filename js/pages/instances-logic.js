@@ -72,6 +72,18 @@
     const m = /^(\d{1,2}):(\d{2})/.exec(String(t));
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
   }
+  // Heure tapée à la main (01/12/2026, heure de début d'une séance) → « HH:MM », ou null si elle n'est pas lisible. Accepte 10:50, 10h50, 10.50, 1050, 930, 9h, 9 ;
+  // refuse 25:00, 10:75, 9h5 (minutes sur deux chiffres), du texte.
+  function parseClock(t) {
+    const s = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, '');
+    let h, mi;
+    let m = /^(\d{1,2})[:h.](\d{2})$/.exec(s);
+    if (m) { h = Number(m[1]); mi = Number(m[2]); }
+    else if ((m = /^(\d{1,2})h?$/.exec(s))) { h = Number(m[1]); mi = 0; }
+    else if ((m = /^(\d{1,2})(\d{2})$/.exec(s))) { h = Number(m[1]); mi = Number(m[2]); }
+    else return null;
+    return h <= 23 && mi <= 59 ? String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0') : null;
+  }
   function hhmm(n) {
     const total = Math.max(0, Math.round(n));
     return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
@@ -480,7 +492,7 @@
   const api = {
     findCompositionTable, detectComposition, matchesSearch, gradeKind, sortGuests, nextGuestTri, GUEST_TRI, hasAnswered, repVisibility,
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
-    toMin, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
+    toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
     schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
