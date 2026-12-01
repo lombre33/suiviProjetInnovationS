@@ -25,15 +25,16 @@
   // Colonnes de Lignes_OPE écrites par l'import UB Invest, montrées en LECTURE SEULE dans la fiche (Antoine, 01/12/2026 : « la modale OPE affiche les éléments
   // nouvellement créés dans la table OPE »). Rien ne s'y écrit depuis le widget : seul l'import les alimente (contrôle de gestion). Une colonne absente de la
   // ligne (pas encore créée par l'import) n'est pas montrée.
-  const UB_FIELDS = [
+  // Textes et dates (liste sous le titre), puis deux tableaux : AE / CP × attribué, consommé, disponible ; attribué par année.
+  const UB_META = [
     ['N_OPE_LibelleOperation', 'Libellé de l\'opération', 'text', true],
-    ['Bailleur', 'Bailleur', 'list'], ['Reverse_a', 'Reversé à', 'structure'], ['Date_fin_OPE', 'Date de fin de l\'OPE', 'date'],
-    ['Montant_attribue', 'Montant attribué (AE)', 'money'], ['Consomme_AE', 'Consommé AE', 'money'],
-    ['totalCPConsomme', 'Consommé CP', 'money'], ['Disponible_AE', 'Disponible AE', 'money'], ['Disponible_CP', 'Disponible CP', 'money'],
-    ['Attribue_2022', 'Attribué 2022', 'money'], ['Attribue_2023', 'Attribué 2023', 'money'], ['Attribue_2024', 'Attribué 2024', 'money'],
-    ['Attribue_2025', 'Attribué 2025', 'money'], ['Attribue_2026', 'Attribué 2026', 'money'],
-    ['Date_maj_conso', 'Données UB Invest au', 'date']
+    ['Bailleur', 'Bailleur', 'list'], ['Reverse_a', 'Reversé à', 'structure'], ['Date_fin_OPE', 'Date de fin de l\'OPE', 'date'], ['Date_maj_conso', 'Données UB Invest au', 'date']
   ];
+  const UB_AMOUNTS = [ // [libellé de ligne, attribué, consommé, disponible]
+    ['AE', 'Montant_attribue', 'Consomme_AE', 'Disponible_AE'],
+    ['CP', null, 'totalCPConsomme', 'Disponible_CP']
+  ];
+  const UB_YEARS = [2022, 2023, 2024, 2025, 2026];
   const isEmpty = value => value == null || value === '' || (Array.isArray(value) && value.filter(item => item !== 'L').length === 0);
   function formatUb(value, kind) {
     if (isEmpty(value)) return '—';
@@ -62,21 +63,37 @@
       cell.textContent = items.map(item => (typeof item === 'number' ? names.get(item) : text(item))).filter(Boolean).join(', ') || '—';
     }).catch(() => { cell.textContent = '—'; });
   }
+  const hasCol = (existing, colId) => !!colId && Object.prototype.hasOwnProperty.call(existing, colId);
+  const colHelp = colId => (global.CoreGrist && typeof global.CoreGrist.getColumnDescription === 'function' ? global.CoreGrist.getColumnDescription('Lignes_OPE', colId) : '') || '';
+  // Cellule d'un tableau : la valeur de la colonne (lecture seule), ou « — » quand la colonne n'existe pas (l'import ne l'a pas encore créée).
+  function ubCell(existing, colId, kind) {
+    if (!hasCol(existing, colId)) return `<td class="is-na" title="${esc(colId ? 'Colonne pas encore créée par l\'import UB Invest' : 'UB Invest ne donne pas d\'attribué en CP, seulement en AE')}">—</td>`;
+    const help = colHelp(colId);
+    return `<td data-ub-col="${esc(colId)}"${help ? ` title="${esc(help)}"` : ''}>${esc(formatUb(existing[colId], kind))}</td>`;
+  }
   function ubSection(existing) {
-    const present = UB_FIELDS.filter(([colId]) => Object.prototype.hasOwnProperty.call(existing, colId));
-    if (!present.length) return null;
+    const meta = UB_META.filter(([colId]) => hasCol(existing, colId));
+    const amounts = UB_AMOUNTS.some(row => row.slice(1).some(colId => hasCol(existing, colId)));
+    const years = UB_YEARS.filter(year => hasCol(existing, `Attribue_${year}`));
+    if (!meta.length && !amounts && !years.length) return null;
     const box = document.createElement('div');
     box.className = 'cp-full cp-ub';
-    box.innerHTML = '<h3 class="cp-ro-title">Données de l\'import UB Invest</h3><small class="cp-hint">Lecture seule : seul l\'import UB Invest écrit ces colonnes (contrôle de gestion).</small><div class="cp-grid cp-ub-grid"></div>';
-    const grid = box.querySelector('.cp-ub-grid');
-    present.forEach(([colId, label, kind, full]) => {
-      const field = document.createElement('div');
-      field.className = `cp-field${full ? ' cp-full' : ''}`;
-      field.innerHTML = `<label>${esc(label)}</label><div class="cp-ro" data-ub-col="${esc(colId)}">${esc(formatUb(existing[colId], kind))}</div>`;
-      withHelp(field.querySelector('label'), colId);
-      if (colId === 'Bailleur') fillBailleurNames(field.querySelector('.cp-ro'), existing[colId]);
-      grid.appendChild(field);
-    });
+    let html = '<h3 class="cp-ro-title">Données de l\'import UB Invest</h3><small class="cp-hint">Lecture seule : seul l\'import UB Invest écrit ces colonnes (contrôle de gestion).</small>';
+    if (meta.length) {
+      html += `<dl class="cp-ub-meta">${meta.map(([colId, label, kind, full]) => `<div${full ? ' class="is-wide"' : ''}><dt>${esc(label)}</dt><dd data-ub-col="${esc(colId)}">${esc(formatUb(existing[colId], kind))}</dd></div>`).join('')}</dl>`;
+    }
+    if (amounts) {
+      html += '<table class="cp-ub-table"><thead><tr><th scope="col"></th><th scope="col">Attribué</th><th scope="col">Consommé</th><th scope="col">Disponible</th></tr></thead><tbody>' +
+        UB_AMOUNTS.map(([label, att, cons, avail]) => `<tr><th scope="row">${esc(label)}</th>${ubCell(existing, att, 'money')}${ubCell(existing, cons, 'money')}${ubCell(existing, avail, 'money')}</tr>`).join('') + '</tbody></table>';
+    }
+    if (years.length) {
+      html += `<table class="cp-ub-table"><thead><tr><th scope="col"></th>${years.map(year => `<th scope="col">${year}</th>`).join('')}</tr></thead>` +
+        `<tbody><tr><th scope="row">Attribué (AE)</th>${years.map(year => ubCell(existing, `Attribue_${year}`, 'money')).join('')}</tr></tbody></table>`;
+    }
+    box.innerHTML = html;
+    if (hasCol(existing, 'Bailleur')) fillBailleurNames(box.querySelector('[data-ub-col="Bailleur"]'), existing.Bailleur);
+    // Bulles d'aide (description de la colonne) : sur les libellés de la liste ; dans les tableaux, c'est la bulle de survol de la cellule.
+    box.querySelectorAll('.cp-ub-meta > div').forEach(item => withHelp(item.querySelector('dt'), item.querySelector('dd').dataset.ubCol));
     return box;
   }
 
@@ -119,7 +136,7 @@
     // triée par Acronyme pour rester facilement repérable dans une liste potentiellement longue.
     const structures = rows('Structures').slice().sort((a, b) => text(a.Acronyme).localeCompare(text(b.Acronyme), 'fr'));
     const structureWrap = document.createElement('div');
-    structureWrap.className = 'cp-field cp-full';
+    structureWrap.className = 'cp-field cp-full cp-half-wide';
     structureWrap.innerHTML = `<label for="cpo-structure">Installée chez</label><select id="cpo-structure"><option value="">— Sélectionner —</option>${structures.map(s => `<option value="${esc(s.id)}">${esc(text(s.Acronyme))}</option>`).join('')}</select>`;
     structureWrap.insertAdjacentHTML('beforeend', '<small class="cp-hint">Structure où la ligne est ou sera ouverte.</small>');
     withHelp(structureWrap.querySelector('label'), 'installe_chez');
@@ -140,7 +157,7 @@
     // Type de la ligne (Reversement / RH / Projet) : facultatif. La colonne Type_ligne_OPE est créée par le widget au premier enregistrement qui en
     // a besoin ; tant qu'aucun type n'est choisi, rien n'est créé ni écrit.
     const typeWrap = document.createElement('div');
-    typeWrap.className = 'cp-field cp-full';
+    typeWrap.className = 'cp-field cp-full cp-half-wide';
     typeWrap.innerHTML = `<label for="cpo-type">Type de ligne OPE</label><select id="cpo-type"><option value="">— Non précisé —</option>${global.CoreOpes.LINE_TYPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>`;
     typeWrap.insertAdjacentHTML('beforeend', '<small class="cp-hint">Reversement, RH ou Projet.</small>');
     withHelp(typeWrap.querySelector('label'), global.CoreOpes.LINE_TYPE_COLUMN);
@@ -150,7 +167,7 @@
 
     // Les montants et dates de l'import (lecture seule), seulement pour une ligne existante.
     const ub = existing ? ubSection(existing) : null;
-    if (ub) form.appendChild(ub);
+    if (ub) { form.appendChild(ub); modal.classList.add('cp-ope-wide'); } // plus large : les montants sont en tableaux
 
     const close = () => modal.remove();
     modal.querySelector('[data-cp-close]').onclick = close;

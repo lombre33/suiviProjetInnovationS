@@ -829,12 +829,13 @@ sera ouverte (`installe_chez`) est acceptée ; le widget l'affiche « N° à ven
 lues par le widget ; `Projets.Ligne_OPE_installe_chez` (formule) sert encore à l'onglet
 Installation de la page To Do.
 
-**Données de l'import UB Invest dans la modale** (01/12/2026, Antoine : « la modale OPE affiche les éléments nouvellement créés dans la table OPE ») : en modification (pas à
-la création), la modale montre sous « Installée chez » un bloc **« Données de l'import UB Invest », en lecture seule** (`js/components/ope-modal.js`, `UB_FIELDS`) : libellé de
-l'opération, bailleur (noms lus dans `Grands_Programmes`), reversé à (acronyme de la structure), date de fin de l'OPE, montant attribué (AE), consommé AE et CP, disponible AE et CP,
-attribué 2022 à 2026, « Données UB Invest au ». Seules les colonnes **présentes dans la table** sont montrées (une colonne que l'import n'a pas encore créée n'apparaît pas ; une
-colonne créée mais vide s'affiche « — ») ; aucune n'est un champ de saisie, l'enregistrement n'écrit toujours que `N_OPE` et `installe_chez`. Une bulle « ? » donne la description
-de la colonne. Autre colonne importée plus tard : l'ajouter à `UB_FIELDS`. La modale s'ouvre aussi d'un clic sur le N° OPE dans le Dashboard.
+**Données de l'import UB Invest dans la modale** (01/12/2026, Antoine : « la modale OPE affiche les éléments nouvellement créés dans la table OPE », puis « sous forme d'un tableau et modale plus large ») : en modification (pas à
+la création), la modale s'élargit (classe `cp-ope-wide`, 760 px ; « Installée chez » et « Type » côte à côte) et montre sous le type un bloc **« Données de l'import UB Invest », en lecture seule** (`js/components/ope-modal.js`,
+`UB_META`, `UB_AMOUNTS`, `UB_YEARS`) : une liste (libellé de l'opération, bailleur par ses noms lus dans `Grands_Programmes`, reversé à par l'acronyme de la structure, date de fin de l'OPE, « Données UB Invest au »), un
+**tableau AE / CP × attribué, consommé, disponible** (attribué CP = « — » : UB Invest ne donne que l'attribué en AE) et un **tableau de l'attribué par année** (2022 à 2026). Seules les colonnes **présentes dans la table** sont
+montrées (une colonne que l'import n'a pas encore créée donne une cellule « — » dans un tableau, rien dans la liste ; une colonne créée mais vide s'affiche « — ») ; rien n'est un champ de saisie, l'enregistrement n'écrit toujours
+que `N_OPE` et `installe_chez`. La description de la colonne est la bulle de survol de la cellule (bulle « ? » sur les libellés de la liste). Autre colonne importée plus tard : l'ajouter à `UB_META` / `UB_AMOUNTS` / `UB_YEARS`.
+La modale s'ouvre aussi d'un clic sur le N° OPE dans le Dashboard.
 
 ## Installation des fonds (12/11/2026)
 
@@ -1051,6 +1052,7 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   - **Pourcentages sans arrondi trompeur** (01/12/2026, Antoine : 9 994 € sur 10 000 € s'affichaient « 100 % » : « en compta ce n'est pas rien ») : `DashboardLogic.pctLabel` n'affiche 0 % ou
     100 % que si c'est exact ; un euro consommé donne « <1 % », 99,5 % à 99,99 % donne « >99 % », juste au-dessus de l'attribué « >100 % » ; partout (liste, total, graphiques, alertes).
     La barre montre au moins un trait dès qu'il y a du consommé.
+    Un **vrai 100 %** (consommé = attribué au centime, `DashboardLogic.isFull`) : le texte du pourcentage passe en vert (`--success`), discrètement, sans pastille ni bulle.
 - Pas dans cette version : export.
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)

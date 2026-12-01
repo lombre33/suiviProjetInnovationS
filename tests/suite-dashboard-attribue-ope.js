@@ -226,9 +226,11 @@
       const lignes = [
         { id: 1, N_OPE: 'OPE-OK', totalCPConsomme: 400, Montant_attribue: 1000, Attribue_2026: 1000 },
         { id: 2, N_OPE: 'OPE-DEP', totalCPConsomme: 1500, Montant_attribue: 1000, Attribue_2026: 1000 },
-        { id: 3, N_OPE: 'OPE-ZERO', totalCPConsomme: 900, Montant_attribue: 0 }
+        { id: 3, N_OPE: 'OPE-ZERO', totalCPConsomme: 900, Montant_attribue: 0 },
+        { id: 4, N_OPE: 'OPE-PLEIN', totalCPConsomme: 5000, Montant_attribue: 5000, Attribue_2026: 5000 },
+        { id: 5, N_OPE: 'OPE-PRESQUE', totalCPConsomme: 4994, Montant_attribue: 5000, Attribue_2026: 5000 }
       ];
-      const projets = [p(1, 'SOUS', { Ligne_OPE: ['L', 1] }), p(2, 'DEPASSE', { Ligne_OPE: ['L', 2] }), p(3, 'SANSATTR', { Ligne_OPE: ['L', 3] })];
+      const projets = [p(1, 'SOUS', { Ligne_OPE: ['L', 1] }), p(2, 'DEPASSE', { Ligne_OPE: ['L', 2] }), p(3, 'SANSATTR', { Ligne_OPE: ['L', 3] }), p(4, 'PLEIN', { Ligne_OPE: ['L', 4] }), p(5, 'PRESQUE', { Ligne_OPE: ['L', 5] })];
       await load(projets, lignes, [], null);
       const pp = acr => prow(acr).querySelector('.db-pp');
       assertTrue(!pp('SOUS').classList.contains('is-warn'), 'consommé sous l\'attribué : pas d\'alerte');
@@ -237,7 +239,14 @@
       assertTrue(pp('SANSATTR').classList.contains('is-warn'), 'attribué à 0 avec du consommé : orange aussi');
       assertEqual(pp('SANSATTR').textContent, '—');
       assertIncludes(norm(pp('SANSATTR').title), 'rien n\'est attribué');
-      assertTrue(list().querySelector('.db-totalrow .db-pp').classList.contains('is-warn'), 'le total de la liste (2 800 consommés pour 2 000 attribués) l\'est aussi');
+      assertTrue(list().querySelector('.db-totalrow .db-pp').classList.contains('is-warn'), 'le total de la liste (dépassements) l\'est aussi');
+      // Un vrai 100 % : juste le texte en vert, sans bulle ; 4 994 € sur 5 000 € n'est pas un 100 %.
+      assertEqual(pp('PLEIN').textContent, '100 %');
+      assertTrue(pp('PLEIN').classList.contains('is-full') && !pp('PLEIN').classList.contains('is-warn'), 'consommé = attribué : vert, pas orange');
+      assertEqual(pp('PLEIN').title, '', 'pas de bulle');
+      assertEqual(pp('PRESQUE').textContent, '>99 %');
+      assertTrue(!pp('PRESQUE').classList.contains('is-full') && !pp('PRESQUE').classList.contains('is-warn'), 'il manque 6 € : ni vert ni orange');
+      assertTrue(L().isFull(5000, 5000) && !L().isFull(4994, 5000) && !L().isFull(0, 0) && !L().isFull(5001, 5000), 'isFull : exact au centime, attribué > 0');
       assertTrue(L().exceeds(1001, 1000) === false && L().exceeds(1002, 1000) === true && L().exceeds(0, 0) === false && L().exceeds(5, 0) === true, 'tolérance de 1 €, attribué à 0 compris');
       unload();
     });
