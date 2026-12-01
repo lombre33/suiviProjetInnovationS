@@ -937,7 +937,7 @@
     it('le statut d\'un projet : choisir un projet de Grist, en créer un, ou l\'écarter ; « Autre projet… » attend le choix', async function () {
       await setup();
       openCell(KEY.gamma + '|status');
-      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Créer une ligne fille (prolongation, réattribution) d\'un projet de Grist…', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
+      assertDeepEqual(Array.from(inEl(KEY.gamma + '|status').options).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Gamma (GAMMA) (90 %)', 'Créer un nouveau projet', 'Créer une ligne fille (prolongation, réattribution)…', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…']);
       assertTrue(byId('ih-edit').querySelector('.ih-edit-other').hidden, 'la liste de tous les projets reste cachée');
       pickIn(KEY.gamma + '|status', 'p:12'); okEdit();
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'mod', 'confirmé : le projet est complété');
@@ -984,6 +984,24 @@
       fixCell(key + '|s|OPE-DEL-1', '__none');
       assertEqual(P().state.table.rows[0].state, 'tbd', 'toujours à confirmer : aucune piste à valider');
       assertEqual(P().state.decisions.get(key), undefined);
+    });
+
+    it('« À confirmer » par le nom : la case Statut pose une question courte (pas un diagnostic), la fenêtre explique le souci puis ce qu\'il faut faire, sans rouge ni liste de types qui mange la place (01/12/2026)', async function () {
+      await setup();
+      const status = rowOfName('GAMMA - Projet Gamma financé').querySelector('td.s1.st');
+      assertIncludes(status.querySelector('small').textContent, 'même projet que « Projet Gamma »');
+      assertTrue(status.querySelector('small').textContent.length < 60, 'le texte tient dans la colonne sans la grandir');
+      assertIncludes(status.getAttribute('title'), 'Tant que ce n\'est pas décidé, ce projet n\'est pas écrit');
+      openCell(KEY.gamma + '|status');
+      const panel = byId('ih-edit');
+      assertEqual(panel.querySelector('.ih-edit-title').textContent, 'Quel projet de Grist ?');
+      assertFalse(!!panel.querySelector('.ih-edit-problem'), 'pas de bandeau rouge : ce n\'est pas une erreur de l\'export');
+      const ask = panel.querySelector('.ih-edit-ask').textContent;
+      assertIncludes(ask, 'Le souci'); assertIncludes(ask, 'À faire'); assertIncludes(ask, 'Projet Gamma');
+      assertIncludes(ask, 'aucun N° OPE ni N° de décision de l\'export n\'est déjà dans ce projet');
+      assertIncludes(ask, 'Créer un nouveau projet');
+      const type = panel.querySelector('[data-ih-type="rowtype"]');
+      assertFalse(type.hasAttribute('size'), 'le type d\'une ligne est une liste à une ligne, pas 9 lignes');
     });
 
     it('écriture partielle (30/11/2026, Antoine : « oui ») : « Écrire » reste actif tant qu\'un projet est prêt, même s\'il reste du rouge ; la fenêtre dit combien de projets ne seront pas écrits ; la case « relu » reste obligatoire ; rien n\'est écrit avant le clic', async function () {
@@ -1951,6 +1969,60 @@
   // ===========================================================================================================
   describe('Import historique — brouillon de tri : les choix sont enregistrés tant que « Écrire » n\'a pas été cliqué (24/11/2026)', function () {
     const LS = 'suiviProjetInnovationS:importBrouillon';
+    it('rétroactif (01/12/2026, Antoine : « la première colonne en erreur n\'a pas été corrigée rétroactivement ») : un brouillon enregistré avec une case corrigée mais sans accord sur la piste confirme la piste à la réouverture', async function () {
+      await setup();
+      // Brouillon d'avant la règle « corriger une case = accord » : la correction est là, aucune décision.
+      P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
+      assertEqual(P().state.decisions.get(KEY.gamma), undefined);
+      await P().flushDraft();
+      localStorage.removeItem(LS);
+      await reload(false);
+      const decision = P().state.decisions.get(KEY.gamma);
+      assertDeepEqual({ mode: decision.mode, projectId: decision.projectId, confirmed: decision.confirmed }, { mode: 'project', projectId: 12, confirmed: true });
+      assertTrue(rowState('GAMMA - Projet Gamma financé') !== 'tbd', 'plus « à confirmer » dès l\'ouverture');
+      assertFalse(rowOfName('GAMMA - Projet Gamma financé').querySelector('td.s1.st').classList.contains('c-bad'), 'le Statut n\'est plus rouge');
+      await P().flushDraft();
+      await reload(false);
+      assertEqual(P().state.decisions.get(KEY.gamma).projectId, 12, 'la décision est enregistrée avec le brouillon');
+    });
+
+    it('rétroactif : un choix déjà fait (écarter) n\'est pas remplacé par la confirmation de la piste', async function () {
+      await setup();
+      P().state.decisions.set(KEY.gamma, { mode: 'skip' });
+      P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
+      await P().flushDraft();
+      localStorage.removeItem(LS);
+      await reload(false);
+      assertEqual(P().state.decisions.get(KEY.gamma).mode, 'skip', 'le choix de l\'utilisateur prime');
+      assertEqual(rowState('GAMMA - Projet Gamma financé'), 'skip');
+    });
+
+    it('la fenêtre d\'édition se déplace par son en-tête (glisser où l\'on veut pour lire les colonnes derrière) ; elle y reste, double-clic la remet sous la case, la fermer oublie la position', async function () {
+      await setup();
+      openCell(KEY.alpha + '|name');
+      const panel = byId('ih-edit'), head = panel.querySelector('[data-ih-drag]');
+      assertTrue(!!head, 'l\'en-tête est la poignée');
+      const home = { left: panel.style.left, top: panel.style.top };
+      const fire = (target, type, x, y) => target.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 7 }));
+      const box = panel.getBoundingClientRect();
+      fire(head, 'pointerdown', box.left + 40, box.top + 10);
+      fire(window, 'pointermove', box.left + 240, box.top + 150);
+      fire(window, 'pointerup', box.left + 240, box.top + 150);
+      assertEqual(parseInt(panel.style.left, 10), Math.round(box.left + 200), 'décalée de 200 px vers la droite');
+      assertEqual(parseInt(panel.style.top, 10), Math.round(box.top + 140), 'et de 140 px vers le bas');
+      assertTrue(panel.classList.contains('is-moved'));
+      // un autre rendu (choisir une valeur) ne la ramène pas sous la case
+      const moved = { left: panel.style.left, top: panel.style.top };
+      window.dispatchEvent(new Event('resize'));
+      assertEqual(panel.style.left + '|' + panel.style.top, moved.left + '|' + moved.top, 'un redimensionnement ne la ramène pas sous la case');
+      head.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      assertEqual(panel.style.left + '|' + panel.style.top, home.left + '|' + home.top, 'double-clic : retour sous la case');
+      fire(head, 'pointerdown', 100, 100); fire(window, 'pointermove', 160, 180); fire(window, 'pointerup', 160, 180);
+      assertTrue(!!P().state.editPos);
+      byId('ih-edit').querySelector('[data-ih-edit-cancel]').click();
+      assertEqual(P().state.editPos, null, 'fermée : la position est oubliée');
+    });
+
     const draftRows = () => grist('Import_Brouillon');
     const draftWrites = () => window.__TEST_CALLS__.filter(call => call.table === 'Import_Brouillon' && ['AddRecord', 'UpdateRecord'].includes(call.type));
     // Un rechargement du widget : la mémoire repart de zéro, la copie locale du navigateur reste (ou non).
