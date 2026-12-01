@@ -68,7 +68,7 @@
       }).filter(item => item.ope !== 0 || item.project !== 0) : [];
       const shares = Array.from(unit.projects.values()).sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank);
       result.items.push({
-        key: unit.key, codes: unit.codes, libelle: unit.libelle, multi: unit.multi, bailleurs, status, label: STATUS_LABELS[status],
+        key: unit.key, codes: unit.codes, lines: unit.lines.map(line => ({ id: line.id, code: line.code })), libelle: unit.libelle, multi: unit.multi, bailleurs, status, label: STATUS_LABELS[status],
         ope: opeAmount, project: projectAmount, diff, consumedCP, consumedAE, years,
         yearsDiffer: years.some(item => item.ope !== 0 && Math.abs(item.diff) > TOLERANCE),
         projects: shares.map(share => ({ id: share.project.id, label: share.project.label, acronyme: share.project.acronyme, tag: share.project.type.tag, programme: share.project.programme, amount: share.amount, ranks: share.ranks }))

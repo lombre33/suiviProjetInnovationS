@@ -354,6 +354,17 @@
       assertEqual(L().pctText(50, 200), '25 %');
       assertEqual(L().pctText(0, 0), '0 %');
       assertEqual(L().pctText(10, 0), '—');
+      // Antoine 01/12/2026 : jamais « 100 % » s'il manque quelques euros, jamais « 0 % » dès 1 € consommé.
+      assertEqual(L().pctText(9994, 10000), '>99 %', '6 € manquent : pas 100 %');
+      assertEqual(L().pctText(9950, 10000), '>99 %');
+      assertEqual(L().pctText(9949, 10000), '99 %');
+      assertEqual(L().pctText(10000, 10000), '100 %', 'exact : 100 %');
+      assertEqual(L().pctText(1, 10000), '<1 %', '1 € consommé : pas 0 %');
+      assertEqual(L().pctText(49, 10000), '<1 %');
+      assertEqual(L().pctText(50, 10000), '1 %');
+      assertEqual(L().pctText(10004, 10000), '>100 %', 'quelques euros au-dessus : pas 100 %');
+      assertEqual(L().pctText(10100, 10000), '101 %');
+      assertEqual(L().pctText(0, 10000), '0 %');
     });
   });
 
@@ -458,6 +469,8 @@
       const toggle = prow('ALPHA').querySelector('[data-db-exp]');
       assertEqual(toggle.querySelector('.db-n').textContent, '2', 'nombre de dépenses sur la flèche');
       click(toggle);
+      assertEqual(list().querySelectorAll('.db-exp [data-db-masse]').length, 0, 'la ligne OPE est là, ses blocs de dépenses restent repliés (01/12/2026)');
+      click(list().querySelector('.db-exp [data-db-ope]'));
       const blocks = Array.from(list().querySelectorAll('.db-exp [data-db-masse]'));
       assertDeepEqual(blocks.map(block => block.dataset.dbMasse), ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel', 'autres'], 'trois grandes masses, puis « Autres » car une dépense n\'a pas de nature');
       assertIncludes(blocks[0].textContent, 'Aucune dépense détaillée', 'un bloc sans dépense le dit');
@@ -480,6 +493,7 @@
       click(head('FARE'));
       assertEqual(prow('BETA').querySelector('.db-n').textContent, '0');
       click(prow('BETA').querySelector('[data-db-exp]'));
+      click(list().querySelector('.db-exp [data-db-ope]'));
       assertIncludes(list().querySelector('.db-exp').textContent, 'Aucune dépense détaillée');
       unload();
     });
