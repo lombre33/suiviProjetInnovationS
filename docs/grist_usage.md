@@ -557,6 +557,13 @@ Sans colonne `grade` (ou sans valeur), rien n'est coloré. Code : `gradeKind`, `
 quand l'heure est enregistrée dans la séance ; le sélecteur d'heure existant reste pour une autre
 heure. Les autres instances n'ont pas ces boutons. Tout (points, invités, conflits) repart de la
 nouvelle heure.
+**Heure de début à la main (01/12/2026).** Le menu de l'heure (bandeau, toutes les instances) a, sous la date, un champ
+« Heure exacte » pré-rempli avec l'heure affichée (l'heure habituelle de l'instance tant que la séance n'en a pas) :
+on y tape n'importe quelle heure (`10:50`, `10h50`, `10.50`, `1050`, `9h` ; `L.parseClock`), elle s'écrit dans
+`Suivi_Instance.Heure` comme un choix de la grille (même date, heure de Paris). Heure illisible : message, rien d'écrit,
+menu ouvert ; même heure que celle déjà enregistrée : aucune écriture ; séance sans date : message. La grille au quart
+d'heure et les boutons 9h00 / 10h45 restent. L'heure habituelle de l'instance (`Instances.Heure_debut`) est inchangée :
+elle pré-remplit toujours les nouvelles séances, séance par séance on la modifie à la main.
 
 **Deux listes d'invités (12/11/2026).** L'étape Invités sépare, par défaut et toujours, les **invités
 spécifiques** (ajoutés sur un point), en tête sous leur titre violet, des **invités habituels** (liste

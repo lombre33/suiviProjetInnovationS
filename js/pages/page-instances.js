@@ -378,7 +378,9 @@
     // heure de début (+ date de la séance) ; heure et salle disparaissent quand le bandeau est replié
     h += '<div class="rel bhide"><button type="button" class="tp" title="Date et heure de début" aria-label="Heure de début" ' + da('menu', { v: 'heure' }) + '>' + ic('clock', 's') + esc(s.heure) + '<span class="muted">→ ' + L.hhmm(V.endMin) + '</span></button>';
     if (isOpen('heure')) {
-      h += timeMenu('heure', s.heure, 'heure', '', 6 * 60, 20 * 60, false, '<div class="mform" style="grid-column:1/-1">' + DateInput.markup({ cls: 'dp', iso: s.date, aria: 'Date de la séance', attrs: 'data-chg="seance-date"' }) + '</div>');
+      // Une heure à la main (01/12/2026) : le quart d'heure le plus proche ne convient pas toujours (10 h 50, 9 h 10) ; l'heure par défaut de l'instance reste pré-remplie
+      const exact = '<div class="mform" style="grid-column:1/-1"><label class="flabel">Heure exacte</label><input type="text" class="inp" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="hh:mm" value="' + esc(s.heure) + '" aria-label="Heure de début exacte, par exemple 10:50" title="Tapez l\'heure : 10:50, 10h50 ou 1050" data-chg="seance-heure"></div>';
+      h += timeMenu('heure', s.heure, 'heure', '', 6 * 60, 20 * 60, false, '<div class="mform" style="grid-column:1/-1">' + DateInput.markup({ cls: 'dp', iso: s.date, aria: 'Date de la séance', attrs: 'data-chg="seance-date"' }) + '</div>' + exact);
     }
     h += '</div>';
     // heures de début proposées d'un clic (CTO : 9h00 ou 10h45) : écrites dans Suivi_Instance.Heure, comme le sélecteur d'heure
@@ -2282,6 +2284,16 @@
       const iso = DateInput.iso(el);
       if (!iso) return;
       write([upd('Suivi_Instance', V.s.id, { date: gristDay(iso), Heure: L.parisToEpoch(iso, V.s.heure) })], { defer: true });
+    },
+    // Heure de début d'une séance tapée à la main (même écriture que le choix dans la grille : Suivi_Instance.Heure, heure de Paris)
+    'seance-heure': (el, V) => {
+      const t = L.parseClock(el.value);
+      if (!t) { toast('Heure non reconnue : tapez par exemple 10:50 ou 10h50.', true); render(); return; }
+      S.ui.menu = null;
+      if (V.s.heureSet && V.s.heure === t) { render(); return; }
+      const e = L.parisToEpoch(V.s.date, t);
+      if (e == null) { toast('Renseignez d\'abord la date de la séance.', true); render(); return; }
+      write([upd('Suivi_Instance', V.s.id, { Heure: e })]);
     },
     'cfg-mod': (el, V) => cfgModel(V, el.dataset.f, el.value.trim()),
     'rev-check': el => { S.ui.rev.checked[Number(el.dataset.id)] = el.checked; S.ui.rev.focusSel = '[data-chg="rev-check"][data-id="' + Number(el.dataset.id) + '"]'; render(); },

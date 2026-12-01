@@ -141,6 +141,12 @@
 
   // -------------------------------------------------------------------------------------------------
   describe('Instances — règles pures (instances-logic.js)', function () {
+    it('heure tapée à la main : 10:50, 10h50, 10.50, 1050, 930, 9h, 9 sont lues ; le reste est refusé (01/12/2026)', function () {
+      const ok = { '10:50': '10:50', '10h50': '10:50', '10H50': '10:50', ' 10 h 50 ': '10:50', '10.50': '10:50', '1050': '10:50', '930': '09:30', '0930': '09:30', '9:05': '09:05', '09:05': '09:05', '9h': '09:00', '9': '09:00', '14': '14:00', '0:00': '00:00', '23:59': '23:59' };
+      Object.keys(ok).forEach(k => assertEqual(L.parseClock(k), ok[k], 'lue : « ' + k + ' »'));
+      ['', '  ', 'abc', '24:00', '25', '10:60', '10:75', '9h5', '10:5', '12345', '10:50:30h', '-9:30', null, undefined].forEach(k => assertEqual(L.parseClock(k), null, 'refusée : « ' + k + ' »'));
+    });
+
     it('heure de Paris : lecture et écriture de Suivi_Instance.Heure, y compris autour du changement d\'heure', function () {
       assertEqual(L.parisToEpoch('2026-11-23', '09:30'), Date.UTC(2026, 10, 23, 8, 30) / 1000, 'hiver = UTC+1');
       assertEqual(L.parisToEpoch('2026-07-14', '14:00'), Date.UTC(2026, 6, 14, 12, 0) / 1000, 'été = UTC+2');
@@ -643,6 +649,51 @@
       click('salle-pick', { id: 2 });
       assertEqual(lastFields('UpdateRecord', 'Suivi_Instance', 2).Salle, 2);
       assertIncludes(root().textContent, 'Salle Pasteur');
+    });
+
+    it('heure de début tapée à la main (01/12/2026) : n\'importe quelle heure, écrite comme le choix dans la grille ; l\'heure par défaut reste pré-remplie', async function () {
+      await setup({ rows: d => { d.Suivi_Instance.find(r => r.id === 2).Heure = null; } });
+      assertIncludes(text('.in-tp'), '09:30', 'heure par défaut de l\'instance tant que rien n\'est saisi');
+      click('menu', { v: 'heure' });
+      const field = () => q('.in-menu.in-tgrid input[data-chg="seance-heure"]');
+      assertTrue(!!field(), 'champ « Heure exacte » dans le menu de l\'heure');
+      assertEqual(field().value, '09:30', 'pré-rempli avec l\'heure par défaut');
+      assertEqual(field().getAttribute('aria-label'), 'Heure de début exacte, par exemple 10:50');
+      change('seance-heure', null, '10h50');
+      let w = await waitCall('UpdateRecord', 'Suivi_Instance', 2);
+      assertEqual(w.Heure, L.parisToEpoch('2026-11-23', '10:50'), 'une heure qui n\'est pas un quart d\'heure : écrite dans Suivi_Instance.Heure (heure de Paris)');
+      assertFalse(!!q('.in-menu.in-tgrid'), 'le menu se ferme');
+      await waitFor(() => text('.in-tp').indexOf('10:50') >= 0, 'le bandeau suit');
+      step('odj');
+      assertEqual(text('.in-pt[data-pt="1"] .in-ptime'), '10:50–11:00', 'les points repartent de l\'heure saisie');
+      click('menu', { v: 'heure' });
+      assertEqual(field().value, '10:50', 'le champ reprend l\'heure de la séance');
+      // heure illisible : rien n\'est écrit, un message, le menu reste ouvert avec l\'heure d\'avant
+      window.__TEST_CALLS__.length = 0;
+      change('seance-heure', null, '25h99');
+      await new Promise(r => setTimeout(r, 80));
+      assertEqual(calls('UpdateRecord', 'Suivi_Instance').length, 0, 'rien d\'écrit');
+      assertIncludes(document.getElementById('toast').textContent, 'Heure non reconnue');
+      assertTrue(!!field() && field().value === '10:50', 'menu ouvert, heure d\'avant');
+      // heure déjà enregistrée : pas de réécriture
+      change('seance-heure', null, '10:50');
+      await new Promise(r => setTimeout(r, 80));
+      assertEqual(calls('UpdateRecord', 'Suivi_Instance').length, 0, 'même heure : aucune écriture');
+      assertFalse(!!q('.in-menu.in-tgrid'));
+      // la grille de quarts d\'heure continue de fonctionner
+      click('menu', { v: 'heure' });
+      click('time-pick', { s: 'heure', v: '09:15' });
+      await waitFor(() => lastFields('UpdateRecord', 'Suivi_Instance', 2).Heure === L.parisToEpoch('2026-11-23', '09:15'), 'quart d\'heure choisi dans la grille');
+    });
+
+    it('heure de début tapée sans date de séance : pas d\'écriture, un message', async function () {
+      await setup({ rows: d => { d.Suivi_Instance.filter(x => x.Instance === 1).forEach(r => { r.Heure = null; r.date = null; }); } });
+      click('menu', { v: 'heure' });
+      window.__TEST_CALLS__.length = 0;
+      change('seance-heure', null, '10:50');
+      await new Promise(r => setTimeout(r, 80));
+      assertEqual(calls('UpdateRecord', 'Suivi_Instance').length, 0);
+      assertIncludes(document.getElementById('toast').textContent, 'date de la séance');
     });
 
     it('nouvelle séance : Suivi_Instance (+28 jours, numéro suivant, heure habituelle) et invités permanents repris', async function () {
