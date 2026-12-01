@@ -334,11 +334,11 @@
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const gfsByIdent = {}; gfs.forEach(f => { gfsByIdent[f.ident] = f; });
 
-    // Grands programmes (table Grands_Programmes) : { id, nom, court, tone } dans l'ordre de la table. `court` = l'abréviation de la pastille (colonne d'acronyme si elle est remplie, voir
-    // L.programmeShort), `tone` = la teinte (0 à 5). Vide quand la table n'existe pas dans le document : la page n'affiche alors aucune pastille.
-    const grands = (raw[PROG_TABLE] || []).map(r => ({ id: r.id, nom: text(r.Nom).trim() || text(r.Grands_Programmes).trim() || text(r.Acronymes).trim() || text(r.Acronyme).trim(), acr: text(r.Acronymes).trim() || text(r.Acronyme).trim() }))
+    // Grands programmes (table Grands_Programmes) : { id, nom, court, tone } dans l'ordre de la table. `court` = l'abréviation de la pastille, tirée du seul nom (voir L.programmeShort ;
+    // la colonne d'acronymes n'est pas lue), `tone` = la teinte (0 à 5). Vide quand la table n'existe pas dans le document : la page n'affiche alors aucune pastille.
+    const grands = (raw[PROG_TABLE] || []).map(r => ({ id: r.id, nom: text(r.Nom).trim() || text(r.Grands_Programmes).trim() || text(r.Acronymes).trim() || text(r.Acronyme).trim() }))
       .filter(g => g.nom).sort((a, b) => a.id - b.id)
-      .map((g, i) => ({ id: g.id, nom: g.nom, court: L.programmeShort(g.nom, g.acr), tone: i % L.PROGRAMME_TONES }));
+      .map((g, i) => ({ id: g.id, nom: g.nom, court: L.programmeShort(g.nom), tone: i % L.PROGRAMME_TONES }));
     const grandsById = {}; grands.forEach(g => { grandsById[g.id] = g; });
     const bySeance = name => { const out = {}; (raw[name] || []).forEach(r => { (out[refId(r.Seance)] = out[refId(r.Seance)] || []).push(r); }); return out; };
     const pointsBy = bySeance('Instance_Points'), guestsBy = bySeance('Instance_Invites'), relBy = bySeance('Instance_Relectures'),

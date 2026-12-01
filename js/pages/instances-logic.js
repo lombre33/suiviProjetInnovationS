@@ -211,11 +211,10 @@
     return NATURE_ORDER.map(nature => ({ nature, rows: sched.filter(r => r.p.nature === nature) })).filter(g => g.rows.length);
   }
   // Grands programmes d'un point d'ordre du jour (01/12/2026) : une pastille discrète sur la ligne, jamais le nom en entier (« InnovationS » et « PUI » côte à côte ne tiendraient pas).
-  // Abréviation : la colonne d'acronyme de la table quand elle est remplie ; sinon le nom tel quel s'il est court (5 caractères ou moins : PUI, ACT, IdEx, DReaM) ; sinon ses majuscules
-  // quand elles forment un sigle de 2 à 5 lettres (InnovationS → IS) ; sinon ses 4 premières lettres suivies d'un point. Le nom en entier reste au survol et dans le menu.
-  function programmeShort(name, acronym) {
-    const acr = String(acronym || '').replace(/\s+/g, ' ').trim();
-    if (acr) return acr;
+  // Abréviation tirée du NOM seul : le nom tel quel s'il est court (5 caractères ou moins : PUI, ACT, IdEx, DReaM) ; sinon ses majuscules quand elles forment un sigle de 2 à 5 lettres
+  // (InnovationS → IS) ; sinon ses 4 premières lettres suivies d'un point. Le nom en entier reste au survol et dans le menu. La colonne d'acronymes de la table n'est PAS lue (01/12, 16:22,
+  // Antoine : « pour InnovationS il y a une étiquette PUI, c'est étrange ») : elle sert à d'autres usages (rapprochement de l'import) et peut porter un autre sigle que celui du nom affiché.
+  function programmeShort(name) {
     const nom = String(name || '').replace(/\s+/g, ' ').trim();
     if (nom.length <= 5) return nom;
     const caps = nom.replace(/[^A-ZÀ-ÖØ-Þ]/g, '');
