@@ -861,13 +861,14 @@
     // Instance rattachée (30/11/2026) : la séance de Grist qui correspond à l'instance et à la date de l'export. Seule une séance qui existe (ou dont la création est validée d'un clic) est proposée.
     {
       const I = ctx.instance, info = I.on ? instanceOfLines(entry.lines) : null, seance = matchSeance(info, ctx, edits);
-      const proposed = seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
+      // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (séance à créer ou instance inconnue) ; rien n'est alors proposé ni créé.
+      const none = !!edits.get(noInstanceKey(key)) && (seance.state === 'create' || seance.state === 'type');
+      const proposed = none ? null : seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
       row.inst = seance;
       if (I.on) { // la cellule n'existe que si la page lit les séances de Grist (sinon la fonction est éteinte : aucune cellule de plus)
         cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }));
-        row.cells.inst.pending = seance.state === 'create' && !seance.validated ? 'create' : seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
-        // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (sans lui, un projet dont l'instance n'est pas résolue resterait « À régler »).
-        row.cells.inst.none = !!edits.get(noInstanceKey(key)) && (row.cells.inst.pending === 'type' || row.cells.inst.pending === 'create');
+        row.cells.inst.pending = seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
+        row.cells.inst.none = none;
       }
     }
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
@@ -960,11 +961,12 @@
       // et différent de l'export) est une décision à prendre, au même titre qu'une anomalie rouge. Choisir « garder Grist » ou « prendre l'export » règle la case ; le choix reste au brouillon.
       // Un projet encore « à confirmer » (le rapprochement n'est pas tranché) est déjà compté une fois : l'écart de nom avec la piste n'ajoute rien.
       const open = state => state === 'bad' || (state === 'conf' && !unresolved);
-      // 01/12/2026 (Antoine : « des projets dans Inchangés avec l'instance qui n'est pas validée et même pas en orange ») : une instance de l'export que Grist ne connaît pas encore (instance inconnue, ou séance
-      // à créer) est une décision à prendre aussi, tant que le projet n'a pas d'instance rattachée : case orange, projet « À régler » jusqu'au choix (ou « Pas d'instance pour ce projet »).
+      // 01/12/2026 (Antoine : « des projets dans Inchangés avec l'instance qui n'est pas validée et même pas en orange ») : une instance de l'export que Grist ne connaît pas (aucune instance de ce nom) est une
+      // décision à prendre aussi, tant que le projet n'a pas d'instance rattachée : case orange, projet « À régler » jusqu'au choix (ou « Pas d'instance pour ce projet »). Une séance manquante d'une instance
+      // connue n'est plus une décision : elle est créée à « Écrire » (voir `matchSeance`).
       // Une instance dont l'export ne donne que le nom ou que la date (`partial`) n'est qu'un avertissement : il n'y a rien à trancher dans la page.
       const inst = row.cells.inst;
-      if (inst) inst.toSettle = !unresolved && !inst.none && (inst.pending === 'type' || inst.pending === 'create') && (inst.v == null || inst.v === '');
+      if (inst) inst.toSettle = !unresolved && !inst.none && inst.pending === 'type' && (inst.v == null || inst.v === '');
       row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0);
     }
     return row;
@@ -1049,6 +1051,8 @@
     const id = Number(Array.isArray(ref) ? 0 : ref) || 0, s = id ? ctx.instance.seanceById.get(id) : null;
     return id ? (s ? s.label : '#' + id) : null;
   }
+  // Noms d'instance d'UB Invest qui désignent une instance de Grist, une fois pour toutes (décision d'Antoine, 01/12/2026 : « CTO Institution » dans l'import = CTO Innovation).
+  const INSTANCE_ALIASES = new Map([['cto institution', 'CTO Innovation']]);
   const seanceFutureLabel = (typeName, date) => `${typeName} - ${date} (nouvelle séance)`;
   // Rapproche l'instance d'un projet : état 'none' | 'partial' | 'found' | 'create' | 'type'.
   //  found  : { seance }                     la séance existe
@@ -1061,8 +1065,10 @@
     const nName = normalize(info.name), typeKey = INSTANCE_TYPE_PREFIX + nName;
     const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
     let type = null, newType = false, candidates = [];
+    const aliasName = INSTANCE_ALIASES.get(nName), aliased = aliasName ? I.typeList.find(t => t.n === normalize(aliasName)) : null;
     if (mapped === 'new') newType = true;
     else if (mapped && I.typeById.has(Number(mapped))) type = I.typeById.get(Number(mapped));
+    else if (aliased) type = aliased; // nom d'UB Invest connu une fois pour toutes (« CTO Institution » = « CTO Innovation ») : aucune question
     else {
       const scored = I.typeList.map(t => ({ t, score: typeScore(nName, t.n) })).filter(item => item.score > 0);
       const best = scored.reduce((max, item) => Math.max(max, item.score), 0);
@@ -1075,7 +1081,9 @@
       if (found.length) return Object.assign(out, { state: 'found', seance: found[0], type, sameDay });
     }
     const typeName = type ? type.name : info.name, key = SEANCE_NEW_PREFIX + (type ? type.id : 'n:' + nName) + '|' + info.date;
-    const validated = !!(edits && edits.get(key));
+    // 01/12/2026 (Antoine : « on pourrait gagner du temps et juste créer les instances CTO auto ? et ne garder que si anomalie ? ») : quand le type d'instance est reconnu (ou que l'instance à créer
+    // a été choisie), la séance manquante est créée À « ÉCRIRE » sans validation : visible dans la confirmation et le bilan, annulable avec le lot. Seule une instance inconnue reste à trancher.
+    const validated = true;
     return Object.assign(out, {
       state: 'create', type, newType, typeName, key, validated, sameDay, typeKey, nName, label: seanceFutureLabel(typeName, info.date), tmp: 'seance:' + key,
       typeTmp: newType ? 'type:' + nName : null
@@ -1138,22 +1146,20 @@
     return table;
   }
 
-  // Ce que le tableau dit des instances : la colonne n'apparaît que si l'export en cite ; les séances à créer (une par type + date, tous projets confondus) et les instances inconnues de Grist
-  // (une par nom d'export) sont celles que le panneau propose de régler d'un clic.
+  // Ce que le tableau dit des instances : la colonne n'apparaît que si l'export en cite ; les séances manquantes d'une instance connue (`validated`) sont créées à « Écrire » sans validation (01/12/2026) ;
+  // les instances inconnues de Grist (une par nom d'export) sont les seules à trancher : le panneau propose l'instance de Grist qui correspond, une fois pour tous les projets du même nom.
   function summarizeInstances(rows) {
-    const out = { shown: false, found: 0, create: [], types: [], validated: 0 };
-    const byKey = new Map(), byType = new Map();
+    const out = { shown: false, found: 0, types: [], validated: 0 };
+    const byType = new Map();
     rows.forEach(row => {
       const m = row.inst;
       if (!m || m.state === 'none' || row.state === 'skip') return;
       out.shown = true;
       if (row.cells.inst && row.cells.inst.none) return; // « Pas d'instance pour ce projet » : rien à créer ni à choisir pour lui
       if (m.state === 'found') out.found++;
-      else if (m.state === 'create' && m.validated) out.validated++;
-      else if (m.state === 'create') { if (!byKey.has(m.key)) byKey.set(m.key, { key: m.key, label: m.label, typeName: m.typeName, date: m.date, typeKey: m.typeKey, newType: m.newType, projects: [] }); byKey.get(m.key).projects.push(row.key); }
+      else if (m.state === 'create') out.validated++;
       else if (m.state === 'type') { if (!byType.has(m.nName)) byType.set(m.nName, { nName: m.nName, name: m.name, typeKey: m.typeKey, candidates: m.candidates, dates: new Set(), projects: [] }); const t = byType.get(m.nName); t.projects.push(row.key); t.dates.add(m.date); }
     });
-    out.create = Array.from(byKey.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.label.localeCompare(b.label, 'fr')));
     out.types = Array.from(byType.values()).map(t => Object.assign(t, { dates: Array.from(t.dates).sort() }));
     return out;
   }

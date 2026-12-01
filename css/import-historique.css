@@ -412,7 +412,6 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 /* Instance de l'export pas encore résolue (01/12/2026) : orange comme un écart, le projet est « À régler » tant qu'elle ne l'est pas. */
 .ih-t td.c-open { background:var(--ih-maybe-soft); }
 .ih-t td.c-open .v.ih-pend { color:var(--ih-maybe); font-weight:700; }
-.ih-seances { white-space:nowrap; margin-left:6px; font-weight:700; }
 .ih-bar .ih-fin { flex:0 1 150px; min-width:110px; }
 .ih-bar .ih-fin select { width:100%; min-width:0; }
 .ih-bar .ih-fin.is-on select { border-color:var(--ih-new, #2563eb); font-weight:700; }
