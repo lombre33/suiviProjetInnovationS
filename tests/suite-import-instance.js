@@ -303,7 +303,8 @@
       assertIncludes(td.textContent, '? Comité de sélection');
       click(td);
       const create = byId('ih-edit').querySelector('[data-ih-inst-newtype]');
-      assertIncludes(create.textContent, 'Créer l\'instance « Comité de sélection » et sa séance du 09/04/2026');
+      assertIncludes(create.textContent, 'créer l\'instance « Comité de sélection »');
+      assertIncludes(create.parentElement.textContent, 'séance du 09/04/2026');
       click(create);
       assertEqual(P().state.table.plan.counts.instancesCreees, 1); assertEqual(P().state.table.plan.counts.seancesCreees, 1);
       await write();
@@ -312,6 +313,24 @@
       const seances = await CoreGrist.getTable('Suivi_Instance');
       assertEqual(seances[1].Instance, types[2].id);
       assertEqual((await CoreGrist.getTable('Projets'))[0].Instance_ratachee, seances[1].id);
+    });
+
+    it('instance inconnue (01/12/2026, Antoine : « CTO Institution c\'est le CTO Innovation : ça le fait pour chaque ligne ? ») : le choix du type vaut pour TOUS les projets du même nom, la séance se règle date par date ; le panneau le dit, la liste passe avant « créer »', async function () {
+      const a = exportLine({ Instance: 'CTO Institution', Date_instance: '2026-03-05', Projet: 'Projet A', N_OPE: 'OPE-A' });
+      const b = exportLine({ Instance: 'CTO Institution', Date_instance: '2026-06-18', Projet: 'Projet B', N_OPE: 'OPE-B' });
+      await setup({ journal: [a, b], projets: [projet(), projet({ id: 11, Acronyme: 'PB', Projet: 'Projet B', Ligne_OPE: ['L', 2] })], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })] });
+      const cells = () => Array.from(document.querySelectorAll('[data-ih-cell$="|inst"]'));
+      assertEqual(cells().length, 2); cells().forEach(td => assertIncludes(td.textContent, '? CTO Institution'));
+      click(cells()[0]);
+      const panel = byId('ih-edit');
+      assertIncludes(panel.querySelector('.ih-edit-added').textContent, 'Ton choix vaut pour 2 projets');
+      assertTrue(panel.querySelector('[data-ih-type="insttype"]').compareDocumentPosition(panel.querySelector('[data-ih-inst-newtype]')) & Node.DOCUMENT_POSITION_FOLLOWING, 'la liste des instances de Grist passe avant « créer »');
+      const select = panel.querySelector('[data-ih-type="insttype"]');
+      select.value = '1'; fire(select, 'change');
+      click(panel.querySelector('[data-ih-edit-ok]'));
+      assertFalse(cells().some(td => td.textContent.includes('? CTO Institution')), 'les DEUX projets ont reçu le type : plus aucune question');
+      const states = P().state.table.rows.map(row => row.inst.state);
+      assertDeepEqual(states, ['found', 'create'], 'la séance du 05/03 existe dans Grist ; celle du 18/06 est à créer (un clic), date par date');
     });
 
     it('instance inconnue : choisir l\'instance de Grist dans la liste (Valider) retrouve la séance du jour', async function () {

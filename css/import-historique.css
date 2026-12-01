@@ -67,6 +67,10 @@
 table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1040px; table-layout:fixed; font-size:13px; }
 .ih-t th:nth-child(3) { width:116px; } .ih-t th:nth-child(4) { width:116px; } .ih-t th:nth-child(5), .ih-t th:nth-child(6) { width:94px; } .ih-t th:nth-child(7) { width:150px; }
 .ih-t td:nth-child(3), .ih-t td:nth-child(5), .ih-t td:nth-child(6) { white-space:nowrap; }
+/* 01/12/2026 (Antoine : « on dirait que tu as cassé des trucs, ça ne ressemblait pas à ça avant ») : la colonne « Instance » (30/11) se partageait le reste de la largeur à parts égales avec « Lignes OPE · structure », qui perdait la moitié
+   de sa place (chips hautes de 5 lignes). L'instance garde une largeur fixe, et le tableau ne descend plus sous la largeur qui laisse ~300 px aux lignes OPE (un défilement horizontal plutôt que des lignes plus hautes). */
+.ih-t.has-inst { min-width:1290px; }
+.ih-t th.ih-th-inst { width:128px; }
 .ih-t th { position:sticky; top:0; z-index:3; text-align:left; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); background:var(--surface-sunken); padding:8px 10px; border-bottom:1px solid var(--border); border-right:1px solid var(--border); white-space:nowrap; }
 .ih-t td { padding:6px 10px; border-bottom:1px solid var(--border); border-right:1px solid var(--border); vertical-align:top; background:var(--surface); }
 .ih-t th:last-child, .ih-t td:last-child { border-right:0; }

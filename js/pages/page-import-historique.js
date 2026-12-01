@@ -948,7 +948,7 @@
     const target = findEditTarget(state.editing);
     if (!target) return '';
     const { row } = target;
-    let title, facts = '', problem = '', ask = '', extra = '', body, soft = false;
+    let title, facts = '', problem = '', ask = '', extra = '', typeAfter = '', body, soft = false;
     if (target.kind === 'status') {
       title = 'Quel projet de Grist ?';
       const opes = Array.from(new Set((row.entry.opes || []).map(ope => ope.ope))).join(', '), decisions = (row.entry.decisions || []).join(', ');
@@ -983,7 +983,7 @@
           + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
           + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
         if (cell.pending === 'partial') problem = m.why;
-        else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis l'instance de Grist (le choix vaut pour toutes les lignes qui portent ce nom) ou crée-la.`;
+        else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis dans la liste l'instance de Grist qui correspond.`;
         else if (cell.pending === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas dans Grist.`;
         else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » sera créée à « Écrire » (annulable).`;
         const sameKey = item => item.key === m.key;
@@ -992,10 +992,15 @@
           extra = `<div class="ih-edit-create"><button type="button" class="btn btn-primary" data-ih-seance-new="${esc(m.key)}">+ ${m.newType ? `Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance` : `Créer la séance « ${esc(shortLabel(m.typeName, 28))} »`} du ${esc(dateFr(m.date))}</button><span class="ih-muted">En un clic, sans fenêtre ${many > 1 ? `· vaut pour ${many} projets ` : ''}· écrite à « Écrire », annulable (Ctrl+Z).</span></div>`;
         } else if (cell.pending === 'type') {
           const picks = (m.candidates || []).slice(0, 3).map(t => `<button type="button" class="btn btn-secondary" data-ih-inst-pick="${esc(m.typeKey)}" data-ih-id="${t.id}">C'est « ${esc(shortLabel(t.name, 30))} »</button>`).join(' ');
-          extra = `<div class="ih-edit-create">${picks} <button type="button" class="btn btn-primary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">+ Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance du ${esc(dateFr(m.date))}</button><span class="ih-muted">Un clic, sans fenêtre ; écrit à « Écrire », annulable (Ctrl+Z).</span></div>`;
+          // 01/12/2026 (Antoine : « CTO Institution c'est le CTO Innovation : si je valide, ça le fait pour chaque ligne ? ») : choisir l'instance de Grist est le geste normal et vaut pour TOUTES les lignes de
+          // l'export qui portent ce nom ; la séance (la date) se règle ensuite ligne par ligne. « Créer une instance » est l'exception : sous la liste, en bouton discret.
+          if (picks) extra = `<div class="ih-edit-create">${picks}</div>`;
+          const sameName = state.table.rows.filter(item => item.inst && item.inst.state === 'type' && item.inst.nName === m.nName).length;
+          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; la séance (la date) se rattache ensuite projet par projet, et se crée d'un clic si elle n'existe pas.</p>`
+            + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">Aucune ne convient : créer l'instance « ${esc(shortLabel(m.name, 24))} »</button><span class="ih-muted">Avec sa séance du ${esc(dateFr(m.date))} ; un clic, annulable (Ctrl+Z).</span></div>`;
         }
       }
-      body = editorHtml(cell, row) + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
+      body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
     return `<div class="ih-edit" id="ih-edit" role="dialog" aria-label="${esc(title)}">
@@ -1221,10 +1226,11 @@
 
   function tableHtml() {
     const visible = state.table.rows.filter(rowMatches);
-    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([, label]) => `<th>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
+    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
+    const withInst = activeColumns().some(([kind]) => kind === 'inst');
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
