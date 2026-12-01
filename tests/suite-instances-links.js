@@ -477,7 +477,7 @@
   const cardsOf = m => RC.buildCards(m, { today: '2026-11-09', horizon: 6, vides: true, folded: {}, progress: () => ({ done: 0, total: 0 }) });
 
   describe('Liens posés à la main — dans le Récap', function () {
-    it('un lien posé à la main entre les deux instances se trace en PLEIN (face à face le même mois, voie de la gouttière sinon) ; une paire déjà reliée par projet n\'est tracée qu\'une fois', function () {
+    it('un lien posé à la main entre les deux instances se trace en PLEIN (en face quand les deux lignes coïncident, voie de la gouttière sinon) ; une paire déjà reliée par projet n\'est tracée qu\'une fois', function () {
       const m = fakeModel(mm => { mm.instancesMain = mm.instances; point(mm, 230).lieA = 150; point(mm, 220).lieA = 140; });
       // aujourd'hui : 09/11/2026 ; horizon 6 mois : CTO n°14, n°15, n°16 ; Comité n°22, n°23 (le n°24, 01/03/2027, est dans l'horizon aussi)
       const cards = cardsOf(m);
@@ -535,7 +535,7 @@
   });
 
   const recapExtra = d => linkRows(d, x => {
-    x.Instance_Points.find(p => p.id === 20).Lie_a = 2;  // CTO n°14 → Comité n°22 : déjà relié par le projet INNOVX (même mois : face à face)
+    x.Instance_Points.find(p => p.id === 20).Lie_a = 2;  // CTO n°14 → Comité n°22 : déjà relié par le projet INNOVX (même mois : une seule paire)
     x.Instance_Points.find(p => p.id === 22).Lie_a = 3;  // CTO n°14 (« Notifications prêtes ») → Comité n°23 (janvier) : par la gouttière
   });
   async function withLayout(fn) {
@@ -557,8 +557,9 @@
     it('traits pleins bleus pour les liens posés à la main, ⛓ sur les points liés, infobulle « Fait suite à… » ; le pointillé par projet n\'est pas doublé', async function () {
       await setup({ rows: recapExtra });
       click('recap-open');
-      assertEqual(qa('.in-rcface').length, 1, 'INNOVX et lien posé à la main : une seule paire face à face');
-      assertEqual(qa('.in-rcface.in-hand').length, 1, 'tracée en plein');
+      const lnSet = sel => new Set(qa(sel).map(e => e.dataset.ln)).size;
+      assertEqual(lnSet('.in-rcface, .in-rcend, .in-rclane'), 2, 'INNOVX + lien posé à la main : un seul lien (la même paire) ; le lien vers le mois suivant : un autre');
+      assertEqual(lnSet('.in-rcface.in-hand, .in-rcend.in-hand, .in-rclane.in-hand'), 2, 'les deux sont tracés en plein');
       assertTrue(qa('.in-rclane.in-hand').length >= 1 || qa('.in-rcend.in-hand').length >= 2, 'le lien du mois suivant passe par la gouttière, en plein aussi');
       assertEqual(qa('.in-rcface:not(.in-hand), .in-rclane:not(.in-hand), .in-rcend:not(.in-hand)').length, 0, 'aucun pointillé en plus');
       const mark = id => q(`.in-rcp[data-pt="${id}"] .in-rclk`);
@@ -566,18 +567,18 @@
       assertFalse(!!mark(1) || !!mark(21), 'pas sur les points sans lien');
       assertTrue(q('.in-rcp[data-pt="20"]').title.indexOf('Fait suite à « INNOVX — jalon » (CTO n°14)') > 0, q('.in-rcp[data-pt="20"]').title);
       assertTrue(q('.in-rcp[data-pt="2"]').title.indexOf('Repris dans « INNOVX — financement » (Comité n°22)') > 0);
-      click('recap-liens');
-      assertEqual(qa('.in-rcface, .in-rclane, .in-rcend').length, 0, '« Liens » désactivé : aucun trait');
-      assertTrue(!!mark(2), 'le repère ⛓ reste : c\'est une donnée du point, pas un trait');
+      assertEqual(qa('.in-lkon').length, 0, 'au repos, aucun trait n\'est montré : ils se dessinent au survol d\'un point');
+      fireMouse(q('.in-rcp[data-pt="3"]'), 'mouseover');
+      assertTrue(qa('.in-lkon').length >= 2, 'au survol du point 3, son lien est dessiné');
+      assertTrue(q('.in-rcp[data-pt="22"]').parentNode.classList.contains('in-lkhl'), 'et le point relié (22) est en surbrillance');
+      assertTrue(!!mark(2), 'le repère ⛓ est une donnée du point : il reste, survol ou non');
     });
 
     it('le trait plein est bleu et plein, le pointillé par projet reste gris ; le coude des liens par la gouttière a bien son trait vertical (mise en page réelle)', async function () {
       await setup({ rows: d => recapExtra(d) });
       await withLayout(async () => {
         click('recap-open');
-        const hand = q('.in-rcface.in-hand'), style = el => getComputedStyle(el);
-        assertEqual(style(hand).borderTopStyle, 'solid'); assertEqual(style(hand).borderTopColor, 'rgb(47, 111, 237)', 'bleu de l\'accent');
-        assertEqual(style(hand).borderTopWidth, '2px');
+        const style = el => getComputedStyle(el);
         const end = q('.in-rcend.in-hand');
         assertTrue(!!end, 'extrémité d\'un lien par la gouttière');
         const bars = Array.from(end.querySelectorAll('.in-rcbar0, .in-rcbar1'));
@@ -586,6 +587,8 @@
         assertEqual(bar['border' + side + 'Style'], 'solid', 'le coude est tracé (jusqu\'ici sa classe n\'existait plus dans le CSS : un trou d\'une demi-ligne)');
         assertEqual(bar['border' + side + 'Width'], '2px');
         assertEqual(style(q('.in-rclane.in-hand')).borderLeftStyle, 'solid');
+        assertEqual(style(q('.in-rclane.in-hand')).borderLeftColor, 'rgb(47, 111, 237)', 'bleu de l\'accent');
+        assertEqual(style(q('.in-rclane.in-hand')).opacity, '0', 'caché au repos (visible au survol)');
       });
     });
 

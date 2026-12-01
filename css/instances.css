@@ -600,7 +600,7 @@ select.in-inp{padding-right:28px}
 .in-rcard.in-rch.in-nx{border-top-color:var(--accent-sb)}
 .in-rcard.in-rcf{min-height:12px;margin-bottom:10px;border-bottom:1px solid var(--border);border-radius:0 0 16px 16px}
 .in-rcard.in-rcf.in-nx{border-bottom-color:var(--accent-sb)}
-.in-rcard.in-rcr{display:flex;align-items:center;padding:3px 12px}
+.in-rcard.in-rcr{display:flex;align-items:center;padding:3px 12px;overflow:hidden}
 .in-rcard.in-rcr.in-sub{padding-left:34px}
 /* séances passées (bouton « Passées ») : cartes plus pâles, pour que les séances à venir restent au premier plan */
 .in-rcard.in-past{background:var(--bg);border-left-color:var(--border);border-right-color:var(--border)}
@@ -633,7 +633,7 @@ select.in-inp{padding-right:28px}
 .in-rcfold svg{transition:transform .15s}
 .in-rcfold.in-shut svg{transform:rotate(-90deg)}
 /* points et sous-points : teinte de la nature (validation bleu franc, discussion lavande, information neutre), comme l'ordre du jour */
-.in-rcp{display:flex;align-items:center;gap:10px;width:100%;box-sizing:border-box;padding:7px 12px 7px 8px;border:1px solid var(--rcbd);border-left:4px solid var(--rctone);border-radius:12px;background:var(--rcbg);text-align:left;cursor:pointer}
+.in-rcp{display:flex;align-items:center;gap:10px;width:100%;min-width:0;box-sizing:border-box;padding:7px 12px 7px 8px;border:1px solid var(--rcbd);border-left:4px solid var(--rctone);border-radius:12px;background:var(--rcbg);text-align:left;cursor:pointer}
 .in-rcp:hover{box-shadow:0 0 0 2px var(--accent-sb)}
 .in-rcp.in-n-validation{--rctone:var(--accent);--rcbg:#e8f0ff;--rcbd:#c7dbfd}
 .in-rcp.in-n-discussion{--rctone:#c4b5ea;--rcbg:#faf8ff;--rcbd:#e6def8}
@@ -641,23 +641,34 @@ select.in-inp{padding-right:28px}
 .in-rct{display:flex;flex-direction:column;align-items:flex-start;width:40px;flex:none;line-height:1.2}
 .in-rct strong{font-size:12.5px}
 .in-rct span{font-size:11px;color:var(--muted);font-weight:600}
-.in-rctt{flex:1 1 auto;min-width:0;font-size:13px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
+.in-rctt{flex:1 1 40%;min-width:0;font-size:13px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
 .in-rctt.in-ph,.in-rclt.in-ph{color:var(--muted);font-weight:500;font-style:italic}
-.in-rctags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 1 auto}
-.in-rctg{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;flex:none}
+.in-rctags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 1 auto;min-width:0;max-width:62%}
+/* pastilles contenues dans la carte (Antoine, 01/12/2026 : « des trucs qui dépassent ») : une pastille longue se raccourcit (points de suspension), la ligne n'en montre que 2 (Compact) ou 3
+   (Détail) puis « +N », et la cellule coupe tout ce qui irait au-delà de la carte. */
+.in-rctg{display:inline-block;height:22px;line-height:22px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box}
+.in-rcchips{display:flex;align-items:center;gap:4px;flex:0 1 auto;min-width:0;max-width:62%;overflow:hidden}
+.in-rcchips>.in-rclk,.in-rcchips>.in-pgm,.in-rctags>.in-rclk,.in-rctags>.in-pgm{flex:none}
+.in-rctg.in-rcmore{flex:none;padding:0 7px}
+.in-rctg.in-rcpres{flex:none}
 .in-rcpres{background:var(--viol-s);color:var(--viol);letter-spacing:.02em}
 .in-rcproj{background:var(--accent-s);color:var(--accent-h)}
 .in-rcd{font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap;flex:none;min-width:44px;text-align:right}
 .in-rcp.in-rcl{gap:6px;padding:4px 10px 4px 8px;border-radius:9px}
-.in-rcp.in-rcl .in-rctg{height:18px;padding:0 6px;font-size:10.5px}
+.in-rcp.in-rcl .in-rctg{height:18px;line-height:18px;padding:0 6px;font-size:10.5px}
 .in-rcp.in-rcl .in-rcd{min-width:0;font-size:11px}
-.in-rclt{flex:1 1 auto;min-width:0;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.in-rclt{flex:1 1 auto;min-width:90px;font-size:12.5px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .in-rcnone{display:flex;align-items:center;gap:8px;width:100%;box-sizing:border-box;padding:6px 6px 6px 12px;border:1px dashed var(--border2);border-radius:12px;color:var(--muted);font-size:12px;font-weight:600}
 .in-rcnone.in-all{display:block;padding:18px 14px;border-radius:14px;font-size:12.5px;text-align:center}
 .in-rcadd{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);font-size:12px;font-weight:700;cursor:pointer}
 .in-root .in-rcadd{color:var(--text)}
 .in-rcadd:hover{background:var(--sunken)}
-/* liens : en face (même ligne), ou par une des 4 voies de la gouttière ; trait pointillé discret */
+/* liens : en face (même ligne), ou par une des 4 voies de la gouttière ; trait pointillé discret. Cachés par défaut : ils ne se dessinent qu'au survol d'une ligne reliée (classe `lkon`
+   posée par le JS sur les traits du lien, `lkhl` sur les autres lignes reliées ; Antoine, 01/12/2026 : « au survol d'un point on dessine le lien et surbrillance du ou des autres points reliés »). */
+.in-rcface,.in-rcend,.in-rclane{opacity:0;pointer-events:none;transition:opacity .1s}
+.in-rcface.in-lkon,.in-rcend.in-lkon,.in-rclane.in-lkon{opacity:1}
+.in-rcr.in-lkhl .in-rcp{box-shadow:0 0 0 2px var(--accent);background:var(--accent-s)}
+.in-rcard.in-rch.in-lkhl{box-shadow:inset 0 0 0 2px var(--accent)}
 .in-rcface{align-self:center;height:0;border-top:2px dotted var(--link)}
 .in-rcend{display:grid;grid-template-rows:1fr 1fr}
 .in-rcend i{display:block}
@@ -665,6 +676,11 @@ select.in-inp{padding-right:28px}
 .in-rcbar0{border-right:2px dotted var(--link)}
 .in-rcbar1{border-left:2px dotted var(--link)}
 .in-rclane{border-left:2px dotted var(--link)}
+/* sous-points repliés par défaut : un petit bouton « n ▸ » à droite de la ligne du point (le nombre de sous-points), qui prend sa place dans la ligne sans la grandir */
+.in-root .in-rcsubt{flex:none;display:inline-flex;align-items:center;gap:1px;height:22px;margin-left:6px;padding:0 5px 0 8px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:800;cursor:pointer}
+.in-root .in-rcsubt:hover{background:var(--sunken);color:var(--text)}
+.in-rcsubt svg{transition:transform .15s}
+.in-rcsubt.in-shut svg{transform:rotate(-90deg)}
 /* liens POSÉS À LA MAIN (« Lier à un autre point », 01/12/2026) : trait plein bleu, par-dessus le pointillé discret des liens par projet */
 .in-rcgrid{--hand:#2f6fed}
 .in-rcface.in-hand{border-top:2px solid var(--hand)}
@@ -682,6 +698,8 @@ select.in-inp{padding-right:28px}
 /* Le bandeau du récap reste sur UNE ligne : le champ rétrécit (jusqu'à 140 px) ; sous 1150 px de large, « Séances vides » et « Liens » ne gardent que leur icône (leur nom reste en infobulle). */
 .in-band.in-rc{container:rcband / inline-size}
 @container rcband (max-width: 1280px){.in-rcbl{display:none}.in-root .in-pillbtn.in-ghost.in-tog{padding:0 9px}}
+/* le tri des points (Heure / Type / Programme) ne garde ses noms que si le bandeau a la place (sinon icônes seules, noms en infobulle) : le bandeau reste sur UNE ligne */
+@container rcband (max-width: 1480px){.in-rcbl2{display:none}.in-seg button:has(.in-rcbl2){padding:0 9px}}
 .in-rcq{display:inline-flex;align-items:center;gap:6px;height:30px;box-sizing:border-box;padding:0 6px 0 10px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);flex:1 1 140px;min-width:140px;max-width:260px;margin-left:auto;cursor:text}
 .in-rcq:focus-within{border-color:var(--accent);outline:2px solid var(--accent-sb);outline-offset:0}
 .in-rcqi{display:inline-flex;color:var(--muted);flex:none}
@@ -751,6 +769,7 @@ button.in-pgm:hover,button.in-pgm.in-on{border-color:var(--pg-fg,var(--muted))}
    avec ce qu'on écrit). Une ligne par point et par sous-point (celui-ci un cran à droite). Sous 760 px de large, les trois colonnes s'empilent, chaque zone avec son libellé. */
 .in-cowrap{container-type:inline-size;container-name:co}
 .in-cotbl{display:grid;grid-template-columns:minmax(230px,1.15fr) minmax(220px,1fr) minmax(260px,1.3fr);column-gap:14px;row-gap:0;align-items:stretch}
+.in-cotbl>.in-grph{grid-column:1/-1;margin:14px 2px 0;padding-bottom:6px;border-bottom:1px solid var(--border)}
 .in-coth{padding:0 4px 8px;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--border)}
 .in-coc{padding:10px 4px;border-bottom:1px solid var(--border);min-width:0}
 .in-coc.in-sub{padding-left:26px}
