@@ -107,11 +107,13 @@
   const okBtn = () => document.querySelector('[data-ih-edit-ok]');
   const okEdit = () => { const ok = okBtn(); assertTrue(!!ok && !ok.disabled, 'Valider est disponible'); ok.click(); };
   const fixCell = (id, value) => { openCell(id); pickIn(id, value); okEdit(); };
-  // Règle les 3 anomalies de départ : GAMMA confirmé, programme fictif non renseigné, structure inconnue non renseignée.
+  // Règle les points de départ : GAMMA confirmé, programme fictif non renseigné, structure inconnue non renseignée, et (01/12/2026 : une case orange est à régler comme une rouge)
+  // les trois écarts de nom (ALPHA, GAMMA, DELTA) tranchés en faveur de Grist.
   const fixAll = () => {
     fixCell(KEY.gamma + '|status', 'p:12');
     fixCell(KEY.fictif + '|prog', '__none');
     fixCell(KEY.delta + '|s|OPE-DEL-1', '__none');
+    fixCell(KEY.alpha + '|name', 'Projet Alpha'); fixCell(KEY.gamma + '|name', 'Projet Gamma'); fixCell(KEY.delta + '|name', 'Projet Delta');
   };
   const ackWrite = async () => {
     click('ih-write-open');
@@ -260,14 +262,15 @@
     }
     const rowOf = (t, key) => t.rows.find(r => r.key === key);
     const states = row => Object.fromEntries(Object.keys(row.cells).map(k => [k, row.cells[k].state]));
-    const resolved = () => ({ decisions: new Map([[KEY.gamma, { mode: 'project', projectId: 12, confirmed: true }]]), edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null]]) });
+    // 01/12/2026 : l'écart de nom d'ALPHA (orange) est une décision à prendre comme les autres : ici, « garder Grist ».
+    const resolved = () => ({ decisions: new Map([[KEY.gamma, { mode: 'project', projectId: 12, confirmed: true }]]), edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null], [KEY.alpha + '|name', 'Projet Alpha'], [KEY.gamma + '|name', 'Projet Gamma'], [KEY.delta + '|name', 'Projet Delta']]) });
 
     it('une ligne par projet, avec son état : ajout, modification, à confirmer', function () {
       const t = build();
       assertEqual(t.rows.length, 4);
       assertEqual(rowOf(t, KEY.fictif).state, 'add'); assertEqual(rowOf(t, KEY.alpha).state, 'mod'); assertEqual(rowOf(t, KEY.delta).state, 'mod');
       assertEqual(rowOf(t, KEY.gamma).state, 'tbd', 'nom proche : attend un choix');
-      assertDeepEqual({ add: t.add, mod: t.mod, same: t.same, tbd: t.tbd, skip: t.skip, todo: t.todo, left: t.left }, { add: 1, mod: 2, same: 0, tbd: 1, skip: 0, todo: 3, left: 3 });
+      assertDeepEqual({ add: t.add, mod: t.mod, same: t.same, tbd: t.tbd, skip: t.skip, todo: t.todo, left: t.left }, { add: 1, mod: 2, same: 0, tbd: 1, skip: 0, todo: 4, left: 5 });
     });
 
     it('projet créé : tout est « ajouté », l\'acronyme vient du nom avant « - », les dates sont les plus larges, le statut suit la date de fin', function () {
@@ -394,7 +397,7 @@
       const t = build({ edits: new Map([[KEY.fictif + '|prog', 'FARE'], [KEY.delta + '|s|OPE-DEL-1', 'DIESE']]) });
       assertEqual(rowOf(t, KEY.fictif).cells.prog.state, 'add'); assertEqual(rowOf(t, KEY.fictif).cells.prog.v, 'FARE');
       assertEqual(rowOf(t, KEY.delta).lines[0].cell.v, 'DIESE'); assertEqual(rowOf(t, KEY.delta).lines[0].state, 'add');
-      assertEqual(t.left, 1, 'reste seulement GAMMA à confirmer');
+      assertEqual(t.left, 3, 'restent GAMMA à confirmer et, depuis le 01/12/2026, les écarts de nom (orange) d\'ALPHA et de DELTA : une case orange est à régler');
       const none = build({ edits: new Map([[KEY.fictif + '|prog', null]]) });
       assertEqual(rowOf(none, KEY.fictif).cells.prog.state, 'empty'); assertEqual(rowOf(none, KEY.fictif).anomalies, 0);
     });
@@ -417,8 +420,8 @@
       const decisions = new Map([[KEY.alpha, { mode: 'project', projectId: 12, confirmed: true }]]);
       const line = t => rowOf(t, KEY.alpha).lines[0];
       const t = build({ decisions });
-      assertEqual(line(t).state, 'bad'); assertEqual(line(t).conflict.owner, 'ALPHA'); assertEqual(rowOf(t, KEY.alpha).anomalies, 1);
-      const keep = build({ decisions, edits: new Map([[KEY.alpha + '|c|OPE001', 'keep']]) });
+      assertEqual(line(t).state, 'bad'); assertEqual(line(t).conflict.owner, 'ALPHA'); assertEqual(rowOf(t, KEY.alpha).anomalies, 2, 'la ligne OPE prise + (01/12/2026) le nom de l\'export face à celui de GAMMA, orange');
+      const keep = build({ decisions, edits: new Map([[KEY.alpha + '|c|OPE001', 'keep'], [KEY.alpha + '|name', 'Projet Gamma']]) });
       assertEqual(line(keep).state, 'fill'); assertEqual(rowOf(keep, KEY.alpha).anomalies, 0);
       assertTrue(keep.plan.phase2.some(op => op.id === 12 && op.fields.Ligne_OPE.includes(1)), 'la ligne OPE est rattachée au projet choisi');
     });
@@ -443,16 +446,17 @@
       return L().buildPlan({ entries: grouped.entries, matches, decisions: options.decisions || new Map(), edits: options.edits || new Map(), ctx, now: Date.UTC(2026, 10, 18) });
     }
     const gammaOk = { mode: 'project', projectId: 12, confirmed: true };
-    // Les trois anomalies de départ réglées : GAMMA confirmé, programme fictif et structure inconnue non renseignés.
+    // Les points de départ réglés : GAMMA confirmé, programme fictif et structure inconnue non renseignés, écart de nom d'ALPHA (orange, à régler depuis le 01/12/2026) tranché pour Grist.
     const settled = (extra = {}) => ({
       decisions: new Map([[KEY.gamma, gammaOk]].concat(extra.decisions || [])),
-      edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null]].concat(extra.edits || []))
+      edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null], [KEY.alpha + '|name', 'Projet Alpha'], [KEY.gamma + '|name', 'Projet Gamma'], [KEY.delta + '|name', 'Projet Delta']].concat(extra.edits || []))
     });
     const addOf = (p, table) => p.phase1.concat(p.phase2).filter(op => op.kind === 'add' && op.table === table);
 
-    it('tant qu\'un projet porte une anomalie ou attend un choix, rien n\'est prévu pour lui : seul ALPHA est prêt', function () {
-      const p = plan();
+    it('tant qu\'un projet porte une anomalie, un écart orange ou attend un choix, rien n\'est prévu pour lui : seul ALPHA (écart de nom tranché pour Grist) est prêt', function () {
+      const p = plan({ edits: new Map([[KEY.alpha + '|name', 'Projet Alpha']]) });
       assertEqual(p.counts.aConfirmer, 3);
+      assertEqual(plan().counts.aConfirmer, 4, 'sans ce choix, l\'écart de nom d\'ALPHA (orange) est à régler comme les trois autres');
       assertEqual(p.counts.projetsCrees, 0);
       assertEqual(p.counts.projetsLies, 1, 'ALPHA (dates)');
       assertEqual(p.counts.opesCompletees, 1, 'la structure de OPE001');
@@ -495,12 +499,16 @@
 
     it('un projet de Grist garde son contenu : on ajoute la ligne OPE sans retirer les autres, programme et dates seulement s\'ils sont vides, l\'écart reste visible', function () {
       const projets = [Object.assign({}, PROJETS[0], { Programme: 2, Date_debut_Projet: UTC(2020, 1, 1), Ligne_OPE: ['L', 1, 99] }), ...PROJETS.slice(1)];
-      const p = plan(Object.assign({ projets }, settled()));
+      // 01/12/2026 : un écart (orange) est à régler ; tant qu'il ne l'est pas, ALPHA n'est pas écrit du tout.
+      const open = plan(Object.assign({ projets }, settled(), { edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null]]) }));
+      assertEqual(open.phase2.find(op => op.id === 10), undefined, 'écarts de programme, de date et de nom non tranchés : ALPHA n\'est pas écrit');
+      assertEqual(open.counts.ecarts, 5, 'programme et date de début d\'ALPHA, et le nom des trois projets de Grist');
+      const kept = settled(); kept.edits.set(KEY.alpha + '|prog', 'CTO Innovation'); kept.edits.set(KEY.alpha + '|start', '2020-01-01');
+      const p = plan(Object.assign({ projets }, kept));
       const alphaUpdate = p.phase2.find(op => op.id === 10);
       assertEqual(alphaUpdate.fields.Programme, undefined, 'programme déjà renseigné : jamais écrasé');
       assertEqual(alphaUpdate.fields.Date_debut_Projet, undefined);
       assertEqual(alphaUpdate.fields.Date_de_fin_Projet, UTC(2026, 12, 31), 'date de fin vide : complétée');
-      assertEqual(p.counts.ecarts, 5, 'programme et date de début d\'ALPHA, et le nom des trois projets de Grist');
       const delta = p.phase2.find(op => op.id === 14);
       assertDeepEqual(delta.fields.Ligne_OPE.slice(0, 1), ['L']);
       assertEqual(delta.before.Ligne_OPE[0], 'L');
@@ -794,9 +802,9 @@
       assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'export : Projet Alpha (export)');
       assertIncludes(cellEl(KEY.fictif + '|prog').textContent, 'Programme inconnu dans Grist');
       const counts = Array.from(document.querySelectorAll('[data-ih-filter]')).reduce((acc, b) => Object.assign(acc, { [b.dataset.ihFilter]: b.querySelector('.kanban-count').textContent }), {});
-      assertDeepEqual(counts, { all: '4', todo: '3', mod: '1', add: '0', same: '0', skip: '0' }, 'chaque projet est dans une seule case : 3 à régler + 1 prêt (modification) = 4');
+      assertDeepEqual(counts, { all: '4', todo: '4', mod: '0', add: '0', same: '0', skip: '0' }, 'chaque projet est dans une seule case : 01/12/2026, une case orange (écart de nom d\'ALPHA et de DELTA) est à régler comme une rouge : 4 à régler, 0 prêt');
       assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter]')).map(b => b.dataset.ihFilter), ['all', 'todo', 'mod', 'add', 'same', 'skip'], 'les filtres qui servent le plus d\'abord');
-      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['add', 'same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
+      assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['mod', 'add', 'same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
       assertEqual(document.querySelectorAll('.ih-legend .ih-sw').length, 4, 'légende : ajouté, modifié, écart, anomalie');
       const summary = byId('ih-root').querySelector('.ih-summary');
       assertIncludes(summary.textContent, '5 lignes d\'export'); assertIncludes(summary.textContent, '5 N° OPE'); assertFalse(/projet/.test(summary.textContent), 'le nombre de projets n\'est plus répété ici (puce Tous et pied de page)');
@@ -810,7 +818,7 @@
       document.querySelector('[data-ih-filter="add"]').click();
       assertEqual(document.querySelectorAll('.ih-tr').length, 0, 'le seul projet à créer a encore une anomalie : il est compté dans « À régler », pas dans « Ajouts »');
       document.querySelector('[data-ih-filter="todo"]').click();
-      assertEqual(document.querySelectorAll('.ih-tr').length, 3, 'les projets à régler');
+      assertEqual(document.querySelectorAll('.ih-tr').length, 4, 'les projets à régler');
       document.querySelector('[data-ih-filter="todo"]').click();
       const search = byId('ih-search'); search.value = 'ope-del'; fire(search, 'input');
       assertEqual(document.querySelectorAll('.ih-tr').length, 1);
@@ -819,7 +827,7 @@
 
     it('cliquer une case ouvre un panneau d\'édition sous elle ; le choix ne s\'applique qu\'au clic sur Valider ; Échap, Annuler ou un clic ailleurs abandonnent', async function () {
       await setup();
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '4 à régler');
       assertFalse(!!byId('ih-edit'), 'aucun panneau avant le clic');
       openCell(KEY.fictif + '|prog');
       const panel = byId('ih-edit');
@@ -837,7 +845,7 @@
       pickIn(KEY.fictif + '|prog', 'FARE');
       assertFalse(okBtn().disabled, 'un choix fait, Valider est possible');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'choisir n\'applique RIEN');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '4 à régler');
       assertEqual(P().state.hist.past.length, 0, 'aucune étape annulable : rien n\'a changé');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assertFalse(!!byId('ih-edit'), 'Échap referme sans rien changer');
@@ -855,7 +863,7 @@
       assertFalse(!!byId('ih-edit'), 'Valider referme');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'));
       assertEqual(cellEl(KEY.fictif + '|prog').textContent.trim(), 'FARE');
-      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '2 à régler');
+      assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 à régler');
       assertEqual(P().state.hist.past.length, 1, 'une étape annulable');
       assertEqual(writeCalls().length, 0, 'une correction n\'écrit rien dans Grist');
     });
@@ -1006,8 +1014,10 @@
 
     it('écriture partielle (30/11/2026, Antoine : « oui ») : « Écrire » reste actif tant qu\'un projet est prêt, même s\'il reste du rouge ; la fenêtre dit combien de projets ne seront pas écrits ; la case « relu » reste obligatoire ; rien n\'est écrit avant le clic', async function () {
       await setup();
+      assertEqual(P().state.table.ready, 0, 'au départ rien n\'est prêt : depuis le 01/12/2026, l\'écart de nom d\'ALPHA (orange) est à régler lui aussi');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha');
       const t = P().state.table;
-      assertEqual(t.todo, 3, '3 projets à régler au départ'); assertTrue(t.ready >= 1, 'et au moins un projet prêt');
+      assertEqual(t.todo, 3, '3 projets à régler une fois ALPHA tranché'); assertTrue(t.ready >= 1, 'et au moins un projet prêt');
       assertFalse(byId('ih-write-open').disabled, 'actif : des projets sont prêts, ceux à régler ne sont simplement pas écrits');
       assertIncludes(byId('ih-write-open').title, 'ne sont pas écrits');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler ne seront pas écrits');
@@ -1063,10 +1073,12 @@
         return t;
       };
       await setup();
-      let t = check('au départ', { aRegler: '3 à régler', aEcrire: '1 à écrire' });
+      let t = check('au départ', { aRegler: '4 à régler' });
       assertEqual(t.projects, 4);
+      fixCell(KEY.alpha + '|name', 'Projet Alpha');
+      t = check('ALPHA tranché', { aRegler: '3 à régler', aEcrire: '1 à écrire' });
       const tip = document.querySelector('.ih-actions-bar .ih-tally').title;
-      assertIncludes(tip, 'compté une seule fois : 4 = 3 à régler'); assertIncludes(tip, '3 anomalies en tout'); assertIncludes(tip, '+ 1 à écrire'); assertIncludes(tip, '+ 0 déjà à jour');
+      assertIncludes(tip, 'compté une seule fois : 4 = 3 à régler'); assertIncludes(tip, '4 anomalies en tout'); assertIncludes(tip, 'au moins une cellule rouge ou orange'); assertIncludes(tip, '+ 1 à écrire'); assertIncludes(tip, '+ 0 déjà à jour');
       assertIncludes(byId('ih-write-open').textContent, 'Écrire 1 projet…');
       fixCell(KEY.fictif + '|status', 'skip');
       t = check('un projet écarté', { aRegler: '2 à régler', aEcrire: '1 à écrire', ecarte: '1 écarté' });
@@ -1092,18 +1104,18 @@
       fixCell(KEY.fictif + '|end', '2030-06-30');
       fixCell(KEY.gamma + '|status', 'p:12');
       assertEqual(P().state.hist.past.length, 3, 'trois corrections, trois étapes');
-      assertIncludes(stat(), '1 à régler');
+      assertIncludes(stat(), '3 à régler'); // ALPHA, GAMMA et DELTA : depuis le 01/12/2026 leur écart de nom (orange) est à régler aussi
       assertFalse(byId('ih-hist-undo').disabled);
       assertIncludes(byId('ih-hist-undo').title, 'Annuler : statut de « GAMMA - Projet Gamma financé »');
       const first = press('z');
       assertTrue(first.defaultPrevented, 'le navigateur ne fait pas son propre annuler');
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'le projet relié par erreur redevient « à confirmer »');
-      assertIncludes(stat(), '2 à régler');
+      assertIncludes(stat(), '3 à régler');
       press('z');
       assertEqual(cellEl(KEY.fictif + '|end').textContent.trim(), '31/12/2025', 'la date de fin retrouve la valeur de l\'export');
       press('z');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'le programme est de nouveau en anomalie');
-      assertIncludes(stat(), '3 à régler');
+      assertIncludes(stat(), '4 à régler');
       assertEqual(P().state.edits.size + P().state.decisions.size, 0, 'tout est revenu au départ');
       assertTrue(byId('ih-hist-undo').disabled, 'plus rien à annuler');
       assertEqual(writeCalls().length, 0, 'annuler n\'écrit rien dans Grist');
@@ -1172,17 +1184,17 @@
     it('« Repartir de zéro » n\'est plus définitif : Ctrl+Z rend tous les choix, et le brouillon est de nouveau enregistré', async function () {
       await setup();
       fixAll();
-      assertEqual(P().state.edits.size + P().state.decisions.size, 3);
+      assertEqual(P().state.edits.size + P().state.decisions.size, 6, 'les trois corrections de départ + (01/12/2026) les trois écarts de nom tranchés');
       click('ih-tools-btn'); click('ih-draft-clear'); click('ih-draft-clear-confirm');
       await waitFor(() => P().state.edits.size + P().state.decisions.size === 0, 'choix oubliés');
-      assertIncludes(stat(), '3 à régler');
+      assertIncludes(stat(), '4 à régler');
       assertIncludes(document.querySelector('.ih-actions-bar .ih-note').textContent, 'Ctrl+Z les rétablit');
       press('z');
-      assertEqual(P().state.edits.size + P().state.decisions.size, 3, 'les trois choix sont revenus');
+      assertEqual(P().state.edits.size + P().state.decisions.size, 6, 'les six choix sont revenus');
       assertIncludes(stat(), 'rien à régler');
       await P().flushDraft();
       const rows = await grist('Import_Brouillon');
-      assertEqual(Number(rows[rows.length - 1].Nb_choix), 3, 'le brouillon de Grist suit');
+      assertEqual(Number(rows[rows.length - 1].Nb_choix), 6, 'le brouillon de Grist suit');
     });
 
     it('après « Écrire », la pile d\'étapes est vidée (les choix écrits ne s\'annulent plus)', async function () {
@@ -1200,6 +1212,7 @@
       const bar = root.querySelector('.ih-bar');
       assertTrue(!!bar.querySelector('#ih-search') && !!bar.querySelector('#ih-tools-btn') && !!bar.querySelector('.ih-chips'), 'filtres, recherche et Outils dans la même barre');
       assertTrue(byId('ih-tools-menu').hidden, 'le menu est fermé au départ');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha'); // la puce « Montants » n'existe que s'il y a des montants à écrire : il faut un projet prêt (ALPHA, écart de nom tranché)
       const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-vol')).map(el => el.getAttribute('data-ih-box'));
       assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » n\'a pas de puce (son résumé est caché par le style, il s\'ouvre depuis Outils)');
       assertFalse(root.querySelector('.ih-vol[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
@@ -1260,6 +1273,8 @@
 
     it('« Écrire N actions… » ouvre une fenêtre de confirmation (récapitulatif + case « relu ») ; Retour la ferme sans rien écrire ; seule la case débloque l\'écriture', async function () {
       await setup();
+      assertTrue(byId('ih-write-open').disabled, 'au départ rien n\'est prêt (01/12/2026 : l\'écart de nom d\'ALPHA, orange, est à régler)');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha');
       assertFalse(byId('ih-write-open').disabled, 'actif : un projet est prêt (écriture partielle), les projets à régler ne sont simplement pas écrits');
       assertIncludes(document.querySelector('.ih-actions-bar').textContent, '3 projets à régler ne seront pas écrits');
       fixAll();
@@ -1584,6 +1599,7 @@
       fixCell(KEY.fictif + '|prog', 'CTO Innovation');
       fixCell(KEY.delta + '|s|OPE-DEL-1', 'DIESE');
       fixCell(KEY.alpha + '|prog', 'FARE');
+      fixCell(KEY.alpha + '|name', 'Projet Alpha'); fixCell(KEY.gamma + '|name', 'Projet Gamma'); fixCell(KEY.delta + '|name', 'Projet Delta'); // 01/12/2026 : un écart de nom (orange) est à trancher avant d'écrire
       await ackWrite();
       const projets = await grist('Projets'), lignes = await grist('Lignes_OPE'), journal = await grist('Import_Journal');
       assertEqual(projets.find(p => p.Projet === FICTIF).Programme, 2, 'programme choisi à l\'écran');
@@ -2132,7 +2148,7 @@
       await setup();
       fixAll();
       await P().flushDraft();
-      assertEqual((await draftRows())[0].Nb_choix, 3, 'les trois corrections sont en brouillon avant l\'écriture');
+      assertEqual((await draftRows())[0].Nb_choix, 6, 'les six corrections (trois de départ + les trois écarts de nom, 01/12/2026) sont en brouillon avant l\'écriture');
       await ackWrite();
       await P().flushDraft();
       const state = P().state;

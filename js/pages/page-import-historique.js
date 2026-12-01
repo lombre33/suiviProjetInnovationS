@@ -1,7 +1,7 @@
 /**
  * Page « Import de l'historique financier » (outil one-shot, 18/11/2026). Tableau de contrôle validé par Antoine sur la maquette v6 :
- * une ligne par projet de l'export, une colonne par champ, des cellules colorées (vert = ajouté, bleu = modifié, orange = écart où Grist
- * garde sa valeur, rouge = anomalie), un clic sur une valeur pour la changer.
+ * une ligne par projet de l'export, une colonne par champ, des cellules colorées (vert = ajouté, bleu = modifié, orange = écart à trancher
+ * (Grist ou export : le projet reste « À régler » tant que ce n'est pas fait), rouge = anomalie), un clic sur une valeur pour la changer.
  *
  * Page cachée : pas dans la barre de navigation, on l'ouvre avec Alt+Maj+I (ou ImportHistoriquePage.open()). Les règles sont dans
  * import-historique-logic.js ; cette page lit, affiche, collecte les corrections et écrit.
@@ -512,7 +512,7 @@
   // Légende du volet « Couleurs » : une ligne par couleur, avec ce qu'elle veut dire pour l'écriture.
   function legendHtml() {
     const sw = (cls, label, hint) => `<span><i class="ih-sw c-${cls}"></i><span><b>${label}</b><em>${hint}</em></span></span>`;
-    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté', 'Ce qui sera créé dans Grist (projet, ligne OPE ou valeur).')}${sw('fill', 'Modifié', 'Valeur de l\'export prise : elle complète une cellule vide ou remplace celle de Grist.')}${sw('conf', 'Écart', 'L\'export et Grist ne sont pas d\'accord : Grist garde sa valeur, sauf si tu choisis celle de l\'export.')}${sw('bad', 'Anomalie à régler', 'Bloque l\'écriture tant qu\'elle n\'est pas réglée.')}<span class="ih-hint">Clique sur une valeur du tableau pour la changer.</span></div>`;
+    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté', 'Ce qui sera créé dans Grist (projet, ligne OPE ou valeur).')}${sw('fill', 'Modifié', 'Valeur de l\'export prise : elle complète une cellule vide ou remplace celle de Grist.')}${sw('conf', 'Écart à régler', 'L\'export et Grist ne sont pas d\'accord : choisis ce que tu gardes (Grist ou l\'export). Le projet reste « À régler » et n\'est pas écrit tant que ce n\'est pas fait.')}${sw('bad', 'Anomalie à régler', 'Bloque l\'écriture du projet tant qu\'elle n\'est pas réglée.')}<span class="ih-hint">Clique sur une valeur du tableau pour la changer.</span></div>`;
   }
 
   // Boutons d'une confirmation (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair du tout ») : le geste qui retire ou
@@ -1242,7 +1242,7 @@
     if (ready) parts.push(`${ready} à écrire`);
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
-    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
+    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
     const seances = t.instance && t.instance.create.length ? ` <button type="button" class="ih-linkbtn ih-seances" data-ih-seances-all title="Les séances d'instance de l'export qui n'existent pas dans Grist : une validation les crée toutes à « Écrire » (annulable)">Créer ${plural(t.instance.create.length, 'séance manquante', 'séances manquantes')}</button>` : '';
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>${seances}`;
   }

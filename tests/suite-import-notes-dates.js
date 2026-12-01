@@ -34,11 +34,22 @@
   }
   const projetUpdate = table => table.plan.phase2.filter(op => op.table === 'Projets' && op.kind === 'update')[0];
   const START_NOTE = 'Début : Grist 01/06/2023, import 01/01/2024 → Grist gardé.';
+  // Depuis le 01/12/2026 (Antoine : « si orange quelque part → à régler »), un écart de date non tranché garde le projet « à régler » : rien n'est écrit, ni la date ni la note.
+  // La note ne part donc qu'une fois le choix fait ; ces helpers font le choix « garder Grist » (la date de Grist, saisie à la main).
+  const keepStart = key => new Map([[key + '|start', '2023-06-01']]);
+  const keepBoth = key => new Map([[key + '|start', '2023-06-01'], [key + '|end', '2027-06-30']]);
 
   describe('Import — dates qui ne collent pas : une note dans le commentaire de la ligne OPE', function () {
-    it('Grist gardé (rien décidé) : la note dit les deux dates et le choix, la ligne OPE reçoit le commentaire, la date de Grist n\'est pas touchée', function () {
+    it('écart de date non tranché : le projet est « à régler », rien n\'est écrit (ni la date, ni la note)', function () {
       const { table, row } = build();
-      assertEqual(row.cells.start.state, 'conf');
+      assertEqual(row.cells.start.state, 'conf'); assertEqual(row.anomalies, 1, 'la case orange est à régler');
+      assertEqual(table.todo, 1); assertEqual(projetUpdate(table), undefined, 'un projet à régler n\'est pas écrit');
+      assertEqual(row.lines[0].comment.note, '[01/12/2026] Import UB Invest, dates différentes de Grist. ' + START_NOTE, 'la note qui serait écrite reste visible');
+    });
+
+    it('Grist gardé (choisi) : la note dit les deux dates et le choix, la ligne OPE reçoit le commentaire, la date de Grist n\'est pas touchée', function () {
+      const { table, row } = build({ edits: keepStart(build().row.key) });
+      assertEqual(row.cells.start.state, 'same'); assertEqual(row.anomalies, 0);
       const comment = row.lines[0].comment;
       assertEqual(comment.note, '[01/12/2026] Import UB Invest, dates différentes de Grist. ' + START_NOTE);
       assertEqual(comment.final, comment.note, 'colonne vide : la note est tout le commentaire');
@@ -51,7 +62,8 @@
     });
 
     it('un commentaire déjà là n\'est jamais effacé : la note s\'ajoute après, sur une nouvelle ligne', function () {
-      const { table, row } = build({ projets: [projet({ Commentaire_ligne_OPE: 'Ligne vue avec la DR.' })] });
+      const projets = [projet({ Commentaire_ligne_OPE: 'Ligne vue avec la DR.' })];
+      const { table, row } = build({ projets, edits: keepStart(build({ projets }).row.key) });
       const op = projetUpdate(table);
       assertTrue(op.fields.Commentaire_ligne_OPE.startsWith('Ligne vue avec la DR.\n[01/12/2026] Import UB Invest'), 'le texte de Grist reste, la note vient après');
       assertIncludes(op.fields.Commentaire_ligne_OPE, START_NOTE);
@@ -80,7 +92,8 @@
     });
 
     it('début et fin qui diffèrent : une seule note, une phrase par date', function () {
-      const { row } = build({ projets: [projet({ Date_de_fin_Projet: UTC(2027, 6, 30) })] });
+      const projets = [projet({ Date_de_fin_Projet: UTC(2027, 6, 30) })];
+      const { row } = build({ projets, edits: keepBoth(build({ projets }).row.key) });
       const note = row.lines[0].comment.note;
       assertIncludes(note, START_NOTE);
       assertIncludes(note, 'Fin : Grist 30/06/2027, import 31/12/2027 → Grist gardé.');
@@ -112,7 +125,7 @@
       const projets = [projet({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })];
       const lignes = [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })];
       const journal = [exportLine(), exportLine({ N_OPE: 'OPE-B', Financeur: 'IDEX' })];
-      const { table, row } = build({ journal, projets, lignes });
+      const { table, row } = build({ journal, projets, lignes, edits: keepStart(build({ journal, projets, lignes }).row.key) });
       assertDeepEqual(row.lines.map(l => [l.ope, l.rank, l.comment.note !== '']), [['OPE-A', 1, true], ['OPE-B', 2, false]]);
       assertDeepEqual(Object.keys(projetUpdate(table).fields), ['Commentaire_ligne_OPE']);
     });
