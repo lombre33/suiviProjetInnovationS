@@ -178,7 +178,7 @@
     });
 
     it('un projet existant : la nouvelle ligne prend le premier rang libre, le rang déjà rempli n\'est pas touché', function () {
-      const projets = [{ id: 10, Acronyme: 'MULTI', Projet: 'Projet Multi', Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2023, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }];
+      const projets = [{ id: 10, Acronyme: 'MULTI', Projet: 'Projet Multi', Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2022, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }];
       const lignes = [{ id: 1, N_OPE: 'OPE-A', installe_chez: 1 }];
       const { table } = build({ journal: [line('OPE-A', 'InnovationS', 2023), line('OPE-B', 'IDEX', 2022)], projets, lignes });
       assertEqual(table.rows[0].state, 'mod');
@@ -191,7 +191,7 @@
     });
 
     it('un projet existant dont l\'OPE 2 existe déjà : on ajoute à la liste du rang, sans retirer ce qui y est', function () {
-      const projets = [{ id: 10, Acronyme: 'MULTI', Projet: 'Projet Multi', Programme: 1, Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Date_debut_Projet: UTC(2023, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }];
+      const projets = [{ id: 10, Acronyme: 'MULTI', Projet: 'Projet Multi', Programme: 1, Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Date_debut_Projet: UTC(2022, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }];
       const lignes = [{ id: 1, N_OPE: 'OPE-A', installe_chez: 1 }, { id: 2, N_OPE: 'OPE-B', installe_chez: 1 }];
       const { table } = build({ journal: [line('OPE-A', 'InnovationS', 2023), line('OPE-B', 'IDEX', 2022)], projets, lignes });
       assertEqual(table.rows[0].state, 'same', 'les deux N° OPE sont déjà dans le projet, chacun dans son rang : rien à écrire');
