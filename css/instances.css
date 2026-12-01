@@ -728,6 +728,9 @@ select.in-inp{padding-right:28px}
    aucune place dans la ligne (la carte ne grandit pas, le titre ne se rétrécit pas ; le haut de la carte suivante a 9 px de marge). Plus basse qu'une étiquette de projet (18 px contre 24) et sans
    croix : un clic ouvre le menu où l'on coche ou décoche. Sans programme, un bouton pointillé n'apparaît qu'au survol de la ligne (ou au clavier). Une teinte par programme (ordre de la table). */
 .in-pt>.in-pprog{position:absolute;top:-10px;right:46px;z-index:2;display:flex}
+/* Menu ouvert : la pastille forme son propre empilement (z-index 2) ; sans cette montée, le menu (z-index 40 DANS cet empilement) reste SOUS le voile qui ferme les menus (z-index 20) :
+   chaque clic sur une ligne du menu tombait sur le voile, qui refermait le menu sans rien cocher. */
+.in-pt>.in-pprog.in-open{z-index:30}
 .in-pprog .in-rel{align-items:center;gap:3px}
 .in-pgm{display:inline-flex;align-items:center;height:18px;padding:0 7px;border:1px solid var(--surface);border-radius:999px;font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.02em;line-height:1;white-space:nowrap;background:var(--pg-bg,var(--sunken));color:var(--pg-fg,var(--muted));text-transform:none;box-sizing:border-box}
 button.in-pgm{cursor:pointer}

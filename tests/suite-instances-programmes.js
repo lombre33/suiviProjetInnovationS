@@ -30,8 +30,9 @@
   const pills = id => Array.from(point(id).querySelectorAll('.in-pprog button.in-pgm')).map(b => b.textContent);
   const mk = (rows, cols) => { const table = {}; cols.forEach(c => { table[c] = rows.map(r => (r[c] === undefined ? null : r[c])); }); return table; };
 
-  // Les grands programmes du jeu de test : « InnovationS » (sigle IS), « PUI » et « DReaM » (assez courts pour rester en entier), un nom long avec sa colonne d'acronyme remplie.
-  const GRANDS = () => [{ id: 1, Nom: 'InnovationS', Acronymes: '' }, { id: 2, Nom: 'PUI', Acronymes: '' }, { id: 3, Nom: 'DReaM', Acronymes: '' }, { id: 4, Nom: 'Plan France 2030', Acronymes: 'F2030' }];
+  // Les grands programmes du jeu de test : « InnovationS » (sigle IS), « PUI » et « DReaM » (assez courts pour rester en entier), un nom long. La colonne d'acronymes est REMPLIE sur deux lignes avec
+  // un sigle qui n'est pas celui du nom (« PUI » sur InnovationS, retour d'Antoine du 01/12 16:22) : elle ne doit jamais se lire sur la pastille.
+  const GRANDS = () => [{ id: 1, Nom: 'InnovationS', Acronymes: 'PUI' }, { id: 2, Nom: 'PUI', Acronymes: '' }, { id: 3, Nom: 'DReaM', Acronymes: '' }, { id: 4, Nom: 'Plan France 2030', Acronymes: 'F2030' }];
   const withGrands = d => { d.Grands_Programmes = GRANDS(); };
   // Dans le jeu de suite-instances.js : CTO n°14 (séance 2, affichée) avec les points 1 (validation), 2 (discussion) et 3 (validation).
   const withPills = d => {
@@ -61,8 +62,9 @@
   // Partie 1 — logique pure
   // ---------------------------------------------------------------------------------------------
   describe('Grands programmes d\'un point — abréviation et classement', function () {
-    it('abréviation de la pastille : l\'acronyme de la table s\'il est rempli, le nom s\'il est court, sinon son sigle, sinon ses premières lettres', function () {
-      assertEqual(L.programmeShort('Plan France 2030', 'F2030'), 'F2030', 'la colonne d\'acronyme de la table l\'emporte');
+    it('abréviation de la pastille : tirée du nom seul (le nom s\'il est court, sinon son sigle, sinon ses premières lettres), jamais de la colonne d\'acronymes', function () {
+      assertEqual(L.programmeShort('Plan France 2030', 'F2030'), 'PF', 'un second argument (acronyme de la table) est ignoré');
+      assertEqual(L.programmeShort('InnovationS', 'PUI'), 'IS', 'jamais « PUI » sur InnovationS');
       assertEqual(L.programmeShort('InnovationS', ''), 'IS', 'majuscules du nom : InnovationS → IS');
       assertEqual(L.programmeShort('PUI', ''), 'PUI'); assertEqual(L.programmeShort('ACT', ''), 'ACT');
       assertEqual(L.programmeShort('IdEx', ''), 'IdEx'); assertEqual(L.programmeShort('DReaM', ''), 'DReaM', 'cinq lettres ou moins : le nom tel quel');
@@ -91,7 +93,7 @@
     it('le modèle lit la table des grands programmes (abréviation, teinte par ordre) et les programmes de chaque point', async function () {
       await setup({ rows: withPills });
       const m = window.InstancesPage.state.model;
-      assertDeepEqual(m.grands.map(g => [g.id, g.nom, g.court, g.tone]), [[1, 'InnovationS', 'IS', 0], [2, 'PUI', 'PUI', 1], [3, 'DReaM', 'DReaM', 2], [4, 'Plan France 2030', 'F2030', 3]]);
+      assertDeepEqual(m.grands.map(g => [g.id, g.nom, g.court, g.tone]), [[1, 'InnovationS', 'IS', 0], [2, 'PUI', 'PUI', 1], [3, 'DReaM', 'DReaM', 2], [4, 'Plan France 2030', 'PF', 3]]);
       assertEqual(m.grandsById[2].nom, 'PUI');
       const pts = m.seanceById[2].points;
       assertDeepEqual(pts.map(p => p.grands), [[1], [2, 1], []], 'listes de références lues telles quelles (ordre saisi conservé)');
@@ -218,9 +220,9 @@
       click('odj-vue', { v: 'programme' });
       assertEqual(text('.in-grph'), 'ISInnovationS2', 'sigle, nom, nombre de points');
       click('menu', { v: 'prog:3' });
-      fireMouse(qa('.in-pt[data-pt="3"] .in-menu .in-mi')[3], 'click'); // Plan France 2030 (acronyme F2030)
+      fireMouse(qa('.in-pt[data-pt="3"] .in-menu .in-mi')[3], 'click'); // Plan France 2030 (sigle PF)
       await waitFor(() => progWrites().length === 1, 'écrit');
-      assertDeepEqual(qa('.in-grph').map(e => e.textContent.replace(/\s+/g, ' ').trim()), ['ISInnovationS2', 'F2030Plan France 20301'], 'le point 3 rejoint le groupe F2030, plus de « sans programme »');
+      assertDeepEqual(qa('.in-grph').map(e => e.textContent.replace(/\s+/g, ' ').trim()), ['ISInnovationS2', 'PFPlan France 20301'], 'le point 3 rejoint le groupe PF, plus de « sans programme »');
     });
 
     it('la vue retenue par utilisateur (Inst_odj_vue = programme) est restaurée à l\'ouverture', async function () {
@@ -289,6 +291,42 @@
         const full = await measure(withPills);
         assertDeepEqual(withTable, base, 'table présente, aucun point rattaché : rien ne bouge');
         assertDeepEqual(full, base, 'deux programmes sur un point : ni hauteur, ni largeur de titre, ni ligne de plus');
+      });
+    });
+
+    it('menu ouvert : chaque ligne est atteignable à la souris (au-dessus du voile qui ferme les menus), sinon le clic referme le menu sans rien cocher', async function () {
+      await withLayout(async () => {
+        await setup({ rows: withPills });
+        click('step', { v: 'odj' });
+        for (const key of ['prog:2', 'prog:3']) { // avec pastilles, puis avec le bouton pointillé
+          click('menu', { v: key });
+          const items = qa('.in-pt .in-pprog .in-menu .in-mi');
+          assertEqual(items.length, 4, 'les quatre programmes sont listés');
+          items.forEach(item => {
+            item.scrollIntoView({ block: 'center' }); // elementFromPoint ne voit que la partie visible de la fenêtre
+            const r = item.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            assertTrue(!!top && item.contains(top), 'le centre de « ' + item.textContent.trim() + ' » est recouvert par ' + (top ? top.className : 'rien') + ' (menu ' + key + ')');
+          });
+          assertTrue(Number(getComputedStyle(q('.in-pprog.in-open')).zIndex) > Number(getComputedStyle(q('.in-backdrop')).zIndex), 'la pastille au menu ouvert passe au-dessus du voile');
+          click('menu-close');
+        }
+      });
+    });
+
+    it('un vrai clic de souris sur une ligne du menu coche le programme (le menu reste ouvert) ; un second décoche', async function () {
+      await withLayout(async () => {
+        await setup({ rows: withPills });
+        click('step', { v: 'odj' });
+        click('menu', { v: 'prog:3' });
+        const hit = idx => { const item = qa('.in-pt[data-pt="3"] .in-menu .in-mi')[idx]; item.scrollIntoView({ block: 'center' }); const r = item.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); fireMouse(top, 'click'); };
+        hit(0); // InnovationS
+        await waitFor(() => progWrites().length === 1, 'écrit');
+        assertDeepEqual(progWrites()[0].fields.Grands_programmes, ['L', 1], 'liste de références vers la ligne InnovationS');
+        assertDeepEqual(pills(3), ['IS'], 'la pastille « IS » (jamais « PUI ») apparaît sur le point');
+        assertTrue(!!q('.in-pt[data-pt="3"] .in-menu'), 'le menu reste ouvert');
+        hit(0);
+        await waitFor(() => progWrites().length === 2, 'retiré');
+        assertDeepEqual(progWrites()[1].fields.Grands_programmes, ['L'], 'décoché : liste vide');
       });
     });
 
