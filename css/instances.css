@@ -582,6 +582,13 @@ select.in-inp{padding-right:28px}
 .in-rcard.in-rcf.in-nx{border-bottom-color:var(--accent-sb)}
 .in-rcard.in-rcr{display:flex;align-items:center;padding:3px 12px}
 .in-rcard.in-rcr.in-sub{padding-left:34px}
+/* séances passées (bouton « Passées ») : cartes plus pâles, pour que les séances à venir restent au premier plan */
+.in-rcard.in-past{background:var(--bg);border-left-color:var(--border);border-right-color:var(--border)}
+.in-rcard.in-past.in-rch{border-top-color:var(--border)}
+.in-rcard.in-past.in-rcf{border-bottom-color:var(--border)}
+.in-rcard.in-past .in-rctile{background:var(--border);color:var(--muted)}
+.in-rcard.in-past .in-rcopen,.in-rcard.in-past .in-rcp{opacity:.78}
+.in-rcm{scroll-margin-top:8px}
 .in-rcopen{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;background:none;border:0;padding:2px;margin:-2px;text-align:left;border-radius:12px;cursor:pointer}
 .in-rcopen:hover{background:var(--bg)}
 .in-rctile{width:46px;height:52px;flex:none;box-sizing:border-box;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:var(--sunken);color:var(--text)}
@@ -646,7 +653,7 @@ select.in-inp{padding-right:28px}
    les séances vides n'ont plus d'effet (grisés) ; le point d'un sous-point trouvé n'est qu'un repère (en gris). */
 /* Le bandeau du récap reste sur UNE ligne : le champ rétrécit (jusqu'à 140 px) ; sous 1150 px de large, « Séances vides » et « Liens » ne gardent que leur icône (leur nom reste en infobulle). */
 .in-band.in-rc{container:rcband / inline-size}
-@container rcband (max-width: 1150px){.in-rcbl{display:none}.in-root .in-pillbtn.in-ghost.in-tog{padding:0 9px}}
+@container rcband (max-width: 1280px){.in-rcbl{display:none}.in-root .in-pillbtn.in-ghost.in-tog{padding:0 9px}}
 .in-rcq{display:inline-flex;align-items:center;gap:6px;height:30px;box-sizing:border-box;padding:0 6px 0 10px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);flex:1 1 140px;min-width:140px;max-width:260px;margin-left:auto;cursor:text}
 .in-rcq:focus-within{border-color:var(--accent);outline:2px solid var(--accent-sb);outline-offset:0}
 .in-rcqi{display:inline-flex;color:var(--muted);flex:none}

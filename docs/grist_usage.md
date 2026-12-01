@@ -754,7 +754,7 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   `PdfViewer.mount` (`pdf-viewer.js`), bloc « Étape Notifications — vue Relecture & envoi » de `css/instances.css`, tests
   `tests/suite-instances-relecture.js`, `tests/suite-pp-reader.js` (faux Publipostage+ : `?reading=1`, `?models=`), `tests/suite-redaction.js` (ouverture d'un modèle). `node tests/run-headless.js --only=<texte>` ne joue que les suites dont le nom contient ce texte.
 - **Récap des instances à venir (30/11/2026)** : 3e segment du choix d'instance du bandeau (« Récap », après CTO Innovation et Comité innovation ; flèches du clavier comprises).
-  Il remplace la ligne des étapes par « 6 mois | 12 mois », « Détail | Compact », « Séances vides » et « Liens » (aucune ligne de plus). La page montre, sur une
+  Il remplace la ligne des étapes par « 6 mois | 12 mois », « Détail | Compact » (**Compact par défaut**, 01/12/2026), « Passées », « Séances vides » et « Liens » (aucune ligne de plus). La page montre, sur une
   grille commune, les séances à venir (aujourd'hui compris, sur l'horizon : même quantième dans 6 ou 12 mois) de CTO Innovation à gauche et de Comité innovation à
   droite, par mois, avec les points déjà inscrits à l'ordre du jour : carte = tuile de date, n°, « Prochaine » (la première à venir de l'instance), plage horaire,
   jauge (somme des durées des points / durée de l'instance, orange au-delà), puce « n/total » des étapes validées, repli ; point = heures empilées, barre et teinte
@@ -764,7 +764,11 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   par date et heure ; deux passages consécutifs dans deux instances différentes sont reliés (jamais deux passages de la même instance). Même mois : les deux points sont
   sur la même ligne (au plus 4 lignes de décalage, la carte la plus courte est prolongée) avec un trait pointillé ; autre mois : trait pointillé à angle droit par l'une des
   4 voies de la gouttière ; séance repliée : ses liens s'accrochent à son en-tête. Retenu par utilisateur : `Preferences_Widget.Inst_recap` (Text, JSON `{actif, horizon,
-  dens, vides, liens, q}`, colonne créée par le widget) ; le repli des cartes ne l'est pas. Aucune nouvelle table.
+  v, dens, passees, vides, liens, q}`, colonne créée par le widget ; `v` = 2 depuis le 01/12/2026 : une préférence enregistrée sans `v` ne garde pas sa densité « Détail », qui n'était alors pas un choix, et repasse en Compact une seule fois) ; le repli des cartes ne l'est pas. Aucune nouvelle table.
+  **Séances passées (01/12/2026)** : le bouton « Passées » ajoute à la grille les séances passées (avant aujourd'hui) des mêmes mois que l'horizon, en arrière (6 mois à venir + 6 mois passés, ou 12 + 12), dans
+  l'ordre du temps (le plus ancien en haut). Elles sont en gris clair (`in-past`), « Prochaine » ne change pas, « Séances vides » et « Liens » valent pour elles aussi (un projet relie une séance passée à
+  une séance à venir). La page s'ouvre sur le mois de la prochaine séance (`data-now`, un seul saut : au clic sur « Passées », au changement d'horizon, à l'ouverture du récap). Éteint : seules les séances à
+  venir. Retenu par utilisateur (`Inst_recap.passees`). En recherche, le bouton est grisé et sans effet. Sous 1280 px de bandeau, les boutons « Passées / Séances vides / Liens » ne gardent que leur icône.
   **Recherche dans les ODJ passés (01/12/2026)** : champ dans le bandeau du récap (à droite, flexible 140–260 px ; sous 1150 px de bandeau les boutons ne gardent que l'icône, rien ne passe
   à la ligne en plus). Tant qu'il est rempli, la grille ne montre plus les séances à venir mais, de la plus récente à la plus ancienne, les séances PASSÉES (date avant aujourd'hui, la
   séance du jour est exclue) de CTO Innovation (colonne de gauche) et de Comité innovation (colonne de droite) qui ont au moins un point trouvé ; chaque carte garde l'instance, le n°, la date

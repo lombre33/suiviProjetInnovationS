@@ -57,11 +57,17 @@
     });
 
     it('réglages : valeurs par défaut, lecture tolérante d\'une valeur illisible, aller-retour', function () {
-      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'detail', vides: true, liens: true, q: '' });
+      assertDeepEqual(R.parse(''), { actif: false, horizon: 6, dens: 'compact', passees: false, vides: true, liens: true, q: '' }, 'Compact par défaut (Antoine, 01/12/2026), sans séances passées');
       assertDeepEqual(R.parse('pas du JSON'), R.defaults(), 'illisible : réglages par défaut');
-      assertDeepEqual(R.parse('{"actif":true,"horizon":9,"dens":"autre","vides":false,"liens":false,"q":3}'), { actif: true, horizon: 6, dens: 'detail', vides: false, liens: false, q: '' }, 'horizon, densité et recherche inconnus ignorés');
-      const o = { actif: true, horizon: 12, dens: 'compact', vides: false, liens: true, q: 'innovx étape' };
-      assertDeepEqual(R.parse(R.serialize(o)), o);
+      assertDeepEqual(R.parse('{"v":2,"actif":true,"horizon":9,"dens":"autre","passees":"oui","vides":false,"liens":false,"q":3}'), { actif: true, horizon: 6, dens: 'compact', passees: false, vides: false, liens: false, q: '' }, 'horizon, densité, passées et recherche inconnus ignorés');
+      const o = { actif: true, horizon: 12, dens: 'detail', passees: true, vides: false, liens: true, q: 'innovx étape' };
+      assertDeepEqual(R.parse(R.serialize(o)), o, 'aller-retour : « Détail » choisi est retenu');
+      assertEqual(JSON.parse(R.serialize(o)).v, R.PREFS_VERSION, 'la version est écrite');
+    });
+
+    it('un réglage enregistré avant le 01/12/2026 (sans version) ne garde pas « Détail » : Compact une fois ; les autres choix restent', function () {
+      assertDeepEqual(R.parse('{"actif":true,"horizon":12,"dens":"detail","vides":false,"liens":false,"q":"innovx"}'), { actif: true, horizon: 12, dens: 'compact', passees: false, vides: false, liens: false, q: 'innovx' });
+      assertEqual(R.parse('{"actif":true,"dens":"detail","v":2}').dens, 'detail', 'depuis, « Détail » est un vrai choix');
     });
 
     it('seules les séances à venir (aujourd\'hui compris) de l\'horizon, par date ; la première de chaque instance est « Prochaine » même si un filtre la masque', function () {
@@ -194,6 +200,63 @@
       const cards = searchOf(m, 'nova'), g = R.layout(cards);
       assertEqual(cards.length, 3);
       assertEqual(g.routes.filter(r => r.kind === 'face').length, 1, 'octobre : CTO n°28 ~ Comité n°12 en face');
+    });
+  });
+
+  describe('Récap — séances passées affichées avec les séances à venir (01/12/2026)', function () {
+    // « Aujourd'hui » = 30/11/2026 : horizon 6 mois = du 30/05/2026 au 30/05/2027 ; 12 mois = du 30/11/2025 au 30/11/2027.
+    function span() {
+      const { cto, com, m } = fakeModel();
+      addSeance(cto, 25, '2025-12-01', '09:00', [pt('Très ancien', 'information', 10, ['NOVA'])]);
+      addSeance(cto, 26, '2026-05-29', '09:00', [pt('Hors 6 mois', 'information', 10)]);
+      addSeance(cto, 27, '2026-05-30', '09:00', [pt('Premier jour', 'information', 10, ['NOVA'])]);
+      addSeance(com, 11, '2026-10-26', '14:00', [pt('Avis', 'validation', 20, ['NOVA'])]);
+      addSeance(cto, 28, '2026-11-29', '09:00', []);
+      addSeance(cto, 29, '2026-11-30', '09:00', [pt('Aujourd\'hui', 'discussion', 15, ['ALTEA'])]);
+      addSeance(com, 12, '2026-12-17', '14:00', [pt('À venir', 'validation', 20, ['NOVA'])]);
+      return m;
+    }
+
+    it('sans « Passées » rien ne change : seules les séances à venir ; aucune n\'est marquée passée', function () {
+      const cards = cardsOf(span());
+      assertDeepEqual(cards.map(c => c.num), ['29', '12']);
+      assertTrue(cards.every(c => !c.past), 'aujourd\'hui n\'est pas passé');
+    });
+
+    it('« Passées » ajoute les séances des mois précédents, sur la même durée que l\'horizon, dans l\'ordre du temps', function () {
+      const six = cardsOf(span(), { passees: true });
+      assertDeepEqual(six.map(c => c.num), ['27', '11', '28', '29', '12'], '30/05 inclus, 29/05 exclu ; du plus ancien au plus récent');
+      assertDeepEqual(six.map(c => c.past), [true, true, true, false, false], 'passée = avant aujourd\'hui (aujourd\'hui est à venir)');
+      const douze = cardsOf(span(), { passees: true, horizon: 12 });
+      assertDeepEqual(douze.map(c => c.num), ['25', '26', '27', '11', '28', '29', '12'], '12 mois en arrière : 01/12/2025 en fait partie');
+    });
+
+    it('« Prochaine » ne change pas ; « Séances vides » vaut aussi pour les séances passées', function () {
+      const cards = cardsOf(span(), { passees: true });
+      assertDeepEqual(cards.filter(c => c.isNext).map(c => c.num), ['29', '12']);
+      assertDeepEqual(cardsOf(span(), { passees: true, vides: false }).map(c => c.num), ['27', '11', '29', '12'], 'la n°28 passée est vide : masquée');
+    });
+
+    it('les liens relient aussi les séances passées : NOVA passe du CTO n°27 au Comité n°11 ; sans « Passées », NOVA n\'a qu\'un passage affiché, donc aucun lien', function () {
+      const withPast = R.linkPairs(cardsOf(span(), { passees: true }));
+      assertEqual(withPast.list.length, 1, 'CTO n°27 → Comité n°11 ; Comité n°11 → Comité n°12 : même instance, jamais relié');
+      assertEqual(R.linkPairs(cardsOf(span())).list.length, 0);
+    });
+
+    it('la grille s\'ouvre sur le mois de la prochaine séance : un seul mois est marqué `now`, seulement quand des séances passées sont affichées', function () {
+      const cards = cardsOf(span(), { passees: true });
+      const months = R.layout(cards).cells.filter(c => c.t === 'month');
+      assertDeepEqual(months.map(c => c.label), ['mai 2026', 'octobre 2026', 'novembre 2026', 'décembre 2026']);
+      assertDeepEqual(months.map(c => !!c.now), [false, false, true, false], 'novembre 2026 : la séance du jour');
+      assertEqual(R.layout(cardsOf(span())).cells.filter(c => c.t === 'month' && c.now).length, 0, 'sans séance passée : rien à dépasser');
+    });
+
+    it('sans aucune séance à venir, aucun repère de saut n\'est inventé', function () {
+      const { cto, m } = fakeModel();
+      addSeance(cto, 1, '2026-10-05', '09:00', [pt('Seul', 'information', 10)]);
+      const cards = cardsOf(m, { passees: true });
+      assertEqual(cards.length, 1);
+      assertEqual(R.layout(cards).cells.filter(c => c.t === 'month' && c.now).length, 0, 'aucune séance à venir : pas de saut');
     });
   });
 
@@ -405,6 +468,7 @@
 
     it('chaque point : heure, titre, présentateurs (initiales), projets, durée ; la teinte suit la nature ; un sous-point est indenté ; un titre vide est signalé', async function () {
       await openRecap({ rows: d => { d.Instance_Points.push(pointRow(11, 6, 1, '', 'Discussion', 15)); } });
+      click('recap-dens', { v: 'detail' }); // l'heure, les initiales et les projets en étiquettes : le mode « Détail »
       const b = ptBtn(5);
       assertTrue(b.classList.contains('in-n-validation'), 'validation : bleu');
       assertTrue(ptBtn(9).classList.contains('in-n-information'));
@@ -778,6 +842,151 @@
         const lab = q('[data-act="recap-liens"] .in-rcbl');
         assertEqual(getComputedStyle(lab).display, 'none', 'bandeau étroit : icône seule');
         assertEqual(q('[data-act="recap-liens"]').getAttribute('aria-label'), 'Liens', 'le nom reste lisible par les lecteurs d\'écran');
+        host.style.width = before;
+      });
+    });
+  });
+
+  // Séances passées (« Passées ») et densité par défaut, 01/12/2026. « Aujourd'hui » = 09/11/2026 : 6 mois en arrière = du 09/05/2026 ; 12 mois = du 09/11/2025.
+  //   + CTO n°9 (id 11, 09/03/2026, point 18, hors des 6 mois), CTO n°13 (id 1, 19/10), CTO n°12 (id 9, 14/09), Comité n°21 (id 10, 26/10) via histRows.
+  const withPast = opts => openHist(Object.assign({}, opts, { rows: d => { d.Suivi_Instance.push(seanceRow(11, 1, 9, '2026-03-09', '09:30')); d.Instance_Points.push(pointRow(18, 11, 1, 'Lancement du programme', 'Information', 20)); if (opts && opts.rows) opts.rows(d); } }));
+  const spyScroll = fn => {
+    const seen = [], orig = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { seen.push(this); };
+    return Promise.resolve().then(() => fn(seen)).finally(() => { Element.prototype.scrollIntoView = orig; });
+  };
+
+  describe('Récap — compact par défaut et séances passées (page)', function () {
+    it('le récap s\'ouvre en Compact ; « Détail » se choisit et reste retenu', async function () {
+      await openRecap();
+      assertEqual(q('[data-act="recap-dens"][data-v="compact"]').getAttribute('aria-pressed'), 'true');
+      assertTrue(qa('.in-rcp.in-rcl').length > 0 && qa('.in-rcp:not(.in-rcl)').length === 0, 'une ligne par point, sans colonne d\'heures');
+      assertEqual(qa('.in-rct').length, 0);
+      click('recap-dens', { v: 'detail' });
+      assertTrue(qa('.in-rct').length > 0 && qa('.in-rcp.in-rcl').length === 0, 'le détail : heures, présentateurs');
+      await waitFor(() => prefsNow().dens === 'detail', 'densité enregistrée');
+      assertEqual(prefsNow().v, R.PREFS_VERSION);
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertEqual(q('[data-act="recap-dens"][data-v="detail"]').getAttribute('aria-pressed'), 'true', 'retrouvé au rechargement');
+    });
+
+    it('la préférence enregistrée avant le changement (« Détail » sans version) ouvre le récap en Compact', async function () {
+      await recapSetup();
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"actif":false,"horizon":12,"dens":"detail","vides":false,"liens":true,"q":""}' }]]);
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      click('recap-open');
+      assertEqual(q('[data-act="recap-dens"][data-v="compact"]').getAttribute('aria-pressed'), 'true');
+      assertEqual(q('[data-act="recap-hz"][data-v="12"]').getAttribute('aria-pressed'), 'true', 'les autres choix sont gardés');
+      assertEqual(q('[data-act="recap-vides"]').getAttribute('aria-pressed'), 'false');
+    });
+
+    it('le bouton « Passées » est dans le bandeau (aucune ligne de plus), éteint par défaut : seules les séances à venir', async function () {
+      await withPast();
+      assertEqual(qa('.in-band').length, 1);
+      const b = q('.in-band [data-act="recap-passees"]');
+      assertTrue(!!b, 'bouton dans le bandeau');
+      assertEqual(b.getAttribute('aria-pressed'), 'false');
+      assertEqual(b.getAttribute('aria-label'), 'Passées');
+      assertIncludes(b.title, 'séances passées');
+      assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°22', 'n°23']);
+      assertEqual(qa('.in-rcard.in-past').length, 0);
+    });
+
+    it('« Passées » ajoute les séances des 6 mois précédents, dans l\'ordre du temps, en pâle ; l\'horizon vaut dans les deux sens', async function () {
+      await withPast();
+      click('recap-passees');
+      assertEqual(q('[data-act="recap-passees"]').getAttribute('aria-pressed'), 'true');
+      assertDeepEqual(qa('.in-rcm').map(e => e.textContent), ['septembre 2026', 'octobre 2026', 'novembre 2026', 'janvier 2027', 'février 2027', 'mars 2027'], 'du plus ancien au plus récent ; la n°9 de mars 2026 est hors des 6 mois');
+      assertDeepEqual(cardTitles(), ['n°12', 'n°13', 'n°21', 'n°14', 'n°22', 'n°15', 'n°16', 'n°23']);
+      assertDeepEqual(qa('.in-rcard.in-rch').map(c => c.classList.contains('in-past')), [true, true, true, false, false, false, false, false], 'seules les passées sont pâles');
+      assertEqual(gridCol(ptBtn(12)), 1, 'chaque point reste dans la colonne de son instance'); assertEqual(gridCol(ptBtn(13)), 7);
+      assertEqual(qa('.in-rctag').length, 2, '« Prochaine » : n°14 et n°22, comme avant');
+      assertEqual(qa('.in-rcm[data-now]').length, 1);
+      assertEqual(q('.in-rcm[data-now]').textContent, 'novembre 2026', 'le mois de la prochaine séance');
+      click('recap-hz', { v: '12' });
+      assertDeepEqual(qa('.in-rcm').map(e => e.textContent).slice(0, 2), ['mars 2026', 'septembre 2026'], '12 mois en arrière : la n°9 de mars 2026 apparaît');
+      assertTrue(!!ptBtn(18), 'son point est là');
+      click('recap-passees');
+      assertEqual(qa('.in-rcard.in-past').length, 0, 'éteint : les séances à venir seulement');
+      assertDeepEqual(cardTitles().sort(), ['n°14', 'n°15', 'n°16', 'n°20', 'n°22', 'n°23'].sort(), '12 mois à venir');
+    });
+
+    it('la page s\'ouvre sur le mois de la prochaine séance, une fois : au clic sur « Passées », au changement d\'horizon, à l\'ouverture du récap — pas aux autres réglages', async function () {
+      await withPast();
+      await spyScroll(async seen => {
+        click('recap-passees');
+        assertEqual(seen.length, 1, 'un saut');
+        assertEqual(seen[0].textContent, 'novembre 2026');
+        click('recap-liens');
+        click('recap-dens', { v: 'detail' });
+        assertEqual(seen.length, 1, 'les autres réglages ne bougent pas la page');
+        click('recap-hz', { v: '12' });
+        assertEqual(seen.length, 2, 'l\'horizon : le mois de la prochaine séance reste le point de départ');
+        click('inst-pick', { id: 1 });
+        click('recap-open');
+        assertEqual(seen.length, 3, 'retour dans le récap');
+      });
+    });
+
+    it('« Passées » est retenu par utilisateur ; une valeur illisible l\'ignore', async function () {
+      await withPast();
+      click('recap-passees');
+      await waitFor(() => prefsNow().passees === true, 'enregistré');
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertEqual(q('[data-act="recap-passees"]').getAttribute('aria-pressed'), 'true');
+      assertTrue(qa('.in-rcard.in-past').length > 0);
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"v":2,"actif":true,"passees":"oui"}' }]]);
+      await window.loadInstancesUserPreferences();
+      window.InstancesPage.render();
+      assertEqual(q('[data-act="recap-passees"]').getAttribute('aria-pressed'), 'false');
+    });
+
+    it('« Séances vides » masque aussi les séances passées vides', async function () {
+      await withPast({ rows: d => { d.Suivi_Instance.push(seanceRow(12, 2, 20, '2026-10-05', '14:00')); } }); // Comité n°20, passé, sans point
+      click('recap-passees');
+      assertTrue(cardTitles().indexOf('n°20') >= 0, 'séance passée vide affichée');
+      click('recap-vides');
+      assertFalse(cardTitles().indexOf('n°20') >= 0, 'masquée avec les autres séances vides');
+      assertTrue(cardTitles().indexOf('n°12') >= 0);
+    });
+
+    it('en recherche, « Passées » est grisé et sans effet ; les résultats ne sont pas pâlis', async function () {
+      await withPast();
+      click('recap-passees');
+      typeIn('innovx');
+      assertTrue(q('[data-act="recap-passees"]').classList.contains('in-rcnoq'), 'grisé comme l\'horizon');
+      assertTrue(q('.in-band').hasAttribute('data-q'));
+      assertEqual(qa('.in-rcard.in-past').length, 0, 'les résultats gardent leur pleine couleur');
+      assertEqual(qa('.in-rcm[data-now]').length, 0);
+      assertDeepEqual(cardTitles().sort(), ['n°12', 'n°13', 'n°21']);
+    });
+
+    it('cliquer un point d\'une séance passée ouvre cette séance à son ordre du jour', async function () {
+      await withPast();
+      click('recap-passees');
+      click('recap-go', { inst: 2, id: 10, pt: 13 });
+      assertIncludes(text('.in-band .in-sel'), 'n°21');
+      assertTrue(!!q('.in-pt[data-pt="13"]'));
+    });
+
+    it('mise en page : les séances passées sont plus pâles que les séances à venir ; le bandeau reste sur une ligne avec le nouveau bouton', async function () {
+      await withLayout(async () => {
+        await withPast();
+        click('recap-passees');
+        const past = q('.in-rcard.in-past.in-rch'), next = q('.in-rcard.in-rch.in-nx');
+        assertTrue(!!past && !!next);
+        assertTrue(getComputedStyle(past).backgroundColor !== getComputedStyle(next).backgroundColor, 'fond différent');
+        assertTrue(Number(getComputedStyle(past.querySelector('.in-rcopen')).opacity) < 1, 'texte atténué');
+        const host = document.getElementById('app-dom'), before = host.style.width;
+        [1300, 1150].forEach(w => {
+          host.style.width = w + 'px';
+          window.InstancesPage.render();
+          const h = q('.in-band').getBoundingClientRect().height;
+          assertTrue(h < 60, 'bandeau sur une ligne à ' + w + ' px : ' + h);
+        });
         host.style.width = before;
       });
     });
