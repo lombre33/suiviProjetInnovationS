@@ -459,6 +459,16 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-subln::before{content:"";position:absolute;left:6px;top:-14px;bottom:50%;width:10px;border-left:2px solid var(--border2);border-bottom:2px solid var(--border2);border-bottom-left-radius:7px}
 .in-pts>.in-subbar{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:0 8px 0 40px;font-size:11.5px;color:var(--muted)}
 .in-subinfo.in-over{color:var(--warn);font-weight:700}
+/* Notes à la main d'un point (01/12/2026) : une icône en bout de la cellule du titre (pointillée = vide, pleine = une note existe), une ligne pleine
+   largeur sous le point quand on l'ouvre. Fermée, elle ne prend aucune hauteur. */
+.in-notetog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;height:22px;width:22px;padding:0;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}
+.in-notetog:hover{background:var(--sunken);color:var(--text)}
+.in-notetog.in-has{border-style:solid;border-color:var(--accent-sb);color:var(--accent-h)}
+.in-notetog.in-on{border-style:solid;background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}
+.in-pts>.in-notebar{grid-column:1/-1;display:flex;padding:0 8px 0 40px}
+.in-pts>.in-notebar.in-subnote{padding-left:64px}
+.in-inp.in-pnote{flex:1 1 auto;width:100%;min-width:0;height:auto;min-height:48px;max-height:280px;padding:7px 12px;border-radius:12px;line-height:1.4;font-size:12.5px;font-family:inherit;resize:vertical;box-sizing:border-box;display:block;overflow:auto;background:var(--accent-s);border-color:var(--accent-sb)}
+.in-inp.in-pnote:focus{background:var(--surface)}
 .in-pts>.in-subbar.in-del{padding:8px 16px;border:1px solid var(--warn-sb);background:var(--warn-s);border-radius:12px;color:var(--text);font-size:12.5px;font-weight:700}
 .in-pillbtn.in-danger{background:#b3261e;border-color:#b3261e}
 .in-pillbtn.in-danger:hover{background:#8f1d17}

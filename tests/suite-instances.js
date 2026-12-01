@@ -423,7 +423,7 @@
       await window.CoreGrist.loadAllTables();
       await window.InstancesPage.open();
       const added = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Instance_Points');
-      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance (01/12/2026, voir suite-instances-links.js)');
+      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a', 'Notes'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance, Notes : les notes à la main sur un point (01/12/2026, voir suite-instances-links.js et suite-instances-notes.js)');
       assertEqual(added[0].colInfo.type, 'RefList:Annuaire');
       assertEqual(added[1].colInfo.type, 'Ref:Instance_Points', 'Parent : un sous-point pointe vers son point');
       assertEqual(added[2].colInfo.type, 'Ref:Instance_Points', 'Lie_a : une référence, jamais du texte');
