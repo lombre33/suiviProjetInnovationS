@@ -1156,6 +1156,29 @@
     return Array.from(table.cellIndex.values()).filter(c => c.id !== id && c.state === 'bad' && c.kind === target.kind && c.raw === target.raw);
   }
 
+  // Écarts (cases orange) qu'un même choix « Grist » ou « export » peut régler d'un coup (01/12/2026, Antoine : « valider, valider pour toutes les valeurs similaires, valider pour toute la colonne »).
+  //  - `similar` : les autres écarts de la même colonne qui disent exactement la même chose (même valeur dans Grist ET même valeur dans l'export) ;
+  //  - `column`  : tous les autres écarts de la colonne ;
+  //  l'un et l'autre limités aux projets affichés quand `visibleKeys` est donné : le filtre et la recherche délimitent ce que touche le choix (ce qu'on ne voit pas n'est jamais modifié).
+  // Jamais : un projet « à confirmer » (le rapprochement n'est pas tranché) ou écarté, une case déjà tranchée (ce n'est plus un écart), une case rouge (elle demande une vraie valeur).
+  function bulkConf(table, id, visibleKeys) {
+    const target = table.cellIndex.get(id), none = { similar: [], column: [] };
+    if (!target || target.state !== 'conf') return none;
+    const owner = new Map();
+    table.rows.forEach(row => { Object.keys(row.cells).forEach(k => owner.set(row.cells[k].id, row)); row.lines.forEach(line => owner.set(line.cell.id, row)); });
+    const eligible = Array.from(table.cellIndex.values()).filter(c => {
+      const row = owner.get(c.id);
+      return c.id !== id && c.state === 'conf' && c.kind === target.kind && row && row.state !== 'tbd' && row.state !== 'skip';
+    });
+    const shown = eligible.filter(c => !visibleKeys || visibleKeys.has(owner.get(c.id).key));
+    return { similar: shown.filter(c => c.g === target.g && c.alt === target.alt), column: shown };
+  }
+  // Pose « Grist » (`side` = 'grist' : la valeur de Grist, la case devient identique) ou « export » (la valeur de l'export remplace celle de Grist) sur ces écarts. `edits` est modifié.
+  function applySide(edits, cells, side) {
+    cells.forEach(c => edits.set(c.id, side === 'grist' ? c.g : c.alt));
+    return cells.length;
+  }
+
   // Pose le choix de l'utilisateur sur une cellule (et sur celles qui disent la même chose, s'il le demande). `edits` est modifié.
   function applyChoice(table, edits, id, value, all) {
     const ids = [id];
@@ -1737,7 +1760,7 @@
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
-    isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
+    isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
