@@ -866,6 +866,8 @@
       if (I.on) { // la cellule n'existe que si la page lit les séances de Grist (sinon la fonction est éteinte : aucune cellule de plus)
         cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }));
         row.cells.inst.pending = seance.state === 'create' && !seance.validated ? 'create' : seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
+        // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (sans lui, un projet dont l'instance n'est pas résolue resterait « À régler »).
+        row.cells.inst.none = !!edits.get(noInstanceKey(key)) && (row.cells.inst.pending === 'type' || row.cells.inst.pending === 'create');
       }
     }
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
@@ -958,7 +960,12 @@
       // et différent de l'export) est une décision à prendre, au même titre qu'une anomalie rouge. Choisir « garder Grist » ou « prendre l'export » règle la case ; le choix reste au brouillon.
       // Un projet encore « à confirmer » (le rapprochement n'est pas tranché) est déjà compté une fois : l'écart de nom avec la piste n'ajoute rien.
       const open = state => state === 'bad' || (state === 'conf' && !unresolved);
-      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length;
+      // 01/12/2026 (Antoine : « des projets dans Inchangés avec l'instance qui n'est pas validée et même pas en orange ») : une instance de l'export que Grist ne connaît pas encore (instance inconnue, ou séance
+      // à créer) est une décision à prendre aussi, tant que le projet n'a pas d'instance rattachée : case orange, projet « À régler » jusqu'au choix (ou « Pas d'instance pour ce projet »).
+      // Une instance dont l'export ne donne que le nom ou que la date (`partial`) n'est qu'un avertissement : il n'y a rien à trancher dans la page.
+      const inst = row.cells.inst;
+      if (inst) inst.toSettle = !unresolved && !inst.none && (inst.pending === 'type' || inst.pending === 'create') && (inst.v == null || inst.v === '');
+      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0);
     }
     return row;
   }
@@ -975,6 +982,7 @@
   // ---------------------------------------------------------------------------------------------------------------
   const SEANCE_COLUMN = 'Instance_ratachee';
   const INSTANCE_TYPE_PREFIX = 'inst-type|', SEANCE_NEW_PREFIX = 'seance-new|';
+  const noInstanceKey = rowKey => `${rowKey}|noinst`; // choix « pas d'instance pour ce projet » : une clé par projet (oubliée avec le projet, comme ses autres corrections)
   const DECISION_LINE = /^(\d{2,4}-\d{2,6})\s*:\s*(.+)$/;
 
   // Une cellule de l'export : un texte seul, ou une ligne « n° de décision : valeur » par décision.
@@ -1139,6 +1147,7 @@
       const m = row.inst;
       if (!m || m.state === 'none' || row.state === 'skip') return;
       out.shown = true;
+      if (row.cells.inst && row.cells.inst.none) return; // « Pas d'instance pour ce projet » : rien à créer ni à choisir pour lui
       if (m.state === 'found') out.found++;
       else if (m.state === 'create' && m.validated) out.validated++;
       else if (m.state === 'create') { if (!byKey.has(m.key)) byKey.set(m.key, { key: m.key, label: m.label, typeName: m.typeName, date: m.date, typeKey: m.typeKey, newType: m.newType, projects: [] }); byKey.get(m.key).projects.push(row.key); }
@@ -1237,6 +1246,7 @@
     let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
     let neededBailleur = false; // le plan écrit des bailleurs : la colonne « Bailleur » de Lignes_OPE (liste de Grands programmes) est à créer ou convertir avant l'écriture
     const bailleursInconnus = []; // financeurs de l'export absents de la table Grands programmes : non écrits
+    const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
@@ -1271,6 +1281,10 @@
       let changed = false;
       const refs = [];
       row.lines.forEach(line => {
+        if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => {
+          if (!gaps.has(name)) gaps.set(name, { name, lignes: new Set(), projets: new Set() });
+          gaps.get(name).lignes.add(line.key); gaps.get(name).projets.add(entry.key);
+        });
         const known = opeRef.get(line.key);
         if (known !== undefined) { refs.push(known); return; }
         const sid = line.cell.v ? structureId(line.cell.v) : 0;
@@ -1383,7 +1397,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, neededTexts, neededChoices };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1694,6 +1708,7 @@
       if (line.conflict && !line.conflict.resolved) causes.push(`N° OPE ${line.ope} déjà dans « ${line.conflict.owner} »`);
       else if (line.state === 'bad') causes.push(`structure de ${line.ope}${line.cell.raw == null || line.cell.raw === '' ? '' : ' « ' + line.cell.raw + ' »'} : ${line.cell.err}`);
     });
+    if (row.cells.inst && row.cells.inst.toSettle) causes.push(`instance « ${row.inst.name} » à rattacher ou à écarter`);
     const bailleurs = row.lines.filter(line => line.bailleur && line.bailleur.write).map(line => `bailleur de ${line.ope} (${line.bailleur.add.join(', ')}) non noté sur la ligne OPE`);
     if (!causes.length && bailleurs.length) causes.push(...bailleurs);
     if (!causes.length && row.state === 'add') causes.push('ce projet n\'est pas retrouvé dans Grist après l\'écriture (il serait créé à nouveau)');
@@ -1758,7 +1773,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

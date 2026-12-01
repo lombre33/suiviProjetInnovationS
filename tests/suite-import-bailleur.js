@@ -105,6 +105,13 @@
       assertDeepEqual(opeOps(table).find(item => item.kind === 'update').fields.Bailleur, ['L', 5]);
     });
 
+    it('01/12/2026 (Antoine : « le truc en orange, c\'est forcément dans les projets à régler ? pas dans ceux qui seront écrits ? ») : les financeurs absents sont chiffrés sur les projets ÉCRITS seulement', function () {
+      const journal = [exportLine({ Financeur: 'ANR' }), exportLine({ id: 2, Projet: 'Projet B', N_OPE: 'OPE-B', Programme: 'Programme inconnu', Financeur: 'ANR' }), exportLine({ id: 3, Projet: 'Projet B', N_OPE: 'OPE-B', Programme: 'Programme inconnu', Financeur: 'MESRI', Ligne_budgetaire: 'CRB / SO 2' })];
+      const { table } = build({ journal, projets: [projet(), projet({ id: 11, Acronyme: 'PB', Projet: 'Projet B', Ligne_OPE: ['L', 2] })], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })] });
+      assertEqual(table.todo, 1, 'Projet B est à régler (programme inconnu)');
+      assertDeepEqual(table.plan.bailleursManquants, [{ name: 'ANR', lignes: 1, projets: 1 }], 'seul le projet écrit compte ; MESRI (projet à régler) n\'est pas signalé');
+    });
+
     it('seulement un financeur inconnu : rien à écrire pour le bailleur, la ligne reste « inchangée » et le financeur est signalé', function () {
       const { table, line, row } = build({ journal: [exportLine({ Financeur: 'ANR' })] });
       assertFalse(line.bailleur.write); assertEqual(row.state, 'same'); assertDeepEqual(table.plan.bailleursInconnus, ['ANR']); assertFalse(table.plan.neededBailleur);
@@ -223,8 +230,19 @@
       const pop = byId('ih-bilan-pop');
       assertTrue(Array.from(pop.querySelectorAll('.ih-kpi')).some(el => /1 bailleur noté/.test(el.textContent.replace(/\s+/g, ' '))), 'compteur « bailleur noté »');
       const notes = pop.querySelector('.ih-notes').textContent;
-      assertIncludes(notes, 'Financeur absent de Grands programmes'); assertIncludes(notes, '« ANR »');
+      assertIncludes(notes, 'Financeur absent de Grands programmes'); assertIncludes(notes, '« ANR » (1 ligne OPE)'); assertIncludes(notes, 'il sera noté au prochain import');
       assertTrue(!!pop.querySelector('.ih-notes .is-warn'), 'signalé en orange');
+    });
+
+    it('la confirmation d\'écriture dit combien de projets écrits restent sans bailleur et comment l\'ajouter : ni orange, ni bloquant', async function () {
+      await setup({ journal: [exportLine({ Financeur: 'IdEx' }), exportLine({ id: 2, Financeur: 'ANR', Ligne_budgetaire: 'CRB / SO 2' })], meta: metaOf(null) });
+      click(byId('ih-write-open'));
+      const modal = byId('ih-write-modal'), text = modal.textContent.replace(/\s+/g, ' ');
+      assertIncludes(text, 'Bailleur non noté pour ce financeur (l\'écriture n\'est pas bloquée)');
+      assertIncludes(text, '« ANR » (1 ligne OPE, 1 projet écrit) n\'est pas dans la table Grands programmes');
+      assertIncludes(text, 'Les projets sont écrits quand même'); assertIncludes(text, 'ajoute le financeur dans Grands programmes, il sera noté au prochain import');
+      assertFalse(!!modal.querySelector('.ih-warn-inline'), 'pas la couleur orange des cases à régler'); assertTrue(!!modal.querySelector('.ih-info-inline'));
+      assertFalse(byId('ih-write-open').disabled, 'jamais bloquant');
     });
 
     it('un bailleur déjà noté : puce grise, rien à écrire, aucune colonne créée', async function () {
