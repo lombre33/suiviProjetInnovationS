@@ -72,11 +72,17 @@
     const v = (table, column) => ({ table, column, key: column });
 
     it('une colonne de Projets que la modale écrit est « dans la modale » ; une autre colonne de Projets non', function () {
-      const result = RV().analyse([v('Projets', 'Acronyme'), v('Projets', 'Date_debut_Projet'), v('Projets', 'c2027_M20_Investissement'), v('Projets', 'Description_rapide_projet')]);
+      const result = RV().analyse([v('Projets', 'Acronyme'), v('Projets', 'Date_debut_Projet'), v('Projets', 'c2027_M20_Investissement'), v('Projets', 'next_step')]);
       assertEqual(result.total, 4);
       assertEqual(result.covered, 3);
-      assertDeepEqual(result.outside, [{ table: 'Projets', columns: [{ table: 'Projets', column: 'Description_rapide_projet', key: 'Description_rapide_projet' }] }]);
+      assertDeepEqual(result.outside, [{ table: 'Projets', columns: [{ table: 'Projets', column: 'next_step', key: 'next_step' }] }]);
       assertEqual(RV().countOutside(result), 1);
+    });
+
+    it('la description du projet (onglet Convention, 01/12/2026) est écrite par la modale : elle est « dans la modale »', function () {
+      const result = RV().analyse([v('Projets', 'Description_rapide_projet'), v('Projets', 'next_step')]);
+      assertEqual(result.covered, 1);
+      assertDeepEqual(result.outside.map(group => group.columns.map(c => c.column)), [['next_step']]);
     });
 
     it('la modale ne modifie que Projets : la colonne de même nom d\'une autre table n\'est pas couverte', function () {
@@ -93,10 +99,10 @@
     });
 
     it('une colonne calculée par une formule est à part et n\'est pas comptée : rien ne permet de la modifier', function () {
-      const result = RV().analyse([v('Projets', 'Statut_Macro'), v('Projets', 'Acronyme'), v('Projets', 'Description_rapide_projet')],
+      const result = RV().analyse([v('Projets', 'Statut_Macro'), v('Projets', 'Acronyme'), v('Projets', 'next_step')],
         { formulas: new Set(['Projets.Statut_Macro']) });
       assertDeepEqual(result.formulas.map(entry => entry.column), ['Statut_Macro']);
-      assertDeepEqual(result.outside.map(group => group.columns.map(c => c.column)), [['Description_rapide_projet']]);
+      assertDeepEqual(result.outside.map(group => group.columns.map(c => c.column)), [['next_step']]);
       assertEqual(RV().countOutside(result), 1);
       assertEqual(result.total, 3);
     });

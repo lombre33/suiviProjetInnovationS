@@ -161,6 +161,8 @@ le Dashboard (attribué par année, lignes OPE rattachant les dépenses, via `Co
 de Projets (formules Grist)** sont adaptés aux OPE 2 à 4 par le widget, voir plus bas. **Pas encore** : la page Installation des fonds (lieu et
 zone) reste sur l'OPE 1 (le To Do, lui, lit les structures de toutes les OPE).
 
+**Description du projet exigée avec la convention de reversement** (demande d'Antoine du 01/12/2026, colonne `Projets.Description_rapide_projet` choisie par lui sur la carte de décision : aucune colonne ne s'appelle « statut de description », c'est la seule « description du projet », et la formule `visas_corps` la reprend dans le mail de visa de la convention). Dans l'onglet « Convention » de la modale projet, un champ texte (`#cp-Description_rapide_projet`, libellé « Description du projet * », bulle d'aide si la colonne a une description) n'est **affiché que lorsque « Convention de reversement » est cochée** (`#cp-description-wrap`, masqué sinon : l'onglet ne grandit pas pour un projet sans convention). Comme les autres champs obligatoires, il n'est **exigé qu'à la création** (`validateRequiredFields()` : « Champs obligatoires manquants : Description du projet », bascule sur l'onglet Convention) ; en édition, jamais bloquant, mais le bandeau orange le liste. La colonne est écrite par la modale (`collectFields()`, donc dans `MODAL_FIELDS`) ; une description déjà saisie dans Grist est reprise et réécrite telle quelle, même champ masqué. Tests : `tests/suite-project-modal-complements.js` (« description du projet exigée… »).
+
 **Bailleur de l'OPE** (demande d'Antoine du 26/11/2026, onglet « Budget et OPE ») : un champ **Bailleur** par carte OPE, en puces `InnovationS` (par défaut) /
 `Idex`. **Aucune colonne existante ne convenait** : `Financeur` n'existe que dans le journal d'import UB Invest (`Import_Financements`, texte brut de l'export,
 une ligne par OPE et financeur), et `Part_Idex` est une case au niveau du projet. Colonnes **Choice** `Bailleur` (OPE 1), `Bailleur_2/_3/_4`, liste
@@ -250,7 +252,7 @@ maintenues dans `project-modal.js` et ne sont pas validées contre Grist.
 | `Montant_attribue_Total` | Formule | totaux adaptés aux OPE 2 à 4 par le widget (voir « Totaux de Projets adaptés ») ; lu par la page Installation des fonds, `Export_VP`, les notifications. Le montant de convention proposé, lui, se calcule depuis les colonnes de montants |
 | `Total_2026` | Formule | repli de l'alias `Budget` construit par `mapProjects()` (qui lit d'abord les colonnes de montants 2026 de toutes les OPE) ; adaptée comme `Montant_attribue_Total` |
 | `Montant_annuel_charge_attribue` | Numeric | repli de cet alias `Budget` |
-| `Description_rapide_projet` | Text | vue projet de secours (`app.js`) |
+| `Description_rapide_projet` | Text | vue projet de secours (`app.js`) ; **champ « Description du projet » de l'onglet Convention de la modale projet** (voir ci-dessous) ; reprise par la formule `visas_corps` (mail de demande de visa de la convention) |
 | `Convention_de_reversement_le_cas_echeant` | Attachments | présence testée pour le badge « Convention » ; liste de fichiers de la fiche projet. **Écrite** (hors fiche projet) par l'onglet Conventions de la page Administratif : section 10 des écarts |
 
 `mapProjects()` lit aussi `project.Progression`, colonne qui **n'existe dans aucune des
