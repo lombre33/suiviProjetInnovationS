@@ -60,7 +60,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), cols: readCols(), colsMenu: false, xOpen: new Set(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), cols: readCols(), colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -708,6 +708,29 @@
     const added = comment.note ? `<p class="ih-edit-note ih-edit-added"><b>Ajouté à la suite, sans rien effacer :</b> ${esc(comment.note)}</p>` : '';
     return `${added}<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
   }
+  // Appliquer un choix d'écart à plusieurs projets (01/12/2026, Antoine : « valider, valider pour toutes les valeurs similaires, valider pour toute la colonne, avec une confirmation ») :
+  // sous la liste « Garder Grist / Prendre l'export », trois portées (ce projet seulement, d'office ; les semblables ; toute la colonne parmi les projets affichés) puis le même « Valider » ;
+  // hors « ce projet seulement », une confirmation en boutons colorés dit combien de projets sont touchés. Un seul Ctrl+Z défait le tout. La portée est oubliée à chaque case ouverte.
+  const visibleKeySet = () => new Set(state.table.rows.filter(rowMatches).map(row => row.key));
+  const scopeOf = () => (state.scope && state.scope.id === state.editing ? state.scope.value : 'one');
+  function scopeHtml(cell) {
+    const { similar, column } = L.bulkConf(state.table, cell.id, visibleKeySet());
+    if (!similar.length && !column.length) return '';
+    const scope = scopeOf() === 'similar' && !similar.length ? 'one' : scopeOf() === 'column' && !column.length ? 'one' : scopeOf();
+    const opt = (value, label, hint) => `<label class="ih-scope-opt"><input type="radio" name="ih-scope" data-ih-scope="${value}"${scope === value ? ' checked' : ''}> ${label}${hint ? ` <small>${hint}</small>` : ''}</label>`;
+    return `<fieldset class="ih-scope"><legend class="ih-edit-sub">Appliquer ce choix à</legend>${opt('one', 'ce projet seulement')}`
+      + (similar.length ? opt('similar', `${similar.length === 1 ? 'l\'autre écart semblable' : `les ${similar.length} écarts semblables`}`, 'affichés, même valeur dans Grist et dans l\'export') : '')
+      + (column.length ? opt('column', `toute la colonne « ${esc(L.KIND_LABEL[cell.kind])} »`, `${plural(column.length, 'autre écart affiché', 'autres écarts affichés')}`) : '') + '</fieldset>';
+  }
+  const goBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-go" ${attrs}>${label}</button>`;
+  function bulkFootHtml(cell, pending) {
+    const total = pending.n + 1, label = L.KIND_LABEL[cell.kind];
+    const what = pending.side === 'grist' ? 'garder Grist' : 'prendre l\'export';
+    return `<div class="ih-edit-foot ih-edit-bulk" role="alertdialog" aria-label="Confirmer"><p class="ih-edit-bulktext"><b>${what.charAt(0).toUpperCase() + what.slice(1)} pour ${plural(total, 'projet', 'projets')} ?</b> `
+      + `${pending.scope === 'similar' ? `Écarts « ${esc(label)} » affichés qui disent la même chose (même valeur dans Grist et dans l'export), pas ceux que le filtre masque.` : `Tous les écarts « ${esc(label)} » affichés dans le tableau, pas ceux que le filtre masque.`} `
+      + 'Rien n\'est écrit dans Grist avant « Écrire » ; un seul Ctrl+Z défait tout.</p>'
+      + `${confirmBtns(goBtn('data-ih-bulk-yes="1"', `Oui, ${what} pour ${total}`), keepBtn('data-ih-bulk-one="1"', 'Seulement celui-ci'))} <button type="button" class="btn btn-secondary" data-ih-bulk-no="1">Retour</button></div>`;
+  }
   function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
     const attrs = `class="ih-in ih-list" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}"`;
@@ -738,7 +761,7 @@
       const clip = value => esc(shortLabel(shownValue(cell.kind, value), 34));
       const choices = [[cell.g, `Garder Grist : ${clip(cell.g)}`], [cell.alt, `Prendre l'export : ${clip(cell.alt)}`]];
       if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
-      control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '');
+      control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
     } else if (options && options.length) {
       // Une structure se retrouve par son nom complet autant que par son acronyme (la valeur écrite reste l'acronyme) : le nom suit l'acronyme dans la liste, et la recherche le lit.
       const shownOf = o => esc(cell.kind === 's' ? structureShown(o) : o);
@@ -975,7 +998,11 @@
     else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${row.parent.typeTag ? ' (' + row.parent.typeTag + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
-    const inner = `<span class="ih-pill ${ROW_CLASS[row.state]}">${ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
+    // 01/12/2026 (Antoine : « si orange quelque part → à régler ») : la pastille dit la même chose que la puce « À régler » et le pied de page. Un projet qui a une case rouge ou orange est « À régler » ;
+    // sa nature (ajout, modification, inchangé) passe dans la ligne du dessous.
+    const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state);
+    if (todo) how = `${ROW_LABEL[row.state].toLowerCase()} · ${how}`;
+    const inner = `<span class="ih-pill ${todo ? 'is-bad' : ROW_CLASS[row.state]}">${todo ? 'À régler' : ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
@@ -1104,7 +1131,7 @@
       ${extra}
       <div class="ih-edit-body">${body}</div>
       <p class="ih-edit-hint" role="status"></p>
-      <div class="ih-edit-foot"><span class="ih-edit-keys">Entrée valide · Échap annule</span><button type="button" class="btn btn-secondary" data-ih-edit-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ih-edit-ok>Valider</button></div>
+      ${target.kind === 'cell' && state.bulk && state.bulk.id === state.editing ? bulkFootHtml(target.cell, state.bulk) : '<div class="ih-edit-foot"><span class="ih-edit-keys">Entrée valide · Échap annule</span><button type="button" class="btn btn-secondary" data-ih-edit-cancel>Annuler</button><button type="button" class="btn btn-primary" data-ih-edit-ok>Valider</button></div>'}
     </div>`;
   }
   const editPanel = () => $('ih-edit');
@@ -1189,7 +1216,7 @@
   }
   function resetEditPos() { state.editPos = null; const panel = editPanel(); if (panel) panel.classList.remove('is-moved'); placeEditPanel(); }
   function closeEdit() {
-    state.editing = null; state.editDraft = null; state.editPos = null;
+    state.editing = null; state.editDraft = null; state.editPos = null; state.scope = null; state.bulk = null;
     const panel = editPanel(); if (panel) panel.remove();
     const root = $('ih-root'); if (root) root.querySelectorAll('.editing').forEach(el => el.classList.remove('editing'));
   }
@@ -1247,8 +1274,9 @@
   }
 
   // Valider : applique le choix (une étape de l'historique, annulable avec Ctrl+Z), referme le panneau et recalcule le tableau.
-  function applyEdit() {
+  function applyEdit(options = {}) {
     const panel = editPanel(); if (!panel || !state.editing) return;
+    if (state.bulk && state.bulk.id === state.editing && !options.confirmed && !options.single) return; // une confirmation est ouverte : Entrée ne la valide pas à la place de la personne
     const controls = Array.from(panel.querySelectorAll('[data-ih-in]'));
     let editor = controls[0];
     if (!editor) return;
@@ -1269,6 +1297,19 @@
       if (!parent || !parent.value) { editHint('Choisis le projet parent dans la liste.'); return; }
       if (!typeControl || !typeControl.value) { editHint('Choisis le type de la ligne : prolongation, réattribution…'); return; }
     }
+    // Écart orange : « Appliquer à… » plusieurs projets (les semblables, toute la colonne) demande d'abord une confirmation, qui dit combien de projets sont touchés ; rien ne change avant.
+    let bulk = null;
+    if (!options.single && editor.tagName === 'SELECT' && editor.getAttribute('data-ih-type') === 'cell' && scopeOf() !== 'one') {
+      const target = findEditTarget(state.editing), cell = target && target.kind === 'cell' ? target.cell : null;
+      const side = cell && cell.state === 'conf' ? (editor.value === String(cell.g) ? 'grist' : editor.value === String(cell.alt) ? 'export' : null) : null;
+      if (side) {
+        const found = L.bulkConf(state.table, cell.id, visibleKeySet()), cells = scopeOf() === 'similar' ? found.similar : found.column;
+        if (cells.length) {
+          if (!options.confirmed) { state.bulk = { id: state.editing, scope: scopeOf(), side, n: cells.length }; render(); return; }
+          bulk = { side, cells };
+        }
+      }
+    }
     // Les commentaires saisis dans le panneau : une saisie identique à celle de Grist ne laisse aucun choix.
     const saveComments = () => commentControls.forEach(control => {
       const id = control.getAttribute('data-ih-in'), value = trimEnd(control.value);
@@ -1277,13 +1318,16 @@
     const commitAll = () => {
       const done = commentOnly ? true : commit(editor);
       if (!done) return false;
+      if (bulk) L.applySide(state.edits, bulk.cells, bulk.side);
       saveComments();
       if (typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); }
       return true;
     };
     const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
-    if (recordChoices(choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    if (recordChoices(bulk ? `${bulk.side === 'grist' ? 'Grist gardé' : 'export pris'} pour ${bulk.cells.length + 1} projets (${L.KIND_LABEL[bulk.cells[0].kind].toLowerCase()})` : choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    state.scope = null; state.bulk = null;
     recompute(); render();
+    if (bulk) flash(`${bulk.side === 'grist' ? 'Grist gardé' : 'Valeur de l\'export prise'} pour ${bulk.cells.length + 1} projets (Ctrl+Z pour annuler d'un coup).`);
     if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
 
@@ -2344,6 +2388,8 @@
       recompute(); render();
     } else if (target.matches('[data-ih-all]')) {
       state.applyAll = target.checked;
+    } else if (target.matches('[data-ih-scope]')) {
+      state.scope = { id: state.editing, value: target.getAttribute('data-ih-scope') }; state.bulk = null;
     } else if (target.id === 'ih-fd-ack') {
       state.fdAck = target.checked;
       const write = $('ih-fd-write'); if (write) write.disabled = !target.checked || !state.fd || !state.fd.plan.actionCount;
@@ -2426,7 +2472,7 @@
     if (cell) {
       const id = cell.getAttribute('data-ih-cell');
       state.editing = state.editing === id ? null : id;
-      state.editDraft = null; state.info = null;
+      state.editDraft = null; state.info = null; state.scope = null; state.bulk = null;
       render();
       return;
     }
@@ -2438,6 +2484,9 @@
     }
     else if (button.hasAttribute('data-ih-notsame')) notSameProject(button.getAttribute('data-ih-notsame'));
     else if (button.hasAttribute('data-ih-edit-ok')) applyEdit();
+    else if (button.hasAttribute('data-ih-bulk-yes')) applyEdit({ confirmed: true });
+    else if (button.hasAttribute('data-ih-bulk-one')) { state.scope = null; state.bulk = null; applyEdit({ single: true }); }
+    else if (button.hasAttribute('data-ih-bulk-no')) { state.bulk = null; render(); }
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
     else if (button.hasAttribute('data-ih-seance-new')) validateSeances([button.getAttribute('data-ih-seance-new')], 'séance à créer');
     else if (button.hasAttribute('data-ih-seances-all')) validateSeances(state.table.instance.create.map(item => item.key), 'séances à créer');
