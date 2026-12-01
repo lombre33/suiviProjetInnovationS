@@ -624,7 +624,7 @@
   }
 
   // Écarts (30/11/2026, Antoine : « vérifier que les montants attribués (AE) de l'export UB Invest sur la table OPE correspondent au montant attribué au total dans Projet »).
-  const ECART_TONES = { diff: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
+  const ECART_TONES = { diff: 'is-high', noattrib: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
   function ecartCard(item) {
     const codes = item.codes.map(code => `<b>${esc(code)}</b>`).join(' + ');
     const bailleurs = item.bailleurs.length ? `<span class="db-acs"> · ${esc(item.bailleurs.join(', '))}</span>` : '';
@@ -634,6 +634,7 @@
     const notes = [];
     if (item.bailleurs.length > 1) notes.push('OPE à plusieurs financeurs : l\'écart peut venir de la part de l\'autre financeur.');
     if (item.multi) notes.push('Plusieurs lignes OPE sur un même rang : comparées ensemble.');
+    if (item.status === 'noattrib') notes.push(`Consommé (CP ${L.eur(item.consumedCP)}, AE ${L.eur(item.consumedAE)}) sans aucun attribué, ni sur l'OPE ni dans les projets : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir.`);
     if (item.status === 'noope') notes.push('Montant à importer : « Écrire » dans l\'import UB Invest.');
     if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
     return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
@@ -647,7 +648,7 @@
     const gaps = c.items.filter(item => item.status !== 'ok'), shown = state.alertsMore ? gaps : gaps.slice(0, 8);
     const more = gaps.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${gaps.length - 8} autres`}</button>` : '';
     return `<div class="db-asum is-gap"><div><div class="db-asl">Écart cumulé (OPE différentes)</div><div class="db-asv">${esc(L.eur(c.diffTotal))}</div></div><div class="db-asr"><span>OPE à vérifier</span><b>${gaps.length}</b></div><div class="db-asr"><span>OPE égales</span><b>${c.counts.ok}</b></div></div>` +
-      `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets.</p>` +
+      `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets, ${c.counts.noattrib} avec du consommé et aucun attribué.</p>` +
       (shown.map(ecartCard).join('') || '<div class="db-aempty">Les montants de toutes les OPE concordent.</div>') + more;
   }
   function renderAlerts() {

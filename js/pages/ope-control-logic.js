@@ -11,7 +11,8 @@
  *  - Une réattribution / prolongation est une ligne de Projets de plus sur la même ligne OPE, avec le complément : la somme de la mère et
  *    des filles est comparée au montant de l'OPE, comme une OPE RH partagée entre plusieurs projets.
  *  - Statuts : `ok` (écart ≤ tolérance), `diff` (les deux côtés ont un montant, différents), `noope` (projets avec montant, OPE sans montant
- *    importé), `noproj` (OPE avec montant, projets sans montant saisi). Rien à comparer quand les deux côtés sont à zéro.
+ *    importé), `noproj` (OPE avec montant, projets sans montant saisi), `noattrib` (aucun attribué ni sur l'OPE ni dans les projets, alors que la ligne
+ *    a du consommé : import des montants incomplet ou attribution à saisir). Rien à comparer quand les deux côtés sont à zéro et qu'il n'y a pas de consommé.
  *  - Une OPE à plusieurs financeurs garde une seule ligne (montants additionnés) : l'écart est alors attendu si le projet ne saisit que la part
  *    d'un financeur ; la fiche le dit (`bailleurs`).
  */
@@ -20,14 +21,14 @@
 
   const L = global.DashboardLogic;
   const TOLERANCE = 1; // euro
-  const STATUS_ORDER = { diff: 0, noope: 1, noproj: 2, ok: 3 };
-  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent' };
+  const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, ok: 4 };
+  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué' };
   const COMPARED_YEARS = [2023, 2024, 2025, 2026]; // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
 
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 
   function compute(dataset) {
-    const result = { available: !!(dataset && dataset.hasOpeAmounts), items: [], counts: { ok: 0, diff: 0, noope: 0, noproj: 0, total: 0 }, diffTotal: 0 };
+    const result = { available: !!(dataset && dataset.hasOpeAmounts), items: [], counts: { ok: 0, diff: 0, noope: 0, noproj: 0, noattrib: 0, total: 0 }, diffTotal: 0 };
     if (!dataset) return result;
     const units = new Map();
     dataset.projects.forEach(project => {
@@ -55,9 +56,10 @@
     units.forEach(unit => {
       const opeAmount = unit.lines.reduce((sum, line) => sum + (line.hasAttAE ? line.attAE : 0), 0);
       const projectAmount = Array.from(unit.projects.values()).reduce((sum, share) => sum + share.amount, 0);
-      if (opeAmount <= 0 && projectAmount <= 0) return;
+      const consumedCP = unit.lines.reduce((sum, line) => sum + num(line.CP), 0), consumedAE = unit.lines.reduce((sum, line) => sum + num(line.AE), 0);
+      if (opeAmount <= 0 && projectAmount <= 0 && consumedCP <= 0 && consumedAE <= 0) return;
       const diff = opeAmount - projectAmount;
-      const status = opeAmount <= 0 ? 'noope' : (projectAmount <= 0 ? 'noproj' : (Math.abs(diff) <= TOLERANCE ? 'ok' : 'diff'));
+      const status = opeAmount <= 0 && projectAmount <= 0 ? 'noattrib' : (opeAmount <= 0 ? 'noope' : (projectAmount <= 0 ? 'noproj' : (Math.abs(diff) <= TOLERANCE ? 'ok' : 'diff')));
       const bailleurs = Array.from(new Set([].concat(...unit.lines.map(line => line.bailleurs))));
       const hasYears = unit.lines.some(line => COMPARED_YEARS.some(year => line.attYears[year] > 0));
       const years = hasYears ? COMPARED_YEARS.map(year => {
@@ -67,7 +69,7 @@
       const shares = Array.from(unit.projects.values()).sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank);
       result.items.push({
         key: unit.key, codes: unit.codes, libelle: unit.libelle, multi: unit.multi, bailleurs, status, label: STATUS_LABELS[status],
-        ope: opeAmount, project: projectAmount, diff, years,
+        ope: opeAmount, project: projectAmount, diff, consumedCP, consumedAE, years,
         yearsDiffer: years.some(item => item.ope !== 0 && Math.abs(item.diff) > TOLERANCE),
         projects: shares.map(share => ({ id: share.project.id, label: share.project.label, acronyme: share.project.acronyme, tag: share.project.type.tag, programme: share.project.programme, amount: share.amount, ranks: share.ranks }))
       });
