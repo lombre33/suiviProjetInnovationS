@@ -77,7 +77,7 @@
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '' }
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0 }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -101,7 +101,7 @@
     dots: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
     validation: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', discussion: '<path d="M4 5h16v11H9l-5 4z"/>', information: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
-    file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>', fileLines: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+    note: '<path d="M5 4h14v10.5L13.5 20H5z"/><path d="M13.5 20v-5.5H19M8.5 9h7M8.5 12.5h3"/>', file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>', fileLines: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', start: '<path d="M5 4v16M9 12h11M13 8l-4 4 4 4"/>', end: '<path d="M19 4v16M15 12H4M11 8l4 4-4 4"/>',
     calCheck: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 16l2 2 4-4"/>', send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
     eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', idle: '<circle cx="12" cy="12" r="8"/>',
@@ -749,6 +749,9 @@
     const subCount = isSub ? 0 : (row.subRows || []).length, subsOpen = !isSub && !!S.ui.subs[p.id];
     const foldTip = subCount ? (subsOpen ? 'Replier' : 'Déplier') + ' les sous-points (' + subCount + ')' + (row.subOver ? ' — ils durent ' + L.durTxt(row.subOver) + ' de plus que le point' : '') : 'Ajouter des sous-points à ce point';
     const fold = isSub ? '' : '<button type="button" class="subtog ' + (subsOpen ? 'on ' : '') + (row.subOver ? 'over' : '') + '" title="' + esc(foldTip) + '" aria-label="' + esc(foldTip) + '" aria-expanded="' + (subsOpen ? 'true' : 'false') + '" ' + da('sub-toggle', { id: p.id }) + '>' + ic('chevron', 'xs') + (subCount ? '<span class="subn">' + subCount + '</span>' : '') + '</button>';
+    const noteOpen = !!S.ui.notes[p.id], noteText = String(p.notes || '').trim();
+    const noteTip = noteText ? 'Notes du ' + kind + ' : ' + L.cut(noteText.replace(/\s+/g, ' '), 90) : 'Ajouter une note à ce ' + kind;
+    const noteBtn = '<button type="button" class="notetog ' + (noteOpen ? 'on ' : '') + (noteText ? 'has' : '') + '" title="' + esc(noteTip) + '" aria-label="' + esc('Notes du ' + kind) + '" aria-expanded="' + (noteOpen ? 'true' : 'false') + '" ' + da('pt-note', { id: p.id }) + '>' + ic('note', 'xs') + '</button>';
     return '<div class="pt pc ' + tone + (msgs.length ? ' flag' : '') + '" data-pt="' + p.id + '"' + (isSub ? ' data-sub="' + par.p.id + '"' : '') + '><div class="grip">'
       + (locked ? '<span class="gripbtn locked" title="' + lockTip + '">' + ic('dots', '', 'dots') + '</span>'
         : (isSub ? '<span class="gripbtn nodrag" aria-hidden="true"></span>' : '<span class="gripbtn" draggable="true" data-drag="' + p.id + '" title="Glisser pour changer l\'ordre">' + ic('dots', '', 'dots') + '</span>'))
@@ -757,7 +760,7 @@
       + '<div class="ptime' + (isSub && row.end === row.start ? ' pend' : '') + '"><b>' + L.hhmm(row.start) + '</b>' + (isSub && row.end === row.start ? '' : '<u>–</u><i>' + L.hhmm(row.end) + '</i>') + (msgs.length ? '<span style="color:var(--warn);display:inline-flex" title="' + esc(msgs.join(' · ')) + '">' + ic('warn', 's') + '</span>' : '') + '</div>'
       // titre : toujours en entier (la zone grandit avec le texte, voir autosizeTitles)
       + '<div class="ttl">' + (isSub ? '<span class="subln" aria-hidden="true"></span>' : '')
-      + '<textarea rows="1" class="inp ptitle" placeholder="Titre du ' + kind + '" aria-label="Titre du ' + kind + '" data-chg="pt-titre" data-id="' + p.id + '">' + esc(p.titre) + '</textarea>' + fold + '</div>'
+      + '<textarea rows="1" class="inp ptitle" placeholder="Titre du ' + kind + '" aria-label="Titre du ' + kind + '" data-chg="pt-titre" data-id="' + p.id + '">' + esc(p.titre) + '</textarea>' + fold + noteBtn + '</div>'
       + '<div class="seg-i" role="group" aria-label="Nature du ' + kind + '">' + ['validation', 'discussion', 'information'].map(n => '<button type="button" class="' + (p.nature === n ? 'on ' + n : '') + '" title="' + C.nature[n] + '" aria-label="' + C.nature[n] + '" ' + da('pt-nat', { id: p.id, v: n }) + '>' + ic(n) + '</button>').join('') + '</div>'
       + '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>'
       // projets
@@ -794,18 +797,26 @@
     return L.durTxt(row.subTotal) + ' de sous-points sur ' + L.durTxt(dur) + ' du point · ' + empty + ' sans durée'
       + (row.subOver ? ' — dépasse de ' + L.durTxt(row.subOver) : '');
   }
+  // Notes à la main d'un point ou sous-point (01/12/2026) : repliées par défaut, ouvertes par l'icône « note » de la ligne ; une ligne pleine
+  // largeur juste sous le point, sans rien de plus quand elle est fermée. Zone de texte libre (Entrée = retour à la ligne), enregistrée à la sortie du champ.
+  function noteBarHtml(row) {
+    const p = row.p; if (!S.ui.notes[p.id]) return '';
+    const kind = row.sub ? 'sous-point' : 'point';
+    return '<div class="notebar' + (row.sub ? ' subnote' : '') + '"><textarea rows="2" class="inp pnote" placeholder="Notes sur ce ' + kind + ' (internes : elles ne partent ni dans l\'invitation ni dans le compte rendu)" aria-label="Notes du ' + kind + '" data-chg="pt-notes" data-id="' + p.id + '"'
+      + (S.ui.noteFocus === p.id ? ' data-autofocus' : '') + '>' + esc(p.notes || '') + '</textarea></div>';
+  }
   // Un point et, dessous, ses sous-points (repliés par défaut) : même ligne, mêmes propriétés. Sous le dernier sous-point, une ligne
   // pleine largeur pour en ajouter et rappeler le découpage de la durée du parent ; elle sert aussi à confirmer la suppression d'un
   // point qui porte des sous-points (ils partent avec lui).
   function pointBlockHtml(V, row, i, typeView) {
-    let h = pointRowHtml(V, row, i, typeView, V.sched.length);
+    let h = pointRowHtml(V, row, i, typeView, V.sched.length) + noteBarHtml(row);
     const id = row.p.id, subs = row.subRows || [];
     if (isOpen('ptdel:' + id)) {
       h += '<div class="subbar del"><span class="subinfo">Supprimer ce point et ses ' + subs.length + ' sous-point' + (subs.length > 1 ? 's' : '') + ' ?</span>'
         + '<button type="button" class="pillbtn ghost" ' + da('menu-close') + '>Annuler</button><button type="button" class="pillbtn danger" ' + da('pt-del-ok', { id }) + '>Supprimer</button></div>';
     }
     if (!S.ui.subs[id]) return h;
-    subs.forEach((sr, k) => { h += pointRowHtml(V, sr, k, typeView, subs.length, row); });
+    subs.forEach((sr, k) => { h += pointRowHtml(V, sr, k, typeView, subs.length, row) + noteBarHtml(sr); });
     h += '<div class="subbar"><button type="button" class="addb" ' + da('sub-add', { id }) + '>' + ic('plus', 'xs') + 'Sous-point</button>'
       + '<span class="subinfo ' + (row.subOver ? 'over' : '') + '">' + subInfoText(row) + '</span></div>';
     return h;
@@ -1727,7 +1738,7 @@
   // la largeur change, car la ligne se replie ou les noms passent en initiales — voir @container pts dans css/instances.css).
   function autosizeTitles() {
     const root = rootEl(); if (!root) return;
-    root.querySelectorAll('textarea.in-ptitle').forEach(el => {
+    root.querySelectorAll('textarea.in-ptitle, textarea.in-pnote').forEach(el => {
       el.style.height = 'auto';
       if (el.scrollHeight) el.style.height = el.scrollHeight + 2 + 'px'; // +2 : la bordure
     });
@@ -2222,6 +2233,11 @@
     'pt-del-ok': (el, V) => { const p = pointOf(V, el.dataset.id); S.ui.menu = null; if (p) deletePoint(V, p); else render(); },
     // sous-points
     'sub-toggle': (el) => { const id = Number(el.dataset.id); S.ui.menu = null; S.ui.subs[id] = !S.ui.subs[id]; render(); },
+    // notes à la main : l'icône ouvre / ferme la zone de texte (état de session) ; à l'ouverture le curseur y arrive
+    'pt-note': (el) => {
+      const id = Number(el.dataset.id); S.ui.menu = null; S.ui.notes[id] = !S.ui.notes[id];
+      S.ui.noteFocus = S.ui.notes[id] ? id : 0; render(); S.ui.noteFocus = 0;
+    },
     'sub-add': (el, V) => {
       const par = pointOf(V, el.dataset.id); if (!par || par.parent) return;
       S.ui.subs[par.id] = true;
@@ -2383,6 +2399,7 @@
 
   const CHANGE = {
     'pt-titre': (el, V) => write([upd('Instance_Points', el.dataset.id, { Titre: el.value })], { defer: true }),
+    'pt-notes': (el, V) => write([upd('Instance_Points', el.dataset.id, { Notes: el.value })], { defer: true }),
     'pt-duree': (el, V) => write([upd('Instance_Points', el.dataset.id, { Duree_min: Math.max(0, Math.round(Number(el.value) || 0)) })], { defer: true }),
     'pt-url': (el, V) => write(setLinkOps(V, el.dataset.id, el.value.trim() ? 'externe' : '', el.value.trim()), { defer: true }),
     'g-comm': (el, V) => write([upd('Instance_Invites', el.dataset.id, { Commentaire: el.value })], { defer: true }),
@@ -2430,7 +2447,7 @@
   }
   // Recherche dans un menu : on masque les lignes sans re-rendre (le champ garde le focus).
   function onInput(e) {
-    if (e.target.matches && e.target.matches('textarea.in-ptitle')) { autosizeTitles(); return; }
+    if (e.target.matches && e.target.matches('textarea.in-ptitle, textarea.in-pnote')) { autosizeTitles(); return; }
     if (e.target.matches && e.target.matches('input[data-chg="recap-q"]')) { recapQuery(e.target.value); return; }
     if (e.target.matches && e.target.matches('input[data-suite-q]')) { S.ui.suiteQ = String(e.target.value || '').slice(0, 80); suiteRepaint(); return; }
     const el = e.target.closest('[data-filter]'); if (!el) return;
@@ -2478,8 +2495,8 @@
       if (next && next !== e.target) { next.click(); const on = rootEl().querySelector('.in-instsw [aria-checked="true"]'); if (on) on.focus(); }
     } else if (e.target.matches && e.target.matches('input[data-filter], input[data-suite-q]') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
       menuKeyNav(e, e.target);
-    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]')) {
-      onEnter(e);
+    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]:not([data-chg="pt-notes"])')) {
+      onEnter(e); // (notes d'un point : Entrée = retour à la ligne, natif)
     }
   }
   // Touche Entrée dans un champ de saisie. Zone de texte (titre d'un point) : Maj+Entrée ou Ctrl/Cmd+Entrée = retour à la ligne (comme dans
@@ -2511,8 +2528,8 @@
     const list = rootEl().querySelector('.in-pts'); if (list) list.classList.add('in-dragon'); // la zone « tout en bas » apparaît
   }
   function clearDrag() { S.drag = null; rootEl().querySelectorAll('.in-dragging,.in-drop,.in-drop-after,.in-dragon').forEach(el => el.classList.remove('in-dragging', 'in-drop', 'in-drop-after', 'in-dragon')); }
-  // Dernier élément du bloc d'un point : le point, puis ses sous-points et sa ligne d'ajout.
-  const lastOfBlock = row => { let el = row; while (el.nextElementSibling && (el.nextElementSibling.classList.contains('in-sub') || el.nextElementSibling.classList.contains('in-subbar'))) el = el.nextElementSibling; return el; };
+  // Dernier élément du bloc d'un point : le point, puis ses sous-points, ses lignes de notes et sa ligne d'ajout.
+  const lastOfBlock = row => { let el = row; while (el.nextElementSibling && (el.nextElementSibling.classList.contains('in-sub') || el.nextElementSibling.classList.contains('in-subbar') || el.nextElementSibling.classList.contains('in-notebar'))) el = el.nextElementSibling; return el; };
   // Où tomberait le point glissé : { id, after, el } (el = l'élément à surligner) ; id null = tout en bas. Moitié haute d'une ligne : avant ;
   // moitié basse : après (sous ses sous-points) ; sur un sous-point : après son point ; la zone du bas et le vide sous la dernière ligne : à la fin.
   function dropTarget(e) {
@@ -2582,7 +2599,7 @@
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '' };
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0 };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }

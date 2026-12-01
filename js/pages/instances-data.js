@@ -80,7 +80,9 @@
       col('Parent', 'Ref:Instance_Points', { description: "Point de l'ordre du jour dont cette ligne est un sous-point (vide pour un point). Un sous-point a les mêmes propriétés qu'un point et se découpe dans la durée de son parent." }),
       // Lien posé à la main avec un point d'une autre séance (01/12/2026, bouton « Lier à un autre point ») : le point le plus ANCIEN dont celui-ci est la suite. Une référence (jamais du texte),
       // écrite sur le point le plus récent ; « repris dans » se déduit en cherchant les points qui pointent vers celui-ci. Un point fait suite à un seul point.
-      col('Lie_a', 'Ref:Instance_Points', { display: { column: 'Titre' }, description: "Point d'une séance précédente dont ce point est la suite (lien posé à la main avec le bouton « Lier à un autre point » de la page Instances ; vide sans lien). Ce point est le plus récent des deux : le lien se lit aussi depuis le point plus ancien." })
+      col('Lie_a', 'Ref:Instance_Points', { display: { column: 'Titre' }, description: "Point d'une séance précédente dont ce point est la suite (lien posé à la main avec le bouton « Lier à un autre point » de la page Instances ; vide sans lien). Ce point est le plus récent des deux : le lien se lit aussi depuis le point plus ancien." }),
+      // Notes à la main sur un point (01/12/2026) : texte libre, replié par défaut dans l'ordre du jour (icône « note » de la ligne). Colonne créée par le widget, pas de table en plus.
+      col('Notes', 'Text', { description: "Notes internes sur ce point de l'ordre du jour (texte libre, saisi à la main depuis l'icône « note » du point dans la page Instances). Elles ne sont pas envoyées aux invités ; l'étape « Cellule op » les reprend." })
     ] },
     { id: 'Instance_Relectures', cols: [
       col('Seance', 'Ref:Suivi_Instance'), col('Personne', 'Ref:Annuaire'), choiceCol('Statut', values(C.relecture)), col('Relu_le', 'Date')
@@ -360,7 +362,7 @@
       const rows = (pointsBy[row.id] || []).slice().sort((a, b) => (Number(a.Ordre) || 0) - (Number(b.Ordre) || 0) || a.id - b.id).map(p => ({
         id: p.id, ordre: Number(p.Ordre) || 0, titre: text(p.Titre), nature: L.choiceKey(C.nature, p.Nature, 'discussion'),
         duree: Number(p.Duree_min) || 0, projets: refList(p.Projets), invites: refList(p.Invites), presentateurs: refList(p.Presentateurs),
-        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), subs: []
+        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), subs: []
       }));
       // Les sous-points (Parent renseigné) se rangent sous leur point ; un parent absent, ou qui est lui-même un sous-point, laisse la ligne au premier niveau.
       const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });
