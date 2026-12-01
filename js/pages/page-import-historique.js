@@ -574,7 +574,7 @@
     const changed = row.lines.filter(line => amountIndex && amountIndex.has(row.key + '|' + line.ope));
     return {
       empty: false, write: written && changed.length > 0,
-      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}`; }).join('<br>'),
+      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}${a.Date_fin_OPE != null ? ` · fin de l'OPE ${dayFr(a.Date_fin_OPE)}` : ''}`; }).join('<br>'),
       status: written && changed.length ? `Change dans Lignes_OPE : ${changed.map(line => `${line.ope} (${amountIndex.get(row.key + '|' + line.ope).changes.map(c => c.label).join(', ')})`).join(' ; ')}.` : 'Montants déjà identiques dans Lignes_OPE, ou projet pas écrit.'
     };
   }
@@ -1421,7 +1421,7 @@
     return String(value);
   }
 
-  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP']);
+  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE']);
   function montantsHtml() {
     const t = state.table, changes = K.amountChanges(t.plan);
     const names = new Map(t.rows.map(row => [row.key, row.entry.name]));

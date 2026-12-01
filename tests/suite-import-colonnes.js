@@ -146,7 +146,7 @@
       const norm = el => el.textContent.replace(/\s+/g, ' '); // les milliers sont séparés par une espace insécable
       const cell = xc('Projet Alpha', 'amt');
       assertIncludes(norm(cell), 'OPE-1'); assertIncludes(norm(cell), 'attribué 1 000 €'); assertIncludes(norm(cell), 'consommé AE 400 €'); assertIncludes(norm(cell), 'disponible AE 600 €');
-      assertIncludes(norm(cell), 'attribué 2 500 €');
+      assertIncludes(norm(cell), 'attribué 2 500 €'); assertIncludes(norm(cell), 'fin de l\'OPE 31/12/2027');
       assertIncludes(norm(xc('Observatoire marin', 'amt')), 'attribué 1 000 €');
       assertTrue(xc('Observatoire marin', 'amt').classList.contains('is-write'), 'projet à créer : ses montants seront écrits');
       assertIncludes(xc('Observatoire marin', 'amt').title, 'Change dans Lignes_OPE');
