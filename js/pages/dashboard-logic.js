@@ -128,7 +128,9 @@
     const attAE = num(line.Montant_attribue);
     return {
       id: line.id, key: opeKey(line.N_OPE), code: text(line.N_OPE), libelle: text(line.N_OPE_LibelleOperation), CP: lineCP(line), AE: num(line.Consomme_AE),
-      attAE, hasAttAE: attAE > 0, attYears, bailleurs: choiceList(line.Bailleur)
+      attAE, hasAttAE: attAE > 0, attYears, bailleurs: choiceList(line.Bailleur),
+      // Date de fin de l'OPE (Antoine, 01/12/2026 : le Dashboard prend la fin de l'OPE) : colonne `Date_fin_OPE`, à écrire par l'import UB Invest ; '' tant qu'elle n'existe pas.
+      end: isoDate(line.Date_fin_OPE)
     };
   }
   // Attribué lu sur les lignes OPE d'un ensemble d'OPE de projets (une ligne posée sur deux rangs, ou sur deux projets, ne compte qu'une fois).
@@ -211,6 +213,39 @@
     return kind ? { kind, CP: total.CP, detailCP: total.detailCP, diffCP, AE: total.AE, detailAE: total.detailAE, diffAE, withAE, items } : null;
   }
 
+  // --- Attribué lu sur la ligne OPE (Antoine, 30/11 puis 01/12/2026 : « on bascule sur la lecture de l'attribué depuis la ligne OPE ») -------------------
+  // Chaque OPE d'un projet garde son attribué saisi dans `typed` (le contrôle de gestion le compare à l'OPE) et affiche, par défaut, celui de ses lignes OPE
+  // (`Lignes_OPE.Montant_attribue` pour le total, `Attribue_2023…2026` par année) quand TOUTES ses lignes en portent un ; sinon le saisi (`attSource: 'projet'`).
+  // Une ligne OPE partagée (réattribution, OPE RH) porte l'attribué de toute l'OPE sur un seul projet, le même que pour son consommé (le premier sans parent) :
+  // les autres projets qui la portent affichent 0 pour elle (`shared`), le total ne se compte pas deux fois. UB Invest ne donne pas de répartition par masse :
+  // `attMasse` vaut null pour une OPE lue sur la ligne.
+  function resolveOpeAmounts(projects, opeOwner) {
+    projects.forEach(project => {
+      const seen = new Set();
+      let fromOpe = false;
+      project.opes.forEach(entry => {
+        entry.typed = { att: entry.att, attMasse: entry.attMasse, budget: entry.budget };
+        entry.attSource = 'projet';
+        entry.shared = false;
+        if (!entry.lines.length || !entry.lines.every(line => line.hasAttAE)) return;
+        const mine = entry.lines.filter(line => !seen.has(line.id) && (!line.key || opeOwner.get(line.key) === project));
+        mine.forEach(line => seen.add(line.id));
+        const att = {};
+        YEARS.forEach(year => { att[year] = mine.reduce((sum, line) => sum + (line.attYears[year] || 0), 0); });
+        entry.att = att;
+        entry.budget = mine.reduce((sum, line) => sum + line.attAE, 0);
+        entry.attMasse = null;
+        entry.attSource = 'ope';
+        entry.shared = mine.length < entry.lines.length;
+        fromOpe = true;
+      });
+      if (!fromOpe) return;
+      const att = {};
+      YEARS.forEach(year => { att[year] = project.opes.reduce((sum, entry) => sum + (entry.att[year] || 0), 0); });
+      project.att = att;
+    });
+  }
+
   // --- Données -----------------------------------------------------------------------------------
   // projets : lignes de Projets ; programmes : Programmes ; lignes : Lignes_OPE ; depenses : Depenses_OPE (peut être vide).
   function buildDataset({ projets = [], programmes = [], lignes = [], depenses = [] } = {}) {
@@ -256,6 +291,12 @@
     // Consommé cumulé d'une ligne OPE à compter dans les totaux : seulement pour le projet qui la porte (sinon une réattribution, ou un second projet
     // qui partage la ligne, le compterait une seconde fois). `totalCP` garde toutes les lignes du projet (alertes : l'argent de la ligne est le sien aussi).
     projects.forEach(project => { project.ownedCP = project.opeLines.reduce((sum, line) => sum + (!line.key || opeOwner.get(line.key) === project ? line.CP : 0), 0); });
+    // Un projet qui partage une ligne OPE avec un autre (réattribution et son projet d'origine, OPE RH partagée) reste listé même sans montant dans les années
+    // choisies : son montant est compris dans celui de l'OPE du projet qui la porte, et le regroupement sous le projet d'origine doit rester lisible.
+    const holders = new Map();
+    projects.forEach(project => project.ope.forEach(code => { const key = opeKey(code); if (!holders.has(key)) holders.set(key, new Set()); holders.get(key).add(project.id); }));
+    projects.forEach(project => { project.sharesLine = project.ope.some(code => holders.get(opeKey(code)).size > 1); });
+    resolveOpeAmounts(projects, opeOwner);
 
     const withAE = lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Consomme_AE')); // colonne créée par le fil d'import
     const orphans = [];
@@ -377,7 +418,9 @@
       const mine = selYears.map(year => ({ project, programme: project.programme, year, att: view.att[year] || 0, cons: view.cons[measure][year] || 0 }));
       const total = sumRows(mine);
       // Quand toutes les années sont choisies, un projet sans montant reste listé (statut à renseigner) ; sinon il disparaît.
-      if (!allYears && total.att + total.cons === 0) return;
+      // Exception : un projet qui partage une ligne OPE avec un autre (réattribution et son projet d'origine) reste listé quand son attribué est lu sur la ligne OPE
+      // (voir `sharesLine`) ; avec des montants saisis dans Projets, la règle d'origine s'applique.
+      if (!allYears && total.att + total.cons === 0 && !(project.sharesLine && project.opes.some(ope => ope.attSource === 'ope'))) return;
       rows.push(...mine);
       perProject.push({ project, view, att: total.att, cons: total.cons, dated: total.dated });
     });
@@ -424,11 +467,14 @@
       if (cached) return cached;
       const opeRows = entry.view.opes.map(ope => {
         const t = sumRows(selYears.map(year => ({ year, att: ope.att[year] || 0, cons: ope.cons[measure][year] || 0 })));
-        const attMasse = {};
-        MASSES.forEach(mass => { attMasse[mass] = selYears.reduce((sum, year) => sum + (ope.attMasse[mass][year] || 0), 0); });
+        let attMasse = null; // null : attribué lu sur la ligne OPE, UB Invest ne le répartit pas par masse
+        if (ope.attMasse) {
+          attMasse = {};
+          MASSES.forEach(mass => { attMasse[mass] = selYears.reduce((sum, year) => sum + (ope.attMasse[mass][year] || 0), 0); });
+        }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -438,6 +484,9 @@
         expenses: entry.view.expenses.filter(expense => selYears.includes(expense.year)),
         undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? entry.view.undetailedCP : 0, opes: opeRows, excludedOpes: entry.view.excluded,
         // 'initial' : projet qui a des réattributions ; 'reattrib' : ligne de réattribution (sous sa mère, ou seule quand sa mère n'est pas dans la liste)
+        attShared: opeRows.length > 0 && opeRows.every(row => row.attSource === 'ope' && row.shared),
+        // D'où vient l'attribué du projet : 'ope' (toutes ses OPE lues sur la ligne), 'projet' (saisi), 'mixte'.
+        attSource: !opeRows.length || opeRows.every(row => row.attSource !== 'ope') ? 'projet' : (opeRows.every(row => row.attSource === 'ope') ? 'ope' : 'mixte'),
         role: kidIds.has(entry.project.id) ? 'reattrib' : (motherIds.has(entry.project.id) ? 'initial' : ''), kids: []
       };
       projectEntries.set(entry.project.id, made);

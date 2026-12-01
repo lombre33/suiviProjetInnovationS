@@ -45,10 +45,10 @@
           units.set(key, unit);
         }
         const share = unit.projects.get(project.id) || { project, amount: 0, ranks: [] };
-        share.amount += num(entry.budget);
+        share.amount += num(entry.typed.budget); // le saisi dans Projets, jamais l'attribué affiché (qui vient de l'OPE)
         share.ranks.push(entry.rank);
         unit.projects.set(project.id, share);
-        COMPARED_YEARS.forEach(year => { unit.years[year] = (unit.years[year] || 0) + num(entry.att[year]); });
+        COMPARED_YEARS.forEach(year => { unit.years[year] = (unit.years[year] || 0) + num(entry.typed.att[year]); });
       });
     });
 

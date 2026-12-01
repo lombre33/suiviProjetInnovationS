@@ -204,12 +204,22 @@
     const f = opeFilter(ope.key), on = f.sort === key;
     return `<th${extraClass ? ` class="${extraClass}"` : ''} aria-sort="${on ? (f.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="db-sortbtn${on ? ' is-sorted' : ''}" data-db-opesort="${esc(ope.key)}:${key}" title="Trier par ${esc(label.toLowerCase())}">${esc(label)}${on ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>`;
   }
+  // D'où vient l'attribué d'une OPE (bulle sur le montant) : la ligne OPE (import UB Invest) par défaut, le saisi dans Projets en repli.
+  function attTitle(ope) {
+    if (ope.attSource !== 'ope') return ope.withoutLine ? 'Aucune ligne OPE reliée : attribué saisi dans Projets' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
+    return ope.shared ? 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)' : 'Attribué d\'après la ligne OPE (import UB Invest)';
+  }
+  function projectAttTitle(entry) {
+    if (entry.attShared) return 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)';
+    if (entry.attSource === 'ope') return 'Attribué d\'après la ligne OPE (import UB Invest)';
+    return entry.attSource === 'mixte' ? 'Attribué : ligne OPE (import UB Invest) pour certaines OPE, saisi dans Projets pour les autres' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
+  }
   function masseBlockHtml(ope, mass, label, list) {
     const m = model ? model.measure : 'CP';
     const rows = list.filter(e => e.masse === mass);
     const cons = rows.reduce((sum, e) => sum + e[m], 0);
-    const att = mass ? ope.attMasse[mass] : 0;
-    const fig = mass ? `<span>Attribué <b>${esc(L.eur(att))}</b></span><span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>` : `<span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>`;
+    const att = mass && ope.attMasse ? ope.attMasse[mass] : null; // null : attribué lu sur la ligne OPE, UB Invest ne le répartit pas par masse
+    const fig = att !== null ? `<span>Attribué <b>${esc(L.eur(att))}</b></span><span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>` : `<span>Consommé ${m} <b>${esc(L.eur(cons))}</b></span>`;
     const head = `<div class="db-mhead"><b>${esc(label)}</b><span class="db-tag">${rows.length} dépense${rows.length > 1 ? 's' : ''}</span><span class="db-mfig">${fig}</span></div>`;
     if (!rows.length) return `<div class="db-mblock" data-db-masse="${esc(mass || 'autres')}">${head}<p class="db-exp-empty">Aucune dépense détaillée${opeFilterActive(opeFilter(ope.key)) ? ' pour ce filtre' : ' pour ces années'}.</p></div>`;
     const ae = rows.reduce((sum, e) => sum + e.AE, 0), cp = rows.reduce((sum, e) => sum + e.CP, 0);
@@ -244,7 +254,7 @@
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
       `<span class="db-opn">OPE ${ope.rank}</span><span class="db-ocode">${esc(ope.codes.join(', ') || '(sans numéro)')}</span>${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
-      `<span class="db-att">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
+      `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
   }
   // Un projet à une seule OPE : les trois blocs directement sous le projet ; plusieurs OPE : une ligne par OPE, dépliable.
@@ -291,7 +301,7 @@
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
         `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
         `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
-        `<span class="db-att">${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
+        `<span class="db-att"${kid.attShared ? ' title="Compris dans l\'attribué de l\'OPE du projet d\'origine (même ligne OPE)"' : ''}>${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
   }
 
@@ -309,7 +319,7 @@
       `${project.titre ? `<span class="db-cap" title="${esc(project.titre)}">${esc(project.titre)}</span>` : ''}</span></span>` +
       `<span class="db-st"><span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${dot}"></i>${select}<svg class="db-stchev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><span class="db-saved" data-db-saved="${esc(project.id)}" hidden>${ICON_CHECK}Enregistré</span></span>` +
       `<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
-      `<span class="db-att">${esc(L.eur(entry.att))}</span><span class="db-cons${entry.over ? ' is-over' : ''}"${entry.role === 'reattrib' && !entry.cons ? ' title="Même ligne OPE que le projet d\'origine : le consommé est compté sur celui-ci"' : ''}>${entry.role === 'reattrib' && !entry.cons ? '—' : esc(L.eur(entry.cons))}</span></div>` +
+      `<span class="db-att" title="${esc(projectAttTitle(entry))}">${esc(L.eur(entry.att))}</span><span class="db-cons${entry.over ? ' is-over' : ''}"${entry.role === 'reattrib' && !entry.cons ? ' title="Même ligne OPE que le projet d\'origine : le consommé est compté sur celui-ci"' : ''}>${entry.role === 'reattrib' && !entry.cons ? '—' : esc(L.eur(entry.cons))}</span></div>` +
       kidRowsHtml(entry) + (open ? projectDetailHtml(entry) : '');
   }
   function progressHtml(cons, att, pct, over) {

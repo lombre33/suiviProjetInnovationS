@@ -1002,12 +1002,19 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
 - **Montants de l'OPE, Consommation et Écarts (30/11/2026, demande d'Antoine ; non validé dans un vrai Grist)**. Les montants de l'import UB Invest vivent dans
   `Lignes_OPE` (`Montant_attribue` = attribué AE, `Attribue_2022…2026`, `Consomme_AE`, `totalCPConsomme`) : c'est le **contrôle de gestion**, et rien ne les remonte
   dans les colonnes budget de Projets (`cAAAA_M10/M20/M30`, saisies). Aucune écriture dans Grist ici : tout est lu.
-  - **Attribué de référence des alertes** : celui de l'OPE (`AlertsLogic.metrics`, `source: 'ope'`) quand **toutes** les lignes OPE du projet portent un
-    `Montant_attribue` (une ligne posée sur deux rangs ne compte qu'une fois ; le complément d'une réattribution y est déjà, il n'est pas recompté) ; sinon repli sur
-    le budget saisi du projet (`source: 'projet'`, mentionné sous chaque carte). Les totaux et graphiques du Dashboard lisent encore les colonnes budget de Projets
-    (la répartition par année et par masse n'existe pas dans UB Invest). **Règle d'Antoine (30/11/2026, 15:09) : rien ne s'écrit dans les colonnes de montants de
-    `Lignes_OPE` qui ne vienne d'UB Invest** (pas de reprise des montants saisis dans Projets, même là où l'OPE est vide) : sinon le contrôle de gestion est biaisé. Le
-    champ rapporté de l'OPE dans Projets est créé par Antoine ; le Dashboard lit l'OPE directement.
+  - **Attribué lu sur la ligne OPE (décision d'Antoine du 01/12/2026 : « on bascule sur la lecture de l'attribué depuis la ligne OPE avec un module dédié de contrôle de gestion pour
+    relever les écarts et incohérences »)** : le Dashboard (liste, totaux, volets, graphiques, tuiles Grist-BI) et les alertes affichent par défaut l'attribué des lignes OPE d'une OPE de
+    projet quand **toutes** ses lignes portent un `Montant_attribue` (total) : par année `Attribue_2023…2026` (`DashboardLogic.resolveOpeAmounts`, `attSource: 'ope'`) ; sinon le budget saisi du
+    projet en repli (`attSource: 'projet'`, dit dans la bulle du montant). Le saisi reste disponible (`entry.typed`) pour le contrôle. Une **ligne partagée** (réattribution, OPE RH) porte
+    l'attribué de toute l'OPE sur **un seul projet, le même que pour son consommé** (le premier sans parent) : les autres projets qui la portent affichent 0 pour elle (« compris dans
+    l'attribué de l'OPE », `shared`), le total du groupe n'ajoute donc pas le complément saisi sur la réattribution ; ces projets restent listés même sans montant dans l'année choisie.
+    UB Invest ne répartit pas l'attribué par masse (M10/M20/M30) : les blocs par masse du volet d'une OPE lue sur la ligne n'affichent que le consommé. Les alertes lisent le même attribué
+    (`AlertsLogic.metrics`, `source: 'ope'`) ; le complément d'une réattribution n'y est pas recompté. **Règle d'Antoine (30/11/2026, 15:09) : rien ne s'écrit dans les colonnes de montants de
+    `Lignes_OPE` qui ne vienne d'UB Invest** (pas de reprise des montants saisis dans Projets, même là où l'OPE est vide) : sinon le contrôle de gestion est biaisé. Le champ rapporté de l'OPE
+    dans Projets est créé par Antoine.
+  - **Dates (Antoine, 30/11 et 01/12/2026)** : début = **date de l'instance** rattachée (`prolongation_DateCTOInitial` puis `Instance_ratache_date`, `Date_debut_Projet` en dernier recours) ; fin =
+    **fin de l'OPE** : colonne `Lignes_OPE.Date_fin_OPE` (la plus tardive des lignes du projet), **à écrire par l'import UB Invest : elle n'existe pas encore**, d'ici là repli sur
+    `Projets.Date_limite_financement`. La date de création de la ligne OPE n'est pas lue.
   - **Consommation** (5e onglet, `AlertsLogic` → `conso`) : projets en cours / en retard, engagements (AE) **et** paiements (CP). *Dépassé* : engagé (AE) ou consommé
     (CP) au-dessus de l'attribué (tolérance 1 €) ; *CP en retard* : part payée en retard sur le temps écoulé depuis l'instance (mêmes seuils 30 / 15 points et même
     horizon que les échéances) ; échéance passée : attribué non consommé. Le sous-engagement (AE) reste dans Échéances. Une barre AE, une barre CP (repère noir =
