@@ -1,6 +1,10 @@
 /** Récap des instances à venir (page Instances, demande d'Antoine du 30/11/2026, maquette A « Colonnes » + liens).
  * https://claude.ai/artifact/LT8JaSDYrppVN9P8dyTENb
  *
+ * RÉGLAGES (Antoine, 01/12/2026, après essai) : la densité par défaut est « Compact » ; un bouton « Passées » ajoute à la grille les séances PASSÉES de la même durée que
+ * l'horizon (6 ou 12 mois en arrière), dans l'ordre du temps (le plus ancien en haut) ; la grille s'ouvre alors sur le mois de la prochaine séance (`now`), les séances
+ * passées sont en gris clair (`past`). Une préférence enregistrée sans `v` (avant ce changement) ne garde pas sa densité : elle repasse au défaut, une seule fois.
+ *
  * RECHERCHE (Antoine, 01/12/2026) : un champ dans le bandeau retrouve, dans les ordres du jour PASSÉS des deux instances, les points (et sous-points) qui
  * correspondent — titre, projet (acronyme, titre, type), présentateur, nature ; sans casse ni accents, chaque mot tapé doit s'y trouver. Les résultats gardent
  * leur instance (colonne gauche ou droite) et leur séance (carte, la plus récente en haut) ; un sous-point trouvé s'affiche sous son point (en gris, simple repère).
@@ -29,6 +33,7 @@
   const MAX_SHIFT = 4;   // décalage maximal (en lignes) accepté pour mettre deux points reliés face à face
   const LANES = 4;       // voies de la gouttière pour les liens d'un mois à l'autre
   const MAX_QUERY = 80;  // longueur de la recherche retenue
+  const PREFS_VERSION = 2; // 2 : densité « Compact » par défaut, bouton « Passées » (01/12/2026)
   const GUTTER_FROM = 2, GUTTER_TO = 7; // colonnes de la grille : gouttière = 2 à 6 (« 2 / 7 »), droite = 7
   const COLS = [1, 7];
   const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
@@ -37,7 +42,7 @@
   const pad2 = n => (n < 10 ? '0' : '') + n;
 
   // --- Réglages retenus par utilisateur (Preferences_Widget.Inst_recap, JSON) ---
-  const defaults = () => ({ actif: false, horizon: 6, dens: 'detail', vides: true, liens: true, q: '' });
+  const defaults = () => ({ actif: false, horizon: 6, dens: 'compact', passees: false, vides: true, liens: true, q: '' });
   function parse(raw) {
     const o = defaults();
     try {
@@ -45,7 +50,8 @@
       if (v && typeof v === 'object') {
         o.actif = v.actif === true;
         if (HORIZONS.indexOf(v.horizon) >= 0) o.horizon = v.horizon;
-        if (DENSITIES.indexOf(v.dens) >= 0) o.dens = v.dens;
+        if (v.v >= PREFS_VERSION && DENSITIES.indexOf(v.dens) >= 0) o.dens = v.dens; // avant la version 2, « Détail » n'était pas un choix : défaut
+        o.passees = v.passees === true;
         o.vides = v.vides !== false;
         o.liens = v.liens !== false;
         o.q = typeof v.q === 'string' ? v.q.slice(0, MAX_QUERY) : '';
@@ -53,7 +59,7 @@
     } catch (err) { /* valeur illisible : réglages par défaut */ }
     return o;
   }
-  const serialize = o => JSON.stringify({ actif: o.actif === true, horizon: o.horizon, dens: o.dens, vides: o.vides !== false, liens: o.liens !== false, q: String(o.q || '').slice(0, MAX_QUERY) });
+  const serialize = o => JSON.stringify({ v: PREFS_VERSION, actif: o.actif === true, horizon: o.horizon, dens: o.dens, passees: o.passees === true, vides: o.vides !== false, liens: o.liens !== false, q: String(o.q || '').slice(0, MAX_QUERY) });
   const isSearch = q => !!L.normName(q); // une recherche est active dès qu'il reste un mot une fois les espaces, accents et signes ôtés
 
   // --- Dates ---
@@ -100,14 +106,16 @@
       rows, nPts: rows.length, hasPts, empty: !hasPts, folded, expanded: hasPts && !folded
     };
   }
-  // Les séances à venir (aujourd'hui compris) des deux instances principales, dans l'horizon, par date puis heure.
+  // Les séances à venir (aujourd'hui compris) des deux instances principales, dans l'horizon, par date puis heure. Avec `o.passees`, aussi les séances passées
+  // des `o.horizon` mois précédents (`past` : avant aujourd'hui).
   function buildCards(m, o) {
-    const end = addMonths(o.today, o.horizon);
+    const end = addMonths(o.today, o.horizon), from = o.passees ? addMonths(o.today, -o.horizon) : o.today;
     const sides = (m.instancesMain || []).slice(0, 2), cards = [];
     sides.forEach((inst, side) => {
       const next = L.groupSeances(inst.seances, o.today).next; // « Prochaine » : la première à venir, même si l'horizon ou le filtre la masque
-      inst.seances.filter(se => se.date && se.date >= o.today && se.date <= end).forEach(se => {
+      inst.seances.filter(se => se.date && se.date >= from && se.date <= end).forEach(se => {
         const c = cardOf(m, inst, side, se, se === next, o);
+        c.past = se.date < o.today;
         if (o.vides !== false || c.nPts > 0) cards.push(c);
       });
     });
@@ -175,9 +183,11 @@
     const months = [];
     cards.forEach(c => {
       let g = months[months.length - 1];
-      if (!g || g.ym !== c.ym) { g = { ym: c.ym, label: MONTHS_LONG[c.mo - 1] + ' ' + c.y, side: [[], []] }; months.push(g); }
+      if (!g || g.ym !== c.ym) { g = { ym: c.ym, label: MONTHS_LONG[c.mo - 1] + ' ' + c.y, side: [[], []], now: false }; months.push(g); }
       g.side[c.side].push(c);
     });
+    // Séances passées affichées : le premier mois qui compte une séance à venir est celui où la page s'ouvre (`now`)
+    if (cards.some(c => c.past)) { const first = months.find(g => g.side[0].concat(g.side[1]).some(c => !c.past)); if (first) first.now = true; }
     // Suite de cellules d'une colonne : en-tête, points (ou « aucun point »), pied, pour chaque séance
     const seq = list => {
       const out = [];
@@ -191,7 +201,7 @@
     };
     let R = 2;
     months.forEach(g => {
-      cells.push({ t: 'month', row: R, label: g.label });
+      cells.push({ t: 'month', row: R, label: g.label, now: g.now });
       R += 1;
       const seqs = [seq(g.side[0]), seq(g.side[1])];
       // Deux points reliés se font face (au plus MAX_SHIFT lignes de décalage) ; la colonne la plus courte est complétée de lignes vides.
@@ -251,7 +261,7 @@
     return { cells, rowAt, routes, links: links.list, rows: R - 2 };
   }
 
-  const api = { HORIZONS, DENSITIES, MAX_SHIFT, LANES, MAX_QUERY, COLS, defaults, parse, serialize, isSearch, addMonths, dowOf, cardOf, buildCards, searchCards, linkPairs, layout };
+  const api = { HORIZONS, DENSITIES, MAX_SHIFT, LANES, MAX_QUERY, PREFS_VERSION, COLS, defaults, parse, serialize, isSearch, addMonths, dowOf, cardOf, buildCards, searchCards, linkPairs, layout };
   global.InstancesRecap = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -77,7 +77,7 @@
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0 }
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -108,7 +108,7 @@
     pencil: '<path d="M4 20h4L19 9a2.1 2.1 0 00-3-3L5 17z"/><path d="M14 7l3 3"/>', reopen: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>',
     hourglass: '<path d="M7 3h10M7 21h10M8 3v4l4 5-4 5v4M16 3v4l-4 5 4 5v4"/>',
     mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/>',
-    calRange: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M7 15h4M13 15h4"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
+    history: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/>', calRange: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18M7 15h4M13 15h4"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/>',
     rows: '<rect x="3" y="4" width="18" height="6" rx="1.5"/><rect x="3" y="14" width="18" height="6" rx="1.5"/>', lines: '<path d="M4 7h16M4 12h16M4 17h16"/>',
     eyeOff: '<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.1 4.1M6.3 7.3C3.6 9 2 12 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
@@ -439,30 +439,31 @@
     return '<section class="band rc"' + (RC.isSearch(o.q) ? ' data-q="1"' : '') + ' aria-label="Instances et horizon">' + instSwitchHtml(V)
       + '<div class="seg rcnoq" role="group" aria-label="Horizon">' + seg('recap-hz', '6', o.horizon === 6, '6 mois') + seg('recap-hz', '12', o.horizon === 12, '12 mois') + '</div>'
       + '<div class="seg" role="group" aria-label="Densité des séances">' + seg('recap-dens', 'detail', o.dens === 'detail', 'Détail', 'rows') + seg('recap-dens', 'compact', o.dens === 'compact', 'Compact', 'lines') + '</div>'
+      + tog('recap-passees', o.passees, 'Passées', 'history', 'Afficher aussi les séances passées, sur la même durée que l\'horizon (6 ou 12 mois en arrière)', 'rcnoq')
       + tog('recap-vides', o.vides, 'Séances vides', o.vides ? 'eye' : 'eyeOff', 'Afficher ou masquer les séances sans point inscrit', 'rcnoq')
       + tog('recap-liens', o.liens, 'Liens', 'link', 'Relier les points qui partagent un projet : face à face dans le même mois, trait pointillé sinon')
       + search + '<button type="button" class="rbtn ghost" title="Paramétrage de l\'instance ' + esc(V.inst.nom) + '" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
   }
   function recapCellHtml(c, dens) {
     const at = (col, row, extra) => ' style="grid-column:' + col + ';grid-row:' + row + (extra || '') + '"';
-    if (c.t === 'month') return '<div class="rcm"' + at('1 / 8', c.row) + '><span>' + esc(c.label) + '</span><i></i></div>';
+    if (c.t === 'month') return '<div class="rcm"' + (c.now ? ' data-now="1"' : '') + at('1 / 8', c.row) + '><span>' + esc(c.label) + '</span><i></i></div>';
     if (c.t === 'face') return '<i class="rcface"' + at('2 / 7', c.row) + '></i>';
     if (c.t === 'lane') return '<i class="rclane"' + at(c.col, c.r1 + ' / ' + c.r2) + '></i>';
     if (c.t === 'end') {
       const bar = c.side === 0 ? 'rcbar0' : 'rcbar1';
       return '<div class="rcend"' + at(c.cols, c.row) + '><i class="rce1' + (c.pos === 'bottom' ? ' ' + bar : '') + '"></i><i class="rce2' + (c.pos === 'top' ? ' ' + bar : '') + '"></i></div>';
     }
-    const card = c.card, nx = card.isNext ? ' nx' : '', col = RC.COLS[c.side];
+    const card = c.card, nx = card.isNext ? ' nx' : '', pst = card.past ? ' past' : '', col = RC.COLS[c.side];
     const go = (extra) => da('recap-go', Object.assign({ inst: card.instId, id: card.seanceId }, extra || {}));
     const num = esc(card.num || '?');
-    if (c.t === 'fill') return '<div class="rcc rcard' + nx + '"' + at(col, c.row) + '></div>';
-    if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + '"' + at(col, c.row) + '></div>';
+    if (c.t === 'fill') return '<div class="rcc rcard' + nx + pst + '"' + at(col, c.row) + '></div>';
+    if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + pst + '"' + at(col, c.row) + '></div>';
     if (c.t === 'none') {
-      return '<div class="rcc rcard rcr' + nx + '"' + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
+      return '<div class="rcc rcard rcr' + nx + pst + '"' + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
     }
     if (c.t === 'hdr') {
       const p = card.prog, st = p.total > 0 && p.done >= p.total ? ' ok' : (p.done > 0 ? ' part' : '');
-      return '<div class="rcc rcard rch' + nx + '"' + at(col, c.row) + '>'
+      return '<div class="rcc rcard rch' + nx + pst + '"' + at(col, c.row) + '>'
         + '<button type="button" class="rcopen" title="Ouvrir la séance" aria-label="Ouvrir ' + esc(card.instName) + ' n°' + num + ', ' + esc(card.dateLong) + '" ' + go() + '>'
         + '<span class="rctile' + nx + '"><span>' + esc(card.dow) + '</span><b>' + card.day + '</b><span>' + esc(card.mon) + '</span></span>'
         + '<span class="rcinfo"><span class="rcl1"><strong>n°' + num + '</strong>' + (card.isNext ? '<span class="rctag">Prochaine</span>' : '') + '</span>'
@@ -481,7 +482,7 @@
       : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
         + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
         + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + projs + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
-    return '<div class="rcc rcard rcr' + nx + (r.sub ? ' sub' : '') + '"' + at(col, c.row) + '>' + body + '</div>';
+    return '<div class="rcc rcard rcr' + nx + pst + (r.sub ? ' sub' : '') + '"' + at(col, c.row) + '>' + body + '</div>';
   }
   function recapGridHtml(V) {
     const o = S.prefs.recap, sides = V.m.instancesMain.slice(0, 2);
@@ -489,16 +490,16 @@
     const searching = RC.isSearch(o.q);
     const cards = searching
       ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, progress: recapProgress })
-      : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
+      : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, passees: o.passees, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
     const grid = RC.layout(cards, { liens: o.liens });
     const head = side => {
       const list = cards.filter(c => c.side === side), inst = sides[side];
       return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
-        + (inst ? '<span class="rcstat" title="' + (searching ? 'Séances passées où un point correspond' : 'Séances à venir sur l\'horizon') + '">' + ic('cal', 's') + plural(list.length, 'séance', 'séances') + '</span>'
+        + (inst ? '<span class="rcstat" title="' + (searching ? 'Séances passées où un point correspond' : (o.passees ? 'Séances passées et à venir sur l\'horizon' : 'Séances à venir sur l\'horizon')) + '">' + ic('cal', 's') + plural(list.length, 'séance', 'séances') + '</span>'
           + '<span class="rcstat" title="' + (searching ? 'Points trouvés' : 'Points inscrits à l\'ordre du jour, sous-points compris') + '">' + ic('checklist', 's') + plural(list.reduce((n, c) => n + c.nPts, 0), 'point', 'points') + '</span>' : '') + '</header></div>';
     };
     const none = searching ? 'Aucun point passé ne correspond à « ' + esc(o.q.trim()) + ' »' : 'Aucune séance sur cet horizon';
-    return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="' + (searching ? 'Points trouvés dans les séances passées de ' : 'Séances à venir de ') + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
+    return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="' + (searching ? 'Points trouvés dans les séances passées de ' : (o.passees ? 'Séances passées et à venir de ' : 'Séances à venir de ')) + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
       + (cards.length ? grid.cells.map(c => recapCellHtml(c, o.dens)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">' + none + '</div>') + '</div></div>';
   }
   // Ouvre une séance de l'une des deux instances à l'étape « Ordre du jour » (le point cliqué est amené à l'écran, sous-points dépliés).
@@ -1593,6 +1594,11 @@
       const pt = main.querySelector('.in-pt[data-pt="' + S.ui.recapScroll + '"]');
       if (pt) { S.ui.recapScroll = 0; if (pt.scrollIntoView) pt.scrollIntoView({ block: 'center' }); }
     }
+    if (S.ui.recapJump && recapOn() && main.querySelector('.in-rcgrid')) { // récap avec séances passées : la page s'ouvre sur le mois de la prochaine séance (une fois)
+      S.ui.recapJump = false;
+      const now = main.querySelector('.in-rcm[data-now]');
+      if (now && now.scrollIntoView) now.scrollIntoView({ block: 'start' });
+    }
     renderViewer();
     syncReviewDoc();
     syncInvitation();
@@ -2072,8 +2078,9 @@
     'odj-vue': (el) => { if (ODJ_VUES.indexOf(el.dataset.v) < 0) return; S.prefs.odjVue = el.dataset.v; render(); savePrefs(); },
     'inst-pick': el => { const id = Number(el.dataset.id), fromRecap = recapOn(); S.ui.menu = null; S.prefs.recap.actif = false; if (S.prefs.instanceId !== id || fromRecap) { S.prefs.instanceId = id; render(); savePrefs(); } else render(); },
     // récap des instances à venir
-    'recap-open': () => recapSet({ actif: true }),
-    'recap-hz': el => { const n = Number(el.dataset.v); if (RC.HORIZONS.indexOf(n) >= 0) recapSet({ horizon: n }); },
+    'recap-open': () => { S.ui.recapJump = true; recapSet({ actif: true }); },
+    'recap-hz': el => { const n = Number(el.dataset.v); if (RC.HORIZONS.indexOf(n) >= 0) { S.ui.recapJump = true; recapSet({ horizon: n }); } },
+    'recap-passees': () => { S.ui.recapJump = true; recapSet({ passees: !S.prefs.recap.passees }); },
     'recap-dens': el => { if (RC.DENSITIES.indexOf(el.dataset.v) >= 0) recapSet({ dens: el.dataset.v }); },
     'recap-vides': () => recapSet({ vides: !S.prefs.recap.vides }),
     'recap-liens': () => recapSet({ liens: !S.prefs.recap.liens }),
@@ -2453,7 +2460,7 @@
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults() }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0 };
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
