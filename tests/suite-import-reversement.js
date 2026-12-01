@@ -191,7 +191,7 @@
       window.__mockSetTable('Structures', columnar(STRUCT));
       P().resetState();
       await P().open();
-      const same = document.querySelector('[data-ih-filter="same"]'); if (same) same.click(); // un projet sans cellule à corriger est dans « Inchangés »
+      // 01/12/2026 : la structure de la 0259 est un écart (orange) donc le projet est « À régler » : il est montré d'office (un projet sans écart serait dans « Inchangés »).
       const ranks = Array.from(document.querySelectorAll('.ih-ln .ih-rank')).map(el => el.textContent.trim());
       assertDeepEqual(ranks, ['OPE 1 · 2 lignes', 'OPE 1 · 2 lignes']);
       assertIncludes(document.querySelector('.ih-ln .ih-rank').title, 'même colonne « Ligne OPE » de Projets'); assertIncludes(document.querySelector('.ih-ln .ih-rank').title, 'OPE-2026-0259');
@@ -210,7 +210,7 @@
       window.__mockSetTable('Structures', columnar(STRUCT));
       P().resetState();
       await P().open();
-      const same = document.querySelector('[data-ih-filter="same"]'); if (same) same.click();
+      if (!document.querySelector('.ih-ln')) document.querySelector('[data-ih-filter="same"]').click(); // un projet sans écart est dans « Inchangés » : pas montré d'office
       assertEqual(document.querySelectorAll('.ih-ln').length, 1);
       assertEqual(document.querySelectorAll('.ih-ln .ih-rank').length, 0);
       document.querySelector('.ih-ln').click();

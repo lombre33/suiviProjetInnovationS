@@ -145,6 +145,7 @@
       await setup({ line: { Structure: 'LAB2' } });
       const structure = row().lines[0].cell;
       assertEqual(structure.state, 'conf', 'la structure de Grist (LAB1) diffère de l\'export (LAB2)');
+      assertEqual(row().anomalies, 1, 'depuis le 01/12/2026 un écart (orange) est « à régler » : le projet n\'est plus dans les « inchangés »'); showAll();
       chip().click();
       assertTrue(ok().disabled, 'une case en écart attend un choix');
       type(textarea(), 'À vérifier avec le labo.');

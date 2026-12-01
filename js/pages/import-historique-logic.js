@@ -949,7 +949,11 @@
       row.state = changed ? 'mod' : 'same';
     }
     if (!skip) {
-      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => row.cells[k].state === 'bad').length + row.lines.filter(line => line.state === 'bad').length;
+      // 01/12/2026 (Antoine : « un projet ayant une colonne en orange est dans « Modifications » au lieu d'être dans « À régler » : si orange quelque part → à régler ») : un écart (orange : Grist rempli
+      // et différent de l'export) est une décision à prendre, au même titre qu'une anomalie rouge. Choisir « garder Grist » ou « prendre l'export » règle la case ; le choix reste au brouillon.
+      // Un projet encore « à confirmer » (le rapprochement n'est pas tranché) est déjà compté une fois : l'écart de nom avec la piste n'ajoute rien.
+      const open = state => state === 'bad' || (state === 'conf' && !unresolved);
+      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length;
     }
     return row;
   }
