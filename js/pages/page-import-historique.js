@@ -796,7 +796,7 @@
     if (!m) return '';
     if (cell.pending === 'partial') return '⚠ ' + (m.name || 'date seule');
     if (cell.pending === 'type') return `? ${shortLabel(m.name, 30)}`;
-    return `+ ${shortLabel(m.typeName || m.name, 24)} · ${dateFr(m.date)}`;
+    return '';
   }
   function instanceTitle(cell) {
     const m = instanceInfoOf(cell);
@@ -805,7 +805,7 @@
     if (cell.pending === 'partial') return m.why;
     const wait = cell.toSettle ? ' Le projet reste « À régler » tant que ce n\'est pas tranché.' : '';
     if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance, la créer ou ne rien rattacher.${wait}`;
-    return `La séance « ${m.typeName} » du ${dateFr(m.date)} n'existe pas dans Grist. Clique pour la créer en un clic (ou ne rien rattacher).${wait}`;
+    return '';
   }
   function cellInner(cell) {
     if (cell.v == null || cell.v === '') {
@@ -1102,34 +1102,29 @@
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
       if ((cell.kind === 'start' || cell.kind === 'end') && row.dateNote) extra = `<p class="ih-edit-note ih-edit-added"><b>Quel que soit ton choix</b>, il est noté avec les deux dates dans le commentaire de la ligne OPE (colonne « ${esc(row.dateNote.column.replace(/_/g, ' '))} »), à la suite de ce qui y est déjà :<br>${esc(row.dateNote.text)}</p>`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
-        const m = row.inst, summary = state.table.instance;
+        const m = row.inst;
         facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
           + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
           + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
         if (cell.none) problem = 'Ce projet n\'aura pas d\'instance rattachée : il peut être écrit comme cela.';
         else if (cell.pending === 'partial') problem = m.why;
         else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis dans la liste l'instance de Grist qui correspond.`;
-        else if (cell.pending === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas dans Grist.`;
-        else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » sera créée à « Écrire » (annulable).`;
-        const sameKey = item => item.key === m.key;
+        else if (m.state === 'create') problem = `La séance du ${dateFr(m.date)} de « ${m.typeName} » n'existe pas encore dans Grist : elle sera créée à « Écrire » (annulable avec le lot).`;
         const noneBtn = cell.none
           ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-some="${esc(row.key)}">Rattacher quand même une instance</button><span class="ih-muted">Annulable (Ctrl+Z).</span></div>`
-          : (cell.pending === 'type' || cell.pending === 'create')
+          : (cell.pending === 'type' || m.state === 'create')
             ? `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-none="${esc(row.key)}">Pas d'instance pour ce projet</button><span class="ih-muted">Le projet est écrit sans instance rattachée · annulable (Ctrl+Z).</span></div>` : '';
         if (cell.none) extra = noneBtn;
-        else if (cell.pending === 'create') {
-          const item = summary.create.find(sameKey), many = item ? item.projects.length : 1;
-          extra = `<div class="ih-edit-create"><button type="button" class="btn btn-primary" data-ih-seance-new="${esc(m.key)}">+ ${m.newType ? `Créer l'instance « ${esc(shortLabel(m.name, 28))} » et sa séance` : `Créer la séance « ${esc(shortLabel(m.typeName, 28))} »`} du ${esc(dateFr(m.date))}</button><span class="ih-muted">En un clic, sans fenêtre ${many > 1 ? `· vaut pour ${many} projets ` : ''}· écrite à « Écrire », annulable (Ctrl+Z).</span></div>`;
-        } else if (cell.pending === 'type') {
+        else if (cell.pending === 'type') {
           const picks = (m.candidates || []).slice(0, 3).map(t => `<button type="button" class="btn btn-secondary" data-ih-inst-pick="${esc(m.typeKey)}" data-ih-id="${t.id}">C'est « ${esc(shortLabel(t.name, 30))} »</button>`).join(' ');
           // 01/12/2026 (Antoine : « CTO Institution c'est le CTO Innovation : si je valide, ça le fait pour chaque ligne ? ») : choisir l'instance de Grist est le geste normal et vaut pour TOUTES les lignes de
           // l'export qui portent ce nom ; la séance (la date) se règle ensuite ligne par ligne. « Créer une instance » est l'exception : sous la liste, en bouton discret.
           if (picks) extra = `<div class="ih-edit-create">${picks}</div>`;
           const sameName = state.table.rows.filter(item => item.inst && item.inst.state === 'type' && item.inst.nName === m.nName).length;
-          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; la séance (la date) se rattache ensuite projet par projet, et se crée d'un clic si elle n'existe pas.</p>`
+          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; les séances (une par date) se rattachent d'elles-mêmes, et celles qui n'existent pas encore dans Grist sont créées à « Écrire » (annulable avec le lot).</p>`
             + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">Aucune ne convient : créer l'instance « ${esc(shortLabel(m.name, 24))} »</button><span class="ih-muted">Avec sa séance du ${esc(dateFr(m.date))} ; un clic, annulable (Ctrl+Z).</span></div>`;
         }
-        if (!cell.none && noneBtn) { if (cell.pending === 'create') extra += noneBtn; else typeAfter += noneBtn; }
+        if (!cell.none && noneBtn) { if (cell.pending === 'type') typeAfter += noneBtn; else extra = (extra || '') + noneBtn; }
       }
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
@@ -1396,8 +1391,7 @@
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
     const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
-    const seances = t.instance && t.instance.create.length ? ` <button type="button" class="ih-linkbtn ih-seances" data-ih-seances-all title="Les séances d'instance de l'export qui n'existent pas dans Grist : une validation les crée toutes à « Écrire » (annulable)">Créer ${plural(t.instance.create.length, 'séance manquante', 'séances manquantes')}</button>` : '';
-    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>${seances}`;
+    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
   // Note du pied de page (remplacée quelques secondes par un message d'annulation).
@@ -2370,19 +2364,14 @@
     return true;
   }
 
-  // Séances de Grist à créer (30/11/2026, Antoine : « validation manuelle en un clic, pas besoin d'une modale ») : un clic pose le choix (brouillon, annulable avec Ctrl+Z) ;
-  // la séance est créée à « Écrire », avec son instance si besoin. Une même séance (type + date) vaut pour tous les projets qui la partagent.
+  // Séances de Grist à créer : depuis le 01/12/2026 (Antoine : « juste créer les instances CTO auto, ne garder que si anomalie ») elles sont créées à « Écrire » sans validation quand l'instance est
+  // connue ; seul le choix de l'instance de Grist pour un nom inconnu (ou « Pas d'instance pour ce projet ») est un choix de tri : brouillon, annulable avec Ctrl+Z.
   function afterInstanceChoice(message) {
     state.ack = false; state.editing = null; state.editDraft = null;
     recompute(); render();
     if (message) flash(message);
   }
-  function validateSeances(keys, label) {
-    const list = keys.filter(key => key && !state.edits.get(key));
-    if (!list.length) return;
-    recordChoices(label, () => list.forEach(key => state.edits.set(key, '1')));
-    afterInstanceChoice(`${plural(list.length, 'séance sera créée', 'séances seront créées')} à « Écrire » (Ctrl+Z pour annuler).`);
-  }
+
   // « Pas d'instance pour ce projet » (01/12/2026) : règle la case orange d'une instance qu'on ne veut pas rattacher ; le projet s'écrit sans. Un choix par projet, annulable.
   function noInstance(rowKey, on) {
     if (!rowKey) return;
@@ -2396,8 +2385,8 @@
   }
   function newInstanceType(typeKey, nName, date) {
     if (!typeKey || !nName || !date) return;
-    recordChoices('instance et séance à créer', () => { state.edits.set(typeKey, 'new'); state.edits.set(L.SEANCE_NEW_PREFIX + 'n:' + nName + '|' + date, '1'); });
-    afterInstanceChoice('L\'instance et sa séance seront créées à « Écrire » (Ctrl+Z pour annuler).');
+    recordChoices('instance à créer', () => state.edits.set(typeKey, 'new'));
+    afterInstanceChoice('L\'instance et ses séances seront créées à « Écrire » (Ctrl+Z pour annuler).');
   }
   function onChange(event) {
     const target = event.target;
@@ -2516,8 +2505,6 @@
     else if (button.hasAttribute('data-ih-bulk-one')) { state.scope = null; state.bulk = null; applyEdit({ single: true }); }
     else if (button.hasAttribute('data-ih-bulk-no')) { state.bulk = null; render(); }
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
-    else if (button.hasAttribute('data-ih-seance-new')) validateSeances([button.getAttribute('data-ih-seance-new')], 'séance à créer');
-    else if (button.hasAttribute('data-ih-seances-all')) validateSeances(state.table.instance.create.map(item => item.key), 'séances à créer');
     else if (button.hasAttribute('data-ih-inst-none')) noInstance(button.getAttribute('data-ih-inst-none'), true);
     else if (button.hasAttribute('data-ih-inst-some')) noInstance(button.getAttribute('data-ih-inst-some'), false);
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
