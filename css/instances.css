@@ -459,6 +459,14 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-subln::before{content:"";position:absolute;left:6px;top:-14px;bottom:50%;width:10px;border-left:2px solid var(--border2);border-bottom:2px solid var(--border2);border-bottom-left-radius:7px}
 .in-pts>.in-subbar{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;padding:0 8px 0 40px;font-size:11.5px;color:var(--muted)}
 .in-subinfo.in-over{color:var(--warn);font-weight:700}
+/* Déplacer un point vers une autre séance (01/12/2026) : un petit bouton au-dessus de la corbeille, dans la MÊME colonne (aucune largeur de plus : la colonne garde celle de la corbeille,
+   le titre n'est pas rogné) ; deux boutons de 15 px (comme les flèches de gauche) tiennent dans la hauteur d'une ligne d'un titre sur une seule ligne, 30 px (la ligne ne grandit pas). Un sous-point garde sa seule corbeille : il suit son point. */
+.in-pt>.in-pact{align-self:center;display:flex;flex-direction:column;align-items:center}
+.in-pact .in-rel{display:flex}
+.in-pact .in-ibtn{width:26px;height:15px;border-radius:7px}
+.in-pact .in-ibtn svg{width:12px;height:12px}
+.in-pact .in-ibtn.in-on{background:var(--accent-s);color:var(--accent-h)}
+
 /* Notes à la main d'un point (01/12/2026) : une icône en bout de la cellule du titre (pointillée = vide, pleine = une note existe), une ligne pleine
    largeur sous le point quand on l'ouvre. Fermée, elle ne prend aucune hauteur. */
 .in-notetog{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;height:22px;width:22px;padding:0;border:1px dashed var(--border2);border-radius:999px;background:transparent;color:var(--muted);cursor:pointer}

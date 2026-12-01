@@ -820,6 +820,20 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   l'étape « Cellule op » après l'ODJ reprendra ces notes. Non validé dans un vrai Grist. Code : `instances-data.js` (`Notes`), `noteBarHtml` / bouton `notetog` / action `pt-note` / `pt-notes` de `page-instances.js`, bloc « Notes à la main d'un point » de
   `css/instances.css`, tests `tests/suite-instances-notes.js`.
 
+- **Déplacer un point vers une autre séance (01/12/2026, demande d'Antoine : « une fois que j'ai mis un sujet dans une instance, un bouton pour finalement le déplacer sur une autre instance »)** :
+  un petit bouton (flèche vers une barre) sur la ligne de chaque POINT de l'ordre du jour, **au-dessus de la corbeille, dans la même colonne** (deux boutons de 15 px, comme les flèches de gauche : la ligne ne grandit pas et le titre n'est pas rogné) ;
+  un sous-point n'a pas de bouton, il suit son point. Il ouvre une fenêtre (même gabarit que « Lier à un autre point ») : titre du point, recherche (nom de l'instance, numéro, jour, mois en lettres ou en chiffres, année, jour de la semaine ;
+  tous les mots tapés, dans le désordre, sans accents) et les **séances à venir de toutes les instances présentées** (aujourd'hui compris, puis sans date ; la séance du point et les séances passées ne sont jamais proposées), l'instance du point en premier,
+  avec l'heure, le nombre de points et le délai. Un clic (ou Entrée sur le premier résultat) déplace le point :
+  `Instance_Points.Seance` du point ET de ses sous-points, `Ordre` du point = en dernier de l'ordre du jour d'arrivée (les sous-points gardent leur rang) ; les points restants de la séance de départ sont renumérotés (pas de trou).
+  Notes, projets, présentateurs, durée, nature et dossier ne bougent pas (ils appartiennent au point). **Invités du point** (`Instance_Points.Invites` = lignes de `Instance_Invites`, propres à UNE séance) : chacun est retrouvé dans la séance d'arrivée
+  (même personne) ou créé comme invité « ajouté sur un point » (écriture à part, avant le point : il faut son numéro) ; ceux « ajoutés sur un point » de la séance de départ que plus aucun autre point ne retient, jamais écrits ni passés, en sont retirés.
+  **Liens posés à la main** (`Lie_a`, porté par le point le plus récent) : retirés si les deux points se retrouvent dans la même séance ; réécrits sur l'autre point si l'ordre dans le temps s'inverse ; retirés si ce point fait déjà suite à un
+  autre (un seul précédent par point) ; le message du bas dit combien (« 1 lien retiré / inversé »). Tout le reste s'écrit en UN paquet (un Ctrl+Z de Grist le défait d'un coup) ; **le message du bas** (« Déplacé : « … » → CTO Innovation n°16 (lun. 14/12) — cliquez ici
+  pour annuler ») **annule d'un clic** : séance, rang, invités (ceux retirés sont recréés avec leur réponse, leurs disponibilités et leur commentaire ; ceux ajoutés à l'arrivée partent s'ils ne servent plus), liens, rangs des points restants.
+  Limite connue : les lignes `Export_VP` (notifications mises à disposition du VP) de la séance de départ ne bougent pas avec le point. Non validé dans un vrai Grist. Code : `js/pages/instances-move.js` (logique pure : `targets`, `plan`),
+  `movePointTo` / `undoMove` / `moveMenu` de `page-instances.js`, bloc « Déplacer un point » de `css/instances.css`, tests `tests/suite-instances-move.js`.
+
 ## Lignes_OPE
 
 Table renommée côté Grist par Antoine (confirmé le 22/10/2026) ; s'appelait
