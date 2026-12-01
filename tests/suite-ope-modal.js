@@ -211,7 +211,15 @@
       assertEqual(flat(cell('Disponible_CP')), '—', 'une colonne vide est montrée vide');
       assertEqual(flat(cell('Date_fin_OPE')), '30/06/2027');
       assertEqual(flat(cell('Reverse_a')), 'DIESE', 'Reversé à : le nom de la structure, pas son identifiant');
-      assertEqual(cell('Disponible_AE'), null, 'une colonne que l\'import n\'a pas encore créée n\'est pas montrée');
+      assertEqual(cell('Disponible_AE'), null, 'une colonne que l\'import n\'a pas encore créée n\'est pas montrée (cellule « — »)');
+      const tables = modal.querySelectorAll('.cp-ub-table');
+      assertEqual(tables.length, 2, 'deux tableaux : montants AE / CP, attribué par année');
+      assertEqual(Array.from(tables[0].querySelectorAll('thead th')).map(th => th.textContent).join('|'), '|Attribué|Consommé|Disponible');
+      assertEqual(Array.from(tables[0].querySelectorAll('tbody th')).map(th => th.textContent).join('|'), 'AE|CP');
+      assertEqual(tables[0].querySelectorAll('td.is-na').length, 3, 'attribué CP (n\'existe pas), consommé AE et disponible AE (colonnes absentes) : « — »');
+      assertEqual(Array.from(tables[1].querySelectorAll('thead th')).slice(1).map(th => th.textContent).join(','), '2026', 'seules les années présentes dans la table sont des colonnes');
+      assertTrue(modal.classList.contains('cp-ope-wide'), 'modale plus large quand le bloc est là');
+      assertEqual(modal.querySelector('.cp-ub-meta dt').textContent, 'Libellé de l\'opération');
       await waitFor(() => flat(cell('Bailleur')) === 'InnovationS, IdEx', 'noms des bailleurs (liste de références vers Grands_Programmes)');
       assertEqual(modal.querySelectorAll('.cp-ub input, .cp-ub select, .cp-ub textarea').length, 0, 'lecture seule : aucun champ à saisir');
       await modal.querySelector('[data-cp-save]').onclick();
@@ -223,6 +231,7 @@
       await loadFixtureState();
       const plain = window.openEditOpeModal(2);
       assertEqual(plain.querySelector('.cp-ub'), null, 'ligne sans colonne d\'import : rien à montrer');
+      assertTrue(!plain.classList.contains('cp-ope-wide'), 'et la modale garde sa largeur');
       const created = window.openCreateOpeModal('OPE-2027-001');
       assertEqual(created.querySelector('.cp-ub'), null, 'création : rien d\'importé');
     });

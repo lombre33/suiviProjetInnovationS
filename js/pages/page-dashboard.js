@@ -107,7 +107,7 @@
       const attrs = chart.level < 2 ? ` type="button" data-db-bar="${chartKey}:${index}"` : '';
       return `<${tag} class="db-col${item.over ? ' is-over' : ''}${chart.level < 2 ? '' : ' is-static'}"${attrs} aria-label="${esc(`${item.label} : attribué ${L.eur(item.att)}, consommé ${L.eur(item.cons)}`)}">` +
         `<span class="db-tip"><span>Attribué ${esc(L.eur(item.att))}</span><span>Consommé ${esc(L.eur(item.cons))}</span></span>` +
-        `<span class="db-pct${item.warn ? ' is-warn' : ''}">${esc(item.pct)}</span>` +
+        `<span class="db-pct${item.warn ? ' is-warn' : (item.full ? ' is-full' : '')}">${esc(item.pct)}</span>` +
         `<span class="db-vbar" style="height:${Math.max(hAtt, hCons)}px"><span class="db-vfill" style="height:${hCons}px"></span></span>` +
         `<span class="db-lbl"><b>${esc(item.label)}</b><span>${esc(L.compact(item.att))}</span></span></${tag}>`;
     }).join('')}</div>`;
@@ -119,7 +119,7 @@
       return `<${tag} class="db-hrow${item.over ? ' is-over' : ''}${chart.level < 2 ? '' : ' is-static'}"${attrs} title="${esc(`Attribué ${L.eur(item.att)} · Consommé ${L.eur(item.cons)}`)}">` +
         `<span class="db-hname">${esc(item.label)}</span>` +
         `<span class="db-htrack"><span class="db-hatt" style="width:${(item.ratio.att * 100).toFixed(1)}%"></span><span class="db-hcons" style="width:${(item.ratio.cons * 100).toFixed(1)}%"></span></span>` +
-        `<span class="db-hpct${item.warn ? ' is-warn' : ''}">${esc(item.pct)}</span><span class="db-hamt">${esc(L.compact(item.att))}</span></${tag}>`;
+        `<span class="db-hpct${item.warn ? ' is-warn' : (item.full ? ' is-full' : '')}">${esc(item.pct)}</span><span class="db-hamt">${esc(L.compact(item.att))}</span></${tag}>`;
     }).join('')}</div>`;
   }
   function chartCard(chartKey, chart, vertical) {
@@ -135,7 +135,7 @@
       `<div><span class="db-kl"><i class="db-sw db-sw-att"></i>Attribué</span><strong class="db-kv" id="db-kpi-att">${esc(L.eur(kpi.att))}</strong></div>` +
       `<div><span class="db-kl"><i class="db-sw db-sw-cons"></i>Consommé (${m.measure})</span><strong class="db-kv" id="db-kpi-cons">${esc(L.eur(kpi.cons))}</strong>` +
       `<div class="db-kbar"><div class="db-kfill${kpi.over ? ' is-over' : ''}" style="width:${Math.min(100, kpi.pctN)}%"></div></div>` +
-      `<span class="db-kp"><b class="db-kpp${L.exceeds(kpi.cons, kpi.att) ? ' is-warn' : ''}">${esc(kpi.pct)}</b> · reste ${esc(L.eur(kpi.reste))}</span></div></div>` +
+      `<span class="db-kp"><b class="db-kpp${L.exceeds(kpi.cons, kpi.att) ? ' is-warn' : (L.isFull(kpi.cons, kpi.att) ? ' is-full' : '')}">${esc(kpi.pct)}</b> · reste ${esc(L.eur(kpi.reste))}</span></div></div>` +
       chartCard('A', m.chartA, m.chartA.items.length <= VERTICAL_MAX) + chartCard('B', m.chartB, false) + '</div>';
   }
 
@@ -335,7 +335,7 @@
   function progressHtml(cons, att, pct, over) {
     const w = att > 0 ? Math.min(100, Math.max(cons > 0 ? 2 : 0, Math.round((cons / att) * 100))) : 0; // un euro consommé se voit déjà dans la barre
     const warn = L.exceeds(cons, att);
-    return `<span class="db-mini"><span class="db-mf${over ? ' is-over' : ''}" style="width:${w}%"></span></span><b class="db-pp${warn ? ' is-warn' : ''}"${warn ? ` title="${esc(warnTitle(cons, att))}"` : ''}>${esc(pct)}</b>`;
+    return `<span class="db-mini"><span class="db-mf${over ? ' is-over' : ''}" style="width:${w}%"></span></span><b class="db-pp${warn ? ' is-warn' : (L.isFull(cons, att) ? ' is-full' : '')}"${warn ? ` title="${esc(warnTitle(cons, att))}"` : ''}>${esc(pct)}</b>`;
   }
   function volHtml(group, m, statuses, helpHtml) {
     const open = state.openProgrammes.has(group.programme);

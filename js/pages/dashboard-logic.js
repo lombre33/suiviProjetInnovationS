@@ -192,7 +192,9 @@
     if (ratio > 1 && r <= 100) return '>100 %';
     return `${r} %`;
   }
-  const pctText = (cons, att) => (att > 0 ? pctLabel(cons / att) : (cons > 0 ? '—' : '0 %'));
+  // Un vrai 100 % (au centime) : le texte du pourcentage passe en vert, discrètement (Antoine, 01/12/2026), sans pastille ni bulle.
+  const isFull = (cons, att) => num(att) > 0 && Math.round(num(cons) * 100) === Math.round(num(att) * 100);
+  const pctText = (cons, att) => (att > 0 ? (isFull(cons, att) ? '100 %' : pctLabel(cons / att)) : (cons > 0 ? '—' : '0 %'));
   // Alerte orange des pourcentages (Antoine, 01/12/2026 : « si CP > AE, y compris si AE est à 0 ») : le consommé dépasse l'attribué affiché, à 1 € près
   // (un attribué à 0 avec du consommé en fait partie : le pourcentage n'existe pas, il est signalé quand même).
   const exceeds = (cons, att) => num(cons) - num(att) > 1;
@@ -475,7 +477,7 @@
       return {
         level, dim: level < 2 ? dims[level] : '', crumbs,
         items: items.map(group => ({
-          key: group.key, label: group.label, att: group.att, cons: group.cons, over: group.dated > group.att, warn: !(groupBy === 'year' && group.key === NO_YEAR) && exceeds(group.cons, group.att),
+          key: group.key, label: group.label, att: group.att, cons: group.cons, over: group.dated > group.att, warn: !(groupBy === 'year' && group.key === NO_YEAR) && exceeds(group.cons, group.att), full: isFull(group.cons, group.att),
           pct: pctText(group.cons, group.att), ratio: { att: group.att / max, cons: group.cons / max }
         }))
       };
@@ -648,7 +650,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);
