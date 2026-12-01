@@ -1393,7 +1393,7 @@
       assertIncludes(qa('.in-mpres').pop().title, 'Présenté par Alice Martin, Bob Durand');
     });
 
-    it('couleurs : plus de couleur par heure ; validation et discussion sont mises en valeur, l\'information garde la couleur par défaut (vue Timing par défaut)', async function () {
+    it('couleurs : plus de couleur par heure ; validation et discussion sont mises en valeur, l\'information reste neutre (gris-bleu clair) (vue Timing par défaut)', async function () {
       await setup({ rows: d => { d.Instance_Points.push({ id: 5, Seance: 2, Ordre: 4, Titre: 'Point d\'information', Nature: 'Information', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }); } });
       step('odj');
       assertTrue(qa('.in-pt').every(r => !/in-b\d/.test(r.className)), 'aucune teinte d\'heure');
@@ -1405,18 +1405,38 @@
       assertEqual(qa('.in-grph').length, 0, 'pas de titres de groupe en vue Timing');
       // couleurs réelles (CSS chargé) : le dernier point commence à 10:35, il garde la couleur de sa nature, pas celle de son heure
       await withLayout(async () => {
-        await setup({ rows: d => { d.Instance_Points.push({ id: 5, Seance: 2, Ordre: 4, Titre: 'Point d\'information', Nature: 'Information', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }); } });
+        await setup({ rows: d => { d.Instance_Points.push({ id: 5, Seance: 2, Ordre: 4, Titre: 'Point d\'information', Nature: 'Information', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }, { id: 6, Seance: 2, Ordre: 5, Titre: 'Autre discussion', Nature: 'Discussion', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }); } });
         step('odj');
         const tone = id => getComputedStyle(point(id)).getPropertyValue('--tone').trim();
         assertEqual(tone(1), tone(3), 'deux points pour validation : même couleur, à des heures différentes');
-        assertTrue(tone(1) !== tone(2), 'validation et discussion se distinguent');
-        assertEqual(tone(5), '', 'l\'information n\'a pas de couleur de mise en valeur');
+        assertTrue(tone(1) !== tone(6), 'validation et discussion se distinguent');
+        assertEqual(tone(5), '#a9b4c7', 'l\'information : un gris-bleu neutre (retouche du 01/12/2026 : bandeau de gauche visible pour les trois natures, sans couleur de mise en valeur)');
         // ordre de priorité visuelle : validation > discussion > information (plus la couleur s'écarte du blanc, plus elle ressort)
         const rgb = c => (String(c).match(/[\d.]+/g) || []).slice(0, 3).map(Number);
         const dist = c => 765 - rgb(c).reduce((a, b) => a + b, 0);
         const bar = id => dist(getComputedStyle(point(id)).borderLeftColor), bg = id => dist(getComputedStyle(point(id)).backgroundColor);
-        assertTrue(bar(1) > bar(2) && bar(2) > bar(5), 'barre de gauche : validation (' + bar(1) + ') > discussion (' + bar(2) + ') > information (' + bar(5) + ')');
-        assertTrue(bg(1) > bg(2) && bg(2) > bg(5), 'fond : validation (' + bg(1) + ') > discussion (' + bg(2) + ') > information (' + bg(5) + ')');
+        assertTrue(bar(1) > bar(6) && bar(6) > bar(5), 'barre de gauche : validation (' + bar(1) + ') > discussion (' + bar(6) + ') > information (' + bar(5) + ') (le point 2 porte un conflit : bandeau orange)');
+        assertTrue(bg(1) > bg(6) && bg(6) > bg(5), 'fond : validation (' + bg(1) + ') > discussion (' + bg(6) + ') > information (' + bg(5) + ')');
+      });
+    });
+
+    it('délimitation des points (retouche du 01/12/2026) : bordure plus marquée, petite ombre, bandeau de gauche visible pour les trois natures, 7 px entre les cartes ; la hauteur d\'une ligne ne change pas', async function () {
+      await withLayout(async () => {
+        await setup({ rows: d => { d.Instance_Points.push({ id: 5, Seance: 2, Ordre: 4, Titre: 'Point d\'information', Nature: 'Information', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }, { id: 6, Seance: 2, Ordre: 5, Titre: 'Autre discussion', Nature: 'Discussion', Duree_min: 10, Projets: ['L'], Invites: ['L'], Presentateurs: ['L'], Lien_type: '', Lien: '' }); } });
+        step('odj');
+        q('.in-pts').style.width = '1154px';
+        await settleResize();
+        const cs = id => getComputedStyle(point(id)), root0 = getComputedStyle(root());
+        [1, 6, 5].forEach(id => {
+          assertEqual(cs(id).borderTopColor, 'rgb(201, 208, 219)', 'bordure : la couleur « border2 » (plus marquée que la bordure claire d\'avant), point ' + id);
+          assertTrue(cs(id).boxShadow !== 'none' && /rgba?\(20, 28, 46/.test(cs(id).boxShadow), 'petite ombre sous la carte, point ' + id + ' : ' + cs(id).boxShadow);
+          assertEqual(cs(id).borderLeftWidth, '4px', 'bandeau de gauche : même largeur qu\'avant (le titre ne se rétrécit pas)');
+          assertTrue(cs(id).borderLeftColor !== cs(id).borderTopColor, 'bandeau de gauche visible, point ' + id);
+        });
+        const a = point(1).getBoundingClientRect(), b = point(2).getBoundingClientRect();
+        assertEqual(Math.round(b.top - a.bottom), 7, 'espace entre deux cartes');
+        assertTrue(Math.round(point(5).getBoundingClientRect().height) <= 49, 'une ligne à un titre sur une seule ligne reste à 48 px (' + point(5).getBoundingClientRect().height + ')');
+        void root0;
       });
     });
 
