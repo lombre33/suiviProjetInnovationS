@@ -555,6 +555,19 @@
     return { score, why };
   }
 
+  // Les projets de la même ligne OPE partagée (01/12/2026, Antoine : « pour bien séparer les postes RH dont les noms sont proches, base-toi sur la ligne OPE : une ligne OPE RH par programme »).
+  // Une OPE RH est partagée par tous les postes d'un programme : elle ne désigne pas UN projet (rung 1), mais elle dit DANS QUEL PROGRAMME chercher. Les projets de Grist qui la portent forment
+  // le « pool » ; un projet qui porte une AUTRE ligne OPE RH sans porter celles de l'export est d'un autre programme : il n'est plus proposé (un poste de même nom ailleurs n'est pas celui-ci).
+  // Sans ligne partagée dans Grist (ou sans projet qui la porte), rien ne change.
+  function opePool(entry, ctx) {
+    const shared = entry.opes.filter(ope => isSharedOpe(ope, ctx));
+    const lineIds = new Set(shared.flatMap(ope => ctx.ligneIdsByKey.get(ope.key) || [])), ids = new Set();
+    lineIds.forEach(lineId => (ctx.projectsByLigne.get(lineId) || []).forEach(projectId => ids.add(projectId)));
+    if (!ids.size) return null;
+    const rhLinesOf = project => (ctx.slotsByProject.get(project.id) || []).flatMap(slot => slot.ids).filter(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
+    return { ids, lineIds, opes: unique(shared.map(ope => ope.ope)), has: project => ids.has(project.id), excludes: project => !ids.has(project.id) && rhLinesOf(project).some(id => !lineIds.has(id)) };
+  }
+
   // Résultat : { status: 'sure' | 'maybe' | 'new' | 'conflict', rung, projectId, candidates, reason }
   function matchEntry(entry, ctx) {
     if (entry.blocked) return { status: 'blocked', rung: 0, projectId: null, candidates: [], reason: entry.blocked };
@@ -582,10 +595,19 @@
           reason: `Même nom et N° OPE ${unique(entry.opes.map(ope => ope.ope)).join(', ')} (partagé) déjà dans ce projet` };
       }
     }
+    const pool = opePool(entry, ctx);
     // 2. N° décision déjà cité par un projet
     const decisions = entry.decisions.map(opeKey).filter(key => key.length >= 5);
     if (decisions.length) {
-      const hits = ctx.projects.filter(project => project.decisionText && decisions.some(key => project.decisionText.includes(key)));
+      let hits = ctx.projects.filter(project => project.decisionText && decisions.some(key => project.decisionText.includes(key)));
+      // Plusieurs projets citent ce N° décision : ceux de la même ligne OPE partagée passent d'abord (les postes d'un autre programme sont écartés).
+      const citing = hits.length;
+      if (pool && citing > 1) {
+        const kept = hits.filter(project => !pool.excludes(project)), inPool = kept.filter(pool.has);
+        hits = inPool.length ? inPool : kept.length ? kept : hits;
+        if (hits.length === 1) return { status: 'sure', rung: 2, projectId: hits[0].id, pool: { opes: pool.opes }, candidates: [candidateOf(hits[0], 1, 'N° décision + ligne OPE')],
+          reason: `N° décision ${entry.decisions.join(', ')} cité par ${citing} projets : celui-ci porte la même ligne OPE (${pool.opes.join(', ')})` };
+      }
       if (hits.length === 1) return { status: 'sure', rung: 2, projectId: hits[0].id, candidates: [candidateOf(hits[0], 1, 'N° décision')], reason: `N° décision ${entry.decisions.join(', ')} déjà cité par ce projet` };
       if (hits.length > 1) {
         // 30/11/2026 (Antoine : « il est normal qu'un numéro de décision puisse porter sur plusieurs projets, ce n'est pas un souci ») : plusieurs projets qui citent le même N° décision
@@ -612,18 +634,23 @@
     }
     // 3. nom
     const name = normalize(entry.name);
-    const scored = ctx.projects.map(project => Object.assign({ project }, nameScore(name, project))).filter(item => item.score >= MIN_CANDIDATE).sort((a, b) => (b.score - a.score) || ((a.project.derived ? 1 : 0) - (b.project.derived ? 1 : 0)));
-    const candidates = scored.slice(0, 3).map(item => candidateOf(item.project, Math.round(item.score * 100) / 100, item.why));
+    const everyone = ctx.projects.filter(project => !pool || !pool.excludes(project)).map(project => Object.assign({ project }, nameScore(name, project))).filter(item => item.score >= MIN_CANDIDATE)
+      .sort((a, b) => (b.score - a.score) || ((a.project.derived ? 1 : 0) - (b.project.derived ? 1 : 0)));
+    // Des projets de la ligne OPE partagée portent un nom ressemblant : ce sont eux qui décident (les autres ne servent qu'à compléter la liste de pistes).
+    const inPool = pool ? everyone.filter(item => pool.has(item.project)) : [];
+    const pooled = inPool.length > 0, scored = pooled ? inPool : everyone;
+    const poolNote = pooled ? ` · parmi les projets de la ligne OPE ${pool.opes.join(', ')}` : '', poolInfo = pooled ? { opes: pool.opes, size: pool.ids.size } : null;
+    const candidates = (pooled ? inPool.concat(everyone.filter(item => !pool.has(item.project))) : everyone).slice(0, 3).map(item => candidateOf(item.project, Math.round(item.score * 100) / 100, item.why));
     if (scored.length >= 2 && scored[0].score >= 0.99 && scored[1].score >= 0.99) {
       // Plusieurs lignes de Grist au même nom : si une seule est la ligne initiale (les autres sont des prolongations ou des réattributions), c'est elle qui est proposée ; sinon, à trancher.
       const same = scored.filter(item => item.score >= 0.99), initial = same.filter(item => !item.project.derived);
       if (initial.length === 1) {
         const others = unique(same.filter(item => item.project.derived).map(item => item.project.typeTag)).join(', ');
-        return { status: 'maybe', rung: 3, byType: true, projectId: initial[0].project.id, candidates, reason: `${same.length} lignes de Grist portent ce nom (${others}) : la ligne initiale est proposée` };
+        return { status: 'maybe', rung: 3, byType: true, projectId: initial[0].project.id, candidates, pool: poolInfo, reason: `${same.length} lignes de Grist portent ce nom (${others}) : la ligne initiale est proposée` };
       }
-      return { status: 'conflict', rung: 3, projectId: null, candidates, reason: 'Plusieurs projets de Grist portent ce nom' };
+      return { status: 'conflict', rung: 3, projectId: null, candidates, pool: poolInfo, reason: `Plusieurs projets de Grist portent ce nom${poolNote}` };
     }
-    if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, projectId: scored[0].project.id, candidates, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)` };
+    if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, projectId: scored[0].project.id, candidates, pool: poolInfo, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)${poolNote}` };
     // 4. rien
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
   }
@@ -734,6 +761,18 @@
 
   const sameText = (a, b) => normalize(a) === normalize(b);
   const squash = value => text(value).replace(/\s+/g, ' ').trim();
+  // 01/12/2026 (Antoine : « quand des dates ne matchent pas, peu importe le choix (garder Grist ou l'import), un commentaire s'ajoute dans la colonne commentaire Ligne OPE, avec le choix fait et les
+  // deux valeurs ; si la colonne a déjà du texte, ajoute après, n'efface pas ») : une phrase par date qui diffère. Elle est ajoutée UNE fois (déjà dans le commentaire = pas redite).
+  const frDateOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text(iso)); return m ? `${m[3]}/${m[2]}/${m[1]}` : text(iso); };
+  const DATE_NOTE_KINDS = [['start', 'Début'], ['end', 'Fin']];
+  function dateNoteParts(row) {
+    return DATE_NOTE_KINDS.map(([kind, label]) => {
+      const c = row.cells[kind];
+      if (!c || c.state === 'bad' || c.g == null || c.e == null || c.g === c.e) return '';
+      const choice = c.v === c.g ? 'Grist gardé' : c.v === c.e ? 'import repris' : `saisi : ${frDateOfIso(c.v)}`;
+      return `${label} : Grist ${frDateOfIso(c.g)}, import ${frDateOfIso(c.e)} → ${choice}.`;
+    }).filter(Boolean);
+  }
 
   // Ordre dans lequel les N° OPE d'un projet prennent leur rang (voir RANK_MODES) ; à égalité, le N° OPE.
   function orderOpes(opes, mode) {
@@ -871,7 +910,7 @@
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -880,6 +919,19 @@
       const e = text(col.key === 'desc' ? entry.description : entry.comment), was = shownProject ? text(shownProject[col.id]) : '';
       if (e || was) row.texts[col.key] = { col: col.id, e, g: was, write: !!e && squash(e) !== squash(was) };
     });
+    // Dates de l'export différentes de celles de Grist : une note part dans le commentaire de la ligne OPE de plus petit rang (colonne de Projets), à la suite de ce qui y est (jamais effacé).
+    row.dateNote = null;
+    if (!skip && !unresolved && target && row.lines.length) {
+      const line = row.lines.reduce((a, b) => (b.rank < a.rank ? b : a)), c = line.comment, base = c.edit !== null ? c.edit : c.g;
+      const missing = dateNoteParts(row).filter(part => !squash(base).includes(squash(part)));
+      if (missing.length) {
+        const stamp = nowSeconds ? `[${frDateOfIso(isoOfUnix(nowSeconds))}] ` : '';
+        c.note = `${stamp}Import UB Invest, dates différentes de Grist. ${missing.join(' ')}`;
+        c.final = base ? `${base}\n${c.note}` : c.note;
+        c.write = c.final !== c.g;
+        row.dateNote = { line: line.key, column: c.column, text: c.note };
+      }
+    }
     // Pas encore décidé ou écarté : les valeurs restent visibles, sans couleur ni anomalie propre.
     if (row.plain) {
       Object.keys(row.cells).forEach(k => { const c = row.cells[k]; if (c.state !== 'bad') c.state = c.state === 'empty' ? 'empty' : 'plain'; });
@@ -1255,7 +1307,7 @@
         if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
         if (row.type.write) fields.Type_projet = row.type.edit;
         if (row.parentId) fields[PARENT_COLUMN] = row.parentId;
-        row.lines.forEach(line => { if (line.comment.write) { fields[line.comment.column] = line.comment.edit; neededRank = Math.max(neededRank, line.rank); } });
+        row.lines.forEach(line => { if (line.comment.write) { fields[line.comment.column] = line.comment.final; neededRank = Math.max(neededRank, line.rank); } });
         fields.comentaire_general_Suivi_projet = row.projectComment.write ? row.projectComment.edit : CREATED_NOTE;
         { const ref = seanceRef(row); if (ref != null) { fields[SEANCE_COLUMN] = ref; counts.instancesRattachees++; } }
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
@@ -1273,7 +1325,7 @@
         if (c.stat.state === 'fill') put('Statut_operationnel_projet', c.stat.v, project.Statut_operationnel_projet == null ? '' : project.Statut_operationnel_projet);
         if (row.type.write) put('Type_projet', row.type.edit, project.Type_projet == null ? '' : project.Type_projet);
         // Commentaires saisis dans le panneau : l'ancienne valeur est gardée pour l'annulation du lot.
-        row.lines.forEach(line => { if (line.comment.write) { put(line.comment.column, line.comment.edit, project[line.comment.column] == null ? '' : project[line.comment.column]); neededRank = Math.max(neededRank, line.rank); } });
+        row.lines.forEach(line => { if (line.comment.write) { put(line.comment.column, line.comment.final, project[line.comment.column] == null ? '' : project[line.comment.column]); neededRank = Math.max(neededRank, line.rank); } });
         if (row.projectComment.write) put(PROJECT_COMMENT_COLUMN, row.projectComment.edit, project[PROJECT_COMMENT_COLUMN] == null ? '' : project[PROJECT_COMMENT_COLUMN]);
         // Les lignes à rattacher s'ajoutent à la liste de leur rang (jamais retirées, jamais déplacées d'un rang à l'autre).
         if (row.cells.inst && row.cells.inst.state === 'fill') { const ref = seanceRef(row); if (ref != null) { put(SEANCE_COLUMN, ref, isEmptyRef(project[SEANCE_COLUMN]) ? 0 : project[SEANCE_COLUMN]); counts.instancesRattachees++; } }

@@ -189,7 +189,10 @@
       assertEqual(name.state, 'conf', 'départ : écart de nom sur le projet de Grist trouvé par son nom proche');
       open(name.id);
       assertDeepEqual(Array.from(inEl(name.id).options).map(o => o.value), [GRIST_NAME, EXPORT_NAME, '__new', '__other']);
-      assertIncludes(inEl(name.id).options[2].textContent, 'créer un nouveau projet'); assertIncludes(inEl(name.id).options[2].textContent, 'n\'est pas touché');
+      assertIncludes(inEl(name.id).options[2].textContent, 'créer un nouveau projet');
+      // 01/12/2026 (Antoine : « on ne lit pas la fin de la ligne ») : une liste ouverte ne passe pas à la ligne ; aucun libellé ne dépasse ce qui tient dans le panneau, l'explication est sous la liste.
+      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 62, `libellé trop long pour la liste : « ${o.textContent} »`));
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-listnote').textContent, 'ne modifie pas le projet de Grist');
       assertIncludes(byId('ih-edit').textContent, 'est-ce le même projet');
     });
 
