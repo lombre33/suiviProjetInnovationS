@@ -172,9 +172,9 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
    ligne la plus chargée (jamais moins de 340 px, jamais plus de 49 % de la liste ; 300 px et 45 % avant le bouton « ⛓ » du 01/12/2026, qui prend ~35 px de plus par ligne) : tant qu'on ajoute quelqu'un dans cette réserve, rien ne
    bouge ; au-delà, seule cette colonne grandit (c'est le titre qui rend la place). Les noms passent en initiales avant d'en arriver à
    manquer de place (@container). Si même 49 % ne suffisent pas, ce sont les étiquettes qui passent à la ligne DANS leur colonne. */
-.in-pts{display:grid;grid-template-columns:auto auto minmax(140px,1fr) auto auto fit-content(49%) auto;column-gap:8px;row-gap:5px;align-items:stretch}
+.in-pts{display:grid;grid-template-columns:auto auto minmax(140px,1fr) auto auto fit-content(49%) auto;column-gap:8px;row-gap:7px;align-items:stretch}
 .in-pts>.in-grph{grid-column:1/-1}
-.in-pt{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;box-sizing:border-box;padding:8px 16px 8px 4px;border:1px solid var(--border);border-left:4px solid var(--tone,var(--border));border-radius:12px;background:var(--tone-s,var(--surface));position:relative}
+.in-pt{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;box-sizing:border-box;padding:8px 16px 8px 4px;border:1px solid var(--border2);border-left:4px solid var(--tone,var(--border2));border-radius:12px;background:var(--tone-s,var(--surface));position:relative;box-shadow:0 1px 3px rgba(20,28,46,.11)}
 .in-pt>.in-ptitle{width:100%;min-width:0}
 .in-pt>.in-pgroups{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:340px}
 .in-pgroups>.in-group{flex:0 0 auto;max-width:100%;gap:4px}
@@ -184,10 +184,12 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 @container pts (min-width:1561px){.in-pt>.in-pgroups{min-width:480px}}
 @container pts (max-width:1560px){.in-pt .in-nm{display:none}.in-pt .in-ini{display:inline}}
 /* Couleurs (Antoine 12/11 : pas de couleur par heure) : par ordre de priorité, la validation ressort franchement (bleu franc, fond
-   teinté), la discussion reste discrète (lavande pâle : le violet plein ressortait trop), l'information garde la couleur par défaut.
-   Même couleur dans les deux vues (Timing et Par type). */
-.in-pt.in-t-validation{--tone:var(--accent);--tone-s:#e8f0ff}
-.in-pt.in-t-discussion{--tone:#c4b5ea;--tone-s:#faf8ff}
+   teinté), la discussion reste discrète (lavande), l'information un gris-bleu clair. Même couleur dans les deux vues (Timing et Par type).
+   Retouche du 01/12/2026 (« le fond est un peu terne, on ne voit pas bien la délimitation des projets ») : fonds un peu plus francs, bordure plus marquée,
+   petite ombre, bandeau de gauche plus visible pour les trois natures, 2 px de plus entre les cartes ; la hauteur des cartes ne change pas. */
+.in-pt.in-t-validation{--tone:var(--accent);--tone-s:#e1ecff}
+.in-pt.in-t-discussion{--tone:#9d87dd;--tone-s:#f1ecff}
+.in-pt.in-t-information{--tone:#a9b4c7;--tone-s:#f6f8fc}
 .in-pt.in-flag{--tone:var(--warn-sb);--tone-s:var(--warn-s)}
 .in-grph{display:flex;align-items:center;gap:8px;margin:10px 2px 2px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .in-grph:first-child{margin-top:0}
@@ -199,7 +201,7 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-pt.in-dragging{opacity:.45}
 .in-pt.in-drop,.in-drop{box-shadow:0 -3px 0 0 var(--accent)}
 .in-drop-after{box-shadow:0 3px 0 0 var(--accent)}
-.in-pts>.in-dropend{grid-column:1/-1;height:0;margin-top:-5px;box-sizing:border-box;border-radius:12px}
+.in-pts>.in-dropend{grid-column:1/-1;height:0;margin-top:-7px;box-sizing:border-box;border-radius:12px}
 .in-pts.in-dragon>.in-dropend{height:40px;margin-top:0;border:2px dashed var(--border2);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11.5px;font-weight:700}
 .in-pts.in-dragon>.in-dropend::before{content:"Déposer ici pour mettre en dernier"}
 .in-pts>.in-dropend.in-drop-after{border-color:var(--accent);background:var(--accent-s);color:var(--accent-h);box-shadow:none}
