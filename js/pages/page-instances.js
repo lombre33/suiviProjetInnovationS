@@ -26,7 +26,7 @@
  */
 (function (global) {
   'use strict';
-  const L = global.InstancesLogic, D = global.InstancesData, RC = global.InstancesRecap, IL = global.InstancesLinks;
+  const L = global.InstancesLogic, D = global.InstancesData, RC = global.InstancesRecap, IL = global.InstancesLinks, IM = global.InstancesMove;
   const C = L.CHOICES;
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   const text = D.text;
@@ -101,6 +101,7 @@
     dots: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
     validation: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', discussion: '<path d="M4 5h16v11H9l-5 4z"/>', information: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
+    moveTo: '<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
     note: '<path d="M5 4h14v10.5L13.5 20H5z"/><path d="M13.5 20v-5.5H19M8.5 9h7M8.5 12.5h3"/>', file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>', fileLines: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', start: '<path d="M5 4v16M9 12h11M13 8l-4 4 4 4"/>', end: '<path d="M19 4v16M15 12H4M11 8l4 4-4 4"/>',
     calCheck: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 16l2 2 4-4"/>', send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
@@ -715,11 +716,106 @@
   // Seul le corps de la fenêtre se redessine à chaque lettre tapée (le champ garde le focus et le curseur).
   function suiteRepaint() {
     const key = S.ui.menu || '', V = S.view, root = rootEl();
-    if (key.indexOf('suite:') !== 0 || !V || !V.m || !root) return;
-    const body = root.querySelector('.in-suitebody'), src = IL.entryOf(V.m, Number(key.slice(6)));
+    if ((key.indexOf('suite:') !== 0 && key.indexOf('move:') !== 0) || !V || !V.m || !root) return;
+    const body = root.querySelector('.in-suitebody'), src = IL.entryOf(V.m, Number(key.slice(key.indexOf(':') + 1)));
     if (!body || !src) return;
-    body.innerHTML = withPrefix(suiteBodyHtml(V, src));
+    body.innerHTML = withPrefix(key.indexOf('move:') === 0 ? moveBodyHtml(V, src.p) : suiteBodyHtml(V, src));
     const menu = body.closest('.in-menu'); if (menu) setMenuActive(menu, S.ui.suiteQ.trim() ? 0 : -1);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Déplacer un point vers une autre séance (01/12/2026, demande d'Antoine : « une fois que j'ai mis un sujet dans une instance, un bouton pour finalement le déplacer sur
+  // une autre instance »). Le plan (invités, liens, rang) est dans js/pages/instances-move.js ; ici : la fenêtre, les écritures et l'annulation d'un clic.
+  // ---------------------------------------------------------------------------------------------
+  const moveWhen = se => (se.date ? IL.dateShort(se.date) + '/' + se.date.slice(0, 4) : 'sans date');
+  function moveRow(V, p, r) {
+    const se = r.se, gap = se.date ? IL.dayDiff(se.date, V.today) : null;
+    const sub = [se.heure, plural(r.count, 'point', 'points') + (r.count ? '' : ' (ordre du jour vide)'), gap == null ? '' : (gap <= 0 ? 'aujourd\'hui' : 'dans ' + gap + ' j')].filter(Boolean).join(' · ');
+    return '<button type="button" class="mi stc" ' + da('pt-move-to', { id: p.id, v: se.id }) + '><span class="mi-main"><span class="sttl">' + (se.num ? 'n°' + esc(se.num) + ' · ' : '') + esc(moveWhen(se)) + '</span>'
+      + '<span class="mi-sub stm">' + esc(sub) + '</span></span><span class="stside"><span class="sta">Déplacer ici</span></span></button>';
+  }
+  function moveBodyHtml(V, p) {
+    const src = IL.entryOf(V.m, p.id); if (!src) return '';
+    const t = IM.targets(V.m, src, V.today, S.ui.suiteQ);
+    if (!t.all) return '<div class="stnone">Aucune autre séance à venir. Créez-la d\'abord (« Nouvelle séance », dans le bandeau du haut), puis revenez déplacer le point.</div>';
+    if (!t.total) return '<div class="mh">— Aucune séance ne correspond —</div>';
+    return t.groups.map(g => '<div class="mh stg"><span>' + esc(g.inst.nom) + '</span><span class="stgm">' + (g.current ? 'instance de ce point · ' : '') + plural(g.rows.length, 'séance', 'séances') + '</span></div>' + g.rows.map(r => moveRow(V, p, r)).join('')).join('');
+  }
+  function moveMenu(V, p) {
+    const src = IL.entryOf(V.m, p.id); if (!src) return '';
+    return '<div class="menu suitem" role="dialog" aria-label="Déplacer vers une autre séance"><div class="sthead"><b>Déplacer vers une autre séance</b><span>« ' + esc(L.cut(IL.titleOf(src), 60)) + ' » · ' + esc(IL.label(V.m, src)) + ' · ' + esc(IL.dateShort(src.se.date)) + '</span></div>'
+      + '<div class="mform"><input type="search" class="inp" placeholder="Rechercher une séance (instance, n°, date)…" title="Cherche dans le nom de l\'instance, le numéro et la date des séances à venir" aria-label="Rechercher une séance" autocomplete="off" value="' + esc(S.ui.suiteQ) + '" data-suite-q data-autofocus></div>'
+      + '<div class="suitebody">' + moveBodyHtml(V, p) + '</div>'
+      + '<div class="stnote">Le point part avec ses sous-points, ses notes, ses projets et ses liens, et se place en dernier de l\'ordre du jour choisi. Le message du bas l\'annule d\'un clic.</div></div>';
+  }
+  const uniqueIds = list => list.filter((x, i) => list.indexOf(x) === i);
+  async function movePointTo(V, pointId, toSeanceId) {
+    if (S.moving) return;
+    const pl = IM.plan(V.m, pointId, toSeanceId); if (!pl) return;
+    S.moving = true; S.ui.menu = null;
+    try {
+      // 1. Les invités du point qui ne sont pas encore dans la séance d'arrivée y sont ajoutés (« ajouté sur un point ») : il leur faut un numéro avant d'écrire le point.
+      let created = [];
+      if (pl.create.length) {
+        created = await write(pl.create.map(c => guestAdd(pl.to.id, c.personId, C.origine.point)));
+        if (created.length !== pl.create.length || created.some(x => !x)) { toast('Déplacement impossible : les invités du point n\'ont pas pu être ajoutés à la séance choisie.', true); return; }
+      }
+      const inv = gid => { const t = pl.guestMap[gid]; return t && typeof t === 'object' ? created[t.create] : t; };
+      const rest = V.s.points.filter(q => pl.ids.indexOf(q.id) < 0).map(q => q.id);
+      const reorder = pointsOrderOps(V, rest);
+      // Ce qu'il faut pour annuler : l'état d'avant (séance, rang, invités, liens, invités retirés de la séance de départ, invités ajoutés à celle d'arrivée).
+      const snap = {
+        fromId: pl.from.id, toId: pl.to.id, created,
+        points: pl.moved.map(q => ({ id: q.id, ordre: q.ordre, invites: q.invites.slice(), parent: q.parent })),
+        orders: reorder.map(o => ({ id: o.id, ordre: pointOf(V, o.id).ordre })),
+        links: pl.links.ops.map(o => ({ id: o.id, lieA: o.before })),
+        deleted: pl.orphans.map(g => ({ id: g.id, fields: Object.assign({}, guestAdd(pl.from.id, g.personneId, C.origine.point).fields, { Reponse: C.reponse[g.reponse] || C.reponse.attente, Dispo_de: g.dispoDe, Dispo_a: g.dispoA, Commentaire: g.commentaire, Appel: g.appel ? C.appel[g.appel] : '' }) }))
+      };
+      // 2. Un seul paquet pour tout le reste : un Ctrl+Z de Grist le défait d'un coup.
+      const ops = [];
+      pl.moved.forEach(q => {
+        const f = { Seance: pl.to.id };
+        if (!q.parent) f.Ordre = pl.ordre;
+        if ((q.invites || []).length) f.Invites = D.toList(uniqueIds(q.invites.map(inv).filter(Boolean)));
+        ops.push(upd('Instance_Points', q.id, f));
+      });
+      pl.links.ops.forEach(o => ops.push(upd('Instance_Points', o.id, { Lie_a: o.lieA })));
+      pl.orphans.forEach(g => ops.push(delOp('Instance_Invites', g.id)));
+      reorder.forEach(o => ops.push(o));
+      delete S.ui.subs[pl.ids[0]]; delete S.ui.notes[pl.ids[0]];
+      await write(ops);
+      const what = '« ' + L.cut(IL.titleOf(IL.entryOf(V.m, pointId)), 50) + ' »', dest = pl.toInst.nom + (pl.to.num ? ' n°' + pl.to.num : '') + ' (' + IL.dateShort(pl.to.date) + ')';
+      const extra = (pl.links.dropped ? ' · ' + plural(pl.links.dropped, 'lien retiré', 'liens retirés') : '') + (pl.links.flipped ? ' · ' + plural(pl.links.flipped, 'lien inversé', 'liens inversés') : '');
+      if (global.CoreUtils) global.CoreUtils.showToast('Déplacé : ' + what + ' → ' + dest + extra + ' — cliquez ici pour annuler', false, { duration: 9000, title: 'Annuler ce déplacement', onClick: () => undoMove(snap) });
+    } finally { S.moving = false; }
+  }
+  // Annuler un déplacement : le point et ses sous-points reviennent à leur place (séance, rang, invités), les liens retrouvent leur valeur, les invités retirés de la séance de départ
+  // sont recréés, ceux ajoutés à la séance d'arrivée par le déplacement partent s'ils ne servent plus (jamais écrits, plus sur aucun point).
+  async function undoMove(snap) {
+    try {
+      const idMap = {};
+      if (snap.deleted.length) {
+        const ids = await write(snap.deleted.map(g => addOp('Instance_Invites', g.fields)));
+        snap.deleted.forEach((g, i) => { if (ids[i]) idMap[g.id] = ids[i]; });
+      }
+      const ops = [];
+      snap.points.forEach(q => {
+        const f = { Seance: snap.fromId };
+        if (!q.parent) f.Ordre = q.ordre;
+        if (q.invites.length) f.Invites = D.toList(q.invites.map(g => idMap[g] || g));
+        ops.push(upd('Instance_Points', q.id, f));
+      });
+      snap.orders.forEach(o => ops.push(upd('Instance_Points', o.id, { Ordre: o.ordre })));
+      snap.links.forEach(o => ops.push(upd('Instance_Points', o.id, { Lie_a: o.lieA })));
+      const movedIds = snap.points.map(q => q.id);
+      snap.created.forEach(gid => {
+        const row = (S.raw.Instance_Invites || []).find(r => r.id === gid);
+        if (!row || row.Ecrit_le || row.Passage_envoye_le) return;
+        if (!(S.raw.Instance_Points || []).some(r => movedIds.indexOf(r.id) < 0 && D.refList(r.Invites).indexOf(gid) >= 0)) ops.push(delOp('Instance_Invites', gid));
+      });
+      await write(ops);
+      toast('Déplacement annulé : le point est revenu dans sa séance.');
+    } catch (err) { toast('Annulation impossible : ' + (err && err.message ? err.message : err), true); }
   }
 
   // Étiquette de personne : le nom court quand la place le permet, les initiales quand la ligne est étroite (voir css/instances.css,
@@ -749,6 +845,11 @@
     const subCount = isSub ? 0 : (row.subRows || []).length, subsOpen = !isSub && !!S.ui.subs[p.id];
     const foldTip = subCount ? (subsOpen ? 'Replier' : 'Déplier') + ' les sous-points (' + subCount + ')' + (row.subOver ? ' — ils durent ' + L.durTxt(row.subOver) + ' de plus que le point' : '') : 'Ajouter des sous-points à ce point';
     const fold = isSub ? '' : '<button type="button" class="subtog ' + (subsOpen ? 'on ' : '') + (row.subOver ? 'over' : '') + '" title="' + esc(foldTip) + '" aria-label="' + esc(foldTip) + '" aria-expanded="' + (subsOpen ? 'true' : 'false') + '" ' + da('sub-toggle', { id: p.id }) + '>' + ic('chevron', 'xs') + (subCount ? '<span class="subn">' + subCount + '</span>' : '') + '</button>';
+    const trashBtn = '<button type="button" class="ibtn ptrash" aria-label="Supprimer le ' + kind + '" title="Supprimer le ' + kind + (subCount ? ' et ses ' + subCount + ' sous-point' + (subCount > 1 ? 's' : '') : '') + '" ' + da('pt-del', { id: p.id }) + '>' + ic('trash') + '</button>';
+    // Déplacer le point vers une autre séance (01/12/2026) : au-dessus de la corbeille, dans la même colonne (aucune largeur de plus) ; un sous-point suit son point.
+    const moveOpen = !isSub && isOpen('move:' + p.id);
+    const moveBtn = isSub ? '' : '<div class="rel"><button type="button" class="ibtn pmove' + (moveOpen ? ' on' : '') + '" title="Déplacer ce point' + (subCount ? ' (avec ses sous-points)' : '') + ' vers une autre séance" aria-label="Déplacer ce point vers une autre séance" ' + da('menu', { v: 'move:' + p.id }) + '>' + ic('moveTo', 'xs') + '</button>'
+      + (moveOpen ? moveMenu(V, p) : '') + '</div>';
     const noteOpen = !!S.ui.notes[p.id], noteText = String(p.notes || '').trim();
     const noteTip = noteText ? 'Notes du ' + kind + ' : ' + L.cut(noteText.replace(/\s+/g, ' '), 90) : 'Ajouter une note à ce ' + kind;
     const noteBtn = '<button type="button" class="notetog ' + (noteOpen ? 'on ' : '') + (noteText ? 'has' : '') + '" title="' + esc(noteTip) + '" aria-label="' + esc('Notes du ' + kind) + '" aria-expanded="' + (noteOpen ? 'true' : 'false') + '" ' + da('pt-note', { id: p.id }) + '>' + ic('note', 'xs') + '</button>';
@@ -786,7 +887,7 @@
       // dossier
       + '<div class="group g-doc"><div class="rel"><button type="button" class="addb ' + (lkHas ? 'on' : '') + '" title="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" aria-label="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" ' + da('menu', { v: 'lien:' + p.id }) + '>' + ic('clip', 's') + '</button>'
       + (lkOpen ? linkMenu(V, 'lien:' + p.id, 'pt', p.id, p.lienType, p.lien) : '') + '</div></div></div>'
-      + '<button type="button" class="ibtn ptrash" aria-label="Supprimer le ' + kind + '" title="Supprimer le ' + kind + (subCount ? ' et ses ' + subCount + ' sous-point' + (subCount > 1 ? 's' : '') : '') + '" ' + da('pt-del', { id: p.id }) + '>' + ic('trash') + '</button></div>';
+      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + '</div>';
   }
 
   // Rappel sous les sous-points : leur durée se découpe dans celle du point tant que l'un d'eux reste vide ; tous renseignés, le point prend le total.
@@ -2208,6 +2309,7 @@
       write([upd('Instance_Points', owner.id, { Lie_a: 0 })]);
       suiteToast('Lien retiré' + (other ? ' avec « ' + IL.titleOf(other) + ' » (' + IL.label(V.m, other) + ')' : ''), owner.id, before);
     },
+    'pt-move-to': (el, V) => movePointTo(V, Number(el.dataset.id), Number(el.dataset.v)),
     'suite-portee': el => { S.prefs.suitePortee = IL.cleanPortee(el.dataset.v); render(); savePrefs(); },
     'recap-add': el => { recapOpenSeance(el.dataset.inst, el.dataset.id, 0, 0); if (S.view && S.view.s) addPoint(S.view, null); },
     'seance-pick': (el, V) => { S.prefs.seances[V.inst.id] = Number(el.dataset.id); S.prefs.etape = 'macro'; S.ui.menu = null; render(); savePrefs(); },
