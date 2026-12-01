@@ -764,7 +764,14 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   par date et heure ; deux passages consécutifs dans deux instances différentes sont reliés (jamais deux passages de la même instance). Même mois : les deux points sont
   sur la même ligne (au plus 4 lignes de décalage, la carte la plus courte est prolongée) avec un trait pointillé ; autre mois : trait pointillé à angle droit par l'une des
   4 voies de la gouttière ; séance repliée : ses liens s'accrochent à son en-tête. Retenu par utilisateur : `Preferences_Widget.Inst_recap` (Text, JSON `{actif, horizon,
-  dens, vides, liens}`, colonne créée par le widget) ; le repli des cartes ne l'est pas. Aucune nouvelle table. Non validé dans un vrai Grist. Code : `js/pages/instances-recap.js`
+  dens, vides, liens, q}`, colonne créée par le widget) ; le repli des cartes ne l'est pas. Aucune nouvelle table.
+  **Recherche dans les ODJ passés (01/12/2026)** : champ dans le bandeau du récap (à droite, flexible 140–260 px ; sous 1150 px de bandeau les boutons ne gardent que l'icône, rien ne passe
+  à la ligne en plus). Tant qu'il est rempli, la grille ne montre plus les séances à venir mais, de la plus récente à la plus ancienne, les séances PASSÉES (date avant aujourd'hui, la
+  séance du jour est exclue) de CTO Innovation (colonne de gauche) et de Comité innovation (colonne de droite) qui ont au moins un point trouvé ; chaque carte garde l'instance, le n°, la date
+  et un en-tête « n séances / n points » (les points trouvés seulement). Un point est trouvé si TOUS les mots tapés (sans casse ni accents, dans le désordre) figurent dans son titre,
+  l'acronyme, le titre ou le type du projet, les présentateurs ou la nature ; le nom de l'instance n'est pas cherché. Un sous-point trouvé s'affiche avec son point parent en repère estompé
+  (non compté, jamais relié). Les liens entre projets s'appliquent aux résultats (bouton « Liens ») ; « Horizon » et « Séances vides » sont grisés (sans effet). Saisie : seule la grille se
+  redessine (le champ garde le curseur) ; croix ou Échap = effacer ; la valeur est retenue à la fin de la saisie (`Inst_recap.q`, 80 caractères au plus ; une valeur illisible est ignorée). Non validé dans un vrai Grist. Code : `js/pages/instances-recap.js`
   (logique pure : `buildCards`, `linkPairs`, `layout`), section « Rendu — récap » de `page-instances.js`, bloc « Récap » de `css/instances.css`, tests `tests/suite-instances-recap.js`.
 
 ## Lignes_OPE

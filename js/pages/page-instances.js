@@ -113,7 +113,7 @@
     eyeOff: '<path d="M3 3l18 18M10.6 6.1A9.6 9.6 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.1 4.1M6.3 7.3C3.6 9 2 12 2 12s3.5 7 10 7c1.5 0 2.9-.4 4.1-1"/>',
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     grid4: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
-    checklist: '<path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>',
+    checklist: '<path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
     download: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', upload: '<path d="M12 16V5M7.5 9L12 4.5 16.5 9M5 20h14"/>', pushpin: '<path d="M9 3.5h6l-1 6 3 3.5v2H7v-2l3-3.5zM12 15v5.5"/>', tick: '<circle cx="12" cy="12" r="9"/><path class="ck" d="M8 12l3 3 5-6"/>'
   };
   const ic = (name, size, extra) => '<svg class="ic' + (size ? ' ' + size : '') + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + SVG[name] + '</svg>';
@@ -431,13 +431,17 @@
   function recapBandHtml(V) {
     const o = S.prefs.recap;
     const seg = (act, v, on, label, icon, title) => '<button type="button" class="' + (on ? 'on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (title ? ' title="' + esc(title) + '"' : '') + ' ' + da(act, { v }) + '>' + (icon ? ic(icon, 's') : '') + label + '</button>';
-    const tog = (act, on, label, icon, title) => '<button type="button" class="pillbtn ghost tog' + (on ? ' on' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" title="' + esc(title) + '" ' + da(act) + '>' + ic(icon, 's') + label + '</button>';
-    return '<section class="band" aria-label="Instances et horizon">' + instSwitchHtml(V)
-      + '<div class="seg" role="group" aria-label="Horizon">' + seg('recap-hz', '6', o.horizon === 6, '6 mois') + seg('recap-hz', '12', o.horizon === 12, '12 mois') + '</div>'
+    const tog = (act, on, label, icon, title, extra) => '<button type="button" class="pillbtn ghost tog' + (on ? ' on' : '') + (extra ? ' ' + extra : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(label) + '" title="' + esc(title) + '" ' + da(act) + '>' + ic(icon, 's') + '<span class="rcbl">' + label + '</span></button>';
+    // Recherche (01/12/2026) : un champ dans le bandeau (aucune ligne de plus) ; pendant une recherche, l'horizon et les séances vides n'ont plus d'effet (grisés, `data-q`).
+    const search = '<label class="rcq" title="Chercher un point dans les ordres du jour passés : titre, projet, présentateur"><span class="rcqi">' + ic('search', 's') + '</span>'
+      + '<input type="text" class="rcqin" data-chg="recap-q" maxlength="' + RC.MAX_QUERY + '" value="' + esc(o.q) + '" placeholder="Chercher dans les ODJ passés" aria-label="Chercher un point dans les ordres du jour passés" autocomplete="off" spellcheck="false">'
+      + '<button type="button" class="rcqx" aria-label="Effacer la recherche" title="Effacer la recherche" ' + da('recap-q-clear') + '>' + ic('x', 'xs') + '</button></label>';
+    return '<section class="band rc"' + (RC.isSearch(o.q) ? ' data-q="1"' : '') + ' aria-label="Instances et horizon">' + instSwitchHtml(V)
+      + '<div class="seg rcnoq" role="group" aria-label="Horizon">' + seg('recap-hz', '6', o.horizon === 6, '6 mois') + seg('recap-hz', '12', o.horizon === 12, '12 mois') + '</div>'
       + '<div class="seg" role="group" aria-label="Densité des séances">' + seg('recap-dens', 'detail', o.dens === 'detail', 'Détail', 'rows') + seg('recap-dens', 'compact', o.dens === 'compact', 'Compact', 'lines') + '</div>'
-      + tog('recap-vides', o.vides, 'Séances vides', o.vides ? 'eye' : 'eyeOff', 'Afficher ou masquer les séances sans point inscrit')
+      + tog('recap-vides', o.vides, 'Séances vides', o.vides ? 'eye' : 'eyeOff', 'Afficher ou masquer les séances sans point inscrit', 'rcnoq')
       + tog('recap-liens', o.liens, 'Liens', 'link', 'Relier les points qui partagent un projet : face à face dans le même mois, trait pointillé sinon')
-      + '<span class="sp"></span><button type="button" class="rbtn ghost" title="Paramétrage de l\'instance ' + esc(V.inst.nom) + '" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
+      + search + '<button type="button" class="rbtn ghost" title="Paramétrage de l\'instance ' + esc(V.inst.nom) + '" aria-label="Paramétrage de l\'instance" ' + da('settings-open') + '>' + ic('sliders') + '</button></section>';
   }
   function recapCellHtml(c, dens) {
     const at = (col, row, extra) => ' style="grid-column:' + col + ';grid-row:' + row + (extra || '') + '"';
@@ -469,28 +473,33 @@
     }
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
-    const tip = (r.sub ? 'Sous-point · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
+    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '');
     const projs = r.projs.map(x => '<span class="rctg rcproj">' + esc(x.label) + '</span>').join('');
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
     const body = dens === 'compact'
-      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
-      : '<button type="button" class="rcp n-' + esc(r.nature) + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
+      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + projs + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
+      : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
         + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
         + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + projs + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
     return '<div class="rcc rcard rcr' + nx + (r.sub ? ' sub' : '') + '"' + at(col, c.row) + '>' + body + '</div>';
   }
   function recapGridHtml(V) {
     const o = S.prefs.recap, sides = V.m.instancesMain.slice(0, 2);
-    const cards = RC.buildCards(V.m, { today: V.today, horizon: o.horizon, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
+    // Recherche (01/12/2026) : les points trouvés dans les séances passées, à la place des séances à venir (mêmes colonnes, mêmes liens)
+    const searching = RC.isSearch(o.q);
+    const cards = searching
+      ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, progress: recapProgress })
+      : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, vides: o.vides, folded: S.ui.recapFolded, progress: recapProgress });
     const grid = RC.layout(cards, { liens: o.liens });
     const head = side => {
       const list = cards.filter(c => c.side === side), inst = sides[side];
       return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
-        + (inst ? '<span class="rcstat" title="Séances à venir sur l\'horizon">' + ic('cal', 's') + plural(list.length, 'séance', 'séances') + '</span>'
-          + '<span class="rcstat" title="Points inscrits à l\'ordre du jour, sous-points compris">' + ic('checklist', 's') + plural(list.reduce((n, c) => n + c.nPts, 0), 'point', 'points') + '</span>' : '') + '</header></div>';
+        + (inst ? '<span class="rcstat" title="' + (searching ? 'Séances passées où un point correspond' : 'Séances à venir sur l\'horizon') + '">' + ic('cal', 's') + plural(list.length, 'séance', 'séances') + '</span>'
+          + '<span class="rcstat" title="' + (searching ? 'Points trouvés' : 'Points inscrits à l\'ordre du jour, sous-points compris') + '">' + ic('checklist', 's') + plural(list.reduce((n, c) => n + c.nPts, 0), 'point', 'points') + '</span>' : '') + '</header></div>';
     };
-    return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="Séances à venir de ' + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
-      + (cards.length ? grid.cells.map(c => recapCellHtml(c, o.dens)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">Aucune séance sur cet horizon</div>') + '</div></div>';
+    const none = searching ? 'Aucun point passé ne correspond à « ' + esc(o.q.trim()) + ' »' : 'Aucune séance sur cet horizon';
+    return '<div class="rcscroll"><div class="rcgrid" role="group" aria-label="' + (searching ? 'Points trouvés dans les séances passées de ' : 'Séances à venir de ') + esc(sides.map(i => i.nom).join(' et ')) + '">' + head(0) + head(1)
+      + (cards.length ? grid.cells.map(c => recapCellHtml(c, o.dens)).join('') : '<div class="rcnone all" style="grid-column:1 / 8;grid-row:2">' + none + '</div>') + '</div></div>';
   }
   // Ouvre une séance de l'une des deux instances à l'étape « Ordre du jour » (le point cliqué est amené à l'écran, sous-points dépliés).
   function recapOpenSeance(instId, seanceId, ptId, parentId) {
@@ -500,6 +509,16 @@
     render(); savePrefs();
   }
   function recapSet(patch) { Object.assign(S.prefs.recap, patch); S.ui.menu = null; render(); savePrefs(); }
+  // Recherche tapée : seule la grille se redessine (le champ garde le focus et le curseur) ; l'enregistrement se fait à la fin de la saisie (événement change).
+  function recapQuery(value) {
+    S.prefs.recap.q = String(value || '').slice(0, RC.MAX_QUERY);
+    const main = rootEl() && rootEl().querySelector('[data-region="main"]'), grid = main && main.querySelector('.in-rcscroll');
+    if (!grid || !recapOn() || !S.model) return;
+    grid.outerHTML = withPrefix(recapGridHtml(recapView()));
+    const band = main.querySelector('.in-band');
+    if (band) { if (RC.isSearch(S.prefs.recap.q)) band.setAttribute('data-q', '1'); else band.removeAttribute('data-q'); }
+  }
+  function recapClearQuery() { S.prefs.recap.q = ''; S.ui.menu = null; render(); savePrefs(); focusWhenThere('.in-rcqin'); }
 
   // ---------------------------------------------------------------------------------------------
   // Rendu — vue d'ensemble
@@ -2058,6 +2077,7 @@
     'recap-dens': el => { if (RC.DENSITIES.indexOf(el.dataset.v) >= 0) recapSet({ dens: el.dataset.v }); },
     'recap-vides': () => recapSet({ vides: !S.prefs.recap.vides }),
     'recap-liens': () => recapSet({ liens: !S.prefs.recap.liens }),
+    'recap-q-clear': () => recapClearQuery(),
     'recap-fold': el => { const k = el.dataset.id; S.ui.recapFolded[k] = !S.ui.recapFolded[k]; S.ui.menu = null; render(); },
     'recap-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
     'recap-add': el => { recapOpenSeance(el.dataset.inst, el.dataset.id, 0, 0); if (S.view && S.view.s) addPoint(S.view, null); },
@@ -2259,7 +2279,8 @@
     'cfg-mod': (el, V) => cfgModel(V, el.dataset.f, el.value.trim()),
     'rev-check': el => { S.ui.rev.checked[Number(el.dataset.id)] = el.checked; S.ui.rev.focusSel = '[data-chg="rev-check"][data-id="' + Number(el.dataset.id) + '"]'; render(); },
     'rev-all': (el, V) => { if (!V.rev) return; V.rev.drafts.forEach(i => { S.ui.rev.checked[i.id] = el.checked; }); S.ui.rev.focusSel = '[data-chg="rev-all"]'; render(); },
-    'rev-zimbra': el => { S.prefs.messagerie = el.checked ? 'zimbra' : ''; S.ui.rev.focusSel = '[data-chg="rev-zimbra"]'; render(); savePrefs(); }
+    'rev-zimbra': el => { S.prefs.messagerie = el.checked ? 'zimbra' : ''; S.ui.rev.focusSel = '[data-chg="rev-zimbra"]'; render(); savePrefs(); },
+    'recap-q': el => { S.prefs.recap.q = el.value.slice(0, RC.MAX_QUERY); savePrefs(); } // fin de la saisie : la recherche est retenue par utilisateur
   };
 
   function currentView() { return S.loaded && S.model && S.model.instances.length ? computeView() : null; }
@@ -2276,12 +2297,13 @@
     if (!el) return;
     const handler = CHANGE[el.dataset.chg]; if (!handler) return;
     const V = currentView(); if (!V || !V.inst) return;
-    if (!V.s && el.dataset.chg !== 'cfg-mod') return;
+    if (!V.s && el.dataset.chg !== 'cfg-mod' && el.dataset.chg !== 'recap-q') return;
     handler(el, V);
   }
   // Recherche dans un menu : on masque les lignes sans re-rendre (le champ garde le focus).
   function onInput(e) {
     if (e.target.matches && e.target.matches('textarea.in-ptitle')) { autosizeTitles(); return; }
+    if (e.target.matches && e.target.matches('input[data-chg="recap-q"]')) { recapQuery(e.target.value); return; }
     const el = e.target.closest('[data-filter]'); if (!el) return;
     const menu = el.closest('.in-menu'); if (!menu) return;
     // Recherche tolérante : sans casse ni accents ni ponctuation, et chaque mot tapé doit se trouver quelque part (« jean dupont » trouve « Dupont Jean »).
@@ -2314,7 +2336,9 @@
     return false;
   }
   function onKey(e) {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-chg="recap-q"]') && e.target.value) {
+      e.preventDefault(); e.target.value = ''; recapQuery(''); savePrefs(); // Échap dans le champ : efface la recherche
+    } else if (e.key === 'Escape') {
       if (S.ui.menu) { S.ui.menu = null; render(); } else if (S.ui.settings) { S.ui.settings = false; render(); }
       else if (pleinActive()) { S.prefs.cadre.plein = false; render(); savePrefs(); }
     } else if (e.target.matches && e.target.matches('[data-instopt]') && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].indexOf(e.key) >= 0) {

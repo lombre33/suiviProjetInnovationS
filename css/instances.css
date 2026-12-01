@@ -642,3 +642,18 @@ select.in-inp{padding-right:28px}
 .in-root .in-pillbtn.in-ghost.in-tog{background:var(--surface);border-color:var(--border2);color:var(--muted);padding:0 12px}
 .in-root .in-pillbtn.in-ghost.in-tog:hover{color:var(--text)}
 .in-root .in-pillbtn.in-ghost.in-tog.in-on{background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}
+/* Recherche dans les ordres du jour passés (01/12/2026) : un champ dans le bandeau du récap (aucune ligne de plus), à droite ; pendant une recherche, l'horizon et
+   les séances vides n'ont plus d'effet (grisés) ; le point d'un sous-point trouvé n'est qu'un repère (en gris). */
+/* Le bandeau du récap reste sur UNE ligne : le champ rétrécit (jusqu'à 140 px) ; sous 1150 px de large, « Séances vides » et « Liens » ne gardent que leur icône (leur nom reste en infobulle). */
+.in-band.in-rc{container:rcband / inline-size}
+@container rcband (max-width: 1150px){.in-rcbl{display:none}.in-root .in-pillbtn.in-ghost.in-tog{padding:0 9px}}
+.in-rcq{display:inline-flex;align-items:center;gap:6px;height:30px;box-sizing:border-box;padding:0 6px 0 10px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);flex:1 1 140px;min-width:140px;max-width:260px;margin-left:auto;cursor:text}
+.in-rcq:focus-within{border-color:var(--accent);outline:2px solid var(--accent-sb);outline-offset:0}
+.in-rcqi{display:inline-flex;color:var(--muted);flex:none}
+.in-rcqin{flex:1 1 auto;min-width:0;border:0;outline:0;background:transparent;font-size:12.5px;padding:0;height:26px}
+.in-rcqin::placeholder{color:var(--muted);opacity:1}
+.in-root .in-rcqx{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;border:0;border-radius:50%;background:var(--sunken);color:var(--muted);padding:0;cursor:pointer}
+.in-root .in-rcqx:hover{background:var(--border2);color:var(--text)}
+.in-rcqin:placeholder-shown+.in-rcqx{display:none}
+.in-band[data-q] .in-rcnoq{opacity:.4}
+.in-rcp.in-ctx{opacity:.6}
