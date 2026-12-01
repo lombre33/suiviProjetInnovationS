@@ -29,7 +29,7 @@
   const BASE_INSTANCES_COLUMNS = [
     col('Heure_debut', 'Text', { description: "Heure de début habituelle des séances de cette instance (HH:MM). Préremplie dans chaque nouvelle séance." }),
     col('Duree_min', 'Int', { description: "Durée habituelle d'une séance, en minutes. L'heure de fin se calcule à partir de l'heure de début et sert aux créneaux de présence des invités." }),
-    col('Etapes_actives', 'ChoiceList', { description: "Étapes suivies par cette instance dans la page Instances (ordre du jour, invités, mail d'invitation, compte rendu, envoi du compte rendu, notifications liées). Vide : toutes les étapes.", widgetOptions: JSON.stringify({ choices: L.STEPS.map(s => s.stored) }) }),
+    col('Etapes_actives', 'ChoiceList', { description: "Étapes suivies par cette instance dans la page Instances (ordre du jour, cellule op, invités, mail d'invitation, compte rendu, envoi du compte rendu, notifications liées). Vide : toutes les étapes.", widgetOptions: JSON.stringify({ choices: L.STEPS.map(s => s.stored) }) }),
     col('Relecteurs_CR', 'RefList:Annuaire', { description: "Personnes qui relisent chaque compte rendu de cette instance avant sa validation." }),
     col('Invites_permanents', 'RefList:Annuaire', { description: "Listing de base de l'instance, repris dans chaque nouvelle séance. Les personnes ajoutées sur un point restent propres à leur séance." }),
     col('Modele_invitation', 'Text', { description: "Nom du modèle de mail d'invitation (modèle de type e-mail de Publipostage+, rangé dans GFS)." }),
@@ -88,6 +88,8 @@
       col('Notes', 'Text', { description: "Notes internes sur ce point de l'ordre du jour (texte libre, saisi à la main depuis l'icône « note » du point dans la page Instances). Elles ne sont pas envoyées aux invités ; l'étape « Cellule op » les reprend." }),
       // Grands programmes d'un point (01/12/2026, pastille discrète de la ligne) : une liste de références vers `Grands_Programmes` (InnovationS, PUI…), jamais du texte. Créée par ensureSchema
       // SEULEMENT quand cette table existe dans le document (une référence vers une table absente ferait refuser toute la création).
+      // Commentaires de la cellule op sur un point (01/12/2026, étape « Cellule op ») : une seconde zone de texte par point, à côté des notes de l'ordre du jour (qui restent en lecture seule dans l'étape).
+      col('Notes_cellule_op', 'Text', { description: "Commentaires de la cellule op sur ce point de l'ordre du jour (texte libre, saisi dans l'étape « Cellule op » de la page Instances). Internes : ils ne sont pas envoyés aux invités. Les notes de l'ordre du jour sont dans la colonne Notes." }),
       col(PROG_COL, 'RefList:' + PROG_TABLE, { display: { column: 'Nom' }, description: "Grand(s) programme(s) auquel ce point de l'ordre du jour est rattaché (table Grands programmes ; un point peut en avoir plusieurs, par exemple PUI et InnovationS). Posé par la petite pastille de la ligne dans la page Instances, qui permet aussi de classer l'ordre du jour par programme." })
     ] },
     { id: 'Instance_Relectures', cols: [
@@ -124,10 +126,19 @@
     }
     const modelsTable = await findModelsTable();
     await api.ensureColumns('Instances', instancesColumns(modelsTable));
+    await ensureStepChoices(api);
     await api.ensureColumns('Suivi_Instance', SEANCE_COLUMNS);
     return { models: await convertModelColumns(modelsTable) };
   }
 
+  // Étape « Cellule op » (01/12/2026) : la liste de choix de Instances.Etapes_actives, créée avant elle, n'a pas ce libellé (Grist le montrerait en erreur). On l'y ajoute, les autres choix et
+  // leurs couleurs restent ; au mieux : un refus (droits) laisse la liste telle quelle et l'étape se règle quand même.
+  async function ensureStepChoices(api) {
+    try {
+      const have = api.columnChoices ? api.columnChoices('Instances', 'Etapes_actives') : [], wanted = L.STEPS.map(s => s.stored);
+      if (have.length && wanted.some(label => have.indexOf(label) < 0)) await api.ensureChoices('Instances', 'Etapes_actives', wanted.concat(have.filter(label => wanted.indexOf(label) < 0)));
+    } catch (err) { console.warn('Étapes de l\'instance : liste de choix non mise à jour', err.message); }
+  }
   // La table des modèles de Publipostage+ de ce document ('' quand elle n'existe pas).
   async function findModelsTable() {
     for (const table of MODELS_TABLES) { if (await global.CoreGrist.tableExists(table)) return table; }
@@ -376,7 +387,7 @@
       const rows = (pointsBy[row.id] || []).slice().sort((a, b) => (Number(a.Ordre) || 0) - (Number(b.Ordre) || 0) || a.id - b.id).map(p => ({
         id: p.id, ordre: Number(p.Ordre) || 0, titre: text(p.Titre), nature: L.choiceKey(C.nature, p.Nature, 'discussion'),
         duree: Number(p.Duree_min) || 0, projets: refList(p.Projets), invites: refList(p.Invites), presentateurs: refList(p.Presentateurs),
-        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), grands: refList(p[PROG_COL]), subs: []
+        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), celluleOp: text(p.Notes_cellule_op), grands: refList(p[PROG_COL]), subs: []
       }));
       // Les sous-points (Parent renseigné) se rangent sous leur point ; un parent absent, ou qui est lui-même un sous-point, laisse la ligne au premier niveau.
       const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });

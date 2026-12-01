@@ -77,7 +77,7 @@
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
-    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0 }
+    ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
   };
 
   // ---------------------------------------------------------------------------------------------
@@ -584,6 +584,7 @@
       // Jalons nommés par ce qu'ils attestent (Antoine, 12/11/2026) : « ODJ validé », « Présence invités confirmée », « Timing envoyé aux invités » ;
       // le numéro et l'ouverture au clic restent ceux de l'étape (ordre du jour, invités, mail d'invitation).
       if (x.key === 'odj') return thr('odj', num, 'ODJ validé', plural(s.points.length, 'point', 'points') + ' · ' + spanTxt, '', nConf ? plural(nConf, 'conflit de disponibilité', 'conflits de disponibilité') : 'Aucun conflit', { warn: nConf > 0 || V.over });
+      if (x.key === 'cellule') { const cs = L.celluleStats(V.schedAll); return thr('cellule', num, 'Cellule op', cs.lines ? plural(cs.withComment, 'commentaire', 'commentaires') : 'Aucun point', cs.lines ? '' : 'dim', cs.lines ? cs.withNotes + ' ligne' + (cs.withNotes > 1 ? 's' : '') + ' avec notes de l\'ODJ' : 'Rien à examiner'); }
       if (x.key === 'invites') return thr('invites', num, 'Présence invités confirmée', s.guests.length ? (s.guests.length - nUnconf) + '/' + s.guests.length + ' confirmés' : 'Aucun invité', s.guests.length ? '' : 'dim', s.guests.length ? plural(nYes, 'viendra', 'viendront') + ' · ' + plural(nNo, 'excusé', 'excusés') + (nUnconf ? ' · ' + nUnconf + ' à confirmer' : '') : '', { warn: nUnconf > 0 && s.guests.length > 0 });
       if (x.key === 'invitation') return thr('invitation', num, "Mail d'invitation", s.mailInvitationLe ? L.fmtDate(s.mailInvitationLe) : 'À envoyer', s.mailInvitationLe ? '' : 'dim', nWritten + '/' + s.guests.length + ' écrites', { pct: writtenPct });
       if (x.key === 'cr') return thr('cr', num, 'Compte rendu', s.v0 ? 'V0 rédigée' : 'V0 à rédiger', s.v0 ? '' : 'dim', s.crPdf.length ? 'PDF exporté' : 'PDF à exporter', { tags: cfg.relecteurs.map(pid => { const r = s.relectures[pid]; return { name: L.shortName(personOf(m, pid).name), cls: r ? (r.statut === 'valide' ? 'ok' : 'blue') : 'todo' }; }) });
@@ -926,6 +927,34 @@
     return '<div class="notebar' + (row.sub ? ' subnote' : '') + '"><textarea rows="2" class="inp pnote" placeholder="Notes sur ce ' + kind + ' (internes : elles ne partent ni dans l\'invitation ni dans le compte rendu)" aria-label="Notes du ' + kind + '" data-chg="pt-notes" data-id="' + p.id + '"'
       + (S.ui.noteFocus === p.id ? ' data-autofocus' : '') + '>' + esc(p.notes || '') + '</textarea></div>';
   }
+  // Étape « Cellule op » (Antoine, 01/12/2026 ; maquette, option A « trois colonnes », validée le jour même) : juste après l'ordre du jour, elle reprend ses points (sous-points compris, à plat,
+  // dans l'ordre de passage), les notes déjà saisies dans l'ordre du jour (LECTURE SEULE ici : lien « Modifier dans l'ODJ ») et une colonne de commentaires de la cellule op, qui sont une
+  // seconde zone de texte par point (Instance_Points.Notes_cellule_op), enregistrée à la sortie du champ (« Enregistré à HH:MM »). Plus tard, des To Do se rattacheront à la ligne du point :
+  // rien n'est codé pour eux, mais le point (`p.id`) est déjà la clé de la ligne. L'étape se valide comme les autres (date et personne dans Instance_Validations).
+  function celluleHtml(V) {
+    const { m } = V, rows = V.schedAll, st = L.celluleStats(rows);
+    let h = '<div class="toolbar"><span class="total">' + plural(st.lines, 'ligne', 'lignes') + ' · ' + st.withNotes + ' avec notes de l\'ODJ · ' + plural(st.withComment, 'commentaire', 'commentaires') + ' de la cellule op</span><span class="sp"></span></div>';
+    if (!rows.length) return h + '<div class="empty">Aucun point à l\'ordre du jour : rien à examiner</div>';
+    h += '<div class="cowrap"><div class="cotbl" role="table" aria-label="Points de l\'ordre du jour"><div class="coth" role="columnheader">Sujet de l\'ODJ</div><div class="coth" role="columnheader">Notes de l\'ODJ</div><div class="coth" role="columnheader">Commentaires de la cellule op</div>';
+    rows.forEach(r => {
+      const p = r.p, first = r.sub ? '' : ' first', note = String(p.notes || '').trim(), cmt = String(p.celluleOp || ''), saved = S.ui.coSaved[p.id];
+      const grands = (p.grands || []).map(id => m.grandsById[id]).filter(Boolean);
+      const meta = '<span class="conat ' + p.nature + '" title="' + esc(C.nature[p.nature]) + '">' + ic(p.nature, 'xs') + esc(C.nature[p.nature]) + '</span>'
+        + grands.map(g => '<span class="pgm pc' + g.tone + '" title="' + esc('Grand programme : ' + g.nom) + '">' + esc(g.court) + '</span>').join('')
+        + p.projets.map(pid => '<span class="tag proj" title="' + esc(projectOf(m, pid).titre) + '">' + esc(projectOf(m, pid).label || projectOf(m, pid).acro) + '</span>').join('')
+        + p.presentateurs.map(pid => '<span class="tag pres" title="' + esc('Présenté par ' + personOf(m, pid).name) + '">' + esc(L.initials(personOf(m, pid).name)) + '</span>').join('');
+      h += '<div class="coc' + (r.sub ? ' sub' : '') + first + '" role="cell" data-copt="' + p.id + '"><div class="copt">' + (r.sub ? '<span class="cosubln" aria-hidden="true"></span>' : '')
+        + '<div class="cotime"><b>' + L.hhmm(r.start) + '</b>' + (r.end > r.start ? '<i>' + L.hhmm(r.end) + '</i>' : '') + '</div>'
+        + '<div class="cobd"><span class="cottl' + (String(p.titre).trim() ? '' : ' ph') + '">' + esc(String(p.titre).trim() || 'Sans titre') + '</span><div class="cometa">' + meta + '</div></div></div></div>';
+      h += '<div class="coc' + first + (r.sub ? ' subm' : '') + '" role="cell"><span class="colbl">Notes de l\'ODJ</span>'
+        + (note ? '<div class="conote">' + ic('note', 's') + '<div><span class="colab">Notes de l\'ODJ</span><span class="cotxt">' + esc(note) + '</span><button type="button" class="coedit" ' + da('co-edit', { id: p.id }) + '>Modifier dans l\'ODJ</button></div></div>'
+          : '<div class="conone" title="Aucune note dans l\'ODJ" aria-label="Aucune note dans l\'ODJ">—</div>') + '</div>';
+      h += '<div class="coc' + first + (r.sub ? ' subm' : '') + '" role="cell"><span class="colbl">Commentaire de la cellule op</span><div class="cofld"><textarea rows="1" class="inp cocmt' + (cmt.trim() ? ' has' : '') + '" placeholder="Commentaire de la cellule op…" aria-label="'
+        + esc('Commentaire de la cellule op — ' + (String(p.titre).trim() || 'sans titre')) + '" data-chg="co-cmt" data-id="' + p.id + '">' + esc(cmt) + '</textarea><span class="cosaved" role="status">' + (saved ? 'Enregistré à ' + esc(saved) : '') + '</span></div></div>';
+    });
+    return h + '</div></div>';
+  }
+
   // Un point et, dessous, ses sous-points (repliés par défaut) : même ligne, mêmes propriétés. Sous le dernier sous-point, une ligne
   // pleine largeur pour en ajouter et rappeler le découpage de la durée du parent ; elle sert aussi à confirmer la suppression d'un
   // point qui porte des sous-points (ils partent avec lui).
@@ -1697,6 +1726,7 @@
       + (!V.curDone && !V.dateStep ? '<button type="button" class="rbtn primary" title="' + esc(canValidate ? "Valider l'étape" : 'À compléter : ' + V.missing.join(', ')) + '" aria-label="Valider l\'étape" ' + (canValidate ? '' : 'disabled ') + da('validate') + '>' + ic('check') + '</button>' : '')
       + (V.curDone ? '<button type="button" class="rbtn" title="' + (V.dateStep ? 'Effacer la date' : "Rouvrir l'étape") + '" aria-label="' + (V.dateStep ? 'Effacer la date' : "Rouvrir l'étape") + '" ' + da('reopen') + '>' + ic('reopen') + '</button>' : '') + '</div>';
     if (stepKey === 'odj') h += odjHtml(V);
+    else if (stepKey === 'cellule') h += celluleHtml(V);
     else if (stepKey === 'invites') h += invitesHtml(V);
     else if (stepKey === 'invitation') h += invitationHtml(V);
     else if (stepKey === 'cr') h += crHtml(V);
@@ -1867,7 +1897,7 @@
   // la largeur change, car la ligne se replie ou les noms passent en initiales — voir @container pts dans css/instances.css).
   function autosizeTitles() {
     const root = rootEl(); if (!root) return;
-    root.querySelectorAll('textarea.in-ptitle, textarea.in-pnote').forEach(el => {
+    root.querySelectorAll('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt').forEach(el => {
       el.style.height = 'auto';
       if (el.scrollHeight) el.style.height = el.scrollHeight + 2 + 'px'; // +2 : la bordure
     });
@@ -2364,6 +2394,13 @@
     // sous-points
     'sub-toggle': (el) => { const id = Number(el.dataset.id); S.ui.menu = null; S.ui.subs[id] = !S.ui.subs[id]; render(); },
     // notes à la main : l'icône ouvre / ferme la zone de texte (état de session) ; à l'ouverture le curseur y arrive
+    // « Modifier dans l'ODJ » (étape Cellule op) : l'ordre du jour s'ouvre à la hauteur du point, sa zone de notes ouverte, le curseur dedans.
+    'co-edit': (el, V) => {
+      const id = Number(el.dataset.id), par = parentOf(V, id);
+      if (par) S.ui.subs[par.id] = true;
+      S.prefs.etape = 'odj'; S.ui.menu = null; S.ui.notes[id] = true; S.ui.noteFocus = id; S.ui.recapScroll = id;
+      render(); S.ui.noteFocus = 0; savePrefs();
+    },
     'pt-note': (el) => {
       const id = Number(el.dataset.id); S.ui.menu = null; S.ui.notes[id] = !S.ui.notes[id];
       S.ui.noteFocus = S.ui.notes[id] ? id : 0; render(); S.ui.noteFocus = 0;
@@ -2532,6 +2569,13 @@
   const CHANGE = {
     'pt-titre': (el, V) => write([upd('Instance_Points', el.dataset.id, { Titre: el.value })], { defer: true }),
     'pt-notes': (el, V) => write([upd('Instance_Points', el.dataset.id, { Notes: el.value })], { defer: true }),
+    // Commentaire de la cellule op : écrit à la sortie du champ ; « Enregistré à HH:MM » reste affiché (aussi après un rendu).
+    'co-cmt': (el, V) => {
+      const id = Number(el.dataset.id), hh = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+      S.ui.coSaved[id] = hh;
+      const lab = el.parentNode && el.parentNode.querySelector('.in-cosaved'); if (lab) lab.textContent = 'Enregistré à ' + hh;
+      write([upd('Instance_Points', id, { Notes_cellule_op: el.value })], { defer: true });
+    },
     'pt-duree': (el, V) => write([upd('Instance_Points', el.dataset.id, { Duree_min: Math.max(0, Math.round(Number(el.value) || 0)) })], { defer: true }),
     'pt-url': (el, V) => write(setLinkOps(V, el.dataset.id, el.value.trim() ? 'externe' : '', el.value.trim()), { defer: true }),
     'g-comm': (el, V) => write([upd('Instance_Invites', el.dataset.id, { Commentaire: el.value })], { defer: true }),
@@ -2579,7 +2623,7 @@
   }
   // Recherche dans un menu : on masque les lignes sans re-rendre (le champ garde le focus).
   function onInput(e) {
-    if (e.target.matches && e.target.matches('textarea.in-ptitle, textarea.in-pnote')) { autosizeTitles(); return; }
+    if (e.target.matches && e.target.matches('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt')) { autosizeTitles(); if (e.target.classList.contains('in-cocmt')) e.target.classList.toggle('in-has', !!e.target.value.trim()); return; }
     if (e.target.matches && e.target.matches('input[data-chg="recap-q"]')) { recapQuery(e.target.value); return; }
     if (e.target.matches && e.target.matches('input[data-suite-q]')) { S.ui.suiteQ = String(e.target.value || '').slice(0, 80); suiteRepaint(); return; }
     const el = e.target.closest('[data-filter]'); if (!el) return;
@@ -2627,8 +2671,8 @@
       if (next && next !== e.target) { next.click(); const on = rootEl().querySelector('.in-instsw [aria-checked="true"]'); if (on) on.focus(); }
     } else if (e.target.matches && e.target.matches('input[data-filter], input[data-suite-q]') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
       menuKeyNav(e, e.target);
-    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]:not([data-chg="pt-notes"])')) {
-      onEnter(e); // (notes d'un point : Entrée = retour à la ligne, natif)
+    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]:not([data-chg="pt-notes"]):not([data-chg="co-cmt"])')) {
+      onEnter(e); // (notes d'un point et commentaires de la cellule op : Entrée = retour à la ligne, natif)
     }
   }
   // Touche Entrée dans un champ de saisie. Zone de texte (titre d'un point) : Maj+Entrée ou Ctrl/Cmd+Entrée = retour à la ligne (comme dans
@@ -2731,7 +2775,7 @@
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
-      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0 };
+      releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }

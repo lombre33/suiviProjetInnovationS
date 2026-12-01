@@ -411,7 +411,7 @@ références sont écrites en identifiants (`['L', …]` pour les RefList) ; les
 | Table | Colonnes |
 | --- | --- |
 | `Instances` (ajouts) | `Heure_debut` (Text, HH:MM), `Duree_min` (Int), `Etapes_actives` (ChoiceList, vide = toutes), `Relecteurs_CR` / `Invites_permanents` (RefList → `Annuaire`), `Modele_invitation` / `Modele_invitation_specifique` / `Modele_CR` / `Modele_notification` / `Modele_courrier_notification` (**références** vers la table des modèles de Publipostage+ depuis le 30/11/2026, voir « Références plutôt que texte » ; Text tant que cette table n'existe pas) — chacune avec une description (bulles d'aide du paramétrage) |
-| `Instance_Points` | `Seance` (→ `Suivi_Instance`), `Ordre`, `Titre`, `Nature` (Validation / Discussion / Information), `Duree_min`, `Projets` (RefList → `Projets`), `Invites` (RefList → `Instance_Invites`), `Presentateurs` (RefList → `Annuaire` : qui présente le point, indépendant des invités ; ajoutée à la table existante par `ensureColumns`), `Parent` (Ref → `Instance_Points`, vide pour un point ; ajoutée par `ensureColumns` : fait de la ligne un sous-point), `Lie_a` (Ref → `Instance_Points`, colonne affichée `Titre`, ajoutée par `ensureColumns` : « ce point fait suite à celui-là », lien posé à la main entre deux séances, écrit sur le point le plus RÉCENT — voir « Lier à un autre point »), `Notes` (Text, ajoutée par `ensureColumns` : notes à la main sur le point, texte libre — voir « Notes à la main sur un point »), `Grands_programmes` (RefList → `Grands_Programmes`, colonne affichée `Nom`, créée par le widget SEULEMENT quand la table `Grands_Programmes` existe : grand(s) programme(s) du point — voir « Grands programmes d'un point »), `Lien_type`, `Lien` |
+| `Instance_Points` | `Seance` (→ `Suivi_Instance`), `Ordre`, `Titre`, `Nature` (Validation / Discussion / Information), `Duree_min`, `Projets` (RefList → `Projets`), `Invites` (RefList → `Instance_Invites`), `Presentateurs` (RefList → `Annuaire` : qui présente le point, indépendant des invités ; ajoutée à la table existante par `ensureColumns`), `Parent` (Ref → `Instance_Points`, vide pour un point ; ajoutée par `ensureColumns` : fait de la ligne un sous-point), `Lie_a` (Ref → `Instance_Points`, colonne affichée `Titre`, ajoutée par `ensureColumns` : « ce point fait suite à celui-là », lien posé à la main entre deux séances, écrit sur le point le plus RÉCENT — voir « Lier à un autre point »), `Notes` (Text, ajoutée par `ensureColumns` : notes à la main sur le point, texte libre — voir « Notes à la main sur un point »), `Notes_cellule_op` (Text, ajoutée par `ensureColumns` : commentaires de la cellule op sur le point — voir « Étape Cellule op »), `Grands_programmes` (RefList → `Grands_Programmes`, colonne affichée `Nom`, créée par le widget SEULEMENT quand la table `Grands_Programmes` existe : grand(s) programme(s) du point — voir « Grands programmes d'un point »), `Lien_type`, `Lien` |
 | `Instance_Invites` | `Seance`, `Personne` (→ `Annuaire`), `Origine` (Liste permanente / Ajouté sur un point), `Ecrit_le`, `Passage_envoye_le`, `Passage_envoye_heure`, `Reponse` (À confirmer / Viendra / Excusé(e)), `Dispo_de`, `Dispo_a`, `Commentaire`, `Appel` (Présent(e) / Absent(e)) |
 | `Instance_Relectures` | `Seance`, `Personne`, `Statut` (Modifs demandées / Validée ; pas de ligne = à relire), `Relu_le` |
 | `Instance_Validations` | `Seance`, `Etape`, `Date`, `Par` (→ `Annuaire`) — une ligne par étape validée (les étapes « Mail d'invitation » et « Envoi du CR » se valident par leur date dans `Suivi_Instance`) |
@@ -491,7 +491,7 @@ ignorés, mots entiers) apparaissent dans la page (boutons du bandeau) ; leurs s
 chargées. Si aucune instance ne porte l'un de ces noms, tout est affiché plutôt qu'une page vide.
 Les règles sont dans `INSTANCE_RULES` (`js/pages/instances-logic.js`). Tant que
 `Instances.Etapes_actives` est vide, « Comité innovation » suit 4 étapes (ordre du jour, invités,
-mail d'invitation, compte rendu : ni envoi du CR ni notifications) ; les deux étapes écartées
+mail d'invitation, compte rendu : ni cellule op, ni envoi du CR, ni notifications) ; les étapes écartées
 restent visibles, grisées, dans la barre du haut, et absentes de la frise. Un paramétrage enregistré
 l'emporte.
 
@@ -603,7 +603,7 @@ point, sans seconde fiche. Retirer un présentateur ne le retire PAS des invité
 le rechoisir ne recrée rien. Le menu « Présenté par » affiche « ajout aux invités » sous les personnes concernées.
 
 **Vue d'ensemble : rail complet par défaut (12/11/2026).** Le fil de jalons de la vue d'ensemble montre par défaut
-les 6 étapes (variante C « Rail complet », choix retenu dans `Preferences_Widget.Inst_vue_ensemble`) ; les variantes A
+les 7 étapes depuis la Cellule op (01/12/2026 ; variante C « Rail complet », choix retenu dans `Preferences_Widget.Inst_vue_ensemble`) ; les variantes A
 (fil horizontal) et B (fil vertical) restent proposées et omettent les jalons 1 et 2 (déjà en tuiles). Jalons :
 **1 · ODJ validé** (étape Ordre du jour : points, durée, conflits), **2 · Présence invités confirmée** (étape Invités :
 `réponses reçues/invités`, viendra · excusés · à confirmer ; la validation reste manuelle), **3 · Mail d'invitation**
@@ -846,6 +846,19 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   programmes (absente ou vide), le bouton disparaît et la vue retombe sur Timing. Le Récap retrouve les points par programme (nom ou abréviation) et le rappelle au survol de la ligne. Déplacer un point vers
   une autre séance garde ses programmes (la ligne est la même). Non validé dans un vrai Grist. Code : `programmeShort` / `groupByProgramme` de `instances-logic.js`, `PROG_COL` / `buildModel` de `instances-data.js`,
   `progGroupHtml` / `progMenu` / `odjVue` de `page-instances.js`, bloc « Grands programmes d'un point » de `css/instances.css`, tests `tests/suite-instances-programmes.js`.
+- **Étape « Cellule op » (01/12/2026, demande d'Antoine : « prévoir dans le process d'une instance, juste après l'ODJ, une étape "Cellule op" qui reprend les sujets de l'ODJ et les commentaires déjà inscrits, avec une colonne pour les commentaires de la cellule OPE ; plus tard, pouvoir poser des To Do » ; maquette, option A « trois colonnes », validée le jour même)** :
+  une étape de plus dans `L.STEPS`, **n°2 juste après l'ordre du jour** (clé `cellule`, puce « Cellule op », libellé gardé « Cellule op » dans `Instances.Etapes_actives` et `Instance_Validations.Etape`) ; la frise
+  passe à 7 étapes (le bandeau garde ses deux lignes, mesuré de 1154 à 1600 px). **Proposée d'office au CTO Innovation, pas au Comité innovation** (règles `INSTANCE_RULES`) ; elle se règle par instance dans le paramétrage
+  (« Étapes de cette instance »). **Une instance dont les étapes avaient déjà été enregistrées garde sa liste : la Cellule op y est grisée tant qu'on ne l'active pas** (rien n'est modifié à sa place). Le widget ajoute
+  le libellé à la liste de choix de `Etapes_actives` (colonne créée avant elle ; les autres choix restent ; au mieux : un refus de Grist ne bloque rien). **Page** : un tableau à trois colonnes — « Sujet de l'ODJ » (heure,
+  titre, nature, grand programme, projets, présentateurs ; une ligne par point ET sous-point, sous-points toujours listés, en retrait), « Notes de l'ODJ » (`Instance_Points.Notes`, **lecture seule** ici : lien « Modifier
+  dans l'ODJ » qui rouvre l'ODJ à la hauteur du point, zone de notes ouverte, curseur dedans ; un tiret sans note) et « Commentaires de la cellule op » : **une seconde zone de texte par point**,
+  `Instance_Points.Notes_cellule_op` (Text, créée par le widget, bulle d'aide), qui grandit avec le texte, écrite à la sortie du champ (Entrée = retour à la ligne), avec « Enregistré à HH:MM » ; internes, jamais envoyés.
+  Sous 760 px de large, les colonnes s'empilent, chaque zone avec son libellé. Ligne de résumé dans le bandeau de l'étape (« N lignes · N avec notes de l'ODJ · N commentaires de la cellule op », `L.celluleStats`),
+  jalon « Cellule op » dans le rail de la vue d'ensemble. **Validation** comme l'ODJ (ligne `Instance_Validations`, date du jour et personne ; « Rouvrir » la supprime) ; seule condition bloquante : au moins un point
+  à l'ordre du jour (une cellule op sans commentaire est valable). **Les To Do ne sont pas codés** : le point (`Instance_Points.id`) est la clé de chaque ligne, un futur To Do s'y rattachera. Non validé dans un vrai
+  Grist. Code : `celluleHtml` / `'co-cmt'` / `'co-edit'` de `page-instances.js`, `STEPS` / `stepConditions` / `celluleStats` de `instances-logic.js`, `ensureStepChoices` de `instances-data.js`, bloc « Étape Cellule op » de
+  `css/instances.css`, tests `tests/suite-instances-cellule.js`.
 
 ## Lignes_OPE
 
