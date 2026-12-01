@@ -1021,7 +1021,7 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     temps écoulé). Le nombre du bouton compte des **projets distincts** (un projet dans deux familles compte une fois). Puce de la liste : « dépassé » ou « CP lents ».
   - **Écarts** (`js/pages/ope-control-logic.js`, `OpeControlLogic.compute`, tests `tests/suite-ope-control.js`) : par N° OPE, `Lignes_OPE.Montant_attribue` comparé à la
     somme saisie dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4 ; une réattribution ajoute son complément, une OPE RH partagée additionne ses
-    projets). Statuts : égale (écart ≤ 1 €), différente, montant OPE absent (à importer), montant projet absent. Détail par année (2023-2026) quand les colonnes
+    projets). Statuts : égale (écart ≤ 1 €), différente, montant OPE absent (à importer), montant projet absent, **consommé sans attribué** (la ligne a du consommé et aucun attribué, ni sur l'OPE ni dans les projets : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir ; 01/12/2026). Détail par année (2023-2026) quand les colonnes
     `Attribue_AAAA` existent, financeurs de la ligne, remarque pour une OPE à plusieurs financeurs (une seule ligne, montants additionnés : l'écart peut venir de la
     part de l'autre financeur). Sans colonne `Montant_attribue`, l'onglet dit que l'import ne les a pas encore écrits. Pas compté dans le nombre du bouton.
   - **Bailleur** : lu sur `Lignes_OPE.Bailleur` (ChoiceList notée par l'import) ; `Projets.Bailleur[_n]` ne sert plus que tant qu'aucune ligne de l'OPE n'a de bailleur.

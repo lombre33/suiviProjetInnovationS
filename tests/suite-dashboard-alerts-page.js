@@ -233,6 +233,19 @@
       unload();
     });
 
+    it('Écarts : une OPE avec du consommé et aucun attribué est signalée (import des montants incomplet ou attribution à saisir)', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-2023-0016', Montant_attribue: 0, totalCPConsomme: 37448, Consomme_AE: 40000 }, { id: 2, N_OPE: 'OPE-B', Montant_attribue: 500 }];
+      const projets = [p(1, 'MANAGERIAL', 'Suposé cloturé sans information sur ...', { Ligne_OPE: ['L', 1] }), p(2, 'EGAL', 'en cours', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 500 })];
+      await load(projets, lignes);
+      click(btn());
+      click(tabBtn('ecart'));
+      assertEqual(cards().length, 1);
+      assertIncludes(norm(cards()[0].textContent), 'Consommé sans attribué');
+      assertIncludes(norm(cards()[0].textContent), 'CP 37 448 €');
+      assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '1');
+      unload();
+    });
+
     it('Écarts : sans aucun montant importé, le contrôle le dit au lieu de lister toutes les OPE', async function () {
       await load();
       click(btn());
