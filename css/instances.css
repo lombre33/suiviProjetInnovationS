@@ -721,3 +721,23 @@ select.in-inp{padding-right:28px}
 .in-mh.in-stg{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:4px;text-transform:none;letter-spacing:0;font-size:11.5px;color:var(--text)}
 .in-stgm{font-size:11px;font-weight:600;color:var(--muted)}
 .in-stnone{padding:6px 10px 8px;font-size:11.5px;font-weight:600;color:var(--muted)}
+
+/* Grands programmes d'un point (01/12/2026) : une petite pastille par programme (l'abréviation ; le nom en entier au survol), À CHEVAL sur le bord haut de la carte, à droite : elle ne prend
+   aucune place dans la ligne (la carte ne grandit pas, le titre ne se rétrécit pas ; le haut de la carte suivante a 9 px de marge). Plus basse qu'une étiquette de projet (18 px contre 24) et sans
+   croix : un clic ouvre le menu où l'on coche ou décoche. Sans programme, un bouton pointillé n'apparaît qu'au survol de la ligne (ou au clavier). Une teinte par programme (ordre de la table). */
+.in-pt>.in-pprog{position:absolute;top:-10px;right:46px;z-index:2;display:flex}
+.in-pprog .in-rel{align-items:center;gap:3px}
+.in-pgm{display:inline-flex;align-items:center;height:18px;padding:0 7px;border:1px solid var(--surface);border-radius:999px;font:inherit;font-size:10.5px;font-weight:800;letter-spacing:.02em;line-height:1;white-space:nowrap;background:var(--pg-bg,var(--sunken));color:var(--pg-fg,var(--muted));text-transform:none;box-sizing:border-box}
+button.in-pgm{cursor:pointer}
+button.in-pgm:hover,button.in-pgm.in-on{border-color:var(--pg-fg,var(--muted))}
+.in-pgm.in-pc0{--pg-bg:#e0f2fe;--pg-fg:#0369a1}
+.in-pgm.in-pc1{--pg-bg:#fef3c7;--pg-fg:#92400e}
+.in-pgm.in-pc2{--pg-bg:#dcfce7;--pg-fg:#166534}
+.in-pgm.in-pc3{--pg-bg:#fce7f3;--pg-fg:#9d174d}
+.in-pgm.in-pc4{--pg-bg:#ede9fe;--pg-fg:#5b21b6}
+.in-pgm.in-pc5{--pg-bg:#ccfbf1;--pg-fg:#115e59}
+.in-pprog .in-pgadd{width:22px;height:18px;min-width:0;padding:0;background:var(--surface);opacity:0}
+.in-pt:hover .in-pprog .in-pgadd,.in-pt:focus-within .in-pprog .in-pgadd,.in-pprog.in-open .in-pgadd{opacity:1}
+.in-mi-main.in-pgrow{flex-direction:row;align-items:center;gap:8px}
+.in-mi .in-pgm{border-color:transparent}
+.in-grph .in-pgm{margin-right:2px}

@@ -65,6 +65,9 @@
     col('Inst_lien_portee', 'Text') // fenêtre « Lier à un autre point » : « autres instances » ou « toutes » (01/12/2026)
   ];
 
+  // Grands programmes (table `Grands_Programmes`, colonne Nom) auxquels un point d'ordre du jour est rattaché.
+  const PROG_TABLE = 'Grands_Programmes', PROG_COL = 'Grands_programmes';
+
   // --- Tables propres à la page (ordre = ordre de création : les références doivent exister) ---
   const NEW_TABLES = [
     { id: 'Instance_Invites', cols: [
@@ -82,7 +85,10 @@
       // écrite sur le point le plus récent ; « repris dans » se déduit en cherchant les points qui pointent vers celui-ci. Un point fait suite à un seul point.
       col('Lie_a', 'Ref:Instance_Points', { display: { column: 'Titre' }, description: "Point d'une séance précédente dont ce point est la suite (lien posé à la main avec le bouton « Lier à un autre point » de la page Instances ; vide sans lien). Ce point est le plus récent des deux : le lien se lit aussi depuis le point plus ancien." }),
       // Notes à la main sur un point (01/12/2026) : texte libre, replié par défaut dans l'ordre du jour (icône « note » de la ligne). Colonne créée par le widget, pas de table en plus.
-      col('Notes', 'Text', { description: "Notes internes sur ce point de l'ordre du jour (texte libre, saisi à la main depuis l'icône « note » du point dans la page Instances). Elles ne sont pas envoyées aux invités ; l'étape « Cellule op » les reprend." })
+      col('Notes', 'Text', { description: "Notes internes sur ce point de l'ordre du jour (texte libre, saisi à la main depuis l'icône « note » du point dans la page Instances). Elles ne sont pas envoyées aux invités ; l'étape « Cellule op » les reprend." }),
+      // Grands programmes d'un point (01/12/2026, pastille discrète de la ligne) : une liste de références vers `Grands_Programmes` (InnovationS, PUI…), jamais du texte. Créée par ensureSchema
+      // SEULEMENT quand cette table existe dans le document (une référence vers une table absente ferait refuser toute la création).
+      col(PROG_COL, 'RefList:' + PROG_TABLE, { display: { column: 'Nom' }, description: "Grand(s) programme(s) auquel ce point de l'ordre du jour est rattaché (table Grands programmes ; un point peut en avoir plusieurs, par exemple PUI et InnovationS). Posé par la petite pastille de la ligne dans la page Instances, qui permet aussi de classer l'ordre du jour par programme." })
     ] },
     { id: 'Instance_Relectures', cols: [
       col('Seance', 'Ref:Suivi_Instance'), col('Personne', 'Ref:Annuaire'), choiceCol('Statut', values(C.relecture)), col('Relu_le', 'Date')
@@ -106,13 +112,15 @@
     ] }
   ];
 
-  const READ_TABLES = ['Instances', 'Suivi_Instance', 'Lieux', 'GFS_Fichiers', 'Instance_Invites', 'Instance_Points', 'Instance_Relectures', 'Instance_Validations', 'Export_VP'];
+  const READ_TABLES = ['Instances', 'Suivi_Instance', 'Lieux', 'GFS_Fichiers', 'Instance_Invites', 'Instance_Points', 'Instance_Relectures', 'Instance_Validations', 'Export_VP', PROG_TABLE];
 
   async function ensureSchema() {
     const api = global.CoreGrist;
+    const hasProgrammes = await api.tableExists(PROG_TABLE);
     for (const table of NEW_TABLES) {
-      const created = await api.ensureTable(table.id, table.cols.map(c => { const { description, ...info } = c; return info; }));
-      if (!created) await api.ensureColumns(table.id, table.cols);
+      const cols = hasProgrammes ? table.cols : table.cols.filter(c => c.id !== PROG_COL); // pas de table Grands_Programmes : pas de colonne qui y pointe
+      const created = await api.ensureTable(table.id, cols.map(c => { const { description, ...info } = c; return info; }));
+      if (!created) await api.ensureColumns(table.id, cols);
     }
     const modelsTable = await findModelsTable();
     await api.ensureColumns('Instances', instancesColumns(modelsTable));
@@ -315,6 +323,12 @@
       .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     const gfsByIdent = {}; gfs.forEach(f => { gfsByIdent[f.ident] = f; });
 
+    // Grands programmes (table Grands_Programmes) : { id, nom, court, tone } dans l'ordre de la table. `court` = l'abréviation de la pastille (colonne d'acronyme si elle est remplie, voir
+    // L.programmeShort), `tone` = la teinte (0 à 5). Vide quand la table n'existe pas dans le document : la page n'affiche alors aucune pastille.
+    const grands = (raw[PROG_TABLE] || []).map(r => ({ id: r.id, nom: text(r.Nom).trim() || text(r.Grands_Programmes).trim() || text(r.Acronymes).trim() || text(r.Acronyme).trim(), acr: text(r.Acronymes).trim() || text(r.Acronyme).trim() }))
+      .filter(g => g.nom).sort((a, b) => a.id - b.id)
+      .map((g, i) => ({ id: g.id, nom: g.nom, court: L.programmeShort(g.nom, g.acr), tone: i % L.PROGRAMME_TONES }));
+    const grandsById = {}; grands.forEach(g => { grandsById[g.id] = g; });
     const bySeance = name => { const out = {}; (raw[name] || []).forEach(r => { (out[refId(r.Seance)] = out[refId(r.Seance)] || []).push(r); }); return out; };
     const pointsBy = bySeance('Instance_Points'), guestsBy = bySeance('Instance_Invites'), relBy = bySeance('Instance_Relectures'),
       valBy = bySeance('Instance_Validations'), expBy = bySeance('Export_VP');
@@ -362,7 +376,7 @@
       const rows = (pointsBy[row.id] || []).slice().sort((a, b) => (Number(a.Ordre) || 0) - (Number(b.Ordre) || 0) || a.id - b.id).map(p => ({
         id: p.id, ordre: Number(p.Ordre) || 0, titre: text(p.Titre), nature: L.choiceKey(C.nature, p.Nature, 'discussion'),
         duree: Number(p.Duree_min) || 0, projets: refList(p.Projets), invites: refList(p.Invites), presentateurs: refList(p.Presentateurs),
-        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), subs: []
+        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), grands: refList(p[PROG_COL]), subs: []
       }));
       // Les sous-points (Parent renseigné) se rangent sous leur point ; un parent absent, ou qui est lui-même un sous-point, laisse la ligne au premier niveau.
       const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });
@@ -398,10 +412,11 @@
       seanceById[seance.id] = seance;
     });
     instances.forEach(inst => inst.seances.sort((a, b) => (a.date < b.date ? 1 : (a.date > b.date ? -1 : b.id - a.id))));
-    return { people, peopleById, projects, projectsById, lieux, lieuxById, gfs, gfsByIdent, instances, instById, seanceById, instancesFiltered: filtered, instancesMain, instancesOthers, composition };
+    return { people, peopleById, projects, projectsById, lieux, lieuxById, gfs, gfsByIdent, grands, grandsById, instances, instById, seanceById, instancesFiltered: filtered, instancesMain, instancesOthers, composition };
   }
 
   global.InstancesData = {
+    PROG_TABLE, PROG_COL,
     INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
     ensureSchema, fetchAll, createStore, buildModel, refId, refList, toList, text
   };

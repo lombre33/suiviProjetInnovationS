@@ -54,7 +54,7 @@
     } catch (err) { /* valeur illisible : réglages par défaut */ }
     return cadre;
   }
-  const ODJ_VUES = ['timing', 'type']; // vue de l'ordre du jour : ordre de passage (défaut) ou groupée par type de décision
+  const ODJ_VUES = ['timing', 'type', 'programme']; // vue de l'ordre du jour : ordre de passage (défaut), groupée par type de décision ou groupée par grand programme (01/12/2026)
   const CR_PDF_COLUMN = 'CR_PDF';
   // Étape Notifications : « Suivi » (le tableau d'avancement) ou « Relecture & envoi » (liste, mail et courrier côte à côte). Retenu par utilisateur
   // dans Inst_notif_vue ; la messagerie de la personne (Zimbra ou standard) dans Inst_messagerie.
@@ -102,6 +102,7 @@
     validation: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>', discussion: '<path d="M4 5h16v11H9l-5 4z"/>', information: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>', ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V7a1 1 0 011-1h5"/>',
     moveTo: '<path d="M4 12h12M12 7l5 5-5 5M20 5v14"/>',
+    tag: '<path d="M3 12V4h8l9.5 9.5a1.5 1.5 0 010 2.1l-5 5a1.5 1.5 0 01-2.1 0z"/><path d="M7.5 8h.01"/>',
     note: '<path d="M5 4h14v10.5L13.5 20H5z"/><path d="M13.5 20v-5.5H19M8.5 9h7M8.5 12.5h3"/>', file: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/>', fileLines: '<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>', start: '<path d="M5 4v16M9 12h11M13 8l-4 4 4 4"/>', end: '<path d="M19 4v16M15 12H4M11 8l4 4-4 4"/>',
     calCheck: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M9 16l2 2 4-4"/>', send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
@@ -480,7 +481,7 @@
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
     const lks = r.links || [];
-    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
+    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.grands && r.grands.length ? ' · ' + r.grands.map(g => g.nom).join(' + ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
       + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('');
     // ⛓ : le point a un lien posé à la main (avec l'une ou l'autre instance) ; le détail est dans l'infobulle
     const chain = lks.length && !r.ctx ? '<span class="rclk" aria-label="Lié à un autre point" title="' + esc(lks.map(x => (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join(' · ')) + '">' + ic('link', 'xs') + '</span>' : '';
@@ -829,6 +830,25 @@
       + '<button type="button" aria-label="' + esc(removeLabel) + '" ' + da(act, attrs) + '>' + ic('x', 'xs') + '</button></span>';
   };
 
+  // Grands programmes d'un point (01/12/2026, « une petite bulle qui ne met pas le nom en entier ») : une pastille par programme (abréviation, nom en entier au survol), posée À CHEVAL sur le
+  // bord haut de la carte, à droite : elle ne prend aucune place dans la ligne (ni hauteur, ni largeur : le titre ne se rétrécit pas, la carte ne grandit pas). Sans programme rattaché, un petit
+  // bouton pointillé n'apparaît qu'au survol de la ligne ; avec, les pastilles seules (un clic dessus ouvre le menu pour en ajouter ou retirer). Rien quand la table Grands_Programmes est absente ou vide.
+  function progGroupHtml(V, p) {
+    const m = V.m; if (!m.grands.length) return '';
+    const key = 'prog:' + p.id, open = isOpen(key), chosen = p.grands.map(id => m.grandsById[id]).filter(Boolean);
+    const tip = chosen.length ? 'Grand programme : ' + chosen.map(g => g.nom).join(' + ') + ' (cliquer pour modifier)' : 'Rattacher à un grand programme';
+    return '<div class="pprog' + (open ? ' open' : '') + '"><div class="rel">'
+      + (chosen.length ? chosen.map(g => '<button type="button" class="pgm pc' + g.tone + (open ? ' on' : '') + '" title="' + esc(g.nom + ' — cliquer pour modifier') + '" aria-label="' + esc('Grand programme : ' + g.nom) + '" aria-expanded="' + (open ? 'true' : 'false') + '" ' + da('menu', { v: key }) + '>' + esc(g.court) + '</button>').join('')
+        : '<button type="button" class="addb pgadd ' + (open ? 'on' : '') + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '" aria-expanded="' + (open ? 'true' : 'false') + '" ' + da('menu', { v: key }) + '>' + ic('tag', 'xs') + '</button>')
+      + (open ? progMenu(V, p) : '') + '</div></div>';
+  }
+  function progMenu(V, p) {
+    const grands = V.m.grands;
+    return '<div class="menu right" role="listbox" aria-multiselectable="true">' + (grands.length > 7 ? filterInput('Rechercher un grand programme…') : '')
+      + grands.map(g => { const on = p.grands.indexOf(g.id) >= 0;
+        return '<button type="button" class="mi ' + (on ? 'on' : '') + '" role="option" aria-selected="' + (on ? 'true' : 'false') + '" ' + da('pt-prog', { id: p.id, v: g.id }) + ftAttr(g.nom + ' ' + g.court) + '><span class="mi-main pgrow"><span class="pgm pc' + g.tone + '">' + esc(g.court) + '</span><span>' + esc(g.nom) + '</span></span><span class="mi-sub">' + (on ? 'rattaché' : '') + '</span></button>'; }).join('') + '</div>';
+  }
+
   // Une ligne de l'ordre du jour. `i` = rang dans l'ordre de passage ; `typeView` : la liste est triée par type (ordre de passage
   // non modifiable ici), les contrôles de déplacement sont donc verrouillés.
   // Sous-point (`row.sub`) : même ligne, mêmes propriétés ; `par` = ligne du point parent, `n` = nombre de lignes sœurs.
@@ -887,7 +907,7 @@
       // dossier
       + '<div class="group g-doc"><div class="rel"><button type="button" class="addb ' + (lkHas ? 'on' : '') + '" title="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" aria-label="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" ' + da('menu', { v: 'lien:' + p.id }) + '>' + ic('clip', 's') + '</button>'
       + (lkOpen ? linkMenu(V, 'lien:' + p.id, 'pt', p.id, p.lienType, p.lien) : '') + '</div></div></div>'
-      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + '</div>';
+      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + progGroupHtml(V, p) + '</div>';
   }
 
   // Rappel sous les sous-points : leur durée se découpe dans celle du point tant que l'un d'eux reste vide ; tous renseignés, le point prend le total.
@@ -926,17 +946,25 @@
   // Vue de l'ordre du jour : « timing » (par défaut : ordre de passage) ou « type » (tous les points,
   // groupés pour validation, puis discussion, puis information). Choix retenu par utilisateur (Preferences_Widget.Inst_odj_vue).
   const NATURE_GROUP_LABEL = { validation: 'Pour validation', discussion: 'Pour discussion', information: 'Pour information' };
+  // Vue effective : « par programme » n'existe que si la table des grands programmes a des lignes (sinon, l'ordre de passage).
+  const odjVue = m => (S.prefs.odjVue === 'programme' && !(m && m.grands && m.grands.length) ? 'timing' : S.prefs.odjVue);
   function odjHtml(V) {
     const { s } = V;
-    const typeView = S.prefs.odjVue === 'type';
+    const vue = odjVue(V.m), typeView = vue !== 'timing'; // `typeView` : liste groupée, ordre de passage non modifiable ici
     let h = '<div class="toolbar"><span class="total ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + ' · ' + L.durTxt(V.lastEnd - V.startMin) + ' · fin ' + L.hhmm(V.lastEnd)
       + '</span><div class="seg" role="group" aria-label="Affichage de l\'ordre du jour">'
       + '<button type="button" class="' + (typeView ? '' : 'on') + '" title="Dans l\'ordre de passage" ' + da('odj-vue', { v: 'timing' }) + '>' + ic('clock', 's') + 'Timing</button>'
-      + '<button type="button" class="' + (typeView ? 'on' : '') + '" title="Tous les points, d\'abord pour validation, puis discussion, puis information" ' + da('odj-vue', { v: 'type' }) + '>' + ic('list', 's') + 'Par type</button></div>'
+      + '<button type="button" class="' + (vue === 'type' ? 'on' : '') + '" title="Tous les points, d\'abord pour validation, puis discussion, puis information" ' + da('odj-vue', { v: 'type' }) + '>' + ic('list', 's') + 'Par type</button>'
+      + (V.m.grands.length ? '<button type="button" class="' + (vue === 'programme' ? 'on' : '') + '" title="Les points classés par grand programme" ' + da('odj-vue', { v: 'programme' }) + '>' + ic('tag', 's') + 'Par programme</button>' : '') + '</div>'
       + '<span class="sp"></span><button type="button" class="rbtn primary" title="Ajouter un point" aria-label="Ajouter un point" ' + da('pt-add') + '>' + ic('plus') + '</button></div>';
     if (!s.points.length) h += '<div class="empty">Aucun point</div>';
     h += '<div class="pts">';
-    if (typeView) {
+    if (vue === 'programme') {
+      L.groupByProgramme(V.sched, V.m.grands).forEach(g => {
+        h += '<div class="grph"><span class="pgm pc' + (g.grand ? g.grand.tone : 'x') + '">' + esc(g.grand ? g.grand.court : '—') + '</span>' + (g.grand && g.grand.court.toLowerCase() === g.grand.nom.toLowerCase() ? '' : esc(g.grand ? g.grand.nom : 'Sans programme')) + '<span class="tag-soft">' + g.rows.length + '</span></div>';
+        g.rows.forEach(row => { h += pointBlockHtml(V, row, V.sched.indexOf(row), true); });
+      });
+    } else if (typeView) {
       L.groupByNature(V.sched).forEach(g => {
         h += '<div class="grph t-' + g.nature + '"><span class="ndot ' + g.nature + '"></span>' + NATURE_GROUP_LABEL[g.nature] + '<span class="tag-soft">' + g.rows.length + '</span></div>';
         g.rows.forEach(row => { h += pointBlockHtml(V, row, V.sched.indexOf(row), true); });
@@ -2348,6 +2376,8 @@
     'pt-up': (el, V) => shiftPoint(V, el.dataset.id, -1),
     'pt-down': (el, V) => shiftPoint(V, el.dataset.id, 1),
     'pt-nat': (el, V) => write([upd('Instance_Points', el.dataset.id, { Nature: C.nature[el.dataset.v] })]),
+    // Grand programme d'un point : coché / décoché dans le menu (qui reste ouvert pour en choisir deux).
+    'pt-prog': (el, V) => { const p = pointOf(V, el.dataset.id), gid = Number(el.dataset.v); const list = p.grands.indexOf(gid) >= 0 ? p.grands.filter(x => x !== gid) : p.grands.concat([gid]); write([upd('Instance_Points', p.id, { [D.PROG_COL]: D.toList(list) })]); },
     'pt-proj': (el, V) => { const p = pointOf(V, el.dataset.id), pid = Number(el.dataset.v); const list = p.projets.indexOf(pid) >= 0 ? p.projets.filter(x => x !== pid) : p.projets.concat([pid]); write([upd('Instance_Points', p.id, { Projets: D.toList(list) })]); },
     'pt-inv': (el, V) => toggleGuestOnPoint(V, el.dataset.id, el.dataset.v),
     'pt-pres': (el, V) => togglePresenter(V, el.dataset.id, Number(el.dataset.v)),

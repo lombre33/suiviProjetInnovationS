@@ -6,7 +6,7 @@
  * passées sont en gris clair (`past`). Une préférence enregistrée sans `v` (avant ce changement) ne garde pas sa densité : elle repasse au défaut, une seule fois.
  *
  * RECHERCHE (Antoine, 01/12/2026) : un champ dans le bandeau retrouve, dans les ordres du jour PASSÉS des deux instances, les points (et sous-points) qui
- * correspondent — titre, projet (acronyme, titre, type), présentateur, nature ; sans casse ni accents, chaque mot tapé doit s'y trouver. Les résultats gardent
+ * correspondent — titre, projet (acronyme, titre, type), grand programme (nom et abréviation), présentateur, nature ; sans casse ni accents, chaque mot tapé doit s'y trouver. Les résultats gardent
  * leur instance (colonne gauche ou droite) et leur séance (carte, la plus récente en haut) ; un sous-point trouvé s'affiche sous son point (en gris, simple repère).
  * Les liens entre points relient les résultats entre eux : chercher un projet montre son parcours d'une instance à l'autre.
  *
@@ -92,13 +92,14 @@
         title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
         projKeys: (p.projets || []).slice(), ctx: false, links: IL ? IL.chips(m, p.id) : [],
         projs: (p.projets || []).map(id => { const pr = m.projectsById[id] || { acro: '?' }; return { id, acro: pr.acro, label: pr.label || pr.acro }; }),
-        pres: (p.presentateurs || []).map(id => { const name = (m.peopleById[id] || { name: '?' }).name; return { id, name, ini: L.initials(name) }; })
+        pres: (p.presentateurs || []).map(id => { const name = (m.peopleById[id] || { name: '?' }).name; return { id, name, ini: L.initials(name) }; }),
+        grands: (p.grands || []).map(id => (m.grandsById || {})[id]).filter(Boolean) // grands programmes du point (01/12/2026) : cherchables, rappelés au survol de la ligne
       };
     });
     // Texte que la recherche parcourt, par point : titre, projets (acronyme, titre, type), présentateurs, nature
     rows.forEach((row, i) => {
       const p = sched.all[i].p;
-      row.hay = L.normName([row.title].concat((p.projets || []).map(id => { const pr = m.projectsById[id] || {}; return [pr.acro, pr.titre, pr.typeText].join(' '); }), row.pres.map(x => x.name), [row.natureLabel]).join(' '));
+      row.hay = L.normName([row.title].concat((p.projets || []).map(id => { const pr = m.projectsById[id] || {}; return [pr.acro, pr.titre, pr.typeText].join(' '); }), row.pres.map(x => x.name), row.grands.map(g => g.nom + ' ' + g.court), [row.natureLabel]).join(' '));
     });
     const sum = sched.top.reduce((t, r) => t + (r.end - r.start), 0), total = Number(inst.cfg.duree) || 0;
     const folded = !!(o.folded && o.folded[key]), hasPts = rows.length > 0;

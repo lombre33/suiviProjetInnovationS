@@ -208,6 +208,29 @@
   function groupByNature(sched) {
     return NATURE_ORDER.map(nature => ({ nature, rows: sched.filter(r => r.p.nature === nature) })).filter(g => g.rows.length);
   }
+  // Grands programmes d'un point d'ordre du jour (01/12/2026) : une pastille discrète sur la ligne, jamais le nom en entier (« InnovationS » et « PUI » côte à côte ne tiendraient pas).
+  // Abréviation : la colonne d'acronyme de la table quand elle est remplie ; sinon le nom tel quel s'il est court (5 caractères ou moins : PUI, ACT, IdEx, DReaM) ; sinon ses majuscules
+  // quand elles forment un sigle de 2 à 5 lettres (InnovationS → IS) ; sinon ses 4 premières lettres suivies d'un point. Le nom en entier reste au survol et dans le menu.
+  function programmeShort(name, acronym) {
+    const acr = String(acronym || '').replace(/\s+/g, ' ').trim();
+    if (acr) return acr;
+    const nom = String(name || '').replace(/\s+/g, ' ').trim();
+    if (nom.length <= 5) return nom;
+    const caps = nom.replace(/[^A-ZÀ-ÖØ-Þ]/g, '');
+    if (caps.length >= 2 && caps.length <= 5) return caps;
+    return nom.slice(0, 4) + '.';
+  }
+  // Teintes des pastilles : une par programme, dans l'ordre de la table (la même couleur partout, dans la ligne comme dans l'en-tête du groupe).
+  const PROGRAMME_TONES = 6;
+  // Ordre du jour, vue « par programme » : chaque point sous son premier grand programme (dans l'ordre de la table) ; les points sans programme, en dernier. Un point à deux programmes
+  // n'apparaît qu'une fois (sa pastille de l'autre programme reste sur la ligne). Jamais un filtre : un groupe vide n'est pas listé. `grands` = [{ id, nom }] dans l'ordre de la table.
+  function groupByProgramme(sched, grands) {
+    const rank = {}; (grands || []).forEach((g, i) => { rank[g.id] = i; });
+    const first = row => (row.p.grands || []).filter(id => id in rank).sort((a, b) => rank[a] - rank[b])[0] || 0;
+    const groups = (grands || []).map(g => ({ id: g.id, grand: g, rows: sched.filter(r => first(r) === g.id) }));
+    groups.push({ id: 0, grand: null, rows: sched.filter(r => !first(r)) });
+    return groups.filter(g => g.rows.length);
+  }
   function guestClash(guest, start, end, name) {
     if (!guest) return '';
     if (guest.reponse === 'excuse') return name + ' : excusé(e)';
@@ -494,7 +517,7 @@
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
     toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
-    schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
+    schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
   };
   root.InstancesLogic = api;
