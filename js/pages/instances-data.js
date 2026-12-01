@@ -61,7 +61,8 @@
   // avait été créée en texte (l'identifiant en toutes lettres) la voient convertie en place par convertPrefs, sans perdre la valeur.
   const INSTANCE_PREF = col('Inst_instance', 'Ref:Instances', { display: { column: 'Instances' } });
   const PREFS_COLUMNS = [
-    INSTANCE_PREF, col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_vue_ensemble', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text')
+    INSTANCE_PREF, col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_vue_ensemble', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text'),
+    col('Inst_lien_portee', 'Text') // fenêtre « Lier à un autre point » : « autres instances » ou « toutes » (01/12/2026)
   ];
 
   // --- Tables propres à la page (ordre = ordre de création : les références doivent exister) ---
@@ -76,7 +77,10 @@
       col('Duree_min', 'Int'), col('Projets', 'RefList:Projets'), col('Invites', 'RefList:Instance_Invites'),
       col('Presentateurs', 'RefList:Annuaire', { description: "Personnes qui présentent ce point à la séance (une ou plusieurs). Indépendant de la liste des invités du point : choisir un présentateur ne l'invite pas." }),
       choiceCol('Lien_type', values(C.lien)), col('Lien', 'Text'),
-      col('Parent', 'Ref:Instance_Points', { description: "Point de l'ordre du jour dont cette ligne est un sous-point (vide pour un point). Un sous-point a les mêmes propriétés qu'un point et se découpe dans la durée de son parent." })
+      col('Parent', 'Ref:Instance_Points', { description: "Point de l'ordre du jour dont cette ligne est un sous-point (vide pour un point). Un sous-point a les mêmes propriétés qu'un point et se découpe dans la durée de son parent." }),
+      // Lien posé à la main avec un point d'une autre séance (01/12/2026, bouton « Lier à un autre point ») : le point le plus ANCIEN dont celui-ci est la suite. Une référence (jamais du texte),
+      // écrite sur le point le plus récent ; « repris dans » se déduit en cherchant les points qui pointent vers celui-ci. Un point fait suite à un seul point.
+      col('Lie_a', 'Ref:Instance_Points', { display: { column: 'Titre' }, description: "Point d'une séance précédente dont ce point est la suite (lien posé à la main avec le bouton « Lier à un autre point » de la page Instances ; vide sans lien). Ce point est le plus récent des deux : le lien se lit aussi depuis le point plus ancien." })
     ] },
     { id: 'Instance_Relectures', cols: [
       col('Seance', 'Ref:Suivi_Instance'), col('Personne', 'Ref:Annuaire'), choiceCol('Statut', values(C.relecture)), col('Relu_le', 'Date')
@@ -356,7 +360,7 @@
       const rows = (pointsBy[row.id] || []).slice().sort((a, b) => (Number(a.Ordre) || 0) - (Number(b.Ordre) || 0) || a.id - b.id).map(p => ({
         id: p.id, ordre: Number(p.Ordre) || 0, titre: text(p.Titre), nature: L.choiceKey(C.nature, p.Nature, 'discussion'),
         duree: Number(p.Duree_min) || 0, projets: refList(p.Projets), invites: refList(p.Invites), presentateurs: refList(p.Presentateurs),
-        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), subs: []
+        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), subs: []
       }));
       // Les sous-points (Parent renseigné) se rangent sous leur point ; un parent absent, ou qui est lui-même un sous-point, laisse la ligne au premier niveau.
       const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });

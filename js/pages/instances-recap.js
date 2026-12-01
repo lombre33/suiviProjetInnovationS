@@ -21,12 +21,17 @@
  *     courte est complétée de lignes vides) et un trait pointillé les joint ;
  *   - sinon : un trait pointillé à angle droit par l'une des LANES « voies » de la gouttière centrale ;
  *   - une séance repliée accroche tous ses liens à son en-tête.
+ * LIENS POSÉS À LA MAIN (Antoine, 01/12/2026, option A de la maquette) : `Instance_Points.Lie_a` (voir instances-links.js) relie un point à celui dont il est la suite, souvent dans l'autre
+ * instance, même sans projet commun. Ces liens s'AJOUTENT aux liens par projet (les deux se tracent) : même gabarit (face à face dans le même mois, sinon une voie de la
+ * gouttière), mais en trait PLEIN bleu (`hand`) ; une paire déjà reliée par projet est tracée une seule fois, en plein. Un lien entre deux points de la MÊME instance n'a
+ * pas de gouttière où passer : il n'est pas tracé, le point porte seulement son repère ⛓ (`links` sur chaque ligne) et son infobulle.
  * La grille est un seul CSS grid : colonne 1 = gauche, colonnes 2 à 6 = gouttière (5 × 10 px), colonne 7 = droite ; une ligne = un
  * point, un en-tête ou un pied de carte. Les traits sont des cellules de la grille (aucune mesure du DOM : indépendant des hauteurs de ligne).
  */
 (function (global) {
   'use strict';
   const L = global.InstancesLogic || (typeof require === 'function' ? require('./instances-logic.js') : null);
+  const IL = global.InstancesLinks || (typeof require === 'function' ? require('./instances-links.js') : null);
 
   const HORIZONS = [6, 12];
   const DENSITIES = ['detail', 'compact'];
@@ -85,7 +90,7 @@
       return {
         id: key + ':' + idx, pointId: p.id, parentId: r.sub ? r.parentId : 0, sub: !!r.sub, nature: p.nature, natureLabel: L.CHOICES.nature[p.nature] || '',
         title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
-        projKeys: (p.projets || []).slice(), ctx: false,
+        projKeys: (p.projets || []).slice(), ctx: false, links: IL ? IL.chips(m, p.id) : [],
         projs: (p.projets || []).map(id => { const pr = m.projectsById[id] || { acro: '?' }; return { id, acro: pr.acro, label: pr.label || pr.acro }; }),
         pres: (p.presentateurs || []).map(id => { const name = (m.peopleById[id] || { name: '?' }).name; return { id, name, ini: L.initials(name) }; })
       };
@@ -147,9 +152,10 @@
     return cards.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (a.time < b.time ? 1 : a.time > b.time ? -1 : b.side - a.side || b.seanceId - a.seanceId)));
   }
 
-  // --- Liens entre points d'un même projet ---
-  // { list: [{ a, b }] (identifiants de ligne, a avant b dans le temps), set: Set de 'a|b' et 'b|a' }
-  function linkPairs(cards) {
+  // --- Liens entre points : d'un même projet, et posés à la main ---
+  // { list: [{ a, b, hand? }] (identifiants de ligne, a avant b dans le temps ; `hand` : lien posé à la main), set: Set de 'a|b' et 'b|a' }
+  // `hand` : [{ from, to }] identifiants de POINTS (voir InstancesLinks.pairs) ; seuls comptent ceux dont les deux points sont affichés, dans les deux instances.
+  function linkPairs(cards, hand) {
     const passages = {};
     let n = 0;
     cards.forEach(c => c.rows.forEach(r => (r.ctx ? [] : (r.projKeys || [])).forEach(pid => {
@@ -166,6 +172,19 @@
         list.push({ a: l[i].rowId, b: l[i + 1].rowId });
       }
     });
+    if (hand && hand.length) {
+      const at = {};
+      cards.forEach(c => c.rows.forEach(r => { if (!r.ctx) at[r.pointId] = { rowId: r.id, side: c.side, key: c.date + ' ' + c.time }; }));
+      hand.forEach(h => {
+        let x = at[h.from], y = at[h.to];
+        if (!x || !y || x.side === y.side || x.rowId === y.rowId) return;
+        if (x.key > y.key) { const t = x; x = y; y = t; } // a avant b dans le temps
+        const found = list.find(l => (l.a === x.rowId && l.b === y.rowId) || (l.a === y.rowId && l.b === x.rowId));
+        if (found) { found.hand = true; return; }
+        set.add(x.rowId + '|' + y.rowId); set.add(y.rowId + '|' + x.rowId);
+        list.push({ a: x.rowId, b: y.rowId, hand: true });
+      });
+    }
     return { list, set };
   }
 
@@ -173,12 +192,12 @@
   // Rend les cellules de la grille (ligne 1 = titres des colonnes, posée par la page ; les mois et les séances commencent à la ligne 2) :
   //   { t: 'month', row, label }                                    — intitulé du mois, sur toute la largeur
   //   { t: 'hdr' | 'pt' | 'none' | 'foot' | 'fill', side, row, card, r? } — en-tête de séance, point (r), « aucun point », pied, continuation (ligne de décalage)
-  //   { t: 'face', row }                                            — trait pointillé entre deux points face à face
-  //   { t: 'end', pos: 'top' | 'bottom', side, row, c1, c2 }        — extrémité d'un lien par la gouttière (trait vers la voie, puis montée ou descente)
-  //   { t: 'lane', col, r1, r2 }                                    — segment vertical de la voie, de la ligne r1 à la ligne r2 (exclue)
-  // `routes` : un lien par entrée { a, b, kind: 'face' | 'lane', lane } (pour les tests) ; `rowAt` : identifiant de ligne → { row, side }.
+  //   { t: 'face', row, hand }                                      — trait pointillé entre deux points face à face (plein si `hand` : lien posé à la main)
+  //   { t: 'end', pos: 'top' | 'bottom', side, row, cols, hand }    — extrémité d'un lien par la gouttière (trait vers la voie, puis montée ou descente)
+  //   { t: 'lane', col, r1, r2, hand }                              — segment vertical de la voie, de la ligne r1 à la ligne r2 (exclue)
+  // `routes` : un lien par entrée { a, b, kind: 'face' | 'lane', lane, hand } (pour les tests) ; `o.hand` : les liens posés à la main (voir linkPairs) ; `rowAt` : identifiant de ligne → { row, side }.
   function layout(cards, o) {
-    const links = !o || o.liens !== false ? linkPairs(cards) : { list: [], set: new Set() };
+    const links = !o || o.liens !== false ? linkPairs(cards, o && o.hand) : { list: [], set: new Set() };
     const cells = [], rowAt = {};
     const months = [];
     cards.forEach(c => {
@@ -248,15 +267,16 @@
     for (let k = 0; k <= LANES; k++) laneEnd.push(0);
     found.forEach(x => {
       const { top, bottom } = x;
-      if (top.row === bottom.row) { cells.push({ t: 'face', row: top.row }); routes.push({ a: x.l.a, b: x.l.b, kind: 'face', lane: 0 }); return; }
+      const hand = !!x.l.hand;
+      if (top.row === bottom.row) { cells.push({ t: 'face', row: top.row, hand }); routes.push({ a: x.l.a, b: x.l.b, kind: 'face', lane: 0, hand }); return; }
       let lane = 1;
       while (lane < LANES && laneEnd[lane] >= top.row) lane += 1;
       laneEnd[lane] = bottom.row;
       const span = side => (side === 0 ? GUTTER_FROM + ' / ' + (GUTTER_FROM + lane) : (GUTTER_FROM + lane) + ' / ' + GUTTER_TO);
-      cells.push({ t: 'end', pos: 'top', side: top.side, row: top.row, cols: span(top.side) });
-      cells.push({ t: 'end', pos: 'bottom', side: bottom.side, row: bottom.row, cols: span(bottom.side) });
-      if (bottom.row - top.row > 1) cells.push({ t: 'lane', col: GUTTER_FROM + lane, r1: top.row + 1, r2: bottom.row });
-      routes.push({ a: x.l.a, b: x.l.b, kind: 'lane', lane });
+      cells.push({ t: 'end', pos: 'top', side: top.side, row: top.row, cols: span(top.side), hand });
+      cells.push({ t: 'end', pos: 'bottom', side: bottom.side, row: bottom.row, cols: span(bottom.side), hand });
+      if (bottom.row - top.row > 1) cells.push({ t: 'lane', col: GUTTER_FROM + lane, r1: top.row + 1, r2: bottom.row, hand });
+      routes.push({ a: x.l.a, b: x.l.b, kind: 'lane', lane, hand });
     });
     return { cells, rowAt, routes, links: links.list, rows: R - 2 };
   }

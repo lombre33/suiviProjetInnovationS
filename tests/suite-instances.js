@@ -423,9 +423,10 @@
       await window.CoreGrist.loadAllTables();
       await window.InstancesPage.open();
       const added = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Instance_Points');
-      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent']);
+      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance (01/12/2026, voir suite-instances-links.js)');
       assertEqual(added[0].colInfo.type, 'RefList:Annuaire');
       assertEqual(added[1].colInfo.type, 'Ref:Instance_Points', 'Parent : un sous-point pointe vers son point');
+      assertEqual(added[2].colInfo.type, 'Ref:Instance_Points', 'Lie_a : une référence, jamais du texte');
       assertDeepEqual(window.InstancesPage.state.model.seanceById[2].points[0].subs, [], 'ancien point : aucun sous-point');
       assertDeepEqual(window.InstancesPage.state.model.seanceById[2].points[0].presentateurs, [], 'ancien point : aucun présentateur');
       const col = window.InstancesData.NEW_TABLES.find(t => t.id === 'Instance_Points').cols.find(c => c.id === 'Presentateurs');
@@ -1129,7 +1130,9 @@
       await withLayout(async () => {
         await setup({ rows: SUBS_ROWS });
         step('odj');
-        q('.in-pts').style.width = '1154px';
+        // 1190 px (1154 avant le 01/12/2026) : le bouton ⛓ « Lier à un autre point » ajoute ~35 px à la colonne de droite de la ligne la plus chargée du jeu de données et rogne autant le titre ;
+        // à 1154 px « Approbation du compte rendu » passerait à la ligne (2 px de marge). Ce test garde la compacité de la PARTIE GAUCHE de la ligne, pas la largeur du titre.
+        q('.in-pts').style.width = '1190px';
         await settleResize();
         const row = point(1), box = sel => row.querySelector(sel).getBoundingClientRect();
         const left = Math.round(box('.in-ptitle').left - row.getBoundingClientRect().left);
@@ -1140,7 +1143,7 @@
         const t = box('.in-ptime'), start = box('.in-ptime b'), end = box('.in-ptime i');
         assertTrue(end.top >= start.bottom - 1, 'la fin est sous le début');
         assertTrue(t.width < 70, 'la colonne des heures est étroite (' + Math.round(t.width) + ' px), bien moins que les 108 px d\'avant');
-        assertTrue(Math.round(row.getBoundingClientRect().height) < 56, 'la ligne ne grandit pas pour autant');
+        assertTrue(Math.round(row.getBoundingClientRect().height) < 56, 'la ligne ne grandit pas pour autant (' + Math.round(row.getBoundingClientRect().height) + ' px)');
       });
     });
 
