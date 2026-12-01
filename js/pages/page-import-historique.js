@@ -40,10 +40,27 @@
   // une préférence d'affichage retenue dans ce navigateur. Rien n'est exclu de l'écriture : il ne fait que réduire la liste.
   const BAILLEUR_FILTER_KEY = 'suiviProjetInnovationS:importFinanceur';
   const readBailleurFilter = () => { try { return localStorage.getItem(BAILLEUR_FILTER_KEY) || ''; } catch (err) { return ''; } };
+  // Colonnes facultatives (01/12/2026, Antoine : « le tableau d'import doit proposer une colonne pour chaque élément importé, pour la transparence et la clarté » ; menu « Colonnes ») :
+  // Description et commentaire d'UB Invest, commentaire de la ligne OPE (ce qui sera écrit), bailleur, montants. Rien n'est affiché d'office (la page reste aussi légère qu'avant) ;
+  // le choix est retenu dans ce navigateur. Chaque case montre deux lignes au plus (un clic la déplie en entier) et se pose À DROITE de « Lignes OPE · structure » : les colonnes
+  // habituelles gardent leur place.
+  const COLS_KEY = 'suiviProjetInnovationS:importColonnes';
+  const EXTRA_COLUMNS = [
+    ['desc', 'Description UB Invest', 230, 'La description du projet, lue dans UB Invest.'],
+    ['cmt', 'Commentaire UB Invest', 230, 'Le commentaire de la partie finance d\'UB Invest, par OPE.'],
+    ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
+    ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après l\'export, et ce qui sera noté sur la ligne OPE.'],
+    ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.']
+  ];
+  const LINES_WIDTH = 340; // « Lignes OPE · structure » garde une largeur confortable quand des colonnes facultatives font défiler le tableau (852 px = colonnes fixes, 980 avec Instance)
+  const EXTRA_IDS = new Set(EXTRA_COLUMNS.map(item => item[0]));
+  const readCols = () => { try { const list = JSON.parse(localStorage.getItem(COLS_KEY) || '[]'); return new Set(Array.isArray(list) ? list.filter(id => EXTRA_IDS.has(id)) : []); } catch (err) { return new Set(); } };
+  const saveCols = () => { try { if (state.cols.size) localStorage.setItem(COLS_KEY, JSON.stringify(Array.from(state.cols))); else localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance seulement */ } };
+  const extraColumns = () => EXTRA_COLUMNS.filter(item => state.cols.has(item[0]));
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), cols: readCols(), colsMenu: false, xOpen: new Set(), phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -51,9 +68,10 @@
     };
   }
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
-  function resetState() {
+  // `keepColumns` : garde le choix de colonnes retenu dans le navigateur (les tests y simulent le rechargement de la page).
+  function resetState(options) {
     clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
-    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué */ }
+    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); if (!(options && options.keepColumns)) localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
 
@@ -491,6 +509,81 @@
       + `<select id="ih-bailleur"><option value="">Tous les financeurs</option>${names.map(name => `<option value="${esc(name)}"${state.bailleurFilter === name ? ' selected' : ''}>${esc(name)} (${counts.get(name) || 0})</option>`).join('')}</select></label>`;
   }
 
+  // Menu « Colonnes » (01/12/2026) : un bouton dans la barre (même ligne, pas de place perdue) ; chaque entrée coche une colonne facultative, avec le nombre de projets qui ont une valeur.
+  // Le menu reste ouvert pendant qu'on coche (on voit le tableau changer) ; Échap ou un clic ailleurs le ferme.
+  function colsHtml() {
+    if (!state.table) return '';
+    const items = EXTRA_COLUMNS.map(([id, label, , hint]) => {
+      const n = state.table.rows.filter(row => !xcContent(row, id).empty).length, on = state.cols.has(id);
+      return `<button type="button" class="ih-item ih-colitem" role="menuitemcheckbox" aria-checked="${on}" data-ih-col="${id}" title="${esc(hint)}"><span><i class="ih-ck${on ? ' is-on' : ''}" aria-hidden="true">${on ? '✓' : ''}</i>${esc(label)}</span><span class="ih-muted">${n}</span></button>`;
+    }).join('');
+    const n = state.cols.size;
+    return `<div class="ih-cols"><button type="button" class="btn btn-secondary${n ? ' is-on' : ''}" id="ih-cols-btn" aria-haspopup="true" aria-expanded="${state.colsMenu}" title="Choisir les colonnes d'éléments importés à ajouter au tableau (description, commentaires, bailleur, montants). Retenu pour toi.">Colonnes${n ? ` <span class="kanban-count">${n}</span>` : ''}</button>`
+      + `<div class="ih-menu ih-menu-cols" id="ih-cols-menu" role="menu"${state.colsMenu ? '' : ' hidden'}>${items}<div class="ih-menu-sep"></div><p class="ih-menu-note">Le nombre est celui des projets qui ont une valeur. Deux lignes au plus par case : un clic la déplie.</p>${n ? '<button type="button" class="ih-item" data-ih-cols-none="1">Tout masquer</button>' : ''}</div></div>`;
+  }
+  function closeCols() {
+    state.colsMenu = false;
+    const menu = $('ih-cols-menu'), btn = $('ih-cols-btn');
+    if (menu) menu.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
+  // Contenu d'une colonne facultative pour un projet : { empty, html, write, status } — `write` quand la valeur sera écrite dans Grist (barre bleue à gauche de la case), `status` dit où elle en est.
+  // Un projet écarté ou pas encore décidé n'écrit rien (`row.plain`).
+  const FAINT = '<span class="ih-faint">—</span>';
+  const opeTag = (row, line) => (row.lines.length > 1 ? `<b class="ih-xo">${esc(line.ope)}</b> ` : '');
+  let amountIndex = null; // « entrée|OPE » -> changements de montants du plan, recalculé à chaque rendu du tableau (seulement quand la colonne Montants est affichée)
+  function xcContent(row, id) {
+    const entry = row.entry, written = !row.plain;
+    if (id === 'desc' || id === 'cmt') {
+      const item = row.texts && row.texts[id === 'desc' ? 'desc' : 'comment'];
+      const commented = entry.opes.filter(ope => ope.comment);
+      const body = id === 'desc' ? esc(entry.description || '') : commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-xo">${esc(ope.ope)}</b> ` : ''}${esc(ope.comment)}`).join('<br>');
+      if (!(id === 'desc' ? entry.description : commented.length)) return { empty: true, html: FAINT, write: false, status: id === 'desc' ? 'Aucune description dans UB Invest.' : 'Aucun commentaire dans UB Invest.' };
+      const write = written && !!item && item.write;
+      const status = !item || !written ? 'Lu dans UB Invest.' : item.write ? (item.g ? 'Remplacera le texte de Projets (l\'ancien reste au journal).' : 'Sera écrit dans Projets à l\'import.') : 'Déjà dans Projets, identique.';
+      return { empty: false, html: body, write, status };
+    }
+    if (id === 'note') {
+      const shown = row.lines.map(line => ({ line, text: line.comment && line.comment.write ? line.comment.final : (line.comment ? line.comment.g : ''), write: !!(line.comment && line.comment.write) })).filter(item => item.text);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun commentaire de ligne OPE, rien à écrire.' };
+      const write = written && shown.some(item => item.write);
+      const column = shown[0].line.comment.column.replace(/_/g, ' ');
+      return {
+        empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.text).replace(/\n/g, '<br>')}`).join('<br>'),
+        status: write ? `Sera écrit dans « ${column} » de Projets, à la suite de ce qui y est déjà (rien n'est effacé).` : `Déjà dans « ${column} » de Projets : rien à écrire.`
+      };
+    }
+    if (id === 'bail') {
+      const shown = row.lines.map(line => {
+        const raw = (entry.opes.find(ope => ope.key === line.key) || {}).bailleurs || [], b = line.bailleur;
+        const names = b && b.e.length ? b.e.concat(b.unknown.map(name => name + ' ?')) : raw.map(canonBailleur);
+        return { line, names, fill: !!(written && b && b.on && (line.isNew || b.write) && b.e.length) };
+      }).filter(item => item.names.length);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun financeur dans l\'export.' };
+      const write = shown.some(item => item.fill);
+      return {
+        empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.names.join(' + '))}`).join('<br>'),
+        status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur de l\'export ; déjà noté sur la ligne OPE ou rien à noter.'
+      };
+    }
+    // Montants : l'attribué et le consommé / disponible de chaque OPE, tels que l'export les donne.
+    const amt = row.lines.filter(line => line.amounts && Object.keys(line.amounts).some(k => k !== 'conflict' && line.amounts[k] != null));
+    if (!amt.length) return { empty: true, html: FAINT, write: false, status: 'Aucun montant dans l\'export.' };
+    const fmt = v => (v == null ? '—' : money(v) + ' €');
+    const changed = row.lines.filter(line => amountIndex && amountIndex.has(row.key + '|' + line.ope));
+    return {
+      empty: false, write: written && changed.length > 0,
+      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}`; }).join('<br>'),
+      status: written && changed.length ? `Change dans Lignes_OPE : ${changed.map(line => `${line.ope} (${amountIndex.get(row.key + '|' + line.ope).changes.map(c => c.label).join(', ')})`).join(' ; ')}.` : 'Montants déjà identiques dans Lignes_OPE, ou projet pas écrit.'
+    };
+  }
+  function xcTd(row, id) {
+    const c = xcContent(row, id), key = row.key + '|' + id, open = state.xOpen.has(key);
+    const wait = c.write && row.anomalies ? ' Pas encore : le projet est « À régler » et n\'est pas écrit tant qu\'il ne l\'est pas.' : '';
+    return `<td class="ih-xc ih-xc-${id}${open ? ' is-open' : ''}${c.write ? ' is-write' : ''}${c.empty ? ' is-empty' : ''}" data-ih-xc="${esc(key)}" tabindex="0" aria-expanded="${open}" title="${esc(c.status + wait + (c.empty ? '' : ' Clic : ' + (open ? 'replier' : 'tout lire') + '.'))}"><div class="ih-xb">${c.html}</div></td>`;
+  }
+
   function barHtml() {
     const t = state.table;
     // Après un import validé, un nouvel envoi du script ramène TOUS les projets : ceux qui n'ont aucune différence avec Grist (« Inchangés ») ne sont plus proposés d'office
@@ -505,6 +598,7 @@
       ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
  ${bilanPillHtml()}
+      ${colsHtml()}
       <div class="ih-tools"><button type="button" class="btn btn-secondary" id="ih-tools-btn" aria-haspopup="true" aria-expanded="${state.tools}">⋯ Outils</button>${toolsMenuHtml()}</div>
     </div>`;
   }
@@ -1205,6 +1299,7 @@
       return { line, dec, kind: chosen && L.DECISION_KINDS[chosen] ? chosen : L.decisionKind(dec) };
     }));
   }
+  const extraFill = () => (state.cols.size ? `<td colspan="${state.cols.size}"></td>` : '');
   function childRowsHtml(row) {
     const kids = childrenOf(row);
     return kids.map((child, i) => {
@@ -1215,22 +1310,26 @@
       const notAccepted = dec.amount === 0 && L.decisionKind(dec) === 'ign' && dec.status ? ` · ${esc(dec.status)}` : '';
       return `<tr class="ih-tr ih-child${i === kids.length - 1 ? ' is-last' : ''}" data-ih-child="${esc(row.key)}"><td class="s1"><div class="ih-indent"></div></td>`
         + `<td colspan="${activeColumns().length}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
-        + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td></tr>`;
+        + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td>${extraFill()}</tr>`;
     }).join('');
   }
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);
 
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
     const visible = state.table.rows.filter(rowMatches);
-    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th>Lignes OPE · structure</th>`;
+    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>Lignes OPE · structure</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
+    // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
+    const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
+    if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 980 : 852) + LINES_WIDTH + extraWidth}px"` : '';
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -2293,6 +2392,7 @@
   function onClick(event) {
     const target = event.target;
     if (state.tools && !target.closest('.ih-tools')) closeTools();
+    if (state.colsMenu && !target.closest('.ih-cols')) closeCols();
     if (!target.closest('.ih-vol')) closeDrawers();
     if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
@@ -2306,6 +2406,15 @@
       return;
     }
     if (target.closest('[data-ih-info-close]')) { closeInfo(); return; }
+    // Colonne facultative : un clic déplie la case (tout le texte), un second la replie. Sélectionner du texte à la souris ne la plie pas.
+    const xc = target.closest('[data-ih-xc]');
+    if (xc && !target.closest('button')) {
+      if (global.getSelection && String(global.getSelection() || '').length) return;
+      const key = xc.getAttribute('data-ih-xc');
+      if (state.xOpen.has(key)) state.xOpen.delete(key); else state.xOpen.add(key);
+      render();
+      return;
+    }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
       // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.
@@ -2342,6 +2451,17 @@
       const menu = $('ih-tools-menu'); if (menu) menu.hidden = !state.tools;
       button.setAttribute('aria-expanded', String(state.tools));
     }
+    else if (button.id === 'ih-cols-btn') {
+      state.colsMenu = !state.colsMenu;
+      const menu = $('ih-cols-menu'); if (menu) menu.hidden = !state.colsMenu;
+      button.setAttribute('aria-expanded', String(state.colsMenu));
+    }
+    else if (button.hasAttribute('data-ih-col')) {
+      const id = button.getAttribute('data-ih-col');
+      if (state.cols.has(id)) state.cols.delete(id); else state.cols.add(id);
+      saveCols(); state.editing = null; render();
+    }
+    else if (button.hasAttribute('data-ih-cols-none')) { state.cols.clear(); saveCols(); state.editing = null; render(); }
     else if (button.id === 'ih-pick') { closeTools(); ensureFileInput().click(); }
     else if (button.hasAttribute('data-ih-open-box')) { const id = button.getAttribute('data-ih-open-box'); state.tools = false; closeDrawers(); state.openBoxes.add(id); render(); }
     else if (button.hasAttribute('data-ih-close-box')) { const box = button.closest('[data-ih-box]'); if (box) box.open = false; }
@@ -2393,11 +2513,12 @@
   }
 
   function onKeydown(event) {
+    if (event.key === 'Escape' && state.colsMenu) { closeCols(); return; }
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
     else if (event.key === 'Escape' && state.info && !state.editing) { event.preventDefault(); closeInfo(); }
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
     else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button') && (event.target.tagName !== 'TEXTAREA' || event.ctrlKey || event.metaKey)) { event.preventDefault(); applyEdit(); } // dans un commentaire, Entrée passe à la ligne ; Ctrl+Entrée valide
-    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell]')) event.target.click();
+    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell], [data-ih-xc]')) event.target.click();
   }
 
   function onToggle(event) {
