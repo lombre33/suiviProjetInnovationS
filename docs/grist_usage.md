@@ -1013,7 +1013,7 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     `Lignes_OPE` qui ne vienne d'UB Invest** (pas de reprise des montants saisis dans Projets, même là où l'OPE est vide) : sinon le contrôle de gestion est biaisé. Le champ rapporté de l'OPE
     dans Projets est créé par Antoine.
   - **Dates (Antoine, 30/11 et 01/12/2026)** : début = **date de l'instance** rattachée (`prolongation_DateCTOInitial` puis `Instance_ratache_date`, `Date_debut_Projet` en dernier recours) ; fin =
-    **fin de l'OPE** : colonne `Lignes_OPE.Date_fin_OPE` (la plus tardive des lignes du projet), **à écrire par l'import UB Invest : elle n'existe pas encore**, d'ici là repli sur
+    **fin de l'OPE** : colonne `Lignes_OPE.Date_fin_OPE` (la plus tardive des lignes du projet), **écrite par l'import UB Invest depuis le 01/12/2026** (colonne Date créée par le widget avec les autres montants ; tant qu'un N° OPE n'a pas été importé après cette version, elle est vide) : d'ici là repli sur
     `Projets.Date_limite_financement`. La date de création de la ligne OPE n'est pas lue.
   - **Consommation** (5e onglet, `AlertsLogic` → `conso`) : projets en cours / en retard, engagements (AE) **et** paiements (CP). *Dépassé* : engagé (AE) ou consommé
     (CP) au-dessus de l'attribué (tolérance 1 €) ; *CP en retard* : part payée en retard sur le temps écoulé depuis l'instance (mêmes seuils 30 / 15 points et même
@@ -1061,9 +1061,11 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
 - **Montants** (`ImportHistoriqueLogic.AMOUNT_COLUMNS`, option `withAmounts` du contexte) : « Écrire » écrit aussi, sur `Lignes_OPE`, les montants de
   l'export UB Invest. Colonnes **simples** (aucune formule) : le `Consommé CP` va dans `totalCPConsomme`, colonne **déjà là** (Antoine, 24/11 : « total
   CP consommé ne peut venir que de l'import UB Invest ») ; le widget crée seulement celles qui manquent (`plan.neededAmounts`) : `Montant_attribue`,
-  `Attribue_2022` à `Attribue_2026`, `Consomme_AE`, `Disponible_AE`, `Disponible_CP` et `Date_maj_conso` (« Données UB Invest au », date de
+  `Attribue_2022` à `Attribue_2026`, `Consomme_AE`, `Disponible_AE`, `Disponible_CP`, **`Date_fin_OPE`** (« Date de fin de l'OPE », 01/12/2026, décision d'Antoine via le fil Dashboard : la « Date fin » de l'export, la plus tardive des lignes de
+  financement du N° OPE ; une fin absente n'efface rien ; **pas de date de début d'OPE** : le début du Dashboard vient de l'instance rattachée ; le premier import après cette version écrit la fin de
+  chaque OPE : tous les projets passent une fois en « Modifications ») et `Date_maj_conso` (« Données UB Invest au », date de
   l'envoi). **Rien d'autre** : ni Financeur, ni Ligne budgétaire (= CRB / SO / sous-SO, clé commune avec le BO : à contrôler avec l'import BO), ni
-  dates d'OPE, ni identifiant d'envoi (déjà au journal). Un N° OPE = une ligne `Lignes_OPE` : l'attribué s'additionne d'une ligne de financement à
+  début d'OPE, ni identifiant d'envoi (déjà au journal). Un N° OPE = une ligne `Lignes_OPE` : l'attribué s'additionne d'une ligne de financement à
   l'autre ; le consommé et le disponible valent pour tout le N° OPE (version la plus récente, jamais additionnés ; un désaccord entre lignes est
   signalé). Seul ce qui change est écrit (avant / après au journal, donc annulable) ; deux envois identiques n'écrivent rien. La boîte « Montants à
   écrire » liste, par N° OPE, chaque valeur d'avant et d'après.

@@ -103,6 +103,9 @@
   const CP_COLUMN = 'totalCPConsomme';   // colonne existante de Lignes_OPE qui reçoit le « Consommé CP » (Consomme_CP) de l'export UB Invest
   const AMOUNT_COLUMNS = [numColumn('Montant_attribue', 'Montant attribué')].concat(YEAR_COLUMNS.map(id => numColumn(id, 'Attribué ' + id.slice(-4))), [
     numColumn('Consomme_AE', 'Consommé AE'), numColumn(CP_COLUMN, 'Total CP consommé'), numColumn('Disponible_AE', 'Disponible AE'), numColumn('Disponible_CP', 'Disponible CP'),
+    // 01/12/2026 (Antoine, via le fil Dashboard : « de fin celle de fin de l'OPE ») : la fin de l'OPE, lue sur la « Date fin » de l'export (la plus tardive quand le N° OPE a plusieurs lignes de
+    // financement). Le Dashboard et les alertes la lisent dans `Lignes_OPE.Date_fin_OPE`. Pas de date de début d'OPE : le début vient de l'instance rattachée.
+    { id: 'Date_fin_OPE', label: 'Date de fin de l\'OPE', type: 'Date' },
     { id: 'Date_maj_conso', label: 'Données UB Invest au', type: 'Date' }]);
   const AMOUNT_META = ['Date_maj_conso'];   // suivi : posé seulement quand un montant change
   const AMOUNT_IDS = new Set(AMOUNT_COLUMNS.map(col => col.id));
@@ -377,6 +380,8 @@
       const values = rows.map(r => toNumber(r[id])).filter(v => v != null);
       if (values.length > 1 && values.some(v => !near(v, values[0]))) out.conflict = true;
     });
+    const ends = rows.map(r => toNumber(r.Date_fin)).filter(v => v != null);
+    put('Date_fin_OPE', ends.length ? Math.max(...ends) : null);
     const seconds = lotSeconds(latest.Lot) || toNumber(latest.Exporte_le);
     put('Date_maj_conso', seconds ? Math.floor(seconds / 86400) * 86400 : null);
     return out;
