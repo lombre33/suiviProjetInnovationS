@@ -49,6 +49,29 @@
       assertEqual(result.diffTotal, 10000);
     });
 
+    it('du consommé sans aucun attribué (ni sur l\'OPE ni dans les projets) est un statut à part, trié avec les écarts ; sans consommé, rien à comparer', function () {
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-0016', Montant_attribue: 0, totalCPConsomme: 37448, Consomme_AE: 40000 },
+        { id: 2, N_OPE: 'OPE-0159', totalCPConsomme: 11546 },
+        { id: 3, N_OPE: 'OPE-VIDE', Montant_attribue: 0, totalCPConsomme: 0, Consomme_AE: 0 },
+        { id: 4, N_OPE: 'OPE-DIFF', Montant_attribue: 100, totalCPConsomme: 10 }
+      ];
+      const projets = [
+        base(1, 'MANAGERIALE', 'Suposé cloturé sans information sur ...', { Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] }),
+        base(2, 'VIDE', 'en cours', { Ligne_OPE: ['L', 3] }),
+        base(3, 'DIFF', 'en cours', { Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 90 })
+      ];
+      const result = control(projets, lignes);
+      assertEqual(itemOf(result, 'OPE-0016').status, 'noattrib');
+      assertEqual(itemOf(result, 'OPE-0016').consumedCP, 37448);
+      assertEqual(itemOf(result, 'OPE-0016').consumedAE, 40000);
+      assertEqual(itemOf(result, 'OPE-0159').status, 'noattrib', 'colonne Montant_attribue absente de la ligne : même constat');
+      assertTrue(!itemOf(result, 'OPE-VIDE'), 'ni attribué ni consommé : rien à signaler');
+      assertEqual(result.counts.noattrib, 2);
+      assertEqual(JSON.stringify(result.items.map(item => item.status)), JSON.stringify(['diff', 'noattrib', 'noattrib']));
+      assertEqual(result.diffTotal, 10, 'le consommé sans attribué n\'entre pas dans l\'écart cumulé');
+    });
+
     it('tolérance de 1 € ; deux zéros : rien à comparer ; colonne absente : contrôle indisponible', function () {
       const lignes = [{ id: 1, N_OPE: 'OPE-1', Montant_attribue: 1000.6 }, { id: 2, N_OPE: 'OPE-2', Montant_attribue: 0 }];
       const projets = [base(1, 'P', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 1000 }), base(2, 'Q', 'en cours', { Ligne_OPE: ['L', 2] })];
@@ -236,6 +259,20 @@
       assertEqual(bailleurOf(projet, [{ id: 1, N_OPE: 'OPE-1', Bailleur: ['L'] }]), 'Idex', 'liste vide = pas de bailleur noté');
       assertEqual(bailleurOf(projet, [{ id: 1, N_OPE: 'OPE-1', Bailleur: ['L', 'Idex', 'InnovationS'] }]), 'InnovationS', 'part Idex non séparable : l\'OPE reste dans la vue InnovationS');
       assertEqual(L().bailleurClass(bailleurOf(projet, [{ id: 1, N_OPE: 'OPE-1', Bailleur: ['L', 'Région'] }])), 'idx', 'un autre financeur que InnovationS est hors de la vue par défaut');
+    });
+
+    // L'import crée `Lignes_OPE.Bailleur` en liste de références vers Grands_Programmes (30/11/2026) : Grist rend des identifiants, pas des noms.
+    it('une liste de références vers Grands_Programmes est lue par le nom du grand programme (jamais l\'identifiant, qui ferait passer toute OPE pour « Idex »)', function () {
+      const grandsProgrammes = [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }, { id: 3, Nom: 'PUI' }];
+      const projet = base(1, 'REF', 'en cours', { Ligne_OPE: ['L', 1] });
+      const bailleur = (value, grands) => L().buildDataset({ projets: [projet], programmes: [], lignes: [{ id: 1, N_OPE: 'OPE-1', Bailleur: value }], depenses: [], grandsProgrammes: grands }).projects[0].opes[0].bailleur;
+      assertEqual(bailleur(['L', 1], grandsProgrammes), 'InnovationS');
+      assertEqual(L().bailleurClass(bailleur(['L', 1], grandsProgrammes)), 'inn', 'InnovationS reste dans la vue par défaut');
+      assertEqual(bailleur(['L', 2], grandsProgrammes), 'IdEx');
+      assertEqual(L().bailleurClass(bailleur(['L', 3], grandsProgrammes)), 'idx', 'un autre grand programme est hors de la vue par défaut');
+      assertEqual(bailleur(['L', 2, 1], grandsProgrammes), 'InnovationS', 'InnovationS + IdEx : l\'OPE reste côté InnovationS');
+      assertEqual(bailleur(['L', 2], []), 'InnovationS', 'table Grands_Programmes illisible : pas de bailleur noté (repli sur Projets, InnovationS par défaut), pas « Idex » ni un numéro');
+      assertEqual(bailleur(['L', 99], grandsProgrammes), 'InnovationS', 'identifiant inconnu ignoré (même repli)');
     });
   });
 })();

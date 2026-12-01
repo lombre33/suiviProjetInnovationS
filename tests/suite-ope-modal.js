@@ -193,6 +193,49 @@
       assertEqual(window.__TEST_CALLS__.length, 0);
     });
 
+    it('affiche en lecture seule les colonnes de l\'import UB Invest présentes dans la ligne, et n\'écrit que le numéro et la structure (01/12/2026)', async function () {
+      await loadFixtureState();
+      window.__mockSetTable('Grands_Programmes', { id: [1, 2], Nom: ['InnovationS', 'IdEx'] });
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2
+        ? { ...l, N_OPE_LibelleOperation: 'Lab des usages', Bailleur: ['L', 1, 2], Reverse_a: 3, Date_fin_OPE: Date.UTC(2027, 5, 30) / 1000, Montant_attribue: 250000.4, totalCPConsomme: 1234, Attribue_2026: 0, Disponible_CP: null }
+        : l)));
+      const modal = window.openEditOpeModal(2);
+      const cell = col => modal.querySelector(`[data-ub-col="${col}"]`);
+      const flat = el => el.textContent.replace(/[\u00a0\u202f]/g, ' ');
+      assertTrue(!!modal.querySelector('.cp-ub'), 'le bloc « Données de l\'import UB Invest » est là');
+      assertIncludes(modal.querySelector('.cp-ro-title').textContent, 'UB Invest');
+      assertEqual(flat(cell('N_OPE_LibelleOperation')), 'Lab des usages');
+      assertEqual(flat(cell('Montant_attribue')), '250 000 €');
+      assertEqual(flat(cell('totalCPConsomme')), '1 234 €');
+      assertEqual(flat(cell('Attribue_2026')), '0 €', 'un zéro importé est montré');
+      assertEqual(flat(cell('Disponible_CP')), '—', 'une colonne vide est montrée vide');
+      assertEqual(flat(cell('Date_fin_OPE')), '30/06/2027');
+      assertEqual(flat(cell('Reverse_a')), 'DIESE', 'Reversé à : le nom de la structure, pas son identifiant');
+      assertEqual(cell('Disponible_AE'), null, 'une colonne que l\'import n\'a pas encore créée n\'est pas montrée (cellule « — »)');
+      const tables = modal.querySelectorAll('.cp-ub-table');
+      assertEqual(tables.length, 2, 'deux tableaux : montants AE / CP, attribué par année');
+      assertEqual(Array.from(tables[0].querySelectorAll('thead th')).map(th => th.textContent).join('|'), '|Attribué|Consommé|Disponible');
+      assertEqual(Array.from(tables[0].querySelectorAll('tbody th')).map(th => th.textContent).join('|'), 'AE|CP');
+      assertEqual(tables[0].querySelectorAll('td.is-na').length, 3, 'attribué CP (n\'existe pas), consommé AE et disponible AE (colonnes absentes) : « — »');
+      assertEqual(Array.from(tables[1].querySelectorAll('thead th')).slice(1).map(th => th.textContent).join(','), '2026', 'seules les années présentes dans la table sont des colonnes');
+      assertTrue(modal.classList.contains('cp-ope-wide'), 'modale plus large quand le bloc est là');
+      assertEqual(modal.querySelector('.cp-ub-meta dt').textContent, 'Libellé de l\'opération');
+      await waitFor(() => flat(cell('Bailleur')) === 'InnovationS, IdEx', 'noms des bailleurs (liste de références vers Grands_Programmes)');
+      assertEqual(modal.querySelectorAll('.cp-ub input, .cp-ub select, .cp-ub textarea').length, 0, 'lecture seule : aucun champ à saisir');
+      await modal.querySelector('[data-cp-save]').onclick();
+      assertEqual(window.__TEST_CALLS__.length, 1);
+      assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: 'OPE-2026-002', installe_chez: 2 }, 'jamais les colonnes d\'UB Invest');
+    });
+
+    it('pas de bloc UB Invest sur une ligne sans ces colonnes, ni à la création', async function () {
+      await loadFixtureState();
+      const plain = window.openEditOpeModal(2);
+      assertEqual(plain.querySelector('.cp-ub'), null, 'ligne sans colonne d\'import : rien à montrer');
+      assertTrue(!plain.classList.contains('cp-ope-wide'), 'et la modale garde sa largeur');
+      const created = window.openCreateOpeModal('OPE-2027-001');
+      assertEqual(created.querySelector('.cp-ub'), null, 'création : rien d\'importé');
+    });
+
     it('enregistre par UpdateRecord (jamais AddRecord), met le cache à jour et prévient l\'appelant', async function () {
       await loadFixtureState();
       let saved = null;

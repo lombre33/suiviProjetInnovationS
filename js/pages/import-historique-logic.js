@@ -103,6 +103,9 @@
   const CP_COLUMN = 'totalCPConsomme';   // colonne existante de Lignes_OPE qui reçoit le « Consommé CP » (Consomme_CP) de l'export UB Invest
   const AMOUNT_COLUMNS = [numColumn('Montant_attribue', 'Montant attribué')].concat(YEAR_COLUMNS.map(id => numColumn(id, 'Attribué ' + id.slice(-4))), [
     numColumn('Consomme_AE', 'Consommé AE'), numColumn(CP_COLUMN, 'Total CP consommé'), numColumn('Disponible_AE', 'Disponible AE'), numColumn('Disponible_CP', 'Disponible CP'),
+    // 01/12/2026 (Antoine, via le fil Dashboard : « de fin celle de fin de l'OPE ») : la fin de l'OPE, lue sur la « Date fin » de l'export (la plus tardive quand le N° OPE a plusieurs lignes de
+    // financement). Le Dashboard et les alertes la lisent dans `Lignes_OPE.Date_fin_OPE`. Pas de date de début d'OPE : le début vient de l'instance rattachée.
+    { id: 'Date_fin_OPE', label: 'Date de fin de l\'OPE', type: 'Date' },
     { id: 'Date_maj_conso', label: 'Données UB Invest au', type: 'Date' }]);
   const AMOUNT_META = ['Date_maj_conso'];   // suivi : posé seulement quand un montant change
   const AMOUNT_IDS = new Set(AMOUNT_COLUMNS.map(col => col.id));
@@ -377,6 +380,8 @@
       const values = rows.map(r => toNumber(r[id])).filter(v => v != null);
       if (values.length > 1 && values.some(v => !near(v, values[0]))) out.conflict = true;
     });
+    const ends = rows.map(r => toNumber(r.Date_fin)).filter(v => v != null);
+    put('Date_fin_OPE', ends.length ? Math.max(...ends) : null);
     const seconds = lotSeconds(latest.Lot) || toNumber(latest.Exporte_le);
     put('Date_maj_conso', seconds ? Math.floor(seconds / 86400) * 86400 : null);
     return out;
@@ -856,11 +861,14 @@
     // Instance rattachée (30/11/2026) : la séance de Grist qui correspond à l'instance et à la date de l'export. Seule une séance qui existe (ou dont la création est validée d'un clic) est proposée.
     {
       const I = ctx.instance, info = I.on ? instanceOfLines(entry.lines) : null, seance = matchSeance(info, ctx, edits);
-      const proposed = seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
+      // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (séance à créer ou instance inconnue) ; rien n'est alors proposé ni créé.
+      const none = !!edits.get(noInstanceKey(key)) && (seance.state === 'create' || seance.state === 'type');
+      const proposed = none ? null : seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
       row.inst = seance;
       if (I.on) { // la cellule n'existe que si la page lit les séances de Grist (sinon la fonction est éteinte : aucune cellule de plus)
         cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }));
-        row.cells.inst.pending = seance.state === 'create' && !seance.validated ? 'create' : seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
+        row.cells.inst.pending = seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
+        row.cells.inst.none = none;
       }
     }
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
@@ -953,7 +961,13 @@
       // et différent de l'export) est une décision à prendre, au même titre qu'une anomalie rouge. Choisir « garder Grist » ou « prendre l'export » règle la case ; le choix reste au brouillon.
       // Un projet encore « à confirmer » (le rapprochement n'est pas tranché) est déjà compté une fois : l'écart de nom avec la piste n'ajoute rien.
       const open = state => state === 'bad' || (state === 'conf' && !unresolved);
-      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length;
+      // 01/12/2026 (Antoine : « des projets dans Inchangés avec l'instance qui n'est pas validée et même pas en orange ») : une instance de l'export que Grist ne connaît pas (aucune instance de ce nom) est une
+      // décision à prendre aussi, tant que le projet n'a pas d'instance rattachée : case orange, projet « À régler » jusqu'au choix (ou « Pas d'instance pour ce projet »). Une séance manquante d'une instance
+      // connue n'est plus une décision : elle est créée à « Écrire » (voir `matchSeance`).
+      // Une instance dont l'export ne donne que le nom ou que la date (`partial`) n'est qu'un avertissement : il n'y a rien à trancher dans la page.
+      const inst = row.cells.inst;
+      if (inst) inst.toSettle = !unresolved && !inst.none && inst.pending === 'type' && (inst.v == null || inst.v === '');
+      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0);
     }
     return row;
   }
@@ -970,6 +984,7 @@
   // ---------------------------------------------------------------------------------------------------------------
   const SEANCE_COLUMN = 'Instance_ratachee';
   const INSTANCE_TYPE_PREFIX = 'inst-type|', SEANCE_NEW_PREFIX = 'seance-new|';
+  const noInstanceKey = rowKey => `${rowKey}|noinst`; // choix « pas d'instance pour ce projet » : une clé par projet (oubliée avec le projet, comme ses autres corrections)
   const DECISION_LINE = /^(\d{2,4}-\d{2,6})\s*:\s*(.+)$/;
 
   // Une cellule de l'export : un texte seul, ou une ligne « n° de décision : valeur » par décision.
@@ -1036,6 +1051,8 @@
     const id = Number(Array.isArray(ref) ? 0 : ref) || 0, s = id ? ctx.instance.seanceById.get(id) : null;
     return id ? (s ? s.label : '#' + id) : null;
   }
+  // Noms d'instance d'UB Invest qui désignent une instance de Grist, une fois pour toutes (décision d'Antoine, 01/12/2026 : « CTO Institution » dans l'import = CTO Innovation).
+  const INSTANCE_ALIASES = new Map([['cto institution', 'CTO Innovation']]);
   const seanceFutureLabel = (typeName, date) => `${typeName} - ${date} (nouvelle séance)`;
   // Rapproche l'instance d'un projet : état 'none' | 'partial' | 'found' | 'create' | 'type'.
   //  found  : { seance }                     la séance existe
@@ -1048,8 +1065,10 @@
     const nName = normalize(info.name), typeKey = INSTANCE_TYPE_PREFIX + nName;
     const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
     let type = null, newType = false, candidates = [];
+    const aliasName = INSTANCE_ALIASES.get(nName), aliased = aliasName ? I.typeList.find(t => t.n === normalize(aliasName)) : null;
     if (mapped === 'new') newType = true;
     else if (mapped && I.typeById.has(Number(mapped))) type = I.typeById.get(Number(mapped));
+    else if (aliased) type = aliased; // nom d'UB Invest connu une fois pour toutes (« CTO Institution » = « CTO Innovation ») : aucune question
     else {
       const scored = I.typeList.map(t => ({ t, score: typeScore(nName, t.n) })).filter(item => item.score > 0);
       const best = scored.reduce((max, item) => Math.max(max, item.score), 0);
@@ -1062,7 +1081,9 @@
       if (found.length) return Object.assign(out, { state: 'found', seance: found[0], type, sameDay });
     }
     const typeName = type ? type.name : info.name, key = SEANCE_NEW_PREFIX + (type ? type.id : 'n:' + nName) + '|' + info.date;
-    const validated = !!(edits && edits.get(key));
+    // 01/12/2026 (Antoine : « on pourrait gagner du temps et juste créer les instances CTO auto ? et ne garder que si anomalie ? ») : quand le type d'instance est reconnu (ou que l'instance à créer
+    // a été choisie), la séance manquante est créée À « ÉCRIRE » sans validation : visible dans la confirmation et le bilan, annulable avec le lot. Seule une instance inconnue reste à trancher.
+    const validated = true;
     return Object.assign(out, {
       state: 'create', type, newType, typeName, key, validated, sameDay, typeKey, nName, label: seanceFutureLabel(typeName, info.date), tmp: 'seance:' + key,
       typeTmp: newType ? 'type:' + nName : null
@@ -1125,21 +1146,20 @@
     return table;
   }
 
-  // Ce que le tableau dit des instances : la colonne n'apparaît que si l'export en cite ; les séances à créer (une par type + date, tous projets confondus) et les instances inconnues de Grist
-  // (une par nom d'export) sont celles que le panneau propose de régler d'un clic.
+  // Ce que le tableau dit des instances : la colonne n'apparaît que si l'export en cite ; les séances manquantes d'une instance connue (`validated`) sont créées à « Écrire » sans validation (01/12/2026) ;
+  // les instances inconnues de Grist (une par nom d'export) sont les seules à trancher : le panneau propose l'instance de Grist qui correspond, une fois pour tous les projets du même nom.
   function summarizeInstances(rows) {
-    const out = { shown: false, found: 0, create: [], types: [], validated: 0 };
-    const byKey = new Map(), byType = new Map();
+    const out = { shown: false, found: 0, types: [], validated: 0 };
+    const byType = new Map();
     rows.forEach(row => {
       const m = row.inst;
       if (!m || m.state === 'none' || row.state === 'skip') return;
       out.shown = true;
+      if (row.cells.inst && row.cells.inst.none) return; // « Pas d'instance pour ce projet » : rien à créer ni à choisir pour lui
       if (m.state === 'found') out.found++;
-      else if (m.state === 'create' && m.validated) out.validated++;
-      else if (m.state === 'create') { if (!byKey.has(m.key)) byKey.set(m.key, { key: m.key, label: m.label, typeName: m.typeName, date: m.date, typeKey: m.typeKey, newType: m.newType, projects: [] }); byKey.get(m.key).projects.push(row.key); }
+      else if (m.state === 'create') out.validated++;
       else if (m.state === 'type') { if (!byType.has(m.nName)) byType.set(m.nName, { nName: m.nName, name: m.name, typeKey: m.typeKey, candidates: m.candidates, dates: new Set(), projects: [] }); const t = byType.get(m.nName); t.projects.push(row.key); t.dates.add(m.date); }
     });
-    out.create = Array.from(byKey.values()).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.label.localeCompare(b.label, 'fr')));
     out.types = Array.from(byType.values()).map(t => Object.assign(t, { dates: Array.from(t.dates).sort() }));
     return out;
   }
@@ -1149,6 +1169,29 @@
     const target = table.cellIndex.get(id);
     if (!target || target.state !== 'bad' || !APPLY_ALL_KINDS.includes(target.kind) || target.raw == null) return [];
     return Array.from(table.cellIndex.values()).filter(c => c.id !== id && c.state === 'bad' && c.kind === target.kind && c.raw === target.raw);
+  }
+
+  // Écarts (cases orange) qu'un même choix « Grist » ou « export » peut régler d'un coup (01/12/2026, Antoine : « valider, valider pour toutes les valeurs similaires, valider pour toute la colonne »).
+  //  - `similar` : les autres écarts de la même colonne qui disent exactement la même chose (même valeur dans Grist ET même valeur dans l'export) ;
+  //  - `column`  : tous les autres écarts de la colonne ;
+  //  l'un et l'autre limités aux projets affichés quand `visibleKeys` est donné : le filtre et la recherche délimitent ce que touche le choix (ce qu'on ne voit pas n'est jamais modifié).
+  // Jamais : un projet « à confirmer » (le rapprochement n'est pas tranché) ou écarté, une case déjà tranchée (ce n'est plus un écart), une case rouge (elle demande une vraie valeur).
+  function bulkConf(table, id, visibleKeys) {
+    const target = table.cellIndex.get(id), none = { similar: [], column: [] };
+    if (!target || target.state !== 'conf') return none;
+    const owner = new Map();
+    table.rows.forEach(row => { Object.keys(row.cells).forEach(k => owner.set(row.cells[k].id, row)); row.lines.forEach(line => owner.set(line.cell.id, row)); });
+    const eligible = Array.from(table.cellIndex.values()).filter(c => {
+      const row = owner.get(c.id);
+      return c.id !== id && c.state === 'conf' && c.kind === target.kind && row && row.state !== 'tbd' && row.state !== 'skip';
+    });
+    const shown = eligible.filter(c => !visibleKeys || visibleKeys.has(owner.get(c.id).key));
+    return { similar: shown.filter(c => c.g === target.g && c.alt === target.alt), column: shown };
+  }
+  // Pose « Grist » (`side` = 'grist' : la valeur de Grist, la case devient identique) ou « export » (la valeur de l'export remplace celle de Grist) sur ces écarts. `edits` est modifié.
+  function applySide(edits, cells, side) {
+    cells.forEach(c => edits.set(c.id, side === 'grist' ? c.g : c.alt));
+    return cells.length;
   }
 
   // Pose le choix de l'utilisateur sur une cellule (et sur celles qui disent la même chose, s'il le demande). `edits` est modifié.
@@ -1209,6 +1252,7 @@
     let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
     let neededBailleur = false; // le plan écrit des bailleurs : la colonne « Bailleur » de Lignes_OPE (liste de Grands programmes) est à créer ou convertir avant l'écriture
     const bailleursInconnus = []; // financeurs de l'export absents de la table Grands programmes : non écrits
+    const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
@@ -1243,6 +1287,10 @@
       let changed = false;
       const refs = [];
       row.lines.forEach(line => {
+        if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => {
+          if (!gaps.has(name)) gaps.set(name, { name, lignes: new Set(), projets: new Set() });
+          gaps.get(name).lignes.add(line.key); gaps.get(name).projets.add(entry.key);
+        });
         const known = opeRef.get(line.key);
         if (known !== undefined) { refs.push(known); return; }
         const sid = line.cell.v ? structureId(line.cell.v) : 0;
@@ -1355,7 +1403,7 @@
       }
       if (!changed) counts.dejaAJour++;
     });
-    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, neededTexts, neededChoices };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1666,6 +1714,7 @@
       if (line.conflict && !line.conflict.resolved) causes.push(`N° OPE ${line.ope} déjà dans « ${line.conflict.owner} »`);
       else if (line.state === 'bad') causes.push(`structure de ${line.ope}${line.cell.raw == null || line.cell.raw === '' ? '' : ' « ' + line.cell.raw + ' »'} : ${line.cell.err}`);
     });
+    if (row.cells.inst && row.cells.inst.toSettle) causes.push(`instance « ${row.inst.name} » à rattacher ou à écarter`);
     const bailleurs = row.lines.filter(line => line.bailleur && line.bailleur.write).map(line => `bailleur de ${line.ope} (${line.bailleur.add.join(', ')}) non noté sur la ligne OPE`);
     if (!causes.length && bailleurs.length) causes.push(...bailleurs);
     if (!causes.length && row.state === 'add') causes.push('ce projet n\'est pas retrouvé dans Grist après l\'écriture (il serait créé à nouveau)');
@@ -1730,9 +1779,9 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
-    isGenericAcronym, buildTable, similarBad, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
+    isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };

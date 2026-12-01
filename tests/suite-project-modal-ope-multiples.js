@@ -820,6 +820,7 @@
       const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
       checkbox.checked = true;
       fire(checkbox, 'change');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test'); // exigée avec la convention (01/12/2026)
       document.getElementById('cp-convention-notice').classList.add('cp-hidden');
       document.getElementById('cp-convention-7030-notice')?.classList.add('cp-hidden');
       addPartner();

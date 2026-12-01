@@ -83,8 +83,8 @@
     const grist = {
       projets: [{ id: 1, Acronyme: 'PB', Projet: 'Projet bilan', Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' },
         { id: 2, Acronyme: 'AB', Projet: 'Autre bilan', Programme: 1, Ligne_OPE: ['L', 2], Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }],
-      lignes: [{ id: 1, N_OPE: 'OPE-B1', installe_chez: 1, Montant_attribue: 1000, totalCPConsomme: 300, Consomme_AE: 400, Disponible_CP: 700, Date_maj_conso: Math.floor(Date.UTC(2026, 10, 30) / 1000) },
-        { id: 2, N_OPE: 'OPE-B2', installe_chez: 1, Montant_attribue: 1000, totalCPConsomme: 300 }]
+      lignes: [{ id: 1, N_OPE: 'OPE-B1', installe_chez: 1, Montant_attribue: 1000, totalCPConsomme: 300, Consomme_AE: 400, Disponible_CP: 700, Date_fin_OPE: UTC(2027, 12, 31), Date_maj_conso: Math.floor(Date.UTC(2026, 10, 30) / 1000) },
+        { id: 2, N_OPE: 'OPE-B2', installe_chez: 1, Montant_attribue: 1000, totalCPConsomme: 300, Date_fin_OPE: UTC(2027, 12, 31) }]
     };
 
     it('tout est revenu : chaque projet écrit est « déjà à jour », ses montants sont retrouvés dans Lignes_OPE, aucun problème', function () {

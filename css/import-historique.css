@@ -25,6 +25,8 @@
 .ih-summary { margin:0; font-size:13px; color:var(--text-muted); }
 .ih-summary strong { color:var(--text); }
 .ih-warn-inline { color:var(--ih-maybe); font-weight:700; }
+/* Information sur ce qui sera écrit, sans rien à trancher : ni orange ni rouge (l'orange est réservé aux cases à régler). */
+.ih-info-inline { color:var(--text); font-weight:700; }
 .ih-warn, .ih-okline { margin:6px 0; font-size:13px; }
 .ih-warn { color:var(--ih-maybe); }
 .ih-okline { color:var(--ih-sure); }
@@ -407,7 +409,9 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-ln small.ih-bail.is-other { background:var(--ih-maybe-soft, #fff4e5); color:var(--ih-maybe, #b45309); }
 .ih-ln small.ih-bail.is-fill { box-shadow:inset 0 0 0 1px var(--ih-new, #2563eb); }
 .ih-t td.c .v.ih-pend { color:var(--ih-new, #2563eb); font-style:italic; }
-.ih-seances { white-space:nowrap; margin-left:6px; font-weight:700; }
+/* Instance de l'export pas encore résolue (01/12/2026) : orange comme un écart, le projet est « À régler » tant qu'elle ne l'est pas. */
+.ih-t td.c-open { background:var(--ih-maybe-soft); }
+.ih-t td.c-open .v.ih-pend { color:var(--ih-maybe); font-weight:700; }
 .ih-bar .ih-fin { flex:0 1 150px; min-width:110px; }
 .ih-bar .ih-fin select { width:100%; min-width:0; }
 .ih-bar .ih-fin.is-on select { border-color:var(--ih-new, #2563eb); font-weight:700; }
@@ -451,3 +455,32 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-pop .ih-bilan-detail { margin-top:6px; padding-top:6px; border-top:1px solid var(--border); max-height:240px; }
 .ih-pop-more { margin:4px 0 0; }
 .ih-pop-foot { margin:10px 0 0; text-align:right; }
+
+/* Colonnes facultatives (01/12/2026, Antoine : « une colonne pour chaque élément importé, pour la transparence et la clarté ») : menu « Colonnes » dans la barre, cases à deux lignes au plus,
+   un clic les déplie. Elles se posent à droite de « Lignes OPE · structure » : les colonnes habituelles ne bougent pas. Barre bleue à gauche = ce texte sera écrit dans Grist. */
+.ih-cols { position:relative; }
+.ih-cols > .btn { flex:none; padding:0 12px; font-size:13px; line-height:1; white-space:nowrap; }
+.ih-cols > .btn.is-on { border-color:var(--ih-new, #2563eb); font-weight:700; }
+.ih-menu-cols { min-width:310px; }
+.ih-colitem > span:first-child { display:inline-flex; align-items:center; gap:9px; }
+.ih-ck { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; flex:none; border:1.5px solid var(--text-faint); border-radius:4px; font-size:11px; font-style:normal; font-weight:800; line-height:1; color:#fff; }
+.ih-ck.is-on { background:var(--accent); border-color:var(--accent); }
+.ih-menu-note { margin:2px 10px 6px; font-size:11px; line-height:1.35; color:var(--text-muted); }
+.ih-t th.ih-th-x { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ih-t td.ih-xc { cursor:pointer; font-size:12px; line-height:1.35; }
+.ih-t td.ih-xc:hover { outline:2px solid var(--accent); outline-offset:-2px; }
+.ih-t td.ih-xc.is-write { box-shadow:inset 3px 0 0 var(--ih-new, #2563eb); }
+.ih-xb { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.ih-t td.ih-xc.is-open .ih-xb { display:block; -webkit-line-clamp:unset; overflow:visible; }
+.ih-t td.ih-xc.is-open { background:var(--surface-sunken); }
+.ih-xo { font-family:ui-monospace,'SFMono-Regular',Menlo,monospace; font-size:11px; font-weight:700; color:var(--text-muted); }
+
+/* Appliquer un choix d'écart à plusieurs projets (01/12/2026) : trois portées sous la liste, puis une confirmation en boutons colorés dans le pied du panneau. */
+.ih-scope { margin:10px 0 0; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-sunken); display:flex; flex-direction:column; gap:5px; }
+.ih-scope legend { padding:0 4px; margin:0; }
+.ih-scope-opt { display:flex; align-items:baseline; gap:7px; font-size:13px; font-weight:600; cursor:pointer; }
+.ih-scope-opt small { color:var(--text-muted); font-weight:500; font-size:11.5px; }
+.ih-edit-bulk { flex-direction:column; align-items:stretch; gap:8px; }
+.ih-edit-bulktext { margin:0; font-size:12.5px; line-height:1.4; }
+.ih-cbtn.is-go { background:var(--accent); border-color:var(--accent); color:#fff; }
+.ih-cbtn.is-go:hover { filter:brightness(.92); }

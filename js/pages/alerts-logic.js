@@ -102,7 +102,9 @@
     const ref = L.opeAttribue(scope || project.opes);
     const total = ref.complete ? ref.amount : totalProject;
     const ae = engaged(project);
-    const deadline = L.isoDate(project.row.Date_limite_financement);
+    // Fin du financement : la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, la plus tardive de ses lignes ; décision d'Antoine du 01/12/2026), à défaut `Projets.Date_limite_financement`.
+    const opeEnds = (scope || project.opes).reduce((list, ope) => list.concat(ope.lines.map(line => line.end).filter(Boolean)), []).sort();
+    const deadline = opeEnds.length ? opeEnds[opeEnds.length - 1] : L.isoDate(project.row.Date_limite_financement);
     const start = startOf(project, firstBudgetYear(project));
     const days = deadline ? daysBetween(today, deadline) : null;
     const span = deadline && start ? daysBetween(start, deadline) : 0;
@@ -115,7 +117,7 @@
     const last30 = dated.filter(expense => daysBetween(expense.date, today) <= 30 && daysBetween(expense.date, today) >= 0).reduce((sum, expense) => sum + expense.AE, 0);
     const cpPct = total > 0 ? project.totalCP / total : 0;
     return {
-      total, totalProject, source: ref.complete ? 'ope' : 'projet', ae, aePct, cp: project.totalCP, cpPct, cpLag: elapsed === null ? null : elapsed - cpPct,
+      total, totalProject, source: ref.complete ? 'ope' : 'projet', deadlineSource: opeEnds.length ? 'ope' : 'projet', ae, aePct, cp: project.totalCP, cpPct, cpLag: elapsed === null ? null : elapsed - cpPct,
       reste: Math.max(0, total - ae), deadline, days, start, elapsed, lag,
       lastIso, sinceLast: lastIso ? daysBetween(lastIso, today) : null, last30: dated.length ? last30 : null
     };
@@ -135,13 +137,13 @@
     const known = knownCodes instanceof Set ? knownCodes : null;
     project.opes.forEach(ope => {
       if (!ope.ligneIds.length) {
-        if (ope.rank === 1) out.push({ kind: 'none', rank: 1, amount: ope.budget });
-        else if (ope.budget !== 0) out.push({ kind: 'rank', rank: ope.rank, amount: ope.budget });
+        if (ope.rank === 1) out.push({ kind: 'none', rank: 1, amount: ope.typed.budget });
+        else if (ope.typed.budget !== 0) out.push({ kind: 'rank', rank: ope.rank, amount: ope.typed.budget });
         return;
       }
-      if (ope.lines.some(line => !line.code)) out.push({ kind: 'nonum', rank: ope.rank, amount: ope.budget });
+      if (ope.lines.some(line => !line.code)) out.push({ kind: 'nonum', rank: ope.rank, amount: ope.typed.budget });
       if (known) {
-        ope.lines.filter(line => line.code && !known.has(line.key)).forEach(line => out.push({ kind: 'unknown', rank: ope.rank, code: line.code, amount: ope.budget }));
+        ope.lines.filter(line => line.code && !known.has(line.key)).forEach(line => out.push({ kind: 'unknown', rank: ope.rank, code: line.code, amount: ope.typed.budget }));
       }
     });
     return out.sort((a, b) => REASON_ORDER.indexOf(a.kind) - REASON_ORDER.indexOf(b.kind) || a.rank - b.rank);
@@ -210,7 +212,7 @@
       const confirm = isConfirm(status);
       if (!tracked && !closing && !confirm && !statusIs(status, OPE_STATUSES)) return;
       const scope = keptOpes.concat((kidOpes.get(project.id) || []).filter(counted));
-      const m = metrics(project, today, extraOf.get(project.id), keptOpes.length === project.opes.length ? null : keptOpes.reduce((sum, item) => sum + item.budget, 0), scope);
+      const m = metrics(project, today, extraOf.get(project.id), keptOpes.length === project.opes.length ? null : keptOpes.reduce((sum, item) => sum + item.typed.budget, 0), scope);
 
       if (statusIs(status, OPE_STATUSES) && (m.total > 0 || tracked)) {
         const issues = opeIssues(project, opts.knownCodes);

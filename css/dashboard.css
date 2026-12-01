@@ -107,7 +107,13 @@
 .db-mini { flex:1 1 auto; height:8px; border-radius:999px; background:var(--db-track); overflow:hidden; }
 .db-mf { display:block; height:100%; border-radius:999px; background:var(--accent); }
 .db-mf.is-over { background:var(--db-over); }
-.db-pp { width:40px; text-align:right; font-size:12px; font-weight:800; font-variant-numeric:tabular-nums; }
+.db-pp { width:42px; white-space:nowrap; text-align:right; font-size:12px; font-weight:800; font-variant-numeric:tabular-nums; }
+/* Alerte orange : consommé > attribué (y compris attribué à 0). Pastille discrète pour que le « — » reste visible ; ne change pas la hauteur de la ligne. */
+.db-pp.is-warn, .db-kpp.is-warn { padding:1px 5px; border-radius:6px; background:var(--warning-soft); color:var(--warning); box-shadow:inset 0 0 0 1px var(--warning-soft-border); }
+.db-pp.is-warn { width:auto; min-width:42px; box-sizing:border-box; text-align:center; cursor:help; }
+.db-pct.is-warn, .db-hpct.is-warn { color:var(--warning); }
+/* Un vrai 100 % : juste le texte en vert, discret (pas de pastille, pas de bulle). */
+.db-pp.is-full, .db-pct.is-full, .db-hpct.is-full, .db-kpp.is-full { color:var(--success); }
 .db-att b, .db-cons b { font-size:14px; font-weight:800; }
 .db-cons.is-over { color:#b42323; }
 .db-vbody { background:#fafbfd; }
@@ -171,6 +177,8 @@
 .db-orow:not(.is-open) .db-ope-toggle .db-chev { transform:rotate(-90deg); }
 .db-opn { display:inline-flex; align-items:center; flex:none; height:19px; padding:0 8px; border-radius:999px; background:var(--surface-sunken); color:#46536a; font-size:11px; font-weight:800; white-space:nowrap; }
 .db-ocode { font-size:13px; font-weight:800; white-space:nowrap; }
+.db-ocode-btn { appearance:none; padding:0; border:0; background:transparent; font:inherit; font-size:13px; font-weight:800; color:inherit; cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+.db-ocode-btn:hover { color:var(--accent-hover); text-decoration-style:solid; }
 .db-opep { padding:8px 14px 12px 52px; border-top:1px solid var(--surface-sunken); background:var(--surface); }
 .db-exp-opes .db-opep { padding-left:64px; }
 .db-ope-tools { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; margin:0 0 8px; font-size:12px; color:var(--text-muted); }
