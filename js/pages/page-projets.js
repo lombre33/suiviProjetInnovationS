@@ -436,7 +436,7 @@
   const saveUserPreferencesSoon = CoreUtils.debounce(() => saveUserPreferences(), 600);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveUserPreferencesSoon.flush(); }); // page masquée : on n'attend plus
   // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier…) : js/core/project-type.js. Sans ce module (page chargée seule), rien.
-  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
   function matchesType(project, search) { return !!window.CoreProjectType && CoreProjectType.matches(project, search) && !!CoreProjectType.fold(search); }
   function card(project) {
     const holderValue = field(project, ['Porteur_1', 'Porteur', 'porteur_1']);

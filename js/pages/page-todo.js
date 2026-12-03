@@ -88,7 +88,7 @@
   function getStructures() { return (window.CoreState && CoreState.getTable('Structures')) || []; }
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
   // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale…) : un projet peut avoir plusieurs lignes de même nom (demande d'Antoine du 30/11/2026, js/core/project-type.js).
-  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.html(project) : ''; }
+  function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
   function personById(id) { return CoreUtils.findById(getAnnuaire(), id); }
   function personName(person) {
     if (!person) return '';

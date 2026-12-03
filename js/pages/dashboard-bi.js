@@ -168,7 +168,7 @@
           const untouched = index === -1 || config.ConfigJSON[index] === JSON.stringify(presetConfig(mode));
           if (untouched) {
             const row = presetRow(DL.BI_TABLE, null, wanted);
-            doc.docApi.applyUserActions(index === -1 ? [['AddRecord', CONFIG_TABLE, null, row]] : [['UpdateRecord', CONFIG_TABLE, config.id[index], { ConfigJSON: row.ConfigJSON, DateModif: row.DateModif }]]).catch(() => {});
+            doc.docApi.applyUserActions(index === -1 ? [['AddRecord', CONFIG_TABLE, null, row]] : [['UpdateRecord', CONFIG_TABLE, config.id[index], { ConfigJSON: row.ConfigJSON, DateModif: row.DateModif }]]).catch(() => { /* mémoriser le préréglage est facultatif : le graphique est déjà réglé à l'écran, il le sera de nouveau au prochain changement */ });
           }
           mode = wanted;
         }

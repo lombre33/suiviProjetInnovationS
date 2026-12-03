@@ -1032,7 +1032,14 @@
       const readme = await (await fetch('/signature/vendor/README.md', { cache: 'no-store' })).text();
       const files = { 'pdf-lib/pdf-lib.min.js': null, 'pdfjs/pdf.min.mjs': null, 'pdfjs/pdf.worker.min.mjs': null };
       for (const name of Object.keys(files)) {
-        const bytes = new Uint8Array(await (await fetch(`/signature/vendor/${name}`, { cache: 'no-store' })).arrayBuffer());
+        let bytes = new Uint8Array(await (await fetch(`/signature/vendor/${name}`, { cache: 'no-store' })).arrayBuffer());
+        if (name === 'pdf-lib/pdf-lib.min.js') {
+          // La première ligne est une bannière ajoutée au dépôt (nom, version, licence : Gw audit B-MIN-01) ; l'empreinte documentée est celle du fichier du paquet npm.
+          const first = new TextDecoder().decode(bytes.slice(0, bytes.indexOf(10)));
+          assertTrue(/^\/\*! pdf-lib v1\.17\.1 \| MIT \|/.test(first), 'bannière pdf-lib : nom, version et licence en tête du fichier');
+          assertIncludes(readme, '`pdf-lib@1.17.1`', 'la version de la bannière est celle du README');
+          bytes = bytes.slice(bytes.indexOf(10) + 1);
+        }
         const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(b => b.toString(16).padStart(2, '0')).join('');
         assertIncludes(readme, digest, `${name} : empreinte absente du README (fichier modifié ?)`);
       }

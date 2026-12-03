@@ -1,0 +1,192 @@
+/* Chargeur de tests/index.html : charge les fichiers un à un puis lance la suite.
+ * Ce code est dans un fichier à part (et non dans un <script> de la page) pour que la page de tests puisse appliquer, comme index.html,
+ * une politique de sécurité sans script en ligne : un blocage de cette politique par le code du widget fait alors échouer la suite. */
+// Scripts are loaded one after the other through a <script src> whose address
+// carries a throw-away query string, so re-running this page during development
+// always reflects the files on disk (a plain <script src> can otherwise be served
+// stale from the browser's HTTP cache against a python -m http.server backend,
+// which sends no cache-control headers to tell it not to). No eval(): the page
+// never turns text into code (Gw audit C-XSS-03).
+const RUN_ID = Date.now();
+function loadScript(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.async = false;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`Failed to load ${url}`));
+    script.src = url + '?run=' + RUN_ID;
+    document.head.appendChild(script);
+  });
+}
+
+async function main() {
+  // Test-only scripts, must load before the app's core so window.grist exists
+  // before CoreGrist.ready() starts polling for it.
+  await loadScript('fixtures.js');
+  await loadScript('fixtures-xlsx.js');
+  await loadScript('mock-grist.js');
+  await loadScript('harness.js');
+
+  // App source, same load order as the real index.html. js/app.js is loaded last
+  // with its auto-init disabled (__SUIVI_SKIP_AUTOINIT__): its own DOMContentLoaded
+  // init would race with per-test setup — tests call window.SuiviApp.initializeApp()
+  // (or CoreGrist.ready()/loadAllTables()) explicitly.
+  await loadScript('../js/core/utils.js');
+  await loadScript('../js/core/project-opes.js');
+  await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/ope-totals.js');
+  await loadScript('../js/core/access-diagnostic.js');
+  await loadScript('../js/core/access-expectations.js');
+  await loadScript('../js/core/perf-trace.js');
+  await loadScript('../js/core/state.js');
+  await loadScript('../js/core/grist-api.js');
+  await loadScript('../js/core/attachments.js');
+  await loadScript('../js/core/new-tab.js');
+  await loadScript('../js/core/xlsx-reader.js');
+  await loadScript('../js/core/grist-bridge.js');
+  await loadScript('../js/core/virtual-doc.js');
+  // Dossier du widget pour js/components/pdf-viewer.js : pdf.js (signature/vendor/pdfjs) est chargé à la demande.
+  window.SUIVI_ROOT = location.origin + '/';
+  await loadScript('../js/components/help-tooltip.js');
+  await loadScript('../js/components/filter-combo.js');
+  await loadScript('../js/components/search-select.js');
+  await loadScript('../js/components/date-input.js');
+  await loadScript('../js/components/pdf-viewer.js');
+  await loadScript('../js/components/pp-reader.js');
+  await loadScript('../js/components/project-modal.js');
+  await loadScript('../js/components/poste-modal.js');
+  await loadScript('../js/components/person-modal.js');
+  await loadScript('../js/components/person-create.js');
+  await loadScript('../js/components/ope-modal.js');
+  await loadScript('../js/components/structure-modal.js');
+  await loadScript('../js/pages/page-projets.js');
+  await loadScript('../js/pages/visa-mail.js');
+  await loadScript('../js/pages/page-administratif.js');
+  await loadScript('../js/pages/page-installation.js');
+  await loadScript('../js/pages/page-todo.js');
+  await loadScript('../js/pages/redaction-variables.js');
+  await loadScript('../js/pages/page-redaction.js');
+  await loadScript('../js/pages/instances-logic.js');
+  await loadScript('../js/pages/instances-data.js');
+  await loadScript('../js/pages/instances-links.js');
+  await loadScript('../js/pages/instances-move.js');
+  await loadScript('../js/pages/instances-recap.js');
+  await loadScript('../js/pages/page-instances.js');
+  await loadScript('../js/pages/page-annuaire.js');
+  await loadScript('../js/pages/dashboard-logic.js');
+  await loadScript('../js/pages/alerts-logic.js');
+  await loadScript('../js/pages/ope-control-logic.js');
+  await loadScript('../js/pages/dashboard-bi.js');
+  await loadScript('../js/pages/page-dashboard.js');
+  await loadScript('../js/pages/import-historique-logic.js');
+  await loadScript('../js/pages/import-lots-logic.js');
+  await loadScript('../js/pages/import-form.js');
+  await loadScript('../js/pages/import-detail-logic.js');
+  await loadScript('../js/pages/page-import-historique.js');
+  window.__SUIVI_SKIP_AUTOINIT__ = true;
+  await loadScript('../js/app.js');
+
+  // Outil de signature (signature/, URL dédiée) : mêmes fichiers que la vraie page, hors index.html/boot.js.
+  window.SIG_ROOT = location.origin + '/signature/';
+  await loadScript('../signature/vendor/pdf-lib/pdf-lib.min.js');
+  await loadScript('../signature/js/util.js');
+  await loadScript('../signature/js/acl.js');
+  await loadScript('../signature/js/pdf-stamp.js');
+  await loadScript('../signature/js/grist-io.js');
+  await loadScript('../signature/js/signer.js');
+  await loadScript('../signature/js/pdf-view.js');
+  await loadScript('../signature/js/app.js');
+
+  // Test suites, one per audited feature.
+  await loadScript('suite-kanban.js');
+  await loadScript('suite-kanban-filtres-recherche.js');
+  await loadScript('suite-kanban-bailleur.js');
+  await loadScript('suite-help-tooltip.js');
+  await loadScript('suite-date-input.js');
+  await loadScript('suite-project-modal.js');
+  await loadScript('suite-project-modal-complements.js');
+  await loadScript('suite-project-modal-email-porteur.js');
+  await loadScript('suite-project-modal-cofinancement.js');
+  await loadScript('suite-project-modal-ope-multiples.js');
+  await loadScript('suite-bailleur-ope.js');
+  await loadScript('suite-ope-totaux.js');
+  await loadScript('suite-colonnes-reference.js');
+  await loadScript('suite-references-simples.js');
+  await loadScript('suite-person-modal.js');
+  await loadScript('suite-person-create.js');
+  await loadScript('suite-poste-modal.js');
+  await loadScript('suite-ope-modal.js');
+  await loadScript('suite-structure-modal.js');
+  await loadScript('suite-administratif.js');
+  await loadScript('suite-administratif-convention-pdf.js');
+  await loadScript('suite-administratif-derniere-action.js');
+  await loadScript('suite-administratif-conventions-structure.js');
+  await loadScript('suite-visa-mail.js');
+  await loadScript('suite-installation.js');
+  await loadScript('suite-installation-filtres.js');
+  await loadScript('suite-todo.js');
+  await loadScript('suite-todo-complements.js');
+  await loadScript('suite-bridge.js');
+  await loadScript('suite-bridge-complements.js');
+  await loadScript('suite-redaction.js');
+  await loadScript('suite-redaction-variables.js');
+  await loadScript('suite-pp-reader.js');
+  await loadScript('suite-signature.js');
+  await loadScript('suite-instances.js');
+  await loadScript('suite-instances-complements.js');
+  await loadScript('suite-instances-relecture.js');
+  await loadScript('suite-instances-invitation.js');
+  await loadScript('suite-instances-recap.js');
+  await loadScript('suite-instances-links.js');
+  await loadScript('suite-instances-notes.js');
+  await loadScript('suite-instances-move.js');
+  await loadScript('suite-instances-recap-dnd.js');
+  await loadScript('suite-instances-programmes.js');
+  await loadScript('suite-instances-cellule.js');
+  await loadScript('suite-instances-options.js');
+  await loadScript('suite-annuaire.js');
+  await loadScript('suite-dashboard.js');
+  await loadScript('suite-alerts.js');
+  await loadScript('suite-ope-control.js');
+  await loadScript('suite-dashboard-attribue-ope.js');
+  await loadScript('suite-dashboard-bailleur-ope.js');
+  await loadScript('suite-dashboard-axe-reattrib.js');
+  await loadScript('suite-dashboard-alerts-page.js');
+  await loadScript('suite-dashboard-bi.js');
+  await loadScript('suite-xlsx-reader.js');
+  await loadScript('suite-import-historique.js');
+  await loadScript('suite-import-historique-ope-multiples.js');
+  await loadScript('suite-import-textes.js');
+  await loadScript('suite-import-type-projet.js');
+  await loadScript('suite-type-projet-partout.js');
+  await loadScript('suite-import-commentaires.js');
+  await loadScript('suite-search-select.js');
+  await loadScript('suite-import-reversement.js');
+  await loadScript('suite-import-relecture.js');
+  await loadScript('suite-import-bailleur.js');
+  await loadScript('suite-import-instance.js');
+  await loadScript('suite-import-notes-dates.js');
+  await loadScript('suite-import-rh-pool.js');
+  await loadScript('suite-import-colonnes.js');
+  await loadScript('suite-import-ecarts-groupes.js');
+  await loadScript('suite-import-lots.js');
+  await loadScript('suite-import-form.js');
+  await loadScript('suite-import-detail.js');
+  await loadScript('suite-access-diagnostic.js');
+  await loadScript('suite-performance.js');
+  await loadScript('suite-perf-trace.js');
+  await loadScript('suite-column-audit.js');
+  await loadScript('suite-navigation.js');
+  await loadScript('suite-new-tab.js');
+  await loadScript('suite-utils.js');
+  await loadScript('suite-filtres-complements.js');
+  await loadScript('suite-accessibilite.js');
+  await loadScript('suite-traces-debug.js');
+
+  await window.CoreGrist.ready();
+  await window.runAllTests();
+}
+
+main().catch(err => {
+  document.getElementById('test-results').innerHTML = `<pre style="color:#b42318">${String(err && err.stack || err)}</pre>`;
+});

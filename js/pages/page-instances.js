@@ -1520,6 +1520,15 @@
   // que le navigateur ne la bloque pas ; elle se remplit une fois les courriers lus.
   const printPage = (docs, title) => '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(title) + '</title><style>@page{size:A4;margin:20mm}body{margin:0;font:12pt/1.45 Georgia,"Times New Roman",serif;color:#000}.letter{break-after:page;page-break-after:always}.letter:last-child{break-after:auto;page-break-after:auto}.letter table{border-collapse:collapse;width:100%}.letter td,.letter th{border:1px solid #888;padding:3pt 5pt}.letter img{max-width:100%}.page-break-marker{break-after:page;page-break-after:always;height:0;overflow:hidden;font-size:0;line-height:0;color:transparent}</style></head><body>'
     + docs.map(x => '<section class="letter">' + x.html + '</section>').join('') + '</body></html>';
+  // Remplit la fenêtre d'impression sans document.write (Gw audit C-XSS-02) : le texte est lu par DOMParser (un document inerte, rien ne s'y exécute),
+  // puis ses nœuds sont importés dans la fenêtre ; les balises <script> n'y passent jamais (le modèle est déjà assaini par VisaMail.sanitizeHtml).
+  function fillPrintWindow(win, html) {
+    const src = new DOMParser().parseFromString(html, 'text/html'), dst = win.document;
+    const adopt = (from, to) => to.replaceChildren(...Array.from(from.childNodes).filter(n => n.nodeName !== 'SCRIPT').map(n => dst.importNode(n, true)));
+    adopt(src.head, dst.head); adopt(src.body, dst.body);
+    dst.documentElement.setAttribute('lang', 'fr');
+    if (src.title) dst.title = src.title;
+  }
   async function generateLetters(V) {
     const R = S.ui.rev, rv = V.rev; if (!rv || R.busy) return;
     const items = rv.drafts.filter(i => R.checked[i.id]);
@@ -1533,7 +1542,7 @@
       const docs = [];
       for (const item of items) docs.push(await global.VisaMail.prepareDocument({ project: { id: item.id }, modelName: V.cfg.modCourrier, now: () => new Date() }));
       if (!win) { toast('Le navigateur a bloqué la fenêtre des courriers : autorisez les fenêtres pour ce widget.', true); return; }
-      win.document.open(); win.document.write(printPage(docs, V.inst.nom + ' n°' + V.s.num + ' — courriers de notification')); win.document.close();
+      fillPrintWindow(win, printPage(docs, V.inst.nom + ' n°' + V.s.num + ' — courriers de notification'));
       win.focus();
       setTimeout(() => { try { win.print(); } catch (err) { /* la personne imprime depuis l'onglet */ } }, 400);
       const flagged = docs.filter(x => x.issues.length).length;

@@ -124,7 +124,7 @@ l'autre sur la machine de test, avec ou sans ces correctifs (pas de lien).
 ### Mesurer la deuxième vague
 
 ```
-node tests/perf/bench.js --fonts-ms=300        # latence simulée de Google Fonts (0 = requête refusée tout de suite)
+node tests/perf/bench.js --fonts-ms=300        # latence simulée d'un service de polices externe (le widget n'en appelle plus depuis le 03/12/2026 : Manrope est dans fonts/manrope/, voir css/fonts.css)
 node tests/perf/bench.js --profile             # ventile chaque interaction : script / calcul des styles / mise en page
 ```
 

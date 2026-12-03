@@ -436,21 +436,36 @@
   // ── Deuxième vague (17/11/2026) : ouverture et navigation ────────────────────────────────────────────────
   const readRepoFile = async path => (await fetch(path, { cache: 'no-store' })).text();
 
-  describe('Ouverture — la police Google Fonts ne bloque plus l\'affichage ni les scripts', function () {
-    it('style.css n\'importe plus la police (un @import bloque le rendu ET l\'exécution des scripts tant que Google n\'a pas répondu)', async function () {
+  describe('Ouverture — la police Manrope est hébergée dans le dépôt (aucun appel à Google Fonts)', function () {
+    it('style.css n\'importe plus la police (un @import s\'enchaîne après le téléchargement de style.css)', async function () {
       const css = await readRepoFile('../style.css');
       assertFalse(/@import/.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'aucun @import dans style.css (hors commentaires)');
     });
 
-    it('index.html demande la police sans bloquer (media="print" puis bascule au chargement), avec préconnexion', async function () {
-      const doc = new DOMParser().parseFromString(await readRepoFile('../index.html'), 'text/html');
-      const fonts = Array.from(doc.querySelectorAll('link[rel="stylesheet"][href*="fonts.googleapis.com"]')).filter(link => !link.closest('noscript'));
-      assertEqual(fonts.length, 1, 'une seule feuille de police');
-      assertEqual(fonts[0].getAttribute('media'), 'print', 'chargée hors du chemin critique');
-      assertTrue(/media\s*=\s*['"]all['"]/.test(fonts[0].getAttribute('onload') || ''), 'basculée en media=all une fois chargée');
-      assertTrue(/display=swap/.test(fonts[0].getAttribute('href')), 'font-display: swap conservé (le texte s\'affiche tout de suite)');
-      assertTrue(!!doc.querySelector('link[rel="preconnect"][href="https://fonts.googleapis.com"]') && !!doc.querySelector('link[rel="preconnect"][href="https://fonts.gstatic.com"]'), 'préconnexion aux deux domaines');
-      assertTrue(!!doc.querySelector('noscript link[href*="fonts.googleapis.com"]'), 'repli sans JavaScript');
+    it('index.html charge css/fonts.css (même origine) et aucune ressource de fonts.googleapis.com / fonts.gstatic.com (Gw audit D-RESEAU-01, F-SOUV-01)', async function () {
+      const html = await readRepoFile('../index.html');
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      assertTrue(!!doc.querySelector('link[rel="stylesheet"][href="css/fonts.css"]'), 'feuille de police locale');
+      assertFalse(/fonts\.googleapis\.com|fonts\.gstatic\.com/.test(html), 'aucune adresse Google Fonts dans index.html (lien, préconnexion, repli sans JavaScript)');
+    });
+
+    it('css/fonts.css déclare Manrope 500, 600, 700 et 800 depuis des fichiers du dépôt (woff2 présents), avec font-display: swap', async function () {
+      const css = await readRepoFile('../css/fonts.css');
+      assertFalse(/https?:\/\//.test(css.replace(/\/\*[\s\S]*?\*\//g, '')), 'aucune adresse externe dans les @font-face');
+      const faces = css.match(/@font-face\s*\{[^}]*\}/g) || [];
+      assertTrue(faces.length >= 8, 'latin et latin-ext pour 4 graisses : ' + faces.length);
+      for (const weight of [500, 600, 700, 800]) {
+        assertTrue(faces.some(f => /font-family:\s*'Manrope'/.test(f) && new RegExp('font-weight:\\s*' + weight + '\\b').test(f)), 'graisse ' + weight);
+      }
+      assertTrue(faces.every(f => /font-display:\s*swap/.test(f)), 'font-display: swap (le texte s\'affiche tout de suite)');
+      const files = Array.from(css.matchAll(/url\(\.\.\/(fonts\/manrope\/[^)]+\.woff2)\)/g)).map(m => m[1]);
+      assertEqual(files.length, faces.length, 'une source par @font-face');
+      for (const file of files) {
+        const res = await fetch('../' + file, { cache: 'no-store' });
+        assertTrue(res.ok, 'fichier de police présent : ' + file);
+      }
+      const licence = await fetch('../fonts/manrope/OFL.txt', { cache: 'no-store' });
+      assertTrue(licence.ok, 'licence SIL OFL de la police livrée avec les fichiers');
     });
 
     it('aucune autre feuille de style externe ne bloque le rendu (seules les feuilles du widget, même origine)', async function () {

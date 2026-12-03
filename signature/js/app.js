@@ -387,7 +387,7 @@
       if (!ready) { openSigModal(row.id); render(); return; }
       state.busy.add(row.id);
       render();
-      queue = queue.then(() => doSign(row.id)).catch(() => {});
+      queue = queue.then(() => doSign(row.id)).catch(() => { /* doSign dit lui-même son échec sur la ligne ; ce catch garde seulement la file ouverte pour la signature suivante */ });
     }
 
     async function doSign(rowId) {

@@ -244,7 +244,7 @@
     refreshEmployeurs();
 
     if (!editing) {
-      nextPosteId().then(newId => { estimatedId = newId; refreshPreview(); }).catch(() => {});
+      nextPosteId().then(newId => { estimatedId = newId; refreshPreview(); }).catch(() => { /* l'aperçu du prochain ID2 est facultatif : sans lui, le champ reste vide et l'enregistrement recalcule l'ID2 */ });
     }
 
     return {
@@ -288,7 +288,7 @@
     let calculated = '';
     try {
       calculated = text(recordFromTable(await api().docApi.fetchTable('Postes2'), id)?.Nom_du_poste);
-    } catch (_) {}
+    } catch (_) { /* nom calculé illisible (règle d'accès) : repli ci-dessous sur le nom composé à la main */ }
     if (!calculated) {
       const structureRow = rows('Structures').find(row => Number(row.id) === Number(fields.Structure2));
       const employeurRow = rows('Etablissements').find(row => Number(row.id) === Number(fields.Employeur_tutelle));

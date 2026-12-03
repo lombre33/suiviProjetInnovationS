@@ -70,10 +70,10 @@
 
     it('étiquette HTML échappée (classe selon le type, infobulle) ; texte « nom · type » pour les toasts et les listes', function () {
       const pool = [row(1, { Acronyme: 'A<b>', Projet: 'A<b>' }), row(2, { Acronyme: 'A<b>', Projet: 'A<b>', Type_projet: 'prolongation' })];
-      assertEqual(T().html(pool[1], pool).indexOf('<small class="type-tag is-derived" title="'), 0);
-      assertTrue(T().html(pool[1], pool).includes('>Prolongation</small>'));
-      assertTrue(T().html(pool[0], pool).includes('is-initial') && T().html(pool[0], pool).includes('>Initiale</small>'));
-      assertEqual(T().html(row(9, { Acronyme: 'Z', Projet: 'Zz' }), [row(9, { Acronyme: 'Z', Projet: 'Zz' })]), '');
+      assertEqual(T().tagHtml(pool[1], pool).indexOf('<small class="type-tag is-derived" title="'), 0);
+      assertTrue(T().tagHtml(pool[1], pool).includes('>Prolongation</small>'));
+      assertTrue(T().tagHtml(pool[0], pool).includes('is-initial') && T().tagHtml(pool[0], pool).includes('>Initiale</small>'));
+      assertEqual(T().tagHtml(row(9, { Acronyme: 'Z', Projet: 'Zz' }), [row(9, { Acronyme: 'Z', Projet: 'Zz' })]), '');
       assertEqual(T().withType('A<b>', pool[1], pool), 'A<b> · Prolongation');
       assertEqual(T().withType('Alpha', row(5, { Acronyme: 'Q', Projet: 'Q' }), []), 'Alpha');
     });
