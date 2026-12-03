@@ -1,6 +1,5 @@
 /* Chargeur de tests/index.html : charge les fichiers un à un puis lance la suite.
- * Ce code est dans un fichier à part (et non dans un <script> de la page) pour que la page de tests puisse appliquer, comme index.html,
- * une politique de sécurité sans script en ligne : un blocage de cette politique par le code du widget fait alors échouer la suite. */
+ * Ce code est dans un fichier à part (et non dans un <script> de la page) : la page de tests n'a ainsi aucun script en ligne. */
 // Scripts are loaded one after the other through a <script src> whose address
 // carries a throw-away query string, so re-running this page during development
 // always reflects the files on disk (a plain <script src> can otherwise be served
@@ -182,6 +181,7 @@ async function main() {
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-traces-debug.js');
+  await loadScript('suite-demarrage-reel.js');
 
   await window.CoreGrist.ready();
   await window.runAllTests();
