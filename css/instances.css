@@ -665,6 +665,19 @@ select.in-inp{padding-right:28px}
 .in-rct span{font-size:11px;color:var(--muted);font-weight:600}
 .in-rcp.in-opt .in-rct strong,.in-rcp.in-opt .in-rcd{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
 .in-rcp.in-opt{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed}
+/* glisser un point d'une séance à l'autre (Antoine, 03/12/2026) : la ligne du point se saisit (main ouverte), elle s'estompe pendant le glissement ; la séance qui recevrait le point (en-tête,
+   lignes et pied) se teinte et se cerne en bleu, avec une bulle « Déposer ici » à cheval sur son bord haut (aucune place prise) ; une séance passée se cerne en rouge avec sa raison. */
+.in-rcr[draggable="true"] .in-rcp{cursor:grab}
+.in-rcr.in-dragging{opacity:.45}
+.in-rcard.in-rcdrop,.in-rcard.in-rcdrop-no{background:var(--accent-s);box-shadow:inset 2px 0 0 var(--accent),inset -2px 0 0 var(--accent)}
+.in-rcard.in-rch.in-rcdrop,.in-rcard.in-rch.in-rcdrop-no{position:relative;box-shadow:inset 2px 0 0 var(--accent),inset -2px 0 0 var(--accent),inset 0 2px 0 var(--accent)}
+.in-rcard.in-rcf.in-rcdrop,.in-rcard.in-rcf.in-rcdrop-no{box-shadow:inset 2px 0 0 var(--accent),inset -2px 0 0 var(--accent),inset 0 -2px 0 var(--accent)}
+.in-rcard.in-rcdrop-no{background:#fdecec;box-shadow:inset 2px 0 0 #b3261e,inset -2px 0 0 #b3261e}
+.in-rcard.in-rch.in-rcdrop-no{box-shadow:inset 2px 0 0 #b3261e,inset -2px 0 0 #b3261e,inset 0 2px 0 #b3261e}
+.in-rcard.in-rcf.in-rcdrop-no{box-shadow:inset 2px 0 0 #b3261e,inset -2px 0 0 #b3261e,inset 0 -2px 0 #b3261e}
+.in-rcard.in-rch.in-rcdrop::after,.in-rcard.in-rch.in-rcdrop-no::after{content:attr(data-hint);position:absolute;right:14px;top:-10px;z-index:3;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;line-height:20px;height:20px;box-sizing:border-box;pointer-events:none}
+.in-rcard.in-rch.in-rcdrop-no::after{background:#b3261e}
+.in-rcard.in-rcdrop .in-rcp,.in-rcard.in-rcdrop-no .in-rcp{pointer-events:none}
 .in-rctt{flex:1 1 40%;min-width:0;font-size:13px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
 .in-rctt.in-ph,.in-rclt.in-ph{color:var(--muted);font-weight:500;font-style:italic}
 .in-rctags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 1 auto;min-width:0;max-width:62%}

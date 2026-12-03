@@ -478,13 +478,15 @@
     const card = c.card, nx = card.isNext ? ' nx' : '', pst = card.past ? ' past' : '', col = RC.COLS[c.side];
     const go = (extra) => da('recap-go', Object.assign({ inst: card.instId, id: card.seanceId }, extra || {}));
     const num = esc(card.num || '?');
-    if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + pst + '"' + at(col, c.row) + '></div>';
+    // Glisser-déposer (03/12/2026) : chaque cellule d'une séance porte son numéro (`data-rcs`) : c'est la zone où l'on dépose un point ; une séance passée n'en reçoit plus (`data-rcpast`)
+    const dz = ctx.dnd ? ' data-rcs="' + card.seanceId + '"' + (card.past ? ' data-rcpast="1"' : '') : '';
+    if (c.t === 'foot') return '<div class="rcc rcard rcf' + nx + pst + '"' + dz + at(col, c.row) + '></div>';
     if (c.t === 'none') {
-      return '<div class="rcc rcard rcr' + nx + pst + '"' + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
+      return '<div class="rcc rcard rcr' + nx + pst + '"' + dz + at(col, c.row) + '><div class="rcnone">Aucun point inscrit<span class="sp"></span><button type="button" class="rcadd" title="Ajouter un point à l\'ordre du jour de cette séance" ' + da('recap-add', { inst: card.instId, id: card.seanceId }) + '>' + ic('plus', 'xs') + 'Point</button></div></div>';
     }
     if (c.t === 'hdr') {
       const p = card.prog, st = p.total > 0 && p.done >= p.total ? ' ok' : (p.done > 0 ? ' part' : '');
-      return '<div class="rcc rcard rch' + nx + pst + '"' + lnsAttr(c.lns) + at(col, c.row) + '>'
+      return '<div class="rcc rcard rch' + nx + pst + '"' + dz + lnsAttr(c.lns) + at(col, c.row) + '>'
         + '<button type="button" class="rcopen" title="Ouvrir la séance" aria-label="Ouvrir ' + esc(card.instName) + ' n°' + num + ', ' + esc(card.dateLong) + '" ' + go() + '>'
         + '<span class="rctile' + nx + '"><span>' + esc(card.dow) + '</span><b>' + card.day + '</b><span>' + esc(card.mon) + '</span></span>'
         + '<span class="rcinfo"><span class="rcl1"><strong>n°' + num + '</strong>' + (card.isNext ? '<span class="rctag">Prochaine</span>' : '') + '</span>'
@@ -496,20 +498,22 @@
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
     const lks = r.links || [];
+    const drag = ctx.dnd && !r.sub && !r.ctx; // un point se glisse vers une autre séance (avec ses sous-points) ; un sous-point suit son point
     const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + (r.option ? 'En option (sans horaire) · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.grands && r.grands.length ? ' · ' + r.grands.map(g => g.nom).join(' + ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
-      + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('');
+      + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('') + (drag ? ' · Glisser vers une autre séance pour le déplacer' : '');
     // ⛓ : le point a un lien posé à la main (avec l'une ou l'autre instance) ; le détail est dans l'infobulle
     const chips = recapChips(r, dens, tri);
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
+    // Une ligne est un <div role="button"> et non un <button> : Firefox ne démarre pas un glissement depuis un bouton.
     const body = dens === 'compact'
-      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + (chips ? '<span class="rcchips">' + chips + '</span>' : '') + '<span class="rcd">' + esc(r.option ? 'option' : r.durTxt) + '</span></button>'
-      : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
+      ? '<div role="button" tabindex="0" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + (chips ? '<span class="rcchips">' + chips + '</span>' : '') + '<span class="rcd">' + esc(r.option ? 'option' : r.durTxt) + '</span></div>'
+      : '<div role="button" tabindex="0" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
         + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
-        + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + chips + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
+        + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + chips + '</span><span class="rcd">' + esc(r.durTxt) + '</span></div>';
     // Sous-points repliés par défaut (01/12/2026) : un petit bouton « n ▸ » à droite de la ligne du point les montre ou les cache (le réglage vaut pour cette session)
     const open = !!ctx.subsOpen[r.pointId];
     const toggle = r.subCount ? '<button type="button" class="rcsubt' + (open ? '' : ' shut') + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + (open ? 'Masquer' : 'Afficher') + ' ' + plural(r.subCount, 'sous-point', 'sous-points') + '" title="' + (open ? 'Masquer' : 'Afficher') + ' ' + plural(r.subCount, 'sous-point', 'sous-points') + '" ' + da('recap-subs', { id: r.pointId }) + '><b>' + r.subCount + '</b>' + ic('chevron', 'xs') + '</button>' : '';
-    return '<div class="rcc rcard rcr' + nx + pst + (r.sub ? ' sub' : '') + '"' + lnsAttr(c.lns) + at(col, c.row) + '>' + body + toggle + '</div>';
+    return '<div class="rcc rcard rcr' + nx + pst + (r.sub ? ' sub' : '') + '"' + dz + (drag ? ' draggable="true" data-rcdrag="' + r.pointId + '"' : '') + lnsAttr(c.lns) + at(col, c.row) + '>' + body + toggle + '</div>';
   }
   function recapGridHtml(V) {
     const o = S.prefs.recap, sides = V.m.instancesMain.slice(0, 2);
@@ -519,7 +523,7 @@
       ? RC.searchCards(V.m, { today: V.today, query: o.q, folded: S.ui.recapFolded, tri: o.tri, progress: recapProgress })
       : RC.buildCards(V.m, { today: V.today, horizon: o.horizon, passees: o.passees, vides: o.vides, folded: S.ui.recapFolded, tri: o.tri, subsOpen: S.ui.recapSubs, progress: recapProgress });
     const grid = RC.layout(cards, { hand: IL.pairs(V.m) });
-    const ctx = { dens: o.dens, tri: recapTri(V.m), subsOpen: S.ui.recapSubs };
+    const ctx = { dens: o.dens, tri: recapTri(V.m), subsOpen: S.ui.recapSubs, dnd: !searching }; // pas de glisser-déposer dans les résultats de recherche (séances passées)
     const head = side => {
       const list = cards.filter(c => c.side === side), inst = sides[side];
       return '<div class="rcc rchead" style="grid-column:' + RC.COLS[side] + ';grid-row:1"><header class="rchd"><span class="rcname">' + esc(inst ? inst.nom : 'Aucune autre instance') + '</span>'
@@ -784,13 +788,14 @@
         if (created.length !== pl.create.length || created.some(x => !x)) { toast('Déplacement impossible : les invités du point n\'ont pas pu être ajoutés à la séance choisie.', true); return; }
       }
       const inv = gid => { const t = pl.guestMap[gid]; return t && typeof t === 'object' ? created[t.create] : t; };
-      const rest = V.s.points.filter(q => pl.ids.indexOf(q.id) < 0).map(q => q.id);
-      const reorder = pointsOrderOps(V, rest);
+      const VF = { s: pl.from }; // séance de départ : celle du plan (depuis le Récap, aucune séance n'est ouverte : V.s est vide)
+      const rest = pl.from.points.filter(q => pl.ids.indexOf(q.id) < 0).map(q => q.id);
+      const reorder = pointsOrderOps(VF, rest);
       // Ce qu'il faut pour annuler : l'état d'avant (séance, rang, invités, liens, invités retirés de la séance de départ, invités ajoutés à celle d'arrivée).
       const snap = {
         fromId: pl.from.id, toId: pl.to.id, created,
         points: pl.moved.map(q => ({ id: q.id, ordre: q.ordre, invites: q.invites.slice(), parent: q.parent })),
-        orders: reorder.map(o => ({ id: o.id, ordre: pointOf(V, o.id).ordre })),
+        orders: reorder.map(o => ({ id: o.id, ordre: pointOf(VF, o.id).ordre })),
         links: pl.links.ops.map(o => ({ id: o.id, lieA: o.before })),
         deleted: pl.orphans.map(g => ({ id: g.id, fields: Object.assign({}, guestAdd(pl.from.id, g.personneId, C.origine.point).fields, { Reponse: C.reponse[g.reponse] || C.reponse.attente, Dispo_de: g.dispoDe, Dispo_a: g.dispoA, Commentaire: g.commentaire, Appel: g.appel ? C.appel[g.appel] : '' }) }))
       };
@@ -2801,6 +2806,7 @@
     return false;
   }
   function onKey(e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('.in-rcp[role="button"]')) { e.preventDefault(); e.target.click(); return; } // ligne du récap : se comporte comme un bouton
     if (e.key === 'Escape' && e.target.matches && e.target.matches('input[data-chg="recap-q"]') && e.target.value) {
       e.preventDefault(); e.target.value = ''; recapQuery(''); savePrefs(); // Échap dans le champ : efface la recherche
     } else if (e.key === 'Escape') {
@@ -2840,6 +2846,8 @@
   }
   // Glisser-déposer des points : on ne re-rend qu'au dépôt (re-rendre pendant le glissement l'annule).
   function onDragStart(e) {
+    const rc = e.target.closest && e.target.closest('[data-rcdrag]');
+    if (rc) { rcDragStart(e, rc); return; }
     const grip = e.target.closest && e.target.closest('[data-drag]'); if (!grip) return;
     S.drag = Number(grip.dataset.drag);
     const V = currentView(), me = V && V.s ? pointOf(V, S.drag) : null;
@@ -2848,8 +2856,8 @@
     const row = grip.closest('.in-pt'); if (row) row.classList.add('in-dragging');
     const list = rootEl().querySelector('.in-pts'); if (list) list.classList.add('in-dragon'); // les zones « tout en bas » et « en option » apparaissent
   }
-  const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-drop-no'];
-  function clearDrag() { S.drag = null; S.dragSubs = false; rootEl().querySelectorAll('.' + DROP_MARKS.join(',.')).forEach(el => el.classList.remove.apply(el.classList, DROP_MARKS)); }
+  const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-drop-no', 'in-rcdrop', 'in-rcdrop-no'];
+  function clearDrag() { S.drag = null; S.dragSubs = false; S.rcDrag = null; rootEl().querySelectorAll('.' + DROP_MARKS.join(',.')).forEach(el => el.classList.remove.apply(el.classList, DROP_MARKS)); }
   // Dernier élément du bloc d'un point : le point, puis ses sous-points, ses lignes de notes et sa ligne d'ajout.
   const lastOfBlock = row => { let el = row; while (el.nextElementSibling && (el.nextElementSibling.classList.contains('in-sub') || el.nextElementSibling.classList.contains('in-subbar') || el.nextElementSibling.classList.contains('in-notebar'))) el = el.nextElementSibling; return el; };
   // Dernier élément d'un sous-point : lui, puis sa ligne de notes.
@@ -2888,6 +2896,7 @@
   }
   const SUBS_REFUSED = 'Un point qui a des sous-points ne peut pas devenir sous-point : déplacez ou supprimez d\'abord ses sous-points.';
   function onDragOver(e) {
+    if (S.rcDrag) { rcDragOver(e); return; }
     if (S.drag == null) return;
     const to = dropTarget(e); if (!to) return;
     e.preventDefault();
@@ -2898,6 +2907,7 @@
     else to.el.classList.add(to.after ? 'in-drop-after' : 'in-drop');
   }
   function onDrop(e) {
+    if (S.rcDrag) { rcDrop(e); return; }
     if (S.drag == null) return;
     const to = dropTarget(e); if (!to) return;
     e.preventDefault();
@@ -2908,6 +2918,52 @@
     const pl = L.planPlacement(V.s.points, from, spec);
     if (!pl.ok) { if (pl.reason === 'subs') toast(SUBS_REFUSED, true); return; }
     applyPlan(V, pl);
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Récap : glisser un point d'une séance à l'autre (Antoine, 03/12/2026 : « glisser déposer les points d'une instance à l'autre, à la fois horizontalement (entre instances) et
+  // verticalement (entre dates d'une même instance) »). C'est le déplacement du bouton « Déplacer vers une autre séance » (plan : instances-move.js ; écritures et annulation :
+  // movePointTo / undoMove), au geste : on saisit la ligne d'un point, on la dépose sur n'importe quelle partie d'une autre séance (en-tête, ligne, pied) ; le point part AVEC ses
+  // sous-points et se place en dernier de l'ordre du jour. Une séance passée ne reçoit plus de point (comme dans la fenêtre « Déplacer ») ; pas de glisser dans les résultats de recherche.
+  // ---------------------------------------------------------------------------------------------
+  const PAST_REFUSED = 'Séance passée : un point n\'y revient pas.';
+  function rcDragStart(e, rc) {
+    S.rcDrag = { pointId: Number(rc.dataset.rcdrag), seanceId: Number(rc.dataset.rcs), over: 0 };
+    try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(S.rcDrag.pointId)); e.dataTransfer.setDragImage(rc, 20, 16); } catch (err) { /* navigateur sans dataTransfer */ }
+    rc.classList.add('in-dragging');
+  }
+  function rcDropTarget(e) {
+    const cell = e.target && e.target.closest ? e.target.closest('[data-rcs]') : null; if (!cell) return null;
+    const id = Number(cell.dataset.rcs), grid = cell.closest('.in-rcgrid');
+    return { id, past: !!cell.dataset.rcpast, self: id === S.rcDrag.seanceId, cells: grid ? Array.from(grid.querySelectorAll('[data-rcs="' + id + '"]')) : [cell] };
+  }
+  const RC_MARKS = ['in-rcdrop', 'in-rcdrop-no'];
+  function rcClearMarks() { const root = rootEl(); if (root) root.querySelectorAll('.in-rcdrop,.in-rcdrop-no').forEach(el => el.classList.remove.apply(el.classList, RC_MARKS)); }
+  // Près du haut ou du bas de la fenêtre, la page défile d'elle-même pendant le glissement (une grille de 6 à 12 mois est longue).
+  function rcEdgeScroll(e) {
+    const h = global.innerHeight, y = Number(e.clientY), band = 70; if (!h || !isFinite(y) || !y) return;
+    const dy = y < band ? -Math.ceil((band - y) / 5) : (y > h - band ? Math.ceil((y - (h - band)) / 5) : 0); if (!dy) return;
+    let el = rootEl(); while (el && el !== document.documentElement) { const oy = getComputedStyle(el).overflowY; if ((oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight) { el.scrollTop += dy; return; } el = el.parentElement; }
+    global.scrollBy(0, dy);
+  }
+  function rcDragOver(e) {
+    const to = rcDropTarget(e); rcEdgeScroll(e);
+    if (!to || to.self) { if (S.rcDrag.over) { rcClearMarks(); S.rcDrag.over = 0; } return; } // hors d'une séance, ou sur la sienne : rien ne se passe ici
+    e.preventDefault();
+    if (S.rcDrag.over === to.id) return;
+    rcClearMarks(); S.rcDrag.over = to.id;
+    to.cells.forEach(c => c.classList.add(to.past ? 'in-rcdrop-no' : 'in-rcdrop'));
+    const head = to.cells.find(c => c.classList.contains('in-rch'));
+    if (head) head.setAttribute('data-hint', to.past ? PAST_REFUSED : 'Déposer ici : en dernier de l\'ordre du jour');
+  }
+  function rcDrop(e) {
+    const to = rcDropTarget(e); if (!to) return;
+    e.preventDefault();
+    const drag = S.rcDrag; clearDrag();
+    if (to.self) return;
+    if (to.past) { toast(PAST_REFUSED, true); return; }
+    const V = currentView(); if (!V || !V.m) return;
+    movePointTo(V, drag.pointId, to.id);
   }
 
   let wired = false;
