@@ -38,6 +38,15 @@
       assertTrue(/<script[^>]+src="js\/app\.js"/.test(html), 'js/app.js n\'est plus chargé');
     });
 
+    it('la copie de test test-csp/ garde sa CSP et son panneau de diagnostic (elle sert à valider une CSP en réel sans toucher au widget)', async () => {
+      const html = await source('../test-csp/index.html');
+      assertTrue(/http-equiv\s*=\s*["']?content-security-policy/i.test(html), 'la copie de test n\'a plus de CSP : elle ne sert plus à rien');
+      assertTrue(/<script src="csp-diagnostic\.js"><\/script>/.test(html), 'le panneau de diagnostic n\'est plus chargé');
+      assertTrue(/<script src="\.\.\/js\/app\.js"><\/script>/.test(html), 'la copie de test ne charge plus le widget (../js/app.js)');
+      const diag = await source('../test-csp/csp-diagnostic.js');
+      assertTrue(/originalPolicy/.test(diag), 'le diagnostic n\'affiche plus le texte de la politique qui bloque');
+    });
+
     it('tous les scripts du widget cités par index.html existent', async () => {
       const html = await source('../index.html');
       const urls = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/i.test(u));
