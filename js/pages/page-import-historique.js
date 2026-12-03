@@ -1086,6 +1086,16 @@
     if (m && m.name && m.date) return editFact('Instance (export)', `${esc(m.name)} · <b>${esc(dateFr(m.date))}</b> <small>(pas encore rattachée)</small>`);
     return '';
   }
+  // 03/12/2026 (Antoine : « si un projet a eu des prolongations, j'aimerais bien avoir l'historique dans la modale des dates ») : une ligne par ligne de Projets du même nom (initiale, prolongations,
+  // réattributions) avec ses dates et sa séance, la ligne comparée en gras ; plus, quand l'export cite plusieurs décisions, leurs instances et dates. Compact : une seule ligne de faits.
+  function historyFact(row) {
+    const I = state.ctx && state.ctx.instance, items = L.projectHistory(row, state.ctx);
+    const seanceText = s => { const type = I && I.typeById.get(s.typeId); return `${type ? type.name : 'Instance'}${s.num ? ' #' + s.num : ''} ${s.date ? dateFr(s.date) : ''}`.trim(); };
+    const lines = items.map(it => `<div class="ih-hist-line${it.current ? ' is-current' : ''}"><b>${esc(it.tag || 'Projet')}</b> ${it.start ? esc(dateFr(it.start)) : '—'} → ${it.end ? esc(dateFr(it.end)) : '—'}${it.seance ? ` · ${esc(seanceText(it.seance))}` : ''}${it.current ? ' <small>◀ cette ligne</small>' : ''}</div>`);
+    const pairs = (I && I.on ? L.instancePairs(row.entry.lines) : []).filter(pair => pair.date && pair.name);
+    if (pairs.length > 1) lines.push(`<div class="ih-hist-line"><small>Décisions de l'export : ${pairs.map(pair => `${esc(pair.name)} ${esc(dateFr(pair.date))}`).join(' · ')}</small></div>`);
+    return lines.length ? editFact('Historique', lines.join(''), 'ih-edit-hist') : '';
+  }
   const editFact = (label, value, cls) => `<div class="ih-edit-fact${cls ? ' ' + cls : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
   function editPanelHtml() {
     const target = findEditTarget(state.editing);
@@ -1110,7 +1120,7 @@
       facts = editFact('Projet', esc(row.entry.name))
         + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
-        + ((cell.kind === 'start' || cell.kind === 'end') ? instanceFact(row) : '')
+        + ((cell.kind === 'start' || cell.kind === 'end') ? instanceFact(row) + historyFact(row) : '')
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');

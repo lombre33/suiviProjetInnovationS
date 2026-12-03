@@ -484,3 +484,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-edit-bulktext { margin:0; font-size:12.5px; line-height:1.4; }
 .ih-cbtn.is-go { background:var(--accent); border-color:var(--accent); color:#fff; }
 .ih-cbtn.is-go:hover { filter:brightness(.92); }
+
+/* Historique d'un projet dans la fenêtre d'arbitrage des dates (03/12/2026) : une ligne par ligne de Projets du même nom, la ligne comparée en gras. */
+.ih-hist-line { font-size:12.5px; line-height:1.35; }
+.ih-hist-line.is-current { font-weight:600; }
