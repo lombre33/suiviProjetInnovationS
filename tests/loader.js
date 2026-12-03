@@ -168,6 +168,7 @@ async function main() {
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');
+  await loadScript('suite-import-plus-tard.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');

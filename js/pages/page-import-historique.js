@@ -24,7 +24,7 @@
   const esc = value => CoreUtils.escapeHtml(value);
   const $ = id => document.getElementById(id);
   const trimEnd = value => (value == null ? '' : String(value)).replace(/\s+$/g, '');
-  const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
+  const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['later', 'Plus tard'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
   const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
@@ -448,7 +448,8 @@
     // Chaque projet est dans une seule case (comme les compteurs) : « À régler » = au moins une anomalie ; Ajouts, Modifications, Inchangés = les projets prêts ; Écartés.
     if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
     if (f === 'skip' && row.state !== 'skip') return false;
-    if (f === 'todo' && !row.anomalies) return false;
+    if (f === 'todo' && (!row.anomalies || row.later)) return false;
+    if (f === 'later' && !row.later) return false;
     if (state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
     const needle = L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
@@ -588,8 +589,8 @@
     const t = state.table;
     // Après un import validé, un nouvel envoi du script ramène TOUS les projets : ceux qui n'ont aucune différence avec Grist (« Inchangés ») ne sont plus proposés d'office
     // (30/11/2026, Antoine) ; la première puce devient « À voir » (tout sauf eux) et ils restent un clic plus loin (puce « Inchangés »), ou trouvés par la recherche.
-    const counts = { all: t.projects - t.okSame, todo: t.todo, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
-    const chips = FILTERS.map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${id === 'all' && t.okSame ? ` title="${esc(`Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)`)}"` : ''}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
+    const counts = { all: t.projects - t.okSame, todo: t.todo, later: t.later, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
+    const chips = FILTERS.filter(([id]) => id !== 'later' || t.later || state.filter === 'later').map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${id === 'all' && t.okSame ? ` title="${esc(`Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)`)}"` : ''}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
       ${tabsHtml()}
@@ -1007,9 +1008,14 @@
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
     // 01/12/2026 (Antoine : « si orange quelque part → à régler ») : la pastille dit la même chose que la puce « À régler » et le pied de page. Un projet qui a une case rouge ou orange est « À régler » ;
     // sa nature (ajout, modification, inchangé) passe dans la ligne du dessous.
-    const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state);
+    const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state) && !row.later;
     if (todo) how = `${ROW_LABEL[row.state].toLowerCase()} · ${how}`;
-    const inner = `<span class="ih-pill ${todo ? 'is-bad' : ROW_CLASS[row.state]}">${todo ? 'À régler' : ROW_LABEL[row.state]}</span><small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
+    if (row.later) how = `${ROW_LABEL[row.state].toLowerCase()} · ${how}`;
+    // « Plus tard » (03/12/2026) : un petit bouton à côté de la pastille (aucune place de plus) sort le projet de « À régler » ; dans « Plus tard », le même emplacement le renvoie vers « À régler ».
+    const laterBtn = row.state === 'skip' || !row.anomalies ? ''
+      : row.later ? `<button type="button" class="ih-later-btn" data-ih-unlater="${esc(row.key)}" title="Renvoyer ce projet vers « À régler »" aria-label="Renvoyer ce projet vers À régler">↩</button>`
+        : `<button type="button" class="ih-later-btn" data-ih-later="${esc(row.key)}" title="Plus tard : sort ce projet de « À régler » vers la catégorie « Plus tard ». Il n'est pas écrit tant qu'il n'est pas tranché." aria-label="Mettre ce projet de côté : plus tard">⏱</button>`;
+    const inner = `<span class="ih-pill ${row.later ? 'is-later' : todo ? 'is-bad' : ROW_CLASS[row.state]}">${row.later ? 'Plus tard' : todo ? 'À régler' : ROW_LABEL[row.state]}</span>${laterBtn}<small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
@@ -1395,7 +1401,7 @@
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);
 
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
@@ -1417,10 +1423,11 @@
   // N projets = R à régler + K à écrire + J déjà à jour + E écartés. Le nombre d'ACTIONS (écritures dans Grist) n'est que dans la fenêtre de confirmation.
   function tallyHtml() {
     const t = state.table, ready = t.ready, parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>` : '<span class="is-ok">rien à régler</span>'];
+    if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>`);
     if (ready) parts.push(`${ready} à écrire`);
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
-    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
+    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
@@ -1428,9 +1435,10 @@
   function footNote() {
     const t = state.table;
     if (!t) return '';
-    if (!t.plan.actionCount) return t.todo ? `Rien à écrire pour l'instant : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Rien à écrire : tout est déjà à jour dans Grist.';
+    const later = t.later ? ` (+ ${t.later} plus tard)` : '';
+    if (!t.plan.actionCount) return t.todo ? `Rien à écrire pour l'instant : ${plural(t.todo, 'projet reste', 'projets restent')} à régler${later}.` : t.later ? `Rien à écrire pour l'instant : ${plural(t.later, 'projet est', 'projets sont')} mis de côté (plus tard).` : 'Rien à écrire : tout est déjà à jour dans Grist.';
     // Écriture partielle (30/11/2026, Antoine : « oui, écriture partielle ») : « Écrire » envoie les projets prêts ; ceux qui restent à régler ne sont pas touchés.
-    return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Prêt à écrire.';
+    return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}${later}.` : t.later ? `${plural(t.later, 'projet plus tard ne sera', 'projets plus tard ne seront')} pas écrit${t.later > 1 ? 's' : ''}.` : 'Prêt à écrire.';
   }
   // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
   function historyButtonsHtml() {
@@ -1450,7 +1458,7 @@
   }
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
@@ -1745,6 +1753,7 @@
       return out;
     }
     if (e.projetsRestants) add(`${plural(e.projetsRestants, 'projet reste à régler', 'projets restent à régler')} : non écrit${e.projetsRestants > 1 ? 's' : ''}, l'envoi reste ouvert.`, true);
+    if (e.projetsPlusTard) add(`${plural(e.projetsPlusTard, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${e.projetsPlusTard > 1 ? 's' : ''} : ${e.projetsPlusTard > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard », l'envoi reste ouvert.`);
     if (e.colonnesCreees && e.colonnesCreees.length) add(`${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.`);
     if (e.colonnesMontants && e.colonnesMontants.length) add(`${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.`);
     if (e.colonneReversement && e.colonneReversement.length) add('Colonne « Reversé à » créée dans Lignes_OPE.');
@@ -1996,7 +2005,7 @@
     // Lignes disparues : dans le dernier envoi validé, pas dans le plus récent (elles restent comptées, avec leur ancienne version).
     const reference = K.referenceLot(state.lots), newest = lots.slice().sort().pop();
     const gone = reference && newest && !lots.includes(reference) ? K.compareLots(K.rowsOfLot(state.rows, newest), K.rowsOfLot(state.rows, reference)).gone.length : 0;
-    const actions = L.planLotValidation(state.lots, { lots, counts: { add: table.add, mod: table.mod, same: table.same, left: table.left, gone }, journalLot: result.lot, now: new Date() });
+    const actions = L.planLotValidation(state.lots, { lots, counts: { add: table.add, mod: table.mod, same: table.same, left: table.left + table.leftLater, gone }, journalLot: result.lot, now: new Date() });
     if (actions.length) await CoreGrist.gristInstance.docApi.applyUserActions(actions);
     CoreGrist.invalidateTable(L.LOTS_TABLE);
   }
@@ -2223,10 +2232,10 @@
       const result = await L.execute(t.plan, io());
       result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
-      result.projetsRestants = t.todo; // écriture partielle : les projets à régler ne sont pas écrits, l'envoi reste à valider
+      result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
       written = !result.error;
-      if (written && !t.todo) {
+      if (written && !t.todo && !t.later) {
         try { await validateLots(t, result); }
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'validation des lots', table: L.LOTS_TABLE }); }
       }
@@ -2402,6 +2411,17 @@
     if (message) flash(message);
   }
 
+  // « Plus tard » (03/12/2026) : met un projet à régler de côté (catégorie « Plus tard », pas écrit), ou le renvoie vers « À régler ». Un choix du brouillon : annulable, retenu d'un import à l'autre.
+  function setLater(rowKey, on) {
+    if (!rowKey) return;
+    const row = state.table && state.table.rows.find(item => item.key === rowKey);
+    recordChoices(on ? 'projet mis de côté (plus tard)' : 'projet renvoyé vers À régler', () => { if (on) state.edits.set(L.laterKey(rowKey), '1'); else state.edits.delete(L.laterKey(rowKey)); });
+    state.ack = false; state.editing = null; state.editDraft = null;
+    if (on && state.filter === 'todo') state.nextBad = 0;
+    recompute(); render();
+    const name = row ? `« ${shortLabel(row.entry.name, 40)} »` : 'Le projet';
+    flash(on ? `${name} est mis de côté : catégorie « Plus tard », pas écrit (Ctrl+Z pour annuler).` : `${name} est renvoyé vers « À régler » (Ctrl+Z pour annuler).`);
+  }
   // « Pas d'instance pour ce projet » (01/12/2026) : règle la case orange d'une instance qu'on ne veut pas rattacher ; le projet s'écrit sans. Un choix par projet, annulable.
   function noInstance(rowKey, on) {
     if (!rowKey) return;
@@ -2457,7 +2477,7 @@
   function goToNextAnomaly() {
     const root = $('ih-root');
     // Les cases rouges ET orange (01/12/2026 : un projet n'est « À régler » que par elles) : sans cela « Prochaine » ne trouvait rien quand il ne restait que des écarts orange.
-    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .c-bad, .ih-grid .c-conf, .ih-grid .c-open')) : [];
+    const bad = root ? Array.from(root.querySelectorAll('.ih-grid .ih-tr:not(.is-later) .c-bad, .ih-grid .ih-tr:not(.is-later) .c-conf, .ih-grid .ih-tr:not(.is-later) .c-open, .ih-grid .ih-tr:not(.is-later) .ih-ln.c-bad, .ih-grid .ih-tr:not(.is-later) .ih-ln.c-conf')) : [];
     if (!bad.length) return;
     state.nextBad = state.nextBad % bad.length;
     const target = bad[state.nextBad++];
@@ -2508,6 +2528,9 @@
       render();
       return;
     }
+    // « Plus tard » : le bouton est DANS la cellule Statut (qui ouvre un panneau au clic) ; il agit seul, sans ouvrir le panneau.
+    const laterEl = target.closest('[data-ih-later], [data-ih-unlater]');
+    if (laterEl) { if (laterEl.hasAttribute('data-ih-later')) setLater(laterEl.getAttribute('data-ih-later'), true); else setLater(laterEl.getAttribute('data-ih-unlater'), false); return; }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
       // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.

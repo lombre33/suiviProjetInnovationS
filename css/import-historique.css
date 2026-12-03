@@ -488,3 +488,9 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 /* Historique d'un projet dans la fenêtre d'arbitrage des dates (03/12/2026) : une ligne par ligne de Projets du même nom, la ligne comparée en gras. */
 .ih-hist-line { font-size:12.5px; line-height:1.35; }
 .ih-hist-line.is-current { font-weight:600; }
+
+/* « Plus tard » (03/12/2026) : un projet mis de côté sort de « À régler » ; pastille et décompte violets, bouton rond à côté de la pastille (la hauteur de la ligne ne change pas). */
+.ih-pill.is-later { color:#6d4aad; background:#efe9fa; }
+.is-later { color:#6d4aad; }
+.ih-later-btn { margin-left:4px; padding:0 6px; height:20px; line-height:18px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font-size:11px; cursor:pointer; vertical-align:middle; }
+.ih-later-btn:hover { color:#6d4aad; border-color:#6d4aad; }

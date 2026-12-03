@@ -971,7 +971,8 @@
       const inst = row.cells.inst;
       if (inst) inst.toSettle = !unresolved && !inst.none && inst.pending === 'type' && (inst.v == null || inst.v === '');
       row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0);
-    }
+      row.later = !!edits.get(laterKey(key)) && row.anomalies > 0;
+    } else row.later = false;
     return row;
   }
 
@@ -987,6 +988,9 @@
   // ---------------------------------------------------------------------------------------------------------------
   const SEANCE_COLUMN = 'Instance_ratachee';
   const INSTANCE_TYPE_PREFIX = 'inst-type|', SEANCE_NEW_PREFIX = 'seance-new|';
+  // « Plus tard » (03/12/2026, Antoine : « une option pour mettre une ligne en à traiter plus tard : elle n'apparaît pas dans À régler mais dans une nouvelle catégorie, où je peux la traiter ou la renvoyer vers À régler ») :
+  // un choix du brouillon par projet (`<projet>|later`), annulable, retenu d'un import à l'autre. Il ne vaut que pour un projet qui a quelque chose à régler ; la ligne n'est pas écrite tant qu'elle n'est pas tranchée.
+  const laterKey = rowKey => `${rowKey}|later`;
   const noInstanceKey = rowKey => `${rowKey}|noinst`; // choix « pas d'instance pour ce projet » : une clé par projet (oubliée avec le projet, comme ses autres corrections)
   const DECISION_LINE = /^(\d{2,4}-\d{2,6})\s*:\s*(.+)$/;
 
@@ -1162,13 +1166,14 @@
     ctx = renamed.ctx;
     const rows = entries.map(entry => buildRow(entry, matches.get(entry.key), decisionMap.get(entry.key), editMap, ctx, nowSeconds));
     // add / mod / same / tbd / skip : l'état de chaque projet (un projet à régler garde son état). todo : les projets qui ont au moins une anomalie.
-    // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + okAdd + okMod + okSame + skip = nombre de projets
+    // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + later + okAdd + okMod + okSame + skip = nombre de projets
     // (30/11/2026 : « projets OK + à régler = total » ; les compteurs par état, qui comptent aussi les projets à régler, ne s'additionnent pas).
-    const count = { add: 0, mod: 0, same: 0, tbd: 0, skip: 0, todo: 0, left: 0, ecarts: 0, okAdd: 0, okMod: 0, okSame: 0 };
+    const count = { add: 0, mod: 0, same: 0, tbd: 0, skip: 0, todo: 0, later: 0, left: 0, leftLater: 0, ecarts: 0, okAdd: 0, okMod: 0, okSame: 0 };
     const cellIndex = new Map(), lineIndex = new Map();
     rows.forEach(row => {
       count[row.state]++;
-      if (row.anomalies) { count.todo++; count.left += row.anomalies; }
+      if (row.anomalies && row.later) { count.later++; count.leftLater += row.anomalies; } // « Plus tard » : à part de « À régler », jamais écrit
+      else if (row.anomalies) { count.todo++; count.left += row.anomalies; }
       else if (row.state === 'add') count.okAdd++;
       else if (row.state === 'mod') count.okMod++;
       else if (row.state === 'same') count.okSame++;
@@ -1818,7 +1823,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
