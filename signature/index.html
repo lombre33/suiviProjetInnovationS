@@ -9,11 +9,10 @@
     pas de script en ligne, pas d'évaluation dynamique de code ;
   - style : uniquement la feuille de ce dossier (aucun style en ligne) ;
   - images : celles de la page, et les aperçus locaux (blob:) de la signature ;
-  - connexions : l'instance Grist.Gouv (*.numerique.gouv.fr) et les instances getgrist.com, jamais « tout https » : un script piégé ne
-    peut pas envoyer le PDF ou la signature ailleurs. Autre serveur Grist : ajouter son hôte à connect-src (même liste dans ../index.html) ;
+  - connexions : https seulement (l'adresse du document Grist n'est connue qu'au démarrage) ;
   - aucun cadre, aucun formulaire, aucune police ni ressource d'un autre site.
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://docs.getgrist.com; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://*.numerique.gouv.fr https://*.getgrist.com; worker-src 'self' blob:; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://docs.getgrist.com; style-src 'self'; img-src 'self' blob: data:; connect-src https:; worker-src 'self' blob:; font-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Signature des notifications</title>
 <link rel="stylesheet" href="css/signature.css">

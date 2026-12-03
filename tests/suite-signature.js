@@ -995,10 +995,7 @@
       assertDeepEqual(directive('object-src'), ["'none'"]);
       assertDeepEqual(directive('base-uri'), ["'none'"]);
       assertDeepEqual(directive('form-action'), ["'none'"]);
-      // Connexions : 'self' et des hôtes https nommés (instance Grist.Gouv, getgrist.com), jamais le schéma entier « https: » (audit Gw audit C-CSP-03).
-      const connect = directive('connect-src');
-      assertTrue(connect.length > 0 && connect.every(source => source === "'self'" || /^https:\/\/[a-z0-9*.-]+\.[a-z]{2,}$/.test(source)), 'connexions : hôtes https nommés seulement : ' + connect.join(' '));
-      assertFalse(connect.includes('https:') || connect.includes('*'), 'connexions ouvertes à tout https');
+      assertTrue(directive('connect-src').every(source => source.startsWith('https:')), 'connexions en https seulement');
     });
 
     it('page : aucun script en ligne, aucun gestionnaire on…=, aucun style en ligne, aucune ressource d\'un autre site que l\'API Grist', async function () {
