@@ -139,7 +139,13 @@
       const lines = ['HTTP ' + res.status];
       res.headers.forEach((value, name) => { lines.push(name + ': ' + value); });
       headersText = lines.join('\n');
-      refresh();
+      return res.text().then(text => {
+        const m = text.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/i);
+        const shown = (document.querySelector('meta[http-equiv="Content-Security-Policy"]') || {}).content;
+        if (m && shown !== undefined && m[1] !== shown) headersText += '\n\n!!! PAGE EN CACHE PÉRIMÉE : la politique affichée par ce cadre n\'est pas celle du serveur à l\'instant.\n    Politique du serveur : ' + m[1] + '\n    (rouvre l\'adresse avec « ?v=3 » à la fin pour forcer le rechargement)';
+        else if (m) headersText += '\n\n(la politique affichée par ce cadre est bien celle du serveur)';
+        refresh();
+      });
     }).catch(err => { headersText = '(lecture impossible : ' + err.message + ')'; refresh(); });
   }
 
