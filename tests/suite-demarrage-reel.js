@@ -41,10 +41,22 @@
     it('la copie de test test-csp/ garde sa CSP et son panneau de diagnostic (elle sert à valider une CSP en réel sans toucher au widget)', async () => {
       const html = await source('../test-csp/index.html');
       assertTrue(/http-equiv\s*=\s*["']?content-security-policy/i.test(html), 'la copie de test n\'a plus de CSP : elle ne sert plus à rien');
-      assertTrue(/<script src="csp-diagnostic\.js"><\/script>/.test(html), 'le panneau de diagnostic n\'est plus chargé');
+      assertTrue(/<script src="csp-diagnostic\.js(\?[^"]*)?"><\/script>/.test(html), 'le panneau de diagnostic n\'est plus chargé');
       assertTrue(/<script src="\.\.\/js\/app\.js"><\/script>/.test(html), 'la copie de test ne charge plus le widget (../js/app.js)');
       const diag = await source('../test-csp/csp-diagnostic.js');
       assertTrue(/originalPolicy/.test(diag), 'le diagnostic n\'affiche plus le texte de la politique qui bloque');
+    });
+
+    it('le code du widget n\'emploie ni eval, ni new Function, ni setTimeout/setInterval avec du texte (une CSP avec \'unsafe-eval\' n\'est acceptable qu\'à cette condition)', async () => {
+      const html = await source('../index.html');
+      const urls = [...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(m => m[1]).filter(u => !/^https?:/i.test(u)).concat(['signature/js/app.js', 'signature/js/pdf-stamp.js']);
+      const patterns = [/\beval\s*\(/, /\bnew\s+Function\s*\(/, /(^|[^.\w])Function\s*\(/, /\bset(?:Timeout|Interval)\s*\(\s*['"`]/];
+      const found = [];
+      for (const url of urls) {
+        const code = (await source('../' + url)).replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter(l => !l.trim().startsWith('//')).join('\n');
+        patterns.forEach(re => { if (re.test(code)) found.push(url + ' ' + re); });
+      }
+      assertEqual(found.length, 0, 'code qui transforme du texte en code : ' + found.join(' | '));
     });
 
     it('tous les scripts du widget cités par index.html existent', async () => {
