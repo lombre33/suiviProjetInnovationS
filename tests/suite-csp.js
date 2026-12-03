@@ -103,7 +103,8 @@
       assertTrue(signature, 'signature/index.html sans CSP');
       assertDeepEqual(signature.directives['default-src'], ["'none'"]);
       const scripts = signature.directives['script-src'];
-      assertFalse(scripts.includes("'unsafe-inline'") || scripts.includes("'unsafe-eval'"), 'script-src trop permissif');
+      assertFalse(scripts.includes("'unsafe-inline'"), 'script-src trop permissif');
+      assertTrue(scripts.includes("'unsafe-eval'"), "sans 'unsafe-eval', grist-plugin-api.js plante dans le Grist réel");
       const connect = signature.directives['connect-src'];
       OPEN_SOURCES.forEach(open => assertFalse(connect.includes(open), `connect-src de la signature contient « ${open} »`));
       assertTrue(connect.some(s => s.endsWith('.numerique.gouv.fr')), 'l\'instance Grist.Gouv doit pouvoir être jointe');
