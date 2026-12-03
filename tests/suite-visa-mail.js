@@ -412,7 +412,11 @@
         Contenu: '<p onclick="alert(1)">Texte</p><script>alert(2)</script><iframe src="https://exemple.fr"></iframe><style>p{color:red}</style>' +
           '<a href="javascript:alert(3)">piège</a><a href=" JaVa\tScript:alert(4)">piège 2</a><img src="https://exemple.fr/a.png" onerror="alert(5)"><a href="https://exemple.fr">sûr</a>'
       }]);
+      // Le contenu piégé est volontairement injecté dans la page de tests, qui applique la vraie CSP : elle refuse le gestionnaire « en ligne »
+      // et l'image d'un autre site (blocages attendus ici, retirés ensuite de la liste que la dernière suite vérifie).
+      const mark = window.CoreCsp.violations().length;
       const holder = document.createElement('div'); holder.innerHTML = (await prepareDoc(CONVENTIX)).html;
+      await wait(60); window.CoreCsp.truncate(mark);
       assertEqual(holder.querySelector('script, iframe, style'), null);
       assertFalse(holder.innerHTML.includes('onclick') || holder.innerHTML.includes('onerror'), holder.innerHTML);
       const hrefs = Array.from(holder.querySelectorAll('a')).map(a => a.getAttribute('href'));
