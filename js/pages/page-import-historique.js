@@ -54,13 +54,33 @@
   ];
   const LINES_WIDTH = 340; // « Lignes OPE · structure » garde une largeur confortable quand des colonnes facultatives font défiler le tableau (852 px = colonnes fixes, 980 avec Instance)
   const EXTRA_IDS = new Set(EXTRA_COLUMNS.map(item => item[0]));
+  // Tri et filtres par colonne du tableau de review (03/12/2026, Antoine : « un moyen de filtrer par colonne et de trier sur le tableau de review »). Une préférence d'affichage retenue dans ce navigateur
+  // (donc par utilisateur), comme les colonnes : rien n'est exclu de l'écriture, le tableau est seulement réduit ou rangé autrement. Les filtres retiennent les valeurs MASQUÉES : une valeur nouvelle d'un
+  // prochain import s'affiche d'office, jamais cachée par un vieux filtre.
+  const VIEW_KEY = 'suiviProjetInnovationS:importTri';
+  const VIEW_COLS = ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'inst', 'lines'];
+  function readView() {
+    const view = { sort: null, hide: {} };
+    try {
+      const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}');
+      if (saved && saved.sort && VIEW_COLS.includes(saved.sort.col) && (saved.sort.dir === 'asc' || saved.sort.dir === 'desc')) view.sort = { col: saved.sort.col, dir: saved.sort.dir };
+      Object.keys((saved && saved.hide) || {}).forEach(col => { if (VIEW_COLS.includes(col) && Array.isArray(saved.hide[col]) && saved.hide[col].length) view.hide[col] = new Set(saved.hide[col].map(String)); });
+    } catch (err) { /* stockage bloqué ou illisible : pas de tri ni de filtre */ }
+    return view;
+  }
+  const saveView = () => {
+    try {
+      const hide = {}; Object.keys(state.colHide).forEach(col => { if (state.colHide[col].size) hide[col] = Array.from(state.colHide[col]); });
+      if (state.sort || Object.keys(hide).length) localStorage.setItem(VIEW_KEY, JSON.stringify({ sort: state.sort, hide })); else localStorage.removeItem(VIEW_KEY);
+    } catch (err) { /* stockage bloqué : valable pour cette séance */ }
+  };
   const readCols = () => { try { const list = JSON.parse(localStorage.getItem(COLS_KEY) || '[]'); return new Set(Array.isArray(list) ? list.filter(id => EXTRA_IDS.has(id)) : []); } catch (err) { return new Set(); } };
   const saveCols = () => { try { if (state.cols.size) localStorage.setItem(COLS_KEY, JSON.stringify(Array.from(state.cols))); else localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance seulement */ } };
   const extraColumns = () => EXTRA_COLUMNS.filter(item => state.cols.has(item[0]));
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), cols: readCols(), colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -443,8 +463,11 @@
     return numbered.map.get(row.key) || 0;
   };
 
-  function rowMatches(row) {
+  function rowMatches(row) { return rowMatchesExcept(row, null); }
+  // `except` : la colonne dont on dresse la liste de valeurs (son propre filtre ne compte pas, sinon les valeurs masquées disparaîtraient de la liste qui permet de les remettre).
+  function rowMatchesExcept(row, except) {
     const f = state.filter;
+    if (!colPass(row, except)) return false;
     // Chaque projet est dans une seule case (comme les compteurs) : « À régler » = au moins une anomalie ; Ajouts, Modifications, Inchangés = les projets prêts ; Écartés.
     if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
     if (f === 'skip' && row.state !== 'skip') return false;
@@ -459,6 +482,169 @@
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
     const entry = row.entry;
     return L.normalize([entry.name, row.cells.name.v, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
+  }
+
+  // ----------------------------------------------------------------------------------------------------------
+  // Tri et filtres par colonne (03/12/2026)
+  // ----------------------------------------------------------------------------------------------------------
+  // Chaque colonne du tableau (sauf les colonnes facultatives, des textes libres) a un petit ▾ dans son en-tête : aucune ligne de plus. Il ouvre une fenêtre posée par-dessus (position fixe) :
+  // trier, chercher une valeur, cocher celles à garder. Un filtre masque des valeurs ; une ligne reste affichée si au moins une de ses valeurs n'est pas masquée (« Lignes OPE · structure » en a plusieurs).
+  const EMPTY_VALUE = '(vide)';
+  const COL_LABELS = { status: 'Statut', lines: 'Lignes OPE · structure' };
+  COLUMNS.forEach(([kind, label]) => { COL_LABELS[kind] = label; });
+  const STATUS_ORDER = ['À régler', 'À confirmer', 'Plus tard', 'Modification', 'Ajout', 'Inchangé', 'Écarté'];
+  const viewColumns = () => ['status'].concat(activeColumns().map(([kind]) => kind), ['lines']);
+  function statusLabelOf(row) {
+    if (row.later) return 'Plus tard';
+    if (row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state)) return 'À régler';
+    return ROW_LABEL[row.state];
+  }
+  // Les valeurs de la colonne pour cette ligne, telles qu'elles s'affichent dans le tableau.
+  function colValuesOf(row, col) {
+    if (col === 'status') return [statusLabelOf(row)];
+    if (col === 'lines') { const list = Array.from(new Set(row.lines.map(line => (line.cell && line.cell.v) || EMPTY_VALUE))); return list.length ? list : [EMPTY_VALUE]; }
+    const cell = row.cells[col];
+    if (!cell) return [EMPTY_VALUE];
+    if (cell.v == null || cell.v === '') {
+      if (col === 'inst' && cell.none) return ['sans instance'];
+      if (col === 'inst' && cell.pending) return [instancePending(cell)];
+      return [EMPTY_VALUE];
+    }
+    return [String(shownValue(col, cell.v))];
+  }
+  function colPass(row, except) {
+    const cols = viewColumns();
+    return Object.keys(state.colHide).every(col => {
+      const hide = state.colHide[col];
+      if (col === except || !hide || !hide.size || !cols.includes(col)) return true;
+      return colValuesOf(row, col).some(value => !hide.has(value));
+    });
+  }
+  // Ordre d'une colonne : le statut suit STATUS_ORDER, une date l'ordre chronologique, le reste l'ordre alphabétique (chiffres à leur valeur) ; une case vide passe toujours en dernier.
+  const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+  function sortKeyOf(row, col) {
+    if (col === 'status') return STATUS_ORDER.indexOf(statusLabelOf(row));
+    if (col === 'lines') return row.lines.length ? String(row.lines[0].ope) : '';
+    const cell = row.cells[col];
+    return cell && cell.v != null ? String(cell.v) : '';
+  }
+  function sortedRows(rows) {
+    if (!state.sort || !viewColumns().includes(state.sort.col)) return rows;
+    const { col, dir } = state.sort, sign = dir === 'desc' ? -1 : 1;
+    const emptyKey = key => key === '' || key == null;
+    return rows.map((row, index) => ({ row, index, key: sortKeyOf(row, col) })).sort((a, b) => {
+      if (emptyKey(a.key) !== emptyKey(b.key)) return emptyKey(a.key) ? 1 : -1;
+      if (emptyKey(a.key)) return a.index - b.index;
+      const diff = typeof a.key === 'number' ? a.key - b.key : collator.compare(a.key, b.key);
+      return sign * diff || a.index - b.index;
+    }).map(item => item.row);
+  }
+  // Valeurs de la colonne avec le nombre de projets, parmi ceux que les autres filtres laissent voir ; les valeurs déjà masquées restent dans la liste (pour les remettre), même à 0.
+  function colValueCounts(col) {
+    const counts = new Map();
+    (state.table ? state.table.rows : []).filter(row => rowMatchesExcept(row, col)).forEach(row => colValuesOf(row, col).forEach(value => counts.set(value, (counts.get(value) || 0) + 1)));
+    (state.colHide[col] ? Array.from(state.colHide[col]) : []).forEach(value => { if (!counts.has(value)) counts.set(value, 0); });
+    const values = Array.from(counts.keys());
+    const order = (a, b) => {
+      if ((a === EMPTY_VALUE) !== (b === EMPTY_VALUE)) return a === EMPTY_VALUE ? 1 : -1;
+      if (col === 'status') return STATUS_ORDER.indexOf(a) - STATUS_ORDER.indexOf(b);
+      if (col === 'start' || col === 'end') return collator.compare(a.split('/').reverse().join('-'), b.split('/').reverse().join('-'));
+      return collator.compare(a, b);
+    };
+    return values.sort(order).map(value => ({ value, n: counts.get(value) }));
+  }
+  const colViewActive = () => !!state.sort || Object.keys(state.colHide).some(col => state.colHide[col].size && viewColumns().includes(col));
+  const colFilterCount = () => Object.keys(state.colHide).filter(col => state.colHide[col].size && viewColumns().includes(col)).length;
+  function colViewNote() {
+    if (!colViewActive()) return '';
+    const n = colFilterCount(), sort = state.sort ? `tri « ${esc(COL_LABELS[state.sort.col])} » ${state.sort.dir === 'asc' ? '▲' : '▼'}` : '';
+    const parts = [n ? plural(n, 'filtre de colonne', 'filtres de colonnes') : '', sort].filter(Boolean).join(' · ');
+    return ` · <button type="button" class="ih-link ih-colview" data-ih-colclear-all title="Retire le tri et les filtres des colonnes : tous les projets reviennent dans leur ordre d'origine">${parts} — effacer</button>`;
+  }
+  // L'en-tête d'une colonne : son titre et le ▾ (▲ ou ▼ quand elle est triée, en couleur quand elle est filtrée). Le dessin du ▾ est en CSS : le texte de l'en-tête ne change pas.
+  function thInner(col, label) {
+    const filtered = !!(state.colHide[col] && state.colHide[col].size), sorted = state.sort && state.sort.col === col ? state.sort.dir : '';
+    const hint = [sorted ? (sorted === 'asc' ? 'trié croissant' : 'trié décroissant') : '', filtered ? `${plural(state.colHide[col].size, 'valeur masquée', 'valeurs masquées')}` : ''].filter(Boolean).join(', ');
+    return `<span class="ih-th-t">${label}</span><button type="button" class="ih-th-btn${filtered ? ' is-filter' : ''}${sorted ? ' is-sort' : ''}" data-ih-colmenu="${col}"${sorted ? ` data-sort="${sorted}"` : ''} aria-haspopup="dialog" aria-expanded="${!!(state.colMenu && state.colMenu.col === col)}" aria-label="Trier ou filtrer la colonne ${esc(label)}${hint ? ' (' + hint + ')' : ''}" title="Trier ou filtrer cette colonne${hint ? ' : ' + hint : ''}"></button>`;
+  }
+  const colPopEl = () => $('ih-colpop');
+  // Les valeurs de la liste qui passent la recherche du champ de la fenêtre.
+  function colListed(col) {
+    const needle = L.normalize((state.colMenu && state.colMenu.search) || '');
+    return colValueCounts(col).filter(item => !needle || L.normalize(item.value).includes(needle));
+  }
+  function colListHtml(col) {
+    const hide = state.colHide[col] || new Set();
+    const items = colListed(col);
+    if (!items.length) return '<li class="ih-colpop-none">Aucune valeur ne correspond.</li>';
+    return items.map(item => `<li><label class="ih-colpop-item"><input type="checkbox" data-ih-colval="${esc(item.value)}"${hide.has(item.value) ? '' : ' checked'}><span class="ih-colpop-v">${esc(item.value)}</span><span class="ih-muted">${item.n}</span></label></li>`).join('');
+  }
+  function colPopHtml() {
+    const m = state.colMenu;
+    if (!m || state.phase !== 'ready' || !state.table || state.tab !== 'ubinvest' || !viewColumns().includes(m.col)) return '';
+    const col = m.col, label = COL_LABELS[col], date = col === 'start' || col === 'end';
+    const sorted = state.sort && state.sort.col === col ? state.sort.dir : '';
+    const total = colValueCounts(col).length, active = sorted || (state.colHide[col] && state.colHide[col].size);
+    const sortBtn = (dir, text) => `<button type="button" class="ih-colpop-sort${sorted === dir ? ' is-on' : ''}" data-ih-sort="${dir}" aria-pressed="${sorted === dir}">${dir === 'asc' ? '▲' : '▼'} ${text}</button>`;
+    return `<div class="ih-colpop" id="ih-colpop" role="dialog" aria-label="Trier et filtrer : ${esc(label)}">
+      <div class="ih-colpop-head"><strong>${esc(label)}</strong><button type="button" class="ih-drawer-x" data-ih-colmenu-close aria-label="Fermer">✕</button></div>
+      <div class="ih-colpop-sorts">${sortBtn('asc', date ? 'Plus ancien d\'abord' : col === 'status' ? 'Urgent d\'abord' : 'A → Z')}${sortBtn('desc', date ? 'Plus récent d\'abord' : col === 'status' ? 'Urgent en dernier' : 'Z → A')}</div>
+      ${total > 7 ? `<input type="search" class="ih-colpop-search" data-ih-colsearch placeholder="Chercher une valeur (${total})…" autocomplete="off" aria-label="Chercher une valeur de ${esc(label)}" value="${esc(m.search || '')}">` : ''}
+      <div class="ih-colpop-all"><button type="button" class="ih-link" data-ih-colall="all">Tout cocher</button><button type="button" class="ih-link" data-ih-colall="none">Tout décocher</button></div>
+      <ul class="ih-colpop-list" data-ih-collist>${colListHtml(col)}</ul>
+      <div class="ih-colpop-foot"><span class="ih-muted">Décoché = masqué. Rien n'est exclu de l'écriture.</span>${active ? `<button type="button" class="ih-link" data-ih-colclear>Effacer ici</button>` : ''}</div>
+    </div>`;
+  }
+  function placeColPop() {
+    const el = colPopEl(), root = $('ih-root');
+    if (!el || !root || !state.colMenu) return;
+    const anchor = Array.from(root.querySelectorAll('[data-ih-colmenu]')).find(item => item.getAttribute('data-ih-colmenu') === state.colMenu.col);
+    if (!anchor || !anchor.getBoundingClientRect) return;
+    const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
+    let top = r.bottom + 6;
+    if (top + h > vh - 12) top = r.top - h - 6 >= 12 ? r.top - h - 6 : Math.max(12, vh - h - 12);
+    el.style.left = Math.max(12, Math.min(r.left - 12, vw - w - 12)) + 'px';
+    el.style.top = top + 'px';
+  }
+  function closeColMenu() {
+    if (!state.colMenu) return;
+    state.colMenu = null;
+    const el = colPopEl(); if (el) el.remove();
+    const root = $('ih-root'); if (root) root.querySelectorAll('[data-ih-colmenu]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
+  }
+  function toggleColMenu(col) {
+    if (state.colMenu && state.colMenu.col === col) { closeColMenu(); return; }
+    state.colMenu = { col, search: '' };
+    state.editing = null; state.editDraft = null;
+    render();
+    const input = colPopEl() && colPopEl().querySelector('[data-ih-colsearch]'); if (input) input.focus();
+  }
+  function setSort(col, dir) {
+    state.sort = state.sort && state.sort.col === col && state.sort.dir === dir ? null : { col, dir };
+    saveView(); render();
+  }
+  function setColHidden(col, values, hidden) {
+    const hide = state.colHide[col] || (state.colHide[col] = new Set());
+    values.forEach(value => { if (hidden) hide.add(value); else hide.delete(value); });
+    if (!hide.size) delete state.colHide[col];
+    saveView();
+  }
+  function clearColView(col) {
+    if (col) { delete state.colHide[col]; if (state.sort && state.sort.col === col) state.sort = null; }
+    else { state.colHide = {}; state.sort = null; }
+    saveView(); render();
+  }
+  // Rend la fenêtre redessinée à l'identique (la page est refaite à chaque choix) : même liste défilée au même endroit, même case au clavier.
+  function keepColPop(redraw) {
+    const list = colPopEl() && colPopEl().querySelector('[data-ih-collist]'), top = list ? list.scrollTop : 0;
+    const search = colPopEl() && colPopEl().querySelector('[data-ih-colsearch]'), hadFocus = search && document.activeElement === search;
+    const focused = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-ih-colval') : null;
+    redraw();
+    const again = colPopEl();
+    if (!again) return;
+    const nextList = again.querySelector('[data-ih-collist]'); if (nextList) nextList.scrollTop = top;
+    if (hadFocus) { const input = again.querySelector('[data-ih-colsearch]'); if (input) { input.focus(); try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) { /* champ sans sélection */ } } }
+    else if (focused != null) { const box = Array.from(again.querySelectorAll('[data-ih-colval]')).find(item => item.getAttribute('data-ih-colval') === focused); if (box) box.focus(); }
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -1410,14 +1596,14 @@
   }
 
   function tableHtml() {
-    const visible = state.table.rows.filter(rowMatches);
-    const head = `<th class="s1">Statut</th><th class="s2">Projet</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${label}</th>`).join('')}<th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>Lignes OPE · structure</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const visible = sortedRows(state.table.rows.filter(rowMatches));
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${thInner(kind, label)}</th>`).join('')}<th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? 'Aucun projet ne correspond à ce filtre.' : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (colFilterCount() ? 'Aucun projet ne correspond aux filtres de colonnes. <button type="button" class="ih-link" data-ih-colclear-all>Effacer les filtres et le tri</button>' : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 980 : 852) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
@@ -1937,7 +2123,7 @@
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
   function stripHtml() {
@@ -1953,6 +2139,8 @@
     renderBody();
     const root = $('ih-root'), pop = root ? bilanPopHtml() : '';
     if (pop) { root.insertAdjacentHTML('beforeend', pop); placeBilanPop(); }
+    const colPop = root ? colPopHtml() : '';
+    if (colPop) { root.insertAdjacentHTML('beforeend', colPop); placeColPop(); }
   }
   function renderBody() {
     const root = $('ih-root');
@@ -2451,6 +2639,11 @@
       state.editing = null; render();
       return;
     }
+    if (target.matches('[data-ih-colval]') && state.colMenu) { // une case de la fenêtre de colonne : coché = affiché, décoché = masqué
+      const col = state.colMenu.col, value = target.getAttribute('data-ih-colval'), hidden = !target.checked;
+      keepColPop(() => { setColHidden(col, [value], hidden); render(); });
+      return;
+    }
     if (target.matches('[data-ih-in]') && target.closest('.ih-edit')) {
       editChanged(target); // 30/11/2026 : un choix dans le panneau d'édition ne s'applique qu'au clic sur Valider
     } else if (target.matches('[data-ih-in]')) {
@@ -2477,6 +2670,11 @@
   function onInput(event) {
     if (event.target.matches && event.target.matches('[data-ih-in]') && event.target.closest('.ih-edit')) { editChanged(event.target); return; }
     if (event.target.id === 'ih-search') { state.search = event.target.value; state._refocus = 'ih-search'; render(); }
+    if (event.target.matches && event.target.matches('[data-ih-colsearch]') && state.colMenu) { // la recherche d'une valeur ne redessine que la liste de la fenêtre
+      state.colMenu.search = event.target.value;
+      const list = colPopEl() && colPopEl().querySelector('[data-ih-collist]');
+      if (list) list.innerHTML = colListHtml(state.colMenu.col);
+    }
   }
 
   function goToNextAnomaly() {
@@ -2514,6 +2712,7 @@
     if (!target.closest('.ih-vol')) closeDrawers();
     if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
+    if (state.colMenu && !target.closest('.ih-colpop') && !target.closest('[data-ih-colmenu]')) closeColMenu();
     if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
@@ -2536,6 +2735,17 @@
     // « Plus tard » : le bouton est DANS la cellule Statut (qui ouvre un panneau au clic) ; il agit seul, sans ouvrir le panneau.
     const laterEl = target.closest('[data-ih-later], [data-ih-unlater]');
     if (laterEl) { if (laterEl.hasAttribute('data-ih-later')) setLater(laterEl.getAttribute('data-ih-later'), true); else setLater(laterEl.getAttribute('data-ih-unlater'), false); return; }
+    // Tri et filtres par colonne (03/12/2026) : le ▾ de l'en-tête ouvre la fenêtre ; ses boutons agissent tout de suite (rien à valider : une préférence d'affichage).
+    const colBtn = target.closest('[data-ih-colmenu]');
+    if (colBtn) { toggleColMenu(colBtn.getAttribute('data-ih-colmenu')); return; }
+    if (target.closest('[data-ih-colmenu-close]')) { closeColMenu(); return; }
+    if (state.colMenu) {
+      const col = state.colMenu.col, sortBtn = target.closest('[data-ih-sort]'), allBtn = target.closest('[data-ih-colall]');
+      if (sortBtn) { keepColPop(() => setSort(col, sortBtn.getAttribute('data-ih-sort'))); return; }
+      if (allBtn) { const values = colListed(col).map(item => item.value), hide = allBtn.getAttribute('data-ih-colall') === 'none'; keepColPop(() => { setColHidden(col, values, hide); render(); }); return; }
+      if (target.closest('[data-ih-colclear]')) { keepColPop(() => clearColView(col)); return; }
+    }
+    if (target.closest('[data-ih-colclear-all]')) { clearColView(null); return; }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
       // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.
@@ -2619,7 +2829,7 @@
     else if (button.id === 'ih-upload-cancel') { state.upload = null; render(); }
     else if (button.id === 'ih-next') goToNextAnomaly();
     else if (button.id === 'ih-write') { closeWriteModal(); write(); }
-    else if (button.hasAttribute('data-ih-tab')) { state.tab = button.getAttribute('data-ih-tab') === 'bo' ? 'bo' : 'ubinvest'; state.editing = null; state.undo = null; render(); }
+    else if (button.hasAttribute('data-ih-tab')) { state.tab = button.getAttribute('data-ih-tab') === 'bo' ? 'bo' : 'ubinvest'; state.editing = null; state.colMenu = null; state.undo = null; render(); }
     else if (button.hasAttribute('data-ih-kids')) { state.showKids = !state.showKids; state.editing = null; state.tools = false; render(); }
     else if (button.hasAttribute('data-ih-filter')) { const f = button.getAttribute('data-ih-filter'); state.filter = state.filter === f ? 'all' : f; state.editing = null; render(); }
     else if (button.id === 'ih-fd-pick') ensureDetailInput().click();
@@ -2638,6 +2848,7 @@
 
   function onKeydown(event) {
     if (event.key === 'Escape' && state.colsMenu) { closeCols(); return; }
+    if (event.key === 'Escape' && state.colMenu) { event.preventDefault(); closeColMenu(); return; }
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
     else if (event.key === 'Escape' && state.info && !state.editing) { event.preventDefault(); closeInfo(); }
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
@@ -2668,8 +2879,8 @@
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('[data-ih-drag]') && !event.target.closest('button')) { resetEditPos(); return; } });
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('.ih-edit select, .ih-edit [data-ih-quick]')) applyEdit(); });
     root.addEventListener('ss-layout', () => { if (state.editing) placeEditPanel(); }); // une liste de recherche s'ouvre ou se réduit : le panneau change de hauteur
-    root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); }, true);
-    global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); });
+    root.addEventListener('scroll', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); if (state.colMenu) placeColPop(); }, true);
+    global.addEventListener('resize', () => { if (state.editing) placeEditPanel(); if (state.info) placeBubble(); if (state.colMenu) placeColPop(); });
   }
 
   async function open() {

@@ -67,7 +67,7 @@
 
 .ih-grid { overflow:auto; max-height:calc(100vh - 250px); min-height:200px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
 table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1040px; table-layout:fixed; font-size:13px; }
-.ih-t th:nth-child(3) { width:116px; } .ih-t th:nth-child(4) { width:116px; } .ih-t th:nth-child(5), .ih-t th:nth-child(6) { width:94px; } .ih-t th:nth-child(7) { width:150px; }
+.ih-t th:nth-child(3) { width:116px; } .ih-t th:nth-child(4) { width:132px; } .ih-t th:nth-child(5), .ih-t th:nth-child(6) { width:94px; } .ih-t th:nth-child(7) { width:164px; }
 .ih-t td:nth-child(3), .ih-t td:nth-child(5), .ih-t td:nth-child(6) { white-space:nowrap; }
 /* 01/12/2026 (Antoine : « on dirait que tu as cassé des trucs, ça ne ressemblait pas à ça avant ») : la colonne « Instance » (30/11) se partageait le reste de la largeur à parts égales avec « Lignes OPE · structure », qui perdait la moitié
    de sa place (chips hautes de 5 lignes). L'instance garde une largeur fixe, et le tableau ne descend plus sous la largeur qui laisse ~300 px aux lignes OPE (un défilement horizontal plutôt que des lignes plus hautes). */
@@ -494,3 +494,35 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .is-later { color:#6d4aad; }
 .ih-later-btn { margin-left:4px; padding:0 6px; height:20px; line-height:18px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font-size:11px; cursor:pointer; vertical-align:middle; }
 .ih-later-btn:hover { color:#6d4aad; border-color:#6d4aad; }
+
+/* Tri et filtres par colonne (03/12/2026) : un petit ▾ dans l'en-tête (aucune ligne de plus ; le dessin est en CSS, le texte de l'en-tête ne change pas). Il devient ▲ ou ▼ quand la colonne est triée et prend la couleur
+   d'accent, avec un point, quand elle est filtrée. La fenêtre est en position fixe, posée sous le ▾ (elle ne change la hauteur de rien). */
+.ih-t th { padding-right:28px; }
+.ih-t th.ih-th-x { padding-right:10px; }
+.ih-t th .ih-th-t { display:block; overflow:hidden; text-overflow:ellipsis; }
+.ih-th-btn { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--text-faint); cursor:pointer; font:inherit; line-height:20px; text-align:center; }
+.ih-th-btn::before { content:'▾'; font-size:12px; }
+.ih-th-btn[data-sort="asc"]::before { content:'▲'; font-size:9px; }
+.ih-th-btn[data-sort="desc"]::before { content:'▼'; font-size:9px; }
+.ih-th-btn:hover, .ih-th-btn[aria-expanded="true"] { background:var(--accent-soft); color:var(--accent); }
+.ih-th-btn.is-sort, .ih-th-btn.is-filter { color:var(--accent); }
+.ih-th-btn.is-filter { background:var(--accent-soft); }
+.ih-th-btn.is-filter::after { content:''; position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.ih-colpop { position:fixed; z-index:125; box-sizing:border-box; width:276px; max-height:min(72vh,480px); display:flex; flex-direction:column; gap:8px; padding:10px 12px 10px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:0 12px 36px rgba(10,14,24,.28); font-size:13px; text-transform:none; letter-spacing:0; font-weight:400; }
+.ih-colpop-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.ih-colpop-head strong { font-size:14px; font-weight:800; }
+.ih-colpop-head .ih-drawer-x { width:26px; height:26px; font-size:14px; }
+.ih-colpop-sorts { display:flex; gap:6px; }
+.ih-colpop-sort { flex:1; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
+.ih-colpop-sort:hover { border-color:var(--accent); color:var(--accent); }
+.ih-colpop-sort.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.ih-colpop-search { box-sizing:border-box; width:100%; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; }
+.ih-colpop-all { display:flex; gap:14px; font-size:12px; }
+.ih-colpop-list { list-style:none; margin:0; padding:2px 0; min-height:0; overflow-y:auto; border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
+.ih-colpop-item { display:flex; align-items:center; gap:8px; padding:5px 4px; border-radius:6px; cursor:pointer; }
+.ih-colpop-item:hover { background:var(--surface-sunken); }
+.ih-colpop-v { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ih-colpop-none { padding:8px 4px; color:var(--text-muted); }
+.ih-colpop-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; }
+.ih-colview { white-space:normal; text-align:left; }
+.ih-colpop-foot .ih-link { white-space:nowrap; }
