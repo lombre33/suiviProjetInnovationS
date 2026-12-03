@@ -89,6 +89,8 @@
       // Grands programmes d'un point (01/12/2026, pastille discrète de la ligne) : une liste de références vers `Grands_Programmes` (InnovationS, PUI…), jamais du texte. Créée par ensureSchema
       // SEULEMENT quand cette table existe dans le document (une référence vers une table absente ferait refuser toute la création).
       // Commentaires de la cellule op sur un point (01/12/2026, étape « Cellule op ») : une seconde zone de texte par point, à côté des notes de l'ordre du jour (qui restent en lecture seule dans l'étape).
+      // Point « en option » (03/12/2026, demande d'Antoine) : ni horaire ni durée comptée, affiché tout en bas de l'ordre du jour. Une case à cocher créée par le widget (type Bool), pas de table en plus.
+      col('En_option', 'Bool', { description: "Point en option : il n'a pas d'horaire ni de durée comptée dans l'ordre du jour, et s'affiche en bas de la liste, après les points chronométrés (case posée depuis le bouton « horloge barrée » de la ligne ou en glissant le point sous « En option », page Instances). Sans effet sur un sous-point : il suit son point." }),
       col('Notes_cellule_op', 'Text', { description: "Commentaires de la cellule op sur ce point de l'ordre du jour (texte libre, saisi dans l'étape « Cellule op » de la page Instances). Internes : ils ne sont pas envoyés aux invités. Les notes de l'ordre du jour sont dans la colonne Notes." }),
       col(PROG_COL, 'RefList:' + PROG_TABLE, { display: { column: 'Nom' }, description: "Grand(s) programme(s) auquel ce point de l'ordre du jour est rattaché (table Grands programmes ; un point peut en avoir plusieurs, par exemple PUI et InnovationS). Posé par la petite pastille de la ligne dans la page Instances, qui permet aussi de classer l'ordre du jour par programme." })
     ] },
@@ -387,13 +389,17 @@
       const rows = (pointsBy[row.id] || []).slice().sort((a, b) => (Number(a.Ordre) || 0) - (Number(b.Ordre) || 0) || a.id - b.id).map(p => ({
         id: p.id, ordre: Number(p.Ordre) || 0, titre: text(p.Titre), nature: L.choiceKey(C.nature, p.Nature, 'discussion'),
         duree: Number(p.Duree_min) || 0, projets: refList(p.Projets), invites: refList(p.Invites), presentateurs: refList(p.Presentateurs),
-        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), celluleOp: text(p.Notes_cellule_op), grands: refList(p[PROG_COL]), subs: []
+        lienType: L.choiceKey(C.lien, p.Lien_type, ''), lien: text(p.Lien), parent: refId(p.Parent), lieA: refId(p.Lie_a), notes: text(p.Notes), celluleOp: text(p.Notes_cellule_op), grands: refList(p[PROG_COL]), subs: [],
+        option: p.En_option === true || p.En_option === 1 || p.En_option === 'true'
       }));
       // Les sous-points (Parent renseigné) se rangent sous leur point ; un parent absent, ou qui est lui-même un sous-point, laisse la ligne au premier niveau.
       const rowById = {}; rows.forEach(r => { rowById[r.id] = r; });
       const isSub = r => !!r.parent && !!rowById[r.parent] && !rowById[r.parent].parent && r.parent !== r.id;
       rows.filter(isSub).forEach(r => rowById[r.parent].subs.push(r));
-      const points = rows.filter(r => !isSub(r));
+      // Un sous-point n'a pas d'état « option » propre (il suit son point) ; au premier niveau, les points en option passent APRÈS les autres (leur ordre relatif est gardé).
+      rows.filter(isSub).forEach(r => { r.option = false; });
+      const topRows = rows.filter(r => !isSub(r));
+      const points = topRows.filter(r => !r.option).concat(topRows.filter(r => r.option));
       const guests = (guestsBy[row.id] || []).map(g => ({
         id: g.id, personneId: refId(g.Personne), origine: L.choiceKey(C.origine, g.Origine, 'permanent'),
         ecritLe: L.gristDateToIso(g.Ecrit_le), passageLe: L.gristDateToIso(g.Passage_envoye_le), passageHeure: text(g.Passage_envoye_heure).trim(),

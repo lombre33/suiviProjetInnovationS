@@ -1209,6 +1209,24 @@
       assertEqual(qa('[data-act="recap-tri"]').length, 2);
     });
 
+    it('point en option (03/12/2026) : dernier de sa séance, « option » à la place de l\'heure et de la durée (Compact comme Détail), la charge de la séance ne le compte pas', async function () {
+      await openRecap();
+      const load = () => text('.in-rcard.in-rch .in-rcload');
+      const before = load();
+      await recapSetup({ rows: d => { d.Instance_Points.find(p => p.id === 1).En_option = true; } }); // rechargé : le récap reste ouvert (réglages retenus)
+      if (q('[data-act="recap-open"]')) click('recap-open');
+      assertDeepEqual(leftIds().slice(0, 3), [2, 3, 1], 'CTO n°14 : le point en option passe en dernier');
+      assertTrue(ptBtn(1).classList.contains('in-opt'), 'ligne repérée');
+      assertEqual(ptBtn(1).querySelector('.in-rcd').textContent, 'option', 'Compact : « option » à la place de la durée');
+      assertTrue(ptBtn(1).title.indexOf('En option (sans horaire)') >= 0, ptBtn(1).title);
+      assertFalse(ptBtn(2).classList.contains('in-opt'));
+      assertTrue(load() !== before, 'la charge de la séance n\'est plus la même : le point en option (10 min) ne compte pas (' + before + ' → ' + load() + ')');
+      click('recap-dens', { v: 'detail' });
+      assertEqual(ptBtn(1).querySelector('.in-rct strong').textContent, 'option', 'Détail : « option » à la place de l\'heure');
+      assertEqual(ptBtn(1).querySelector('.in-rcd').textContent, '', 'et pas de durée');
+      assertEqual(ptBtn(2).querySelector('.in-rct strong').textContent, '09:30', 'les autres points commencent plus tôt : le point en option ne décale rien');
+    });
+
     it('un tri « programme » retenu mais sans table de programmes se lit comme Heure, sans erreur', async function () {
       await recapSetup();
       await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_recap: '{"v":2,"actif":true,"horizon":6,"dens":"compact","tri":"programme"}' }]]);

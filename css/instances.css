@@ -205,6 +205,25 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-pts.in-dragon>.in-dropend{height:40px;margin-top:0;border:2px dashed var(--border2);display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:11.5px;font-weight:700}
 .in-pts.in-dragon>.in-dropend::before{content:"Déposer ici pour mettre en dernier"}
 .in-pts>.in-dropend.in-drop-after{border-color:var(--accent);background:var(--accent-s);color:var(--accent-h);box-shadow:none}
+/* Glisser un point sur un autre = en faire un sous-point, et points « en option » (03/12/2026). Rien ne grandit : le centre d'une ligne s'entoure (étiquette posée à cheval sur son bord haut, comme la pastille de
+   programme), l'intitulé « En option » n'existe que lorsqu'un point l'est, et les zones de dépôt du bas ne prennent de la place que pendant un glissement. */
+.in-pt.in-drop-in,.in-pt.in-drop-no,.in-grph.in-drop-in{outline:2px solid var(--accent);outline-offset:-2px}
+.in-pt.in-drop-in,.in-grph.in-drop-in{background:var(--accent-s)}
+.in-pt.in-drop-in::after,.in-pt.in-drop-no::after{content:"Devient sous-point de ce point";position:absolute;right:46px;top:-10px;z-index:3;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;line-height:19px;pointer-events:none}
+.in-pt.in-drop-no{outline-color:#b3261e}
+.in-pt.in-drop-no::after{content:attr(data-hint);background:#b3261e}
+.in-pts.in-dragon>.in-dropopt::before{content:"Déposer ici pour mettre en option (sans horaire)"}
+.in-pts>.in-dropopt.in-drop-after{border-color:var(--accent);background:var(--accent-s);color:var(--accent-h);box-shadow:none}
+.in-pt.in-opt{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed;background:var(--surface)}
+.in-ptime.in-opt>b{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
+.in-pdur.in-nodur{justify-content:center;opacity:.55}
+.in-mt.in-opt,.in-cotime.in-opt b{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
+.in-pt>.in-opttog{position:absolute;top:-10px;left:54px;z-index:2;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 9px 0 6px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;opacity:0;transition:opacity .1s;box-shadow:0 1px 2px rgba(20,28,46,.14)}
+.in-pt:hover>.in-opttog,.in-pt:focus-within>.in-opttog,.in-pt>.in-opttog.in-on{opacity:1}
+.in-pt>.in-opttog:hover{background:var(--sunken);color:var(--text)}
+.in-pt>.in-opttog.in-on{background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}
+.in-grph.in-optgh{margin-top:14px;padding-top:9px;border-top:1px dashed var(--border2)}
+.in-optgh .in-optnote{margin-left:4px;font-size:11.5px;font-weight:600;letter-spacing:0;text-transform:none}
 .in-grip{display:inline-flex;align-items:center}
 .in-gripbtn{display:inline-flex;align-items:center;justify-content:center;width:16px;height:30px;cursor:grab;border-radius:6px;color:var(--muted)}
 .in-gripbtn:hover{background:var(--sunken);color:var(--text)}
@@ -641,6 +660,8 @@ select.in-inp{padding-right:28px}
 .in-rct{display:flex;flex-direction:column;align-items:flex-start;width:40px;flex:none;line-height:1.2}
 .in-rct strong{font-size:12.5px}
 .in-rct span{font-size:11px;color:var(--muted);font-weight:600}
+.in-rcp.in-opt .in-rct strong,.in-rcp.in-opt .in-rcd{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
+.in-rcp.in-opt{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed}
 .in-rctt{flex:1 1 40%;min-width:0;font-size:13px;line-height:1.3;font-weight:700;overflow-wrap:anywhere}
 .in-rctt.in-ph,.in-rclt.in-ph{color:var(--muted);font-weight:500;font-style:italic}
 .in-rctags{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;flex:0 1 auto;min-width:0;max-width:62%}

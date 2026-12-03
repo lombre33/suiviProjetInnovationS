@@ -177,13 +177,17 @@
   const subsTotal = p => (p.subs || []).reduce((t, q) => t + (Number(q.duree) || 0), 0);
   const subsAllFilled = p => (p.subs || []).length > 0 && p.subs.every(q => Number(q.duree) > 0);
   const dureeOf = p => (subsAllFilled(p) ? subsTotal(p) : Number(p.duree) || 0);
+  // Points « en option » (Antoine, 03/12/2026 : « certains points seront en option, donc pas de timing, ils apparaissent en bas ») : ils passent APRÈS tous les autres, n'ont ni horaire ni durée
+  // comptée (début = fin = la fin du dernier point chronométré, `option: true`) et ne retardent rien. Leur durée saisie n'est jamais effacée : elle revient si le point redevient chronométré.
+  const isOption = p => !!(p && p.option);
   function schedule(points, startMin) {
     let t = startMin || 0;
-    return points.map(p => {
+    const timed = points.filter(p => !isOption(p)).map(p => {
       const start = t;
       t += dureeOf(p);
       return { p, start, end: t };
     });
+    return timed.concat(points.filter(isOption).map(p => ({ p, start: t, end: t, option: true })));
   }
   // Sous-points (11/2026) : un point peut porter des sous-points (même forme, `p.subs`), repliés par défaut dans la page. Le premier
   // sous-point commence avec le parent, chacun suit le précédent. `top` = les points de l'ordre du jour (comme `schedule`), chaque
@@ -195,10 +199,11 @@
     top.forEach(row => {
       all.push(row);
       let t = row.start;
-      row.subRows = (row.p.subs || []).map(sp => { const start = t; t += Number(sp.duree) || 0; return { p: sp, start, end: t, parentId: row.p.id, sub: true }; });
+      // Sous-points d'un point en option : eux non plus n'ont pas d'horaire (ils suivent leur point).
+      row.subRows = (row.p.subs || []).map(sp => { const start = t; if (!row.option) t += Number(sp.duree) || 0; return Object.assign({ p: sp, start, end: t, parentId: row.p.id, sub: true }, row.option ? { option: true } : {}); });
       row.subTotal = t - row.start;
-      row.subAll = subsAllFilled(row.p);
-      row.subOver = row.subRows.length && !row.subAll ? Math.max(0, row.subTotal - (Number(row.p.duree) || 0)) : 0;
+      row.subAll = !row.option && subsAllFilled(row.p);
+      row.subOver = row.subRows.length && !row.subAll && !row.option ? Math.max(0, row.subTotal - (Number(row.p.duree) || 0)) : 0;
       row.subRows.forEach(r => all.push(r));
     });
     return { top, all };
@@ -232,6 +237,92 @@
     groups.push({ id: 0, grand: null, rows: sched.filter(r => !first(r)) });
     return groups.filter(g => g.rows.length);
   }
+  // --- Ordre du jour : glisser-déposer entre niveaux et points en option (Antoine, 03/12/2026) ---
+  // « Glisser un point pour le passer en sous-point ou en point classique, et inversement » ; « certains points seront en option : pas de timing, ils apparaissent en bas ».
+  // Logique pure : `points` = les points de la séance dans l'ordre d'affichage (chronométrés, puis ceux en option), chacun avec ses sous-points dans `subs` (modèle de instances-data.js :
+  // id, ordre, duree, option, subs). Rend { ok, reason, noop, updates: [{ id, fields }], durations } ; `fields` porte les colonnes Grist à écrire (Ordre, Parent, En_option, Duree_min), SEULEMENT
+  // celles qui changent. Le rendu, l'écriture groupée et l'annulation sont dans page-instances.js.
+  //   cible { kind: 'before' | 'after', id }  : à côté d'un point (premier niveau) ou d'un sous-point (le point glissé rejoint alors les sous-points de ce même point) ;
+  //         { kind: 'in', id }                : devient le DERNIER sous-point de ce point ;
+  //         { kind: 'option', where: 'start' | 'end' } : passe en option (premier ou dernier des points en option) ; { kind: 'end' } : dernier des points chronométrés.
+  // Règles : deux niveaux seulement (un point qui porte des sous-points ne devient pas sous-point : reason 'subs') ; un sous-point n'a jamais d'état « option » propre (il suit son point : la colonne est
+  // remise à faux) ; un sous-point promu sans durée reçoit 15 min (un point chronométré en a besoin) ; `durations` = les points dont la durée EFFECTIVE change (celle du point qui reçoit ou perd des sous-points :
+  // il prend le total de ses sous-points quand tous en ont une, voir dureeOf), pour le dire dans le message d'annulation.
+  const DEFAULT_POINT_MIN = 15;
+  const ordreOf = p => Number(p.ordre) || 0;
+  function planPlacement(points, fromId, target) {
+    const from = Number(fromId), t = target || {}, top = points || [];
+    const find = id => { let found = null, parent = null; top.forEach(p => { if (p.id === Number(id)) found = p; (p.subs || []).forEach(q => { if (q.id === Number(id)) { found = q; parent = p; } }); }); return found ? { p: found, parent } : null; };
+    const me = find(from); if (!me) return { ok: false, reason: 'unknown' };
+    const src = me.p, srcParent = me.parent, hasSubs = !srcParent && (src.subs || []).length > 0;
+    const without = list => list.filter(p => p.id !== from);
+    let dest; // { parent: point | null, list: ses frères sans le point glissé, index, option }
+    if (t.kind === 'in') {
+      const to = find(t.id); if (!to || to.parent || to.p.id === from) return { ok: false, reason: 'target' };
+      if (hasSubs) return { ok: false, reason: 'subs' };
+      const list = without(to.p.subs || []);
+      dest = { parent: to.p, list, index: list.length, option: false };
+    } else if (t.kind === 'option') {
+      const list = without(top), first = list.findIndex(p => p.option);
+      dest = { parent: null, list, index: t.where === 'start' ? (first < 0 ? list.length : first) : list.length, option: true };
+    } else if (t.kind === 'end') {
+      const list = without(top);
+      dest = { parent: null, list, index: list.filter(p => !p.option).length, option: false };
+    } else {
+      const to = find(t.id); if (!to || to.p.id === from || (to.parent && to.parent.id === from)) return { ok: false, reason: 'target' };
+      if (to.parent) {
+        if (hasSubs) return { ok: false, reason: 'subs' };
+        const list = without(to.parent.subs || []), j = list.findIndex(q => q.id === to.p.id);
+        dest = { parent: to.parent, list, index: t.kind === 'after' ? j + 1 : j, option: false };
+      } else {
+        const list = without(top), j = list.findIndex(q => q.id === to.p.id);
+        dest = { parent: null, list, index: t.kind === 'after' ? j + 1 : j, option: !!to.p.option };
+      }
+    }
+    const inserted = dest.list.slice(); inserted.splice(dest.index, 0, src);
+    // Premier niveau : les points chronométrés d'abord, puis ceux en option (l'ordre relatif de chacun est conservé).
+    const isOpt = p => (p.id === from ? dest.option : !!p.option);
+    const finalList = dest.parent ? inserted : inserted.filter(p => !isOpt(p)).concat(inserted.filter(isOpt));
+    const byId = {}, put = (id, f) => { byId[id] = Object.assign(byId[id] || {}, f); };
+    finalList.forEach((p, k) => { if (ordreOf(p) !== k + 1) put(p.id, { Ordre: k + 1 }); });
+    const newParent = dest.parent ? dest.parent.id : 0, oldParent = srcParent ? srcParent.id : 0;
+    if (newParent !== oldParent) {
+      put(from, { Parent: newParent });
+      (srcParent ? srcParent.subs : top).filter(p => p.id !== from).forEach((p, k) => { if (ordreOf(p) !== k + 1) put(p.id, { Ordre: k + 1 }); }); // l'ancienne fratrie se resserre
+    }
+    if (dest.parent) { if (src.option) put(from, { En_option: false }); }
+    else {
+      if (!!src.option !== dest.option) put(from, { En_option: dest.option });
+      if (srcParent && !dest.option && !(Number(src.duree) > 0)) put(from, { Duree_min: DEFAULT_POINT_MIN });
+    }
+    // Durées effectives qui changent : le point qui reçoit le sous-point et celui qui le perd (sauf s'il est en option : pas de durée comptée).
+    const durations = [];
+    const effect = (parent, subsAfter) => {
+      if (!parent || parent.option) return;
+      const before = dureeOf(parent), after = dureeOf({ duree: parent.duree, subs: subsAfter });
+      if (before !== after) durations.push({ id: parent.id, titre: parent.titre, from: before, to: after });
+    };
+    if (newParent !== oldParent) { effect(dest.parent, finalList); effect(srcParent, without(srcParent ? srcParent.subs : [])); }
+    const updates = Object.keys(byId).map(id => ({ id: Number(id), fields: byId[id] }));
+    return { ok: true, noop: !updates.length, updates, durations, nested: !!dest.parent && newParent !== oldParent, promoted: !dest.parent && !!srcParent, optionChanged: !dest.parent && !!src.option !== dest.option, parentId: newParent, option: dest.option, point: src };
+  }
+  // Passer un point (premier niveau) en option, ou le rendre chronométré (bouton de la ligne) : en option il devient le dernier des points en option, rétabli il devient le dernier des points
+  // chronométrés. Un sous-point n'a pas d'état « option » propre (reason 'sub').
+  function planOption(points, id, on) {
+    const top = points || [], p = top.find(q => q.id === Number(id));
+    if (!p) return { ok: false, reason: 'sub' };
+    if (!!p.option === !!on) return { ok: true, noop: true, updates: [], option: !!on, point: p };
+    const rest = top.filter(q => q.id !== p.id), timed = rest.filter(q => !q.option), opts = rest.filter(q => q.option);
+    const list = on ? timed.concat(opts, [p]) : timed.concat([p], opts);
+    const updates = [];
+    list.forEach((q, k) => {
+      const f = {};
+      if (ordreOf(q) !== k + 1) f.Ordre = k + 1;
+      if (q.id === p.id) { f.En_option = !!on; if (!on && !(dureeOf(p) > 0)) f.Duree_min = DEFAULT_POINT_MIN; }
+      if (Object.keys(f).length) updates.push({ id: q.id, fields: f });
+    });
+    return { ok: true, noop: false, updates, optionChanged: true, option: !!on, point: p };
+  }
   // Étape « Cellule op » : ce que la ligne de résumé et le jalon de la vue d'ensemble comptent, sur tous les points ET sous-points (`rows` = lignes à plat de scheduleWithSubs).
   // lines : lignes ; withNotes : lignes dont l'ordre du jour porte une note ; withComment : lignes qui ont un commentaire de la cellule op (un texte vide ou d'espaces ne compte pas).
   function celluleStats(rows) {
@@ -251,6 +342,7 @@
   function computeConflicts(sched, guestsById, nameOf) {
     const out = {};
     sched.forEach(row => {
+      if (row.option) return; // un point en option n'a pas d'horaire : aucun conflit de disponibilité
       row.p.invites.forEach(gid => {
         const guest = guestsById[gid];
         const msg = guestClash(guest, row.start, row.end, guest ? nameOf(guest.personneId) : '');
@@ -262,7 +354,7 @@
   // Premier horaire où l'invité est attendu (le plus tôt, sous-points compris : `sched` peut être le tableau à plat de scheduleWithSubs).
   function firstStartOf(sched, guestId) {
     let best = null;
-    sched.forEach(r => { if (r.p.invites.indexOf(guestId) >= 0 && (best === null || r.start < best)) best = r.start; });
+    sched.forEach(r => { if (!r.option && r.p.invites.indexOf(guestId) >= 0 && (best === null || r.start < best)) best = r.start; }); // les points en option n'ont pas d'horaire de passage
     return best === null ? '' : hhmm(best);
   }
   // 'none' (aucun point : pas d'horaire) | 'todo' | 'sent' | 'stale' (l'horaire a bougé depuis l'envoi)
@@ -343,7 +435,7 @@
       const nSubOver = sched.filter(r => r.subOver > 0).length;
       return [
         { ok: seance.points.length > 0, text: 'Au moins un point' },
-        { ok: seance.points.every(p => String(p.titre).trim() && dureeOf(p) > 0), text: 'Un titre et une durée pour chaque point' },
+        { ok: seance.points.every(p => String(p.titre).trim() && (isOption(p) || dureeOf(p) > 0)), text: 'Un titre et une durée pour chaque point' },
         { warn: true, chip: true, ok: nconf === 0, text: plural(nconf, 'point en conflit de disponibilité', 'points en conflit de disponibilité') },
         { warn: true, ok: nSubOver === 0, text: plural(nSubOver, 'point dont les sous-points durent plus que lui', 'points dont les sous-points durent plus qu\'eux') },
         { warn: true, ok: end <= lim, text: 'Fin prévue ' + hhmm(end) + ', après la fin de l\'instance (' + hhmm(lim) + ')' }
@@ -525,7 +617,7 @@
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
     toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
-    schedule, scheduleWithSubs, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, celluleStats, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
+    schedule, scheduleWithSubs, isOption, planPlacement, planOption, DEFAULT_POINT_MIN, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, celluleStats, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
   };
   root.InstancesLogic = api;
