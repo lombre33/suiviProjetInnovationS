@@ -985,12 +985,14 @@
     const policy = () => /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
     const directive = name => (policy().split(';').map(d => d.trim()).find(d => d.startsWith(`${name} `)) || '').split(/\s+/).slice(1);
 
-    it('CSP : ni script en ligne, ni eval, ni style en ligne ; scripts du dossier + API Grist seulement', async function () {
+    it('CSP : ni script en ligne, ni style en ligne ; eval seulement pour l\'API de Grist ; scripts du dossier + API Grist seulement', async function () {
       await load();
       assertDeepEqual(directive('default-src'), ["'none'"]);
-      assertDeepEqual(directive('script-src'), ["'self'", 'https://docs.getgrist.com']);
+      // 'unsafe-eval' : grist-plugin-api.js (servi par docs.getgrist.com) fait un eval et plante sans, constaté dans le Grist réel le 03/12/2026 (widget principal).
+      // Le code de la signature n'en emploie jamais (test « code » plus bas).
+      assertDeepEqual(directive('script-src'), ["'self'", 'https://docs.getgrist.com', "'unsafe-eval'"]);
       assertDeepEqual(directive('style-src'), ["'self'"]);
-      assertFalse(policy().includes('unsafe-inline') || policy().includes('unsafe-eval'), 'ni unsafe-inline ni unsafe-eval');
+      assertFalse(policy().includes('unsafe-inline'), 'pas de unsafe-inline');
       assertDeepEqual(directive('frame-src'), ["'none'"]);
       assertDeepEqual(directive('object-src'), ["'none'"]);
       assertDeepEqual(directive('base-uri'), ["'none'"]);
