@@ -70,6 +70,23 @@ Les préférences partagées entre appareils sont écrites dans la table Grist `
 
 Tout texte venant des données Grist est échappé avant d'être inséré dans la page (`CoreUtils.escapeHtml`) ; le HTML d'un modèle de courriel passe par un
 assainisseur à part (`VisaMail.sanitizeHtml`). Les pages ouvertes dans un nouvel onglet coupent le lien avec la fenêtre d'origine.
+### Politique de sécurité de contenu (CSP)
+
+`index.html` déclare, dans une balise `<meta http-equiv="Content-Security-Policy">`, ce que la page a le droit de faire. Même si une donnée piégée passait
+l'échappement, le navigateur refuserait : d'exécuter un script ou un gestionnaire en ligne, de charger du code ailleurs que dans le dépôt et sur
+`docs.getgrist.com` (API des widgets Grist), d'envoyer une requête (`fetch`, XHR, WebSocket, balise) ailleurs que vers `*.numerique.gouv.fr`
+et `*.getgrist.com`, d'afficher une image qui ne vient pas du widget, de soumettre un formulaire ou d'ouvrir un `<base>`. Seuls les cadres en `https`
+sont permis (Publipostage+, GFS, graphiques), leur adresse venant des options de la page Grist.
+
+- **Autre serveur Grist** que `*.numerique.gouv.fr` / `*.getgrist.com` : les pièces jointes (visionneuse de PDF, envoi de fichier) seraient bloquées.
+  Ajouter son hôte à `connect-src`, **dans les trois fichiers qui portent la politique** : `index.html`, `tests/index.html` (même texte, un test le vérifie)
+  et `signature/index.html`. Un blocage est signalé par une bulle rouge qui nomme l'hôte (`js/core/csp-report.js`) et reste listé dans la console (`[CSP]`).
+- **Image hébergée ailleurs** dans un modèle de courrier : elle n'apparaît pas dans l'aperçu tant que son hôte n'est pas ajouté à `img-src`.
+- La suite de tests rejoue tout le widget **sous cette politique** et échoue au moindre blocage (`tests/suite-csp.js`).
+- Limites : `script-src` contient `'unsafe-eval'`, car le fichier `grist-plugin-api.js` de Grist fait un `eval` et plante sans (constaté dans le Grist réel le 03/12/2026) ;
+  cette permission ne peut pas être limitée à un fichier. Le code du widget n'emploie jamais `eval` (test dans `tests/suite-demarrage-reel.js`). Une balise `<meta>` ne peut pas porter `frame-ancestors` (c'est à Grist de poser les en-têtes de sa page), et une feuille de style en ligne reste permise
+  (`style-src 'unsafe-inline'`, car des styles sont posés par le code).
+
 Pour signaler une vulnérabilité, voir [`SECURITY.md`](SECURITY.md) : merci de ne **pas** ouvrir d'issue publique.
 
 ## Développement et tests

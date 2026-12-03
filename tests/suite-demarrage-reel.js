@@ -3,18 +3,16 @@
  *
  * Le commit b031ab8 avait posé une politique de sécurité de contenu (balise <meta http-equiv="Content-Security-Policy">) sur index.html :
  * elle passait toute la suite de tests et Grist Desktop, mais dans le Grist réel (Firefox, API des widgets servie par docs.getgrist.com)
- * elle bloquait grist-plugin-api.js et les scripts du widget (« default-src 'none' », « Missing 'unsafe-eval' ») : écran vide, puis
- * « Grist API non disponible après 10000 ms ». Elle a été retirée (revert).
+ * elle faisait planter grist-plugin-api.js : cette API fait un `eval`, refusé faute de 'unsafe-eval' → window.grist jamais défini → écran
+ * de chargement puis « Grist API non disponible après 10000 ms ». Elle a été retirée, puis rétablie AVEC 'unsafe-eval' après validation
+ * dans le Grist réel, via la copie de test test-csp/ (rapport du panneau de diagnostic : window.grist présent, aucun blocage).
  *
- * Tant qu'une politique n'a pas été validée dans le Grist réel d'Antoine, aucune page servie à Grist ne doit en déclarer une :
- * ces tests le garantissent, et vérifient que tout script que la page charge existe bien. Pour la remettre un jour : la valider d'abord
- * en réel (Firefox compris), puis remplacer le premier test par l'attente de la politique validée.
+ * Règle : la politique de index.html est EXACTEMENT celle validée en réel dans test-csp/index.html. Toute modification de la politique se
+ * valide d'abord dans la copie de test, dans le Grist réel (Firefox compris), puis se reporte aux deux fichiers.
  */
 (function () {
   'use strict';
 
-  // Page que Grist charge en cadre (widget principal). L'outil de signature (signature/index.html) avait déjà sa propre politique avant l'incident : inchangée.
-  const PAGES = ['../index.html'];
 
   async function source(path) {
     const res = await fetch(path, { cache: 'no-store' });
@@ -22,14 +20,16 @@
     return res.text();
   }
 
-  describe('Démarrage dans le vrai Grist — pas de politique de contenu non validée', () => {
-    it('index.html (page chargée par Grist) ne déclare aucune balise Content-Security-Policy', async () => {
-      for (const path of PAGES) {
-        const html = await source(path);
-        assertTrue(!/http-equiv\s*=\s*["']?content-security-policy/i.test(html),
-          `${path} déclare une politique de contenu : elle a cassé le widget dans le vrai Grist (03/12/2026). La valider en réel avant de la remettre.`);
-      }
+  describe('Démarrage dans le vrai Grist — politique de contenu validée en réel', () => {
+    it('la politique de index.html est exactement celle validée en réel dans test-csp/index.html', async () => {
+      const policy = html => (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)"/i) || [])[1];
+      const real = policy(await source('../index.html'));
+      const tested = policy(await source('../test-csp/index.html'));
+      assertTrue(!!real, 'index.html ne déclare plus de politique de contenu');
+      assertEqual(real, tested, 'la politique de index.html a été modifiée sans passer par la copie de test (validation dans le Grist réel)');
+      assertTrue(/script-src[^;]*'unsafe-eval'/.test(real), "sans 'unsafe-eval', grist-plugin-api.js plante dans le Grist réel (window.grist jamais défini)");
     });
+
 
     it('index.html charge toujours l\'API des widgets de Grist et le script d\'attentes d\'accès', async () => {
       const html = await source('../index.html');
@@ -38,7 +38,7 @@
       assertTrue(/<script[^>]+src="js\/app\.js"/.test(html), 'js/app.js n\'est plus chargé');
     });
 
-    it('la copie de test test-csp/ garde sa CSP et son panneau de diagnostic (elle sert à valider une CSP en réel sans toucher au widget)', async () => {
+    it('la copie de test test-csp/ garde sa CSP et son panneau de diagnostic (elle sert à valider une modification de la CSP en réel)', async () => {
       const html = await source('../test-csp/index.html');
       assertTrue(/http-equiv\s*=\s*["']?content-security-policy/i.test(html), 'la copie de test n\'a plus de CSP : elle ne sert plus à rien');
       assertTrue(/<script src="csp-diagnostic\.js(\?[^"]*)?"><\/script>/.test(html), 'le panneau de diagnostic n\'est plus chargé');
