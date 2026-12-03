@@ -1,6 +1,7 @@
 /**
  * COPIE DE TEST DE LA POLITIQUE DE CONTENU (CSP) — à supprimer avec le dossier test-csp/ une fois la CSP validée en réel.
  *
+ * (2e essai : script-src avec 'unsafe-eval', car l'API de Grist plante sans lui.)
  * Le widget réel (index.html) n'a PAS de CSP depuis l'incident du 03/12/2026 (elle l'empêchait de démarrer dans le vrai Grist, à cause
  * d'une 2e règle « default-src 'none' » d'origine inconnue). Cette page (test-csp/index.html) est le même widget, sous la CSP en liste blanche,
  * pour trouver CE QUI BLOQUE sans toucher au vrai widget.
