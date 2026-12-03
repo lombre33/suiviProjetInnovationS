@@ -79,7 +79,7 @@
       assertEqual(RV().countOutside(result), 1);
     });
 
-    it('la description du projet (onglet Convention, 01/12/2026) est écrite par la modale : elle est « dans la modale »', function () {
+    it('la description rapide du projet (onglet Général, 03/12/2026) est écrite par la modale : elle est « dans la modale »', function () {
       const result = RV().analyse([v('Projets', 'Description_rapide_projet'), v('Projets', 'next_step')]);
       assertEqual(result.covered, 1);
       assertDeepEqual(result.outside.map(group => group.columns.map(c => c.column)), [['next_step']]);

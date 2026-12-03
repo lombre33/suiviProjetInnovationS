@@ -37,6 +37,7 @@
     pickRef('Programme', 'Programme A', 'Programme A');
     setValue(modalEl().querySelector('#cp-Projet'), 'Mon nouveau projet');
     setValue(modalEl().querySelector('#cp-Acronyme'), 'MNP');
+    setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test'); // obligatoire à la création, toujours (03/12/2026)
     pickRef('Porteur_1', 'Alice', 'Alice Martin');
     pickRef('VP_porteur_signataire_notif', 'Bob', 'Bob Durand');
     pickRef('Accompagnateur', 'Bob', 'Bob Durand');
@@ -504,6 +505,7 @@
       pickRef('Programme', 'Programme A', 'Programme A');
       setValue(modalEl().querySelector('#cp-Projet'), 'Mon nouveau projet');
       setValue(modalEl().querySelector('#cp-Acronyme'), 'MNP');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test'); // sinon c'est Général le premier onglet incomplet (suite-project-modal-complements.js)
       // Rien dans Porteurs/Dates/Budget : le premier onglet avec un champ manquant,
       // en partant de la gauche (Général, Porteurs, Instance et dates, Budget et OPE, Convention),
       // est Porteurs.
@@ -579,7 +581,6 @@
       const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
       checkbox.checked = true;
       fire(checkbox, 'change');
-      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
 
       await modalEl().querySelector('[data-cp-save]').onclick();
 
@@ -597,7 +598,6 @@
       const checkbox = modalEl().querySelector('#cp-Convention_de_reversement');
       checkbox.checked = true;
       fire(checkbox, 'change');
-      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
 
       await modalEl().querySelector('[data-cp-save]').onclick();
 
@@ -694,6 +694,7 @@
       const record = tables.Projets.find(p => p.Acronyme === 'INNOVX');
       window.ProjectModal.open(record);
       const warning = modalEl().querySelector('#cp-project-warning');
+      assertIncludes(warning.textContent, 'Description rapide du projet');
       assertIncludes(warning.textContent, 'VP porteur');
       assertIncludes(warning.textContent, 'Date limite de financement');
       assertIncludes(warning.textContent, 'Action ligne OPE');
@@ -704,13 +705,14 @@
 
     it('n\'affiche aucun bandeau en édition quand tous les champs obligatoires sont déjà remplis', async function () {
       const tables = await loadFixtureState();
-      // INNOVX (fixture) n'a que 3 champs manquants : VP porteur, Date limite de
+      // INNOVX (fixture) n'a que 4 champs manquants : Description rapide du projet, VP porteur, Date limite de
       // financement et Action ligne OPE (Porteur_1/Accompagnateur/Instance_ratachee/
       // budget sont déjà renseignés) — on les complète pour obtenir un cas réellement
       // complet et vérifier que le bandeau se vide en conséquence.
       const record = tables.Projets.find(p => p.Acronyme === 'INNOVX');
       window.ProjectModal.open(record);
       pickRef('VP_porteur_signataire_notif', 'Bob', 'Bob Durand');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test');
       setValue(modalEl().querySelector('#cp-Date_limite_financement'), '2027-01-15');
       const opeChip = modalEl().querySelector('.cp-chip-row [data-value="Creation de ligne"]');
       opeChip.click();

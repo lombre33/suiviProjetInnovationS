@@ -12,6 +12,8 @@
  *  - liste construite en DOM, champ qui porte déjà un id (modale projet) : `create({ query, originInput })`, la modale remplit le champ elle-même ;
  *  - rien de tout cela : `open({ query })` rend la ligne de l'Annuaire créée, ou null (modale fermée sans enregistrer).
  *
+ * L'email de la personne est facultatif, sauf `emailRequired: true` (champ Porteur 1 à 3 de la modale projet seulement : le projet exige l'email de ses porteurs).
+ *
  * `onCreated({ id, name, row })` est appelé une fois la personne enregistrée (la ligne est déjà dans CoreState.Annuaire, nom calculé par Grist compris) : c'est là que
  * la page la choisit. Rien d'autre à brancher : l'Annuaire se met à jour tout seul (évènement `directory-changed`).
  */
@@ -53,16 +55,17 @@
   }
 
   // Ouvre la modale de création ; rend la ligne enregistrée, ou null si elle est fermée sans enregistrer. `originInput` : champ référence que la modale remplit elle-même.
-  function open({ query = '', originInput = null } = {}) {
+  // `emailRequired` : l'email devient obligatoire dans la modale (champ Porteur d'un projet seulement, demande d'Antoine du 03/12/2026) ; faux partout ailleurs.
+  function open({ query = '', originInput = null, emailRequired = false } = {}) {
     if (typeof global.openCreatePersonModal !== 'function') return Promise.resolve(null);
     return new Promise(resolve => {
-      global.openCreatePersonModal(clean(query), originInput, { onSaved: row => resolve(row || null), onCancel: () => resolve(null) });
+      global.openCreatePersonModal(clean(query), originInput, { emailRequired: Boolean(emailRequired), onSaved: row => resolve(row || null), onCancel: () => resolve(null) });
     });
   }
 
   // `open` + le choix : `onCreated({ id, name, row })` est attendu avant de rendre la main. Rend la même chose, ou null si rien n'a été créé.
-  async function create({ query = '', originInput = null, onCreated = null } = {}) {
-    const row = await open({ query, originInput });
+  async function create({ query = '', originInput = null, onCreated = null, emailRequired = false } = {}) {
+    const row = await open({ query, originInput, emailRequired });
     if (!row) return null;
     const person = { id: Number(row.id), name: nameOf(row), row };
     if (typeof onCreated === 'function') await onCreated(person);

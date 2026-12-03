@@ -449,6 +449,7 @@
       pickRef('Programme', 'Programme A', 'Programme A');
       setValue(modalEl().querySelector('#cp-Projet'), 'Mon nouveau projet');
       setValue(modalEl().querySelector('#cp-Acronyme'), 'MNP');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test'); // obligatoire à la création, toujours (03/12/2026)
       pickRef('Porteur_1', 'Alice', 'Alice Martin');
       pickRef('VP_porteur_signataire_notif', 'Bob', 'Bob Durand');
       pickRef('Accompagnateur', 'Bob', 'Bob Durand');

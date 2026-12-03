@@ -337,6 +337,7 @@
       pick('Programme', 'Programme A', 'Programme A');
       setValue(modalEl().querySelector('#cp-Projet'), 'Projet co-financé');
       setValue(modalEl().querySelector('#cp-Acronyme'), 'COFIN');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description du projet de test'); // obligatoire à la création, toujours (03/12/2026)
       pick('Porteur_1', 'Alice', 'Alice Martin');
       pick('VP_porteur_signataire_notif', 'Bob', 'Bob Durand');
       pick('Accompagnateur', 'Bob', 'Bob Durand');
