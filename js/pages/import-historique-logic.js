@@ -1035,6 +1035,26 @@
     if (derived && dated.length > 1) return otherDerived ? { info: null, ambiguous: true } : { info: dated[dated.length - 1] };
     return { info: dated[0] || pairs[0] };
   }
+  // Historique d'un projet (03/12/2026, Antoine : « si un projet a eu des prolongations, j'aimerais bien avoir l'historique dans la modale des dates ») : les lignes de Projets qui portent le même nom
+  // (ligne initiale, prolongations, réattributions) ou sont reliées par le projet parent, de la plus ancienne à la plus récente, avec leurs dates et leur séance d'instance. `current` : la ligne
+  // comparée à l'export. Vide quand le projet n'a qu'une seule ligne.
+  function projectHistory(row, ctx) {
+    const shown = row.target || (row.match && row.match.projectId ? ctx.projectById.get(row.match.projectId) || null : null);
+    const refId = value => Number(Array.isArray(value) ? 0 : value) || 0;
+    const ids = new Set(), name = normalize(row.entry.name);
+    ctx.projects.forEach(p => { if (p.nName && p.nName === name) ids.add(p.id); });
+    if (shown) {
+      const own = Number(shown.id), parent = refId(shown[PARENT_COLUMN]);
+      ids.add(own); if (parent) ids.add(parent);
+      ctx.projectById.forEach((p, id) => { const up = refId(p[PARENT_COLUMN]); if (up && (up === own || (parent && up === parent))) ids.add(Number(id)); });
+    }
+    const items = Array.from(ids).map(id => ctx.projectById.get(id)).filter(Boolean).map(p => {
+      const seance = ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(refId(p[SEANCE_COLUMN])) || null : null;
+      return { id: Number(p.id), tag: typeTag(p.Type_projet), derived: isDerivedType(p.Type_projet), start: isoOfUnix(p.Date_debut_Projet) || '', end: isoOfUnix(p.Date_de_fin_Projet) || '', seance, current: !!shown && Number(p.id) === Number(shown.id) };
+    });
+    items.sort((a, b) => (a.start && b.start ? (a.start < b.start ? -1 : a.start > b.start ? 1 : 0) : a.start ? -1 : b.start ? 1 : 0) || ((a.derived ? 1 : 0) - (b.derived ? 1 : 0)) || a.id - b.id);
+    return items.length > 1 ? items : [];
+  }
   // Instances de Grist (table Instances) et séances (Suivi_Instance), prêtes à rapprocher. `withInstance` : la page a pu lire la table des séances ET la colonne de Projets existe.
   function buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn }) {
     const typeList = (instanceTypes || []).map(t => {
@@ -1798,7 +1818,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

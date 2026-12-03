@@ -463,6 +463,35 @@
       assertFalse(facts().some(f => f.startsWith('Instance')));
     });
 
+    it('03/12/2026 (Antoine : « si un projet a eu des prolongations, j\'aimerais bien avoir l\'historique dans la modale des dates ») : la fenêtre des dates liste les lignes de même nom (initiale, prolongation), la ligne comparée en gras', async function () {
+      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      const initiale = projet({ Instance_ratachee: 1, Date_debut_Projet: UTC(2023, 4, 1), Date_de_fin_Projet: UTC(2025, 3, 31) });
+      const prolongation = projet({ id: 11, Type_projet: 'Prolongation', Ligne_OPE: ['L', 2], Projet_Parent_le_cas_echeant_: 10, Date_debut_Projet: UTC(2025, 4, 1), Date_de_fin_Projet: UTC(2026, 12, 31) });
+      await setup({ journal: [exportLine({ Date_debut: UTC(2023, 6, 1) })], projets: [initiale, prolongation], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      const history = facts().find(f => f.startsWith('Historique'));
+      assertTrue(!!history, facts().join(' | '));
+      assertIncludes(history, '01/04/2023 → 31/03/2025'); assertIncludes(history, 'Prolongation 01/04/2025 → 31/12/2026'); assertIncludes(history, 'CTO Innovation #3 05/03/2026');
+      assertTrue(history.indexOf('01/04/2023') < history.indexOf('01/04/2025'), 'de la plus ancienne à la plus récente');
+      const current = byId('ih-edit').querySelector('.ih-hist-line.is-current');
+      assertTrue(!!current && current.textContent.includes('01/04/2023') && current.textContent.includes('cette ligne'), 'la ligne comparée à l\'export est repérée');
+      click(document.querySelector('[data-ih-cell$="|acr"]'));
+      assertFalse(facts().some(f => f.startsWith('Historique')), 'pas dans les autres colonnes');
+    });
+
+    it('historique des dates : un projet à une seule ligne et à une seule décision n\'a pas de ligne « Historique » ; plusieurs décisions dans l\'export sans prolongation dans Grist : la ligne des décisions seule', async function () {
+      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      await setup({ journal: [exportLine({ Date_debut: UTC(2023, 6, 1) })], projets: [projet({ Instance_ratachee: 1 })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      assertFalse(facts().some(f => f.startsWith('Historique')));
+      const MULTI = { Instance: '23-0001 : CTO Innovation\n25-0042 : CTO FARE', Date_instance: '23-0001 : 2023-06-14\n25-0042 : 2026-01-15', N_decision: '23-0001; 25-0042' };
+      await setup({ journal: [exportLine(Object.assign({ Date_debut: UTC(2023, 6, 1) }, MULTI))], projets: [projet({ Instance_ratachee: 1 })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      const history = facts().find(f => f.startsWith('Historique'));
+      assertTrue(!!history); assertIncludes(history, 'Décisions de l\'export'); assertIncludes(history, 'CTO Innovation 14/06/2023'); assertIncludes(history, 'CTO FARE 15/01/2026');
+      assertFalse(byId('ih-edit').querySelector('.ih-hist-line.is-current') != null, 'aucune ligne de Grist en plus');
+    });
+
     it('instance inconnue : choisir l\'instance de Grist dans la liste (Valider) retrouve la séance du jour', async function () {
       await setup({ journal: [exportLine({ Instance: 'Comité de sélection', Date_instance: '2026-03-05' })] });
       click(document.querySelector('[data-ih-cell$="|inst"]'));
