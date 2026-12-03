@@ -487,7 +487,7 @@
   });
 
   describe('Points en option — mise en page (CSS chargé)', function () {
-    it('une ligne en option a la hauteur des autres et les mêmes colonnes ; la pastille « En option » reste sur la carte (à cheval sur le bord haut), les autres cartes ne grandissent pas', async function () {
+    it('une ligne en option a la hauteur des autres et les mêmes colonnes ; le bouton « option » est dans la colonne d\'actions de la ligne, dans la carte, sans la faire grandir', async function () {
       await withLayout(async () => {
         await setup({ rows: optionOf(2) });
         step('odj');
@@ -501,11 +501,18 @@
         const left = id => Math.round(box(id, '.in-ptitle').left - point(id).getBoundingClientRect().left);
         assertEqual(left(2), left(1), 'le titre commence au même endroit : colonnes alignées');
         assertTrue(box(2, '.in-ptime').width < 70, 'la colonne des heures reste étroite (' + Math.round(box(2, '.in-ptime').width) + ' px)');
-        const card = point(2).getBoundingClientRect(), pill = point(2).querySelector('.in-opttog').getBoundingClientRect();
-        assertEqual(getComputedStyle(point(2).querySelector('.in-opttog')).opacity, '1', 'visible en permanence sur un point en option');
-        assertTrue(pill.top < card.top && pill.bottom > card.top, 'à cheval sur le bord haut de la carte');
-        assertTrue(pill.left >= card.left && pill.right <= card.right, 'dans la largeur de la carte');
-        assertEqual(getComputedStyle(point(1).querySelector('.in-opttog')).opacity, '0', 'sur un point chronométré : visible au survol seulement');
+        // Le bouton « option » est rangé dans la colonne d'actions du point, à droite (Antoine, 03/12/2026 : la pastille sur le bord haut de la carte gênait) : déplacer, option, supprimer
+        const acts = id => Array.from(point(id).querySelectorAll('.in-pact > .in-rel > .in-ibtn, .in-pact > .in-ibtn')).map(b => b.className.replace(/in-|\s+/g, ' ').trim().split(' ').filter(c => ['pmove', 'opttog', 'ptrash'].indexOf(c) >= 0)[0]);
+        assertDeepEqual(acts(1), ['pmove', 'opttog', 'ptrash'], 'trois actions dans la colonne, la corbeille en dernier');
+        assertDeepEqual(acts(2), ['pmove', 'opttog', 'ptrash']);
+        const card = point(2).getBoundingClientRect(), pact = point(2).querySelector('.in-pact').getBoundingClientRect(), btn = point(2).querySelector('.in-opttog').getBoundingClientRect();
+        assertTrue(pact.top >= card.top && pact.bottom <= card.bottom, 'la colonne d\'actions reste DANS la carte (' + Math.round(pact.top - card.top) + ' / ' + Math.round(card.bottom - pact.bottom) + ' px de marge)');
+        assertTrue(btn.width >= 24 && btn.height >= 14, 'cible assez grande : ' + Math.round(btn.width) + ' × ' + Math.round(btn.height) + ' px');
+        assertEqual(getComputedStyle(point(2).querySelector('.in-opttog')).opacity, '1', 'toujours visible, comme les autres actions');
+        assertTrue(point(2).querySelector('.in-opttog').classList.contains('in-on'), 'allumé sur un point en option');
+        assertFalse(point(1).querySelector('.in-opttog').classList.contains('in-on'), 'éteint sur un point chronométré');
+        assertEqual(point(2).querySelectorAll('.in-opttog').length, 1);
+        assertEqual(Array.from(point(2).children).filter(c => getComputedStyle(c).position === 'absolute').length, 0, 'plus de pastille posée sur la bordure de la carte');
         const op = getComputedStyle(point(2));
         assertEqual(op.borderTopStyle, 'dashed', 'bordure en pointillés');
         assertEqual(op.borderLeftStyle, 'solid', 'le bandeau de nature reste plein');

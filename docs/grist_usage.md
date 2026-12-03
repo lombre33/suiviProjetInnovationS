@@ -560,11 +560,10 @@ d'un clic** (valeurs d'avant relues avant l'écriture). Tout part en une seule �
 en option n'a ni horaire ni durée comptée (début = fin = fin du dernier point chronométré), passe après tous
 les autres, ne retarde rien, n'entre ni dans les conflits de disponibilité ni dans l'horaire de passage d'un
 invité ; sa durée saisie est conservée (elle revient s'il redevient chronométré). Ses sous-points le suivent
-(sans horaire) ; la case n'a aucun effet sur un sous-point. On le met en option par la pastille « Mettre en
-option » à cheval sur le bord haut de la carte (visible au survol ou au clavier, jamais plus de largeur : le
-titre garde sa place), ou en glissant le point sur l'intitulé « En option » (premier des options) ou sur la zone
-« Déposer ici pour mettre en option » du bas (dernier) ; il retrouve un horaire par la même pastille (« En
-option », allumée) ou en le glissant avant un point chronométré. L'intitulé « En option » (avec le nombre de
+(sans horaire) ; la case n'a aucun effet sur un sous-point. On le met en option par le bouton-icône « Mettre en
+option » de la colonne d'actions à droite de la ligne (déplacer, option, supprimer ; aucune largeur ni hauteur de plus : le
+titre garde sa place, la carte ne grandit pas — Antoine, 03/12/2026 : la pastille d'abord posée sur le bord haut de la carte gênait), ou en glissant le point sur l'intitulé « En option » (premier des options) ou sur la zone
+« Déposer ici pour mettre en option » du bas (dernier) ; il retrouve un horaire par le même bouton (allumé en bleu) ou en le glissant avant un point chronométré. L'intitulé « En option » (avec le nombre de
 points) n'existe que lorsqu'un point l'est. Les flèches ne font pas passer un point d'un groupe à l'autre ;
 un point neuf s'ajoute à la fin des points chronométrés (Entrée dans le titre d'un point en option : le
 nouveau est en option aussi). Vue d'ensemble, Cellule op, invités et Récap affichent « option » à la place de

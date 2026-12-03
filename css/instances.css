@@ -218,10 +218,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-ptime.in-opt>b{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
 .in-pdur.in-nodur{justify-content:center;opacity:.55}
 .in-mt.in-opt,.in-cotime.in-opt b{font-size:11px;font-weight:700;font-style:italic;color:var(--muted)}
-.in-pt>.in-opttog{position:absolute;top:-10px;left:54px;z-index:2;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 9px 0 6px;border:1px solid var(--border2);border-radius:999px;background:var(--surface);color:var(--muted);font-size:11px;font-weight:700;font-family:inherit;cursor:pointer;opacity:0;transition:opacity .1s;box-shadow:0 1px 2px rgba(20,28,46,.14)}
-.in-pt:hover>.in-opttog,.in-pt:focus-within>.in-opttog,.in-pt>.in-opttog.in-on{opacity:1}
-.in-pt>.in-opttog:hover{background:var(--sunken);color:var(--text)}
-.in-pt>.in-opttog.in-on{background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}
 .in-grph.in-optgh{margin-top:14px;padding-top:9px;border-top:1px dashed var(--border2)}
 .in-optgh .in-optnote{margin-left:4px;font-size:11.5px;font-weight:600;letter-spacing:0;text-transform:none}
 .in-grip{display:inline-flex;align-items:center}
@@ -485,7 +481,9 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-subinfo.in-over{color:var(--warn);font-weight:700}
 /* Déplacer un point vers une autre séance (01/12/2026) : un petit bouton au-dessus de la corbeille, dans la MÊME colonne (aucune largeur de plus : la colonne garde celle de la corbeille,
    le titre n'est pas rogné) ; deux boutons de 15 px (comme les flèches de gauche) tiennent dans la hauteur d'une ligne d'un titre sur une seule ligne, 30 px (la ligne ne grandit pas). Un sous-point garde sa seule corbeille : il suit son point. */
-.in-pt>.in-pact{align-self:center;display:flex;flex-direction:column;align-items:center}
+/* Trois boutons de 15 px (déplacer, option, supprimer) = 45 px, plus que les 30 px d'une ligne ; les marges négatives les font compter pour 29 px dans la mise en page : ils débordent de 7 px
+   en haut et en bas dans le remplissage de la carte (9 px), la ligne ne grandit pas (03/12/2026, le bouton « Mettre en option » est venu s'y ranger). */
+.in-pt>.in-pact{align-self:center;display:flex;flex-direction:column;align-items:center;margin:-8px 0}
 .in-pact .in-rel{display:flex}
 .in-pact .in-ibtn{width:26px;height:15px;border-radius:7px}
 .in-pact .in-ibtn svg{width:12px;height:12px}

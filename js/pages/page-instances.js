@@ -900,10 +900,11 @@
     const noteOpen = !!S.ui.notes[p.id], noteText = String(p.notes || '').trim();
     const noteTip = noteText ? 'Notes du ' + kind + ' : ' + L.cut(noteText.replace(/\s+/g, ' '), 90) : 'Ajouter une note à ce ' + kind;
     const noteBtn = '<button type="button" class="notetog ' + (noteOpen ? 'on ' : '') + (noteText ? 'has' : '') + '" title="' + esc(noteTip) + '" aria-label="' + esc('Notes du ' + kind) + '" aria-expanded="' + (noteOpen ? 'true' : 'false') + '" ' + da('pt-note', { id: p.id }) + '>' + ic('note', 'xs') + '</button>';
-    // Point en option (03/12/2026) : une pastille à cheval sur le bord haut de la carte, comme celle du grand programme (aucune largeur ni hauteur de plus : le titre garde sa place) ; visible au survol
-    // ou au clavier, et en permanence sur un point en option. Premier niveau seulement : un sous-point suit son point.
+    // Point en option (03/12/2026) : un bouton-icône dans la colonne d'actions du point (déplacer, option, supprimer), à droite de la ligne — aucune largeur de plus (même colonne), aucune hauteur de
+    // plus (voir `.in-pact`) ; allumé en bleu sur un point en option. Premier niveau seulement : un sous-point suit son point. (Il était d'abord une pastille sur le bord haut de la carte :
+    // elle gênait, Antoine, 03/12/2026.)
     const optTip = isOpt ? 'En option : ni horaire ni durée, tout en bas de la liste. Cliquer pour lui redonner un horaire' : 'Mettre en option : ni horaire ni durée, le point descend tout en bas de la liste';
-    const optBtn = isSub ? '' : '<button type="button" class="opttog ' + (isOpt ? 'on' : '') + '" title="' + esc(optTip) + '" aria-label="' + esc(isOpt ? 'Point en option (cliquer pour le chronométrer)' : 'Mettre le point en option') + '" aria-pressed="' + (isOpt ? 'true' : 'false') + '" ' + da('pt-opt', { id: p.id }) + '>' + ic('clockOff', 'xs') + (isOpt ? 'En option' : 'Mettre en option') + '</button>';
+    const optBtn = isSub ? '' : '<button type="button" class="ibtn opttog' + (isOpt ? ' on' : '') + '" title="' + esc(optTip) + '" aria-label="' + esc(isOpt ? 'Point en option (cliquer pour le chronométrer)' : 'Mettre le point en option') + '" aria-pressed="' + (isOpt ? 'true' : 'false') + '" ' + da('pt-opt', { id: p.id }) + '>' + ic('clockOff', 'xs') + '</button>';
     const durCell = isOpt ? '<span class="pdur nodur" title="En option : pas de durée comptée (la durée saisie est conservée)">–</span>'
       : '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>';
     const timeCell = isOpt ? '<div class="ptime opt' + (isSub ? ' pend' : '') + '" title="En option : pas d\'horaire"><b>' + (isSub ? '–' : 'option') + '</b></div>'
@@ -942,7 +943,7 @@
       // dossier
       + '<div class="group g-doc"><div class="rel"><button type="button" class="addb ' + (lkHas ? 'on' : '') + '" title="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" aria-label="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" ' + da('menu', { v: 'lien:' + p.id }) + '>' + ic('clip', 's') + '</button>'
       + (lkOpen ? linkMenu(V, 'lien:' + p.id, 'pt', p.id, p.lienType, p.lien) : '') + '</div></div></div>'
-      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + optBtn + progGroupHtml(V, p) + '</div>';
+      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + optBtn + trashBtn + '</div>') + progGroupHtml(V, p) + '</div>';
   }
 
   // Rappel sous les sous-points : leur durée se découpe dans celle du point tant que l'un d'eux reste vide ; tous renseignés, le point prend le total.
