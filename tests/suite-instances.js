@@ -1701,7 +1701,11 @@
       assertIncludes(active()[0], 'Bob Durand');
       fireKey(input(), 'ArrowUp');
       fireKey(input(), 'ArrowUp');
-      assertIncludes(active()[0], 'Dana Roy', 'la liste boucle : au-dessus de la première, la dernière');
+      assertIncludes(active()[0], 'Créer une personne', 'la liste boucle : au-dessus de la première, la dernière — « + Créer une personne » (03/12/2026), atteignable au clavier');
+      fireKey(input(), 'ArrowUp');
+      assertIncludes(active()[0], 'Dana Roy', 'juste avant l\'entrée de création, la dernière personne');
+      fireKey(input(), 'ArrowDown');
+      assertIncludes(active()[0], 'Créer une personne');
       fireKey(input(), 'ArrowDown');
       assertIncludes(active()[0], 'Alice Martin', 'et inversement');
       fireKey(input(), 'ArrowDown');
@@ -1714,7 +1718,9 @@
       assertIncludes(active()[0], 'Chloé Petit', 'le premier résultat est surligné dès la saisie');
       assertEqual(active().length, 1);
       fireKey(input(), 'ArrowDown');
-      assertIncludes(active()[0], 'Chloé Petit', 'une seule ligne visible : on y reste');
+      assertIncludes(active()[0], 'Créer une personne', 'un seul résultat : la ligne suivante est « + Créer une personne » (jamais masquée par la recherche)');
+      fireKey(input(), 'ArrowDown');
+      assertIncludes(active()[0], 'Chloé Petit', 'et on reboucle sur le résultat');
       fireKey(input(), 'Enter');
       assertDeepEqual(lastPres(1), ['L', 2, 3]);
       // Entrée sans ligne surlignée choisit le premier résultat d'une recherche, et ne fait rien sans recherche

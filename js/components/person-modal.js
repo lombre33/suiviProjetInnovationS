@@ -33,6 +33,16 @@
     return api.docApi.applyUserActions([['UpdateRecord', 'Annuaire', Number(id), fields]]);
   }
 
+  // Ligne `id` d'une table lue par fetchTable (colonnes → tableaux) : donne aussi les colonnes FORMULE que Grist vient de calculer (nom_et_Prenom).
+  const recordFromTable = (table, id) => {
+    if (!table || !table.id) return null;
+    const i = table.id.findIndex(value => Number(value) === Number(id));
+    if (i < 0) return null;
+    const record = { id: table.id[i] };
+    Object.keys(table).filter(k => k !== 'id').forEach(k => { record[k] = table[k] ? table[k][i] : undefined; });
+    return record;
+  };
+
   // Champ de recherche générique (utilisé ici pour le Poste). Le "+Créer" ouvrant une
   // seconde modale a été retiré : la création à la volée se fait désormais en ligne dans
   // l'onglet Poste (cf. buildPosteTab ci-dessous). Cliquer un poste déjà sélectionné ouvre
@@ -152,9 +162,11 @@
     };
   }
 
-  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '' } = {}) {
+  // `onSaved(ligne)` : appelé une fois la personne enregistrée (la ligne relue dans Grist, nom calculé compris) ; `onCancel()` : modale fermée sans enregistrer.
+  // Ce sont les deux sorties du composant commun « Créer une personne » (PersonCreate, js/components/person-create.js) : il en fait une promesse.
+  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '', onSaved = null, onCancel = null } = {}) {
     const existing = document.getElementById('cp-person-modal');
-    if (existing) existing.remove();
+    if (existing) { if (typeof existing._cpCancel === 'function') existing._cpCancel(); else existing.remove(); }
     const editing = mode === 'edit';
     const modal = document.createElement('div');
     modal.id = 'cp-person-modal';
@@ -232,9 +244,13 @@
     }
     setActiveTab('identite');
 
+    let saved = false;
     const close = () => modal.remove();
-    modal.querySelector('[data-cp-close]').onclick = close;
-    modal.querySelector('[data-cp-cancel]').onclick = close;
+    // Fermée sans enregistrer (× ou Annuler, ou remplacée par une autre fiche) : celui qui attendait la personne le sait.
+    const cancel = () => { modal.remove(); if (!saved && typeof onCancel === 'function') onCancel(); };
+    modal._cpCancel = cancel;
+    modal.querySelector('[data-cp-close]').onclick = cancel;
+    modal.querySelector('[data-cp-cancel]').onclick = cancel;
     modal.querySelector('[data-cp-save]').onclick = async () => {
       const error = modal.querySelector('.cp-error'), n = nomInput.value.trim(), p = prenomInput.value.trim();
       if (!n || !p) {
@@ -290,16 +306,22 @@
           originInput.dataset.id = String(id);
           originInput._cpRefSync?.();
         }
+        // Relecture de la ligne : le nom affiché partout (nom_et_Prenom) est une formule Grist, absente de ce que la modale vient d'écrire. Sans elle, les listes
+        // des autres pages (Instances, Administratif…) afficheraient la personne sous un autre libellé que celui de Grist jusqu'au prochain rechargement.
+        let fresh = null;
+        try { fresh = recordFromTable(await global.CoreGrist.gristInstance.docApi.fetchTable('Annuaire'), id); } catch (e) { fresh = null; }
         const annuaire = tableRows('Annuaire');
-        const updated = { ...(person || {}), ...fields, id: Number(id) };
+        const updated = { ...(person || {}), ...fields, ...(fresh || {}), id: Number(id) };
         if (global.CoreState?.setTable) {
           global.CoreState.setTable('Annuaire', editing
             ? annuaire.map(row => Number(row.id) === Number(id) ? updated : row)
             : [...annuaire, updated]);
         }
+        saved = true;
         close();
         // La page Annuaire relit la table (nom calculé à jour) et ouvre la fiche d'une personne créée.
         global.dispatchEvent(new CustomEvent('directory-changed', { detail: { table: 'Annuaire', id: Number(id), created: !editing } }));
+        if (typeof onSaved === 'function') onSaved(updated);
       } catch (e) {
         button.disabled = false;
         global.CoreUtils.showErrorBox(error, e, `${editing ? 'Modification' : 'Création'} impossible`, { what: `${editing ? 'modification' : 'création'} d'une fiche de l'Annuaire`, table: 'Annuaire' });
@@ -309,37 +331,14 @@
     return modal;
   }
 
-  function openCreatePersonModal(initialName = '', originInput) {
-    return openPersonModal({ mode: 'create', initialName, originInput });
+  function openCreatePersonModal(initialName = '', originInput, options) {
+    return openPersonModal({ ...(options || {}), mode: 'create', initialName, originInput });
   }
 
-  function openEditPersonModal(person, originInput) {
-    return openPersonModal({ mode: 'edit', person, originInput });
+  function openEditPersonModal(person, originInput, options) {
+    return openPersonModal({ ...(options || {}), mode: 'edit', person, originInput });
   }
 
   global.openCreatePersonModal = openCreatePersonModal;
   global.openEditPersonModal = openEditPersonModal;
-
-  // Legacy fallback: refField() (project-modal.js) already renders its own "+ Créer"
-  // button whenever an Annuaire search has no matches, so in practice this global
-  // listener's own button is always pre-empted by the bail-out checks below before it
-  // would run. Left in place defensively (e.g. an Annuaire field rendered by a future
-  // component that doesn't implement that same fallback itself).
-  const personRefKeys = new Set(['Porteur_1', 'Porteur_2', 'Porteur_3', 'VP_porteur_signataire_notif', 'Accompagnateur']);
-
-  function ensureCreateAction(input) {
-    if (!input || !personRefKeys.has(input.dataset.ref)) return;
-    const list = input.parentElement?.querySelector('.cp-ref-list');
-    if (!list || list.querySelector('[data-create-person], [data-cp-create-person]') || list.querySelector('button[data-id]')) return;
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.dataset.cpCreatePerson = 'true';
-    button.textContent = `+ Créer "${input.value.trim()}"`;
-    button.onclick = () => global.openCreatePersonModal(input.value.trim(), input);
-    list.appendChild(button);
-    list.classList.remove('cp-hidden');
-  }
-
-  document.addEventListener('input', event => setTimeout(() => ensureCreateAction(event.target), 0));
-  document.addEventListener('focusin', event => setTimeout(() => ensureCreateAction(event.target), 0));
 }(window));

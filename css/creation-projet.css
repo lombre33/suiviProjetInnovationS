@@ -154,6 +154,10 @@
 .cp-ref-list button[data-create-ope-tbd] { color:var(--accent,#2f6fed); font-weight:700; }
 .cp-ref-list button[data-create-ope-tbd]:not(:only-child) { border-bottom:1px solid var(--border,#dde2ea); }
 .cp-ref-list button:hover, .cp-ref-list button:focus-visible, .cp-ref-list button.is-active { outline:none; background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); }
+/* « + Créer une personne » (js/components/person-create.js) : dernière entrée de toute liste de personnes, collée en bas quand la liste défile. */
+.pc-create { color:var(--accent-hover,#2558c4); font-weight:700; }
+.cp-ref-list button.pc-create { position:sticky; bottom:0; border-top:1px solid var(--border,#dde2ea); color:var(--accent-hover,#2558c4); font-weight:700; }
+.cp-ref-list button.pc-create:only-child { border-top:0; }
 
 /* Total du projet, collé en haut de l'onglet quand on défile (une seule ligne : le prévisionnel d'avant, plus le nombre d'OPE). */
 .cp-fin-summary { position:sticky; top:0; z-index:4; display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 -22px 14px; padding:12px 22px 10px; background:var(--surface,#fff); border-bottom:1px solid var(--border,#dde2ea); }

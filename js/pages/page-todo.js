@@ -305,6 +305,7 @@
 
   // Non identifié(e) : l'email Grist ne correspond à aucune fiche de l'Annuaire (ou n'a pas pu
   // être lu) — la personne dit une fois qui elle est, le choix est retenu (Todo_personne).
+  const CREATE_PERSON = '__create-person__'; // valeur de l'option « + Créer une personne » de « Qui êtes-vous ? » (jamais un numéro de fiche)
   function updateIdentifyNotice() {
     const el = document.getElementById('todo-identify-notice');
     if (!el) return;
@@ -324,7 +325,10 @@
     if (select) {
       const people = getAnnuaire().map(p => ({ id: p.id, name: personName(p) })).filter(p => p.name)
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-      select.innerHTML = '<option value="">Qui êtes-vous ?</option>' + people.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
+      // « + Créer une personne » (composant commun PersonCreate) : juste sous l'invite, pas en fin de liste — cette liste est native, sans recherche, et longue ;
+      // se créer sa propre fiche est justement le geste attendu quand l'adresse Grist ne correspond à personne.
+      const create = window.PersonCreate ? `<option value="${CREATE_PERSON}">${escape(PersonCreate.entryLabel(''))}</option>` : '';
+      select.innerHTML = '<option value="">Qui êtes-vous ?</option>' + create + people.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
     }
   }
 
@@ -605,7 +609,15 @@
       updateIdentifyNotice();
       saveTodoUserPreferences();
     });
-    document.getElementById('todo-me-select')?.addEventListener('change', event => { if (event.target.value) chooseMe(event.target.value); });
+    document.getElementById('todo-me-select')?.addEventListener('change', async event => {
+      const value = event.target.value;
+      if (value === CREATE_PERSON) {
+        event.target.value = ''; // la modale annulée laisse « Qui êtes-vous ? »
+        await PersonCreate.create({ onCreated: person => chooseMe(person.id) }); // la personne créée est « moi »
+        return;
+      }
+      if (value) chooseMe(value);
+    });
     document.getElementById('todo-reset')?.addEventListener('click', () => {
       activeTab = 'notif';
       viewMode = 'me';

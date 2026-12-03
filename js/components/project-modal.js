@@ -132,7 +132,7 @@
       list.innerHTML = matches.map(r => `<button type="button" data-id="${esc(r.id)}">${esc(displayValue(r))}</button>`).join('');
       if (!matches.length && q) {
         if (table === 'Annuaire' && typeof window.openCreatePersonModal === 'function') {
-          list.innerHTML = `<button type="button" data-create-person="${esc(input.value.trim())}">+ Créer "${esc(input.value.trim())}"</button>`;
+          list.innerHTML = '';
         } else if (table === 'Lignes_OPE' && typeof window.openCreateOpeModal === 'function') {
           list.innerHTML = `<button type="button" data-create-ope="${esc(input.value.trim())}">+ Créer la ligne OPE "${esc(input.value.trim())}"</button>`;
         }
@@ -142,6 +142,10 @@
       if (table === 'Lignes_OPE' && typeof window.openCreateOpeModal === 'function') {
         list.insertAdjacentHTML('afterbegin', '<button type="button" data-create-ope-tbd>+ Ligne OPE sans numéro (où elle sera ouverte)</button>');
       }
+      // Champ personne : « + Créer une personne » est TOUJOURS la dernière entrée (composant commun PersonCreate), avec le nom déjà tapé comme point de départ.
+      if (table === 'Annuaire' && window.PersonCreate && typeof window.openCreatePersonModal === 'function') {
+        list.insertAdjacentHTML('beforeend', window.PersonCreate.entryHtml({ query: q ? input.value : '', cls: 'pc-create' }));
+      }
       list.classList.toggle('cp-hidden', !list.innerHTML);
       list.querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.createOpeTbd !== undefined) {
@@ -149,7 +153,8 @@
           return;
         }
         if (b.dataset.createPerson !== undefined) {
-          window.openCreatePersonModal(b.dataset.createPerson, input);
+          list.classList.add('cp-hidden');
+          window.PersonCreate.create({ query: b.dataset.createPerson, originInput: input });
           return;
         }
         if (b.dataset.createOpe !== undefined) {
