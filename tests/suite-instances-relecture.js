@@ -104,7 +104,10 @@
   function stubOpen() {
     const original = window.open, opened = [];
     window.open = function (url) {
-      const win = { url, written: '', printed: 0, closed: false, document: { title: '', body: { textContent: '' }, open() {}, write(html) { win.written += html; }, close() {} }, focus() {}, print() { win.printed += 1; }, close() { win.closed = true; } };
+      // Vrai document (inerte) : la page à imprimer s'y construit par importNode ; document.write est interdit (Gw audit C-XSS-02, non-régression).
+      const doc = document.implementation.createHTMLDocument('');
+      doc.write = () => { throw new Error('document.write interdit : remplir la fenêtre par DOMParser + importNode'); };
+      const win = { url, printed: 0, closed: false, document: doc, get written() { return doc.documentElement.outerHTML; }, focus() {}, print() { win.printed += 1; }, close() { win.closed = true; } };
       opened.push(win);
       return win;
     };

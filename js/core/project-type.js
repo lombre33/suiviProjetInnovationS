@@ -91,7 +91,7 @@
   const tagOf = (row, pool) => describe(row, pool).tag;
 
   // L'étiquette à côté d'un nom : <small class="type-tag is-derived">Prolongation</small> (vide sans étiquette). `escape` : CoreUtils.escapeHtml par défaut.
-  function html(row, pool) {
+  function tagHtml(row, pool) {
     const info = describe(row, pool);
     if (!info.tag) return '';
     const esc = global.CoreUtils && global.CoreUtils.escapeHtml ? global.CoreUtils.escapeHtml : (value => text(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]));
@@ -131,5 +131,5 @@
   const sortRank = row => (isPlain(row && row.Type_projet) ? 0 : (isDerived(row && row.Type_projet) ? 2 : 1));
   const compare = (a, b) => sortRank(a) - sortRank(b);
 
-  global.CoreProjectType = { LABELS, DERIVED, TAG_INITIAL, TAG_CHECK, label, isDerived, isPlain, homonyms, describe, tagOf, html, withType, searchText, matches, sortRank, compare, fold };
+  global.CoreProjectType = { LABELS, DERIVED, TAG_INITIAL, TAG_CHECK, label, isDerived, isPlain, homonyms, describe, tagOf, tagHtml, withType, searchText, matches, sortRank, compare, fold };
 })(window);

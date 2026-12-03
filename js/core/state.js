@@ -4,6 +4,14 @@
  */
 
 class StateManager {
+  // Traces de débogage : muettes par défaut (elles disaient le nombre de lignes de chaque table, et logState() déverse tout l'état dans la console,
+  // lisible par toute extension du navigateur). Pour les voir : localStorage.setItem('suiviProjetInnovationS:debug', '1'), puis recharger la page.
+  static #trace(...args) {
+    let on = false;
+    try { on = window.localStorage.getItem('suiviProjetInnovationS:debug') === '1'; } catch (err) { /* stockage bloqué : traces coupées */ }
+    if (on) console.debug(...args);
+  }
+
   static #state = {
     projects: [],
     tasks: [],
@@ -20,7 +28,7 @@ class StateManager {
 
   // Generic table management
   static setTable(tableName, rows) {
-    console.log(`📦 [StateManager] Setting table ${tableName} (${rows?.length ?? 0} rows)`);
+    StateManager.#trace(`📦 [StateManager] Setting table ${tableName} (${rows?.length ?? 0} rows)`);
     this.#state.tables[tableName] = rows;
   }
 
@@ -30,7 +38,7 @@ class StateManager {
 
   // Projects management
   static setProjects(projects) {
-    console.log(`📦 [StateManager] Setting ${projects.length} projects`);
+    StateManager.#trace(`📦 [StateManager] Setting ${projects.length} projects`);
     this.#state.projects = projects;
   }
 
@@ -52,7 +60,7 @@ class StateManager {
 
   // Tasks management
   static setTasks(tasks) {
-    console.log(`📦 [StateManager] Setting ${tasks.length} tasks`);
+    StateManager.#trace(`📦 [StateManager] Setting ${tasks.length} tasks`);
     this.#state.tasks = tasks;
   }
 
@@ -70,7 +78,7 @@ class StateManager {
 
   // Team members management
   static setTeamMembers(members) {
-    console.log(`📦 [StateManager] Setting ${members.length} team members`);
+    StateManager.#trace(`📦 [StateManager] Setting ${members.length} team members`);
     this.#state.teamMembers = members;
   }
 
@@ -80,7 +88,7 @@ class StateManager {
 
   // Timeline management
   static setTimeline(timeline) {
-    console.log(`📦 [StateManager] Setting ${timeline.length} timeline entries`);
+    StateManager.#trace(`📦 [StateManager] Setting ${timeline.length} timeline entries`);
     this.#state.timeline = timeline;
   }
 
@@ -90,7 +98,7 @@ class StateManager {
 
   // Current project
   static setCurrentProject(projectId) {
-    console.log(`🔍 [StateManager] Setting current project: ${projectId}`);
+    StateManager.#trace(`🔍 [StateManager] Setting current project: ${projectId}`);
     this.#state.currentProject = projectId;
   }
 
@@ -103,7 +111,7 @@ class StateManager {
 
   // Filters
   static setFilter(filterName, value) {
-    console.log(`🔎 [StateManager] Setting filter ${filterName} = ${value}`);
+    StateManager.#trace(`🔎 [StateManager] Setting filter ${filterName} = ${value}`);
     this.#state.filters[filterName] = value;
   }
 
@@ -112,7 +120,7 @@ class StateManager {
   }
 
   static clearFilters() {
-    console.log('🧹 [StateManager] Clearing all filters');
+    StateManager.#trace('🧹 [StateManager] Clearing all filters');
     this.#state.filters = {
       status: null,
       owner: null,
@@ -122,11 +130,11 @@ class StateManager {
 
   // Debug
   static logState() {
-    console.log('📊 [StateManager] Current state:', this.#state);
+    StateManager.#trace('📊 [StateManager] Current state:', this.#state);
   }
 
   static clearState() {
-    console.log('🧹 [StateManager] Clearing all state');
+    StateManager.#trace('🧹 [StateManager] Clearing all state');
     this.#state = {
       projects: [],
       tasks: [],
@@ -145,4 +153,3 @@ class StateManager {
 
 // Expose the state manager under the name used by the application.
 window.CoreState = StateManager;
-console.log('✅ [StateManager] Module loaded');

@@ -202,7 +202,7 @@ function wireNewTabNav() {
   // Adresse de la page Grist cherchée au premier survol de la barre (jamais au démarrage : aucune lecture de plus), pour que le
   // clic ouvre l'onglet sans attendre — le navigateur n'accepte d'ouvrir un onglet que peu de temps après le geste.
   const bar = document.querySelector('.nav');
-  if (bar) bar.addEventListener('pointerenter', () => { Promise.resolve(window.NewTab.prepare()).catch(() => {}); }, { once: true });
+  if (bar) bar.addEventListener('pointerenter', () => { Promise.resolve(window.NewTab.prepare()).catch(() => { /* préparation facultative : au clic, l'adresse est cherchée de nouveau et un échec est alors dit à la personne */ }); }, { once: true });
   document.querySelectorAll('.nav-btn[data-view]').forEach(button => { if (!button.title) button.title = 'Clic molette ou Ctrl+clic : ouvrir dans un nouvel onglet'; });
 }
 

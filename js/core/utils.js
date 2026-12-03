@@ -3,9 +3,15 @@
    CORE — UTILITAIRES GÉNÉRIQUES
    ========================================================= */
 (function (global) {
+  // Traces de débogage : muettes par défaut (une bulle d'erreur y recopiait son texte, qui peut citer des données du document). Pour les voir :
+  // localStorage.setItem('suiviProjetInnovationS:debug', '1'), puis recharger la page.
+  function debugEnabled() {
+    try { return global.localStorage.getItem('suiviProjetInnovationS:debug') === '1'; } catch (err) { return false; }
+  }
   function debugLog(msg, data = null) {
+    if (!debugEnabled()) return;
     const timestamp = new Date().toLocaleTimeString();
-    console.log(`[${timestamp}] ${msg}`, data || '');
+    console.debug(`[${timestamp}] ${msg}`, data || '');
   }
 
   function debugError(msg, err) {
@@ -250,5 +256,5 @@
     return debounced;
   }
 
-  global.CoreUtils = { indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, toRecords, findLabelForRef, gristDateToInput, inputDateToGrist, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  global.CoreUtils = { debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, toRecords, findLabelForRef, gristDateToInput, inputDateToGrist, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
 })(window);

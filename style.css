@@ -1,13 +1,13 @@
-/* La police Manrope n'est PAS importée ici : un @import bloque l'affichage ET l'exécution des scripts tant que Google Fonts n'a pas répondu
-   (et s'enchaîne après le téléchargement de ce fichier). Elle est demandée en parallèle, sans bloquer, par le <link> d'index.html. */
+/* La police Manrope n'est PAS importée ici (un @import s'enchaîne après le téléchargement de ce fichier) : elle est déclarée par css/fonts.css,
+   un <link> d'index.html, et servie depuis le dépôt (fonts/manrope/) : plus aucun appel à Google Fonts. */
 
 /* Design tokens — inspiré de PublipostagePlus (voir maquette Option A). */
 :root {
   --bg:#f4f6fa; --surface:#fff; --surface-sunken:#eef1f6;
   --border:#dde2ea; --border-strong:#c3cad6;
-  --text:#1b2430; --text-muted:#667085; --text-faint:#98a2b3;
+  --text:#1b2430; --text-muted:#626c7f; --text-faint:#98a2b3; /* --text-muted : ≥ 4,5:1 sur le fond du bandeau (#eef1f6), seuil WCAG AA du texte courant */
   --accent:#2f6fed; --accent-hover:#2558c4; --accent-soft:#e8f0fe; --accent-soft-border:#c7dbfd;
-  --success:#1a8f5e; --success-soft:#e5f6ee; --success-soft-border:#bfe6d3;
+  --success:#1a8f5e; --success-text:#157a50; --success-soft:#e5f6ee; --success-soft-border:#bfe6d3;
   --warning:#b45309; --warning-soft:#fff4e5; --warning-soft-border:#fbd9ab;
   --danger:#d84343; --danger-soft:#fbe9e9; --danger-soft-border:#f6c4c4;
   --radius-sm:7px; --radius-md:11px; --radius-lg:16px;

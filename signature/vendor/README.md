@@ -2,7 +2,9 @@
 
 Aucune bibliothèque n'est chargée depuis un autre site : la page `signature/` (qui manipule l'image de la
 signature du Vice-Président) ne contacte que le document Grist. Les fichiers ci-dessous sont copiés tels quels,
-sans modification, depuis les paquets npm indiqués, et leur empreinte est contrôlée par un test
+sans modification, depuis les paquets npm indiqués (seule exception : une ligne de commentaire en tête de `pdf-lib.min.js` nomme la
+bibliothèque, sa version et sa licence, car le fichier de `dist/` n'en porte aucune ; le test ignore cette ligne et l'empreinte du tableau est celle du
+fichier du paquet), et leur empreinte est contrôlée par un test
 (`tests/suite-signature.js`, « bibliothèques : embarquées dans le dépôt… ») : modifier un fichier sans mettre à
 jour ce document fait échouer la suite.
 
