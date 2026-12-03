@@ -182,6 +182,7 @@ async function main() {
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-traces-debug.js');
+  await loadScript('suite-csp.js'); // toujours la dernière : elle vérifie qu'aucune autre suite n'a été bloquée par la CSP
 
   await window.CoreGrist.ready();
   await window.runAllTests();
