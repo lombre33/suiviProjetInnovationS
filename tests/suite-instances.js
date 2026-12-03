@@ -424,7 +424,7 @@
       await window.CoreGrist.loadAllTables();
       await window.InstancesPage.open();
       const added = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Instance_Points');
-      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a', 'Notes', 'Notes_cellule_op'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance, Notes : les notes à la main sur un point, Notes_cellule_op : les commentaires de la cellule op (01/12/2026, voir suite-instances-links.js, suite-instances-notes.js et suite-instances-cellule.js)');
+      assertDeepEqual(added.map(c => c.colId), ['Presentateurs', 'Parent', 'Lie_a', 'Notes', 'En_option', 'Notes_cellule_op'], 'Lie_a : le lien posé à la main vers un point d\'une autre séance, Notes : les notes à la main sur un point, En_option : le point en option, sans horaire (03/12/2026, voir suite-instances-options.js), Notes_cellule_op : les commentaires de la cellule op (01/12/2026, voir suite-instances-links.js, suite-instances-notes.js et suite-instances-cellule.js)');
       assertEqual(added[0].colInfo.type, 'RefList:Annuaire');
       assertEqual(added[1].colInfo.type, 'Ref:Instance_Points', 'Parent : un sous-point pointe vers son point');
       assertEqual(added[2].colInfo.type, 'Ref:Instance_Points', 'Lie_a : une référence, jamais du texte');
@@ -981,7 +981,7 @@
       assertEqual(text('.in-pt[data-pt="22"] .in-ptime'), '10:20', 'sous-point encore vide : seulement son début');
       assertEqual(point(3).querySelector('.in-subtog').getAttribute('aria-expanded'), 'true');
       assertEqual(qa('.in-pt .in-ptitle').map(e => e.value).slice(2, 5).join('|'), 'Notifications prêtes|Premier sous-point|', 'sous-points juste sous leur point');
-      assertFalse(!!point(21).querySelector('[data-drag]'), 'pas de glisser-déposer pour un sous-point (flèches seulement)');
+      assertTrue(!!point(21).querySelector('[data-drag]'), 'un sous-point se glisse aussi (03/12/2026 : pour changer son ordre, ou en faire un point), les flèches restent');
       click('sub-toggle', { id: 3 });
       assertEqual(qa('.in-pt').length, 3, 'replié de nouveau');
     });
@@ -1263,14 +1263,14 @@
         zone.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientY: 0 }));
         assertDeepEqual(orderWrites(), [[1, 3], [2, 1], [3, 2]], 'tout en bas');
         assertFalse(q('.in-pts').classList.contains('in-dragon'));
-        // sur un sous-point (ouvert) : le point glissé se place après son point, jamais au milieu de ses sous-points
+        // Sur un sous-point (ouvert), un point SANS sous-point les rejoint (03/12/2026, avant le sous-point visé quand on est sur sa moitié haute) ; un point qui en porte déjà se place après son point,
+        // jamais au milieu des sous-points (voir suite-instances-options.js)
         window.__TEST_CALLS__.length = 0;
         await setup({ rows: SUBS_ROWS });
         step('odj');
         click('sub-toggle', { id: 3 });
         dragTo(1, point(21), upper(point(21)), true);
-        assertDeepEqual(orderWrites(), [[1, 3], [2, 1], [3, 2]], 'après le point 3 (et ses sous-points)');
-        await waitFor(() => qa('.in-pt:not(.in-sub) .in-ptitle')[2].value === 'Approbation du compte rendu', 'point 1 après le point 3');
+        assertDeepEqual(calls('UpdateRecord', 'Instance_Points').map(c => [c.id, c.fields]).sort((a, b) => a[0] - b[0]), [[1, { Parent: 3 }], [2, { Ordre: 1 }], [3, { Ordre: 2 }], [21, { Ordre: 2 }], [22, { Ordre: 3 }]], 'le point 1 devient le premier sous-point du point 3 ; les rangs se resserrent');
       });
     });
 
@@ -1550,7 +1550,8 @@
           await new Promise(r => setTimeout(r, 30));
           qa('.in-pt').forEach(row => {
             const box = row.getBoundingClientRect();
-            const kids = Array.from(row.children).map(c => c.getBoundingClientRect());
+            // La pastille « Mettre en option » flotte sur la bordure haute de la carte (position absolue, 0 px de mise en page) : elle n'est pas un élément de la ligne.
+            const kids = Array.from(row.children).filter(c => getComputedStyle(c).position !== 'absolute').map(c => c.getBoundingClientRect());
             const centers = kids.map(k => k.top + k.height / 2);
             assertTrue(Math.max.apply(null, centers) - Math.min.apply(null, centers) <= 4, 'tous les éléments du point sur la même ligne à ' + w + ' px (écart ' + Math.round(Math.max.apply(null, centers) - Math.min.apply(null, centers)) + ' px)');
             // Sous ~1100 px, une ligne très chargée peut faire passer ses ÉTIQUETTES à la ligne dans leur zone ; jamais la ligne du point.

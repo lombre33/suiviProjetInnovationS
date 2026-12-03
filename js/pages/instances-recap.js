@@ -90,10 +90,10 @@
     const sched = L.scheduleWithSubs(se.points, start);
     const y = Number(se.date.slice(0, 4)), mo = Number(se.date.slice(5, 7)), d = Number(se.date.slice(8, 10));
     const rows = orderRows(sched.all.map((r, idx) => {
-      const dur = Math.max(0, r.end - r.start), p = r.p;
+      const dur = Math.max(0, r.end - r.start), p = r.p, opt = !!r.option; // point en option (03/12/2026) : ni horaire ni durée, repéré par « option » à la place de l'heure
       const row = {
-        id: key + ':' + idx, pointId: p.id, parentId: r.sub ? r.parentId : 0, sub: !!r.sub, nature: p.nature, natureLabel: L.CHOICES.nature[p.nature] || '',
-        title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
+        id: key + ':' + idx, pointId: p.id, parentId: r.sub ? r.parentId : 0, sub: !!r.sub, nature: p.nature, natureLabel: L.CHOICES.nature[p.nature] || '', option: opt,
+        title: String(p.titre || '').trim(), dur, durTxt: dur > 0 ? L.durTxt(dur) : '', start: opt ? 'option' : L.hhmm(r.start), end: dur > 0 ? L.hhmm(r.end) : '',
         projKeys: (p.projets || []).slice(), ctx: false, links: IL ? IL.chips(m, p.id) : [],
         subCount: r.sub ? 0 : (r.subRows || []).length, hidden: !!r.sub && !(o.subsOpen && o.subsOpen[r.parentId]),
         projs: (p.projets || []).map(id => { const pr = m.projectsById[id] || { acro: '?' }; return { id, acro: pr.acro, label: pr.label || pr.acro }; }),

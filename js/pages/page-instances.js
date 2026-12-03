@@ -75,7 +75,7 @@
   const todayIso = () => todayOverride || (L.parisParts(Date.now() / 1000) || {}).date || new Date().toISOString().slice(0, 10);
 
   const S = {
-    loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null,
+    loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null, dragSubs: false,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
     ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
   };
@@ -86,7 +86,7 @@
   const SVG = {
     expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>', shrink: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>', vexpand: '<path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/>',
     more: '<circle cx="6" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18" cy="12" r="1.3"/>', chevron: '<path d="M6 9l6 6 6-6"/>', up: '<path d="M6 15l6-6 6 6"/>', plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M5 12l5 5L20 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
-    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', pin: '<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', clockOff: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2M5 5l14 14"/>', pin: '<path d="M12 21s7-6.2 7-11a7 7 0 10-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
     macro: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
     sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
     funnel: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
@@ -496,14 +496,14 @@
     // point ou sous-point
     const r = c.r, title = r.title || 'Titre du point';
     const lks = r.links || [];
-    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.grands && r.grands.length ? ' · ' + r.grands.map(g => g.nom).join(' + ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
+    const tip = (r.ctx ? 'Point du sous-point trouvé · ' : (r.sub ? 'Sous-point · ' : '')) + (r.option ? 'En option (sans horaire) · ' : '') + r.natureLabel + (r.projs.length ? ' · ' + r.projs.map(x => x.label).join(', ') : '') + (r.grands && r.grands.length ? ' · ' + r.grands.map(g => g.nom).join(' + ') : '') + (r.pres.length ? ' · ' + r.pres.map(x => x.name).join(', ') : '')
       + lks.map(x => ' · ' + (x.dir === 'prev' ? 'Fait suite à « ' : 'Repris dans « ') + x.title + ' » (' + x.short + ')').join('');
     // ⛓ : le point a un lien posé à la main (avec l'une ou l'autre instance) ; le détail est dans l'infobulle
     const chips = recapChips(r, dens, tri);
     const go2 = go({ pt: r.pointId, sub: r.parentId || '' });
     const body = dens === 'compact'
-      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + (chips ? '<span class="rcchips">' + chips + '</span>' : '') + '<span class="rcd">' + esc(r.durTxt) + '</span></button>'
-      : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
+      ? '<button type="button" class="rcp rcl n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rclt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>' + (chips ? '<span class="rcchips">' + chips + '</span>' : '') + '<span class="rcd">' + esc(r.option ? 'option' : r.durTxt) + '</span></button>'
+      : '<button type="button" class="rcp n-' + esc(r.nature) + (r.ctx ? ' ctx' : '') + (r.option ? ' opt' : '') + '" title="' + esc(tip) + '" ' + go2 + '><span class="rct"><strong>' + esc(r.start) + '</strong><span>' + esc(r.end) + '</span></span>'
         + '<span class="rctt' + (r.title ? '' : ' ph') + '">' + esc(title) + '</span>'
         + '<span class="rctags">' + r.pres.map(x => '<span class="rctg rcpres" title="' + esc(x.name) + '">' + esc(x.ini) + '</span>').join('') + chips + '</span><span class="rcd">' + esc(r.durTxt) + '</span></button>';
     // Sous-points repliés par défaut (01/12/2026) : un petit bouton « n ▸ » à droite de la ligne du point les montre ou les cache (le réglage vaut pour cette session)
@@ -582,7 +582,7 @@
       h += '<button type="button" class="tile s2" ' + da('step', { v: 'odj' }) + '><span class="th2">' + ic('list') + 'Ordre du jour<span class="sp"></span>'
         + (nConf ? '<span class="alert-pill" title="' + esc(nConf + ' point(s) avec un invité indisponible') + '">' + ic('warn', 's') + nConf + '</span>' : '') + sdot('odj') + '</span>'
         + '<span class="meta ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + ' · ' + spanTxt + ' · ' + L.hhmm(V.startMin) + ' → ' + L.hhmm(V.lastEnd) + (V.over ? ' (dépasse ' + L.hhmm(V.endMin) + ')' : '') + '</span><span class="mlist">'
-        + V.sched.slice(0, 9).map(r => '<span class="mrow ' + (V.conf[r.p.id] ? 'flag' : '') + '" title="' + esc((V.conf[r.p.id] || []).join(' · ')) + '"><span class="mt">' + L.hhmm(r.start) + '</span><span class="ndot ' + r.p.nature + '"></span><span class="mtitle">' + esc(r.p.titre || 'Sans titre') + '</span><span class="mic">'
+        + V.sched.slice(0, 9).map(r => '<span class="mrow ' + (V.conf[r.p.id] ? 'flag' : '') + '" title="' + esc((V.conf[r.p.id] || []).join(' · ')) + '"><span class="mt' + (r.option ? ' opt' : '') + '">' + rowTime(r) + '</span><span class="ndot ' + r.p.nature + '"></span><span class="mtitle">' + esc(r.p.titre || 'Sans titre') + '</span><span class="mic">'
           + (r.p.presentateurs.length ? '<span class="mpres" title="' + esc('Présenté par ' + r.p.presentateurs.map(pid => personOf(m, pid).name).join(', ')) + '">' + ic('mic', 's') + esc(L.cut(r.p.presentateurs.map(pid => L.shortName(personOf(m, pid).name)).join(', '), 24)) + '</span>' : '')
           + (r.p.projets.length ? '<span>' + ic('project', 's') + r.p.projets.length + '</span>' : '') + (r.p.invites.length ? '<span>' + ic('people', 's') + r.p.invites.length + '</span>' : '') + (hasLink(r.p.lienType, r.p.lien) ? '<span>' + ic('clip', 's') + '</span>' : '') + '</span></span>').join('')
         + (V.sched.length > 9 ? '<span class="mrow muted">+ ' + (V.sched.length - 9) + ' autres points</span>' : '') + (V.sched.length ? '' : '<span class="mrow muted">Aucun point</span>') + '</span></button>';
@@ -874,7 +874,7 @@
   function pointRowHtml(V, row, i, typeView, n, par) {
     const { s, m } = V;
     const p = row.p, msgs = V.conf[p.id] || [], isSub = !!row.sub, locked = typeView && !isSub;
-    const kind = isSub ? 'sous-point' : 'point';
+    const kind = isSub ? 'sous-point' : 'point', isOpt = !!row.option;
     const guestChips = p.invites.map(gid => s.guests.find(x => x.id === gid)).filter(Boolean);
     const projOpen = isOpen('proj:' + p.id), invOpen = isOpen('inv:' + p.id), presOpen = isOpen('pres:' + p.id), lkOpen = isOpen('lien:' + p.id);
     const defaultIds = defaultGuestIds(V.inst); // invités par défaut de l'instance : un présentateur qui n'en fait pas partie est aussi ajouté aux invités
@@ -892,17 +892,25 @@
     const noteOpen = !!S.ui.notes[p.id], noteText = String(p.notes || '').trim();
     const noteTip = noteText ? 'Notes du ' + kind + ' : ' + L.cut(noteText.replace(/\s+/g, ' '), 90) : 'Ajouter une note à ce ' + kind;
     const noteBtn = '<button type="button" class="notetog ' + (noteOpen ? 'on ' : '') + (noteText ? 'has' : '') + '" title="' + esc(noteTip) + '" aria-label="' + esc('Notes du ' + kind) + '" aria-expanded="' + (noteOpen ? 'true' : 'false') + '" ' + da('pt-note', { id: p.id }) + '>' + ic('note', 'xs') + '</button>';
-    return '<div class="pt pc ' + tone + (msgs.length ? ' flag' : '') + '" data-pt="' + p.id + '"' + (isSub ? ' data-sub="' + par.p.id + '"' : '') + '><div class="grip">'
+    // Point en option (03/12/2026) : une pastille à cheval sur le bord haut de la carte, comme celle du grand programme (aucune largeur ni hauteur de plus : le titre garde sa place) ; visible au survol
+    // ou au clavier, et en permanence sur un point en option. Premier niveau seulement : un sous-point suit son point.
+    const optTip = isOpt ? 'En option : ni horaire ni durée, tout en bas de la liste. Cliquer pour lui redonner un horaire' : 'Mettre en option : ni horaire ni durée, le point descend tout en bas de la liste';
+    const optBtn = isSub ? '' : '<button type="button" class="opttog ' + (isOpt ? 'on' : '') + '" title="' + esc(optTip) + '" aria-label="' + esc(isOpt ? 'Point en option (cliquer pour le chronométrer)' : 'Mettre le point en option') + '" aria-pressed="' + (isOpt ? 'true' : 'false') + '" ' + da('pt-opt', { id: p.id }) + '>' + ic('clockOff', 'xs') + (isOpt ? 'En option' : 'Mettre en option') + '</button>';
+    const durCell = isOpt ? '<span class="pdur nodur" title="En option : pas de durée comptée (la durée saisie est conservée)">–</span>'
+      : '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>';
+    const timeCell = isOpt ? '<div class="ptime opt' + (isSub ? ' pend' : '') + '" title="En option : pas d\'horaire"><b>' + (isSub ? '–' : 'option') + '</b></div>'
+      : '<div class="ptime' + (isSub && row.end === row.start ? ' pend' : '') + '"><b>' + L.hhmm(row.start) + '</b>' + (isSub && row.end === row.start ? '' : '<u>–</u><i>' + L.hhmm(row.end) + '</i>') + (msgs.length ? '<span style="color:var(--warn);display:inline-flex" title="' + esc(msgs.join(' · ')) + '">' + ic('warn', 's') + '</span>' : '') + '</div>';
+    return '<div class="pt pc ' + tone + (msgs.length ? ' flag' : '') + (isOpt ? ' opt' : '') + '" data-pt="' + p.id + '"' + (isSub ? ' data-sub="' + par.p.id + '"' : '') + '><div class="grip">'
       + (locked ? '<span class="gripbtn locked" title="' + lockTip + '">' + ic('dots', '', 'dots') + '</span>'
-        : (isSub ? '<span class="gripbtn nodrag" aria-hidden="true"></span>' : '<span class="gripbtn" draggable="true" data-drag="' + p.id + '" title="Glisser pour changer l\'ordre">' + ic('dots', '', 'dots') + '</span>'))
+        : '<span class="gripbtn" draggable="true" data-drag="' + p.id + '" title="' + (isSub ? 'Glisser pour changer l\'ordre, ou entre deux points pour en faire un point' : 'Glisser pour changer l\'ordre, ou sur un autre point pour en faire un sous-point') + '">' + ic('dots', '', 'dots') + '</span>')
       + '<span style="display:inline-flex;flex-direction:column"><button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Monter le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === 0 ? 'disabled ' : '')) + da('pt-up', { id: p.id }) + '>' + ic('up', 'xs') + '</button>'
       + '<button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Descendre le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === n - 1 ? 'disabled ' : '')) + da('pt-down', { id: p.id }) + '>' + ic('chevron', 'xs') + '</button></span></div>'
-      + '<div class="ptime' + (isSub && row.end === row.start ? ' pend' : '') + '"><b>' + L.hhmm(row.start) + '</b>' + (isSub && row.end === row.start ? '' : '<u>–</u><i>' + L.hhmm(row.end) + '</i>') + (msgs.length ? '<span style="color:var(--warn);display:inline-flex" title="' + esc(msgs.join(' · ')) + '">' + ic('warn', 's') + '</span>' : '') + '</div>'
+      + timeCell
       // titre : toujours en entier (la zone grandit avec le texte, voir autosizeTitles)
       + '<div class="ttl">' + (isSub ? '<span class="subln" aria-hidden="true"></span>' : '')
       + '<textarea rows="1" class="inp ptitle" placeholder="Titre du ' + kind + '" aria-label="Titre du ' + kind + '" data-chg="pt-titre" data-id="' + p.id + '">' + esc(p.titre) + '</textarea>' + fold + noteBtn + '</div>'
       + '<div class="seg-i" role="group" aria-label="Nature du ' + kind + '">' + ['validation', 'discussion', 'information'].map(n => '<button type="button" class="' + (p.nature === n ? 'on ' + n : '') + '" title="' + C.nature[n] + '" aria-label="' + C.nature[n] + '" ' + da('pt-nat', { id: p.id, v: n }) + '>' + ic(n) + '</button>').join('') + '</div>'
-      + '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>'
+      + durCell
       // projets
       + '<div class="pgroups"><div class="group g-proj"><span class="gic" title="Projets">' + ic('project', 's') + '</span>'
       + p.projets.map(pid => '<span class="tag proj" title="' + esc(projectOf(m, pid).titre) + '">' + esc(projectOf(m, pid).label || projectOf(m, pid).acro) + '<button type="button" aria-label="Retirer le projet" ' + da('pt-proj', { id: p.id, v: pid }) + '>' + ic('x', 'xs') + '</button></span>').join('')
@@ -926,7 +934,7 @@
       // dossier
       + '<div class="group g-doc"><div class="rel"><button type="button" class="addb ' + (lkHas ? 'on' : '') + '" title="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" aria-label="' + esc(lkHas ? 'Dossier du point : ' + linkLabel(V, p.lienType, p.lien) : 'Dossier du point') + '" ' + da('menu', { v: 'lien:' + p.id }) + '>' + ic('clip', 's') + '</button>'
       + (lkOpen ? linkMenu(V, 'lien:' + p.id, 'pt', p.id, p.lienType, p.lien) : '') + '</div></div></div>'
-      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + progGroupHtml(V, p) + '</div>';
+      + (isSub ? trashBtn : '<div class="pact">' + moveBtn + trashBtn + '</div>') + optBtn + progGroupHtml(V, p) + '</div>';
   }
 
   // Rappel sous les sous-points : leur durée se découpe dans celle du point tant que l'un d'eux reste vide ; tous renseignés, le point prend le total.
@@ -975,7 +983,7 @@
         + p.projets.map(pid => '<span class="tag proj" title="' + esc(projectOf(m, pid).titre) + '">' + esc(projectOf(m, pid).label || projectOf(m, pid).acro) + '</span>').join('')
         + p.presentateurs.map(pid => '<span class="tag pres" title="' + esc('Présenté par ' + personOf(m, pid).name) + '">' + esc(L.initials(personOf(m, pid).name)) + '</span>').join('');
       h += '<div class="coc' + (r.sub ? ' sub' : '') + first + '" role="cell" data-copt="' + p.id + '"><div class="copt">' + (r.sub ? '<span class="cosubln" aria-hidden="true"></span>' : '')
-        + '<div class="cotime"><b>' + L.hhmm(r.start) + '</b>' + (r.end > r.start ? '<i>' + L.hhmm(r.end) + '</i>' : '') + '</div>'
+        + '<div class="cotime' + (r.option ? ' opt' : '') + '"><b>' + rowTime(r) + '</b>' + (r.end > r.start ? '<i>' + L.hhmm(r.end) + '</i>' : '') + '</div>'
         + '<div class="cobd"><span class="cottl' + (String(p.titre).trim() ? '' : ' ph') + '">' + esc(String(p.titre).trim() || 'Sans titre') + '</span><div class="cometa">' + meta + '</div></div></div></div>';
       h += '<div class="coc' + first + (r.sub ? ' subm' : '') + '" role="cell"><span class="colbl">Notes de l\'ODJ</span>'
         + (note ? '<div class="conote">' + ic('note', 's') + '<div><span class="colab">Notes de l\'ODJ</span><span class="cotxt">' + esc(note) + '</span><button type="button" class="coedit" ' + da('co-edit', { id: p.id }) + '>Modifier dans l\'ODJ</button></div></div>'
@@ -989,8 +997,8 @@
   // Un point et, dessous, ses sous-points (repliés par défaut) : même ligne, mêmes propriétés. Sous le dernier sous-point, une ligne
   // pleine largeur pour en ajouter et rappeler le découpage de la durée du parent ; elle sert aussi à confirmer la suppression d'un
   // point qui porte des sous-points (ils partent avec lui).
-  function pointBlockHtml(V, row, i, typeView) {
-    let h = pointRowHtml(V, row, i, typeView, V.sched.length) + noteBarHtml(row);
+  function pointBlockHtml(V, row, i, typeView, n) {
+    let h = pointRowHtml(V, row, i, typeView, n == null ? V.sched.length : n) + noteBarHtml(row);
     const id = row.p.id, subs = row.subRows || [];
     if (isOpen('ptdel:' + id)) {
       h += '<div class="subbar del"><span class="subinfo">Supprimer ce point et ses ' + subs.length + ' sous-point' + (subs.length > 1 ? 's' : '') + ' ?</span>'
@@ -1008,6 +1016,8 @@
   const NATURE_GROUP_LABEL = { validation: 'Pour validation', discussion: 'Pour discussion', information: 'Pour information' };
   // Vue effective : « par programme » n'existe que si la table des grands programmes a des lignes (sinon, l'ordre de passage).
   const odjVue = m => (S.prefs.odjVue === 'programme' && !(m && m.grands && m.grands.length) ? 'timing' : S.prefs.odjVue);
+  // Horaire d'une ligne de l'ordre du jour : l'heure de début, ou « option » pour un point en option (03/12/2026 : ni horaire ni durée).
+  const rowTime = r => (r.option ? 'option' : L.hhmm(r.start));
   // Les trois classements des points (Timing / Par type / Par programme) : un seul choix, retenu par utilisateur (Preferences_Widget.Inst_odj_vue), pour l'ordre du jour ET l'étape « Cellule op »
   // (Antoine, 01/12/2026 : « dans cellule op pouvoir trier mes points par programme ») ; le bouton est donc dans la barre de chacune des deux étapes, sans ligne de plus.
   function odjSegHtml(m, label) {
@@ -1020,7 +1030,8 @@
   function odjHtml(V) {
     const { s } = V;
     const vue = odjVue(V.m), typeView = vue !== 'timing'; // `typeView` : liste groupée, ordre de passage non modifiable ici
-    let h = '<div class="toolbar"><span class="total ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + ' · ' + L.durTxt(V.lastEnd - V.startMin) + ' · fin ' + L.hhmm(V.lastEnd)
+    const nOpt = V.sched.filter(r => r.option).length; // points en option (03/12/2026) : comptés dans les points, jamais dans la durée
+    let h = '<div class="toolbar"><span class="total ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + (nOpt ? ' (dont ' + nOpt + ' en option)' : '') + ' · ' + L.durTxt(V.lastEnd - V.startMin) + ' · fin ' + L.hhmm(V.lastEnd)
       + '</span>' + odjSegHtml(V.m, 'Affichage de l\'ordre du jour')
       + '<span class="sp"></span><button type="button" class="rbtn primary" title="Ajouter un point" aria-label="Ajouter un point" ' + da('pt-add') + '>' + ic('plus') + '</button></div>';
     if (!s.points.length) h += '<div class="empty">Aucun point</div>';
@@ -1036,8 +1047,17 @@
         g.rows.forEach(row => { h += pointBlockHtml(V, row, V.sched.indexOf(row), true); });
       });
     } else {
-      V.sched.forEach((row, i) => { h += pointBlockHtml(V, row, i, false); });
-      if (V.sched.length > 1) h += '<div class="dropend" aria-hidden="true"></div>'; // zone de dépôt « tout en bas » (visible pendant un glissement)
+      // Les points chronométrés, puis (03/12/2026) ceux en option, sous un intitulé « En option » qui sert aussi de zone de dépôt.
+      const timed = V.sched.filter(r => !r.option), opts = V.sched.filter(r => r.option);
+      timed.forEach((row, i) => { h += pointBlockHtml(V, row, i, false, timed.length); });
+      if (opts.length) {
+        h += '<div class="grph optgh" data-dropopt="start" title="Points en option : ni horaire ni durée comptée. On y dépose un point pour le mettre en option">' + ic('clockOff', 's') + 'En option<span class="tag-soft">' + opts.length + '</span><span class="optnote">sans horaire ni durée</span></div>';
+        opts.forEach((row, i) => { h += pointBlockHtml(V, row, i, false, opts.length); });
+        h += '<div class="dropend dropopt" aria-hidden="true" data-dropopt="end"></div>'; // zone de dépôt « tout en bas » = dernier des points en option
+      } else {
+        if (V.sched.length > 1) h += '<div class="dropend" aria-hidden="true"></div>'; // zone de dépôt « tout en bas » (visible pendant un glissement)
+        if (V.sched.length) h += '<div class="dropend dropopt" aria-hidden="true" data-dropopt="end"></div>'; // et « mettre en option » (dernière des points en option)
+      }
     }
     return h + '</div>';
   }
@@ -1083,8 +1103,8 @@
       lastGroup = grp;
       const person = personOf(m, g.personneId);
       const sujets = V.schedAll.filter(row => row.p.invites.indexOf(g.id) >= 0).map(row => {
-        const clash = L.guestClash(g, row.start, row.end, person.name);
-        return { time: L.hhmm(row.start), label: L.cut(row.p.titre, 30), title: row.p.titre + (clash ? ' — ' + clash : ''), warn: !!clash };
+        const clash = row.option ? '' : L.guestClash(g, row.start, row.end, person.name);
+        return { time: rowTime(row), label: L.cut(row.p.titre, 30), title: row.p.titre + (clash ? ' — ' + clash : ''), warn: !!clash };
       });
       const fs0 = V.firstStart(g), hs = L.horaireState(g, fs0);
       const horTip = hs === 'none' ? 'Aucun point : pas d\'horaire de passage' : (hs === 'stale' ? 'Horaire modifié depuis l\'envoi : ' + g.passageHeure + ' devient ' + fs0 + ' (cliquer pour marquer le nouvel horaire envoyé)' : (hs === 'sent' ? 'Horaire ' + g.passageHeure + ' envoyé le ' + L.fmtDate(g.passageLe) + ' (cliquer pour effacer)' : 'Horaire de passage ' + fs0 + ' pas encore envoyé (cliquer pour marquer envoyé)'));
@@ -1176,7 +1196,7 @@
     h += '</div></div><div class="gwrap"><div class="nrow head"><div>Projet</div><div>Point(s)</div><div>Notification</div><div>Mise à disposition du VP</div></div>';
     projIds.forEach(id => {
       const pr = projectOf(m, id), n = L.notifNum(pr.notif), v = vp[id];
-      h += '<div class="nrow"><div class="pname">' + esc(pr.acro) + typeChip(pr) + '</div><div class="psub">' + esc(V.schedAll.filter(r => r.p.projets.indexOf(id) >= 0).map(r => L.hhmm(r.start) + ' ' + r.p.titre).join(' · ')) + '</div>'
+      h += '<div class="nrow"><div class="pname">' + esc(pr.acro) + typeChip(pr) + '</div><div class="psub">' + esc(V.schedAll.filter(r => r.p.projets.indexOf(id) >= 0).map(r => rowTime(r) + ' ' + r.p.titre).join(' · ')) + '</div>'
         + '<div><span class="nst ' + (n >= 6 ? 'ok' : (n >= 3 ? 'cur' : 'todo')) + '">' + esc(L.stripOrdinal(pr.notif) || '—') + '</span></div><div><span class="nst ' + v.cls + '" title="' + esc(v.tip) + '">' + esc(v.label) + '</span></div></div>';
     });
     if (!projIds.length) h += '<div class="nrow"><div class="psub">Aucun projet relié</div></div>';
@@ -1603,11 +1623,11 @@
       h += '<li class="rsec" title="Personnes ajoutées sur un point de l\'ordre du jour : un mail chacune, avec son horaire de passage">' + ic('star', 's') + 'Invités spécifiques<span class="tag-soft">' + c.spec.length + '</span></li>';
       c.spec.forEach(g => {
         const person = personOf(V.m, g.personneId), on = sel === g.id, fs0 = V.firstStart(g), hs = L.horaireState(g, fs0);
-        const first = V.schedAll.find(row => row.p.invites.indexOf(g.id) >= 0);
+        const first = V.schedAll.find(row => !row.option && row.p.invites.indexOf(g.id) >= 0) || V.schedAll.find(row => row.p.invites.indexOf(g.id) >= 0);
         const ecritTip = g.ecritLe ? 'Écrit le ' + L.fmtDate(g.ecritLe) + ' (cliquer pour effacer)' : 'Pas encore écrit (cliquer pour marquer écrit aujourd\'hui)', horTip = horaireTip(g, hs, fs0);
         h += '<li class="rrow' + (on ? ' on' : '') + '" data-inv="' + g.id + '"><button type="button" class="rpick" aria-pressed="' + (on ? 'true' : 'false') + '" ' + da('inv-pick', { v: g.id }) + '><span class="rname"><strong>' + esc(person.name) + '</strong>'
           + (person.gradeKind ? '<span class="gbadge ' + gradeClass(person) + '">' + (person.gradeKind === 'vp' ? 'VP' : 'Dir.') + '</span>' : '') + '</span>'
-          + '<span class="psub">' + (first ? esc(L.hhmm(first.start) + ' · ' + L.cut(first.p.titre, 30)) : 'Aucun point') + '</span></button>'
+          + '<span class="psub">' + (first ? esc(rowTime(first) + ' · ' + L.cut(first.p.titre, 30)) : 'Aucun point') + '</span></button>'
           + '<button type="button" class="ib ' + (g.ecritLe ? 'on' : '') + '" title="' + esc(ecritTip) + '" aria-label="' + esc(ecritTip) + '" ' + da('g-ecrit', { id: g.id }) + '>' + ic('mail') + '</button>'
           + '<button type="button" class="ib ' + (hs === 'stale' ? 'warn' : (hs === 'sent' ? 'on' : '')) + '" title="' + esc(horTip) + '" aria-label="' + esc(horTip) + '" ' + (hs === 'none' ? 'disabled ' : '') + da('g-hor', { id: g.id }) + '>' + ic('clock') + '</button></li>';
       });
@@ -2238,12 +2258,48 @@
     if (next.every((id, k) => id === ids[k])) return;
     write(pointsOrderOps(V, next));
   }
+  // Flèches monter / descendre : parmi ses frères ; au premier niveau, un point chronométré ne passe jamais sous les points en option (et inversement) : c'est le bouton « option » qui change de groupe.
   function shiftPoint(V, id, d) {
-    const ids = siblingsOf(V, id).map(p => p.id);
+    const me = pointOf(V, id); if (!me) return;
+    const sibs = siblingsOf(V, id), sub = !!parentOf(V, id);
+    const ids = (sub ? sibs : sibs.filter(q => !!q.option === !!me.option)).map(p => p.id);
     const i = ids.indexOf(Number(id)), j = i + d;
     if (i < 0 || j < 0 || j >= ids.length) return;
     ids.splice(j, 0, ids.splice(i, 1)[0]);
-    write(pointsOrderOps(V, ids));
+    const timed = sibs.filter(q => !q.option).map(q => q.id), opts = sibs.filter(q => q.option).map(q => q.id);
+    write(pointsOrderOps(V, sub ? ids : (me.option ? timed.concat(ids) : ids.concat(opts))));
+  }
+  // Une planification (L.planPlacement / L.planOption) devient une écriture groupée ; le message du bas annule d'un clic (les valeurs d'avant sont relues AVANT l'écriture) et dit ce qui a changé.
+  const planOps = pl => pl.updates.map(u => upd('Instance_Points', u.id, u.fields));
+  function planUndoOps(V, pl) {
+    return pl.updates.map(u => {
+      const q = pointOf(V, u.id) || {}, f = {};
+      Object.keys(u.fields).forEach(k => { f[k] = k === 'Ordre' ? (q.ordre || 0) : (k === 'Parent' ? (q.parent || 0) : (k === 'En_option' ? !!q.option : (k === 'Duree_min' ? (q.duree || 0) : u.fields[k]))); });
+      return upd('Instance_Points', u.id, f);
+    });
+  }
+  function planMessage(V, pl) {
+    const nm = t => '« ' + L.cut(String(t || '').trim() || 'Sans titre', 40) + ' »';
+    const par = pl.nested ? pointOf(V, pl.parentId) : null;
+    let msg = '';
+    if (pl.nested) msg = nm(pl.point.titre) + ' est devenu sous-point de ' + nm(par && par.titre);
+    else if (pl.promoted) msg = nm(pl.point.titre) + ' est devenu un point' + (pl.option ? ' en option' : '');
+    else if (pl.optionChanged) msg = nm(pl.point.titre) + (pl.option ? ' est en option : sans horaire ni durée, tout en bas' : ' retrouve un horaire');
+    else return '';
+    const extra = (pl.durations || []).map(d => nm(d.titre) + ' dure maintenant ' + L.durTxt(d.to) + ' (avant : ' + L.durTxt(d.from) + ')');
+    return msg + (extra.length ? ' · ' + extra.join(' · ') : '');
+  }
+  async function applyPlan(V, pl) {
+    if (!pl || !pl.ok || pl.noop) return;
+    const undo = planUndoOps(V, pl), msg = planMessage(V, pl);
+    if (pl.nested) S.ui.subs[pl.parentId] = true; // le sous-point doit se voir arriver
+    await write(planOps(pl));
+    if (msg && global.CoreUtils) global.CoreUtils.showToast(msg + ' — cliquez ici pour annuler', false, { duration: 9000, title: 'Annuler ce changement', onClick: () => { write(undo); } });
+  }
+  // Mettre un point en option, ou lui redonner un horaire (bouton de la ligne).
+  function toggleOption(V, id) {
+    const p = V.s.points.find(q => q.id === Number(id)); if (!p) return;
+    applyPlan(V, L.planOption(V.s.points, p.id, !p.option));
   }
   // Donne le focus à un champ qui n'est pas encore (re)dessiné : on attend son apparition quelques instants.
   function focusWhenThere(sel, tries) {
@@ -2261,10 +2317,12 @@
     S.adding = true;
     try {
       const sibs = par ? (par.subs || []) : V.s.points;
-      const idx = afterId == null ? sibs.length - 1 : sibs.findIndex(q => q.id === Number(afterId));
+      // Au premier niveau, un point neuf se met à la fin des points CHRONOMÉTRÉS (avant ceux en option) ; après un point en option (touche Entrée), il est lui aussi en option.
+      const idx = afterId == null ? (par ? sibs.length : sibs.filter(q => !q.option).length) - 1 : sibs.findIndex(q => q.id === Number(afterId));
+      const opt = !par && afterId != null && idx >= 0 && !!sibs[idx].option;
       const ops = [];
       sibs.forEach((q, k) => { const want = k <= idx ? k + 1 : k + 2; if (q.ordre !== want) ops.push(upd('Instance_Points', q.id, { Ordre: want })); });
-      ops.push(addOp('Instance_Points', Object.assign(newPointFields(V, par), { Ordre: idx + 2 })));
+      ops.push(addOp('Instance_Points', Object.assign(newPointFields(V, par), { Ordre: idx + 2 }, opt ? { En_option: true } : {})));
       const [newId] = await write(ops);
       if (newId) focusWhenThere('.in-pt[data-pt="' + newId + '"] .in-ptitle'); // saisie fluide
     } finally { S.adding = false; }
@@ -2448,6 +2506,7 @@
       S.ui.subs[par.id] = true;
       addPoint(V, par);
     },
+    'pt-opt': (el, V) => toggleOption(V, el.dataset.id),
     'pt-up': (el, V) => shiftPoint(V, el.dataset.id, -1),
     'pt-down': (el, V) => shiftPoint(V, el.dataset.id, 1),
     'pt-nat': (el, V) => write([upd('Instance_Points', el.dataset.id, { Nature: C.nature[el.dataset.v] })]),
@@ -2759,45 +2818,72 @@
   function onDragStart(e) {
     const grip = e.target.closest && e.target.closest('[data-drag]'); if (!grip) return;
     S.drag = Number(grip.dataset.drag);
+    const V = currentView(), me = V && V.s ? pointOf(V, S.drag) : null;
+    S.dragSubs = !!(me && !parentOf(V, me.id) && (me.subs || []).length); // un point qui porte des sous-points ne peut pas devenir sous-point (deux niveaux seulement)
     try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(S.drag)); const row = grip.closest('.in-pt'); if (row) e.dataTransfer.setDragImage(row, 20, 20); } catch (err) { /* navigateur sans dataTransfer */ }
     const row = grip.closest('.in-pt'); if (row) row.classList.add('in-dragging');
-    const list = rootEl().querySelector('.in-pts'); if (list) list.classList.add('in-dragon'); // la zone « tout en bas » apparaît
+    const list = rootEl().querySelector('.in-pts'); if (list) list.classList.add('in-dragon'); // les zones « tout en bas » et « en option » apparaissent
   }
-  function clearDrag() { S.drag = null; rootEl().querySelectorAll('.in-dragging,.in-drop,.in-drop-after,.in-dragon').forEach(el => el.classList.remove('in-dragging', 'in-drop', 'in-drop-after', 'in-dragon')); }
+  const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-drop-no'];
+  function clearDrag() { S.drag = null; S.dragSubs = false; rootEl().querySelectorAll('.' + DROP_MARKS.join(',.')).forEach(el => el.classList.remove.apply(el.classList, DROP_MARKS)); }
   // Dernier élément du bloc d'un point : le point, puis ses sous-points, ses lignes de notes et sa ligne d'ajout.
   const lastOfBlock = row => { let el = row; while (el.nextElementSibling && (el.nextElementSibling.classList.contains('in-sub') || el.nextElementSibling.classList.contains('in-subbar') || el.nextElementSibling.classList.contains('in-notebar'))) el = el.nextElementSibling; return el; };
-  // Où tomberait le point glissé : { id, after, el } (el = l'élément à surligner) ; id null = tout en bas. Moitié haute d'une ligne : avant ;
-  // moitié basse : après (sous ses sous-points) ; sur un sous-point : après son point ; la zone du bas et le vide sous la dernière ligne : à la fin.
+  // Dernier élément d'un sous-point : lui, puis sa ligne de notes.
+  const lastOfSub = row => { let el = row; while (el.nextElementSibling && el.nextElementSibling.classList.contains('in-notebar')) el = el.nextElementSibling; return el; };
+  // Position verticale du curseur dans la ligne (0 = haut, 1 = bas) ; 0 sans mise en page (tests, page masquée) : on retombe sur « avant ».
+  const rowFrac = (e, el) => { const r = el.getBoundingClientRect(), y = Number(e.clientY); return r.height > 0 && isFinite(y) ? (y - r.top) / r.height : 0; };
+  // Où tomberait le point glissé : { kind, id, where, after, self, refuse, el } (el = l'élément à surligner ; self = sur lui-même, rien ne se passe).
+  // Ligne d'un point (premier niveau) : tiers haut = avant, tiers bas = après (sous ses sous-points), CENTRE = devient son sous-point ; ligne d'un sous-point : moitié haute = avant, moitié basse = après
+  // (le point glissé rejoint alors les sous-points de ce point). Un point qui porte des sous-points ne peut pas devenir sous-point : au centre, le dépôt est refusé (`refuse`) et le dit ; sur un sous-point
+  // il se place après son point, comme avant. L'intitulé « En option » et la zone du bas mettent le point en option ; la zone « tout en bas » le met dernier des points chronométrés.
   function dropTarget(e) {
     const t = e.target; if (!t || !t.closest) return null;
+    const optEl = t.closest('[data-dropopt]');
+    if (optEl) return { kind: 'option', where: optEl.dataset.dropopt, after: optEl.dataset.dropopt === 'end', el: optEl };
     const row = t.closest('.in-pt[data-pt]');
     if (row) {
-      if (row.dataset.sub) return { id: Number(row.dataset.sub), after: true, el: lastOfBlock(row.parentNode.querySelector('.in-pt[data-pt="' + row.dataset.sub + '"]') || row) };
-      const r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-      return { id: Number(row.dataset.pt), after, el: after ? lastOfBlock(row) : row };
+      const id = Number(row.dataset.pt), f = rowFrac(e, row);
+      if (row.dataset.sub) {
+        const pid = Number(row.dataset.sub);
+        if (S.dragSubs) return { kind: 'after', id: pid, after: true, self: pid === S.drag, el: lastOfBlock(row.parentNode.querySelector('.in-pt[data-pt="' + pid + '"]') || row) };
+        const after = f > 0.5;
+        return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfSub(row) : row };
+      }
+      if (id !== S.drag && f >= 0.3 && f <= 0.7) return S.dragSubs ? { kind: 'in', id, refuse: 'subs', el: row } : { kind: 'in', id, el: row };
+      const after = f > 0.5;
+      return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfBlock(row) : row };
     }
     const end = t.closest('.in-dropend');
-    if (end) return { id: null, after: true, el: end };
+    if (end) return { kind: 'end', after: true, el: end };
     const pts = t.closest('.in-pts');
     if (pts && t === pts) { // le vide d'une marge de la liste : seulement sous la dernière ligne
-      const zone = pts.querySelector('.in-dropend'), last = zone && zone.previousElementSibling;
-      if (zone && last && e.clientY >= last.getBoundingClientRect().bottom) return { id: null, after: true, el: zone };
+      const zone = pts.lastElementChild && pts.lastElementChild.classList.contains('in-dropend') ? pts.lastElementChild : null, last = zone && zone.previousElementSibling;
+      if (zone && last && e.clientY >= last.getBoundingClientRect().bottom) return zone.dataset.dropopt ? { kind: 'option', where: zone.dataset.dropopt, after: true, el: zone } : { kind: 'end', after: true, el: zone };
     }
     return null;
   }
+  const SUBS_REFUSED = 'Un point qui a des sous-points ne peut pas devenir sous-point : déplacez ou supprimez d\'abord ses sous-points.';
   function onDragOver(e) {
     if (S.drag == null) return;
     const to = dropTarget(e); if (!to) return;
     e.preventDefault();
-    rootEl().querySelectorAll('.in-drop,.in-drop-after').forEach(el => el.classList.remove('in-drop', 'in-drop-after'));
-    if (to.id !== S.drag) to.el.classList.add(to.after ? 'in-drop-after' : 'in-drop');
+    rootEl().querySelectorAll('.in-drop,.in-drop-after,.in-drop-in,.in-drop-no').forEach(el => el.classList.remove('in-drop', 'in-drop-after', 'in-drop-in', 'in-drop-no'));
+    if (to.self) return;
+    if (to.refuse) { to.el.classList.add('in-drop-no'); to.el.setAttribute('data-hint', SUBS_REFUSED); }
+    else if (to.kind === 'in' || (to.kind === 'option' && to.where === 'start')) to.el.classList.add('in-drop-in');
+    else to.el.classList.add(to.after ? 'in-drop-after' : 'in-drop');
   }
   function onDrop(e) {
     if (S.drag == null) return;
     const to = dropTarget(e); if (!to) return;
     e.preventDefault();
     const from = S.drag; clearDrag();
-    const V = currentView(); if (V && V.s && from !== to.id) movePoint(V, from, to.id, to.after);
+    const V = currentView(); if (!V || !V.s || to.self) return;
+    if (to.refuse) { toast(SUBS_REFUSED, true); return; }
+    const spec = to.kind === 'option' ? { kind: 'option', where: to.where } : (to.kind === 'end' ? { kind: 'end' } : { kind: to.kind, id: to.id });
+    const pl = L.planPlacement(V.s.points, from, spec);
+    if (!pl.ok) { if (pl.reason === 'subs') toast(SUBS_REFUSED, true); return; }
+    applyPlan(V, pl);
   }
 
   let wired = false;
@@ -2837,7 +2923,7 @@
   global.InstancesPage = {
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
-      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null;
+      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;

@@ -411,7 +411,7 @@ références sont écrites en identifiants (`['L', …]` pour les RefList) ; les
 | Table | Colonnes |
 | --- | --- |
 | `Instances` (ajouts) | `Heure_debut` (Text, HH:MM), `Duree_min` (Int), `Etapes_actives` (ChoiceList, vide = toutes), `Relecteurs_CR` / `Invites_permanents` (RefList → `Annuaire`), `Modele_invitation` / `Modele_invitation_specifique` / `Modele_CR` / `Modele_notification` / `Modele_courrier_notification` (**références** vers la table des modèles de Publipostage+ depuis le 30/11/2026, voir « Références plutôt que texte » ; Text tant que cette table n'existe pas) — chacune avec une description (bulles d'aide du paramétrage) |
-| `Instance_Points` | `Seance` (→ `Suivi_Instance`), `Ordre`, `Titre`, `Nature` (Validation / Discussion / Information), `Duree_min`, `Projets` (RefList → `Projets`), `Invites` (RefList → `Instance_Invites`), `Presentateurs` (RefList → `Annuaire` : qui présente le point, indépendant des invités ; ajoutée à la table existante par `ensureColumns`), `Parent` (Ref → `Instance_Points`, vide pour un point ; ajoutée par `ensureColumns` : fait de la ligne un sous-point), `Lie_a` (Ref → `Instance_Points`, colonne affichée `Titre`, ajoutée par `ensureColumns` : « ce point fait suite à celui-là », lien posé à la main entre deux séances, écrit sur le point le plus RÉCENT — voir « Lier à un autre point »), `Notes` (Text, ajoutée par `ensureColumns` : notes à la main sur le point, texte libre — voir « Notes à la main sur un point »), `Notes_cellule_op` (Text, ajoutée par `ensureColumns` : commentaires de la cellule op sur le point — voir « Étape Cellule op »), `Grands_programmes` (RefList → `Grands_Programmes`, colonne affichée `Nom`, créée par le widget SEULEMENT quand la table `Grands_Programmes` existe : grand(s) programme(s) du point — voir « Grands programmes d'un point »), `Lien_type`, `Lien` |
+| `Instance_Points` | `Seance` (→ `Suivi_Instance`), `Ordre`, `Titre`, `Nature` (Validation / Discussion / Information), `Duree_min`, `Projets` (RefList → `Projets`), `Invites` (RefList → `Instance_Invites`), `Presentateurs` (RefList → `Annuaire` : qui présente le point, indépendant des invités ; ajoutée à la table existante par `ensureColumns`), `Parent` (Ref → `Instance_Points`, vide pour un point ; ajoutée par `ensureColumns` : fait de la ligne un sous-point), `Lie_a` (Ref → `Instance_Points`, colonne affichée `Titre`, ajoutée par `ensureColumns` : « ce point fait suite à celui-là », lien posé à la main entre deux séances, écrit sur le point le plus RÉCENT — voir « Lier à un autre point »), `Notes` (Text, ajoutée par `ensureColumns` : notes à la main sur le point, texte libre — voir « Notes à la main sur un point »), `En_option` (Bool, ajoutée par `ensureColumns` : point en option, sans horaire ni durée, affiché en bas — voir « Glisser entre niveaux et points en option »), `Notes_cellule_op` (Text, ajoutée par `ensureColumns` : commentaires de la cellule op sur le point — voir « Étape Cellule op »), `Grands_programmes` (RefList → `Grands_Programmes`, colonne affichée `Nom`, créée par le widget SEULEMENT quand la table `Grands_Programmes` existe : grand(s) programme(s) du point — voir « Grands programmes d'un point »), `Lien_type`, `Lien` |
 | `Instance_Invites` | `Seance`, `Personne` (→ `Annuaire`), `Origine` (Liste permanente / Ajouté sur un point), `Ecrit_le`, `Passage_envoye_le`, `Passage_envoye_heure`, `Reponse` (À confirmer / Viendra / Excusé(e)), `Dispo_de`, `Dispo_a`, `Commentaire`, `Appel` (Présent(e) / Absent(e)) |
 | `Instance_Relectures` | `Seance`, `Personne`, `Statut` (Modifs demandées / Validée ; pas de ligne = à relire), `Relu_le` |
 | `Instance_Validations` | `Seance`, `Etape`, `Date`, `Par` (→ `Annuaire`) — une ligne par étape validée (les étapes « Mail d'invitation » et « Envoi du CR » se valident par leur date dans `Suivi_Instance`) |
@@ -519,7 +519,7 @@ cellule, la page affiche la dernière) et « Télécharger le CR » reste actif.
 invités, dossier). Un seul niveau : une ligne dont le parent est absent ou est déjà un sous-point reste
 un point. Repliés par défaut (bouton à droite du titre, avec le nombre ; état non retenu, seulement
 pour la session) ; sous le dernier, une ligne « + Sous-point » et un rappel de durée. `Ordre` des
-sous-points = rang parmi leurs frères ; les flèches ne déplacent qu'entre frères (pas de glisser-déposer).
+sous-points = rang parmi leurs frères ; les flèches ne déplacent qu'entre frères (le glisser-déposer, lui, change aussi de niveau : voir « Glisser entre niveaux et points en option »).
 Durée (demande d'Antoine) : tant qu'**un** sous-point reste vide (durée 0), le point **garde sa durée**
 et les sous-points renseignés s'y découpent (le premier commence avec le point, les autres s'enchaînent) ;
 dès que **tous** ont une durée, le point **prend leur total** (champ grisé, la durée saisie n'est jamais
@@ -537,8 +537,38 @@ rien si le titre est encore vide (pas de lignes vides en rafale). **Maj+Entrée*
 retour à la ligne (comme GFS et publipostage+). Dans les autres champs (durée…), Entrée enregistre
 seulement. Glisser-déposer : moitié haute d'une ligne = avant, moitié basse = après (le trait de dépôt
 l'indique) ; une zone « Déposer ici pour mettre en dernier » apparaît en bas de la liste pendant le
-glissement (aucune place perdue sinon) ; déposer sur un sous-point place le point après son point.
-Code : `onEnter`, `addPoint`, `dropTarget`, `movePoint` (`page-instances.js`).
+glissement (aucune place perdue sinon). Depuis le 03/12/2026 : voir le paragraphe suivant (le centre
+d'une ligne n'est plus « avant / après » : le point en devient un sous-point).
+Code : `onEnter`, `addPoint`, `dropTarget`, `applyPlan` (`page-instances.js`).
+
+**Glisser entre niveaux et points en option (Antoine, 03/12/2026).** « Glisser un point pour le passer en
+sous-point ou en point classique, et vice versa » et « certains points seront en option : pas de timing,
+ils apparaissent en bas ». Toute ligne a sa poignée (sous-points compris). **Sur une ligne de point :** tiers
+haut = avant, tiers bas = après (sous ses sous-points), **centre = devient son dernier sous-point** (la ligne
+s'entoure et une étiquette « Devient sous-point de ce point » se pose sur son bord, rien ne grandit ; le point
+s'ouvre ensuite sur son nouveau sous-point). **Sur une ligne de sous-point :** moitié haute / basse = avant /
+après ce sous-point, parmi les sous-points de son point (un sous-point glissé d'un point à l'autre change donc
+de parent). **Un sous-point glissé entre deux points devient un point** (Parent remis à zéro, 15 min s'il n'avait
+pas de durée). Deux niveaux seulement : un point qui porte des sous-points ne devient pas sous-point (centre
+d'un autre point : trait rouge et message, rien n'est écrit ; sur un sous-point, il se place après son point).
+La durée d'un point qui reçoit ou perd des sous-points suit la règle des sous-points (il prend leur total
+quand tous en ont une) ; le message du bas le dit (« … dure maintenant 25 min (avant : 10 min) ») et **annule
+d'un clic** (valeurs d'avant relues avant l'écriture). Tout part en une seule écriture groupée.
+**Points en option :** colonne `Instance_Points.En_option` (Bool, créée par le widget, bulle d'aide). Un point
+en option n'a ni horaire ni durée comptée (début = fin = fin du dernier point chronométré), passe après tous
+les autres, ne retarde rien, n'entre ni dans les conflits de disponibilité ni dans l'horaire de passage d'un
+invité ; sa durée saisie est conservée (elle revient s'il redevient chronométré). Ses sous-points le suivent
+(sans horaire) ; la case n'a aucun effet sur un sous-point. On le met en option par la pastille « Mettre en
+option » à cheval sur le bord haut de la carte (visible au survol ou au clavier, jamais plus de largeur : le
+titre garde sa place), ou en glissant le point sur l'intitulé « En option » (premier des options) ou sur la zone
+« Déposer ici pour mettre en option » du bas (dernier) ; il retrouve un horaire par la même pastille (« En
+option », allumée) ou en le glissant avant un point chronométré. L'intitulé « En option » (avec le nombre de
+points) n'existe que lorsqu'un point l'est. Les flèches ne font pas passer un point d'un groupe à l'autre ;
+un point neuf s'ajoute à la fin des points chronométrés (Entrée dans le titre d'un point en option : le
+nouveau est en option aussi). Vue d'ensemble, Cellule op, invités et Récap affichent « option » à la place de
+l'heure (Récap : ligne en pointillés, charge de la séance inchangée). Code : `L.schedule` /
+`L.scheduleWithSubs` (options en dernier), `L.planPlacement`, `L.planOption` (logique pure), `toggleOption`,
+`applyPlan`, `dropTarget` (`page-instances.js`).
 
 **Grade du poste (12/11/2026).** `Postes2.grade` (lu seulement ; la fiche Poste ne l'écrit pas) :
 `L.gradeKind` ne retient que « VP » (aussi « vice-président ») et « Directeur.trice etablissement »
