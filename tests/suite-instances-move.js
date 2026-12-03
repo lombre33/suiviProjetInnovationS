@@ -348,15 +348,16 @@
       }
     }
 
-    it('le bouton ne change ni la hauteur des lignes ni la largeur du titre : deux petits boutons empilés dans la colonne de la corbeille', async function () {
+    it('le bouton ne change ni la hauteur des lignes ni la largeur du titre : trois petits boutons (déplacer, option, supprimer) empilés dans la colonne de la corbeille', async function () {
       await withLayout(async () => {
         await setup({ rows: moveRows });
         click('step', { v: 'odj' });
         click('sub-toggle', { id: 2 });
         [1, 2, 3].forEach(id => {
           const r = q(`.in-pt[data-pt="${id}"]`), pact = r.querySelector('.in-pact'), mv = r.querySelector('.in-pmove'), tr = r.querySelector('.in-ptrash');
-          assertTrue(pact.getBoundingClientRect().height <= 30.5, 'les deux boutons tiennent dans une ligne de titre : ' + pact.getBoundingClientRect().height);
-          const rr = r.getBoundingClientRect(), mr = mv.getBoundingClientRect(), tb = tr.getBoundingClientRect();
+          const rr = r.getBoundingClientRect(), mr = mv.getBoundingClientRect(), tb = tr.getBoundingClientRect(), pr = pact.getBoundingClientRect();
+          // trois boutons (déplacer, option — 03/12/2026 —, supprimer) de 15 px : la colonne mesure 45 px mais compte pour 29 px dans la mise en page (marges négatives) et reste dans la carte
+          assertTrue(pr.height <= 45.5 && pr.top >= rr.top && pr.bottom <= rr.bottom, 'les trois boutons tiennent dans la carte sans la faire grandir : ' + pr.height + ' px, marges ' + Math.round(pr.top - rr.top) + ' / ' + Math.round(rr.bottom - pr.bottom));
           assertTrue(mr.top >= rr.top && tb.bottom <= rr.bottom, 'à l\'intérieur de la ligne');
           assertTrue(mr.bottom <= tb.top + 1, 'le déplacement au-dessus de la corbeille, sans chevauchement');
           assertTrue(mr.width >= 20 && mr.height >= 14, 'cible assez grande : ' + mr.width + '×' + mr.height);
