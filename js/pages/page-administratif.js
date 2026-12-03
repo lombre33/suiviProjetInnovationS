@@ -996,7 +996,9 @@
               `<span class="admin-pop-check" aria-hidden="true">✓</span></button>`;
           }).join('')
           : '<p class="admin-pop-empty">Personne ne correspond.</p>') +
-          (hidden ? `<p class="admin-pop-empty">${hidden} autres personnes : affine la recherche.</p>` : '');
+          (hidden ? `<p class="admin-pop-empty">${hidden} autres personnes : affine la recherche.</p>` : '') +
+          // « + Créer une personne » : dernière entrée de la liste (composant commun PersonCreate), avec la recherche comme point de départ du nom.
+          (window.PersonCreate ? window.PersonCreate.entryHtml({ query: input.value, cls: 'admin-pop-item pc-create' }) : '');
       };
       // Cocher / décocher ne ré-ordonne pas la liste (elle bougerait sous le curseur) :
       // seul l'état de la ligne change ; l'ordre est recalculé à la prochaine frappe.
@@ -1009,6 +1011,12 @@
         });
       };
       list.addEventListener('click', async event => {
+        const create = closestFrom(event.target, '[data-create-person]');
+        if (create) {
+          // La fiche se crée dans la modale de l'Annuaire, puis la personne est tagguée tout de suite (le popover se ferme : la modale prend le focus).
+          window.PersonCreate.create({ query: create.dataset.createPerson, onCreated: person => setResponsables(project, [...taggedIds(project), person.id]) });
+          return;
+        }
         const btn = closestFrom(event.target, '[data-toggle-person]');
         if (!btn) return;
         const id = Number(btn.dataset.togglePerson);

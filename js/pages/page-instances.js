@@ -630,6 +630,9 @@
   // Rendu — panneau d'une étape
   // ---------------------------------------------------------------------------------------------
   const filterInput = (ph) => '<div class="mform"><input type="search" class="inp" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '" data-filter data-autofocus></div>';
+  // « + Créer une personne » : dernière entrée de TOUS les menus de personnes (composant commun PersonCreate, demande d'Antoine du 03/12/2026), collée en bas du menu qui
+  // défile. `forAct` : l'action de la page qui choisit d'ordinaire la personne cliquée (pt-pres, pt-inv, g-add, cfg-rel-add, cfg-perm-add) : elle est rejouée sur la personne créée.
+  const createPersonEntry = (act, forAct, o) => (global.PersonCreate ? global.PersonCreate.entryHtml({ cls: 'mi pcreate', attrs: da(act, Object.assign({ for: forAct }, o || {})) }) : '');
   // Texte cherché : sans accents ni ponctuation, en minuscules (voir onInput : tous les mots tapés doivent s'y trouver, dans n'importe quel ordre).
   const ftAttr = t => ' data-ft="' + esc(L.normName(t)) + '"';
   // Type de la ligne de Projets à côté du nom du projet (Prolongation, Réattribution, Initiale, À qualifier : js/core/project-type.js, demande d'Antoine du 30/11/2026).
@@ -920,7 +923,7 @@
       + '<div class="group g-pres"><span class="gic" title="Présenté par">' + ic('mic', 's') + '</span>'
       + p.presentateurs.map(pid => personTag(m, pid, 'pres', 'Présenté par ', 'Retirer le présentateur', 'pt-pres', { id: p.id, v: pid })).join('')
       + '<div class="rel"><button type="button" class="addb ' + (presOpen ? 'on' : '') + '" title="Indiquer qui présente ce point" aria-label="Indiquer qui présente ce point" ' + da('menu', { v: 'pres:' + p.id }) + '>' + ic('plus', 'xs') + '</button>'
-      + (presOpen ? '<div class="menu" style="min-width:300px">' + filterInput('Rechercher une personne…') + m.people.map(pp => '<button type="button" class="mi ' + (p.presentateurs.indexOf(pp.id) >= 0 ? 'on' : '') + '" ' + da('pt-pres', { id: p.id, v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span><span class="mi-sub">' + (p.presentateurs.indexOf(pp.id) >= 0 ? 'présente' : (defaultIds.indexOf(pp.id) < 0 && !s.guests.some(x => x.personneId === pp.id) ? 'ajout aux invités' : '')) + '</span></button>').join('') + (m.people.length ? '' : '<div class="mh">— Aucune personne —</div>') + '</div>' : '') + '</div></div>'
+      + (presOpen ? '<div class="menu" style="min-width:300px">' + filterInput('Rechercher une personne…') + m.people.map(pp => '<button type="button" class="mi ' + (p.presentateurs.indexOf(pp.id) >= 0 ? 'on' : '') + '" ' + da('pt-pres', { id: p.id, v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span><span class="mi-sub">' + (p.presentateurs.indexOf(pp.id) >= 0 ? 'présente' : (defaultIds.indexOf(pp.id) < 0 && !s.guests.some(x => x.personneId === pp.id) ? 'ajout aux invités' : '')) + '</span></button>').join('') + (m.people.length ? '' : '<div class="mh">— Aucune personne —</div>') + createPersonEntry('person-new', 'pt-pres', { id: p.id }) + '</div>' : '') + '</div></div>'
       // invités
       + '<div class="group g-inv"><span class="gic" title="Invités">' + ic('people', 's') + '</span>'
       + guestChips.map(g => personTag(m, g.personneId, gradeClass(personOf(m, g.personneId)), '', 'Retirer l\'invité du point', 'pt-inv', { id: p.id, v: g.personneId })).join('')
@@ -928,7 +931,7 @@
       + (invOpen ? '<div class="menu" style="min-width:300px">' + filterInput('Rechercher une personne…') + m.people.map(pp => {
         const g = s.guests.find(x => x.personneId === pp.id), on = g && p.invites.indexOf(g.id) >= 0;
         return '<button type="button" class="mi ' + (on ? 'on' : '') + '" ' + da('pt-inv', { id: p.id, v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span><span class="mi-sub">' + (on ? 'invité sur ce point' : (g ? 'déjà dans la liste' : 'ajout à la liste')) + '</span></button>';
-      }).join('') + '</div>' : '') + '</div></div>'
+      }).join('') + createPersonEntry('person-new', 'pt-inv', { id: p.id }) + '</div>' : '') + '</div></div>'
       // suite d'un autre point (liens posés à la main entre séances, 01/12/2026)
       + suiteGroupHtml(V, p)
       // dossier
@@ -1076,7 +1079,7 @@
     const endTxt = L.hhmm(V.endMin);
     let h = '<div class="toolbar"><span class="total">' + plural(s.guests.length, 'invité', 'invités') + ' · ' + plural(nSpecial, 'spécifique', 'spécifiques') + (nNo ? ' · ' + plural(nNo, 'excusé', 'excusés') : '') + '</span><span class="sp"></span>'
       + '<div class="rel"><button type="button" class="rbtn primary" title="Ajouter une personne" aria-label="Ajouter une personne" ' + da('menu', { v: 'addGuest' }) + '>' + ic('peopleAdd') + '</button>'
-      + (isOpen('addGuest') ? '<div class="menu right" style="min-width:320px">' + filterInput('Rechercher une personne…') + addable.map(pp => '<button type="button" class="mi" ' + da('g-add', { v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span></button>').join('') + (addable.length ? '' : '<div class="mh">— Tout l\'annuaire est invité —</div>') + '</div>' : '') + '</div></div>';
+      + (isOpen('addGuest') ? '<div class="menu right" style="min-width:320px">' + filterInput('Rechercher une personne…') + addable.map(pp => '<button type="button" class="mi" ' + da('g-add', { v: pp.id }) + ftAttr(pp.search) + '><span class="mi-main"><span>' + esc(pp.name) + '</span><span class="mi-sub">' + esc(L.cut(pp.poste, 44)) + '</span></span></button>').join('') + (addable.length ? '' : '<div class="mh">— Tout l\'annuaire est invité —</div>') + createPersonEntry('person-new', 'g-add') + '</div>' : '') + '</div></div>';
     // Membres de la composition de l'instance qui ne sont pas (encore) invités à cette séance : un bouton les ajoute.
     const compoMissing = V.cfg.composition.filter(pid => m.peopleById[pid] && !s.guests.some(g => g.personneId === pid));
     if (compoMissing.length) {
@@ -1825,10 +1828,10 @@
     h += '<div class="fgrp">' + lbl('Étapes de cette instance', 'Etapes_actives') + L.STEPS.map(x => { const on = cfg.steps.indexOf(x.key) >= 0, locked = x.key === 'odj'; return '<button type="button" class="togg ' + (on ? 'on' : '') + (locked ? ' locked' : '') + '" ' + da('cfg-step', { v: x.key }) + '><span class="box">' + ic('check', 'xs') + '</span><span class="pname">' + esc(x.label) + '</span></button>'; }).join('') + '</div>';
     h += '<div class="fgrp">' + lbl('Relecteurs du compte rendu', 'Relecteurs_CR') + '<div class="group">' + cfg.relecteurs.map(id => tag(personOf(m, id).name, 'cfg-rel-del', id)).join('')
       + '<div class="rel"><button type="button" class="addb" title="Ajouter un relecteur" aria-label="Ajouter un relecteur" ' + da('menu', { v: 'relpick' }) + '>' + ic('plus', 'xs') + '</button>'
-      + (isOpen('relpick') ? '<div class="menu">' + filterInput('Rechercher une personne…') + pick(m.people.filter(pp => cfg.relecteurs.indexOf(pp.id) < 0), 'cfg-rel-add') + '</div>' : '') + '</div></div></div>';
+      + (isOpen('relpick') ? '<div class="menu">' + filterInput('Rechercher une personne…') + pick(m.people.filter(pp => cfg.relecteurs.indexOf(pp.id) < 0), 'cfg-rel-add') + createPersonEntry('cfg-person-new', 'cfg-rel-add') + '</div>' : '') + '</div></div></div>';
     h += '<div class="fgrp">' + lbl('Invités permanents', 'Invites_permanents') + '<div class="group">' + cfg.permanents.map(id => tag(personOf(m, id).name, 'cfg-perm-del', id)).join('')
       + '<div class="rel"><button type="button" class="addb" title="Ajouter un invité permanent" aria-label="Ajouter un invité permanent" ' + da('menu', { v: 'permpick' }) + '>' + ic('plus', 'xs') + '</button>'
-      + (isOpen('permpick') ? '<div class="menu">' + filterInput('Rechercher une personne…') + pick(m.people.filter(pp => cfg.permanents.indexOf(pp.id) < 0), 'cfg-perm-add') + '</div>' : '') + '</div></div></div>';
+      + (isOpen('permpick') ? '<div class="menu">' + filterInput('Rechercher une personne…') + pick(m.people.filter(pp => cfg.permanents.indexOf(pp.id) < 0), 'cfg-perm-add') + createPersonEntry('cfg-person-new', 'cfg-perm-add') + '</div>' : '') + '</div></div></div>';
     h += compositionSettingsHtml(V);
     // Modèles Publipostage+ (table Publipostage_Modeles) : une liste déroulante quand le widget les a lus ; sinon un champ libre, et ce que le
     // widget a vu est dit sous le champ (table absente, aucun modèle de ce type…).
@@ -2436,6 +2439,23 @@
     return cfgWrite(V, { [field]: value });
   }
 
+  // Le texte cherché dans le menu sert de point de départ à la fiche (« Claire Dupont » : prénom Claire, nom Dupont). La personne créée est déjà dans CoreState.Annuaire :
+  // le modèle est refait pour qu'elle entre dans les listes et les étiquettes, puis l'action du menu (`data-for`) est rejouée sur elle, avec une vue à jour.
+  function createPersonFor(el) {
+    const d = el.dataset, menu = el.closest('.in-menu'), search = menu && menu.querySelector('input[data-filter]');
+    const query = search ? search.value : '';
+    S.ui.menu = null; render();
+    return global.PersonCreate.create({
+      query,
+      onCreated: person => {
+        rebuild();
+        const V = currentView(), pick = CLICK[d.for];
+        if (V && V.inst && pick) pick({ dataset: { id: d.id, v: String(person.id) } }, V);
+        else render();
+      }
+    });
+  }
+
   const CLICK = {
     'menu': (el) => setMenu(el.dataset.v),
     'menu-close': () => { S.ui.menu = null; render(); },
@@ -2515,6 +2535,8 @@
     'pt-proj': (el, V) => { const p = pointOf(V, el.dataset.id), pid = Number(el.dataset.v); const list = p.projets.indexOf(pid) >= 0 ? p.projets.filter(x => x !== pid) : p.projets.concat([pid]); write([upd('Instance_Points', p.id, { Projets: D.toList(list) })]); },
     'pt-inv': (el, V) => toggleGuestOnPoint(V, el.dataset.id, el.dataset.v),
     'pt-pres': (el, V) => togglePresenter(V, el.dataset.id, Number(el.dataset.v)),
+    // « + Créer une personne » des menus de personnes : la modale de l'Annuaire, puis la personne créée est choisie comme si on l'avait cliquée dans la liste.
+    'person-new': el => createPersonFor(el),
     // dossier du point
     'pt-link-type': (el, V) => write(setLinkOps(V, el.dataset.id, el.dataset.v, '')),
     'pt-link-file': (el, V) => { S.ui.menu = null; write(setLinkOps(V, el.dataset.id, 'gfs', el.dataset.v)); },
@@ -2657,6 +2679,7 @@
       const next = L.ALL_STEP_KEYS.filter(k => k === 'odj' || (k === el.dataset.v ? V.cfg.steps.indexOf(k) < 0 : V.cfg.steps.indexOf(k) >= 0));
       cfgWrite(V, { Etapes_actives: D.toList(next.map(k => L.STEPS.find(x => x.key === k).stored)) });
     },
+    'cfg-person-new': el => createPersonFor(el),
     'cfg-rel-add': (el, V) => { S.ui.menu = null; cfgWrite(V, { Relecteurs_CR: D.toList(V.cfg.relecteurs.concat([Number(el.dataset.v)])) }); },
     'cfg-rel-del': (el, V) => cfgWrite(V, { Relecteurs_CR: D.toList(V.cfg.relecteurs.filter(x => x !== Number(el.dataset.v))) }),
     'cfg-perm-add': (el, V) => { S.ui.menu = null; cfgWrite(V, { Invites_permanents: D.toList(V.cfg.permanents.concat([Number(el.dataset.v)])) }); },
@@ -2750,6 +2773,7 @@
     // Recherche tolérante : sans casse ni accents ni ponctuation, et chaque mot tapé doit se trouver quelque part (« jean dupont » trouve « Dupont Jean »).
     const q = L.normName(el.value);
     menu.querySelectorAll('.in-mi[data-ft]').forEach(btn => { btn.style.display = L.matchesSearch(btn.dataset.ft, q) ? '' : 'none'; });
+    if (global.PersonCreate) global.PersonCreate.sync(menu, el.value); // « + Créer une personne « … » » reprend le texte tapé
     // Au clavier : dès qu'on tape, le premier résultat est surligné (Entrée le choisit) ; sans recherche, rien n'est surligné.
     setMenuActive(menu, q ? 0 : -1);
   }

@@ -241,6 +241,9 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-pop-check { flex:none; width:16px; font-weight:800; opacity:0; }
 .admin-pop-item.is-selected .admin-pop-check { opacity:1; }
 .admin-pop-empty { margin:6px 8px; font-size:12px; color:var(--text-muted); }
+/* « + Créer une personne » (composant commun, js/components/person-create.js) : dernière entrée de la liste, collée en bas quand elle défile. */
+.admin-pop-item.pc-create { position:sticky; bottom:0; flex:none; margin-top:2px; border-top:1px solid var(--border); border-radius:0 0 var(--radius-sm) var(--radius-sm); background:var(--surface); color:var(--accent-hover); font-weight:700; }
+.admin-pop-item.pc-create:hover, .admin-pop-item.pc-create.is-active, .admin-pop-item.pc-create:focus-visible { background:var(--surface-sunken); }
 
 
 /* ── Conventions, vue lignes (17/11/2026) : structure stable d'une carte à l'autre ─────────────────────────────────────
