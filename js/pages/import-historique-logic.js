@@ -816,7 +816,7 @@
     const row = { key, entry, match, decision, target, state: 'same', reason: '', cells: {}, lines: [], anomalies: 0, plain: skip || (unresolved && !target) };
     // Type de la ligne (30/11/2026, Antoine : « en cas de doute sur un même nom, me proposer d'indiquer si prolongation / réattribution ») : les lignes de Grist qui portent déjà
     // le nom de ce projet (`sameName`), et le type choisi dans le panneau (edits `<projet>|type`), écrit dans Projets.Type_projet (nouveau projet, ou ligne de Grist liée).
-    row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag }));
+    row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag, derived: p.derived }));
     if (skip) row.reason = decision.reason === 'blocked' ? match.reason : 'Mis de côté';
     // En attente d'un choix avec une piste (« à confirmer ») : les valeurs sont comparées à ce projet, sans rien écrire.
     const shownProject = target || (unresolved && match.projectId ? ctx.projectById.get(match.projectId) || null : null);
@@ -860,7 +860,10 @@
     row.cells.stat.willAdd = !!(proposal && proposal.missing && row.cells.stat.state !== 'bad' && row.cells.stat.v === proposal.value);
     // Instance rattachée (30/11/2026) : la séance de Grist qui correspond à l'instance et à la date de l'export. Seule une séance qui existe (ou dont la création est validée d'un clic) est proposée.
     {
-      const I = ctx.instance, info = I.on ? instanceOfLines(entry.lines) : null, seance = matchSeance(info, ctx, edits);
+      const I = ctx.instance;
+      const derivedHere = isDerivedType(typeEdit || typeNow), gristSeanceId = shownProject && !Array.isArray(shownProject[SEANCE_COLUMN]) ? Number(shownProject[SEANCE_COLUMN]) || 0 : 0;
+      const picked = I.on ? instanceFor(entry.lines, { gristSeanceId, derived: derivedHere, otherDerived: row.sameName.some(p => p.derived && (!shownProject || p.id !== shownProject.id)), ctx, edits }) : { info: null };
+      const seance = picked.ambiguous ? Object.assign(matchSeance(null, ctx, edits), { ambiguous: true }) : matchSeance(picked.info, ctx, edits);
       // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (séance à créer ou instance inconnue) ; rien n'est alors proposé ni créé.
       const none = !!edits.get(noInstanceKey(key)) && (seance.state === 'create' || seance.state === 'type');
       const proposed = none ? null : seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
@@ -1002,8 +1005,8 @@
     m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
     return m && unixOfIso(`${m[3]}-${m[2]}-${m[1]}`) != null ? `${m[3]}-${m[2]}-${m[1]}` : '';
   }
-  // Instance et date de la décision la plus ancienne d'un projet (lignes d'export) : { name, date, decision } ou null quand l'export n'en dit rien.
-  function instanceOfLines(lines) {
+  // Toutes les décisions de l'export avec leur instance et leur date : { decision, name, date }, les datées d'abord, de la plus ancienne à la plus récente.
+  function instancePairs(lines) {
     const pairs = [];
     (lines || []).forEach(line => {
       const inst = perDecision(line.Instance), dat = perDecision(line.Date_instance);
@@ -1012,9 +1015,25 @@
       else pairs.push({ decision: text(line.N_decision), name: inst.all, date: isoOfExport(dat.all) });
     });
     const usable = pairs.filter(pair => pair.name || pair.date);
-    if (!usable.length) return null;
-    const dated = usable.filter(pair => pair.date && pair.name).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    return dated[0] || usable[0];
+    const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    return usable.filter(pair => pair.date && pair.name).sort(byDate).concat(usable.filter(pair => !(pair.date && pair.name)));
+  }
+  // Instance et date de la décision la plus ancienne d'un projet (lignes d'export) : { name, date, decision } ou null quand l'export n'en dit rien.
+  function instanceOfLines(lines) { return instancePairs(lines)[0] || null; }
+  // Quelle décision de l'export correspond à CETTE ligne de Projets ? (03/12/2026, Antoine : « quand les projets ont le même nom mais que ce sont des réattributions / renouvellements, j'ai peur que ça propose de
+  // changer l'instance car ça confond les projets ») L'export regroupe toutes les décisions d'un projet ; Grist a une ligne par décision (initiale, réattribution, prolongation). Dans l'ordre :
+  //  1. une décision de l'export qui désigne DÉJÀ la séance rattachée à la ligne de Grist : c'est la bonne, aucun écart ;
+  //  2. une ligne réattribuée / prolongée : jamais la décision initiale. La plus récente quand elle est la seule de son espèce ; sinon (plusieurs lignes dérivées de même nom) rien n'est deviné ;
+  //  3. une ligne initiale (ou sans type) : la décision la plus ancienne.
+  function instanceFor(lines, { gristSeanceId, derived, otherDerived, ctx, edits }) {
+    const pairs = instancePairs(lines), dated = pairs.filter(pair => pair.date && pair.name);
+    if (!pairs.length) return { info: null };
+    if (gristSeanceId) {
+      const hit = dated.find(pair => { const m = matchSeance(pair, ctx, edits); return m.state === 'found' && m.seance.id === gristSeanceId; });
+      if (hit) return { info: hit };
+    }
+    if (derived && dated.length > 1) return otherDerived ? { info: null, ambiguous: true } : { info: dated[dated.length - 1] };
+    return { info: dated[0] || pairs[0] };
   }
   // Instances de Grist (table Instances) et séances (Suivi_Instance), prêtes à rapprocher. `withInstance` : la page a pu lire la table des séances ET la colonne de Projets existe.
   function buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn }) {
@@ -1779,7 +1798,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

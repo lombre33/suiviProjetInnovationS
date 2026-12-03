@@ -250,6 +250,42 @@
   // Aucune fenêtre modale : le bouton agit directement (la fenêtre de création de structure, elle, ajoute une classe d'ouverture à son conteneur).
   const global_ModalOpen = () => document.querySelector('.modal.is-open, .modal.open, .modal[open], dialog[open]');
 
+  // 03/12/2026 (Antoine : « quand les projets ont le même nom mais que ce sont des réattributions / renouvellements, j'ai peur que ça propose de changer l'instance car ça confond les projets »)
+  describe('Import — instance : plusieurs décisions, lignes de même nom (réattribution / renouvellement)', function () {
+    const MULTI = { Instance: '23-0001 : CTO Innovation\n25-0042 : CTO FARE', Date_instance: '23-0001 : 2023-06-14\n25-0042 : 2026-01-15', N_decision: '23-0001; 25-0042' };
+    const SEANCES2 = SEANCES.concat([{ id: 2, Instance: 2, Numero: '1', date: UTC(2026, 1, 15), Nom: 'CTO FARE#1 - 2026-01-15' }]);
+    const lab = 'CTO FARE#1 - 2026-01-15';
+
+    it('la séance déjà rattachée à la ligne de Grist est l\'une des décisions de l\'export : aucun écart, rien n\'est proposé ni créé (avant : la décision initiale de 2023 était proposée à sa place)', function () {
+      const { cell, plan, table } = build({ journal: [exportLine(MULTI)], projets: [projet({ Instance_ratachee: 2 })], seances: SEANCES2 });
+      assertEqual(cell.state, 'same'); assertEqual(cell.v, lab); assertEqual(table.rows[0].anomalies, 0);
+      assertEqual(plan.counts.seancesCreees, 0); assertEqual(projetOps(plan).length, 0);
+    });
+
+    it('une ligne réattribuée ou prolongée sans instance reçoit la décision la plus RÉCENTE de l\'export, jamais la décision initiale', function () {
+      const { cell, plan } = build({ journal: [exportLine(MULTI)], projets: [projet({ Type_projet: 'Réattribution' })], seances: SEANCES2 });
+      assertEqual(cell.state, 'fill'); assertEqual(cell.v, lab); assertEqual(plan.counts.seancesCreees, 0);
+      assertEqual(projetOps(plan)[0].fields.Instance_ratachee, 2);
+    });
+
+    it('la ligne initiale (ou sans type) garde la décision la plus ancienne', function () {
+      const { cell, row } = build({ journal: [exportLine(MULTI)], projets: [projet()], seances: SEANCES2 });
+      assertEqual(row.inst.date, '2023-06-14'); assertEqual(row.inst.state, 'create'); assertIncludes(cell.v, '(nouvelle séance)');
+    });
+
+    it('plusieurs lignes réattribuées / prolongées de même nom : l\'instance de celle-ci n\'est pas devinée (aucune proposition, aucune anomalie)', function () {
+      const projets = [projet({ Type_projet: 'Réattribution' }), projet({ id: 11, Type_projet: 'Prolongation', Ligne_OPE: ['L', 2] })];
+      const { cell, row, plan } = build({ journal: [exportLine(MULTI)], projets, lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })], seances: SEANCES2 });
+      assertTrue(!!row.inst.ambiguous); assertEqual(cell.v, null); assertEqual(row.anomalies, 0); assertEqual(plan.counts.seancesCreees, 0); assertEqual(projetOps(plan).length, 0);
+    });
+
+    it('une séance de Grist qui ne correspond à AUCUNE décision de l\'export reste un vrai écart (orange)', function () {
+      const journal = [exportLine({ Instance: '23-0001 : CTO Innovation\n25-0042 : CTO Innovation', Date_instance: '23-0001 : 2023-06-14\n25-0042 : 2025-03-12', N_decision: '23-0001; 25-0042' })];
+      const { cell } = build({ journal, projets: [projet({ Instance_ratachee: 2 })], seances: SEANCES2 });
+      assertEqual(cell.state, 'conf'); assertEqual(cell.v, lab);
+    });
+  });
+
   describe('Import — instance : la page', function () {
     async function setup({ journal, projets = [projet()], lignes = [ligne()], seances = SEANCES, types = TYPES }) {
       window.__mockSetTable('Import_Financements', columnar(journal.map((row, i) => Object.assign({}, row, { id: i + 1 }))));
@@ -404,6 +440,27 @@
       const back = byId('ih-edit').querySelector('[data-ih-inst-some]');
       assertTrue(!!back, '« Rattacher quand même » remplace le bouton'); click(back);
       assertEqual(count('todo'), '1');
+    });
+
+    it('03/12/2026 (Antoine : « dans la modale, rajouter la date de l\'instance rattachée, ça m\'aidera à arbitrer ») : la fenêtre d\'arbitrage du début et de la fin montre l\'instance rattachée et sa date', async function () {
+      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1) })], projets: [projet({ Instance_ratachee: 1 })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('CTO Innovation #3') && f.includes('05/03/2026')), facts().join(' | '));
+      click(document.querySelector('[data-ih-cell$="|end"]'));
+      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('05/03/2026')), 'aussi pour la fin');
+      click(document.querySelector('[data-ih-cell$="|acr"]'));
+      assertFalse(facts().some(f => f.startsWith('Instance')), 'les autres colonnes n\'ont pas cette ligne (la fenêtre ne grandit pas pour rien)');
+    });
+
+    it('arbitrage des dates d\'un projet sans instance rattachée : l\'instance de l\'export est indiquée (pas encore rattachée) ; sans instance du tout, aucune ligne de plus', async function () {
+      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Date_instance: '2026-03-05' })], projets: [projet({ Instance_ratachee: null })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      assertTrue(facts().some(f => f.startsWith('Instance (export)') && f.includes('05/03/2026') && f.includes('pas encore rattachée')), facts().join(' | '));
+      await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Instance: '', Date_instance: '' })], projets: [projet({ Instance_ratachee: null })] });
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      assertFalse(facts().some(f => f.startsWith('Instance')));
     });
 
     it('instance inconnue : choisir l\'instance de Grist dans la liste (Valider) retrouve la séance du jour', async function () {

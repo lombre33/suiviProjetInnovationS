@@ -821,7 +821,11 @@
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
     return html;
   }
-  const cellTitle = cell => (cell.kind === 'inst' && cell.pending ? instanceTitle(cell) : cellTitleBase(cell));
+  // 03/12/2026 : plusieurs lignes réattribuées / prolongées de même nom, l'export donne plusieurs décisions : l'instance de CETTE ligne n'est pas devinée (rien n'est proposé).
+  const instanceAmbiguous = cell => { const m = cell.kind === 'inst' ? instanceInfoOf(cell) : null; return !!(m && m.ambiguous); };
+  const cellTitle = cell => (cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
+    : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même nom : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
+    : cellTitleBase(cell));
   const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
@@ -1067,6 +1071,21 @@
     }
     return null;
   }
+  // 03/12/2026 (Antoine : « dans la modale, rajouter la date de l'instance rattachée, ça m'aidera à arbitrer ») : pour arbitrer le début ou la fin d'un projet, la séance d'instance qui lui est
+  // rattachée dans Grist (type, numéro, date) ; à défaut, ce que l'export dit de l'instance. Une seule ligne de plus, et seulement quand il y a quelque chose à dire.
+  function instanceFact(row) {
+    const I = state.ctx && state.ctx.instance;
+    if (!I || !I.on || !row.cells.inst) return '';
+    const seance = row.cells.inst.g ? I.seanceByLabel.get(row.cells.inst.g) : null, m = row.inst;
+    const describe = s => { const type = I.typeById.get(s.typeId); return `${esc(type ? type.name : 'Instance')}${s.num ? ` #${esc(s.num)}` : ''} · <b>${esc(s.date ? dateFr(s.date) : '—')}</b>`; };
+    if (seance) {
+      const other = m && m.state === 'found' && m.seance.id !== seance.id ? ` <small>(l'export dit : ${esc(m.seance.label)})</small>` : m && m.name && m.date && m.state !== 'found' ? ` <small>(l'export dit : ${esc(m.name)} · ${esc(dateFr(m.date))})</small>` : '';
+      return editFact('Instance rattachée', describe(seance) + other);
+    }
+    if (row.cells.inst.g) return editFact('Instance rattachée', esc(row.cells.inst.g));
+    if (m && m.name && m.date) return editFact('Instance (export)', `${esc(m.name)} · <b>${esc(dateFr(m.date))}</b> <small>(pas encore rattachée)</small>`);
+    return '';
+  }
   const editFact = (label, value, cls) => `<div class="ih-edit-fact${cls ? ' ' + cls : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
   function editPanelHtml() {
     const target = findEditTarget(state.editing);
@@ -1091,6 +1110,7 @@
       facts = editFact('Projet', esc(row.entry.name))
         + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
+        + ((cell.kind === 'start' || cell.kind === 'end') ? instanceFact(row) : '')
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');
