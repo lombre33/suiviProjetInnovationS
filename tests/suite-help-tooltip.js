@@ -46,7 +46,7 @@
       assertEqual(icon.dataset.helpText, 'Nom complet du projet, tel qu\'il apparaît dans les communications officielles.');
     });
 
-    it('Description du projet (onglet Convention, exigée avec la convention de reversement) : l\'icône apparaît quand la colonne a une description', async function () {
+    it('Description rapide du projet (onglet Général, obligatoire) : l\'icône apparaît quand la colonne a une description', async function () {
       await installDescriptions([{ table: 'Projets', col: 'Description_rapide_projet', description: 'Description courte du projet, reprise dans le mail de demande de visa.' }]);
       const modal = window.ProjectModal.open();
       const icon = modal.querySelector('#cp-Description_rapide_projet')?.closest('.cp-field')?.querySelector('.help-icon');

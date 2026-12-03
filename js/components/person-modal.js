@@ -164,7 +164,9 @@
 
   // `onSaved(ligne)` : appelé une fois la personne enregistrée (la ligne relue dans Grist, nom calculé compris) ; `onCancel()` : modale fermée sans enregistrer.
   // Ce sont les deux sorties du composant commun « Créer une personne » (PersonCreate, js/components/person-create.js) : il en fait une promesse.
-  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '', onSaved = null, onCancel = null } = {}) {
+  // `emailRequired` (demande d'Antoine du 03/12/2026) : l'email devient obligatoire ; seule la modale projet le demande, pour un champ Porteur 1 à 3 (son enregistrement
+  // exige l'email de chaque porteur). Partout ailleurs (Annuaire, Instances, Administratif, To Do…) l'email reste facultatif.
+  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '', onSaved = null, onCancel = null, emailRequired = false } = {}) {
     const existing = document.getElementById('cp-person-modal');
     if (existing) { if (typeof existing._cpCancel === 'function') existing._cpCancel(); else existing.remove(); }
     const editing = mode === 'edit';
@@ -203,7 +205,7 @@
     panels.identite.appendChild(prenom);
     const email = document.createElement('div');
     email.className = 'cp-field';
-    email.innerHTML = '<label for="cpp-email">Email</label><input id="cpp-email" type="email">';
+    email.innerHTML = `<label for="cpp-email">Email${emailRequired ? ' *' : ''}</label><input id="cpp-email" type="email"${emailRequired ? ' required placeholder="Obligatoire pour un porteur de projet"' : ''}>`;
     withHelp(email.querySelector('label'), 'Email');
     panels.identite.appendChild(email);
     const tel = document.createElement('div');
@@ -258,6 +260,12 @@
         setActiveTab('identite');
         return;
       }
+      if (emailRequired && !modal.querySelector('#cpp-email').value.trim()) {
+        error.textContent = 'L\'email est obligatoire pour un porteur de projet.';
+        setActiveTab('identite');
+        modal.querySelector('#cpp-email').focus();
+        return;
+      }
       let posteId = Number(posteTab.posteInput.dataset.id) || null;
       if (posteTab.isCreatingInline()) {
         const posteError = posteTab.validateInline();
@@ -301,11 +309,6 @@
           }
           if (!id) throw new Error('La personne a été créée mais son identifiant n’a pas pu être retrouvé.');
         }
-        if (originInput) {
-          originInput.value = `${p} ${n}`;
-          originInput.dataset.id = String(id);
-          originInput._cpRefSync?.();
-        }
         // Relecture de la ligne : le nom affiché partout (nom_et_Prenom) est une formule Grist, absente de ce que la modale vient d'écrire. Sans elle, les listes
         // des autres pages (Instances, Administratif…) afficheraient la personne sous un autre libellé que celui de Grist jusqu'au prochain rechargement.
         let fresh = null;
@@ -317,6 +320,13 @@
             ? annuaire.map(row => Number(row.id) === Number(id) ? updated : row)
             : [...annuaire, updated]);
         }
+        // Le champ d'origine est rempli APRÈS la mise à jour de l'Annuaire : ce que ce champ affiche ou vérifie en réaction (l'email d'un porteur, par exemple) se lit
+        // dans la fiche qui vient d'être enregistrée, jamais dans l'ancienne.
+        if (originInput) {
+          originInput.value = `${p} ${n}`;
+          originInput.dataset.id = String(id);
+          originInput._cpRefSync?.();
+        }
         saved = true;
         close();
         // La page Annuaire relit la table (nom calculé à jour) et ouvre la fiche d'une personne créée.
@@ -327,7 +337,9 @@
         global.CoreUtils.showErrorBox(error, e, `${editing ? 'Modification' : 'Création'} impossible`, { what: `${editing ? 'modification' : 'création'} d'une fiche de l'Annuaire`, table: 'Annuaire' });
       }
     };
-    nomInput.focus();
+    // Compléter l'email d'une fiche qui n'en a pas : le curseur est directement dans ce champ.
+    const emailInput = modal.querySelector('#cpp-email');
+    (emailRequired && editing && !emailInput.value.trim() ? emailInput : nomInput).focus();
     return modal;
   }
 

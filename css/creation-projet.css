@@ -117,11 +117,15 @@
 
 /* Champs "personne" (Porteurs) : petit avatar (initiales) à gauche du champ de recherche. */
 .cp-ref-person { display:grid; grid-template-columns:26px 1fr; column-gap:9px; align-items:center; }
-.cp-ref-person label { grid-column:1/-1; margin-bottom:7px; }
+.cp-ref-person label { grid-column:1/-1; grid-row:1; margin-bottom:7px; }
 .cp-ref-avatar { grid-column:1; width:24px; height:24px; border-radius:999px; background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; }
 .cp-ref-avatar:empty { background:transparent; }
 .cp-ref-control { position:relative; width:100%; }
 .cp-ref-person .cp-ref-control { grid-column:2; min-width:0; }
+/* Porteur sans email (03/12/2026) : la pastille se glisse à droite de la ligne du libellé (même rangée de la grille que lui, aucune hauteur prise) ; elle n'existe que
+   lorsqu'une personne retenue n'a pas d'email. Un clic ouvre sa fiche pour le compléter. */
+.cp-ref-person .cp-email-missing { grid-row:1; grid-column:2; justify-self:end; align-self:start; height:18px; margin:-2px 0 0; padding:0 10px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning,#b45309); font:inherit; font-size:11.5px; font-weight:700; line-height:16px; cursor:pointer; }
+.cp-ref-person .cp-email-missing:hover, .cp-ref-person .cp-email-missing:focus-visible { background:var(--warning,#b45309); border-color:var(--warning,#b45309); color:#fff; outline:none; }
 
 /* Valeur retenue affichée "en bulle" (fond teinté, coins arrondis) plutôt qu'un simple
    texte dans le champ de recherche, avec une croix de suppression au survol en haut à

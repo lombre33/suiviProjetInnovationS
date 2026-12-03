@@ -22,11 +22,12 @@
   }
 
   // Remplit la fiche ouverte (nom et prénom ne sont écrasés que s'ils sont donnés) puis l'enregistre ; rend la ligne créée dans Grist.
-  async function fillAndSave({ nom, prenom } = {}) {
+  async function fillAndSave({ nom, prenom, email } = {}) {
     const modal = modalEl();
     assertTrue(!!modal, 'la modale « Créer une personne » doit être ouverte');
     if (nom != null) setValue(modal.querySelector('#cpp-nom'), nom);
     if (prenom != null) setValue(modal.querySelector('#cpp-prenom'), prenom);
+    if (email != null) setValue(modal.querySelector('#cpp-email'), email);
     const poste = modal.querySelector('#cpp-poste');
     setValue(poste, 'Responsable');
     fire(poste, 'input');
@@ -214,7 +215,8 @@
       fire(input, 'input');
       entries(listOf(input)).find(b => b.hasAttribute('data-create-person')).click();
       assertEqual(modalEl().querySelector('#cpp-nom').value, 'Dupont');
-      const call = await fillAndSave();
+      // Porteur 1 : l'email est exigé (03/12/2026, détail dans suite-project-modal-email-porteur.js).
+      const call = await fillAndSave({ email: 'claire.dupont@example.org' });
       assertEqual(input.value, 'Claire Dupont');
       assertEqual(input.dataset.id, String(call.id), 'le champ porte l\'identifiant réellement créé (une référence, jamais du texte)');
       assertTrue(input.closest('.cp-ref').classList.contains('cp-ref-has-value'), 'la pastille de la personne est affichée');

@@ -67,6 +67,19 @@
     { value: 'à determiner', label: 'À déterminer' }
   ];
 
+  // Porteurs 1 à 3 : leur email est obligatoire (demande d'Antoine du 03/12/2026). C'est une donnée de la fiche Annuaire, pas du projet : la modale la lit dans
+  // CoreState, bloque la création tant qu'il manque et propose « Compléter » (la fiche de la personne s'ouvre, email exigé). VP porteur et Accompagnateur ne sont pas des porteurs.
+  const PORTEUR_EMAIL_KEYS = ['Porteur_1', 'Porteur_2', 'Porteur_3'];
+
+  // Fiche Annuaire de la personne retenue dans `ref` quand elle n'a pas d'email (vide ou espaces seuls), sinon null. Aucune personne retenue, ou fiche illisible
+  // pour cet utilisateur (on ne peut pas savoir) : null, jamais un blocage sur une information que la modale n'a pas.
+  function personWithoutEmail(ref) {
+    const id = ref && ref.input && ref.input.dataset.id;
+    if (!id) return null;
+    const person = rows('Annuaire').find(r => String(r.id) === String(id));
+    return person && !text(person.Email).trim() ? person : null;
+  }
+
   // Structure du porteur 1 de la modale qui contient `fromInput` (Annuaire.Poste2 → Postes2.Structure2), id de Structures ou 0 :
   // proposée comme lieu d'installation d'une ligne OPE créée sans numéro (demande d'Antoine du 24/11/2026).
   function porteur1StructureId(fromInput) {
@@ -154,7 +167,7 @@
         }
         if (b.dataset.createPerson !== undefined) {
           list.classList.add('cp-hidden');
-          window.PersonCreate.create({ query: b.dataset.createPerson, originInput: input });
+          window.PersonCreate.create({ query: b.dataset.createPerson, originInput: input, emailRequired: PORTEUR_EMAIL_KEYS.includes(key) });
           return;
         }
         if (b.dataset.createOpe !== undefined) {
@@ -191,7 +204,7 @@
           event.preventDefault();
           event.stopPropagation();
           list.classList.add('cp-hidden');
-          window.openEditPersonModal(person, input);
+          window.openEditPersonModal(person, input, { emailRequired: PORTEUR_EMAIL_KEYS.includes(key) });
         }
       }
     };
@@ -567,6 +580,16 @@
     refs.type = chipGroup(panels.general, 'cp-Type_projet', 'Type de projet', TYPE_OPTIONS, 'Projet', true);
     wireHomonymNote(m, refs, panels.general);
 
+    // Description rapide du projet (Projets.Description_rapide_projet) : obligatoire à la création, dans le premier onglet, que la convention de reversement soit cochée
+    // ou non (demande d'Antoine du 03/12/2026 ; le 01/12 elle n'était exigée qu'avec la convention, dans l'onglet Convention). La formule `visas_corps` (mail de demande de
+    // visa de la convention) la reprend toujours.
+    const descriptionWrap = document.createElement('div');
+    descriptionWrap.className = 'cp-field cp-full';
+    descriptionWrap.id = 'cp-description-wrap';
+    descriptionWrap.innerHTML = '<label for="cp-Description_rapide_projet">Description rapide du projet *</label><textarea id="cp-Description_rapide_projet" rows="2"></textarea>';
+    withHelp(descriptionWrap.querySelector('label'), 'Description_rapide_projet');
+    panels.general.appendChild(descriptionWrap);
+
     const statusWrap = document.createElement('div');
     statusWrap.className = 'cp-field';
     statusWrap.innerHTML = '<label for="cp-statut">Statut opérationnel</label><div class="cp-status-row"><select id="cp-statut"><option>en cours</option><option>Brouillon</option><option>En retard</option><option>cloturé avec Reliquat à traiter</option><option>Cloturé et reliquat traités</option><option selected>En attente des dispo des fonds</option><option>Suposé cloturé sans information sur ...</option></select><span class="cp-status-dot" id="cp-statut-dot"></span></div>';
@@ -611,6 +634,30 @@
         format: personLabel
       }, REQUIRED_PORTEUR_KEYS.includes(k));
     });
+
+    // Email des porteurs 1 à 3 (demande d'Antoine du 03/12/2026) : quand la personne retenue n'a pas d'email, une pastille orange « Email manquant · Compléter » se glisse dans la
+    // ligne du libellé (aucune hauteur prise, rien du tout sans problème) ; un clic ouvre sa fiche, email exigé. Elle suit le champ : choix, croix, frappe, fiche enregistrée.
+    refs._emailNotes = {};
+    PORTEUR_EMAIL_KEYS.forEach(k => {
+      const ref = refs[k];
+      const note = document.createElement('button');
+      note.type = 'button';
+      note.className = 'cp-email-missing cp-hidden';
+      note.dataset.emailMissing = k;
+      note.textContent = 'Email manquant · Compléter';
+      note.title = 'Ouvrir la fiche de cette personne pour renseigner son email';
+      note.onclick = () => {
+        const person = personWithoutEmail(ref);
+        if (person && typeof window.openEditPersonModal === 'function') window.openEditPersonModal(person, ref.input, { emailRequired: true });
+      };
+      ref.wrap.appendChild(note);
+      const refresh = () => note.classList.toggle('cp-hidden', !personWithoutEmail(ref));
+      const baseSync = ref.input._cpRefSync;
+      ref.input._cpRefSync = () => { baseSync(); refresh(); };
+      ref.input.addEventListener('input', refresh); // après le oninput du champ, qui a déjà retiré la personne retenue
+      refs._emailNotes[k] = refresh;
+    });
+    refs._refreshEmailNotes = () => Object.values(refs._emailNotes).forEach(refresh => refresh());
 
     const comment = document.createElement('div');
     comment.className = 'cp-field';
@@ -974,16 +1021,8 @@
     p2Wrap.innerHTML = '<label for="cp-Convention_montant_partenaire_2">Montant partenaire 2</label><input id="cp-Convention_montant_partenaire_2" type="number" min="0" step="any">';
     withHelp(p2Wrap.querySelector('label'), 'Convention_montant_partenaire_2');
     panels.conventions.appendChild(p2Wrap);
-    // Description du projet (demande d'Antoine du 01/12/2026) : le mail de demande de visa de la convention la reprend (formule `visas_corps`), donc elle est
-    // affichée et exigée (à la création) dès que « Convention de reversement » est cochée, et masquée sinon : l'onglet ne grandit pas pour un projet sans convention.
-    const descriptionWrap = document.createElement('div');
-    descriptionWrap.className = 'cp-field cp-full cp-hidden';
-    descriptionWrap.id = 'cp-description-wrap';
-    descriptionWrap.innerHTML = '<label for="cp-Description_rapide_projet">Description du projet *</label><textarea id="cp-Description_rapide_projet" rows="2"></textarea>';
-    withHelp(descriptionWrap.querySelector('label'), 'Description_rapide_projet');
-    panels.conventions.appendChild(descriptionWrap);
     const p1 = p1Wrap.querySelector('input'), p2 = p2Wrap.querySelector('input');
-    p1.oninput =() => { m._conventionPartner1Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
+    p1.oninput = () => { m._conventionPartner1Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
     p2.oninput = () => { m._conventionPartner2Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
 
     // Onglets + indicateur d'étape (points, cf. maquette).
@@ -1083,11 +1122,8 @@
     refs._convention7030Notice = convention7030Notice;
 
     const refreshBudgetConventionNotice = () => budgetConventionNotice.classList.toggle('cp-hidden', !conventionField.querySelector('#cp-Convention_de_reversement').checked);
-    const refreshDescriptionField = () => descriptionWrap.classList.toggle('cp-hidden', !conventionField.querySelector('#cp-Convention_de_reversement').checked);
-    refs._refreshConventionDescription = refreshDescriptionField;
     conventionField.querySelector('#cp-Convention_de_reversement').addEventListener('change', event => {
       refreshBudgetConventionNotice();
-      refreshDescriptionField();
       if (event.target.checked) conventionNotice.classList.remove('cp-hidden');
       checkConvention7030(m);
       refreshProjectTotals(m);
@@ -1418,6 +1454,7 @@
     refs.type.render();
     const refTables = { Porteur_1: 'Annuaire', Porteur_2: 'Annuaire', Porteur_3: 'Annuaire', VP_porteur_signataire_notif: 'Annuaire', Accompagnateur: 'Annuaire', Instance_ratachee: 'Suivi_Instance' };
     Object.keys(refTables).forEach(k => setRef(refs[k], valueOf(record, [k]), refTables[k], ['nom_et_Prenom', 'Prenom', 'NOM', 'Nom', 'name', 'Acronyme', 'Nom_complet']));
+    refs._refreshEmailNotes();
     setRef(refs.Ligne_OPE, valueOf(record, ['Ligne_OPE']), 'Lignes_OPE', ['N_OPE']);
     refs._refreshInstalleChez();
     refs._setOpeAction(text(valueOf(record, ['Action_Ligne_OPE_a_faire'])));
@@ -1440,7 +1477,6 @@
     if (conventionCheck) conventionCheck.checked = Boolean(conventionEnabled === true || conventionEnabled === 1 || conventionEnabled === 'true');
     refs._refreshBudgetConventionNotice();
     set('cp-Description_rapide_projet', ['Description_rapide_projet']);
-    refs._refreshConventionDescription();
     refs.Partenaire_s_convention_reversement.wrap._setIds(valueOf(record, ['Partenaire_s_convention_reversement']));
 
     // Toutes les années (2026 à 2029) de toutes les OPE, lues dans les colonnes de montants : Montant_attribue_Total (formule Grist) n'est fiable que pour
@@ -1578,22 +1614,26 @@
       { tab: 'general', label: 'Projet', ok: !!get('cp-Projet') },
       { tab: 'general', label: 'Acronyme', ok: !!get('cp-Acronyme') },
       { tab: 'general', label: 'Type de projet', ok: !!refs.type.input.value },
+      { tab: 'general', label: 'Description rapide du projet', ok: !!get('cp-Description_rapide_projet') },
       { tab: 'porteurs', label: 'Porteur 1', ok: hasId(refs.Porteur_1) },
       { tab: 'porteurs', label: 'VP porteur', ok: hasId(refs.VP_porteur_signataire_notif) },
       { tab: 'porteurs', label: 'Accompagnateur', ok: hasId(refs.Accompagnateur) },
+      // Email de chaque porteur retenu (1 à 3) : un porteur laissé vide n'est pas concerné (seul le porteur 1 est exigé, ci-dessus).
+      ...PORTEUR_EMAIL_KEYS.filter(k => personWithoutEmail(refs[k])).map(k => ({
+        tab: 'porteurs', label: `Email du porteur ${k.slice(-1)} (${refs[k].input.value.trim()})`, ok: false, email: true
+      })),
       { tab: 'dates', label: 'Instance rattachée', ok: hasId(refs.Instance_ratachee) },
       { tab: 'dates', label: 'Date limite de financement', ok: !!global.DateInput.iso(refs.Date_limite_financement) },
       { tab: 'budget', label: 'Action ligne OPE', ok: !!refs.Action_Ligne_OPE_a_faire.value },
       { tab: 'budget', label: 'Budget (le total ne peut pas être à 0)', ok: budgetTotal() !== 0 }
     ];
     // Partenaire(s) et montant de convention ne sont exigés que si "Convention de
-    // reversement" est activée — sinon ces champs n'ont pas de sens.
+    // reversement" est activée — sinon ces champs n'ont pas de sens (la description rapide, elle, l'est toujours : onglet Général).
     if (m.querySelector('#cp-Convention_de_reversement').checked) {
       const conventionAmount = (Number(m.querySelector('#cp-Convention_montant_partenaire_1').value) || 0) +
         (Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0);
       checks.push({ tab: 'conventions', label: 'Partenaire(s) de convention', ok: refs.Partenaire_s_convention_reversement.ids.length >= 1 });
       checks.push({ tab: 'conventions', label: 'Montant de convention (ne peut pas être à 0)', ok: conventionAmount !== 0 });
-      checks.push({ tab: 'conventions', label: 'Description du projet', ok: !!get('cp-Description_rapide_projet') });
     }
     return checks.filter(c => !c.ok);
   }
@@ -1656,7 +1696,9 @@
     if (mode === 'create') {
       const missing = validateRequiredFields(m, refs);
       if (missing.length) {
-        m.querySelector('#cp-project-error').textContent = `Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.`;
+        // Un email manquant ne se corrige pas dans le projet mais dans la fiche du porteur : on dit où (pastille « Compléter » de l'onglet Porteurs).
+        m.querySelector('#cp-project-error').textContent = `Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.` +
+          (missing.some(c => c.email) ? ' Pour un email : bouton « Compléter » à côté du porteur, dans l\'onglet Porteurs.' : '');
         m._setActiveTab(missing[0].tab);
         // L'action de l'OPE 1 se choisit dans sa carte : on la déploie si elle était repliée.
         if (missing.some(c => c.label === 'Action ligne OPE')) refs._opes[0].setOpen(true);
