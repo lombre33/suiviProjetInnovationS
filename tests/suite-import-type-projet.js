@@ -188,7 +188,7 @@
       const name = row().cells.name;
       assertEqual(name.state, 'conf', 'départ : écart de nom sur le projet de Grist trouvé par son nom proche');
       open(name.id);
-      assertDeepEqual(Array.from(inEl(name.id).options).map(o => o.value), [GRIST_NAME, EXPORT_NAME, '__new', '__other']);
+      assertDeepEqual(Array.from(inEl(name.id).options).map(o => o.value), [GRIST_NAME, EXPORT_NAME, '__new', '__child', '__other']);
       assertIncludes(inEl(name.id).options[2].textContent, 'créer un nouveau projet');
       // 01/12/2026 (Antoine : « on ne lit pas la fin de la ligne ») : une liste ouverte ne passe pas à la ligne ; aucun libellé ne dépasse ce qui tient dans le panneau, l'explication est sous la liste.
       Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 62, `libellé trop long pour la liste : « ${o.textContent} »`));
@@ -346,6 +346,144 @@
       const kid = all.find(p => p.id > 2);
       assertEqual(kid.Projet_Parent_le_cas_echeant_, 2); assertEqual(kid.Type_projet, 'prolongation');
       assertEqual(all.find(p => p.id === 2).Projet_Parent_le_cas_echeant_, 1, 'les projets existants gardent leur parent');
+    });
+  });
+
+  // Antoine (03/12/2026, capture « Projet » : « Fab Lab Coh@bit » dans l'export, « Fab Lab Coh@bit Emploi Etudiant » dans Grist) : « sur UB Invest c'est bien deux projets différents, mais certaines fois j'aimerais que ce soit
+  // un projet à part MAIS avec le projet similaire en projet parent ; qu'il devine qui est parent (le plus ancien) et que je puisse modifier. » Même colonne que la ligne fille : Projet_Parent_le_cas_echeant_ (Ref:Projets).
+  describe('Import — « pas le même projet » : nouveau projet avec un projet parent proposé', function () {
+    const EXPORT = 'Fab Lab Coh@bit', EARLY = 'Fab Lab Coh@bit 2024-2025', LATE = 'Fab Lab Coh@bit Emploi Etudiant';
+    const PROJETS = () => [
+      { id: 1, Acronyme: 'FabLab', Projet: EARLY, Programme: 1, Ligne_OPE: ['L'], Type_projet: 'Projet', Projet_Parent_le_cas_echeant_: 0, Date_debut_Projet: UTC(2024, 9, 1) },
+      { id: 2, Acronyme: 'FabLab-EE', Projet: LATE, Programme: 1, Ligne_OPE: ['L'], Type_projet: 'Projet', Projet_Parent_le_cas_echeant_: 0, Date_debut_Projet: UTC(2026, 9, 1) }];
+    async function setup(projets) {
+      window.__mockSetTable('Import_Financements', toTable(withIds([line({ Projet: EXPORT, N_OPE: 'FAB-2026' })])));
+      window.__mockSetTable('Projets', toTable(projets || PROJETS()));
+      window.__mockSetTable('Lignes_OPE', toTable([{ id: 1, N_OPE: 'AUTRE', installe_chez: 0 }]));
+      window.__mockSetTable('Programmes', toTable(PROGRAMMES));
+      window.__mockSetTable('Structures', toTable(STRUCTURES));
+      P().resetState();
+      await P().open();
+    }
+    const row = () => P().state.table.rows[0];
+    const inEl = id => document.querySelector(`[data-ih-in="${id}"]`);
+    const pick = (el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
+    const open = id => document.querySelector(`[data-ih-cell="${id}"]`).click();
+    const ok = () => document.querySelector('[data-ih-edit-ok]');
+    const choose = async () => { const id = row().cells.name.id; open(id); pick(inEl(id), '__child'); ok().click(); };
+
+    it('la liste du Projet propose « nouveau, avec un projet parent… » juste après « créer un nouveau projet » ; rien ne s\'applique avant Valider', async function () {
+      await setup();
+      const name = row().cells.name;
+      assertEqual(name.state, 'conf', 'départ : écart de nom avec le projet de Grist proposé par son nom proche');
+      open(name.id);
+      const values = Array.from(inEl(name.id).options).map(o => o.value);
+      assertDeepEqual(values.slice(2), ['__new', '__child', '__other']);
+      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 62, `libellé trop long : « ${o.textContent} »`));
+      pick(inEl(name.id), '__child');
+      assertEqual(P().state.decisions.get(row().key), undefined, 'rien avant Valider');
+    });
+
+    it('Valider : le panneau « Quel projet de Grist ? » s\'ouvre avec le projet parent déjà choisi (le plus ancien des projets semblables), dit pourquoi, et demande le type', async function () {
+      await setup();
+      await choose();
+      const key = row().key;
+      assertEqual(P().state.decisions.get(key).mode, 'child'); assertEqual(P().state.editing, key + '|status');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-child').hidden, 'le projet parent est visible');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-type').hidden, 'le type aussi');
+      assertEqual(inEl(key + '|parent').value, '1', 'le parent proposé est le projet de 2024, pas celui de 2026');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-child').textContent, 'le plus ancien des projets semblables');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-child').textContent, '01/09/2024');
+      assertTrue(ok().disabled, 'Valider attend le type');
+      pick(inEl(key + '|type'), 'reattribution'); assertFalse(ok().disabled);
+    });
+
+    it('Valider (2e temps) : un nouveau projet est créé avec Projet_Parent_le_cas_echeant_ = id du parent (Ref) et son type ; les deux projets de Grist ne sont pas modifiés', async function () {
+      await setup();
+      await choose();
+      const key = row().key;
+      pick(inEl(key + '|type'), 'reattribution'); ok().click();
+      assertEqual(row().state, 'add'); assertEqual(row().parentId, 1); assertEqual(row().target, null);
+      assertIncludes(document.querySelector('tr[data-ih-entry] td.s1.st').textContent, 'ligne fille de « ' + EARLY + ' »');
+      const add = P().state.table.plan.phase2.find(op => op.table === 'Projets' && op.kind === 'add');
+      assertEqual(add.fields.Projet_Parent_le_cas_echeant_, 1, 'la référence est un identifiant, pas un texte'); assertEqual(add.fields.Type_projet, 'reattribution'); assertEqual(add.fields.Projet, EXPORT);
+      assertEqual(P().state.table.plan.phase2.filter(op => op.table === 'Projets' && op.kind === 'update').length, 0, 'aucun projet existant n\'est modifié');
+    });
+
+    it('le parent proposé se change dans la liste (avec recherche) ; c\'est le choix de la personne qui est écrit', async function () {
+      await setup();
+      await choose();
+      const key = row().key;
+      assertTrue(Array.from(inEl(key + '|parent').options).some(o => o.value === '2'), 'tous les projets de Grist sont dans la liste');
+      pick(inEl(key + '|parent'), '2'); pick(inEl(key + '|type'), 'prolongation'); ok().click();
+      assertEqual(row().parentId, 2);
+      assertEqual(P().state.table.plan.phase2.find(op => op.table === 'Projets' && op.kind === 'add').fields.Projet_Parent_le_cas_echeant_, 2);
+    });
+
+    it('Ctrl+Z : un pas défait la ligne fille (retour au parent à choisir), un autre ramène le rapprochement d\'origine', async function () {
+      await setup();
+      await choose();
+      const key = row().key;
+      pick(inEl(key + '|type'), 'prolongation'); ok().click();
+      assertEqual(row().state, 'add');
+      click(byId('ih-hist-undo'));
+      assertEqual(row().state === 'add', false, 'plus de ligne fille');
+      click(byId('ih-hist-undo'));
+      assertEqual(P().state.decisions.get(key), undefined); assertEqual(row().cells.name.state, 'conf', 'de nouveau l\'écart de nom d\'origine');
+    });
+
+    it('écrire : le projet est ajouté à Projets avec son parent (Ref) ; les projets de Grist gardent leurs valeurs', async function () {
+      await setup();
+      await choose();
+      const key = row().key;
+      pick(inEl(key + '|type'), 'prolongation'); ok().click();
+      const mark = window.__TEST_CALLS__.length;
+      click(byId('ih-write-open')); const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); click(byId('ih-write'));
+      await waitFor(() => window.__TEST_CALLS__.slice(mark).some(c => c.table === 'Projets' && c.type === 'AddRecord'), 'écriture du projet');
+      await new Promise(resolve => setTimeout(resolve, 200));
+      const all = await CoreGrist.getTable('Projets');
+      assertEqual(all.length, 3);
+      const kid = all.find(p => p.id > 2);
+      assertEqual(kid.Projet_Parent_le_cas_echeant_, 1); assertEqual(kid.Type_projet, 'prolongation'); assertEqual(kid.Projet, EXPORT);
+      assertEqual(all.find(p => p.id === 2).Projet, LATE, 'le projet de Grist garde son nom'); assertEqual(all.find(p => p.id === 2).Projet_Parent_le_cas_echeant_, 0);
+    });
+
+    it('sous la case Projet sans écart : « Nouveau projet avec un parent… » mène au même panneau', async function () {
+      await setup();
+      const key = row().key, id = row().cells.name.id;
+      open(key + '|status'); pick(inEl(key + '|status'), 'p:2'); ok().click();
+      open(id); pick(inEl(id), EXPORT); ok().click();
+      open(id);
+      const button = byId('ih-edit').querySelector('[data-ih-notsame="child"]');
+      assertTrue(!!button, 'le bouton est là');
+      button.click();
+      assertEqual(P().state.decisions.get(key).mode, 'child'); assertEqual(P().state.editing, key + '|status');
+      assertEqual(inEl(key + '|parent').value, '1');
+    });
+
+    it('la colonne « projet parent » est absente de Projets : l\'option n\'est pas proposée (elle n\'est jamais créée)', async function () {
+      await setup();
+      const real = P().state.ctx.hasColumn;
+      P().state.ctx.hasColumn = (table, col) => (col === L().PARENT_COLUMN ? false : real(table, col));
+      P().render();
+      const id = row().cells.name.id; open(id);
+      assertFalse(Array.from(inEl(id).options).some(o => o.value === '__child'));
+    });
+
+    it('le parent deviné : le plus ancien des projets semblables ; une ligne fille remonte à l\'origine de sa chaîne ; sans date, l\'ordre des pistes (ligne initiale avant prolongation)', function () {
+      const guessFor = (projets, journal) => { const { ctx, table } = build({ journal: journal || [line({ Projet: NAME })], projets }); return L().guessParent(table.rows[0], ctx); };
+      const p = (id, type, extra = {}) => projet(id, type, extra);
+      // dates : le plus ancien gagne, quel que soit l'ordre dans Grist
+      assertEqual(guessFor([p(1, 'Projet', { Date_debut_Projet: UTC(2026, 1, 1) }), p(2, 'Projet', { Date_debut_Projet: UTC(2024, 1, 1) })]).id, 2);
+      assertEqual(guessFor([p(1, 'Projet', { Date_debut_Projet: UTC(2026, 1, 1) }), p(2, 'Projet', { Date_debut_Projet: UTC(2024, 1, 1) })]).start, '2024-01-01');
+      // sans date : la ligne initiale avant la prolongation
+      assertEqual(guessFor([p(1, 'prolongation'), p(2, 'Projet')]).id, 2);
+      // la plus ancienne est elle-même une ligne fille : on remonte à son parent
+      assertEqual(guessFor([p(1, 'Projet', { Projet: 'Origine', Date_debut_Projet: UTC(2020, 1, 1) }), p(2, 'prolongation', { Projet_Parent_le_cas_echeant_: 1, Date_debut_Projet: UTC(2023, 1, 1) }), p(3, 'Projet', { Date_debut_Projet: UTC(2025, 1, 1) })]).id, 1);
+      // une boucle dans Grist (A parent de B, B parent de A) ne bloque pas
+      assertTrue(!!guessFor([p(1, 'Projet', { Projet_Parent_le_cas_echeant_: 2, Date_debut_Projet: UTC(2020, 1, 1) }), p(2, 'Projet', { Projet_Parent_le_cas_echeant_: 1, Date_debut_Projet: UTC(2021, 1, 1) })]));
+      // rien de semblable : pas de proposition
+      assertEqual(guessFor([p(1, 'Projet', { Projet: 'Tout autre sujet' })], [line({ Projet: 'Un projet sans rapport' })]), null);
     });
   });
 }());

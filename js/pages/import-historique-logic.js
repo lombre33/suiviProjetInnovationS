@@ -1042,6 +1042,23 @@
   // Historique d'un projet (03/12/2026, Antoine : « si un projet a eu des prolongations, j'aimerais bien avoir l'historique dans la modale des dates ») : les lignes de Projets qui portent le même nom
   // (ligne initiale, prolongations, réattributions) ou sont reliées par le projet parent, de la plus ancienne à la plus récente, avec leurs dates et leur séance d'instance. `current` : la ligne
   // comparée à l'export. Vide quand le projet n'a qu'une seule ligne.
+  // Projet parent proposé (03/12/2026, Antoine : « un projet à part MAIS avec le projet similaire en projet parent, en essayant de guess le plus ancien, que je puisse modifier ») :
+  // parmi les projets semblables (celui de Grist rapproché, les pistes, les lignes de même nom), le plus ancien (date de début ; sans date : l'ordre des pistes, une ligne initiale
+  // avant une prolongation) ; s'il est lui-même relié à un projet parent, on remonte à l'origine de la chaîne. Rend { id, start } (start = date ISO ou '') ou null.
+  const refIdOf = value => Number(Array.isArray(value) ? 0 : value) || 0;
+  function guessParent(row, ctx) {
+    const ids = [], add = value => { const id = Number(value) || 0; if (id && !ids.includes(id) && ctx.projectById.has(id)) ids.push(id); };
+    add(row.target && row.target.id); add(row.match && row.match.projectId);
+    ((row.match && row.match.candidates) || []).forEach(candidate => add(candidate.id));
+    (row.sameName || []).forEach(project => add(project.id));
+    if (!ids.length) return null;
+    const ranked = ids.map((id, order) => ({ id, order, start: isoOfUnix(ctx.projectById.get(id).Date_debut_Projet) || '', derived: isDerivedType(ctx.projectById.get(id).Type_projet) ? 1 : 0 }));
+    ranked.sort((a, b) => (a.start && b.start ? (a.start < b.start ? -1 : a.start > b.start ? 1 : 0) : a.start ? -1 : b.start ? 1 : 0) || (a.derived - b.derived) || (a.order - b.order));
+    let id = ranked[0].id;
+    const seen = new Set([id]);
+    for (;;) { const up = refIdOf(ctx.projectById.get(id)[PARENT_COLUMN]); if (!up || seen.has(up) || !ctx.projectById.has(up)) break; seen.add(up); id = up; }
+    return { id, start: isoOfUnix(ctx.projectById.get(id).Date_debut_Projet) || '' };
+  }
   function projectHistory(row, ctx) {
     const shown = row.target || (row.match && row.match.projectId ? ctx.projectById.get(row.match.projectId) || null : null);
     const refId = value => Number(Array.isArray(value) ? 0 : value) || 0;
@@ -1822,7 +1839,7 @@
   global.ImportHistoriqueLogic = {
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
-    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
+    RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,

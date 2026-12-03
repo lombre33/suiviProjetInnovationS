@@ -761,7 +761,8 @@
       // les valeurs entières sont dans les faits du haut du panneau, et l'explication de « nouveau projet » est dans la note sous la liste.
       const clip = value => esc(shortLabel(shownValue(cell.kind, value), 34));
       const choices = [[cell.g, `Garder Grist : ${clip(cell.g)}`], [cell.alt, `Prendre l'export : ${clip(cell.alt)}`]];
-      if (notSame) choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet'], ['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']);
+      // 03/12/2026 (Antoine : « un projet à part MAIS avec le projet similaire en projet parent ») : « nouveau projet » peut aussi être relié à un projet parent (le plus ancien des semblables est proposé, modifiable).
+      if (notSame) { choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet']); if (canChild()) choices.push(['__child', 'Pas le même projet : nouveau, avec un projet parent…']); choices.push(['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']); }
       control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
     } else if (options && options.length) {
       // Une structure se retrouve par son nom complet autant que par son acronyme (la valeur écrite reste l'acronyme) : le nom suit l'acronyme dans la liste, et la recherche le lit.
@@ -785,7 +786,7 @@
     } else {
       control = `<input type="text" class="ih-in ih-big" data-ih-in="${id}" data-ih-type="cell" aria-label="${label}" value="${esc(cell.v || '')}">`;
     }
-    if (notSame && cell.state !== 'conf') control += `<p class="ih-edit-notsame">Ce n'est pas le même projet ? <button type="button" class="ih-linkbtn" data-ih-notsame="new">Créer un nouveau projet</button> <button type="button" class="ih-linkbtn" data-ih-notsame="other">Choisir un autre projet de Grist…</button><small>Le projet de Grist n'est pas touché.</small></p>`;
+    if (notSame && cell.state !== 'conf') control += `<p class="ih-edit-notsame">Ce n'est pas le même projet ? <button type="button" class="ih-linkbtn" data-ih-notsame="new">Créer un nouveau projet</button> ${canChild() ? '<button type="button" class="ih-linkbtn" data-ih-notsame="child">Nouveau projet avec un parent…</button> ' : ''}<button type="button" class="ih-linkbtn" data-ih-notsame="other">Choisir un autre projet de Grist…</button><small>Le projet de Grist n'est pas touché.</small></p>`;
     const others = L.similarBad(state.table, cell.id).length;
     if (others) control += `<label class="ih-all"><input type="checkbox" data-ih-all${state.applyAll ? ' checked' : ''}> Appliquer aussi ${others === 1 ? 'à l\'autre' : `aux ${others} autres`} « ${esc(cell.raw)} »</label>`;
     return control;
@@ -896,9 +897,12 @@
   const canChild = () => state.ctx.hasColumn('Projets', L.PARENT_COLUMN) && !state.ctx.isFormula('Projets', L.PARENT_COLUMN);
   function childBlockHtml(row, shown, d) {
     if (!canChild()) return '';
-    const lead = d.mode === 'child' && d.parentId ? String(d.parentId) : (row.match.projectId ? String(row.match.projectId) : (row.sameName && row.sameName[0] ? String(row.sameName[0].id) : null));
+    // Parent proposé (03/12/2026) : le plus ancien des projets semblables (date de début), l'origine de sa chaîne s'il est lui-même une ligne fille ; la liste (avec recherche) le change.
+    const guess = shown && !(d.mode === 'child' && d.parentId) ? L.guessParent(row, state.ctx) : null;
+    const lead = d.mode === 'child' && d.parentId ? String(d.parentId) : (guess ? String(guess.id) : (row.match.projectId ? String(row.match.projectId) : (row.sameName && row.sameName[0] ? String(row.sameName[0].id) : null)));
     const all = state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${p.typeTag ? ' · ' + esc(p.typeTag) : ''}`]);
-    return `<div class="ih-edit-child"${shown ? '' : ' hidden'}><p class="ih-edit-sub">Projet parent</p><p class="ih-edit-note">La nouvelle ligne est créée à part, reliée à ce projet (colonne « Projet parent »). Le projet de Grist n'est pas modifié.</p>`
+    const why = guess ? ` Proposé : le plus ancien des projets semblables${guess.start ? ` (début le ${dateFr(guess.start)})` : ''}. La liste permet d'en choisir un autre.` : '';
+    return `<div class="ih-edit-child"${shown ? '' : ' hidden'}><p class="ih-edit-sub">Projet parent</p><p class="ih-edit-note">La nouvelle ligne est créée à part, reliée à ce projet (colonne « Projet parent »). Le projet de Grist n'est pas modifié.${why}</p>`
       + closedList(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|parent" data-ih-type="parent" data-ih-row="${esc(row.key)}" aria-label="Projet parent"`, all, lead && all.some(([value]) => value === lead) ? lead : null, `Choisir le projet parent (${all.length})…`) + '</div>';
   }
   // Les OPE du projet, côté Grist et côté export (30/11/2026, projet « AMI Science Po ») : sans cela, une structure « Science Po » dans l'export face à « BSA » dans Grist ne dit pas de quelle OPE il s'agit.
@@ -1309,8 +1313,9 @@
     const target = findEditTarget(state.editing);
     if (!target || !target.row) return;
     const key = target.row.key;
-    recordChoices(`projet « ${target.row.entry.name} » : pas le même projet`, () => { setDecision(key, mode === 'new' ? { mode: 'new', projectId: null } : { mode: 'other', projectId: null }); state.edits.delete(state.editing); return true; });
-    state.editing = mode === 'other' ? key + '|status' : null; state.editDraft = null;
+    const patch = mode === 'new' ? { mode: 'new', projectId: null } : mode === 'child' ? { mode: 'child', parentId: null, projectId: null } : { mode: 'other', projectId: null };
+    recordChoices(`projet « ${target.row.entry.name} » : pas le même projet`, () => { setDecision(key, patch); state.edits.delete(state.editing); return true; });
+    state.editing = mode === 'other' || mode === 'child' ? key + '|status' : null; state.editDraft = null; // « autre projet » et « parent » : le choix suit dans le panneau du statut
     recompute(); render();
   }
 
@@ -1364,7 +1369,7 @@
       if (typeControl) { const key = typeControl.getAttribute('data-ih-row'); if (typeControl.value) state.edits.set(key + '|type', typeControl.value); else state.edits.delete(key + '|type'); }
       return true;
     };
-    const goOther = editor.value === '__other', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
+    const goOther = editor.value === '__other' || editor.value === '__child', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
     if (recordChoices(bulk ? `${bulk.side === 'grist' ? 'Grist gardé' : 'export pris'} pour ${bulk.cells.length + 1} projets (${L.KIND_LABEL[bulk.cells[0].kind].toLowerCase()})` : choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
     state.scope = null; state.bulk = null;
     recompute(); render();
@@ -2390,14 +2395,14 @@
       if (value === '' && editor.tagName === 'SELECT') return false;
       if (value === '') state.edits.delete(id); // champ vidé : retour à la valeur de l'export
       else if (value.startsWith('__rename:')) { if (!L.renameProgramme(state.table, state.edits, id, Number(value.slice(9)))) return false; } // le programme de Grist prend le nom d'UB Invest à l'écriture
-      else if (value === '__new' || value === '__other') { // « Ce n'est pas le même projet » : décision du rapprochement, le projet de Grist n'est pas touché
+      else if (value === '__new' || value === '__other' || value === '__child') { // « Ce n'est pas le même projet » : décision du rapprochement, le projet de Grist n'est pas touché
         const target = findEditTarget(id);
         if (!target) return false;
-        setDecision(target.row.key, value === '__new' ? { mode: 'new', projectId: null } : { mode: 'other', projectId: null });
+        setDecision(target.row.key, value === '__new' ? { mode: 'new', projectId: null } : value === '__child' ? { mode: 'child', parentId: null, projectId: null } : { mode: 'other', projectId: null }); // « parent » : le projet parent (proposé) et le type se choisissent ensuite
         state.edits.delete(id); // le nom choisi pour le projet de Grist ne vaut pas pour le nouveau projet
       }
       else L.applyChoice(state.table, state.edits, id, value, state.applyAll);
-      if (type === 'cell' && value !== '__new' && value !== '__other') confirmLeadByEdit(id);
+      if (type === 'cell' && value !== '__new' && value !== '__other' && value !== '__child') confirmLeadByEdit(id);
     }
     state.ack = false;
     return true;
