@@ -5,6 +5,8 @@
  * Projets et OPE, comparables ; positionné retrouvé, engagé AE, payé CP, OPE seulement), les compteurs des huit cas (un clic filtre le tableau), un tableau par N° OPE avec un détail
  * dépliant. Le financeur (InnovationS par défaut, Idex, ou les deux) est la même bascule que les puces du Dashboard et se retient avec elles (Dash_bailleurs).
  * Règles de calcul : control-gestion-logic.js. Lit les données déjà chargées par la page Dashboard (jeu de données, dépenses, export UB Invest). N'écrit RIEN dans les données du projet.
+ * Deuxième vue « Structure UB Invest » (04/12/2026, Antoine : « recréer la structure d'UB Invest (Programme > Projet > Financements) et la comparer à la version du Dashboard pour voir les projets manquants, puis
+ * les financements manquants ou en trop ») : l'arbre de l'export relu par les fonctions de l'import (structure-compare-logic.js), comparé aux projets et aux lignes OPE de Grist. Lecture seule.
  * Seule exception : le bouton « Comparer à UB Invest » (bandeau de l'attribué) ouvre une bulle où l'on tape le total attribué de chaque année tel que le site d'UB Invest l'affiche ; ces
  * totaux sont comparés au total OPE et au total Projets de l'année et retenus par personne (Preferences_Widget, colonne Dash_ub_totaux, via le Dashboard).
  */
@@ -20,7 +22,8 @@
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const FIN_TITLES = { inn: 'OPE dont le bailleur est InnovationS (valeur par défaut)', idex: 'OPE dont le bailleur est Idex (ou un autre que InnovationS)', both: 'Toutes les OPE' };
 
-  const state = { status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false };
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), structure: null });
+  const state = freshState();
 
   const eur = value => L.eur(value);
   const plain = value => L.eur(value).replace(/\s€$/, '');
@@ -245,13 +248,145 @@
   function topHtml() {
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
     const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
+    const structure = state.view === 'structure';
+    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure UB Invest', 'Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
+      .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     return `<div class="project-filters cg-top" role="search" aria-label="Filtres du contrôle de gestion"><button type="button" class="btn btn-secondary" data-cg-back>← Dashboard</button><h2>Contrôle de gestion</h2>`
-      + `<div class="cg-seg" role="group" aria-label="Financeur"><span class="cg-seg-lbl">Financeur</span>${seg}</div>`
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="N° OPE, projet…" autocomplete="off" value="${esc(state.search)}"></label></div>`;
+      + `<div class="cg-seg" role="group" aria-label="Vue"><span class="cg-seg-lbl">Vue</span>${views}</div>`
+      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur"><span class="cg-seg-lbl">Financeur</span>${seg}</div>`)
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
   }
   function footHtml() {
     return '<div class="cg-foot"><p><b>Lecture :</b> « Projets » = budget saisi dans les projets rattachés (OPE 1 à 4). « OPE » = lignes de l\'export UB Invest, tous financeurs de l\'OPE ; le financeur choisi en haut est le bailleur de l\'OPE, comme au Dashboard. '
       + 'Le positionné n\'est pas une colonne de l\'export : il se retrouve (engagé + disponible AE, exact d\'après le script d\'export) et peut différer de l\'attribué ; à confirmer avec l\'écran d\'UB Invest. « Écart » = OPE − Projets. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+  }
+
+  // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
+  const SC = () => global.StructureCompareLogic; // lu à l'appel : ce script est chargé avant structure-compare-logic.js
+  // Le calcul rejoue la review de l'import : mémorisé tant que l'export, le brouillon et les tables de Grist ne changent pas.
+  function structureModel() {
+    const P = global.DashboardPage;
+    if (!P || !SC() || !P.importInputs) return null;
+    const input = P.importInputs();
+    if (!input) return { ready: false, empty: true };
+    const sig = [input.rows, input.lots, input.projets, input.lignes, input.programmes, input.grandsProgrammes, input.draftJson];
+    if (state.structure && state.structure.sig.every((item, index) => item === sig[index])) return state.structure.model;
+    const model = SC().compute(input);
+    state.structure = { sig, model };
+    return model;
+  }
+  const findNode = (model, key) => (model && model.ready ? model.programmes.flatMap(group => group.projects).find(node => node.key === key) : null);
+  const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', finMissing: '−', finExtra: '+' };
+  function sChipHtml(model, def) {
+    const count = model.counts.byFilter[def.key] || 0;
+    const tone = count === 0 ? 'is-zero' : `is-${def.tone}`;
+    return `<button type="button" class="cg-cnt ${tone}" data-cg-sfilter="${def.key}" aria-pressed="${state.sFilter.has(def.key)}" title="${esc(def.help)}"><span class="cg-num">${FILTER_MARK[def.key]}</span>${esc(def.label)} <b>${count}</b></button>`;
+  }
+  function structureCardsHtml(model) {
+    const c = model.counts, chip = key => sChipHtml(model, SC().FILTERS.find(def => def.key === key));
+    const confirm = c.projects.probable + c.projects.ambiguous;
+    const finExtra = c.financements.extraOpes + c.financements.extraFinanceurs;
+    return '<div class="cg-fam">'
+      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}</div>`
+        + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}</div></div>`
+      + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
+        + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div></div>`
+      + `<div class="cg-card"><span class="cg-t">Seulement dans le Dashboard<span>à part, en bas de page</span></span><div class="cg-legend"><span><b>${c.projects.extra}</b> projet${c.projects.extra > 1 ? 's' : ''} avec une ligne OPE, sans dossier d'export</span><span><b>${c.programmes.extra}</b> programme${c.programmes.extra > 1 ? 's' : ''} sans projet dans l'export</span></div></div></div>`;
+  }
+  const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
+  const FIN_TONE = { ok: 'is-ok', 'projet-absent': 'is-mute', 'sans-numero': 'is-mute' };
+  function sBadgesHtml(node) {
+    const badges = [];
+    if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent du Dashboard</span>');
+    else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
+    if (node.programmeGap) badges.push(`<span class="cg-pill is-w" title="${esc(programmeGapText(node))}">Programme ${node.programmeGap.kind === 'inconnu' ? 'inconnu' : 'différent'}</span>`);
+    const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
+    const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
+    if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents du Dashboard">${plural(missing, 'manquant', 'manquants')}</span>`);
+    if (extra) badges.push(`<span class="cg-pill is-w" title="Dans le Dashboard, pas dans l'export d'UB Invest">${extra} en trop</span>`);
+    return badges.length ? `<div class="cg-cases">${badges.join('')}</div>` : '<span class="cg-okmark">OK</span>';
+  }
+  function programmeGapText(node) {
+    const gap = node.programmeGap;
+    if (!gap) return '';
+    return gap.kind === 'inconnu' ? `Programme « ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.` : `Programme « ${gap.e} » dans UB Invest, « ${gap.g} » pour le projet de Grist.`;
+  }
+  function sRowHtml(node) {
+    const open = state.sOpen.has(node.key);
+    const lines = node.opes.reduce((sum, ope) => sum + ope.lines.length, 0), codes = node.opes.filter(ope => ope.key).length, att = node.opes.reduce((sum, ope) => sum + ope.att, 0);
+    const where = node.project
+      ? `<span class="cg-pill ${ST_PILL[node.status]}">${esc(node.statusLabel)}</span> <b>${esc(node.project.label)}</b>${node.family.length > 1 ? ` <span class="cg-none">+${node.family.length - 1} ligne${node.family.length > 2 ? 's' : ''} rattachée${node.family.length > 2 ? 's' : ''}</span>` : ''}${node.project.programme ? `<small>${esc(node.project.programme)}</small>` : ''}`
+      : `<span class="cg-pill ${ST_PILL[node.status]}">${esc(node.statusLabel)}</span>${node.candidates.length ? `<small>${esc(node.candidates.map(item => item.label).join(' · '))}</small>` : ''}`;
+    return `<tr class="cg-main" data-cg-srow="${esc(node.key)}" tabindex="0" aria-expanded="${open}"><td class="cg-proj"><span class="cg-chev" aria-hidden="true">›</span><b>${esc(node.name)}</b></td><td class="cg-proj">${where}</td>`
+      + `<td class="is-r">${codes ? `${plural(codes, 'OPE', 'OPE')} · ${plural(lines, 'ligne', 'lignes')}` : '<span class="cg-none">sans N° OPE</span>'}</td><td class="is-r">${codes ? esc(plain(att)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`
+      + `<tr class="cg-det" data-cg-sdetail="${esc(node.key)}"${open ? '' : ' hidden'}><td colspan="5">${open ? sDetailHtml(node) : ''}</td></tr>`;
+  }
+  const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
+  function sDetailHtml(node) {
+    const why = [];
+    if (node.status === 'missing') why.push(['bad', '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond à ce dossier. « Écrire » dans l\'import le créerait.']);
+    else if (node.status !== 'found') why.push(['warn', `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}`]);
+    if (node.programmeGap) why.push(['warn', `<b>Programme</b> : ${esc(programmeGapText(node))}`]);
+    node.opes.forEach(ope => {
+      if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push(['bad', `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}`]);
+      ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push(['bad', `<b>${esc(ope.code)}</b> : ${esc(line.note)}`]));
+      if (ope.extraFinanceurs.length) why.push(['warn', `<b>${esc(ope.code)}</b> : le bailleur de la ligne OPE note ${esc(ope.extraFinanceurs.join(', '))}, que l'export n'a pas pour cette OPE.`]);
+    });
+    node.extraOpes.forEach(item => why.push(['warn', `<b>${esc(item.code)}</b> en trop : portée par ${esc(item.project)} dans Grist (attribué ${esc(eur(item.att))}), absente de l'export d'UB Invest pour ce projet.`]));
+    const list = why.length ? `<ul class="cg-why">${why.map(([tone, html]) => `<li><span class="cg-cb is-${tone === 'bad' ? 'bad' : 'warn'}" aria-hidden="true">${tone === 'bad' ? '−' : '+'}</span><span>${html}</span></li>`).join('')}</ul>` : '<p class="cg-okmark">Aucun écart pour ce projet.</p>';
+    const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
+      .concat([`<button type="button" class="cg-link" data-cg-simport="${esc(node.key)}">Voir ce dossier dans l'import</button>`])
+      .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
+    const rows = node.opes.flatMap(ope => ope.lines.map(line => `<tr><td>${esc(ope.code || '—')}</td><td>${esc(line.financeur)}</td><td>${esc(line.ligne)}</td><td>${esc(plain(line.att))}</td><td class="cg-ft ${FIN_TONE[line.state] || 'is-bad'}" title="${esc(line.note || ope.detail)}">${esc(SC().FIN_STATE[line.state] || line.state)}</td></tr>`))
+      .concat(node.extraOpes.map(item => `<tr class="is-extra"><td>${esc(item.code)}</td><td colspan="2">seulement dans Grist · ${esc(item.project)}</td><td>${esc(plain(item.att))}</td><td class="cg-ft is-warn">En trop</td></tr>`));
+    return `<div class="cg-dgrid"><div><h3>Ce qui diffère</h3>${list}<div class="cg-links">${links}</div></div>`
+      + `<div><h3>Financements d'UB Invest</h3>${rows.length ? `<div class="cg-sc"><table class="cg-mini cg-fintbl"><thead><tr><th>N° OPE</th><th>Financeur</th><th>Ligne budgétaire</th><th>Attribué</th><th>Dans le Dashboard</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : '<p class="cg-note">Aucune ligne de financement dans l\'export pour ce projet.</p>'}</div></div>`;
+  }
+  function sTableHtml(model, tree) {
+    const body = tree.map(group => {
+      const gap = group.name && !group.known ? ` <span class="cg-pill is-w" title="Libellé de l'export absent de la table Programmes de Grist">Inconnu de Grist${group.suggestion ? ` · proche : ${esc(group.suggestion)}` : ''}</span>` : '';
+      return `<tr class="cg-prog"><td colspan="5"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span></td></tr>${group.projects.map(sRowHtml).join('')}`;
+    }).join('');
+    return '<table><thead><tr><th>Projet (UB Invest)</th><th>Dans le Dashboard</th><th class="is-r">Financements</th><th class="is-r">Attribué UB</th><th>Écarts</th></tr></thead>'
+      + `<tbody>${body}</tbody></table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
+  }
+  function sExtraHtml(model) {
+    if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
+    const projects = model.extraProjects.length
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '';
+    const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
+    return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
+  }
+  function renderStructureTable() {
+    const model = structureModel(), host = $('cg-stbl');
+    if (!model || !model.ready || !host) return;
+    const tree = SC().filterTree(model, state.sFilter, state.sSearch);
+    host.innerHTML = sTableHtml(model, tree);
+    const picked = SC().FILTERS.filter(def => state.sFilter.has(def.key));
+    const shown = tree.reduce((sum, group) => sum + group.projects.length, 0);
+    const sum = $('cg-ssum'), reset = $('cg-sreset');
+    if (sum) sum.textContent = `${plural(shown, 'projet', 'projets')} sur ${model.counts.projects.ub}${picked.length ? ` · filtre : ${picked.map(def => def.label.toLowerCase()).join(', ')}` : ''}${state.sSearch ? ` · recherche « ${state.sSearch} »` : ''}`;
+    if (reset) reset.hidden = !picked.length && !state.sSearch;
+  }
+  function structureHtml() {
+    const model = structureModel();
+    if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
+    if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
+    const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
+    return `<section aria-labelledby="cg-h-sc"><h3 class="cg-h" id="cg-h-sc">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3>${structureCardsHtml(model)}</section>`
+      + `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Dossiers de l'export</h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+      + sExtraHtml(model)
+      + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
+        + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+  }
+  function toggleStructureRow(row) {
+    const key = row.getAttribute('data-cg-srow'), open = !state.sOpen.has(key);
+    if (open) state.sOpen.add(key); else state.sOpen.delete(key);
+    row.setAttribute('aria-expanded', String(open));
+    const detail = row.nextElementSibling, node = findNode(structureModel(), key);
+    if (!detail || !node) return;
+    detail.hidden = !open;
+    detail.firstElementChild.innerHTML = open ? sDetailHtml(node) : '';
   }
 
   function render() {
@@ -260,6 +395,7 @@
     const m = state.model;
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
     if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
+    if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}`; renderStructureTable(); return; }
     if (!m) { root.innerHTML = `${topHtml()}<p class="cg-state">Contrôle indisponible.</p>`; return; }
     if (!m.available) {
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
@@ -299,7 +435,7 @@
     else { document.querySelectorAll('.view').forEach(view => view.classList.add('hidden')); $('view-dashboard')?.classList.remove('hidden'); }
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard'));
   }
-  function resetState() { Object.assign(state, { status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false }); }
+  function resetState() { Object.assign(state, freshState()); }
 
   // --- Événements ------------------------------------------------------------------------------------------
   function toggleRow(row) {
@@ -313,9 +449,14 @@
   }
   function onClick(event) {
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-ub-toggle],[data-cg-ub-close]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close]') : null;
     if (!target) return;
-    if (target.hasAttribute('data-cg-ub-toggle')) setUbOpen(!state.ubOpen, true);
+    if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
+    else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
+    else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
+    else if (target.hasAttribute('data-cg-simport')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([target.getAttribute('data-cg-simport')]); }
+    else if (target.hasAttribute('data-cg-srow')) toggleStructureRow(target);
+    else if (target.hasAttribute('data-cg-ub-toggle')) setUbOpen(!state.ubOpen, true);
     else if (target.hasAttribute('data-cg-ub-close')) setUbOpen(false, true);
     else if (target.hasAttribute('data-cg-back')) back();
     else if (target.hasAttribute('data-cg-fin')) { if (global.DashboardPage) { global.DashboardPage.setBailleurs(target.getAttribute('data-cg-fin')); refresh(); } }
@@ -337,13 +478,13 @@
     wired = root;
     root.addEventListener('click', onClick);
     root.addEventListener('input', event => {
-      if (event.target && event.target.id === 'cg-search') { state.search = event.target.value; renderTable(); }
+      if (event.target && event.target.id === 'cg-search') { if (state.view === 'structure') { state.sSearch = event.target.value; renderStructureTable(); } else { state.search = event.target.value; renderTable(); } }
       else if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) { event.target.classList.remove('is-bad'); event.target.removeAttribute('aria-invalid'); }
     });
     root.addEventListener('change', event => { if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) onUbChange(event.target); });
     root.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.ubOpen && event.target.closest && event.target.closest('#cg-ub, [data-cg-ub-toggle]')) { event.preventDefault(); setUbOpen(false, true); return; }
-      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main')) { event.preventDefault(); toggleRow(event.target); }
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
     });
   }
 

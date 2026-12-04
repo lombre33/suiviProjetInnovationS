@@ -130,3 +130,18 @@
 .cg-empty { padding:22px; text-align:center; color:var(--text-muted); }
 .cg-foot { display:flex; flex-direction:column; gap:6px; font-size:12.5px; color:var(--text-muted); }
 .cg-foot b { color:var(--text); }
+
+/* Vue « Structure UB Invest » (04/12/2026) : l'arbre Programme > Projet > Financements de l'export, comparé au Dashboard. Mêmes cartes, mêmes lignes dépliantes que la vue Montants. */
+.cg-pill.is-w { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
+.cg-pill.is-b { background:var(--danger-soft); color:var(--danger); border-color:var(--danger-soft-border); }
+.cg-tbl tr.cg-prog td { padding:7px 10px; border-bottom:1px solid var(--border-strong); background:var(--surface-sunken); font-size:12.5px; }
+.cg-tbl tr.cg-prog b { font-size:13px; }
+.cg-tbl td .cg-pill { vertical-align:1px; }
+.cg-fintbl th, .cg-fintbl td { text-align:left; }
+.cg-fintbl th:nth-child(4), .cg-fintbl td:nth-child(4) { text-align:right; }
+.cg-fintbl td:first-child { font-weight:700; }
+.cg-fintbl tr.is-extra td { font-style:italic; color:var(--text-muted); }
+.cg-ft { font-weight:700; white-space:nowrap; }
+.cg-ft.is-ok { color:var(--success-text); } .cg-ft.is-bad { color:var(--danger); } .cg-ft.is-warn { color:var(--warning); } .cg-ft.is-mute { color:var(--text-muted); }
+.cg-tbl table.cg-extra { min-width:640px; }
+.cg-tbl table.cg-extra td.is-r { white-space:nowrap; }

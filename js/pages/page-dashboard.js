@@ -717,16 +717,15 @@
   }
   // Projets de la liste « À compléter » qui attendent déjà dans l'import UB Invest (Antoine, 04/12/2026) : le même calcul que la page d'import, sur ses données.
   // Mémorisé : recalculé seulement quand l'export, le brouillon (Grist ou copie du navigateur) ou les tables de Grist changent.
-  function importWaiting() {
+  // Les données de la page d'import, telles que la page les lit (export, lots, brouillon, tables de Grist) : de quoi rejouer la review (ImportWaitingLogic) pour les alertes du Dashboard et pour la
+  // comparaison de structure du Contrôle de gestion. null tant qu'aucun export n'est chargé.
+  function importInputs() {
     const W = global.ImportWaitingLogic;
     if (!W || !state.importRows.length) return null;
     const aux = state.importAux || {};
-    const draftJson = W.pickDraft(aux.draft, W.readLocalDraft());
-    const inputs = [state.importRows, state.importLots, aux, table('Projets'), table('Lignes_OPE'), table('Programmes')];
-    if (waitingCache && waitingCache.draftJson === draftJson && inputs.every((item, index) => waitingCache.inputs[index] === item)) return waitingCache.result;
     const grist = global.CoreGrist;
-    const result = W.compute({
-      rows: state.importRows, lots: state.importLots, draftJson,
+    return {
+      rows: state.importRows, lots: state.importLots, draftJson: W.pickDraft(aux.draft, W.readLocalDraft()),
       projets: table('Projets'), lignes: table('Lignes_OPE'), programmes: table('Programmes'), structures: aux.structures || [], grandsProgrammes: state.grands,
       seances: aux.seances || undefined, instanceTypes: aux.instanceTypes || [],
       isFormula: (tableId, col) => !!grist && grist.isFormulaColumn(tableId, col),
@@ -734,7 +733,16 @@
       statusChoices: grist && grist.columnChoices ? grist.columnChoices('Projets', 'Statut_operationnel_projet') : [],
       typeChoices: grist && grist.columnChoices ? grist.columnChoices('Projets', 'Type_projet') : [],
       now: Date.now()
-    });
+    };
+  }
+  function importWaiting() {
+    const W = global.ImportWaitingLogic;
+    const input = importInputs();
+    if (!W || !input) return null;
+    const aux = state.importAux || {}, draftJson = input.draftJson;
+    const inputs = [state.importRows, state.importLots, aux, table('Projets'), table('Lignes_OPE'), table('Programmes')];
+    if (waitingCache && waitingCache.draftJson === draftJson && inputs.every((item, index) => waitingCache.inputs[index] === item)) return waitingCache.result;
+    const result = W.compute(input);
     waitingCache = { inputs, draftJson, result };
     return result;
   }
@@ -1219,6 +1227,6 @@
 
   global.renderDashboard = render;
   global.loadDashboardUserPreferences = loadDashboardUserPreferences;
-  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
+  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, importInputs, openImportOn, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);

@@ -93,23 +93,33 @@
   //         isFormula(table, col), hasColumn(table, col), statusChoices, typeChoices (comme la page d'import) ; now (ms).
   // Renvoie { ready, byProject: Map(id de projet → { status: 'todo' | 'later' | 'ready', anomalies, opes: [{ code, how }], openCodes: [N° OPE encore ouverts], causes: [le souci de chaque case ouverte], opeCauses: { N° OPE: [soucis] }, key (ligne du tableau d'import, avec `keys` quand plusieurs lignes de l'export portent le projet), names }), counts }.
   // `ready: false` : l'export est vide ou illisible (rien à dire) ; jamais d'erreur.
-  function compute(input) {
+  // Rejoue la page d'import jusqu'au tableau de review (lecture seule) : dernières versions de l'export, regroupement par projet, contexte Grist, rapprochement, tableau avec les choix du brouillon.
+  // Partagé avec la comparaison de structure du Contrôle de gestion (StructureCompareLogic). Renvoie null quand l'export est vide ou que les fonctions de l'import manquent.
+  function replay(input) {
     const IH = global.ImportHistoriqueLogic, K = global.ImportLotsLogic;
+    if (!IH || !K || !input || !(input.rows || []).length) return null;
+    const active = K.activeRows(input.rows, input.lots || []);
+    const versions = IH.latestVersions(active);
+    const grouped = IH.groupProjects(versions.lines, IH.checkLines(versions.lines));
+    const ctx = IH.buildContext({
+      projets: input.projets || [], lignes: input.lignes || [], programmes: input.programmes || [], structures: input.structures || [],
+      isFormula: input.isFormula, hasColumn: input.hasColumn, statusChoices: input.statusChoices, typeChoices: input.typeChoices,
+      withAmounts: true, withTexts: true, withBailleur: true, grandsProgrammes: input.grandsProgrammes || [],
+      seances: input.seances || [], instanceTypes: input.instanceTypes || [], withInstance: !!input.seances
+    });
+    const matches = new Map(grouped.entries.map(entry => [entry.key, IH.matchEntry(entry, ctx)]));
+    const draft = parseDraft(input.draftJson);
+    const table = IH.buildTable({ entries: grouped.entries, matches, decisions: draft.decisions, edits: draft.edits, ctx, now: input.now || Date.now() });
+    return { IH, ctx, versions, grouped, matches, draft, table };
+  }
+
+  function compute(input) {
     const out = { ready: false, byProject: new Map(), counts: { todo: 0, later: 0, ready: 0 } };
-    if (!IH || !K || !input || !(input.rows || []).length) return out;
+    if (!global.ImportHistoriqueLogic || !global.ImportLotsLogic || !input || !(input.rows || []).length) return out;
     try {
-      const active = K.activeRows(input.rows, input.lots || []);
-      const versions = IH.latestVersions(active);
-      const grouped = IH.groupProjects(versions.lines, IH.checkLines(versions.lines));
-      const ctx = IH.buildContext({
-        projets: input.projets || [], lignes: input.lignes || [], programmes: input.programmes || [], structures: input.structures || [],
-        isFormula: input.isFormula, hasColumn: input.hasColumn, statusChoices: input.statusChoices, typeChoices: input.typeChoices,
-        withAmounts: true, withTexts: true, withBailleur: true, grandsProgrammes: input.grandsProgrammes || [],
-        seances: input.seances || [], instanceTypes: input.instanceTypes || [], withInstance: !!input.seances
-      });
-      const matches = new Map(grouped.entries.map(entry => [entry.key, IH.matchEntry(entry, ctx)]));
-      const draft = parseDraft(input.draftJson);
-      const table = IH.buildTable({ entries: grouped.entries, matches, decisions: draft.decisions, edits: draft.edits, ctx, now: input.now || Date.now() });
+      const replayed = replay(input);
+      if (!replayed) return out;
+      const table = replayed.table;
       table.rows.forEach(row => {
         const status = stateOf(row);
         if (!status) return;
@@ -143,5 +153,5 @@
     return out;
   }
 
-  global.ImportWaitingLogic = { compute, causesOf, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
+  global.ImportWaitingLogic = { compute, replay, causesOf, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
 })(window);
