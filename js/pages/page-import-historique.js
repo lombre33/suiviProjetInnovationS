@@ -1396,7 +1396,7 @@
     const seance = row.cells.inst.g ? I.seanceByLabel.get(row.cells.inst.g) : null, m = row.inst;
     const describe = s => { const type = I.typeById.get(s.typeId); return `${esc(type ? type.name : 'Instance')}${s.num ? ` #${esc(s.num)}` : ''} · <b>${esc(s.date ? dateFr(s.date) : '—')}</b>`; };
     if (seance) {
-      const other = m && m.state === 'found' && m.seance.id !== seance.id ? ` <small>(l'export dit : ${esc(m.seance.label)})</small>` : m && m.name && m.date && m.state !== 'found' ? ` <small>(l'export dit : ${esc(m.name)} · ${esc(dateFr(m.date))})</small>` : '';
+      const other = m && m.ofOrigin ? ` <small>(l'export cite ${esc(m.ofOrigin.name)} · ${esc(dateFr(m.ofOrigin.date))} : la décision du dossier d'origine, rien à changer)</small>` : m && m.state === 'found' && m.seance.id !== seance.id ? ` <small>(l'export dit : ${esc(m.seance.label)})</small>` : m && m.name && m.date && m.state !== 'found' ? ` <small>(l'export dit : ${esc(m.name)} · ${esc(dateFr(m.date))})</small>` : '';
       return editFact('Instance rattachée', describe(seance) + other);
     }
     if (row.cells.inst.g) return editFact('Instance rattachée', esc(row.cells.inst.g));

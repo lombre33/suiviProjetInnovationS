@@ -286,6 +286,64 @@
     });
   });
 
+  // 04/12/2026 (Antoine, « Animation des communautés », Ingénierie renouvellement : Grist « CTO Innovation#23 - 2026-04-27 », export « CTO Innovation 2023-07-19 » en « nouvelle séance » et la ligne « À régler » :
+  // « si c'est un renouvellement c'est logique qu'il y ait deux dates, l'une correspond au projet parent et l'autre au renouvellement »)
+  describe('Import — instance : une ligne qui poursuit un dossier (renouvellement) n\'hérite pas de la décision du dossier d\'origine', function () {
+    const S23 = { id: 3, Instance: 1, Numero: '23', date: UTC(2026, 4, 27), Nom: 'CTO Innovation#23 - 2026-04-27' };
+    const S2023 = { id: 4, Instance: 1, Numero: '2', date: UTC(2023, 7, 19), Nom: 'CTO Innovation#2 - 2023-07-19' };
+    const S2025 = { id: 5, Instance: 1, Numero: '9', date: UTC(2025, 1, 10), Nom: 'CTO Innovation#9 - 2025-01-10' };
+    const NAME = 'Animation des communautés';
+    const journal = (extra = {}) => [exportLine(Object.assign({ Projet: NAME, Date_instance: '2023-07-19' }, extra))];
+    const renewal = (extra = {}) => projet(Object.assign({ Projet: NAME, Acronyme: 'ANIM', Type_projet: 'Ingenierie_renouvellement', Instance_ratachee: 3 }, extra));
+    const seances = SEANCES.concat([S23, S2023, S2025]);
+
+    it('renouvellement avec sa propre séance (2026) et une décision d\'export plus ancienne (2023) : c\'est celle du dossier d\'origine, pas un écart ; rien n\'est créé ni modifié', function () {
+      const { cell, row, plan } = build({ journal: journal(), projets: [renewal()], seances });
+      assertEqual(cell.state, 'same'); assertEqual(cell.v, 'CTO Innovation#23 - 2026-04-27'); assertEqual(row.anomalies, 0);
+      assertEqual(row.inst.state, 'none'); assertTrue(!!row.inst.ofOrigin, 'la décision d\'origine est gardée pour l\'affichage');
+      assertEqual(row.inst.ofOrigin.date, '2023-07-19');
+      assertEqual(plan.counts.seancesCreees, 0, 'la séance de 2023 n\'est pas créée'); assertEqual(projetOps(plan).length, 0);
+    });
+
+    it('la même ligne en Type « Projet » (ni renouvellement, ni parent) : la décision de 2023 reste un vrai écart (comme avant)', function () {
+      const { cell, row } = build({ journal: journal(), projets: [renewal({ Type_projet: 'Projet' })], seances });
+      assertEqual(cell.state, 'conf'); assertEqual(row.inst.state, 'found'); assertFalse(!!row.inst.ofOrigin);
+    });
+
+    it('réattribution, prolongation, ou ligne reliée à un parent : même règle', function () {
+      ['reattribution', 'prolongation'].forEach(type => {
+        const { cell, row } = build({ journal: journal(), projets: [renewal({ Type_projet: type })], seances });
+        assertEqual(cell.state, 'same', type); assertEqual(row.anomalies, 0, type);
+      });
+      const parent = projet({ id: 12, Projet: NAME, Acronyme: 'ANIM0', Ligne_OPE: ['L', 2], Instance_ratachee: 4 });
+      const child = renewal({ Type_projet: 'Projet', Projet_Parent_le_cas_echeant_: 12 });
+      const { cell, row } = build({ journal: journal({ N_OPE: 'OPE-A' }), projets: [child, parent], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })], seances });
+      assertEqual(row.target.id, 10);
+      assertEqual(cell.state, 'same'); assertEqual(row.anomalies, 0, 'une ligne reliée à un parent poursuit son dossier');
+    });
+
+    it('la décision de l\'export est celle de la séance du PARENT : elle n\'est pas recopiée sur la ligne qui n\'a pas encore d\'instance', function () {
+      const parent = projet({ id: 12, Projet: NAME, Acronyme: 'ANIM0', Ligne_OPE: ['L', 2], Instance_ratachee: 4 });
+      const child = renewal({ Instance_ratachee: null, Projet_Parent_le_cas_echeant_: 12 });
+      const { cell, row, plan } = build({ journal: journal(), projets: [child, parent], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })], seances });
+      assertEqual(row.target.id, 10); assertEqual(row.inst.state, 'none'); assertTrue(!!row.inst.ofOrigin);
+      assertEqual(cell.v, null); assertEqual(cell.state, 'empty'); assertEqual(row.anomalies, 0); assertEqual(projetOps(plan).length, 0);
+    });
+
+    it('une décision PLUS RÉCENTE que la séance de la ligne reste proposée (c\'est bien la décision du renouvellement) ; la plus ancienne est écartée', function () {
+      const multi = { Instance: '23-0001 : CTO Innovation\n26-0002 : CTO Innovation', Date_instance: '23-0001 : 2023-07-19\n26-0002 : 2026-04-27', N_decision: '23-0001; 26-0002' };
+      const { cell, row } = build({ journal: journal(multi), projets: [renewal({ Instance_ratachee: 5 })], seances });
+      assertEqual(row.inst.state, 'found'); assertEqual(row.inst.seance.id, 3, 'la décision de 2026, pas celle de 2023');
+      assertEqual(cell.state, 'conf', 'la ligne a la séance de 2025 : écart réel avec la décision de 2026');
+      assertEqual(cell.alt, 'CTO Innovation#23 - 2026-04-27');
+    });
+
+    it('un renouvellement sans séance ni parent rattaché à une séance : rien ne change (la décision de l\'export est proposée)', function () {
+      const { row } = build({ journal: journal(), projets: [renewal({ Instance_ratachee: null })], seances });
+      assertEqual(row.inst.state, 'found'); assertEqual(row.inst.seance.id, 4); assertFalse(!!row.inst.ofOrigin);
+    });
+  });
+
   describe('Import — instance : la page', function () {
     async function setup({ journal, projets = [projet()], lignes = [ligne()], seances = SEANCES, types = TYPES }) {
       window.__mockSetTable('Import_Financements', columnar(journal.map((row, i) => Object.assign({}, row, { id: i + 1 }))));
@@ -461,6 +519,17 @@
       await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Instance: '', Date_instance: '' })], projets: [projet({ Instance_ratachee: null })] });
       click(document.querySelector('[data-ih-cell$="|start"]'));
       assertFalse(facts().some(f => f.startsWith('Instance')));
+    });
+
+    it('04/12/2026 (Antoine : « si c\'est un renouvellement c\'est logique qu\'il y ait deux dates ») : renouvellement avec sa séance de 2026 et l\'export de 2023 = la ligne n\'est pas « À régler » et la fenêtre dit que c\'est la décision du dossier d\'origine', async function () {
+      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+      const S23 = { id: 3, Instance: 1, Numero: '23', date: UTC(2026, 4, 27), Nom: 'CTO Innovation#23 - 2026-04-27' };
+      await setup({ journal: [exportLine({ Projet: 'Animation des communautés', Date_instance: '2023-07-19' })], projets: [projet({ Projet: 'Animation des communautés', Type_projet: 'Ingenierie_renouvellement', Instance_ratachee: 3 })], seances: SEANCES.concat([S23]) });
+      const count = f => document.querySelector(`[data-ih-filter="${f}"] .kanban-count`).textContent;
+      assertEqual(count('todo'), '0', 'plus rien à régler sur l\'instance');
+      document.querySelector('[data-ih-filter="same"]').click();
+      click(document.querySelector('[data-ih-cell$="|start"]'));
+      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('27/04/2026') && f.includes('décision du dossier d\'origine') && f.includes('19/07/2023')), facts().join(' | '));
     });
 
     it('03/12/2026 (Antoine : « si un projet a eu des prolongations, j\'aimerais bien avoir l\'historique dans la modale des dates ») : la fenêtre des dates liste les lignes de même nom (initiale, prolongation), la ligne comparée en gras', async function () {
