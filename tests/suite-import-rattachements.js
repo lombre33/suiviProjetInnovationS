@@ -335,9 +335,10 @@
     ].concat(extra);
     const orphans = (projets, edits) => build({ projets, edits }).table.orphans;
 
-    it('seuls un poste, une réattribution ou une prolongation sans OPE ni parent sont listés ; un projet ordinaire hors UB Invest ou une ligne déjà rattachée ne le sont pas', function () {
+    it('un poste, une réattribution ou une prolongation sans OPE ni parent sont en tête ; les autres Types sans OPE ni parent suivent à part (ratisser large) ; une ligne déjà rattachée ou qui porte une OPE n\'y est jamais', function () {
       const info = orphans(withOrphans());
-      assertDeepEqual(info.lines.map(line => line.id), [5, 6]);
+      assertDeepEqual(info.main.map(line => line.id), [5, 6]); assertDeepEqual(info.more.map(line => line.id), [7], 'le projet ordinaire sans OPE est dans la liste « autres lignes »');
+      assertDeepEqual(info.lines.map(line => line.id), [5, 6, 7]);
       assertDeepEqual(info.dossiers.map(item => item.id), [1], 'les dossiers proposés : les projets sans parent qui portent une OPE');
     });
 
@@ -354,6 +355,16 @@
       assertEqual(line(twins, 5).pickId, 0, 'deux dossiers de ce nom : rien n\'est deviné');
       const wrong = orphans(withOrphans(), new Map([[R().orphanKey(6), '77']]));
       assertEqual(line(wrong, 6).pickId, 0, 'un choix qui n\'est pas un dossier est ignoré');
+    });
+
+    it('une ligne d\'un autre Type (« Projet ») sans OPE ni parent : jamais proposée d\'office même si elle porte le nom d\'un dossier, mais rattachable au choix', function () {
+      const twin = projet(9, FAB + ' bis', NO_OPE), same = projet(10, FAB, NO_OPE);
+      const info = orphans(withOrphans([twin, same]));
+      const line = id => info.more.find(item => item.id === id);
+      assertEqual(line(10).pickId, 0); assertEqual(line(10).suggested, false, 'pas de proposition pour une ligne de Type Projet');
+      const { table } = build({ projets: withOrphans([twin, same]), edits: new Map([[R().orphanKey(9), '1']]) });
+      assertDeepEqual(updates(table).filter(op => op.id === 9).map(op => op.fields.Projet_Parent_le_cas_echeant_), [1]);
+      assertEqual(table.orphans.todo, 1, 'seuls les postes / dérivés sans choix comptent comme « à choisir »');
     });
 
     it('le plan écrit Projet parent pour chaque ligne rattachée, avec sa valeur d\'avant, sans projet de l\'export derrière ; une colonne calculée par une formule n\'est pas écrite', function () {
@@ -381,6 +392,18 @@
       assertEqual(box(), null, 'les autres puces ne montrent pas le bloc');
     }));
 
+    it('les autres lignes sans OPE ni parent (tous Types) sont dans une liste repliée : « Voir aussi », ouverte par la recherche ; la puce ne les compte pas', withClean(async function () {
+      await setup(withOrphans());
+      const lines = () => Array.from(document.querySelectorAll('[data-ih-ra-orph-line]')).map(el => Number(el.getAttribute('data-ih-ra-orph-line')));
+      assertDeepEqual(lines(), [5, 6]); assertEqual(chipCount('rat'), 2);
+      const toggle = document.querySelector('[data-ih-ra-more-toggle]');
+      assertIncludes(toggle.textContent, 'Voir aussi 1 autre ligne sans OPE ni parent');
+      click(toggle); assertDeepEqual(lines(), [5, 6, 7]); assertIncludes(document.querySelector('[data-ih-ra-more-toggle]').textContent, 'Masquer');
+      click(document.querySelector('[data-ih-ra-more-toggle]')); assertDeepEqual(lines(), [5, 6]);
+      P().state.search = 'hors UB'; P().render();
+      assertDeepEqual(lines(), [7], 'la recherche ouvre la liste et retrouve la ligne');
+    }));
+
     it('choisir un dossier : le compte et le plan suivent, Ctrl+Z défait le choix ; « Laisser sans dossier » refuse la proposition', withClean(async function () {
       await setup(withOrphans());
       const pick = id => document.querySelector(`[data-ih-ra-orphan="${id}"]`);
@@ -399,6 +422,49 @@
       assertTrue(!!document.querySelector('[data-ih-ra-orphans] .ih-ss'), 'champ de recherche ajouté au-dessus de la liste');
     }));
 
+    // Mise en page réelle (CSS injecté, comme les autres suites de mise en page) : la liste de recherche des dossiers (composant commun) s'ouvre par-dessus, en entier, dans la carte et la fenêtre.
+    async function withLayout(fn, width = 1200) {
+      const styles = [];
+      for (const href of ['../style.css', '../css/import-historique.css', '../css/import-rattachements.css', '../css/date-input.css']) {
+        const style = document.createElement('style');
+        style.textContent = await (await fetch(href, { cache: 'no-store' })).text();
+        document.head.appendChild(style); styles.push(style);
+      }
+      const host = document.getElementById('app-dom'), before = host.getAttribute('style'), view = document.getElementById('view-import-historique');
+      host.style.cssText = `display:block;position:absolute;left:0;top:0;width:${width}px`;
+      view.classList.remove('hidden'); view.style.display = 'block';
+      try { await fn(); } finally {
+        view.style.display = ''; view.classList.add('hidden');
+        if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
+        styles.forEach(style => style.remove());
+      }
+    }
+
+    it('la liste de recherche des dossiers s\'ouvre par-dessus : champ dans la carte, liste entière (plusieurs options visibles), sans couper la carte ni déborder à droite', withClean(async function () {
+      const many = Array.from({ length: 30 }, (_, i) => projet(20 + i, 'Dossier numéro ' + (i + 1), { Ligne_OPE: ['L', 1] }));
+      for (const width of [1200, 1500]) {
+        await setup(withOrphans(many)); // page neuve à chaque largeur : la liste est refermée
+        await withLayout(async () => {
+          const orphans = document.querySelector('[data-ih-ra-orphans]'), line = document.querySelector('[data-ih-ra-orph-line="6"]'), input = line.querySelector('.ih-ss-input'), list = line.querySelector('select.ih-ss-list');
+          assertTrue(!!input && !!list, 'le composant de recherche est en place');
+          const card = line.getBoundingClientRect(), field = input.getBoundingClientRect();
+          assertTrue(field.right <= card.right + 1 && field.left >= card.left, `le champ reste dans sa carte (${Math.round(field.left)}–${Math.round(field.right)} pour ${Math.round(card.left)}–${Math.round(card.right)}) à ${width} px`);
+          assertEqual(getComputedStyle(list).display, 'none', 'liste fermée tant qu\'on n\'y touche pas');
+          click(input);
+          assertEqual(getComputedStyle(list).display, 'block', 'un clic dans le champ ouvre la liste');
+          assertEqual(getComputedStyle(list).position, 'absolute', 'elle flotte par-dessus au lieu de pousser ou d\'être coupée par la carte');
+          const open = list.getBoundingClientRect(), option = list.querySelector('option:not([disabled])').getBoundingClientRect(), fieldNow = input.getBoundingClientRect(); // la page a pu défiler pour montrer la liste : on mesure de nouveau
+          assertTrue(open.height >= option.height * 5, `au moins 5 options visibles (liste de ${Math.round(open.height)} px pour des options de ${Math.round(option.height)} px)`);
+          assertTrue(open.left >= fieldNow.left - 1 && open.right <= orphans.getBoundingClientRect().right + 1, 'la liste ne déborde pas de la section à droite');
+          assertTrue(open.top >= fieldNow.bottom - 1, `elle s'ouvre sous le champ (liste ${Math.round(open.top)}–${Math.round(open.bottom)}, champ ${Math.round(fieldNow.top)}–${Math.round(fieldNow.bottom)})`);
+          assertTrue(open.height <= option.height * 10, 'la liste reste d\'une taille raisonnable (elle défile ensuite)');
+          // La carte ne grandit pas (la liste ne pousse pas les lignes suivantes) : la ligne d'en dessous garde sa place.
+          const heightAfter = line.getBoundingClientRect().height;
+          assertTrue(heightAfter <= card.height + 1, `la carte garde sa hauteur : la liste ne la fait pas grandir (${Math.round(card.height)} → ${Math.round(heightAfter)} px)`);
+        }, width);
+      }
+    }));
+
     it('écrire : la ligne rattachée reçoit son Projet parent dans Grist ; le relancement du même export ne la propose plus ; elle est annulable avec le lot', withClean(async function () {
       await setup(withOrphans());
       click(document.getElementById('ih-write-open')); assertIncludes(document.getElementById('ih-write-modal').textContent, '1 ligne rattachée à son projet');
@@ -407,7 +473,7 @@
       const projets = await CoreGrist.getTable('Projets');
       assertEqual(projets.find(p => p.id === 5).Projet_Parent_le_cas_echeant_, 1); assertEqual(projets.find(p => p.id === 6).Projet_Parent_le_cas_echeant_ || 0, 0, 'la ligne sans choix n\'est pas touchée');
       P().resetState(); await P().open();
-      assertDeepEqual(P().state.table.orphans.lines.map(line => line.id), [6], 'seule la ligne encore sans dossier reste');
+      assertDeepEqual(P().state.table.orphans.main.map(line => line.id), [6], 'seule la ligne encore sans dossier reste');
     }));
   });
 })();

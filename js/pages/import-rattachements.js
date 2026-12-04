@@ -94,13 +94,16 @@
   // « Sans dossier » : sous le tableau, les lignes de Grist que l'export ne cite pas et que rien ne rattache (poste, réattribution, prolongation sans OPE ni parent). Une liste de recherche par ligne : le dossier.
   const ORPHANS_KEY = '__sans-dossier';
   const norm = value => (global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.normalize(value) : String(value == null ? '' : value).toLowerCase());
+  const MORE_KEY = '__sans-dossier-plus';
   const orphanInfo = () => { const s = state(); return s && s.table && s.table.orphans && s.table.orphans.lines.length ? s.table.orphans : null; };
-  const orphanCount = () => { const info = orphanInfo(); return info ? info.lines.length : 0; };
+  const orphanCount = () => { const info = orphanInfo(); return info ? info.main.length : 0; }; // la puce Rattachements compte les postes / dérivés ; les autres lignes ne font pas de bruit
   const orphansShown = () => { const s = state(); return !!(orphanInfo() && s && (s.filter === 'all' || s.filter === 'rat')); };
   const orphansOpen = () => { const s = state(); return s && s.dosOpen && s.dosOpen.has(ORPHANS_KEY) ? s.dosOpen.get(ORPHANS_KEY) : true; };
-  function orphanLinesShown(info) {
+  // La liste « autres lignes » : repliée d'office ; ouverte par la recherche (elle les retrouve), ou si un choix y a déjà été fait.
+  const moreOpen = info => { const s = state(); if (norm(s.search || '')) return true; if (s.dosOpen && s.dosOpen.has(MORE_KEY)) return s.dosOpen.get(MORE_KEY); return info.more.some(line => line.pickId); };
+  function matching(lines) {
     const s = state(), needle = norm(s.search || '');
-    return needle ? info.lines.filter(line => norm([line.name, line.label, line.acronyme].join(' ')).includes(needle)) : info.lines;
+    return needle ? lines.filter(line => norm([line.name, line.label, line.acronyme, line.programme].join(' ')).includes(needle)) : lines;
   }
   function orphanRowHtml(info, line) {
     const options = info.dossiers.filter(item => item.id !== line.id).map(item => `<option value="${item.id}" title="${esc(item.name)}"${line.pickId === item.id ? ' selected' : ''}>${esc(item.name)}${item.typeTag ? ' · ' + esc(item.typeTag) : ''}${item.programme || item.date ? ' · ' + esc([item.programme, item.date].filter(Boolean).join(' · ')) : ''}</option>`).join('');
@@ -112,20 +115,28 @@
       state$ = `<select class="ih-ra-select${line.pickId ? '' : ' is-todo'}"${ss} data-ih-ra-orphan="${line.id}" aria-label="Projet auquel rattacher « ${esc(line.name)} »"><option value=""${line.pickId ? '' : ' selected'} disabled hidden>${esc(placeholder)}</option>${options}<option value="none">Laisser sans dossier</option></select>${line.suggested ? '<span class="ih-ra-chip is-acc" title="Même nom que ce projet : proposé d\'office, à changer ou à refuser dans la liste.">proposé</span>' : ''}`;
     }
     const tag = line.typeTag ? `<small class="ih-typetag">${esc(line.typeTag)}</small>` : '<span class="ih-faint">Projet</span>';
-    return `<div class="ih-ra-line ih-ra-orph ${line.pickId ? 'is-pend' : 'is-ask'}" data-ih-ra-orph-line="${line.id}"><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date, 'aucune OPE'].filter(Boolean).join(' · '))}</small></span><span class="ih-ra-type">${tag}</span><span class="ih-ra-state">${state$}</span></div>`;
+    return `<div class="ih-ra-line ih-ra-orph ${line.pickId ? 'is-pend' : (line.primary ? 'is-ask' : '')}" data-ih-ra-orph-line="${line.id}"><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date, 'aucune OPE'].filter(Boolean).join(' · '))}</small></span><span class="ih-ra-type">${tag}</span><span class="ih-ra-state">${state$}</span></div>`;
   }
   function orphansHtml() {
     if (!orphansShown()) return '';
-    const info = orphanInfo(), shown = orphanLinesShown(info), open = orphansOpen();
-    if (!shown.length) return '';
-    const head = `<button type="button" class="ih-ra-orph-head" data-ih-ra-orph-toggle aria-expanded="${open}"><span class="ih-ra-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-ra-chip">Sans dossier</span> <b>${plural(shown.length, 'ligne que l\'export ne cite pas', 'lignes que l\'export ne cite pas')}</b>${info.pending ? ` <span class="ih-ra-chip is-acc">${plural(info.pending, 'rattachement à écrire', 'rattachements à écrire')}</span>` : ''}</button>`;
-    const body = open ? `<p class="ih-ra-orph-why">Poste, ingénierie, réattribution ou prolongation sans OPE ni parent : le dashboard les affiche à 0 € sans dire à quoi elles se rattachent. Choisis le projet (le dossier) auquel chacune appartient ; rien n'est écrit avant « Écrire ».</p>${shown.map(line => orphanRowHtml(info, line)).join('')}` : '';
+    const info = orphanInfo(), main = matching(info.main), more = matching(info.more), open = orphansOpen();
+    if (!main.length && !more.length) return '';
+    const title = info.main.length ? `<b>${plural(main.length, 'ligne que l\'export ne cite pas', 'lignes que l\'export ne cite pas')}</b>` : '<b>Aucun poste ni réattribution sans dossier</b>';
+    const head = `<button type="button" class="ih-ra-orph-head" data-ih-ra-orph-toggle aria-expanded="${open}"><span class="ih-ra-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-ra-chip">Sans dossier</span> ${title}${info.pending ? ` <span class="ih-ra-chip is-acc">${plural(info.pending, 'rattachement à écrire', 'rattachements à écrire')}</span>` : ''}</button>`;
+    let body = '';
+    if (open) {
+      const showMore = moreOpen(info);
+      const moreHead = more.length ? `<button type="button" class="ih-ra-orph-more" data-ih-ra-more-toggle aria-expanded="${showMore}"><span class="ih-ra-tg" aria-hidden="true">${showMore ? '▾' : '▸'}</span> ${showMore ? 'Masquer' : 'Voir aussi'} ${plural(more.length, 'autre ligne sans OPE ni parent', 'autres lignes sans OPE ni parent')} <small>(tous Types : projets hors UB Invest, postes oubliés…)</small></button>` : '';
+      body = `<p class="ih-ra-orph-why">Poste, ingénierie, réattribution ou prolongation sans OPE ni parent : le dashboard les affiche à 0 € sans dire à quoi elles se rattachent. Choisis le projet (le dossier) auquel chacune appartient ; rien n'est écrit avant « Écrire ».</p>${main.map(line => orphanRowHtml(info, line)).join('')}${moreHead}${showMore ? more.map(line => orphanRowHtml(info, line)).join('') : ''}`;
+    }
     return `<section class="ih-ra-orphans" data-ih-ra-orphans>${head}${body}</section>`;
   }
   // Après chaque rendu : les listes de recherche du bloc (composant commun, le <select> reste la source de vérité).
   function afterRender(root) {
     const box = root && root.querySelector && root.querySelector('[data-ih-ra-orphans]');
     if (box && global.SearchSelect) global.SearchSelect.enhanceAll(box);
+    // Une liste qui s'ouvre près du bas de la fenêtre se fait voir en entier (au-dessus de la barre d'écriture collée en bas).
+    if (root && !root.__raLayout) { root.__raLayout = true; root.addEventListener('ss-layout', event => { const list = event.target && event.target.closest && event.target.closest('[data-ih-ra-orphans]') ? event.target.querySelector('select.ih-ss-list') : null; if (list && list.scrollIntoView && list.offsetParent) list.scrollIntoView({ block: 'nearest' }); }); }
   }
 
   // Clics (renvoie vrai quand le clic est pour nous) et changements de la page d'import.
@@ -140,6 +151,8 @@
     }
     const orphToggle = target.closest && target.closest('[data-ih-ra-orph-toggle]');
     if (orphToggle) { if (!s.dosOpen) s.dosOpen = new Map(); s.dosOpen.set(ORPHANS_KEY, !orphansOpen()); hooks.render(); return true; }
+    const moreToggle = target.closest && target.closest('[data-ih-ra-more-toggle]');
+    if (moreToggle) { if (!s.dosOpen) s.dosOpen = new Map(); const info = orphanInfo(); s.dosOpen.set(MORE_KEY, !(info && moreOpen(info))); hooks.render(); return true; }
     const all = target.closest && target.closest('[data-ih-ra-all]');
     if (all) {
       const key = all.getAttribute('data-ih-ra-all'), row = s.table && s.table.rows.find(item => item.key === key);
