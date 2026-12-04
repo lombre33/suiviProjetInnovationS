@@ -961,6 +961,21 @@
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 1, 'case décochée : une seule cellule change');
     });
 
+    it('04/12/2026 (Antoine : « ça m\'a redemandé ») : corriger toutes les cases d\'un même nom d\'export retient la correspondance ; une seule case corrigée est une exception, rien n\'est retenu', async function () {
+      const twin = (name, ope, id) => Object.assign({ id }, alpha, { Projet: name, N_OPE: ope, Programme: 'CTO Innov. 2024', Structure: 'LAB1' });
+      await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2), twin('Projet Trois', 'N-3', 3)], projets: [], lignes: [] });
+      assertEqual(P().state.table.plan.counts.correspondances, 0, 'rien de retenu tant que les cases sont rouges');
+      openCell('projet un|prog'); pickIn('projet un|prog', 'FARE'); okEdit();
+      assertEqual(P().state.table.plan.counts.correspondances, 1, '« CTO Innov. 2024 » = FARE est retenu (écrit à « Écrire »)');
+      assertEqual(P().state.table.correspondances.list[0].raw, 'CTO Innov. 2024');
+      assertDeepEqual(P().state.table.plan.neededAliases, ['Programmes']);
+      await setup({ journal: [twin('Projet Un', 'N-1', 1), twin('Projet Deux', 'N-2', 2)], projets: [], lignes: [] });
+      openCell('projet un|prog');
+      const box = document.querySelector('[data-ih-all]'); box.checked = false; fire(box, 'change');
+      pickIn('projet un|prog', 'FARE'); okEdit();
+      assertEqual(P().state.table.plan.counts.correspondances, 0, 'case décochée : une exception, pas une correspondance');
+    });
+
     it('« Prochaine anomalie » mène à la prochaine cellule rouge, et se grise quand il n\'y en a plus', async function () {
       await setup();
       assertFalse(byId('ih-next').disabled);
@@ -1242,13 +1257,14 @@
       assertTrue(byId('ih-tools-menu').hidden, 'le menu est fermé au départ');
       fixCell(KEY.alpha + '|name', 'Projet Alpha'); // la puce « Montants » n'existe que s'il y a des montants à écrire : il faut un projet prêt (ALPHA, écart de nom tranché)
       const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-vol')).map(el => el.getAttribute('data-ih-box'));
-      assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » n\'a pas de puce (son résumé est caché par le style, il s\'ouvre depuis Outils)');
+      assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire', 'correspondances'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » et « correspondances » n\'ont pas de puce (leur résumé est caché par le style, ils s\'ouvrent depuis Outils)');
       assertFalse(root.querySelector('.ih-vol[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
       assertTrue(!!byId('ih-write').closest('#ih-write-modal'), 'le bouton final de l\'écriture est dans la fenêtre de confirmation, pas dans la barre');
       assertTrue(byId('ih-write-modal').hidden, 'fenêtre fermée au départ');
       const menu = Array.from(byId('ih-tools-menu').querySelectorAll('.ih-item')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
       assertTrue(menu.some(text => text.startsWith('Charger un autre fichier')), 'charger un autre fichier est dans le menu');
       assertTrue(menu.some(text => text.startsWith('Formulaire du script')), 'le formulaire du script est dans le menu');
+      assertTrue(menu.some(text => text.startsWith('Correspondances')), 'les correspondances retenues sont dans le menu (04/12/2026)');
     });
 
     it('les volets n\'ont pas la classe des pastilles de statut (« ih-pill » : texte gras, sans retour à la ligne) et la légende explique chaque couleur', async function () {

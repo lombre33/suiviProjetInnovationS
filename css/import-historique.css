@@ -289,7 +289,7 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-vol.is-off > summary::before { background:var(--text-faint); }
 .ih-vol[open] > summary { border-color:var(--accent); background:var(--accent-soft); }
 /* Dans le bandeau, le formulaire s'ouvre depuis ⋯ Outils (pas de puce) ; sur la page vide, sans tableau ni menu, sa puce reste visible. */
-.ih-strip .ih-vol[data-ih-box="formulaire"] > summary { display:none; }
+.ih-strip .ih-vol[data-ih-box="formulaire"] > summary, .ih-strip .ih-vol[data-ih-box="correspondances"] > summary { display:none; } /* « Correspondances » (04/12/2026) : comme le formulaire, depuis ⋯ Outils */
 
 /* Volet : une carte flottante à droite, de la hauteur de son contenu (défilement dedans si besoin), jamais plus large que l'écran ;
    le texte passe à la ligne, les chemins et les identifiants se coupent plutôt que de déborder. */
@@ -373,7 +373,7 @@ body:has(#view-import-historique:not(.hidden)) .nav-btn { white-space:nowrap; pa
 .ih-compact-btn { flex:none; padding:0 12px; font-size:13px; line-height:1; white-space:nowrap; }
 body:has(#view-import-historique.is-compact:not(.hidden)) .header { display:none; }
 body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padding-top:12px; }
-#view-import-historique.is-compact .ih-strip > .ih-vol:not([data-ih-box="formulaire"]) { display:none; }
+#view-import-historique.is-compact .ih-strip > .ih-vol:not([data-ih-box="formulaire"]):not([data-ih-box="correspondances"]) { display:none; }
 #view-import-historique.is-compact .ih-strip > .ih-summary:not(.has-warn) { display:none; }
 /* « Créé dans Grist » (30/11/2026) : une bande d'une ligne tout en bas de l'écran, discrète ; le pied de page et le tableau remontent de sa hauteur au lieu d'être recouverts. */
 .ih-toast.ih-strip-bottom { left:0; right:0; bottom:0; transform:none; max-width:none; width:100%; box-sizing:border-box; justify-content:flex-start; gap:8px; padding:2px 6px 2px 14px; border-radius:0; box-shadow:none; background:rgba(31,41,55,.92); font-size:12px; line-height:1.4; }
