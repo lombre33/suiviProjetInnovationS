@@ -82,6 +82,7 @@ async function main() {
   await loadScript('../js/pages/page-controle-gestion.js');
   await loadScript('../js/pages/import-historique-logic.js');
   await loadScript('../js/pages/import-waiting-logic.js');
+  await loadScript('../js/pages/structure-compare-logic.js');
   await loadScript('../js/pages/import-lots-logic.js');
   await loadScript('../js/pages/import-form.js');
   await loadScript('../js/pages/import-detail-logic.js');
@@ -161,6 +162,7 @@ async function main() {
   await loadScript('suite-dashboard-import-attente.js');
   await loadScript('suite-controle-gestion.js');
   await loadScript('suite-dashboard-decisions-alerte.js');
+  await loadScript('suite-structure-compare.js');
   await loadScript('suite-dashboard-bi.js');
   await loadScript('suite-xlsx-reader.js');
   await loadScript('suite-import-historique.js');

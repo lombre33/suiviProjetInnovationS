@@ -1216,7 +1216,19 @@ Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_O
   de l'année, l'écart **UB Invest − OPE**, le total Projets de l'année (2023-2026 : 2022 n'existe pas dans Projets) et l'écart **UB Invest − Projets**, plus un total des seules années saisies. Le bouton résume : « Comparer à UB Invest »,
   « UB Invest : concorde » ou « UB Invest : N années en écart ». Les saisies sont **par financeur** (InnovationS, Idex ; « Les deux » les additionne et ne permet pas de saisir) et **retenues par personne** dans
   `Preferences_Widget.Dash_ub_totaux` (colonne texte créée par le widget, JSON `{"inn":{"2024":400000},"idex":{}}`, écrite par le Dashboard avec ses autres préférences) : rien d'autre n'est écrit dans Grist.
-- Pas dans cette version : export, écriture de corrections depuis la page (les liens ouvrent la ligne OPE ou la fiche projet).
+- **Vue « Structure UB Invest »** (04/12/2026, 14:49, Antoine : « récréer la structure d'UB Invest (Programme > Projet > Financements) et la comparer à la version du Dashboard pour voir les projets
+  manquants, puis les financements manquants ou en trop ») : un sélecteur **Vue** (Montants | Structure UB Invest) dans le bandeau existant (aucune ligne de plus ; le Financeur n'y est pas affiché). **Le
+  script d'export n'a pas besoin d'être modifié** : l'export contient déjà Programme, Projet, Financeur, N° OPE, Ligne budgétaire, Statuts, une ligne par projet × financeur × N° OPE (un projet sans
+  financement y figure avec un N° OPE vide). Rien n'est recalculé à part : `StructureCompareLogic` (js/pages/structure-compare-logic.js) rejoue la review de l'import (`ImportWaitingLogic.replay` :
+  dernières versions de l'export, regroupement par projet, rapprochement avec Grist, choix du brouillon) et lit le résultat comme un arbre Programme > Projet > Financements (une ligne d'export =
+  un financement). « Le Dashboard » = ce que Grist porte pour le dossier retrouvé : le projet et sa famille (`Projet parent` + Type : ses lignes rattachées), leurs lignes OPE (`Lignes_OPE.N_OPE`) et le
+  bailleur noté sur chaque ligne OPE. Écarts : **projet** absent du Dashboard (aucun projet de Grist), à confirmer ou à plusieurs candidats (rapprochement non tranché), export illisible ;
+  **programme** inconnu de Grist ou différent de celui du projet retrouvé ; **financements manquants** (N° OPE absent de Lignes_OPE, présent mais relié à aucun projet de la famille, porté par un autre
+  projet, ou financeur de l'export pas noté dans le bailleur de la ligne OPE) ; **financements en trop** (N° OPE de la famille que l'export ne cite pas, financeur noté que l'export ne cite pas) ; à part,
+  en bas de page, les **projets de Grist qui portent une ligne OPE sans dossier d'export** et les **programmes de Grist sans projet dans l'export**. Cinq compteurs filtrent le tableau (union), la recherche lit
+  projet, programme, projet de Grist, N° OPE et financeur ; une ligne s'ouvre pour dire ce qui diffère et lister les financements avec leur état ; les financements d'un projet absent sont comptés à part
+  (pas comme manquants). Liens : fiche projet, ligne OPE, « Voir ce dossier dans l'import » (`DashboardPage.openImportOn`). Pas de contrôle de financeur sans la table `Grands_Programmes`. Lecture seule.
+- Pas dans cette version : export, écriture de corrections depuis la page (les liens ouvrent la ligne OPE, la fiche projet ou l'import).
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)
 

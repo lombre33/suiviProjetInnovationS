@@ -1,0 +1,233 @@
+/**
+ * Comparaison de la structure UB Invest et du Dashboard — règles de calcul pures (tests/suite-structure-compare.js).
+ *
+ * Demande d'Antoine (04/12/2026, page Contrôle de gestion) : « recréer la structure d'UB Invest (Programme > Projet > Financements) avec le script d'import et la comparer à la version du Dashboard pour
+ * voir les projets manquants, puis les financements manquants ou en trop ».
+ *
+ * L'export du script contient déjà tout (une ligne par projet × financeur × N° OPE × ligne budgétaire, avec Programme, Projet, Ligne budgétaire, Statuts) : le script n'a pas besoin d'être modifié.
+ * Rien n'est recalculé à côté de l'import : on rejoue ses fonctions (ImportWaitingLogic.replay : dernières versions, regroupement par projet, rapprochement avec Grist, tableau de review avec les choix
+ * du brouillon) et on lit le résultat comme un arbre :
+ *   Programme (libellé de l'export)  >  Projet (dossier de l'export)  >  Financements (une ligne de l'export : N° OPE, financeur, ligne budgétaire, attribué).
+ * « La version du Dashboard » est ce que Grist porte pour ce dossier : le projet retrouvé par l'import avec ses lignes rattachées (`Projet parent` + Type : sa famille), leurs lignes OPE
+ * (Lignes_OPE.N_OPE) et le bailleur noté sur chaque ligne OPE (Lignes_OPE.Bailleur).
+ *
+ * Écarts relevés (rien n'est écrit, rien n'est décidé) :
+ *   projet     : absent du Dashboard (aucun projet de Grist ne correspond), à confirmer (rapprochement probable), ambigu (plusieurs candidats) ou export illisible ;
+ *   programme  : inconnu de Grist, ou différent de celui du projet retrouvé ;
+ *   financement manquant : N° OPE absent de Lignes_OPE, présent mais relié à aucun projet de la famille, ou relié à un autre projet ; financeur de l'export pas noté sur la ligne OPE ;
+ *   financement en trop  : N° OPE de la famille que l'export ne cite pas pour ce projet, financeur noté sur la ligne OPE que l'export ne cite pas ;
+ *   à part     : projets de Grist qui portent une ligne OPE mais ne correspondent à aucun dossier de l'export ; programmes de Grist sans projet dans l'export.
+ */
+(function (global) {
+  'use strict';
+
+  const text = value => (value == null ? '' : String(value).trim());
+  const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+  const unique = list => Array.from(new Set(list));
+  const refIdOf = value => { const n = Array.isArray(value) ? NaN : Number(value); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const STATUS = {
+    found: 'Dans le Dashboard', probable: 'À confirmer', ambiguous: 'Plusieurs candidats', blocked: 'Export illisible', missing: 'Absent du Dashboard'
+  };
+  // Les états d'un financement (une ligne d'export) : « ok », puis les manques.
+  const FIN_STATE = {
+    ok: 'Dans le Dashboard', 'projet-absent': 'Projet absent', absente: 'OPE absente de Grist', 'a-relier': 'OPE à relier au projet', autre: 'OPE d\'un autre projet',
+    financeur: 'Financeur non noté', 'sans-numero': 'Sans N° OPE'
+  };
+  const FILTERS = [
+    { key: 'missing', label: 'Projets absents du Dashboard', help: 'Dossiers de l\'export UB Invest sans projet correspondant dans Grist : l\'import les créerait.', tone: 'bad' },
+    { key: 'confirm', label: 'Projets à confirmer', help: 'Rapprochement probable ou ambigu : le projet de Grist n\'est pas encore choisi avec certitude (à confirmer dans l\'import).', tone: 'warn' },
+    { key: 'programme', label: 'Programme différent', help: 'Programme de l\'export inconnu de Grist, ou différent de celui du projet retrouvé.', tone: 'warn' },
+    { key: 'finMissing', label: 'Financements manquants', help: 'N° OPE de l\'export absent de Lignes_OPE, relié à aucun projet de la famille ou à un autre projet, ou financeur non noté sur la ligne OPE.', tone: 'bad' },
+    { key: 'finExtra', label: 'Financements en trop', help: 'N° OPE ou financeur noté dans Grist pour ce projet que l\'export UB Invest ne cite pas.', tone: 'warn' }
+  ];
+
+  // Libellé de projet de Grist (acronyme, à défaut le nom) : celui du Dashboard.
+  const labelOf = project => (project ? project.label : '');
+
+  function compute(input) {
+    const W = global.ImportWaitingLogic;
+    const out = { ready: false, lot: '', programmes: [], extraProjects: [], extraProgrammes: [], counts: null };
+    if (!W || !W.replay || !input) return out;
+    let replayed = null;
+    try { replayed = W.replay(input); } catch (err) { console.warn('Structure UB Invest : calcul impossible :', err); return out; }
+    if (!replayed) return out;
+    const { IH, ctx, table, versions } = replayed;
+
+    // --- Les projets de Grist, leurs familles et leurs lignes OPE ----------------------------------------------------------------------
+    const byId = new Map(ctx.projects.map(project => [project.id, project]));
+    const children = new Map();
+    ctx.projects.forEach(project => { if (project.parentId && byId.has(project.parentId)) { if (!children.has(project.parentId)) children.set(project.parentId, []); children.get(project.parentId).push(project.id); } });
+    const rootOf = id => { const seen = new Set(); let cur = id; while (cur && !seen.has(cur)) { seen.add(cur); const parent = byId.get(cur) && byId.get(cur).parentId; if (!parent || !byId.has(parent)) return cur; cur = parent; } return id; };
+    const familyOf = root => { const list = [], seen = new Set(); const walk = id => { if (seen.has(id)) return; seen.add(id); list.push(id); (children.get(id) || []).forEach(walk); }; walk(root); return list; };
+    const codesOf = id => unique((ctx.slotsByProject.get(id) || []).flatMap(slot => slot.ids)).map(ligneId => ctx.ligneById.get(ligneId)).filter(Boolean)
+      .map(ligne => ({ key: IH.opeKey(ligne.N_OPE), code: text(ligne.N_OPE), ligneId: Number(ligne.id), att: num(ligne.Montant_attribue) })).filter(item => item.key);
+    const programmeOfProject = id => { const raw = ctx.projectById.get(id); const p = raw ? ctx.programmeById.get(refIdOf(raw.Programme)) : null; return p ? p.label : ''; };
+    const labelsOfHolders = (ids, exclude) => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []).filter(id => !exclude || !exclude.has(id)).map(id => labelOf(byId.get(id))).filter(Boolean));
+
+    // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
+    const nodes = [], rootsMapped = new Map(); // id de la racine → { keys: Set des N° OPE cités par l'export, nodes }
+    table.rows.forEach(row => {
+      const entry = row.entry, match = row.match || {};
+      const decided = row.target ? byId.get(Number(row.target.id)) || null : null;
+      const guess = match.projectId != null ? byId.get(Number(match.projectId)) || null : null;
+      const mapped = decided || (row.decision && row.decision.action === 'create' ? null : guess);
+      let status;
+      if (!mapped) status = match.status === 'blocked' ? 'blocked' : (match.status === 'conflict' && !(row.decision && row.decision.action === 'create') ? 'ambiguous' : 'missing');
+      else status = match.status === 'sure' || (decided && row.state !== 'tbd') ? 'found' : 'probable';
+      const root = mapped ? rootOf(mapped.id) : 0, family = root ? new Set(familyOf(root)) : new Set();
+      const node = {
+        key: row.key, name: text(entry.name), programme: text(entry.programme), status, statusLabel: STATUS[status], reason: text(match.reason),
+        project: mapped ? { id: mapped.id, label: mapped.label, name: mapped.name, type: mapped.typeTag || '', programme: programmeOfProject(mapped.id) } : null,
+        family: family.size ? Array.from(family).map(id => ({ id, label: labelOf(byId.get(id)), type: (byId.get(id) || {}).typeTag || '' })) : [],
+        candidates: status === 'ambiguous' || status === 'probable' ? (match.candidates || []).map(item => ({ id: item.id, label: item.label })) : [],
+        programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set()
+      };
+      // Programme : inconnu de Grist, ou différent de celui du projet retrouvé.
+      if (node.programme && ctx.programmeList.length) {
+        const found = IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]);
+        if (!found.exact) node.programmeGap = { kind: 'inconnu', e: node.programme, g: node.project ? node.project.programme : '', suggestion: found.suggestion ? found.suggestion.label : '' };
+        else if (node.project && node.project.programme && found.item.label !== node.project.programme) node.programmeGap = { kind: 'different', e: found.item.label, g: node.project.programme, suggestion: '' };
+        node.programmeKnown = !!found.exact;
+      } else node.programmeKnown = true;
+      // Financements : une entrée par N° OPE de l'export, ses lignes (financeur × ligne budgétaire) dedans.
+      entry.opes.forEach((ope, index) => {
+        const line = row.lines.find(item => item.key === ope.key) || row.lines[index] || null;
+        const ids = ctx.ligneIdsByKey.get(ope.key) || [];
+        const holders = unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []));
+        let state, detail = '';
+        if (!ope.key) { state = 'sans-numero'; detail = 'Ce projet n\'a aucune ligne de financement avec N° OPE dans l\'export.'; }
+        else if (!mapped) { state = 'projet-absent'; detail = holders.length ? `N° OPE déjà dans Grist (${labelsOfHolders(ids).join(', ')}), relié à aucun projet de cet export` : ''; }
+        else if (!ids.length) { state = 'absente'; detail = 'Aucune ligne OPE avec ce numéro dans Grist : l\'import la créerait.'; }
+        else if (holders.some(id => family.has(id))) state = 'ok';
+        else if (!holders.length) { state = 'a-relier'; detail = 'La ligne OPE existe dans Grist mais aucun projet ne la porte : à relier à ce projet.'; }
+        else { state = 'autre'; detail = `Ligne OPE portée par ${labelsOfHolders(ids, family).join(', ')}, pas par ce projet.`; }
+        const bailleur = line && line.bailleur && line.bailleur.on ? line.bailleur : null;
+        const gristNames = bailleur ? bailleur.g : [], exportNames = bailleur ? bailleur.e : [];
+        const lines = ope.lines.map(src => {
+          const financeur = text(src.Financeur);
+          const gp = bailleur && financeur ? ctx.grands.byN.get(IH.normalize(financeur)) || null : null;
+          let lineState = state;
+          // Financeur de l'export pas noté sur la ligne OPE de Grist (Bailleur) : l'OPE est là mais le Dashboard ne sait pas qui l'a attribuée.
+          let note = '';
+          if (state === 'ok' && bailleur && financeur) {
+            if (!gp) note = 'Financeur absent de la table Grands_Programmes : il ne peut pas être noté sur la ligne OPE.';
+            else if (!bailleur.gIds.includes(gp.id)) { lineState = 'financeur'; note = `« ${financeur} » n'est pas noté dans le bailleur de la ligne OPE (${gristNames.join(', ') || 'vide'}).`; }
+          }
+          return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), statuts: text(src.Statuts), state: lineState, note };
+        });
+        const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name)) : [];
+        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared });
+      });
+      // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
+      if (root) {
+        if (!rootsMapped.has(root)) rootsMapped.set(root, { keys: new Set(), nodes: [], family });
+        const group = rootsMapped.get(root);
+        entry.opes.forEach(ope => { if (ope.key) group.keys.add(ope.key); });
+        group.nodes.push(node);
+      }
+      nodes.push(node);
+    });
+    rootsMapped.forEach((group, root) => {
+      const seen = new Set();
+      const extra = [];
+      Array.from(group.family).forEach(id => codesOf(id).forEach(item => {
+        if (group.keys.has(item.key) || seen.has(item.key)) return;
+        seen.add(item.key);
+        extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), ligneId: item.ligneId });
+      }));
+      if (extra.length) group.nodes[0].extraOpes = extra; // portés par le premier dossier de la famille (les autres ne les répètent pas)
+    });
+
+    // --- Les écarts de chaque dossier ---------------------------------------------------------------------------------------------------
+    nodes.forEach(node => {
+      const flags = node.flags;
+      if (node.status === 'missing') flags.add('missing');
+      if (node.status === 'probable' || node.status === 'ambiguous' || node.status === 'blocked') flags.add('confirm');
+      if (node.programmeGap) flags.add('programme');
+      node.opes.forEach(ope => {
+        if (['absente', 'a-relier', 'autre'].includes(ope.state) || ope.lines.some(line => line.state === 'financeur')) flags.add('finMissing');
+        if (ope.extraFinanceurs.length) flags.add('finExtra');
+      });
+      if (node.extraOpes.length) flags.add('finExtra');
+      node.gaps = (node.status === 'found' ? 0 : 1) + (node.programmeGap ? 1 : 0)
+        + node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0)
+        + node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
+    });
+
+    // --- À part : ce que Grist porte sans dossier d'export -------------------------------------------------------------------------------
+    const extraProjects = [];
+    ctx.projects.forEach(project => {
+      if (project.parentId && byId.has(project.parentId)) return; // les lignes rattachées suivent leur mère
+      if (rootsMapped.has(project.id)) return;
+      const codes = unique(familyOf(project.id).flatMap(id => codesOf(id)).map(item => item.code));
+      if (!codes.length) return; // un projet sans ligne OPE n'est pas un projet d'UB Invest
+      const att = familyOf(project.id).reduce((sum, id) => sum + codesOf(id).reduce((s, item) => s + item.att, 0), 0);
+      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, att });
+    });
+    extraProjects.sort((a, b) => a.programme.localeCompare(b.programme, 'fr') || a.label.localeCompare(b.label, 'fr'));
+    const exportProgrammeIds = new Set();
+    nodes.forEach(node => { if (node.programme && ctx.programmeList.length) { const found = IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]); if (found.exact) exportProgrammeIds.add(found.item.id); } });
+    const countByProgramme = new Map();
+    ctx.projects.forEach(project => { const raw = ctx.projectById.get(project.id); const pid = raw ? refIdOf(raw.Programme) : 0; if (pid) countByProgramme.set(pid, (countByProgramme.get(pid) || 0) + 1); });
+    const extraProgrammes = ctx.programmeList.filter(p => !exportProgrammeIds.has(p.id) && countByProgramme.get(p.id)).map(p => ({ id: p.id, label: p.label, projects: countByProgramme.get(p.id) }));
+
+    // --- L'arbre Programme > Projet ------------------------------------------------------------------------------------------------------
+    const byProgramme = new Map();
+    nodes.forEach(node => { const name = node.programme || ''; if (!byProgramme.has(name)) byProgramme.set(name, []); byProgramme.get(name).push(node); });
+    const programmes = Array.from(byProgramme, ([name, list]) => {
+      list.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      const gap = list.find(node => node.programmeGap && node.programmeGap.kind === 'inconnu');
+      return {
+        name, projects: list, known: !gap, suggestion: gap ? gap.programmeGap.suggestion : '',
+        counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
+      };
+    }).sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name, 'fr'));
+
+    // --- Compteurs ------------------------------------------------------------------------------------------------------------------------
+    const allOpes = nodes.flatMap(node => node.opes.filter(ope => ope.key).map(ope => ({ node, ope })));
+    const finLines = allOpes.flatMap(item => item.ope.lines.map(line => ({ node: item.node, ope: item.ope, line })));
+    const counts = {
+      programmes: { ub: programmes.filter(item => item.name).length, unknown: programmes.filter(item => item.name && !item.known).length, extra: extraProgrammes.length },
+      projects: {
+        ub: nodes.length, found: nodes.filter(node => node.status === 'found').length, probable: nodes.filter(node => node.status === 'probable').length,
+        ambiguous: nodes.filter(node => node.status === 'ambiguous' || node.status === 'blocked').length, missing: nodes.filter(node => node.status === 'missing').length,
+        programmeGap: nodes.filter(node => node.programmeGap).length, extra: extraProjects.length
+      },
+      financements: {
+        ub: finLines.length,
+        ok: finLines.filter(item => item.line.state === 'ok').length,
+        missing: finLines.filter(item => ['absente', 'a-relier', 'autre', 'financeur'].includes(item.line.state)).length,
+        inMissingProjects: finLines.filter(item => item.line.state === 'projet-absent').length,
+        extraOpes: nodes.reduce((sum, node) => sum + node.extraOpes.length, 0),
+        extraFinanceurs: allOpes.reduce((sum, item) => sum + item.ope.extraFinanceurs.length, 0),
+        withoutNumber: nodes.filter(node => node.opes.some(ope => !ope.key)).length
+      },
+      byFilter: {}
+    };
+    FILTERS.forEach(def => { counts.byFilter[def.key] = nodes.filter(node => node.flags.has(def.key)).length; });
+    const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
+    out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
+    out.programmes = programmes; out.extraProjects = extraProjects; out.extraProgrammes = extraProgrammes; out.counts = counts;
+    return out;
+  }
+
+  // Tableau filtré : les filtres choisis (union : un dossier est gardé s'il porte au moins l'un des écarts choisis) et la recherche (programme, projet, N° OPE, financeur, projet de Grist).
+  function filterTree(model, filters, search) {
+    if (!model || !model.ready) return [];
+    const picked = filters instanceof Set ? filters : new Set(filters || []);
+    const needle = IHNormalize(search);
+    const keep = node => {
+      if (picked.size && !Array.from(picked).some(key => node.flags.has(key))) return false;
+      if (!needle) return true;
+      const hay = [node.name, node.programme, node.project && node.project.label, node.project && node.project.name].concat(node.opes.map(ope => ope.code)).concat(node.opes.flatMap(ope => ope.lines.map(line => line.financeur))).join(' ');
+      return IHNormalize(hay).includes(needle);
+    };
+    return model.programmes.map(group => Object.assign({}, group, { projects: group.projects.filter(keep) })).filter(group => group.projects.length);
+  }
+  function IHNormalize(value) {
+    const IH = global.ImportHistoriqueLogic;
+    return IH && IH.normalize ? IH.normalize(value) : text(value).toLowerCase();
+  }
+
+  global.StructureCompareLogic = { compute, filterTree, FILTERS, STATUS, FIN_STATE };
+})(window);
