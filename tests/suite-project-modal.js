@@ -188,6 +188,44 @@
       assertEqual(modalEl().querySelector('#cp-Date_de_fin_Projet').value, '01/01/2028');
     });
 
+    // 04/12/2026, Antoine : « ils sont en mode projet, et pas en Ingenierie_renouvellement, je suis presque sûr de les avoir entrés à la main correctement » : `chipGroup` n'avait pas le garde-fou des autres
+    // Choice de la fiche (voir « valeurs inconnues ») ; une valeur absente de la liste fixe vidait le select et l'enregistrement écrivait « Projet » à la place.
+    it('enregistrer la fiche ne change jamais un Type de projet que la liste fixe ne connaît pas (autre graphie, autre casse) : il reste, avec sa puce', async function () {
+      const tables = await loadFixtureState();
+      const base = tables.Projets.find(p => p.Acronyme === 'INNOVX');
+      for (const stored of ['Ingénierie renouvellement', 'Ingenierie_Renouvellement', 'Type ajouté dans Grist']) {
+        window.__TEST_CALLS__.length = 0;
+        window.ProjectModal.open({ ...base, Type_projet: stored });
+        const select = modalEl().querySelector('#cp-Type_projet');
+        assertEqual(select.value, stored, 'la valeur enregistrée reste sélectionnée : ' + stored);
+        const active = Array.from(select.parentNode.querySelectorAll('.cp-chip.active')).map(chip => chip.dataset.value);
+        assertDeepEqual(active, [stored], 'et sa puce est active');
+        setValue(modalEl().querySelector('#cp-Acronyme'), 'INNOVX2'); // une simple correction ailleurs dans la fiche
+        await modalEl().querySelector('[data-cp-save]').onclick();
+        assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, stored, 'le Type écrit est celui de Grist, pas « Projet »');
+        window.ProjectModal.open({ ...base, Type_projet: 'Projet' });
+        assertEqual(modalEl().querySelector('#cp-Type_projet').querySelectorAll('option[data-cp-extra]').length, 0, 'l\'option ajoutée est retirée à l\'ouverture suivante');
+      }
+    });
+
+    it('un Type connu (Ingenierie_renouvellement) reste tel quel ; une case vide devient « Projet » ; on peut toujours changer de type', async function () {
+      const tables = await loadFixtureState();
+      const base = tables.Projets.find(p => p.Acronyme === 'INNOVX');
+      window.ProjectModal.open({ ...base, Type_projet: 'Ingenierie_renouvellement' });
+      assertEqual(modalEl().querySelectorAll('option[data-cp-extra]').length, 0, 'valeur de la liste : aucune option ajoutée');
+      await modalEl().querySelector('[data-cp-save]').onclick();
+      assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, 'Ingenierie_renouvellement');
+      window.__TEST_CALLS__.length = 0;
+      window.ProjectModal.open({ ...base, Type_projet: null });
+      await modalEl().querySelector('[data-cp-save]').onclick();
+      assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, 'Projet', 'vide : « Projet » comme avant');
+      window.__TEST_CALLS__.length = 0;
+      window.ProjectModal.open({ ...base, Type_projet: 'Ingénierie renouvellement' });
+      modalEl().querySelector('#cp-Type_projet').parentNode.querySelector('.cp-chip[data-value="prolongation"]').click();
+      await modalEl().querySelector('[data-cp-save]').onclick();
+      assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, 'prolongation', 'le choix de la personne prime');
+    });
+
     it('envoie UpdateRecord (pas AddRecord) avec l\'id existant lors de l\'enregistrement', async function () {
       const tables = await loadFixtureState();
       const record = tables.Projets.find(p => p.Acronyme === 'INNOVX');

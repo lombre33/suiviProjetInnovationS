@@ -484,8 +484,18 @@
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
-    const entry = row.entry;
-    return L.normalize([entry.name, row.cells.name.v, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
+    return L.normalize(searchText(row)).includes(needle);
+  }
+  // Ce que la recherche lit (04/12/2026, Antoine : « un champ de recherche en haut qui filtre tout : nom, OPE, etc. ») : tout ce que le tableau montre pour le projet (statut, nom, acronyme, programme, dates, statut
+  // du projet, instance, structure et N° OPE de chaque ligne, financeurs, N° de décision), le projet de Grist auquel il est relié (nom, acronyme, type) et les lignes de Grist de son dossier (« Dans Grist »).
+  function searchText(row) {
+    const entry = row.entry, parts = [statusLabelOf(row), entry.name, entry.programme, (entry.financeurs || []).join(' '), (entry.bailleurs || []).join(' '), (entry.opes || []).map(o => `${o.ope} ${(o.structures || []).join(' ')}`).join(' '),
+      (entry.opes || []).flatMap(o => (o.decisions || []).map(d => d.number)).join(' '), (entry.decisions || []).join(' ')];
+    Object.keys(row.cells || {}).forEach(kind => { const v = row.cells[kind] && row.cells[kind].v; if (v != null && typeof v !== 'object') parts.push(String(v)); });
+    (row.lines || []).forEach(line => { parts.push(line.ope || '', line.cell && line.cell.v != null ? String(line.cell.v) : ''); });
+    if (row.target) parts.push(row.target.name || '', row.target.acronyme || '', row.target.label || '', row.target.typeTag || '');
+    if (row.rattach) (row.rattach.lines || []).forEach(line => parts.push(line.name || '', line.acronyme || '', line.typeTag || ''));
+    return parts.filter(Boolean).join(' ');
   }
 
   // Montant attribué (04/12/2026, Antoine : « le montant attribué total des projets dans le tableau de review, pour voir ce que représentent en montant les x projets à régler ») : la somme des lignes
@@ -889,7 +899,7 @@
       ${backHtml}
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
-      <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Projet, N° OPE, financeur…" autocomplete="off" value="${esc(state.search)}"></label>
+      <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Chercher : nom, N° OPE…" title="Cherche dans tout le tableau : statut, nom, acronyme, programme, dates, instance, structure, N° OPE, financeur, N° de décision, le projet de Grist relié et les lignes « Dans Grist » ou « Sans dossier »" autocomplete="off" value="${esc(state.search)}"></label>
       ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
  ${bilanPillHtml()}

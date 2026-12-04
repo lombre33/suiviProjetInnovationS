@@ -486,4 +486,49 @@
       assertEqual(guessFor([p(1, 'Projet', { Projet: 'Tout autre sujet' })], [line({ Projet: 'Un projet sans rapport' })]), null);
     });
   });
+
+  // 04/12/2026, Antoine : « ils sont en mode projet, et pas en Ingenierie_renouvellement, je pense que c'est un changement fait par l'outil d'import ». L'import n'écrit Projets.Type_projet que sur un choix
+  // explicite (le type choisi dans le panneau d'un projet, ou la nature d'une ligne « à qualifier ») : jamais sur une ligne rattachée, modifiée ou « Sans dossier » sans choix.
+  describe('Import — le Type des lignes de Grist n\'est jamais réécrit sans choix explicite (04/12/2026)', function () {
+    const OPE = 'OPE-2023-0015', FAB = 'Fab Lab Coh@bit';
+    const journal = [line({ Projet: FAB, N_OPE: OPE, Montant_attribue: 90000, Date_debut: UTC(2023, 1, 1) })];
+    const lignes = [{ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet' }];
+    const ing = (id, name, type, extra = {}) => ({ id, Acronyme: 'FL' + id, Projet: name, Programme: 1, Ligne_OPE: ['L', 1], Type_projet: type, Date_debut_Projet: UTC(2023, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), ...extra });
+    function buildFab({ projets, edits }) {
+      const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+      const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES });
+      const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
+      return L().buildTable({ entries: grouped.entries, matches, decisions: new Map(), edits: edits || new Map(), ctx, now: NOW });
+    }
+    const projetOps = table => table.plan.phase2.filter(op => op.table === 'Projets' && op.kind === 'update');
+
+    it('deux postes d\'ingénierie saisis à la main, rattachés au projet : seule la colonne « Projet parent » est écrite, jamais le Type', function () {
+      const table = buildFab({ projets: [ing(1, FAB, 'Projet'), ing(3, 'Poste technicien 1', 'Ingenierie_renouvellement'), ing(4, 'Poste technicien 2', 'Ingénierie renouvellement')] });
+      const ops = projetOps(table).filter(op => op.id === 3 || op.id === 4);
+      assertEqual(ops.length, 2, 'les deux postes sont rattachés (cochés par défaut)');
+      ops.forEach(op => {
+        assertDeepEqual(Object.keys(op.fields), ['Projet_Parent_le_cas_echeant_'], 'seul le parent est écrit');
+        assertTrue(!('Type_projet' in op.fields) && !('Type_projet' in op.before), 'le Type n\'est ni écrit ni dans les valeurs d\'avant');
+      });
+    });
+
+    it('une ligne de Grist complétée par l\'export (programme) : aucune écriture de Type_projet, même quand son Type est « Ingenierie_renouvellement » ou une autre graphie', function () {
+      ['Ingenierie_renouvellement', 'Ingénierie renouvellement', 'Projet', null].forEach(type => {
+        const table = buildFab({ projets: [ing(1, FAB, type, { Programme: 0 })] }); // programme absent de Grist : l'export le complète (une mise à jour de Projets)
+        const ops = projetOps(table);
+        assertTrue(ops.length >= 1, 'le programme de l\'export est écrit : ' + type);
+        ops.forEach(op => assertTrue(!('Type_projet' in op.fields), 'pas de Type_projet pour ' + type));
+      });
+    });
+
+    it('le Type n\'est écrit que sur un choix explicite : la nature choisie pour une ligne à qualifier, ou le type choisi dans le panneau du projet', function () {
+      const projets = [ing(1, FAB, 'Projet', { Programme: 0 })];
+      const key = L().groupProjects(L().latestVersions(withIds(journal)).lines, []).entries[0].key;
+      const nothing = buildFab({ projets });
+      assertTrue(projetOps(nothing).every(op => !('Type_projet' in op.fields)), 'sans choix : rien');
+      const chosen = buildFab({ projets, edits: new Map([[key + '|type', 'prolongation']]) });
+      assertTrue(chosen.rows[0].type.write, 'le choix du panneau est écrit');
+      assertTrue(projetOps(chosen).some(op => op.fields.Type_projet === 'prolongation'));
+    });
+  });
 }());

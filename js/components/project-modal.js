@@ -310,7 +310,9 @@
     wrap.appendChild(select);
     const row = wrap.querySelector('.cp-chip-row');
     const render = () => {
-      row.innerHTML = options.map(o => `<button type="button" class="cp-chip${o.value === select.value ? ' active' : ''}" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join('');
+      // Une valeur déjà enregistrée hors liste (option ajoutée à l'ouverture) a sa puce : sinon rien n'est actif et l'enregistrement écraserait la valeur.
+      const extras = Array.from(select.options).filter(o => o.dataset.cpExtra).map(o => ({ value: o.value, label: o.textContent }));
+      row.innerHTML = options.concat(extras).map(o => `<button type="button" class="cp-chip${o.value === select.value ? ' active' : ''}" data-value="${esc(o.value)}">${esc(o.label)}</button>`).join('');
       row.querySelectorAll('button').forEach(b => b.onclick = () => { select.value = b.dataset.value; select.dispatchEvent(new Event('change')); render(); });
     };
     select.addEventListener('change', render);
@@ -1450,6 +1452,17 @@
     ['Date_limite_financement', 'Date_debut_Projet', 'Date_de_fin_Projet'].forEach(setDate);
 
     setRef(refs.programme, valueOf(record, ['Programme']), 'Programmes', ['Programme']);
+    // Type de projet hors liste (04/12/2026, Antoine : les postes de technicien saisis à la main en « Ingénierie renouvellement » sont revenus en « Projet ») : `select.value = x` sans option correspondante
+    // donne '', et `collectFields` écrivait alors « Projet » à la place : le moindre enregistrement de la fiche effaçait un Type que la liste fixe ne connaît pas (autre graphie, autre casse, valeur ajoutée dans
+    // Grist). La valeur déjà enregistrée est donc gardée comme option (et puce) ; seule une case vide reste « Projet ».
+    const typeSelect = refs.type.input;
+    typeSelect.querySelectorAll('option[data-cp-extra]').forEach(option => option.remove());
+    const typeNow = text(valueOf(record, ['Type_projet'])).trim();
+    if (typeNow && !Array.from(typeSelect.options).some(option => option.value === typeNow)) {
+      const extra = document.createElement('option');
+      extra.value = typeNow; extra.textContent = typeNow; extra.dataset.cpExtra = '1';
+      typeSelect.appendChild(extra);
+    }
     setRef(refs.type, valueOf(record, ['Type_projet']), '__choice__');
     refs.type.render();
     const refTables = { Porteur_1: 'Annuaire', Porteur_2: 'Annuaire', Porteur_3: 'Annuaire', VP_porteur_signataire_notif: 'Annuaire', Accompagnateur: 'Annuaire', Instance_ratachee: 'Suivi_Instance' };
