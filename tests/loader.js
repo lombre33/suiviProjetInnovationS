@@ -185,6 +185,7 @@ async function main() {
   await loadScript('suite-import-montant-attribue.js');
   await loadScript('suite-import-recherche.js');
   await loadScript('suite-import-nom-annee.js');
+  await loadScript('suite-import-deplacer-ope.js');
   await loadScript('suite-import-rattachements.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
