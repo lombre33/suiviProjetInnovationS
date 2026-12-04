@@ -75,7 +75,7 @@
   const todayIso = () => todayOverride || (L.parisParts(Date.now() / 1000) || {}).date || new Date().toISOString().slice(0, 10);
 
   const S = {
-    loaded: false, loading: null, error: '', errorHtml: '', raw: {}, store: null, model: null, defer: false, drag: null, dragSubs: false,
+    loaded: false, loading: null, error: '', errorHtml: '', raw: {}, access: {}, schemaIssues: [], store: null, model: null, defer: false, drag: null, dragSubs: false,
     prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
     ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
   };
@@ -120,7 +120,8 @@
   };
   const ic = (name, size, extra) => '<svg class="ic' + (size ? ' ' + size : '') + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + SVG[name] + '</svg>';
   // Les classes de la maquette sont préfixées « in- » ici, au rendu, pour que le CSS reste isolé (voir css/instances.css).
-  const withPrefix = html => html.replace(/class="([^"]*)"/g, (all, list) => 'class="' + list.split(/\s+/).filter(Boolean).map(c => 'in-' + c).join(' ') + '"');
+  // Les classes `access-*` (explication du diagnostic d'accès, css/access.css) gardent leur nom : le CSS de la page ne les connaît pas.
+  const withPrefix = html => html.replace(/class="([^"]*)"/g, (all, list) => 'class="' + list.split(/\s+/).filter(Boolean).map(c => (c.indexOf('access-') === 0 ? c : 'in-' + c)).join(' ') + '"');
   const da = (act, o) => 'data-act="' + act + '"' + Object.keys(o || {}).map(k => ' data-' + k + '="' + esc(o[k]) + '"').join('');
   const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
   const helpToken = (table, colId) => '@@HELP:' + table + ':' + colId + '@@';
@@ -138,7 +139,7 @@
     Object.assign(S.raw, raw);
   }
   async function reloadFromGrist() {
-    try { setRaw(await D.fetchAll()); rebuild(); render(); } catch (err) { console.warn('Rechargement Instances :', err.message); }
+    try { setRaw(await D.fetchAll()); computeAccess(); rebuild(); render(); } catch (err) { console.warn('Rechargement Instances :', err.message); }
   }
   function ensureStore() {
     if (S.store) return;
@@ -164,15 +165,20 @@
     S.loading = (async () => {
       try {
         if (!global.CoreGrist || !global.CoreGrist.gristInstance) throw new Error('Grist non disponible');
-        if (!S.loaded) await D.ensureSchema();
+        if (!S.loaded) S.schemaIssues = ((await D.ensureSchema()) || {}).issues || []; // un refus de création ne bloque plus la page : voir computeAccess
         setRaw(await D.fetchAll());
-        if (S.raw.Instances__error) throw Object.assign(new Error('table Instances introuvable (' + S.raw.Instances__error + ')'), { cause: S.raw.Instances__errorObj, gristAccess: { op: 'read', table: 'Instances' } });
+        // Seules Instances et Suivi_Instance sont indispensables (sans elles, ni instance ni séance à montrer). Les tables propres à la page (Instance_*, Export_VP) qu'un compte ne peut
+        // pas lire (règles d'accès) ne bloquent que les étapes qui s'en servent : chacune le dit (computeAccess, blockedStepHtml).
+        ['Instances', 'Suivi_Instance'].forEach(name => {
+          if (S.raw[name + '__error']) throw Object.assign(new Error('table ' + name + ' introuvable (' + S.raw[name + '__error'] + ')'), { cause: S.raw[name + '__errorObj'], gristAccess: { op: 'read', table: name } });
+        });
+        computeAccess();
         rebuild();
         S.loaded = true; S.error = ''; S.errorHtml = '';
       } catch (err) {
-        S.error = "Page Instances indisponible : " + err.message + '. Il faut un droit d\'édition sur le document pour créer les tables de la page.';
+        S.error = "Page Instances indisponible : " + err.message + (err.gristAccess ? '. La page a besoin de lire les tables Instances et Suivi_Instance.' : '');
         // Quelle table, quelle colonne, quel droit : l'explication complète remplace le texte générique (aucun appel Grist de plus).
-        S.errorHtml = global.CoreAccess ? global.CoreAccess.errorHtml(err, { lead: 'Page Instances indisponible', what: 'ouverture de la page Instances (lecture, et création des tables Instance_*, Export_VP et des colonnes de Instances / Suivi_Instance)', page: 'Instances' }, { open: true }) : '';
+        S.errorHtml = global.CoreAccess ? global.CoreAccess.errorHtml(err, { lead: 'Page Instances indisponible', what: 'ouverture de la page Instances (lecture des tables Instances et Suivi_Instance)', page: 'Instances' }, { open: true }) : '';
         console.error('Page Instances :', err);
       } finally {
         S.loading = null;
@@ -180,6 +186,57 @@
       }
     })();
     return S.loading;
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Accès : tables propres à la page que CE compte ne peut pas lire (04/12/2026, demande d'Antoine)
+  // ---------------------------------------------------------------------------------------------
+  // La page ne verrouille rien par rôle : ce sont les règles d'accès de Grist qui décident. Mais elle s'ouvrait « tout ou rien » (un refus sur une seule table Instance_* faisait tomber
+  // toutes les étapes, la relecture des notifications comprise). Désormais, une table propre à la page illisible ne gêne que les étapes qui la lisent (L.stepTables) : chacune affiche
+  // laquelle manque et pourquoi (même explication que l'onglet Accès d'Alt+Maj+D) au lieu de montrer des zéros ; les autres étapes restent ouvertes. Aucune règle d'accès n'est touchée.
+  // S.access : { table: { missing, short, html } } ; `short` : la phrase en clair ; `html` : l'explication du diagnostic d'accès (HTML déjà échappé, repliée).
+  function computeAccess() {
+    const found = D.unreadableTables(S.raw, S.schemaIssues), CA = global.CoreAccess, out = {};
+    Object.keys(found).forEach(table => {
+      const { err, createErr } = found[table], cls = CA ? CA.classify(err) : { kind: '' };
+      const missing = cls.kind === 'missing-table' || (!CA && !!createErr);
+      // Table ABSENTE (jamais créée) : c'est le refus de sa création qui explique (compte sans droit de structure) ; sinon, le refus de lecture.
+      const shown = missing && createErr ? createErr : err;
+      out[table] = {
+        missing,
+        short: missing
+          ? table + ' : cette table n\'existe pas encore' + (createErr ? ' et votre compte n\'a pas le droit de la créer. Un compte propriétaire du document doit ouvrir une fois la page Instances' : '. Elle est créée à la première ouverture de la page par un compte autorisé à créer des tables')
+          : table + ' : votre compte n\'a pas le droit de lire cette table (règle d\'accès du document)',
+        html: CA ? CA.errorHtml(shown, { lead: table, what: missing && createErr ? 'création de la table ' + table + ' à l\'ouverture de la page Instances' : 'lecture de la table ' + table + ' (page Instances)', table: shown === err ? table : undefined, page: 'Instances' }, { open: false }) : ''
+      };
+    });
+    S.access = out;
+  }
+  // Tables que l'étape affichée lit et que ce compte ne peut pas lire (la relecture des notifications n'a besoin que des points : voir L.stepTables).
+  const blockedFor = (stepKey) => L.stepTables(stepKey, S.prefs.notifVue).filter(table => S.access[table]);
+  // Remplace le corps d'une étape dont une table est illisible : ce qui manque, pourquoi, et que les autres étapes ne sont pas concernées.
+  function blockedStepHtml(V, tables) {
+    const lines = tables.map(table => '<span class="muted">' + esc(S.access[table].short) + '.</span>').join('');
+    const asked = tables.some(table => !S.access[table].missing);
+    return '<div class="vempty"><span>' + esc(tables.length > 1 ? 'Cette étape lit des tables que votre compte ne peut pas lire' : 'Cette étape lit une table que votre compte ne peut pas lire') + '</span>' + lines
+      + (asked ? '<span class="muted">Demandez à un propriétaire du document d\'ouvrir ' + (tables.length > 1 ? 'ces tables' : 'cette table') + ' en lecture à votre profil. Les autres étapes de la page ne sont pas concernées.</span>' : '')
+      + '<div class="acctxt">' + tables.map(table => S.access[table].html).join('') + '</div></div>';
+  }
+  // Vue d'ensemble et récap : une ligne qui nomme les tables illisibles (sans elle, les tuiles qui en dépendent montreraient 0 comme si la séance était vide).
+  // `recap` : dans le récap (aucune étape), la phrase dit seulement que les points ne peuvent pas être montrés.
+  function accessBarHtml(tables, recap) {
+    const names = tables.filter(table => S.access[table]);
+    if (!names.length) return '';
+    const steps = L.STEPS.filter(x => names.some(table => L.stepTables(x.key, 'suivi').indexOf(table) >= 0)).map(x => x.short);
+    let tail = '';
+    if (recap) tail = ' — le récap n\'a aucun point à montrer.';
+    else {
+      if (steps.length) tail += ' — étapes concernées : ' + steps.join(', ') + ' (leurs chiffres valent 0 ; chaque étape dit ce qui manque).';
+      if (names.indexOf('Instance_Validations') >= 0) tail += ' Les validations d\'étapes ne se lisent pas : les étapes paraissent non validées.';
+      if (!tail) tail = '.';
+    }
+    return '<div class="accbar" role="status">' + ic('warn', 's') + '<div class="accrest"><b>' + esc(plural(names.length, 'table illisible', 'tables illisibles')) + ' avec votre compte :</b> ' + esc(names.join(', ')) + esc(tail)
+      + '<div class="acctxt">' + names.map(table => S.access[table].html).join('') + '</div></div></div>';
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -573,7 +630,7 @@
     const toSend = projIds.filter(id => V.ctx.projectVp[id].key === 'none');
     const sdot = key => { const done = V.valid(key); return '<span class="sdot ' + (done ? 'done' : (key === V.firstOpen ? 'cur' : 'todo')) + '">' + (done ? ic('check', 'xs') : '') + '</span>'; };
     const spanTxt = L.durTxt(V.lastEnd - V.startMin);
-    let h = '<div class="vswitch"><span>Proposition de vue</span><div class="seg" role="group" aria-label="Variante de la vue d\'ensemble">'
+    let h = accessBarHtml(D.PAGE_TABLES) + '<div class="vswitch"><span>Proposition de vue</span><div class="seg" role="group" aria-label="Variante de la vue d\'ensemble">'
       + [['A', 'A · Fil horizontal'], ['B', 'B · Fil vertical'], ['C', 'C · Rail complet']].map(v => '<button type="button" class="' + (vue === v[0] ? 'on' : '') + '" ' + da('vue', { v: v[0] }) + '>' + v[1] + '</button>').join('') + '</div></div>';
     if (V.active.some(x => x.key === 'invites')) {
       h += '<div class="kpi4"><button type="button" class="ksq" ' + da('step', { v: 'invites' }) + '><span class="kv">' + s.guests.length + '</span><span class="kl">invités</span></button>'
@@ -1794,13 +1851,16 @@
   function panelHtml(V) {
     const stepKey = V.stepKey;
     const statusText = V.curDone ? (L.validatedInfo(stepKey, V.ctx, V.nameOf) || 'Validé') : (stepKey === V.firstOpen ? 'En cours' : 'À venir');
-    const canValidate = V.missing.length === 0;
+    const noValidations = !!S.access.Instance_Validations; // les validations s'écrivent dans Instance_Validations : sans droit de la lire, on n'écrit pas dans l'aveugle
+    const canValidate = V.missing.length === 0 && !noValidations;
     let h = '<section class="panel" aria-live="polite"><div class="ph"><h2>' + (V.stepIdx + 1) + ' · ' + esc(V.curStep.label) + '</h2><span class="stt ' + (V.curDone ? 'ok' : (stepKey === V.firstOpen ? 'cur' : '')) + '">' + (V.curDone ? ic('check', 's') : '') + esc(statusText) + '</span>'
       + (stepKey === 'cr' ? crFoldHtml(V) : '') + (stepKey === 'notifs' ? notifVueSeg(V) + notifProgHtml(V) : '') + '<span class="sp"></span>'
       + (V.alerts.length ? '<span class="alert-pill" title="' + esc(V.alerts.join(' · ')) + '">' + ic('warn', 's') + V.alerts.length + '</span>' : '')
-      + (!V.curDone && !V.dateStep ? '<button type="button" class="rbtn primary" title="' + esc(canValidate ? "Valider l'étape" : 'À compléter : ' + V.missing.join(', ')) + '" aria-label="Valider l\'étape" ' + (canValidate ? '' : 'disabled ') + da('validate') + '>' + ic('check') + '</button>' : '')
+      + (!V.curDone && !V.dateStep ? '<button type="button" class="rbtn primary" title="' + esc(canValidate ? "Valider l'étape" : (noValidations ? "Validation impossible : votre compte ne peut pas lire la table Instance_Validations, où les validations s'enregistrent" : 'À compléter : ' + V.missing.join(', '))) + '" aria-label="Valider l\'étape" ' + (canValidate ? '' : 'disabled ') + da('validate') + '>' + ic('check') + '</button>' : '')
       + (V.curDone ? '<button type="button" class="rbtn" title="' + (V.dateStep ? 'Effacer la date' : "Rouvrir l'étape") + '" aria-label="' + (V.dateStep ? 'Effacer la date' : "Rouvrir l'étape") + '" ' + da('reopen') + '>' + ic('reopen') + '</button>' : '') + '</div>';
-    if (stepKey === 'odj') h += odjHtml(V);
+    const blocked = blockedFor(stepKey);
+    if (blocked.length) h += blockedStepHtml(V, blocked); // une table de l'étape est illisible avec ce compte : l'étape le dit, les autres restent ouvertes
+    else if (stepKey === 'odj') h += odjHtml(V);
     else if (stepKey === 'cellule') h += celluleHtml(V);
     else if (stepKey === 'invites') h += invitesHtml(V);
     else if (stepKey === 'invitation') h += invitationHtml(V);
@@ -1901,7 +1961,7 @@
     if (recapOn()) {
       // Récap : ni séance affichée ni visionneuse (S.view.s vide : GFS, la relecture et l'invitation sont libérés) ; tout vient du modèle
       const RV = S.view = recapView();
-      return fillHelp(withPrefix('<div class="wrap" style="display:flex;flex-direction:column;gap:12px">' + recapBandHtml(RV) + recapGridHtml(RV)
+      return fillHelp(withPrefix('<div class="wrap" style="display:flex;flex-direction:column;gap:12px">' + recapBandHtml(RV) + accessBarHtml(['Instance_Points'], true) + recapGridHtml(RV)
         + (S.ui.menu && MODAL_MENUS.indexOf(S.ui.menu) < 0 ? '<div class="backdrop" ' + da('menu-close') + '></div>' : '') + (S.ui.settings ? settingsHtml(RV) : '') + '</div>'));
     }
     const V = computeView();
@@ -3013,7 +3073,7 @@
   global.InstancesPage = {
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
-      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false;
+      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;

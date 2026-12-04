@@ -22,6 +22,18 @@
     { key: 'notifs', label: 'Notifications liées', short: 'Notifications', chip: 'Notifs', stored: 'Notifications liées' }
   ];
   const ALL_STEP_KEYS = STEPS.map(s => s.key);
+  // Tables propres à la page que chaque étape LIT (04/12/2026) : quand le compte ne peut pas en lire une (règle d'accès de Grist), l'étape le dit au lieu d'afficher des zéros, et les autres
+  // étapes restent ouvertes. Notifications : le suivi lit aussi Export_VP (mise à disposition du VP) ; la relecture n'a besoin que des points (les projets de la séance). Le compte rendu
+  // n'a besoin que des relectures (le texte vit dans GFS, relié à Suivi_Instance) ; l'envoi du CR ne lit que Suivi_Instance (sa date).
+  const STEP_TABLES = {
+    odj: ['Instance_Points', 'Instance_Invites'], cellule: ['Instance_Points'], invites: ['Instance_Invites', 'Instance_Points'], invitation: ['Instance_Invites', 'Instance_Points'],
+    cr: ['Instance_Relectures'], crmail: [], notifs: ['Instance_Points', 'Export_VP']
+  };
+  // `notifVue` : « relecture » ou « suivi » (vue de l'étape Notifications) ; sans effet sur les autres étapes.
+  function stepTables(stepKey, notifVue) {
+    if (stepKey === 'notifs' && notifVue === 'relecture') return ['Instance_Points'];
+    return (STEP_TABLES[stepKey] || []).slice();
+  }
   // Étapes qui se valident par une action propre (sans ligne Instance_Validations) : leur date vaut validation.
   const DATE_STEPS = ['invitation', 'crmail'];
 
@@ -616,7 +628,7 @@
     findCompositionTable, detectComposition, matchesSearch, gradeKind, sortGuests, nextGuestTri, GUEST_TRI, hasAnswered, repVisibility,
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
     toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
-    notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
+    stepTables, notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
     schedule, scheduleWithSubs, isOption, planPlacement, planOption, DEFAULT_POINT_MIN, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, celluleStats, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
   };

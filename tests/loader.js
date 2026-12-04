@@ -143,6 +143,7 @@ async function main() {
   await loadScript('suite-instances-programmes.js');
   await loadScript('suite-instances-cellule.js');
   await loadScript('suite-instances-options.js');
+  await loadScript('suite-instances-acces.js');
   await loadScript('suite-annuaire.js');
   await loadScript('suite-dashboard.js');
   await loadScript('suite-alerts.js');

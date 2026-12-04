@@ -118,19 +118,26 @@
 
   const READ_TABLES = ['Instances', 'Suivi_Instance', 'Lieux', 'GFS_Fichiers', 'Instance_Invites', 'Instance_Points', 'Instance_Relectures', 'Instance_Validations', 'Export_VP', PROG_TABLE];
 
+  // Tolérant (04/12/2026, demande d'Antoine : les chargées de programme n'avaient pas accès à la relecture des notifications) : un refus de Grist sur UNE table ou UNE colonne
+  // (compte sans droit de structure, table cachée par une règle d'accès : elle n'est alors pas listée et la création est tentée puis refusée) ne bloque plus toute la page.
+  // Chaque refus est rendu dans `issues` ({ table, step, err }) ; la page dit, étape par étape, ce qui manque (voir unreadableTables).
   async function ensureSchema() {
-    const api = global.CoreGrist;
+    const api = global.CoreGrist, issues = [];
+    const attempt = async (table, step, run, fallback) => { try { return await run(); } catch (err) { issues.push({ table, step, err }); return fallback; } };
     const hasProgrammes = await api.tableExists(PROG_TABLE);
     for (const table of NEW_TABLES) {
       const cols = hasProgrammes ? table.cols : table.cols.filter(c => c.id !== PROG_COL); // pas de table Grands_Programmes : pas de colonne qui y pointe
-      const created = await api.ensureTable(table.id, cols.map(c => { const { description, ...info } = c; return info; }));
-      if (!created) await api.ensureColumns(table.id, cols);
+      await attempt(table.id, 'table', async () => {
+        const created = await api.ensureTable(table.id, cols.map(c => { const { description, ...info } = c; return info; }));
+        if (!created) await api.ensureColumns(table.id, cols);
+      });
     }
     const modelsTable = await findModelsTable();
-    await api.ensureColumns('Instances', instancesColumns(modelsTable));
+    await attempt('Instances', 'colonnes', () => api.ensureColumns('Instances', instancesColumns(modelsTable)));
     await ensureStepChoices(api);
-    await api.ensureColumns('Suivi_Instance', SEANCE_COLUMNS);
-    return { models: await convertModelColumns(modelsTable) };
+    await attempt('Suivi_Instance', 'colonnes', () => api.ensureColumns('Suivi_Instance', SEANCE_COLUMNS));
+    const models = await attempt('Instances', 'modèles', () => convertModelColumns(modelsTable), { converted: [], blocked: [] });
+    return { models, issues };
   }
 
   // Étape « Cellule op » (01/12/2026) : la liste de choix de Instances.Etapes_actives, créée avant elle, n'a pas ce libellé (Grist le montrerait en erreur). On l'y ajoute, les autres choix et
@@ -193,6 +200,21 @@
     return id || null;
   }
 
+  // Tables PROPRES à la page (créées par le widget) : leur lecture peut être refusée à un compte sans que le reste de la page tombe (voir unreadableTables).
+  const PAGE_TABLES = NEW_TABLES.map(t => t.id);
+  // Celles de ces tables que ce compte n'a pas pu lire : { table: { err, createErr } }. `err` : l'erreur de lecture (annotée par le diagnostic d'accès) ; `createErr` : le refus de la
+  // création de la table à l'ouverture (table absente et compte sans droit de structure). Une table illisible est lue comme VIDE par buildModel : sans cette liste, la page afficherait
+  // « Aucun point » au lieu de dire que le compte n'a pas le droit de les lire. `raw` : les tables lues par fetchAll ; `issues` : le retour de ensureSchema.
+  function unreadableTables(raw, issues) {
+    const out = {};
+    PAGE_TABLES.forEach(name => {
+      if (!raw || !raw[name + '__error']) return;
+      const refused = (issues || []).find(item => item.table === name && item.step === 'table');
+      out[name] = { err: raw[name + '__errorObj'] || new Error(raw[name + '__error']), createErr: refused ? refused.err : null };
+    });
+    return out;
+  }
+
   // Lit les tables de la page ; une table absente (Lieux, GFS_Fichiers) donne [] plutôt qu'une erreur.
   // Tout part en même temps, la composition des instances comprise : son identifiant et les types de ses colonnes viennent du
   // schéma déjà connu (aucun appel), elle n'a donc pas à attendre la fin des autres lectures (avant : 2 à 3 allers-retours en série).
@@ -202,7 +224,7 @@
     const modelsTable = (() => { for (const id of MODEL_COLUMN_IDS) { const m = /^Ref:(.+)$/.exec(global.CoreGrist.columnType('Instances', id)); if (m) return m[1]; } return ''; })();
     await Promise.all([
       ...READ_TABLES.concat(modelsTable && READ_TABLES.indexOf(modelsTable) < 0 ? [modelsTable] : []).map(async name => {
-        try { raw[name] = await global.CoreGrist.getTable(name); } catch (err) { raw[name] = []; if (name === 'Instances' || name === 'Suivi_Instance') { raw[name + '__error'] = err.message; raw[name + '__errorObj'] = err; } }
+        try { raw[name] = await global.CoreGrist.getTable(name); } catch (err) { raw[name] = []; raw[name + '__error'] = err.message; raw[name + '__errorObj'] = err; }
       }),
       fetchComposition(raw)
     ]);
@@ -435,7 +457,7 @@
   global.InstancesData = {
     PROG_TABLE, PROG_COL,
     INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
-    ensureSchema, fetchAll, createStore, buildModel, refId, refList, toList, text
+    ensureSchema, fetchAll, unreadableTables, PAGE_TABLES, createStore, buildModel, refId, refList, toList, text
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.InstancesData;
 })(typeof window !== 'undefined' ? window : globalThis);
