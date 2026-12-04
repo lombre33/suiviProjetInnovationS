@@ -77,11 +77,13 @@ async function main() {
   await loadScript('../js/pages/ope-control-logic.js');
   await loadScript('../js/pages/dashboard-bi.js');
   await loadScript('../js/pages/page-dashboard.js');
+  await loadScript('../js/pages/import-rattachements-logic.js');
   await loadScript('../js/pages/import-historique-logic.js');
   await loadScript('../js/pages/import-waiting-logic.js');
   await loadScript('../js/pages/import-lots-logic.js');
   await loadScript('../js/pages/import-form.js');
   await loadScript('../js/pages/import-detail-logic.js');
+  await loadScript('../js/pages/import-rattachements.js');
   await loadScript('../js/pages/page-import-historique.js');
   window.__SUIVI_SKIP_AUTOINIT__ = true;
   await loadScript('../js/app.js');
@@ -177,6 +179,7 @@ async function main() {
   await loadScript('suite-import-fenetre-ecriture.js');
   await loadScript('suite-import-compteurs-filtres.js');
   await loadScript('suite-import-montant-attribue.js');
+  await loadScript('suite-import-rattachements.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');
