@@ -48,7 +48,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), opeDates: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
     ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
   });
@@ -70,7 +70,7 @@
 
   // --- Données ----------------------------------------------------------------------------------------
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs, decisions: state.decisions };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs, decisions: state.decisions, opeDates: state.opeDates };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
@@ -111,6 +111,7 @@
     const active = L.exportLines(rows, lots);
     state.financeurs = L.financeurSplit(active);
     state.decisions = L.decisionSplit(active);
+    state.opeDates = L.opeDatesSplit(active);
   }
 
   async function loadExpenses(force) {
@@ -126,7 +127,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
-      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -296,11 +297,15 @@
       ? `<p class="db-exp-note" data-db-decisions>Attribué par décision : ${ope.decisions.map(item => `<b>${esc(decisionLabel(item))}</b> ${esc(L.eur(item.att))}`).join(' · ')}. Leur somme est l'attribué de l'OPE.</p>` : '';
     return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${split}${decisions}${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
   }
-  // Dates de l'OPE à droite du numéro (Antoine, 04/12/2026) : début = date de l'instance du projet, fin = `Lignes_OPE.Date_fin_OPE` ; au survol de la fin, l'historique des changements
-  // (prolongations) relu dans le journal de l'import. Dans la ligne existante : aucune hauteur de plus.
+  // Dates de l'OPE à droite du numéro (Antoine, 04/12/2026 : « je n'étais pas censé avoir mes dates de début et de fin d'OPE ? ») : début et fin de l'OPE d'après l'export UB Invest (« Date début » la plus
+  // ancienne, « Date fin » la plus tardive de ses lignes de financement) ; la fin écrite sur la ligne OPE (`Lignes_OPE.Date_fin_OPE`) l'emporte quand elle existe. Au survol de la fin, l'historique des
+  // changements (prolongations) relu dans le journal de l'import. Jamais la date de l'instance du projet : c'est celle du projet, la même sur toutes ses OPE. Dans la ligne existante : aucune hauteur de plus.
   function endTitle(ope) {
     const events = [].concat(...ope.lines.map(line => state.endHistory.get(line.id) || [])).sort((a, b) => a.at.localeCompare(b.at));
-    const lines = [`Fin de l'OPE : ${frDate(ope.end)} (import UB Invest : la plus tardive des lignes de financement)`];
+    const lines = [ope.endFrom === 'export'
+      ? `Fin de l'OPE : ${frDate(ope.end)} (dernier export UB Invest, la plus tardive des lignes de financement ; pas encore écrite sur la ligne OPE : « Écrire » dans l'import la note avec son historique)`
+      : `Fin de l'OPE : ${frDate(ope.end)} (import UB Invest : la plus tardive des lignes de financement)`];
+    if (ope.endFrom === 'export') return lines.join('\n');
     if (!events.length) lines.push('Aucun changement enregistré par l\'import depuis la première écriture de cette date.');
     else {
       lines.push('Historique :');
@@ -318,7 +323,7 @@
   }
   function opeDatesHtml(ope) {
     if (!ope.start && !ope.end) return '';
-    const start = ope.start ? `<span class="db-ostart" title="Début : date de l'instance rattachée au projet">${esc(frDate(ope.start))}</span>` : '';
+    const start = ope.start ? `<span class="db-ostart" title="Début de l'OPE : la plus ancienne « Date début » de ses lignes de financement dans le dernier export UB Invest">${esc(frDate(ope.start))}</span>` : '';
     const end = ope.end ? `<span class="db-oend" tabindex="0" title="${esc(endTitle(ope))}">${esc(frDate(ope.end))}</span>` : '';
     return `<span class="db-odates">${start}${start && end ? ' → ' : ''}${end}</span>`;
   }
