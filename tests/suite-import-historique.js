@@ -794,7 +794,7 @@
       assertEqual(document.querySelectorAll('.ih-tr').length, 4);
       assertEqual(rowState(FICTIF), 'add'); assertEqual(rowState('Projet Alpha (export)'), 'mod'); assertEqual(rowState('Un tout autre libellé'), 'mod'); assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'à confirmer');
       const head = Array.from(document.querySelectorAll('.ih-t th')).map(th => th.textContent);
-      assertDeepEqual(head, ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début', 'Fin', 'Statut du projet', 'Lignes OPE · structure']);
+      assertDeepEqual(head, ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début', 'Fin', 'Statut du projet', 'Attribué', 'Lignes OPE · structure']);
       assertTrue(!!cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'programme inconnu : cellule rouge');
       assertTrue(cellEl(KEY.fictif + '|name').classList.contains('c-add'), 'projet créé : cellule verte');
       assertTrue(cellEl(KEY.alpha + '|start').classList.contains('c-fill'), 'date de début posée dans une cellule vide : cellule bleue');

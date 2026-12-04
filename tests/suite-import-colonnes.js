@@ -55,7 +55,7 @@
   const pick = id => click(document.querySelector(`[data-ih-col="${id}"]`));
   const rowOf = name => Array.from(document.querySelectorAll('.ih-tr')).find(tr => tr.textContent.includes(name));
   const xc = (name, col) => { const tr = rowOf(name); return tr ? tr.querySelector(`td.ih-xc-${col}`) : null; };
-  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début', 'Fin', 'Statut du projet', 'Lignes OPE · structure'];
+  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début', 'Fin', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
 
   describe('Import — menu « Colonnes » : colonnes facultatives pour chaque élément importé', function () {
     it('rien n\'est ajouté d\'office : le tableau est celui d\'avant, avec un bouton « Colonnes » dans la barre (pas de nouvelle ligne) et un menu fermé', async function () {
@@ -90,18 +90,18 @@
       assertFalse(byId('ih-cols-menu').hidden, 'le menu reste ouvert pendant qu\'on coche');
       assertEqual(document.querySelector('[data-ih-col="desc"]').getAttribute('aria-checked'), 'true');
       pick('bail');
-      assertDeepEqual(heads().slice(8), ['Description UB Invest', 'Bailleur'], 'ordre du menu');
+      assertDeepEqual(heads().slice(9), ['Description UB Invest', 'Bailleur'], 'ordre du menu');
       assertIncludes(menuBtn().textContent, '2');
       assertEqual(localStorage.getItem(KEY), JSON.stringify(['desc', 'bail']));
       assertTrue(document.querySelector('table.ih-t').classList.contains('has-extra'));
-      assertEqual(document.querySelector('table.ih-t').style.minWidth, (852 + 340 + 230 + 150) + 'px', 'la table s\'élargit de la place des colonnes (défilement horizontal), « Lignes OPE · structure » garde 340 px');
+      assertEqual(document.querySelector('table.ih-t').style.minWidth, (960 + 340 + 230 + 150) + 'px', 'la table s\'élargit de la place des colonnes (défilement horizontal), « Lignes OPE · structure » garde 340 px');
       pick('desc');
-      assertDeepEqual(heads().slice(8), ['Bailleur']); assertEqual(localStorage.getItem(KEY), JSON.stringify(['bail']));
+      assertDeepEqual(heads().slice(9), ['Bailleur']); assertEqual(localStorage.getItem(KEY), JSON.stringify(['bail']));
     });
 
     it('rechargée, la page retrouve les colonnes choisies ; une valeur illisible ou inconnue du navigateur est ignorée', async function () {
       await setup({ stored: JSON.stringify(['amt', 'zzz', 'cmt']) });
-      assertDeepEqual(heads().slice(8), ['Commentaire UB Invest', 'Montants'], 'les colonnes connues, dans l\'ordre du menu');
+      assertDeepEqual(heads().slice(9), ['Commentaire UB Invest', 'Montants'], 'les colonnes connues, dans l\'ordre du menu');
       await setup({ stored: 'n\'importe quoi' });
       assertDeepEqual(heads(), BASE);
     });
