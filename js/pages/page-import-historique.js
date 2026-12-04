@@ -886,6 +886,7 @@
     const totals = { all: t.projects - t.okSame, todo: t.todo, later: t.later, rat: t.rows.filter(hasRattach).length, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
     const counts = chipCounts(), amounts = chipAmounts(), filtered = displayFilterParts();
     if (global.ImportRattachementsUI) { const extra = global.ImportRattachementsUI.orphanCount(); totals.rat += extra; counts.rat += extra; } // les lignes « Sans dossier » comptent dans la puce Rattachements
+    if (global.ImportSensInverseUI) { const extra = global.ImportSensInverseUI.pendingCount(); totals.todo += extra; counts.todo += extra; } // un projet de Grist qui porte des OPE en trop est « À régler » (review dans les deux sens, 04/12/2026)
     const chipTitle = id => {
       const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
       const hidden = (totals[id] || 0) - (counts[id] || 0);
@@ -1729,6 +1730,8 @@
   function emptyMessage() {
     const parts = displayFilterParts(), hidden = parts.length ? state.table.rows.filter(row => rowMatchesFilter(row, state.filter, null, true)).length : 0;
     if (hidden) return `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(parts.join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>`;
+    const gristPending = state.filter === 'todo' && global.ImportSensInverseUI ? global.ImportSensInverseUI.pendingCount() : 0;
+    if (gristPending) return `Aucun projet de l'export à régler. ${gristPending > 1 ? `Les ${gristPending} projets de Grist à vérifier sont` : 'Le projet de Grist à vérifier est'} juste en dessous.`;
     const orphans = state.filter === 'rat' && global.ImportRattachementsUI ? (global.ImportRattachementsUI.orphansHtml().match(/data-ih-ra-orph-line=/g) || []).length : 0; // celles que le bloc montre vraiment (la recherche peut en cacher)
     if (orphans) return `Aucun projet de l'export n'a de ligne de Grist à rattacher. ${orphans > 1 ? `Les ${orphans} lignes « Sans dossier » sont` : 'La ligne « Sans dossier » est'} juste en dessous.`;
     return parts.length ? 'Aucun projet dans cette catégorie, même sans les filtres d\'affichage.' : 'Aucun projet ne correspond à ce filtre.';
@@ -1741,10 +1744,10 @@
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
-    const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
+    const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -1756,7 +1759,9 @@
     const money$ = n => (n ? ` <span class="ih-amt-inline">(${eurosShort(n)})</span>` : '');
     // « dont X absents de Grist » : seulement les « à régler » que Grist ne connaît pas encore (Antoine, 04/12/2026) ; les autres sont déjà dans le dashboard.
     const absent$ = am.todo && am.todoAbsent && am.todoAbsent !== am.todo ? ` <span class="ih-amt-inline">(${eurosShort(am.todo)}<span class="ih-wide-only">, dont ${eurosShort(am.todoAbsent)} absents de Grist</span>)</span>` : money$(am.todo);
-    const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${absent$}` : '<span class="is-ok">rien à régler</span>'];
+    const gristTodo = global.ImportSensInverseUI ? global.ImportSensInverseUI.pendingCount() : 0;
+    const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${absent$}` : gristTodo ? '' : '<span class="is-ok">rien à régler</span>'].filter(Boolean);
+    if (gristTodo) parts.push(`<b class="is-bad" title="Projets de Grist qui portent des OPE que l'export donne à d'autres projets : section « Dans Grist » sous le tableau. Ils comptent dans la puce « À régler » mais pas dans les projets de l'export.">${plural(gristTodo, 'projet de Grist à vérifier', 'projets de Grist à vérifier')}</b>`);
     if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>${money$(am.later)}`);
     if (ready) parts.push(`${ready} à écrire${money$(am.ready)}`);
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
@@ -1770,6 +1775,8 @@
     const t = state.table;
     if (!t) return '';
     const later = t.later ? ` (+ ${t.later} plus tard)` : '';
+    const gristTodo = global.ImportSensInverseUI ? global.ImportSensInverseUI.pendingCount() : 0;
+    if (!t.plan.actionCount && !t.todo && gristTodo) return `Rien à écrire pour l'instant : ${plural(gristTodo, 'projet de Grist reste', 'projets de Grist restent')} à vérifier${later}.`;
     if (!t.plan.actionCount) return t.todo ? `Rien à écrire pour l'instant : ${plural(t.todo, 'projet reste', 'projets restent')} à régler${later}.` : t.later ? `Rien à écrire pour l'instant : ${plural(t.later, 'projet est', 'projets sont')} mis de côté (plus tard).` : 'Rien à écrire : tout est déjà à jour dans Grist.';
     // Écriture partielle (30/11/2026, Antoine : « oui, écriture partielle ») : « Écrire » envoie les projets prêts ; ceux qui restent à régler ne sont pas touchés.
     return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}${later}.` : t.later ? `${plural(t.later, 'projet plus tard ne sera', 'projets plus tard ne seront')} pas écrit${t.later > 1 ? 's' : ''}.` : 'Prêt à écrire.';
@@ -2890,6 +2897,7 @@
     if (state.colMenu && !target.closest('.ih-colpop') && !target.closest('[data-ih-colmenu]')) closeColMenu();
     if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onClick(event)) return; // bloc « Dans Grist » sous un projet (rattachements, 04/12/2026)
+    if (global.ImportSensInverseUI && global.ImportSensInverseUI.onClick(event)) return; // section « Dans Grist, à vérifier » (review dans les deux sens, 04/12/2026)
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
       const key = infoBtn.getAttribute('data-ih-info');
@@ -3081,5 +3089,6 @@
 
   // Les rattachements (bloc « Dans Grist » sous chaque projet) empruntent l'état, l'historique des choix et le rendu de la page.
   if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
+  if (global.ImportSensInverseUI) global.ImportSensInverseUI.install({ state: () => state, recordChoices, recompute, render });
   global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
