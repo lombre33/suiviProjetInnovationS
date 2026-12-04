@@ -48,7 +48,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
   });
   let model = null;
@@ -67,13 +67,27 @@
 
   // --- Données ----------------------------------------------------------------------------------------
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
     return dataset;
   }
   const statusChoices = () => (global.CoreGrist && CoreGrist.columnChoices ? CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet') : []);
+
+  // Axe et actions des programmes : si ces colonnes sont des références, Grist rend des identifiants ; on lit les noms dans la table cible (colonne affichée réglée dans Grist).
+  async function loadRefNames() {
+    const out = {};
+    if (!global.CoreGrist || typeof CoreGrist.refDisplay !== 'function') return out;
+    for (const col of ['Axe_InnovationS', 'Actions_InnovationS']) {
+      const info = CoreGrist.refDisplay('Programmes', col);
+      if (!info) continue;
+      let rows = [];
+      try { rows = await CoreGrist.getTable(info.table); } catch (err) { console.warn(`Lecture de ${info.table} impossible (noms de ${col}) :`, err.message); }
+      out[col] = L.refNameMap(rows, info.column);
+    }
+    return out;
+  }
 
   async function loadExpenses(force) {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
@@ -85,6 +99,9 @@
       catch (err) { console.warn(`Création de ${EXPENSES_TABLE} impossible (droits ?) :`, err.message); }
       // Grands programmes : les noms des bailleurs notés sur les lignes OPE (liste de références) ; table illisible = pas de nom, le Dashboard ne s'arrête pas.
       state.grands = await CoreGrist.getTable('Grands_Programmes').catch(() => []);
+      state.refNames = await loadRefNames();
+      // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
+      try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -250,13 +267,39 @@
     const undetailed = ope.undetailed ? `<p class="db-exp-note">${esc(L.eur(ope.undetailed))} consommés sur la ligne OPE sans détail de dépense (total de la ligne OPE, non ventilé par année).</p>` : '';
     return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
   }
+  // Dates de l'OPE à droite du numéro (Antoine, 04/12/2026) : début = date de l'instance du projet, fin = `Lignes_OPE.Date_fin_OPE` ; au survol de la fin, l'historique des changements
+  // (prolongations) relu dans le journal de l'import. Dans la ligne existante : aucune hauteur de plus.
+  function endTitle(ope) {
+    const events = [].concat(...ope.lines.map(line => state.endHistory.get(line.id) || [])).sort((a, b) => a.at.localeCompare(b.at));
+    const lines = [`Fin de l'OPE : ${frDate(ope.end)} (import UB Invest : la plus tardive des lignes de financement)`];
+    if (!events.length) lines.push('Aucun changement enregistré par l\'import depuis la première écriture de cette date.');
+    else {
+      lines.push('Historique :');
+      events.forEach(event => {
+        const when = frDate(event.at.slice(0, 10));
+        if (event.created || !event.from) lines.push(`• ${when} : date posée au ${frDate(event.to)}`);
+        else {
+          const days = Math.round((Date.parse(event.to) - Date.parse(event.from)) / 86400000);
+          const kind = days > 0 ? `prolongation de ${days} jour${days > 1 ? 's' : ''}` : days < 0 ? `date avancée de ${-days} jour${days < -1 ? 's' : ''}` : 'inchangée';
+          lines.push(`• ${when} : ${frDate(event.from)} → ${frDate(event.to)} (${kind})`);
+        }
+      });
+    }
+    return lines.join('\n');
+  }
+  function opeDatesHtml(ope) {
+    if (!ope.start && !ope.end) return '';
+    const start = ope.start ? `<span class="db-ostart" title="Début : date de l'instance rattachée au projet">${esc(frDate(ope.start))}</span>` : '';
+    const end = ope.end ? `<span class="db-oend" tabindex="0" title="${esc(endTitle(ope))}">${esc(frDate(ope.end))}</span>` : '';
+    return `<span class="db-odates">${start}${start && end ? ' → ' : ''}${end}</span>`;
+  }
   function opeRowHtml(entry, ope, many) {
     const open = state.openOpes.has(ope.key);
     const bailleur = L.bailleurClass(ope.bailleur) === 'idx' ? `<span class="db-idex" title="Bailleur de cette OPE">${esc(ope.bailleur)}</span>` : '';
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
-      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
+      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
@@ -414,7 +457,7 @@
   // Bandeau : années, listes à cases, mesure, bouton des graphiques.
   function renderBand(m) {
     const years = $('db-years');
-    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}">${esc(L.yearLabel(year))}</button>`).join('');
+    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${year === L.NO_YEAR ? ' title="Attribué en dehors de 2023-2026 (2022 et avant, ou après 2026) et consommé non rattaché à une année : le total de la ligne OPE, cumulé depuis l\'origine"' : ''}>${esc(L.yearLabel(year))}</button>`).join('');
     const bailleurs = $('db-bailleurs');
     if (bailleurs) {
       const b = m.bailleur;

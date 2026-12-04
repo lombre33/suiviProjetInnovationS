@@ -143,6 +143,8 @@
   // Colonnes calculées (formule non vide, hors colonne « vide » d'un Grist neuf dont isFormula est vrai sans formule) :
   // {tableId: {colId: true}}, lues avec les descriptions. Le widget lit ces colonnes mais ne les écrit jamais.
   let formulaMap = null;
+  // Colonne affichée des références ({tableId: {colId: colId de la table cible}}), lue avec les types : c'est le réglage « Colonne à afficher » de Grist.
+  let visibleMap = null;
   // Schéma connu du document : {tableId: Set(colId)}, rempli par loadColumnDescriptions()
   // (mêmes métadonnées, une seule lecture) puis tenu à jour par ensureTable/ensureColumns.
   // Connaissance POSITIVE seulement : une table/colonne présente ici existe, l'absence ne
@@ -292,6 +294,12 @@
     },
     // Le type de cette colonne, tel que Grist le connaît ('Ref:Instances', 'Text'…), ou '' quand les métadonnées n'ont pas pu être lues.
     columnType(tableId, colId) { return (columnTypeMap && columnTypeMap[tableId] && columnTypeMap[tableId][colId]) || ''; },
+    // Une colonne référence (Ref:… ou RefList:…) : { table, column } = la table cible et la colonne que Grist affiche pour elle ('' si le réglage n'est pas lu) ; null pour toute autre colonne.
+    // Sert à lire un NOM à la place de l'identifiant rendu par l'API (« 11 » au lieu de « Action 1 »).
+    refDisplay(tableId, colId) {
+      const match = /^Ref(?:List)?:(.+)$/.exec(this.columnType(tableId, colId));
+      return match ? { table: match[1], column: (visibleMap && visibleMap[tableId] && visibleMap[tableId][colId]) || '' } : null;
+    },
     // Vrai quand la colonne est connue comme une référence (Ref:…) ; faux pour du texte ou quand le type est inconnu.
     isReferenceColumn(tableId, colId) { return /^Ref:/.test(this.columnType(tableId, colId)); },
     // Rapprochement par identifiant (un numéro de ligne écrit en texte) : l'identifiant s'il existe dans la table cible, sinon 0. Pour convertToReference.
@@ -364,6 +372,9 @@
         const typeMap = {};
         const choiceMap = {};
         const formulas = {};
+        const visible = {};
+        const colIdByRef = new Map();
+        cols.id.forEach((ref, i) => colIdByRef.set(ref, cols.colId[i]));
         const schema = new Map();
         tableIdByRef.forEach(tableId => schema.set(tableId, new Set(['id'])));
         cols.id.forEach((ref, i) => {
@@ -371,6 +382,7 @@
           if (tableId) {
             schema.get(tableId).add(cols.colId[i]);
             if (cols.type && cols.type[i]) (typeMap[tableId] = typeMap[tableId] || {})[cols.colId[i]] = String(cols.type[i]);
+            if (cols.visibleCol && cols.visibleCol[i] && colIdByRef.get(cols.visibleCol[i])) (visible[tableId] = visible[tableId] || {})[cols.colId[i]] = colIdByRef.get(cols.visibleCol[i]);
             if (cols.widgetOptions && /^Choice/.test(String(cols.type && cols.type[i]))) (choiceMap[tableId] = choiceMap[tableId] || {})[cols.colId[i]] = String(cols.widgetOptions[i] || '');
             if (cols.isFormula && cols.isFormula[i] && cols.formula && String(cols.formula[i] || '').trim()) (formulas[tableId] = formulas[tableId] || {})[cols.colId[i]] = true;
           }
@@ -383,6 +395,7 @@
         columnTypeMap = typeMap;
         choiceOptionsMap = choiceMap;
         formulaMap = formulas;
+        visibleMap = visible;
         knownSchema.clear(); seenColumns.clear(); // le schéma lu fait foi
         displayChecked.clear();
         conversionTried.clear();
@@ -393,6 +406,7 @@
         columnTypeMap = null;
         choiceOptionsMap = null;
         formulaMap = null;
+        visibleMap = null;
         knownSchema.clear(); seenColumns.clear(); // schéma illisible : retour aux vérifications d'origine
         conversionTried.clear();
       }
