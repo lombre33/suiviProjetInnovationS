@@ -463,10 +463,11 @@
     return numbered.map.get(row.key) || 0;
   };
 
-  function rowMatches(row) { return rowMatchesExcept(row, null); }
+  function rowMatches(row) { return rowMatchesFilter(row, state.filter, null); }
   // `except` : la colonne dont on dresse la liste de valeurs (son propre filtre ne compte pas, sinon les valeurs masquées disparaîtraient de la liste qui permet de les remettre).
-  function rowMatchesExcept(row, except) {
-    const f = state.filter;
+  const rowMatchesExcept = (row, except) => rowMatchesFilter(row, state.filter, except);
+  // `f` : la puce (Tous, À régler…). Le même test sert à la liste et aux nombres des puces : ce que la puce annonce est ce qu'elle montre.
+  function rowMatchesFilter(row, f, except) {
     if (!colPass(row, except)) return false;
     // Chaque projet est dans une seule case (comme les compteurs) : « À régler » = au moins une anomalie ; Ajouts, Modifications, Inchangés = les projets prêts ; Écartés.
     if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
@@ -482,6 +483,26 @@
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
     const entry = row.entry;
     return L.normalize([entry.name, row.cells.name.v, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
+  }
+
+  function chipCounts() {
+    const counts = {};
+    FILTERS.forEach(([id]) => { counts[id] = state.table.rows.filter(row => rowMatchesFilter(row, id, null)).length; });
+    return counts;
+  }
+  // Les filtres d'affichage en cours, en clair (financeur, colonnes, recherche) : de quoi expliquer un tableau vide ou un nombre qui baisse.
+  function displayFilterParts() {
+    const parts = [];
+    if (state.bailleurFilter) parts.push(`financeur « ${state.bailleurFilter} »`);
+    const n = colFilterCount();
+    if (n) parts.push(plural(n, 'filtre de colonne', 'filtres de colonnes'));
+    if (state.search.trim()) parts.push(`recherche « ${state.search.trim()} »`);
+    return parts;
+  }
+  function clearDisplayFilters() {
+    state.bailleurFilter = ''; state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null;
+    try { localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué */ }
+    saveView(); render();
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -775,8 +796,18 @@
     const t = state.table;
     // Après un import validé, un nouvel envoi du script ramène TOUS les projets : ceux qui n'ont aucune différence avec Grist (« Inchangés ») ne sont plus proposés d'office
     // (30/11/2026, Antoine) ; la première puce devient « À voir » (tout sauf eux) et ils restent un clic plus loin (puce « Inchangés »), ou trouvés par la recherche.
-    const counts = { all: t.projects - t.okSame, todo: t.todo, later: t.later, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
-    const chips = FILTERS.filter(([id]) => id !== 'later' || t.later || state.filter === 'later').map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${id === 'all' && t.okSame ? ` title="${esc(`Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)`)}"` : ''}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
+    // 04/12/2026 (Antoine : « Modifications dit 3 mais aucun projet listé » : le filtre Financeur cachait les 3) : le nombre d'une puce est celui des projets qu'elle montre avec les filtres en cours (financeur,
+    // recherche, colonnes) ; sans filtre, c'est le compte du pied de page. Le pied de page, lui, compte toujours tout (ce qui s'écrit ne dépend pas de l'affichage).
+    const totals = { all: t.projects - t.okSame, todo: t.todo, later: t.later, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
+    const counts = chipCounts(), filtered = displayFilterParts();
+    const chipTitle = id => {
+      const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
+      const hidden = (totals[id] || 0) - (counts[id] || 0);
+      const cut = filtered.length && hidden > 0 ? `${plural(hidden, 'projet masqué', 'projets masqués')} par : ${filtered.join(', ')}` : '';
+      const text = [tip, cut].filter(Boolean).join(' · ');
+      return text ? ` title="${esc(text)}"` : '';
+    };
+    const chips = FILTERS.filter(([id]) => id !== 'later' || t.later || state.filter === 'later').map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
       ${tabsHtml()}
@@ -1196,6 +1227,7 @@
     else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${row.parent.typeTag ? ' (' + row.parent.typeTag + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
     else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
+    if (row.noOpWhy) how += ` · écart non écrit : ${row.noOpWhy}`; // classé « Inchangé » parce que rien ne peut s'écrire
     // 01/12/2026 (Antoine : « si orange quelque part → à régler ») : la pastille dit la même chose que la puce « À régler » et le pied de page. Un projet qui a une case rouge ou orange est « À régler » ;
     // sa nature (ajout, modification, inchangé) passe dans la ligne du dessous.
     const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state) && !row.later;
@@ -1603,7 +1635,7 @@
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (colFilterCount() ? 'Aucun projet ne correspond aux filtres de colonnes. <button type="button" class="ih-link" data-ih-colclear-all>Effacer les filtres et le tri</button>' : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (displayFilterParts().length ? `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(displayFilterParts().join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>` : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 980 : 852) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
@@ -1650,12 +1682,30 @@
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
     const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
+    // 04/12/2026 (Antoine : « cette pop-up reste illisible » : un gros paragraphe d'énumérations) : la fenêtre montre l'essentiel d'un coup d'œil, des chiffres en tuiles (seulement ceux qui ne sont pas à zéro) et au plus
+    // quelques lignes courtes sur ce qui n'est PAS écrit ; l'ancien récapitulatif, mot pour mot, est dans « Voir le détail » (replié).
+    const tile = (n, one, many, warn, hint) => (n ? `<div class="ih-kpi${warn ? ' is-warn' : ''}"${hint ? ` title="${esc(hint)}"` : ''}><b>${n}</b> <span>${n > 1 ? many : one}</span></div>` : '');
+    const tiles = tile(c.projetsCrees, 'projet créé', 'projets créés') + tile(c.projetsLies, 'projet complété', 'projets complétés') + tile(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées') + tile(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')
+      + tile(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile(c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
+      + tile(c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile(c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
+      + tile(c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
+    const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
+    const lines = [
+      t.todo ? `<li class="is-bad"><b>${plural(t.todo, 'projet à régler', 'projets à régler')}</b> : ${t.todo > 1 ? 'non écrits' : 'non écrit'}, ${t.todo > 1 ? 'ils restent' : 'il reste'} dans le tableau</li>` : '',
+      t.later ? `<li class="is-later"><b>${plural(t.later, 'projet « plus tard »', 'projets « plus tard »')}</b> : ${t.later > 1 ? 'non écrits' : 'non écrit'}, mis de côté</li>` : '',
+      gaps ? `<li class="ih-info-inline">ⓘ ${gaps > 1 ? `${gaps} financeurs absents` : '1 financeur absent'} de Grands programmes : bailleur non noté</li>` : '',
+      statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
+    ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
     const note = state.flash || footNote();
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
       <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${t.ready} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
-      <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3><p class="ih-note">${recap}</p><p class="ih-muted">Le journal garde l'avant et l'après de chaque écriture : le lot s'annule.</p>
+      <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal ih-wm" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3>
+        <p class="ih-wm-head"><b>${plural(t.ready, 'projet prêt', 'projets prêts')}</b> · ${plural(plan.actionCount, 'action', 'actions')} dans Grist</p>
+        ${tiles ? `<div class="ih-kpis ih-wm-kpis">${tiles}</div>` : ''}${lines ? `<ul class="ih-wm-lines">${lines}</ul>` : ''}
+        <details class="ih-wm-detail" data-ih-box="write-detail"${state.openBoxes.has('write-detail') ? ' open' : ''}><summary>Voir le détail</summary><p class="ih-note">${recap}</p></details>
+        <p class="ih-muted">Rien n'est écrit avant ton clic. Le journal permet d'annuler le lot.</p>
         <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
         <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
   }
@@ -2746,6 +2796,7 @@
       if (target.closest('[data-ih-colclear]')) { keepColPop(() => clearColView(col)); return; }
     }
     if (target.closest('[data-ih-colclear-all]')) { clearColView(null); return; }
+    if (target.closest('[data-ih-clear-filters]')) { clearDisplayFilters(); return; }
     if (target.classList && target.classList.contains('ih-modal-back')) { closeWriteModal(); return; }
     if (target.tagName === 'OPTION' && target.closest('.ih-edit') && global.SearchSelect) {
       // « Autre projet… » / « Créer une ligne fille… » choisi à la souris : la liste qui apparaît a son champ de recherche, prêt à taper.

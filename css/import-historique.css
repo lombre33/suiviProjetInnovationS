@@ -526,3 +526,20 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-colpop-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:11.5px; }
 .ih-colview { white-space:normal; text-align:left; }
 .ih-colpop-foot .ih-link { white-space:nowrap; }
+
+/* Fenêtre « Écrire dans Grist » (04/12/2026, Antoine : « cette pop-up reste illisible ») : une phrase d'accroche, des chiffres en tuiles (seulement ceux qui ne sont pas à zéro), au plus quelques lignes courtes
+   sur ce qui n'est pas écrit ; l'ancien récapitulatif, mot pour mot, est replié dans « Voir le détail ». */
+.ih-modal.ih-wm { width:min(560px,100%); }
+.ih-wm-head { font-size:15px; }
+.ih-wm-head b { font-weight:800; font-size:17px; }
+.ih-wm-kpis { margin:0; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:6px; }
+.ih-wm-kpis .ih-kpi { padding:6px 9px; }
+.ih-wm-kpis .ih-kpi.is-warn { border-color:var(--ih-maybe); background:var(--ih-maybe-soft); }
+.ih-wm-kpis .ih-kpi.is-warn b { color:var(--ih-maybe); }
+.ih-wm-lines { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; font-size:13px; }
+.ih-wm-lines .is-bad { color:var(--ih-bad); }
+.ih-wm-lines .is-later { color:#6d4aad; }
+.ih-wm-detail { font-size:12.5px; }
+.ih-wm-detail summary { cursor:pointer; color:var(--accent); font-weight:700; }
+.ih-wm-detail .ih-note { margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-sunken); max-height:200px; overflow-y:auto; }
+
