@@ -164,6 +164,8 @@
     return {
       id: line.id, key: opeKey(line.N_OPE), code: text(line.N_OPE), libelle: text(line.N_OPE_LibelleOperation), CP: lineCP(line), AE: num(line.Consomme_AE),
       attAE, hasAttAE: attAE > 0, attYears, bailleurs: choiceList(line.Bailleur),
+      // Disponible d'UB Invest (AE et CP) : lu par le contrôle de gestion (positionné retrouvé = consommé + disponible, 04/12/2026).
+      dispoAE: num(line.Disponible_AE), dispoCP: num(line.Disponible_CP), hasDispo: Object.prototype.hasOwnProperty.call(line, 'Disponible_AE'), hasConso: num(line.Consomme_AE) > 0 || lineCP(line) > 0 || num(line.Disponible_AE) > 0 || num(line.Disponible_CP) > 0, // des montants d'UB Invest sont là (un 0 partout = rien lu : pas un positionné nul)
       // Date de fin de l'OPE (Antoine, 01/12/2026 : le Dashboard prend la fin de l'OPE) : colonne `Date_fin_OPE`, à écrire par l'import UB Invest ; '' tant qu'elle n'existe pas.
       end: isoDate(line.Date_fin_OPE)
     };
@@ -743,7 +745,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

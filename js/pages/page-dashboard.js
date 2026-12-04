@@ -21,7 +21,7 @@
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   const PREFS_COLUMNS = [
     { id: 'Dash_annees', type: 'Text' }, { id: 'Dash_programmes', type: 'Text' }, { id: 'Dash_statuts', type: 'Text' },
-    { id: 'Dash_recherche', type: 'Text' }, { id: 'Dash_mesure', type: 'Text' }, { id: 'Dash_graphiques', type: 'Text' }, { id: 'Dash_moteur', type: 'Text' }, { id: 'Dash_bailleurs', type: 'Text' }, { id: 'Dash_regroupement', type: 'Text' }, { id: 'Dash_reattributions', type: 'Text' }, { id: 'Dash_horizon', type: 'Text' }
+    { id: 'Dash_recherche', type: 'Text' }, { id: 'Dash_mesure', type: 'Text' }, { id: 'Dash_graphiques', type: 'Text' }, { id: 'Dash_moteur', type: 'Text' }, { id: 'Dash_bailleurs', type: 'Text' }, { id: 'Dash_ub_totaux', type: 'Text' }, { id: 'Dash_regroupement', type: 'Text' }, { id: 'Dash_reattributions', type: 'Text' }, { id: 'Dash_horizon', type: 'Text' }
   ];
   const EXPENSES_TABLE = 'Depenses_OPE';
   // Export FD02 « Consommation détaillée des AE », une ligne par objet de gestion. Code_operation = Lignes_OPE.N_OPE.
@@ -49,7 +49,8 @@
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
     expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
-    alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
+    alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
+    ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
   });
   let model = null;
   let alerts = null;
@@ -59,7 +60,7 @@
   let waitingCache = null; // projets en attente dans l'import (ImportWaitingLogic), recalculés seulement quand une donnée change
 
   function resetState() {
-    Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 });
+    Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, ubTotals: { inn: {}, idex: {} } });
     model = null; alerts = null; control = null; datasetCache = null; waitingCache = null;
     dropBi(); biFailure = null;
     clearTimeout(statusRefresh); statusRefresh = null;
@@ -787,6 +788,7 @@
     const more = gaps.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${gaps.length - 8} autres`}</button>` : '';
     return `<div class="db-asum is-gap"><div><div class="db-asl">Écart cumulé (OPE différentes)</div><div class="db-asv">${esc(L.eur(c.diffTotal))}</div></div><div class="db-asr"><span>OPE à vérifier</span><b>${gaps.length}</b></div><div class="db-asr"><span>OPE égales</span><b>${c.counts.ok}</b></div></div>` +
       `<p class="db-aleg">Attribué AE de l'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>) comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets, ${c.counts.noattrib} avec du consommé et aucun attribué.</p>` +
+      '<button type="button" class="db-linkbtn db-ctrl-open" data-db-control-open title="Page dédiée : chaîne de l\'attribué au payé, huit cas à repérer, tableau par N° OPE">Ouvrir le contrôle de gestion (Alt+Maj+G)</button>' +
       (shown.map(ecartCard).join('') || '<div class="db-aempty">Les montants de toutes les OPE concordent.</div>') + more;
   }
   function renderAlerts() {
@@ -871,7 +873,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -886,6 +888,9 @@
       state.alertsMore = !state.alertsMore; renderAlerts();
     } else if (target.dataset.dbOpeOpen !== undefined) {
       if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.dataset.dbOpeOpen), () => render());
+    } else if (target.dataset.dbControlOpen !== undefined) {
+      setAlertsOpen(false);
+      if (global.ControlGestionPage && ControlGestionPage.open) ControlGestionPage.open();
     } else if (target.dataset.dbImportOpen !== undefined) {
       setAlertsOpen(false);
       if (global.ImportHistoriquePage && ImportHistoriquePage.open) ImportHistoriquePage.open();
@@ -945,6 +950,21 @@
     else { if (idx && !inn) return; state.idex = !idx; }
     render(); persist();
   }
+  // Financeur de la page « Contrôle de gestion » (04/12/2026) : les mêmes puces que le Dashboard, retenues par personne (Dash_bailleurs) ; 'inn' (défaut), 'idex' ou 'both'.
+  const bailleurMode = () => (state.idex ? (state.innovations !== false ? 'both' : 'idex') : 'inn');
+  function setBailleurs(mode) {
+    state.innovations = mode !== 'idex'; state.idex = mode === 'idex' || mode === 'both';
+    render(); persist();
+  }
+  // Totaux d'UB Invest saisis dans le contrôle de gestion : { inn: { année: montant }, idex: { … } }, un montant null efface l'année. Rien n'est redessiné ici.
+  const getUbTotals = () => state.ubTotals;
+  function setUbTotal(who, year, value) {
+    const key = who === 'idex' ? 'idex' : 'inn';
+    if (!state.ubTotals || typeof state.ubTotals !== 'object') state.ubTotals = { inn: {}, idex: {} };
+    if (value === null || value === undefined || !Number.isFinite(Number(value))) delete state.ubTotals[key][Number(year)];
+    else state.ubTotals[key][Number(year)] = Number(value);
+    persist();
+  }
   // Filtres d'une OPE : réécrit seulement les blocs (le champ reste actif pendant la frappe).
   function setOpeFilter(key, patch, blocksOnly) {
     state.opeFilters.set(key, Object.assign({}, opeFilter(key), patch));
@@ -980,6 +1000,7 @@
     state.groupBy = text(row.Dash_regroupement) === 'programme' ? 'programme' : 'axe'; // axe › action › projet par défaut
     state.reattrib = text(row.Dash_reattributions) === 'flat' ? 'flat' : 'group';  // réattributions sous leur projet par défaut
     state.alertsHorizon = [3, 12].includes(Number(text(row.Dash_horizon))) ? Number(text(row.Dash_horizon)) : 6; // échéances : 6 mois par défaut
+    state.ubTotals = global.ControlGestionLogic ? global.ControlGestionLogic.cleanUbTotals(text(row.Dash_ub_totaux)) : { inn: {}, idex: {} }; // JSON { inn: { 2023: montant }, idex: { … } }
   }
   async function loadDashboardUserPreferences() {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
@@ -1008,7 +1029,8 @@
       Dash_recherche: state.search, Dash_mesure: state.measure, Dash_graphiques: state.charts ? '1' : '', Dash_moteur: state.engine === 'maison' ? 'maison' : '',
       Dash_bailleurs: state.idex ? (state.innovations !== false ? 'les-deux' : 'idex') : '',
       Dash_regroupement: state.groupBy === 'programme' ? 'programme' : '', Dash_reattributions: state.reattrib === 'flat' ? 'flat' : '',
-      Dash_horizon: state.alertsHorizon === 6 ? '' : String(state.alertsHorizon)
+      Dash_horizon: state.alertsHorizon === 6 ? '' : String(state.alertsHorizon),
+      Dash_ub_totaux: global.ControlGestionLogic && global.ControlGestionLogic.hasUbTotals(state.ubTotals) ? JSON.stringify(state.ubTotals) : ''
     };
     try { await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, fields]]); }
     catch (err) { console.warn('Enregistrement des préférences Dashboard a échoué :', err.message); }
@@ -1090,6 +1112,6 @@
 
   global.renderDashboard = render;
   global.loadDashboardUserPreferences = loadDashboardUserPreferences;
-  global.DashboardPage = { state, render, loadExpenses, resetState, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
+  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);
