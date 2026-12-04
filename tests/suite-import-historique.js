@@ -166,6 +166,34 @@
       ['annees', 'disponible', 'cp-ae', 'parts', 'financeurs', 'dates'].forEach(check => assertTrue(checks.includes(check), 'écart « ' + check + ' » signalé'));
     });
 
+    it('disponible (04/12/2026) : « 5 840 » alors que 75 000 attribués et consommés = positionné − consommé côté UB Invest ; un seul écart AE et CP, avec le positionné déduit', function () {
+      const base = { _key: 'a', Projet: 'P1', Financeur: 'InnovationS', N_OPE: 'OPE-2024-0427', Montant_attribue: 75000, Consomme_AE: 75000, Consomme_CP: 75000, Disponible_AE: 5840, Disponible_CP: 5840 };
+      const flat = text => text.replace(/[\u00a0\u202f]/g, ' ');
+      const issues = L().checkLines([base]).filter(issue => issue.check === 'disponible');
+      assertEqual(issues.length, 1, 'AE et CP identiques : un seul écart, pas deux');
+      assertEqual(issues[0].level, 'warn');
+      assertEqual(issues[0].ope, 'OPE-2024-0427');
+      const message = flat(issues[0].message);
+      assertIncludes(message, 'Disponible AE et CP 5 840 ≠ attribué − consommé (0)');
+      assertIncludes(message, 'positionné d\'UB Invest (positionné − consommé)');
+      assertIncludes(message, '80 840 positionnés pour 75 000 attribués');
+      // AE et CP qui ne s'écartent pas pareil : un écart par ligne.
+      const two = L().checkLines([Object.assign({}, base, { Disponible_CP: 100 })]).filter(issue => issue.check === 'disponible').map(issue => flat(issue.message));
+      assertEqual(two.length, 2);
+      assertTrue(two[0].startsWith('Disponible AE 5 840') && two[1].startsWith('Disponible CP 100'), 'AE puis CP');
+      // Disponible = attribué − consommé : rien.
+      assertEqual(L().checkLines([Object.assign({}, base, { Consomme_AE: 70000, Consomme_CP: 70000, Disponible_AE: 5000, Disponible_CP: 5000 })]).filter(issue => issue.check === 'disponible').length, 0);
+    });
+
+    it('disponible : le consommé et le disponible valent pour tout le N° OPE, on les compare à l\'attribué de toutes ses lignes (deux financeurs = deux lignes), une fois par OPE', function () {
+      const common = { Projet: 'P1', N_OPE: 'OPE-2023-0015', Consomme_AE: 75000, Consomme_CP: 75000, Disponible_AE: 0, Disponible_CP: 0 };
+      const lines = [Object.assign({ _key: 'a', Financeur: 'InnovationS', Montant_attribue: 40000 }, common), Object.assign({ _key: 'b', Financeur: 'IdEx', Montant_attribue: 35000 }, common)];
+      assertEqual(L().checkLines(lines).filter(issue => issue.check === 'disponible').length, 0, '40 000 + 35 000 = 75 000 : aucun écart (chaque ligne seule en aurait signalé un)');
+      const gap = L().checkLines(lines.map(line => Object.assign({}, line, { Disponible_AE: 15000, Disponible_CP: 15000 }))).filter(issue => issue.check === 'disponible');
+      assertEqual(gap.length, 1, 'un écart pour l\'OPE, pas un par ligne');
+      assertIncludes(gap[0].message.replace(/[\u00a0\u202f]/g, ' '), '90 000 positionnés pour 75 000 attribués');
+    });
+
     it('une ligne sans nom de projet est une erreur qui exclut la ligne ; un N° OPE partagé par deux projets est une simple information (OPE RH)', function () {
       const issues = L().checkLines([{ _key: 'a', N_OPE: 'A', Projet: '' }, { _key: 'b', N_OPE: 'B', Projet: 'P1' }, { _key: 'c', N_OPE: 'B', Projet: 'P2', Financeur: 'Z' }]);
       assertTrue(issues.some(i => i.check === 'projet-vide' && i.level === 'error'));
