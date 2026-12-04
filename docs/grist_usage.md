@@ -1109,7 +1109,9 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   - **Attribué lu sur la ligne OPE (décision d'Antoine du 01/12/2026 : « on bascule sur la lecture de l'attribué depuis la ligne OPE avec un module dédié de contrôle de gestion pour
     relever les écarts et incohérences »)** : le Dashboard (liste, totaux, volets, graphiques, tuiles Grist-BI) et les alertes affichent par défaut l'attribué des lignes OPE d'une OPE de
     projet quand **toutes** ses lignes portent un `Montant_attribue` (total) : par année `Attribue_2023…2026` (`DashboardLogic.resolveOpeAmounts`, `attSource: 'ope'`) ; sinon le budget saisi du
-    projet en repli (`attSource: 'projet'`, dit dans la bulle du montant). Le saisi reste disponible (`entry.typed`) pour le contrôle. Une **ligne partagée** (réattribution, OPE RH) porte
+    projet en repli (`attSource: 'projet'`, dit dans la bulle du montant). **Total complet (04/12/2026, OPE-2023-0015 d'Antoine : 332 000 € attribués dont 174 000 € en 2022, le Dashboard affichait 158 000 € et 158 %)** : ce qui n'est pas
+    dans 2023-2026 (`Montant_attribue` − somme des `Attribue_2023…2026` de la ligne, donc 2022 et avant, ou après 2026) est rangé dans la puce **« Sans année »**, comme le consommé cumulé de la ligne : le total « toutes années » est
+    celui de la ligne (la puce apparaît dès qu'une OPE a un tel reste) ; une année choisie ne montre que l'attribué de cette année. Le saisi reste disponible (`entry.typed`) pour le contrôle. Une **ligne partagée** (réattribution, OPE RH) porte
     l'attribué de toute l'OPE sur **un seul projet, le même que pour son consommé** (le premier sans parent) : les autres projets qui la portent affichent 0 pour elle (« compris dans
     l'attribué de l'OPE », `shared`), le total du groupe n'ajoute donc pas le complément saisi sur la réattribution ; ces projets restent listés même sans montant dans l'année choisie.
     UB Invest ne répartit pas l'attribué par masse (M10/M20/M30) : les blocs par masse du volet d'une OPE lue sur la ligne n'affichent que le consommé. Les alertes lisent le même attribué
@@ -1132,6 +1134,12 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     **liste de références vers `Grands_Programmes`** (Grist rend des identifiants) : le Dashboard lit la table `Grands_Programmes` (colonne `Nom`, à l'ouverture, avec les dépenses)
     et remplace les identifiants par les noms avant tout calcul (`withBailleurNames`) ; un identifiant introuvable (table illisible) est ignoré, jamais pris pour « Idex ». Les valeurs
     déjà textuelles (ancienne colonne de choix) passent telles quelles. Une OPE InnovationS + Idex reste côté InnovationS (la part Idex n'est pas séparable).
+  - **Axe et actions en références (04/12/2026, bug du « 11 » vu par Antoine)** : `Programmes.Axe_InnovationS` et `Actions_InnovationS` sont des colonnes de choix à l'origine ; converties en références, Grist rend des
+    identifiants. Le Dashboard lit alors la table cible (`CoreGrist.refDisplay(table, colonne)` : table et « colonne à afficher » lues dans `_grist_Tables_column`, `visibleCol`) avec les dépenses et affiche le nom
+    (`DashboardLogic.refNameMap` : colonne affichée, sinon une colonne de nom usuelle `Nom`, `Libellé`, `Titre`…, sinon la première colonne texte) ; une table cible illisible donne « #11 », jamais « 11 » nu. Choix texte : inchangé.
+  - **Dates de l'OPE sur sa ligne (04/12/2026, Antoine)** : à droite du numéro, « début → fin » ; début = date de l'instance du projet (`Instance_ratache_date`, ou décision initiale), fin = `Lignes_OPE.Date_fin_OPE` (la plus tardive
+    des lignes de l'OPE). Rien n'est affiché sans date. Au survol de la fin, une bulle donne l'**historique des changements** (« date posée au… », « 31/12/2025 → 31/12/2026 (prolongation de 365 jours) ») relu dans `Import_Journal`
+    (lignes `Lignes_OPE` dont `Apres` contient `Date_fin_OPE`, `Avant` = la valeur d'avant ; un lot annulé ne compte pas ; `DashboardLogic.endHistory`) ; journal illisible = pas d'historique. Aucune hauteur de plus.
   - **Pourcentages en orange** (01/12/2026, Antoine : « si CP > AE, c'est une alerte en orange dans les pourcentages, y compris si AE est à 0 ») : quand le consommé (CP, ou AE selon la
     mesure choisie) dépasse l'attribué affiché de plus de 1 €, le pourcentage prend une pastille orange (jetons `--warning*`) avec une bulle qui donne les deux montants : lignes de la
     liste à tous les niveaux (volet, projet, OPE), ligne « Total », pourcentage du bloc de totaux et des graphiques (sauf le groupe « Sans année », cumul depuis l'origine sans attribué).

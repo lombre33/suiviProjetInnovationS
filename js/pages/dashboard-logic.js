@@ -87,6 +87,41 @@
     const list = Array.isArray(value) ? (value[0] === 'L' ? value.slice(1) : value) : (typeof value === 'string' && value.trim() ? value.split(',') : []);
     return list.map(text).filter(Boolean);
   }
+  // Historique de la date de fin d'une OPE (Antoine, 04/12/2026 : « au passage de la souris sur la date de fin on voit l'historique, s'il y a eu des prolongations ») : l'import UB Invest
+  // écrit `Lignes_OPE.Date_fin_OPE` seulement quand elle change et note chaque écriture dans Import_Journal (`Apres` = champs écrits, `Avant` = valeurs d'avant, JSON). On relit ce
+  // journal : { identifiant de ligne OPE → [{ at, from, to, created }] } du plus ancien au plus récent ; un lot annulé ne compte pas.
+  function endHistory(journalRows) {
+    const byLine = new Map();
+    (journalRows || []).forEach(row => {
+      if (!row || row.Table_modifiee !== 'Lignes_OPE' || row.Annule || !Number(row.Ligne)) return;
+      let after = null, before = null;
+      try { after = JSON.parse(row.Apres || 'null'); before = JSON.parse(row.Avant || 'null'); } catch (err) { return; }
+      if (!after || typeof after !== 'object' || !('Date_fin_OPE' in after)) return;
+      const to = isoDate(after.Date_fin_OPE), from = before && typeof before === 'object' ? isoDate(before.Date_fin_OPE) : '';
+      if (!to && !from) return;
+      const list = byLine.get(Number(row.Ligne)) || [];
+      list.push({ at: text(row.Horodatage), from, to, created: row.Operation === 'ajout' || !from });
+      byLine.set(Number(row.Ligne), list);
+    });
+    byLine.forEach(list => list.sort((a, b) => a.at.localeCompare(b.at)));
+    return byLine;
+  }
+  // Axe et actions d'un programme : colonnes de choix à l'origine, mais Grist rend des IDENTIFIANTS dès qu'elles sont converties en références (« 11 » au lieu du nom de l'action,
+  // Antoine 04/12/2026). `names` = { identifiant → nom } lu dans la table cible (colonne affichée) ; un nombre sans nom connu s'affiche « #11 », jamais « 11 » nu.
+  const refItems = value => (Array.isArray(value) ? (value[0] === 'L' ? value.slice(1) : value) : (typeof value === 'string' ? value.split(',') : (value == null || value === 0 ? [] : [value])));
+  function namesOf(value, names) {
+    return refItems(value).map(item => (typeof item === 'number' ? ((names && names.get(item)) || (item ? `#${item}` : '')) : text(item))).filter(Boolean);
+  }
+  // Nom d'une ligne de la table cible : la colonne affichée réglée dans Grist ; à défaut une colonne de nom usuelle, puis la première colonne texte.
+  const NAME_COLUMNS = ['Nom', 'Name', 'Libelle', 'Libellé', 'Titre', 'Action', 'Actions', 'Axe', 'Label', 'Acronyme', 'Programme'];
+  function refRowName(row, column) {
+    if (column && row[column] != null && text(row[column])) return text(row[column]);
+    const known = NAME_COLUMNS.find(col => row[col] != null && typeof row[col] === 'string' && text(row[col]));
+    if (known) return text(row[known]);
+    const first = Object.keys(row).find(key => !/^(id|manualSort|gristHelper_)/.test(key) && typeof row[key] === 'string' && text(row[key]));
+    return first ? text(row[first]) : '';
+  }
+  const refNameMap = (rows, column) => new Map((rows || []).map(row => [Number(row.id), refRowName(row, column)]).filter(([id, name]) => id && name));
   const NO_AXE = 'Sans axe renseigné';
   const NO_ACTION = 'Sans action renseignée';
   // Bailleur d'une OPE : vide ou InnovationS → 'inn', tout le reste (Idex, autre bailleur) → 'idx'.
@@ -246,6 +281,9 @@
         mine.forEach(line => seen.add(line.id));
         const att = {};
         YEARS.forEach(year => { att[year] = mine.reduce((sum, line) => sum + (line.attYears[year] || 0), 0); });
+        // Le reste de l'attribué de la ligne, hors 2023-2026 (2022 et avant, ou après 2026) : rangé dans « Sans année », comme le consommé cumulé de la ligne. Sans lui, un projet
+        // qui a reçu 174 000 € en 2022 sur 332 000 € affichait 158 000 € attribués pour 249 748 € consommés : 158 % au lieu de 75 % (Antoine, 04/12/2026).
+        att[NO_YEAR] = mine.reduce((sum, line) => sum + Math.max(0, line.attAE - YEARS.reduce((total, year) => total + (line.attYears[year] || 0), 0)), 0);
         entry.att = att;
         entry.budget = mine.reduce((sum, line) => sum + line.attAE, 0);
         entry.attMasse = null;
@@ -255,7 +293,7 @@
       });
       if (!fromOpe) return;
       const att = {};
-      YEARS.forEach(year => { att[year] = project.opes.reduce((sum, entry) => sum + (entry.att[year] || 0), 0); });
+      YEARS.concat([NO_YEAR]).forEach(year => { att[year] = project.opes.reduce((sum, entry) => sum + (entry.att[year] || 0), 0); });
       project.att = att;
     });
   }
@@ -275,10 +313,12 @@
       return Object.assign({}, line, { Bailleur: ['L'].concat(items.map(item => (typeof item === 'number' ? names.get(item) : item)).filter(Boolean)) });
     });
   }
-  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [] } = {}) {
+  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {} } = {}) {
     const lignes = withBailleurNames(rawLignes, grandsProgrammes);
-    const programmeInfo = new Map(programmes.map(row => [row.id, { label: text(row.Programme), axe: text(row.Axe_InnovationS), actions: choiceList(row.Actions_InnovationS) }]));
-    const axeAvailable = programmes.some(row => text(row.Axe_InnovationS) || choiceList(row.Actions_InnovationS).length);
+    const axeOf = row => (typeof row.Axe_InnovationS === 'string' ? text(row.Axe_InnovationS) : (namesOf(row.Axe_InnovationS, refNames.Axe_InnovationS)[0] || ''));
+    const actionsOf = row => namesOf(row.Actions_InnovationS, refNames.Actions_InnovationS);
+    const programmeInfo = new Map(programmes.map(row => [row.id, { label: text(row.Programme), axe: axeOf(row), actions: actionsOf(row) }]));
+    const axeAvailable = programmes.some(row => axeOf(row) || actionsOf(row).length);
     const ligneById = new Map(lignes.map(row => [row.id, row]));
     const opeOwner = new Map(); // code opération normalisé → projet (le premier qui le porte)
     const projects = projets.map(row => {
@@ -407,7 +447,7 @@
   function compute(dataset, rawState, statusChoices) {
     const state = Object.assign(defaultState(), rawState || {});
     const measure = MEASURES.includes(state.measure) ? state.measure : 'CP';
-    const hasNoYear = dataset.projects.some(project => project.cons[measure][NO_YEAR] > 0);
+    const hasNoYear = dataset.projects.some(project => project.cons[measure][NO_YEAR] > 0 || project.att[NO_YEAR] > 0);
     const availableYears = hasNoYear ? YEARS.concat([NO_YEAR]) : YEARS.slice();
     const picked = Array.isArray(state.years) ? state.years.filter(year => availableYears.includes(year)) : [];
     const selYears = picked.length ? picked : availableYears;
@@ -425,7 +465,7 @@
       const excluded = project.opes.length - opes.length;
       if (!excluded) return { att: project.att, cons: project.cons, expenses: project.expenses, undetailedCP: project.undetailedCP, opes, excluded: 0 };
       const att = {}, cons = { CP: {}, AE: {} };
-      YEARS.forEach(year => { att[year] = opes.reduce((sum, ope) => sum + (ope.att[year] || 0), 0); });
+      YEARS.concat([NO_YEAR]).forEach(year => { att[year] = opes.reduce((sum, ope) => sum + (ope.att[year] || 0), 0); });
       MEASURES.forEach(measure => YEARS.concat([NO_YEAR]).forEach(year => { cons[measure][year] = opes.reduce((sum, ope) => sum + (ope.cons[measure][year] || 0), 0); }));
       const keys = new Set();
       opes.forEach(ope => ope.keys.forEach(key => keys.add(key)));
@@ -502,7 +542,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -650,7 +690,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

@@ -36,13 +36,61 @@
       assertTrue(model.kpi.pctN < 101, 'on lit 100 %, pas 12 487 %');
     });
 
-    it('par année : Attribue_2023…2026 de la ligne, pas les colonnes budget saisies ; hors bilan (2022, 2027+) rien n\'est compté dans les années', function () {
+    it('OPE-2023-0015 (Antoine, 04/12/2026) : 332 000 € attribués dont 174 000 € en 2022 ; le total affiché est celui de la ligne (332 000 €, 75 %), pas 158 000 € (158 %)', function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-2023-0015', totalCPConsomme: 249748, Consomme_AE: 249748, Montant_attribue: 332000, Attribue_2022: 174000, Attribue_2023: 0, Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }];
+      const projets = [p(1, 'TECHNICIEN', { Ligne_OPE: ['L', 1] })];
+      const all = run(projets, lignes, { years: null });
+      assertEqual(all.kpi.att, 332000, 'le total de la ligne : 2022 compris (rangé dans « Sans année »)');
+      assertEqual(all.kpi.cons, 249748);
+      assertEqual(all.kpi.pct, '75 %');
+      assertEqual(find(all, 'TECHNICIEN').att, 332000);
+      assertTrue(all.years.includes(L().NO_YEAR), 'la puce « Sans année » est proposée : elle porte l\'attribué hors 2023-2026');
+      assertEqual(run(projets, lignes, { years: [2026] }).kpi.att, 74000, 'une année choisie : l\'attribué de cette année');
+      const rest = run(projets, lignes, { years: [L().NO_YEAR] });
+      assertEqual(rest.kpi.att, 174000, '« Sans année » : le reste de l\'attribué (2022)');
+      assertEqual(rest.kpi.cons, 249748, 'et le consommé cumulé de la ligne');
+      assertEqual(build(projets, lignes).projects[0].opes[0].budget, 332000, 'alertes : même total que le Dashboard');
+    });
+
+    it('historique de la date de fin d\'une OPE : relu dans Import_Journal (posée puis prolongée) ; lot annulé, autre table ou autre colonne ne comptent pas', function () {
+      const row = (extra) => Object.assign({ Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'modif', Annule: false, Avant: 'null' }, extra);
+      const journal = [
+        row({ Operation: 'ajout', Horodatage: '2026-10-01T08:00:00.000Z', Apres: JSON.stringify({ N_OPE: 'OPE-1', Date_fin_OPE: UTC(2025, 12, 31) }) }),
+        row({ Horodatage: '2026-12-01T09:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2026, 12, 31) }), Avant: JSON.stringify({ Date_fin_OPE: UTC(2025, 12, 31) }) }),
+        row({ Horodatage: '2026-12-02T09:00:00.000Z', Annule: true, Apres: JSON.stringify({ Date_fin_OPE: UTC(2027, 6, 30) }), Avant: JSON.stringify({ Date_fin_OPE: UTC(2026, 12, 31) }) }),
+        row({ Table_modifiee: 'Projets', Horodatage: '2026-12-03T09:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2030, 1, 1) }) }),
+        row({ Ligne: 2, Horodatage: '2026-12-03T09:00:00.000Z', Apres: JSON.stringify({ Montant_attribue: 10 }) }),
+        row({ Ligne: 3, Horodatage: '2026-12-03T09:00:00.000Z', Apres: 'pas du json' })
+      ];
+      const history = L().endHistory(journal);
+      assertDeepEqual(Array.from(history.keys()), [1], 'seule la ligne dont la date de fin a été écrite');
+      assertEqual(history.get(1).length, 2, 'le lot annulé et l\'autre table ne comptent pas');
+      assertDeepEqual(history.get(1)[0], { at: '2026-10-01T08:00:00.000Z', from: '', to: '2025-12-31', created: true });
+      assertDeepEqual(history.get(1)[1], { at: '2026-12-01T09:00:00.000Z', from: '2025-12-31', to: '2026-12-31', created: false });
+      assertEqual(L().endHistory(null).size, 0);
+    });
+
+    it('axe et actions d\'un programme converties en références : le nom de la ligne cible, jamais l\'identifiant (« 11 », Antoine 04/12/2026)', function () {
+      const names = { Actions_InnovationS: L().refNameMap([{ id: 11, Nom: 'Ateliers', Autre: 'x' }, { id: 12, Nom: 'Lieux' }], 'Nom'), Axe_InnovationS: L().refNameMap([{ id: 3, Titre: 'Tiers lieux' }], '') };
+      const programmes = [{ id: 1, Programme: 'Tiers lieux InnovationS', Axe_InnovationS: 3, Actions_InnovationS: ['L', 11, 12] }];
+      const data = L().buildDataset({ projets: [p(1, 'A')], programmes, lignes: [], depenses: [], refNames: names });
+      assertEqual(data.projects[0].axe, 'Tiers lieux', 'axe : colonne affichée absente du réglage, colonne de nom usuelle (Titre)');
+      assertDeepEqual(data.projects[0].actions, ['Ateliers', 'Lieux']);
+      const unknown = L().buildDataset({ projets: [p(1, 'A')], programmes, lignes: [], depenses: [] });
+      assertDeepEqual(unknown.projects[0].actions, ['#11', '#12'], 'table cible illisible : « #11 », pas « 11 » nu');
+      const plain = L().buildDataset({ projets: [p(1, 'A')], programmes: [{ id: 1, Programme: 'P', Axe_InnovationS: 'Axe texte', Actions_InnovationS: ['L', 'Action 1'] }], lignes: [], depenses: [] });
+      assertEqual(plain.projects[0].axe, 'Axe texte', 'colonnes de choix : inchangé');
+      assertDeepEqual(plain.projects[0].actions, ['Action 1']);
+    });
+
+    it('par année : Attribue_2023…2026 de la ligne, pas les colonnes budget saisies ; le reste (2022, après 2026) est dans « Sans année » mais compte dans le total', function () {
       const lignes = [{ id: 1, N_OPE: 'OPE-1', totalCPConsomme: 0, Montant_attribue: 600000, Attribue_2022: 50000, Attribue_2024: 100000, Attribue_2026: 300000 }];
       const projets = [p(1, 'A', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 999, c2024_M10_Fonctionnement: 999 })];
       const data = build(projets, lignes);
       assertEqual(data.projects[0].att[2024], 100000);
       assertEqual(data.projects[0].att[2026], 300000);
       assertEqual(data.projects[0].att[2023], 0);
+      assertEqual(data.projects[0].att[L().NO_YEAR], 200000, '600 000 − (100 000 + 300 000) : 2022 et le reste, hors des années du tableau');
       assertEqual(data.projects[0].opes[0].budget, 600000, 'le total tous exercices vient de Montant_attribue');
       assertEqual(data.projects[0].opes[0].typed.budget, 1998, 'le saisi reste disponible pour le contrôle');
       assertEqual(data.projects[0].opes[0].attSource, 'ope');
@@ -159,13 +207,15 @@
     columns.forEach(col => { out[col] = rows.map(row => (row[col] === undefined ? null : row[col])); });
     return out;
   };
-  async function load(projets, lignes, depenses, years) {
+  async function load(projets, lignes, depenses, years, options) {
+    const opts = options || {};
     window.__mockSetTable('Projets', columnar(projets));
-    window.__mockSetTable('Programmes', columnar(PROGRAMMES));
+    window.__mockSetTable('Programmes', columnar(opts.programmes || PROGRAMMES));
+    Object.entries(opts.tables || {}).forEach(([name, rows]) => window.__mockSetTable(name, columnar(rows)));
     window.__mockSetTable('Lignes_OPE', columnar(lignes));
     window.__mockSetTable('Depenses_OPE', columnar(depenses || []));
-    window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
-    window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
+    window.__mockSetTable('_grist_Tables', opts.metaTables || { id: [1], tableId: ['Projets'] });
+    window.__mockSetTable('_grist_Tables_column', opts.metaColumns || { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
     await window.CoreGrist.loadColumnDescriptions();
     const tables = await window.CoreGrist.loadAllTables();
     Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
@@ -248,6 +298,37 @@
       assertTrue(!pp('PRESQUE').classList.contains('is-full') && !pp('PRESQUE').classList.contains('is-warn'), 'il manque 6 € : ni vert ni orange');
       assertTrue(L().isFull(5000, 5000) && !L().isFull(4994, 5000) && !L().isFull(0, 0) && !L().isFull(5001, 5000), 'isFull : exact au centime, attribué > 0');
       assertTrue(L().exceeds(1001, 1000) === false && L().exceeds(1002, 1000) === true && L().exceeds(0, 0) === false && L().exceeds(5, 0) === true, 'tolérance de 1 €, attribué à 0 compris');
+      unload();
+    });
+
+    it('la ligne OPE montre début (instance) et fin à droite du numéro ; au survol de la fin, l\'historique des prolongations', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-DATES', totalCPConsomme: 100, Montant_attribue: 1000, Attribue_2026: 1000, Date_fin_OPE: UTC(2026, 12, 31) }, { id: 2, N_OPE: 'OPE-SANS-DATE', totalCPConsomme: 0, Montant_attribue: 1000, Attribue_2026: 1000 }];
+      const projets = [p(1, 'DATES', { Ligne_OPE: ['L', 1], Instance_ratache_date: UTC(2024, 3, 1) }), p(2, 'SANSDATE', { Ligne_OPE: ['L', 2] })];
+      const journal = [
+        { id: 1, Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'ajout', Annule: false, Avant: 'null', Horodatage: '2026-10-01T08:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2025, 12, 31) }) },
+        { id: 2, Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'modif', Annule: false, Horodatage: '2026-12-01T09:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2026, 12, 31) }), Avant: JSON.stringify({ Date_fin_OPE: UTC(2025, 12, 31) }) }
+      ];
+      await load(projets, lignes, [], null, { tables: { Import_Journal: journal } });
+      click(prow('DATES').querySelector('[data-db-exp]'));
+      const row = prow('DATES').nextElementSibling.querySelector('.db-orow');
+      assertEqual(norm(row.querySelector('.db-odates').textContent), '01/03/2024 → 31/12/2026', 'début = date de l\'instance, fin = Date_fin_OPE');
+      const title = row.querySelector('.db-oend').title;
+      assertIncludes(title, 'Fin de l\'OPE : 31/12/2026');
+      assertIncludes(title, '01/10/2026 : date posée au 31/12/2025');
+      assertIncludes(title, '01/12/2026 : 31/12/2025 → 31/12/2026 (prolongation de 365 jours)');
+      click(prow('SANSDATE').querySelector('[data-db-exp]'));
+      assertEqual(prow('SANSDATE').nextElementSibling.querySelector('.db-odates'), null, 'ni instance ni fin : rien à montrer');
+      unload();
+    });
+
+    it('page : axe et actions en références, le nom s\'affiche (jamais « 11 »)', async function () {
+      const programmes = [{ id: 1, Programme: 'Tiers lieux InnovationS', Axe_InnovationS: 'Tiers lieux', Actions_InnovationS: ['L', 11] }];
+      const metaTables = { id: [1, 2], tableId: ['Programmes', 'Actions'] };
+      const metaColumns = { id: [1, 2, 3, 4], parentId: [1, 1, 2, 2], colId: ['Axe_InnovationS', 'Actions_InnovationS', 'Nom', 'Detail'], type: ['Choice', 'RefList:Actions', 'Text', 'Text'], widgetOptions: ['', '', '', ''], description: ['', '', '', ''], visibleCol: [0, 3, 0, 0] };
+      await load([p(1, 'A', { Ligne_OPE: ['L', 1] })], [{ id: 1, N_OPE: 'OPE-A', totalCPConsomme: 10, Montant_attribue: 100, Attribue_2026: 100 }], [], null, { programmes, metaTables, metaColumns, tables: { Actions: [{ id: 11, Nom: 'Ateliers de quartier', Detail: 'x' }] } });
+      const names = Array.from(list().querySelectorAll('.db-vhead .db-pn')).map(el => el.textContent);
+      assertTrue(names.includes('Ateliers de quartier'), 'le nom de l\'action : ' + names.join(' | '));
+      assertTrue(!names.includes('11') && !names.includes('#11'), 'jamais l\'identifiant');
       unload();
     });
 
