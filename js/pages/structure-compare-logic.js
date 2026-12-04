@@ -51,7 +51,8 @@
     let replayed = null;
     try { replayed = W.replay(input); } catch (err) { console.warn('Structure UB Invest : calcul impossible :', err); return out; }
     if (!replayed) return out;
-    const { IH, ctx, table, versions } = replayed;
+    const { IH, ctx, table, versions } = replayed, draftChoices = (replayed.draft && replayed.draft.decisions) || new Map();
+    const renamedTo = new Set((table.renames || []).map(item => item.to)); // programmes de Grist que le brouillon renomme comme l'export
 
     // --- Les projets de Grist, leurs familles et leurs lignes OPE ----------------------------------------------------------------------
     const byId = new Map(ctx.projects.map(project => [project.id, project]));
@@ -67,6 +68,12 @@
       const raw = ligne ? ligne[IH.BAILLEUR_COLUMN || 'Bailleur'] : null;
       const items = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
       return unique(items.map(item => (typeof item === 'number' ? (ctx.grands.byId.get(item) || {}).name : (typeof item === 'string' && item !== 'L' ? item : ''))).filter(Boolean));
+    };
+    // « Dans Grist, à vérifier » de l'import : la ligne de ce projet que l'export attribue à d'autres, avec le choix déjà fait (retirer / garder). Absente de cette liste, l'import ne propose rien pour elle.
+    const reviewOf = (projectId, ligneId) => {
+      const info = table.extras, project = info && info.projects ? info.projects.find(item => item.id === projectId) : null;
+      const line = project ? project.lines.find(item => item.ligneId === ligneId && !item.blocked) : null;
+      return line ? { decision: line.decision || '' } : null;
     };
     const labelsOfHolders = (ids, exclude) => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []).filter(id => !exclude || !exclude.has(id)).map(id => labelOf(byId.get(id))).filter(Boolean));
 
@@ -86,12 +93,16 @@
         project: mapped ? { id: mapped.id, label: mapped.label, name: mapped.name, type: mapped.typeTag || '', programme: programmeOfProject(mapped.id) } : null,
         family: family.size ? Array.from(family).map(id => ({ id, label: labelOf(byId.get(id)), type: (byId.get(id) || {}).typeTag || '' })) : [],
         candidates: status === 'ambiguous' || status === 'probable' ? (match.candidates || []).map(item => ({ id: item.id, label: item.label })) : [],
-        programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set()
+        programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set(),
+        // Ce que le brouillon de l'import dit déjà : projet à créer, cellule Programme déjà corrigée (un correctif déjà posé n'est plus à proposer).
+        planned: row.decision && row.decision.action === 'create' && row.decision.confirmed ? ((draftChoices.get(row.key) || {}).mode === 'new' ? 'chosen' : 'default') : '',
+        progEdited: !!(row.cells && row.cells.prog && row.cells.prog.edited), progCell: row.key + '|prog'
       };
       // Programme : inconnu de Grist, ou différent de celui du projet retrouvé.
       if (node.programme && ctx.programmeList.length) {
         const found = IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]);
-        if (!found.exact) node.programmeGap = { kind: 'inconnu', e: node.programme, g: node.project ? node.project.programme : '', suggestion: found.suggestion ? found.suggestion.label : '' };
+        if (!found.exact && renamedTo.has(node.programme)) node.programmeGap = null; // « renommer comme l'export » déjà posé : le programme sera connu à « Écrire »
+        else if (!found.exact) node.programmeGap = { kind: 'inconnu', e: node.programme, g: node.project ? node.project.programme : '', suggestion: found.suggestion ? found.suggestion.label : '', suggestionId: found.suggestion ? found.suggestion.id : 0 };
         else if (node.project && node.project.programme && found.item.label !== node.project.programme) node.programmeGap = { kind: 'different', e: found.item.label, g: node.project.programme, suggestion: '' };
         node.programmeKnown = !!found.exact;
       } else node.programmeKnown = true;
@@ -125,7 +136,7 @@
         // Le côté Dashboard de ce financement : la ligne OPE de Grist qui porte ce N° OPE (montant, bailleur noté, projet qui la porte), même quand elle n'est pas reliée à ce projet.
         const ligne = ids.length ? ctx.ligneById.get(ids[0]) : null;
         const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), linked: state === 'ok' } : null;
-        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared, grist });
+        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
       });
       // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
       if (root) {
@@ -142,7 +153,7 @@
       Array.from(group.family).forEach(id => codesOf(id).forEach(item => {
         if (group.keys.has(item.key) || seen.has(item.key)) return;
         seen.add(item.key);
-        extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), ligneId: item.ligneId, bailleurs: bailleurNamesOf(ctx.ligneById.get(item.ligneId)) });
+        extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), projectId: id, ligneId: item.ligneId, bailleurs: bailleurNamesOf(ctx.ligneById.get(item.ligneId)), review: reviewOf(id, item.ligneId) });
       }));
       if (extra.length) group.nodes[0].extraOpes = extra; // portés par le premier dossier de la famille (les autres ne les répètent pas)
     });
@@ -158,28 +169,45 @@
     // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
     // Trois sortes : « auto » = l'import le règle tout seul à « Écrire » une fois le dossier rapproché (rien à décider) ; « choice » = un choix à faire dans l'import (la review
     // le propose déjà) ; « manual » = hors de l'import, à faire à la main dans Grist. Chaque correctif nomme le geste de l'import, pour que l'outil de review le retrouve.
+    // Un correctif de choix peut se poser au brouillon de l'import (Antoine, 04/12/2026 : « proposer un correctif, posé au brouillon ») : `acts` = les boutons, chacun une `change` que `applyAct` rejoue
+    // sur les choix de l'import (aucune écriture dans Grist, annulable avec Ctrl+Z dans l'import) ; `done` = ce que le brouillon dit déjà (le correctif est alors posé, il reste à « Écrire »).
     const fixesOf = node => {
-      const fixes = [], add = (gap, tone, label, how, code) => fixes.push({ gap, tone, label, how, code: code || '' });
+      const fixes = [];
+      const add = (gap, tone, label, how, code, acts, done) => fixes.push({ gap, tone: done ? 'done' : tone, label, how, code: code || '', acts: done ? [] : (acts || []), done: done || '' });
       const name = node.project ? labelOf(node.project) : '';
-      if (node.status === 'missing') add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».');
-      else if (node.status === 'probable') add('projet', 'choice', `Confirmer le rapprochement avec « ${name} »`, 'Dans l\'import : confirmer le projet proposé, ou en choisir un autre.');
-      else if (node.status === 'ambiguous') add('projet', 'choice', `Choisir le bon projet parmi ${node.candidates.length} candidats`, 'Dans l\'import : « Autre projet… », puis le projet de Grist.');
+      const decide = (act, label, patch) => ({ act, label, change: { type: 'decision', key: node.key, patch } });
+      if (node.status === 'missing') {
+        // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
+        if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée.');
+        else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', 'Créer le projet', { mode: 'new' })], node.planned === 'chosen' ? 'Création prévue : le projet sera créé à « Écrire »' : '');
+      }
+      else if (node.status === 'probable') add('projet', 'choice', `Confirmer le rapprochement avec « ${name} »`, 'Dans l\'import : confirmer le projet proposé, ou en choisir un autre.', '', [decide('confirm', `Confirmer « ${name} »`, { mode: 'project', projectId: Number(node.project.id), confirmed: true })]);
+      else if (node.status === 'ambiguous') add('projet', 'choice', `Choisir le bon projet parmi ${node.candidates.length} candidats`, 'Dans l\'import : « Autre projet… », puis le projet de Grist.', '', node.candidates.slice(0, 4).map(item => decide('pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true })));
       else if (node.status === 'blocked') add('projet', 'manual', 'Corriger la ligne illisible de l\'export', 'Le nom ou le N° OPE de la ligne est illisible : à corriger dans le tableur d\'UB Invest, puis relancer l\'export.');
       const gap = node.programmeGap;
       if (gap && gap.kind === 'inconnu') {
-        if (gap.suggestion) add('programme', 'choice', `Renommer « ${gap.suggestion} » comme l'export (« ${gap.e} »)`, 'Dans l\'import : cellule Programme du projet, « renommer le programme comme l\'export ».');
+        if (gap.suggestion) add('programme', 'choice', `Renommer « ${gap.suggestion} » comme l'export (« ${gap.e} »)`, 'Dans l\'import : cellule Programme du projet, « renommer le programme comme l\'export ».', '', gap.suggestionId ? [{ act: 'rename', label: `Renommer « ${gap.suggestion} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(gap.suggestionId) } }] : [], node.progEdited ? 'Programme à renommer à « Écrire »' : '');
         else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : à créer dans Programmes, puis relancer l\'import.');
-      } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».');
+      } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire à « Écrire »` : '');
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
         const wait = matched ? '' : ' (une fois le projet rapproché)';
         if (ope.state === 'absente') add('ope', 'auto', `Créer la ligne OPE ${ope.code}`, `« Écrire » dans l'import la crée${wait}.`, ope.code);
         else if (ope.state === 'a-relier') add('ope', 'auto', `Relier ${ope.code} au projet`, `« Écrire » dans l'import la rattache${wait} (rattachements du projet).`, ope.code);
-        else if (ope.state === 'autre') add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${ope.grist && ope.grist.holders.length ? ope.grist.holders.join(', ') : 'l\'autre projet'}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code);
+        else if (ope.state === 'autre' && !ope.conflict) add('ope', 'auto', `Rattacher ${ope.code} aussi à ce projet`, `OPE partagée : « Écrire » dans l'import la rattache${wait} sans la retirer de ${ope.grist && ope.grist.holders.length ? ope.grist.holders.join(', ') : 'l\'autre projet'}.`, ope.code);
+        else if (ope.state === 'autre') {
+          const owner = ope.grist && ope.grist.holders.length ? ope.grist.holders.join(', ') : 'l\'autre projet';
+          const acts = ope.conflict ? [{ act: 'move', label: 'Déplacer ici', change: { type: 'edit', id: ope.conflict.id, value: 'move' } }, { act: 'keep', label: 'Garder aux deux', change: { type: 'edit', id: ope.conflict.id, value: 'keep' } }] : [];
+          add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${owner}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code, acts, ope.conflict && ope.conflict.resolved ? (ope.conflict.move ? `${ope.code} sera déplacée ici à « Écrire »` : `${ope.code} gardée aux deux projets`) : '');
+        }
         ope.lines.filter(line => line.state === 'financeur').forEach(line => add('financeur', 'auto', `Noter ${line.financeur} comme bailleur de ${ope.code}`, `« Écrire » dans l'import l'ajoute au bailleur de la ligne OPE${wait}.`, ope.code));
         if (ope.extraFinanceurs.length) add('financeur', 'manual', `Retirer ${ope.extraFinanceurs.join(', ')} du bailleur de ${ope.code} si c'est une erreur`, 'L\'import ajoute des bailleurs, il n\'en retire jamais : à retirer à la main sur la ligne OPE.', ope.code);
       });
-      node.extraOpes.forEach(item => add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`, 'Dans l\'import, section « Dans Grist, à vérifier » : « Retirer de ce projet » ou « Elle est bien ici ».', item.code));
+      node.extraOpes.forEach(item => {
+        const key = global.ImportSensInverse && global.ImportSensInverse.dropKey ? global.ImportSensInverse.dropKey(item.projectId, item.ligneId) : `gv|${item.projectId}|${item.ligneId}`;
+        const acts = item.review ? [{ act: 'remove', label: 'Retirer de ce projet', change: { type: 'edit', id: key, value: 'remove' } }, { act: 'keep', label: 'Elle est bien ici', change: { type: 'edit', id: key, value: 'keep' } }] : [];
+        add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`, item.review ? 'Dans l\'import, section « Dans Grist, à vérifier » : « Retirer de ce projet » ou « Elle est bien ici ».' : 'L\'import ne la propose pas à la review (peu d\'indices) : à retirer à la main sur la fiche du projet si c\'est une erreur.', item.code, acts, item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet à « Écrire »` : `${item.code} confirmée dans ce projet`) : '');
+      });
       return fixes;
     };
 
@@ -249,7 +277,7 @@
         extraFinanceurs: allOpes.reduce((sum, item) => sum + item.ope.extraFinanceurs.length, 0),
         withoutNumber: nodes.filter(node => node.opes.some(ope => !ope.key)).length
       },
-      fixes: { auto: 0, choice: 0, manual: 0 },
+      fixes: { auto: 0, choice: 0, manual: 0, done: 0 },
       byFilter: {}
     };
     nodes.forEach(node => node.fixes.forEach(fix => { counts.fixes[fix.tone] += 1; }));
@@ -258,6 +286,23 @@
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
     out.programmes = programmes; out.extraProjects = extraProjects; out.extraProgrammes = extraProgrammes; out.counts = counts;
     return out;
+  }
+
+  // Rejoue un bouton de correctif sur les choix de l'import : `stores` = { decisions, edits (Maps de la page d'import), table }. Rien n'est écrit dans Grist ; faux quand le choix n'a pas pu se poser.
+  function applyAct(act, stores) {
+    const change = act && act.change, IH = global.ImportHistoriqueLogic;
+    if (!change || !stores || !IH) return false;
+    const { decisions, edits, table } = stores;
+    if (change.type === 'decision') { decisions.set(change.key, Object.assign({}, decisions.get(change.key) || { mode: 'auto' }, change.patch)); return true; }
+    if (change.type === 'edit') { edits.set(change.id, change.value); return true; }
+    if (change.type === 'export-value') {
+      const cell = table && table.cellIndex ? table.cellIndex.get(change.cell) : null;
+      if (!cell || cell.e == null || cell.e === '') return false;
+      IH.applyChoice(table, edits, change.cell, cell.e);
+      return true;
+    }
+    if (change.type === 'rename') return !!(table && IH.renameProgramme(table, edits, change.cell, change.programmeId));
+    return false;
   }
 
   // Tableau filtré : les filtres choisis (union : un dossier est gardé s'il porte au moins l'un des écarts choisis) et la recherche (programme, projet, N° OPE, financeur, projet de Grist).
@@ -278,5 +323,5 @@
     return IH && IH.normalize ? IH.normalize(value) : text(value).toLowerCase();
   }
 
-  global.StructureCompareLogic = { compute, filterTree, FILTERS, STATUS, FIN_STATE };
+  global.StructureCompareLogic = { compute, filterTree, applyAct, FILTERS, STATUS, FIN_STATE };
 })(window);

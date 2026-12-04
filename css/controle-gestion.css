@@ -166,5 +166,11 @@ small.cg-miss { display:block; }
 .cg-fx.is-choice { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
 .cg-fx.is-manual { background:var(--surface); color:var(--text-muted); }
 .cg-how { color:var(--text-muted); font-size:12px; }
+.cg-fx.is-done { background:var(--accent-soft); color:var(--accent-hover); border-color:var(--accent); }
+.cg-acts { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:4px; }
+.cg-act { padding:2px 10px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.cg-act:hover { background:var(--accent-soft); }
+.cg-act:disabled { opacity:.6; cursor:default; }
+.cg-doneit { font-size:12px; font-weight:700; color:var(--accent-hover); }
 .cg-tbl table.cg-extra { min-width:640px; font-size:13px; }
 .cg-tbl table.cg-extra td.is-r { white-space:nowrap; }

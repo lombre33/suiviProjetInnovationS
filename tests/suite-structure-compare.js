@@ -38,7 +38,11 @@
   }, extra);
   const nodeOf = (model, name) => model.programmes.flatMap(group => group.projects).find(node => node.name === name);
   const opeOf = (node, code) => node.opes.find(ope => ope.code === code);
-
+  // Gamma cite une OPE que Grist porte chez Projet Orphelin, déjà rattaché à un autre projet (« rattachée ailleurs », donc pas à rattacher à Gamma) : « N° OPE déjà utilisé ».
+  const MOVE_INPUT = () => ({
+    projets: PROJETS().map(item => (item.id === 5 ? Object.assign({}, item, { Ligne_OPE_2: ['L', 11], Projet_Parent_le_cas_echeant_: 7 }) : item)),
+    lignes: LIGNES().concat([lg(11, 'OPE-OTHER')]), rows: ROWS().concat([exp(40, 'Projet Gamma', 'OPE-OTHER', 'InnovationS')])
+  });
   describe('Contrôle de gestion — structure UB Invest : l\'arbre Programme > Projet > Financements (règles pures)', function () {
     it('l\'export est relu comme un arbre : un programme par libellé, ses projets, et pour chacun ses N° OPE avec leurs lignes (financeur, ligne budgétaire, attribué)', function () {
       const model = S().compute(input());
@@ -131,26 +135,97 @@
     it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), « manual » (à la main dans Grist)', function () {
       const model = S().compute(input());
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
-      assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'choice', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE d\'un autre projet : un choix (Déplacer ici)');
+      assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
       assertDeepEqual(fixes('Projet Alpha'), [['financeur', 'auto', 'OPE-ALPHA']], 'financeur non noté : l\'import ajoute le bailleur');
       assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop : retirer ou garder');
-      assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'choice'], ['programme', 'manual']], 'projet absent : le créer (choix) ; programme inconnu sans proche : à créer dans Programmes');
+      assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'auto'], ['programme', 'manual']], 'projet absent : l\'import le crée à « Écrire » ; programme inconnu sans proche : à créer dans Programmes');
       const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
-      assertIncludes(epsilon[0].how, '« Nouveau projet »');
+      assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
-      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 3, choice: 4, manual: 2 });
+      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 2, manual: 2, done: 0 });
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
       const clean = S().compute(input({ rows: [exp(5, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] }));
       assertDeepEqual(nodeOf(clean, 'Projet Gamma').fixes, []);
-      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, manual: 0 });
+      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, manual: 0, done: 0 });
       const dup = S().compute(input({ projets: PROJETS().concat([proj(9, 'Projet Epsilon', { Programme: 1 }), proj(10, 'Projet Epsilon', { Programme: 1 })]), rows: [exp(9, 'Projet Epsilon', 'OPE-NEW', 'InnovationS')] }));
       const node = nodeOf(dup, 'Projet Epsilon');
       assertEqual(node.status, 'ambiguous');
       assertEqual(node.fixes[0].tone, 'choice');
       assertIncludes(node.fixes[0].label, 'Choisir le bon projet');
+    });
+
+    // Pose un correctif comme le fait le bouton : le choix part sur les Maps du brouillon (rien n'est écrit), puis la comparaison est recalculée avec ce brouillon.
+    const draftOf = (decisions, edits) => JSON.stringify({ v: 1, edits: Array.from(edits), decisions: Array.from(decisions) });
+    function place(extra, name, gap, actName, code) {
+      const model = S().compute(input(extra));
+      const fix = nodeOf(model, name).fixes.find(item => item.gap === gap && (!code || item.code === code) && item.acts.some(act => act.act === actName));
+      assertTrue(!!fix, `correctif « ${actName} » proposé pour ${name}`);
+      const decisions = new Map(), edits = new Map();
+      assertTrue(S().applyAct(fix.acts.find(act => act.act === actName), { decisions, edits, table: window.ImportWaitingLogic.replay(input(extra)).table }), 'le choix se pose');
+      return S().compute(input(Object.assign({}, extra, { draftJson: draftOf(decisions, edits) })));
+    }
+    const fixOf = (model, name, gap, code) => nodeOf(model, name).fixes.find(item => item.gap === gap && (!code || item.code === code));
+
+    it('un projet absent est créé tout seul à « Écrire » (rien à décider) ; « Créer le projet » choisi à la main se dit posé', function () {
+      const before = S().compute(input());
+      const fix = fixOf(before, 'Projet Epsilon', 'projet');
+      assertEqual(fix.tone, 'auto', 'rien à décider');
+      assertEqual(nodeOf(before, 'Projet Epsilon').planned, 'default');
+      const decisions = new Map([['projet epsilon', { mode: 'new' }]]);
+      const chosen = S().compute(input({ draftJson: draftOf(decisions, new Map()) }));
+      const done = fixOf(chosen, 'Projet Epsilon', 'projet');
+      assertEqual(done.tone, 'done');
+      assertIncludes(done.done, 'Création prévue');
+      assertEqual(nodeOf(chosen, 'Projet Epsilon').planned, 'chosen');
+      assertEqual(chosen.counts.fixes.done, 1);
+      assertEqual(chosen.counts.fixes.auto, before.counts.fixes.auto - 1);
+    });
+
+    it('un rapprochement « à confirmer » se confirme au brouillon, et chacun des candidats d\'un conflit se choisit : le dossier est alors retrouvé dans le Dashboard', function () {
+      const rows = ROWS().concat([exp(20, 'Projet Alpha 2', 'OPE-NEUF', 'InnovationS')]);
+      const confirmed = place({ rows }, 'Projet Alpha 2', 'projet', 'confirm');
+      assertEqual(nodeOf(confirmed, 'Projet Alpha 2').status, 'found');
+      assertEqual(nodeOf(confirmed, 'Projet Alpha 2').fixes.filter(item => item.gap === 'projet').length, 0, 'plus rien à confirmer');
+      const dupInput = { projets: PROJETS().concat([proj(9, 'Projet Zeta', { Programme: 1 }), proj(10, 'Projet Zeta', { Programme: 1 })]), rows: ROWS().concat([exp(30, 'Projet Zeta', 'OPE-ZETA', 'InnovationS')]) };
+      const fix = fixOf(S().compute(input(dupInput)), 'Projet Zeta', 'projet');
+      assertTrue(fix.acts.length >= 2, 'un bouton par candidat');
+      const picked = place(dupInput, 'Projet Zeta', 'projet', 'pick');
+      assertEqual(nodeOf(picked, 'Projet Zeta').status, 'found');
+    });
+
+    it('OPE d\'un autre projet : « Déplacer ici » ou « Garder aux deux » se posent au brouillon, et le dossier le dit', function () {
+      const moveInput = MOVE_INPUT();
+      assertEqual(fixOf(S().compute(input(moveInput)), 'Projet Gamma', 'ope', 'OPE-OTHER').tone, 'choice');
+      const moved = place(moveInput, 'Projet Gamma', 'ope', 'move', 'OPE-OTHER');
+      const done = fixOf(moved, 'Projet Gamma', 'ope', 'OPE-OTHER');
+      assertEqual(done.tone, 'done');
+      assertIncludes(done.done, 'déplacée ici');
+      const kept = place(moveInput, 'Projet Gamma', 'ope', 'keep', 'OPE-OTHER');
+      assertIncludes(fixOf(kept, 'Projet Gamma', 'ope', 'OPE-OTHER').done, 'gardée aux deux');
+      assertEqual(fixOf(moved, 'Projet Gamma', 'ope', 'OPE-FREE').tone, 'auto', 'les autres correctifs ne bougent pas');
+    });
+
+    it('programme : « Mettre dans … » corrige la cellule Programme du projet ; « Renommer » renomme le programme de Grist comme l\'export (le programme inconnu disparaît)', function () {
+      const set = place({}, 'Projet Beta', 'programme', 'programme');
+      assertEqual(fixOf(set, 'Projet Beta', 'programme').tone, 'done');
+      assertIncludes(fixOf(set, 'Projet Beta', 'programme').done, 'SAT');
+      const replayed = window.ImportWaitingLogic.replay(input());
+      const decisions = new Map(), edits = new Map();
+      assertTrue(S().applyAct({ change: { type: 'rename', cell: 'projet epsilon|prog', programmeId: 3 } }, { decisions, edits, table: replayed.table }), 'renommer ORPH comme l\'export');
+      assertEqual(edits.get('rename-programme|3'), 'Programmation inconnue');
+      const renamed = S().compute(input({ draftJson: draftOf(decisions, edits) }));
+      assertEqual(nodeOf(renamed, 'Projet Epsilon').programmeGap, null, 'le programme de l\'export est maintenant connu');
+    });
+
+    it('un correctif qui ne peut pas se poser le dit (faux) sans rien changer', function () {
+      const decisions = new Map(), edits = new Map();
+      assertEqual(S().applyAct(null, { decisions, edits, table: null }), false);
+      assertEqual(S().applyAct({ change: { type: 'inconnu' } }, { decisions, edits, table: null }), false);
+      assertEqual(S().applyAct({ change: { type: 'export-value', cell: 'rien|prog' } }, { decisions, edits, table: window.ImportWaitingLogic.replay(input()).table }), false, 'cellule absente');
+      assertEqual(decisions.size + edits.size, 0);
     });
 
     it('le programme de Grist de chaque groupe : celui des projets retrouvés (un groupe d\'export peut en avoir un autre, ou aucun)', function () {
@@ -281,7 +356,8 @@
     await CG().open();
     await waitFor(() => CG().state.status === 'ready' && !!byId('cg-root').querySelector('[data-cg-view]'), 'page contrôle de gestion affichée');
   }
-  function unloadPage() { byId('view-controle-gestion').classList.add('hidden'); CG().resetState(); P().resetState(); P().resetPrefsRow(); }
+  // Le bouton de correctif charge la page d'import et pose un choix au brouillon : on l'oublie (minuteur d'écriture du brouillon et copie locale comprises) pour ne rien laisser aux tests suivants.
+  function unloadPage() { byId('view-controle-gestion').classList.add('hidden'); CG().resetState(); P().resetState(); P().resetPrefsRow(); if (window.ImportHistoriquePage) window.ImportHistoriquePage.resetState(); }
   const toStructure = () => { click(byId('cg-root').querySelector('[data-cg-view="structure"]')); };
   const srows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).map(row => row.getAttribute('data-cg-srow'));
   const sChip = key => byId('cg-root').querySelector(`[data-cg-sfilter="${key}"]`);
@@ -424,16 +500,36 @@
       await loadPage();
       toStructure();
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['3', '4', '2'], 'automatiques, choix, à la main');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '2', '2'], 'automatiques, choix, à la main');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
       const items = Array.from(band.querySelectorAll('.cg-fixes li')).map(li => [norm(li.querySelector('.cg-fx').textContent), norm(li.querySelector('b').textContent)]);
-      assertDeepEqual(items, [['Automatique', 'Créer la ligne OPE OPE-GAMMA2'], ['Automatique', 'Relier OPE-FREE au projet'], ['Choix à faire', 'Déplacer OPE-RH ici, ou la laisser chez PROJETOR']]);
-      assertIncludes(norm(band.querySelector('.cg-fixes').textContent), 'Dans l\'import : « Déplacer ici »');
+      assertDeepEqual(items, [['Automatique', 'Créer la ligne OPE OPE-GAMMA2'], ['Automatique', 'Relier OPE-FREE au projet'], ['Automatique', 'Rattacher OPE-RH aussi à ce projet']]);
+      assertIncludes(norm(band.querySelector('.cg-fixes').textContent), 'OPE partagée : « Écrire » dans l\'import la rattache');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
       const beta = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw .cg-fixes').textContent);
       assertIncludes(beta, 'À la main');
-      assertIncludes(beta, 'Dans l\'import, section « Dans Grist, à vérifier »');
+      assertIncludes(beta, 'L\'import ne la propose pas à la review');
+      unloadPage();
+    });
+
+    it('un bouton de correctif pose le choix au brouillon de l\'import (sans rien écrire dans Grist), et le détail dit que c\'est posé', async function () {
+      const move = MOVE_INPUT();
+      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows });
+      toStructure();
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
+      const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] .cg-act'));
+      assertDeepEqual(buttons().map(button => norm(button.textContent)), ['Déplacer ici', 'Garder aux deux'], 'les deux réponses à « N° OPE déjà utilisé »');
+      const writes = window.__TEST_CALLS__.length;
+      click(buttons()[0]);
+      await waitFor(() => !buttons().length, 'bouton remplacé par « posé au brouillon »');
+      const band = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw .cg-fixes').textContent);
+      assertIncludes(band, 'Posé au brouillon');
+      assertIncludes(band, 'OPE-OTHER sera déplacée ici à « Écrire »');
+      assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Import_Brouillon|Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
+      const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
+      assertIncludes(norm(legend.textContent), 'posé au brouillon');
+      assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-main').getAttribute('aria-expanded'), 'true', 'le projet reste ouvert');
       unloadPage();
     });
 
