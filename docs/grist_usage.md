@@ -1094,6 +1094,12 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   reste sur le projet d'origine** : une ligne OPE partagée est portée par le premier projet **sans parent** (avant : le premier dans l'ordre de `Projets`), et le
   consommé cumulé « Sans année » d'une ligne OPE n'est plus recompté par un second projet qui la partage (correction : il l'était en double). Une réattribution dont
   le projet d'origine n'est pas dans la liste (autre programme, filtre) reste seule, marquée « réattribution ».
+  **Un parent n'est pas une réattribution (04/12/2026, Antoine : « Fab Lab Coh@bit Emploi Etudiant apparaît en réattribution alors que c'est une seule attribution »)** : la nature d'une ligne
+  reliée à un projet est son **Type** (`Projets.Type_projet`). Prolongation / Réattribution : le repère garde son mot (« + 2 réattributions », « prolongation »). Tout autre Type (Projet, Ingénierie…,
+  ou vide) est un **sous-découpage** du projet, affiché « rattaché à <projet d'origine> » (à plat) ou « + N lignes rattachées » (regroupé ; chaque ligne dépliée garde son propre nom et son type, pas
+  « Réattribution 1 »). Le regroupement et les totaux ne changent pas. `entry.parentName` porte le nom du projet d'origine même quand il est dans un autre groupe de la liste. **Qui porte l'OPE** : le projet
+  le plus haut dans la chaîne des `Projet parent` (le chef de file du dossier UB Invest), plus celui qui est plus haut dans la table ; à profondeur égale, l'ordre de la table. Les lignes d'un
+  dossier dont le Type ne dit rien (parent + « Projet » ou vide) sont à qualifier : c'est le travail du futur contrôle de structure. Page de cadrage : `structure-projets/` du dossier du projet.
 - **Alertes de dépense (26/11/2026, maquette v3 validée, non validé dans un vrai Grist)** : bouton « Alertes » (avec le nombre de projets en alerte) dans le
   bandeau, tiroir à droite (À compléter, Échéances, Consommation, Écarts, Clôtures), lecture seule (aucun envoi, aucune écriture ; on ouvre la fiche du projet). Calcul : `js/pages/alerts-logic.js`
   (`AlertsLogic.compute`), tests `tests/suite-alerts.js` et `tests/suite-dashboard-alerts-page.js`. **À compléter** : projet en cours, en retard ou en attente des

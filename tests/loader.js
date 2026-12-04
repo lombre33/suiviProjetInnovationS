@@ -152,6 +152,7 @@ async function main() {
   await loadScript('suite-dashboard-attribue-ope.js');
   await loadScript('suite-dashboard-bailleur-ope.js');
   await loadScript('suite-dashboard-axe-reattrib.js');
+  await loadScript('suite-dashboard-rattache.js');
   await loadScript('suite-dashboard-alerts-page.js');
   await loadScript('suite-dashboard-import-attente.js');
   await loadScript('suite-dashboard-bi.js');

@@ -357,19 +357,30 @@
     if (!type || !type.tag || (entry && entry.role === 'reattrib' && type.kind === 'derived') || (entry && entry.role === 'initial' && type.kind === 'initial')) return '';
     return `<small class="type-tag is-${esc(type.kind)}" title="${esc(type.title)}">${esc(type.tag)}</small>`;
   }
-  // Le nom d'une ligne liée à son projet d'origine : son type quand il est renseigné (prolongation), « réattribution » sinon (c'est le cas historique de cette page).
-  const linkedNoun = project => (project.type && project.type.kind === 'derived' ? project.type.tag : 'Réattribution');
+  // Le nom d'une ligne liée à son projet d'origine par `Projet parent`. Un parent ne veut pas dire « réattribution » (04/12/2026, Antoine : « Fab Lab Coh@bit Emploi Etudiant apparaît en réattribution alors que
+  // c'est une seule attribution ») : c'est le Type qui dit la nature. Prolongation ou Réattribution : le Type, comme avant. Tout autre Type (Projet, Ingénierie…, ou vide) : une simple ligne rattachée
+  // au projet d'origine (même dossier UB Invest), sans rien affirmer de plus. Le contrôle de structure propose de qualifier les lignes dont le Type ne dit rien.
+  const isDerivedLine = project => !!(project && project.type && project.type.kind === 'derived');
+  const ATTACHED = 'Ligne rattachée';
+  const linkedNoun = project => (isDerivedLine(project) ? project.type.tag : ATTACHED);
   const lcFirst = word => word.charAt(0).toLowerCase() + word.slice(1);
+  // « 2 prolongations », « 1 ligne rattachée », « 3 lignes rattachées » : le nom au pluriel selon le nombre.
+  const countNoun = (noun, n) => (noun === ATTACHED ? (n > 1 ? 'lignes rattachées' : 'ligne rattachée') : lcFirst(noun) + (n > 1 ? 's' : ''));
   function roleBadgesHtml(entry) {
     const project = entry.project;
     let html = '';
     if (entry.multi) html += `<span class="db-tag db-multi" title="Le programme de ce projet a plusieurs actions : il est compté dans chacune (la somme des actions peut dépasser l'axe)">${entry.multi} actions</span>`;
     if (entry.kids && entry.kids.length) {
       const open = state.openKids.has(project.id), n = entry.kids.length;
-      const nouns = new Set(entry.kids.map(kid => linkedNoun(kid.project))), noun = nouns.size === 1 ? lcFirst(Array.from(nouns)[0]) : 'ligne liée';
-      html += `<button type="button" class="db-tag db-kidsbtn${open ? ' is-open' : ''}" data-db-kids="${esc(project.id)}" aria-expanded="${open}" title="Lignes de ${nouns.size === 1 ? noun : 'prolongation ou de réattribution'} rattachées à ce projet (montants additionnés dans ce total)">+ ${n} ${noun}${n > 1 ? 's' : ''}</button>`;
-    } else if (entry.role === 'initial') html += '<span class="db-tag" title="Ce projet a des réattributions, affichées sur leur propre ligne (mode « À plat »)">initial</span>';
-    else if (entry.role === 'reattrib') html += `<span class="db-tag db-reat" title="${esc(linkedNoun(project))} : même OPE que son projet d'origine, le consommé est compté sur le projet d'origine">${esc(lcFirst(linkedNoun(project)))}</span>`;
+      const nouns = new Set(entry.kids.map(kid => linkedNoun(kid.project))), noun = nouns.size === 1 ? Array.from(nouns)[0] : ATTACHED;
+      html += `<button type="button" class="db-tag db-kidsbtn${open ? ' is-open' : ''}" data-db-kids="${esc(project.id)}" aria-expanded="${open}" title="${noun === ATTACHED ? 'Lignes rattachées à ce projet (même dossier UB Invest ; montants additionnés dans ce total)' : `Lignes de ${lcFirst(noun)} rattachées à ce projet (montants additionnés dans ce total)`}">+ ${n} ${countNoun(noun, n)}</button>`;
+    } else if (entry.role === 'initial') html += '<span class="db-tag" title="Chef de file : d\'autres lignes lui sont rattachées (colonne Projet parent), affichées sur leur propre ligne (mode « À plat »)">initial</span>';
+    else if (entry.role === 'reattrib') {
+      const where = entry.parentName ? ` à ${entry.parentName}` : '';
+      html += isDerivedLine(project)
+        ? `<span class="db-tag db-reat" title="${esc(linkedNoun(project))} : même OPE que son projet d'origine, le consommé est compté sur le projet d'origine">${esc(lcFirst(linkedNoun(project)))}</span>`
+        : `<span class="db-tag db-reat db-attached" title="${esc(`Rattaché${where} (colonne Projet parent) : même dossier UB Invest. Ce n'est pas une réattribution : la nature de la ligne est son Type. Une OPE commune est comptée une seule fois, sur le projet d'origine.`)}">${esc(`rattaché${where}`)}</span>`;
+    }
     return html;
   }
   function kidRowsHtml(entry) {
@@ -377,12 +388,13 @@
     if (!kids.length || !state.openKids.has(entry.project.id)) return '';
     return kids.map((kid, index) => {
       const p = kid.project;
-      const noun = linkedNoun(p), same = kids.filter(other => linkedNoun(other.project) === noun);
-      const label = same.length > 1 ? `${noun} ${same.indexOf(kid) + 1}` : noun;
+      const noun = linkedNoun(p), same = kids.filter(other => linkedNoun(other.project) === noun), derived = isDerivedLine(p);
+      // Une prolongation ou une réattribution porte le nom de sa mère : on l'appelle par sa nature. Une ligne rattachée (poste, volet…) a son propre nom : on le garde, avec son type.
+      const label = derived ? (same.length > 1 ? `${noun} ${same.indexOf(kid) + 1}` : noun) : p.acronyme;
       const when = p.decisionDate ? `le ${frDate(p.decisionDate)}` : '';
       const cons = kid.cons ? esc(L.eur(kid.cons)) : '—';
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
-        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
+        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${derived ? '' : typeTagHtml(p, kid)}${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
         `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
         `<span class="db-att"${kid.attShared ? ' title="Compris dans l\'attribué de l\'OPE du projet d\'origine (même ligne OPE)"' : ''}>${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
