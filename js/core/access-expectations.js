@@ -61,6 +61,13 @@
   A.expect('Suivi_Instance', ['Instance', 'Nom', 'date', 'Commentaire'], { label: ADM, effect: 'instance affichée sur les cartes et filtre Instance' });
   A.expect('Suivi_Instance', ['Instance', 'Nom', 'Commentaire'], { label: INS, effect: 'instance affichée sur les cartes et filtre Instance' });
   A.expect('Suivi_Instance', ['Instance', 'Numero', 'date', 'Heure', 'Salle', 'Nom'], { label: INST, effect: 'liste des séances (date, heure, salle) de la page Instances' });
+  // Tables propres à la page Instances (créées par le widget) : un compte qui ne peut pas les lire (règle d'accès) voit l'étape concernée expliquée, jamais toute la page tomber.
+  A.expect('Instance_Points', ['Seance', 'Projets'], { label: INST, effect: 'projets reliés à la séance : liste de la relecture des notifications, projets de l\'ordre du jour et de la cellule op' });
+  A.expect('Instance_Points', ['Ordre', 'Titre', 'Duree_min'], { label: INST, effect: 'ordre, titre et durée des points (ordre du jour, horaires de passage, cellule op)' });
+  A.expect('Instance_Invites', ['Seance', 'Personne'], { label: INST, effect: 'invités de la séance (étapes Invités et Mail d\'invitation, conflits de disponibilité de l\'ordre du jour)' });
+  A.expect('Instance_Relectures', ['Seance', 'Personne', 'Statut'], { label: INST, effect: 'relecture du compte rendu (étape Compte rendu)' });
+  A.expect('Instance_Validations', ['Seance', 'Etape', 'Date'], { label: INST, effect: 'validation des étapes de la séance (sans elle, toutes paraissent non validées et « Valider » est grisé)' });
+  A.expect('Export_VP', ['Seance', 'Projet', 'A_envoyer'], { label: INST, effect: 'mise à disposition des notifications au VP (vue « Suivi » de l\'étape Notifications)' });
   A.expect('Lignes_OPE', ['N_OPE', 'installe_chez'], { label: INS, effect: 'numéro d\'OPE et structure d\'installation (DIESE / AUTRE)' });
   A.expect('Lignes_OPE', ['N_OPE', 'totalCPConsomme'], { label: DASH, effect: 'consommé des lignes OPE' });
   A.expect('Lignes_OPE', ['N_OPE', 'installe_chez'], { label: MOD, effect: 'champ « Ligne OPE » de la fiche projet' });

@@ -113,6 +113,12 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-vl{height:7px;border-radius:4px;background:#e3e7ee;width:100%}
 .in-vl.in-s{width:62%}
 .in-vempty{padding:28px;text-align:center;color:var(--muted);font-weight:600;display:flex;flex-direction:column;align-items:center;gap:10px}
+/* Tables illisibles avec le compte (04/12/2026) : ligne d'avertissement de la vue d'ensemble et du récap, explication repliable dans une étape (voir computeAccess) */
+.in-accbar{display:flex;gap:8px;align-items:flex-start;background:var(--warn-s);border:1px solid var(--warn-sb);border-radius:12px;padding:7px 11px;font-size:12.5px;line-height:1.45;color:var(--text)}
+.in-accbar>svg{flex:none;margin-top:2px;color:var(--warn)}
+.in-accrest{min-width:0;overflow-wrap:anywhere}
+.in-acctxt{text-align:left;max-width:640px;font-weight:500;color:var(--text)}
+.in-vempty .in-acctxt{margin-top:2px}
 .in-tile{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:var(--surface);text-align:left;cursor:pointer;min-width:0}
 .in-tile:hover{border-color:var(--accent-sb);box-shadow:0 6px 18px -10px rgba(47,111,237,.45)}
 .in-tile.in-s2{grid-column:span 2}

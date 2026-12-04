@@ -62,6 +62,36 @@ la table, d'après `js/core/access-expectations.js`), **À vérifier** (où rega
 - Un contrôle propre à un écran : `CoreAccess.addCheck('Kanban', () => [{ headline, effect: [], detail, level, table }])` (calculé à la demande, sans appel Grist).
 - Un test qui simule un refus : faire échouer `docApi.fetchTable` / `applyUserActions` avec le **message réel de Grist** (voir `tests/suite-access-diagnostic.js`).
 
+## Page Instances : accès par étape (04/12/2026)
+
+La page n'a **aucun verrou par rôle** : ce sont les règles d'accès de Grist qui décident. Mais elle s'ouvrait « tout ou rien » : la création des tables propres à la page
+(`Instance_Invites`, `Instance_Points`, `Instance_Relectures`, `Instance_Validations`, `Export_VP`) est tentée pour toute table qui n'est pas **listée**, donc aussi pour une table
+**cachée** par une règle d'accès ; le refus de Grist faisait tomber toute la page (« Page Instances indisponible »), la relecture des notifications comprise.
+
+Désormais (`D.ensureSchema` rend les refus au lieu de lever, `fetchAll` retient l'échec de chaque table, `computeAccess` dans `page-instances.js`) :
+
+- Seules **`Instances`** et **`Suivi_Instance`** sont indispensables (sans elles, ni instance ni séance à montrer) : illisibles, la page entière affiche l'explication de Grist.
+- Une table propre à la page illisible ne gêne que **les étapes qui la lisent** (`InstancesLogic.stepTables`). L'étape affiche « Cette étape lit une table que votre compte ne peut
+  pas lire », la table nommée, la raison (illisible, ou jamais créée et création refusée) et le détail repliable du diagnostic d'accès ; la vue d'ensemble ajoute une ligne qui nomme
+  les tables et les étapes concernées (leurs chiffres valent 0). Les autres étapes restent ouvertes.
+- « Valider l'étape » est grisé **avec la raison** quand `Instance_Validations` est illisible.
+
+| Étape | Tables propres à la page qu'elle lit |
+|---|---|
+| Ordre du jour | `Instance_Points`, `Instance_Invites` (conflits de disponibilité) |
+| Cellule op | `Instance_Points` |
+| Invités, Mail d'invitation | `Instance_Invites`, `Instance_Points` |
+| Compte rendu | `Instance_Relectures` (le texte vit dans GFS, relié à `Suivi_Instance`) |
+| Envoi du CR | aucune (la date est dans `Suivi_Instance`) |
+| Notifications, vue **Relecture & envoi** | `Instance_Points` seulement (les projets de la séance : `Instance_Points.Projets` ; colonnes `Seance`, `Projets`, `Ordre`, `Duree_min`) |
+| Notifications, vue **Suivi** | `Instance_Points`, `Export_VP` |
+| Validation des étapes (cases cochées, bouton Valider) | `Instance_Validations` |
+
+**Pour ouvrir la relecture des notifications à un profil sans lui ouvrir le reste :** lui laisser en **lecture** `Instances`, `Suivi_Instance`, `Instance_Points` (au moins les colonnes
+ci-dessus) ainsi que `Projets`, `Notifications`, `Annuaire` ; `Instance_Invites`, `Instance_Relectures`, `Instance_Validations` et `Export_VP` peuvent rester fermés. Limite : l'ordre du jour
+et la cellule op lisent aussi `Instance_Points` ; le widget ne connaît pas le rôle de la personne, il ne peut donc pas les lui cacher (seules les colonnes de `Instance_Points` se
+restreignent côté Grist, et le diagnostic d'accès — Alt+Maj+D — signale alors la colonne absente). Tests : `tests/suite-instances-acces.js`.
+
 ## Bon à savoir côté Grist
 
 - La modale projet réécrit **toutes** les colonnes à l'enregistrement : une seule colonne en lecture seule pour un rôle suffit à refuser tout l'enregistrement
