@@ -48,7 +48,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
     ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
   });
@@ -64,12 +64,13 @@
     model = null; alerts = null; control = null; datasetCache = null; waitingCache = null;
     dropBi(); biFailure = null;
     clearTimeout(statusRefresh); statusRefresh = null;
+    clearTimeout(waitingTimer); waitingTimer = null;
   }
   const isVisible = () => { const view = $('view-dashboard'); return !!view && !view.classList.contains('hidden'); };
 
   // --- Données ----------------------------------------------------------------------------------------
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs, decisions: state.decisions };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
@@ -107,7 +108,9 @@
       aux.instanceTypes = (await read('Instances')) || [];
     }
     state.importRows = rows; state.importLots = lots; state.importAux = aux; waitingCache = null;
-    state.financeurs = L.financeurSplit(L.exportLines(rows, lots));
+    const active = L.exportLines(rows, lots);
+    state.financeurs = L.financeurSplit(active);
+    state.decisions = L.decisionSplit(active);
   }
 
   async function loadExpenses(force) {
@@ -123,7 +126,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
-      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -289,7 +292,9 @@
     const undetailed = ope.undetailed ? `<p class="db-exp-note">${esc(L.eur(ope.undetailed))} consommés sur la ligne OPE sans détail de dépense (total de la ligne OPE, non ventilé par année).</p>` : '';
     const split = ope.financeurs && ope.financeurs.length > 1
       ? `<p class="db-exp-note" data-db-financeurs>Attribué par financeur : ${ope.financeurs.map(item => `<b>${esc(item.name)}</b> ${esc(L.eur(item.att))}${L.OPE_YEARS.filter(year => item.years[year] > 0).length ? ` (${esc(L.OPE_YEARS.filter(year => item.years[year] > 0).map(year => `${year} : ${L.eur(item.years[year])}`).join(', '))})` : ''}`).join(' · ')}. Le consommé vaut pour toute l'OPE : il ne se répartit pas par financeur.</p>` : '';
-    return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${split}${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
+    const decisions = ope.decisions && ope.decisions.length > 1
+      ? `<p class="db-exp-note" data-db-decisions>Attribué par décision : ${ope.decisions.map(item => `<b>${esc(decisionLabel(item))}</b> ${esc(L.eur(item.att))}`).join(' · ')}. Leur somme est l'attribué de l'OPE.</p>` : '';
+    return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${split}${decisions}${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
   }
   // Dates de l'OPE à droite du numéro (Antoine, 04/12/2026) : début = date de l'instance du projet, fin = `Lignes_OPE.Date_fin_OPE` ; au survol de la fin, l'historique des changements
   // (prolongations) relu dans le journal de l'import. Dans la ligne existante : aucune hauteur de plus.
@@ -328,14 +333,51 @@
     lines.push('Le consommé (AE, CP) vaut pour toute l\'OPE : il ne se répartit pas par financeur, les pourcentages portent sur l\'OPE entière.');
     return lines.join('\n');
   }
+  // OPE à plusieurs décisions d'UB Invest (Antoine, 04/12/2026) : « 2 décisions » à côté du numéro de l'OPE ; au survol, chaque décision (n°, date, montant) ; dans le volet de l'OPE, la même liste.
+  // Jamais « réattribution » : le widget ne devine pas la nature d'une décision, c'est le Type d'une ligne de Projets qui la dit.
+  const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+  const monthYear = iso => { const m = /^(\d{4})-(\d{2})/.exec(iso || ''); return m ? `${MONTHS[Number(m[2]) - 1]} ${m[1]}` : ''; };
+  const decisionLabel = item => `${item.number || 'sans n° de décision'}${item.date ? ` (${monthYear(item.date)})` : ''}`;
+  function decisionsTitle(list, hint) {
+    const lines = [`${list.length} décisions d'UB Invest sur cette OPE : leur somme est l'attribué affiché`];
+    list.forEach(item => lines.push(`• ${decisionLabel(item)} : ${L.eur(item.att)}`));
+    if (hint) lines.push('Dans Projets, ce projet n\'a qu\'une ligne : si la décision la plus récente est une réattribution ou une prolongation, créer sa ligne (Type et Projet parent) pour la voir à part. Le widget ne le devine pas.');
+    return lines.join('\n');
+  }
+  const decisionsBadgeHtml = (list, hint) => (list && list.length > 1 ? `<span class="db-cofin db-decs" data-db-decisions-badge tabindex="0" title="${esc(decisionsTitle(list, hint))}">${list.length} décisions</span>` : '');
+  // Le projet de la ligne n'a-t-il qu'une ligne dans Projets (aucune ligne rattachée dans la liste) ? Alors la 2e décision n'a pas de ligne à elle : on le dit au survol.
+  const decisionsHint = entry => !(entry.kids && entry.kids.length);
+  // Triangle d'alerte (Antoine, 04/12/2026 : « sur un projet, une OPE ou tout élément encore à régler dans la review, un petit triangle d'alerte ») : le projet, ou sa ligne OPE, est « À régler »
+  // dans la review de l'import UB Invest. Lu dans le dernier calcul (ImportWaitingLogic) ; le clic ouvre l'import. Dans la ligne existante : aucune hauteur de plus.
+  const ICON_TODO = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>';
+  const waitingTodo = project => {
+    const result = waitingCache && waitingCache.result;
+    const info = result && result.ready && project ? result.byProject.get(project.id) : null;
+    return info && info.status === 'todo' ? info : null;
+  };
+  const todoMarkHtml = (info, what) => (info ? `<button type="button" class="db-todo" data-db-import-open title="${esc(`${what} : à régler dans l'import UB Invest (${info.anomalies} point${info.anomalies > 1 ? 's' : ''} à trancher). Cliquer pour ouvrir l'import (Alt+Maj+I).`)}" aria-label="${esc(`${what} : à régler dans l'import UB Invest`)}">${ICON_TODO}</button>` : '');
+  // Sur la ligne du projet : seulement quand une seule de ses OPE a plusieurs décisions (sinon la liste serait ambiguë : elles sont sur les lignes OPE), et que le projet n'a pas de ligne rattachée.
+  function projectDecisionsHtml(entry) {
+    if (!entry.kids || entry.kids.length) return '';
+    const withDecisions = (entry.opes || []).filter(ope => ope.decisions && ope.decisions.length > 1);
+    return withDecisions.length === 1 ? decisionsBadgeHtml(withDecisions[0].decisions, true) : '';
+  }
+  const opeTodoInfo = (project, ope) => {
+    const info = waitingTodo(project);
+    if (!info || !info.openCodes || !info.openCodes.length) return null;
+    const keys = new Set(info.openCodes.map(code => L.opeKey(code)).filter(Boolean));
+    return ope.codes.some(code => keys.has(L.opeKey(code))) ? info : null;
+  };
   function opeRowHtml(entry, ope, many) {
     const open = state.openOpes.has(ope.key);
     const bailleur = L.bailleurClass(ope.bailleur) === 'idx' ? `<span class="db-idex" title="Bailleur de cette OPE">${esc(ope.bailleur)}</span>` : '';
     const cofin = ope.financeurs && ope.financeurs.length > 1 ? `<span class="db-cofin" tabindex="0" title="${esc(financeursTitle(ope.financeurs))}">${ope.financeurs.length} financeurs</span>` : '';
+    const decs = decisionsBadgeHtml(ope.decisions, decisionsHint(entry));
+    const todo = todoMarkHtml(opeTodoInfo(entry.project, ope), `OPE ${ope.codes[0] || ope.rank}`);
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
-      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
+      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${decs}${todo}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
@@ -395,7 +437,7 @@
       const when = p.decisionDate ? `le ${frDate(p.decisionDate)}` : '';
       const cons = kid.cons ? esc(L.eur(kid.cons)) : '—';
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
-        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${derived ? '' : typeTagHtml(p, kid)}${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
+        `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${todoMarkHtml(waitingTodo(p), label)}${derived ? '' : typeTagHtml(p, kid)}${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
         `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
         `<span class="db-att"${kid.attShared ? ' title="Compris dans l\'attribué de l\'OPE du projet d\'origine (même ligne OPE)"' : ''}>${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
@@ -411,7 +453,7 @@
     const n = entry.expenses.length;
     return `<div class="db-row db-prow${open ? ' is-open' : ''}" data-project-id="${esc(project.id)}">` +
       `<span class="db-name db-pj"><button type="button" class="db-exp-toggle" data-db-exp="${esc(project.id)}" aria-expanded="${open}" title="Dépenses détaillées" aria-label="${esc(`Dépenses de ${project.label}`)}">${ICON_CHEVRON}<span class="db-n${n ? '' : ' is-zero'}">${n}</span></button>` +
-      `<span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.acronyme)}</button>${typeTagHtml(project, entry)}${roleBadgesHtml(entry)}${idexBadgeHtml(entry)}${alertChipHtml(project)}${gapBadgeHtml(project)}</span>` +
+      `<span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.acronyme)}</button>${typeTagHtml(project, entry)}${roleBadgesHtml(entry)}${idexBadgeHtml(entry)}${projectDecisionsHtml(entry)}${todoMarkHtml(waitingTodo(project), project.acronyme)}${alertChipHtml(project)}${gapBadgeHtml(project)}</span>` +
       `${project.titre ? `<span class="db-cap" title="${esc(project.titre)}">${esc(project.titre)}</span>` : ''}</span></span>` +
       `<span class="db-st"><span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${dot}"></i>${select}<svg class="db-stchev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><span class="db-saved" data-db-saved="${esc(project.id)}" hidden>${ICON_CHECK}Enregistré</span></span>` +
       `<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
@@ -621,6 +663,7 @@
     const list = $('db-list');
     if (list) list.innerHTML = listHtml(model);
     renderAlerts();
+    refreshWaitingMarks();
     if (isVisible() && state.expensesState === 'idle') loadExpenses(false);
   }
 
@@ -673,6 +716,20 @@
     });
     waitingCache = { inputs, draftJson, result };
     return result;
+  }
+  // Triangles « À régler » de la liste : le calcul de l'import n'est jamais fait pendant le dessin de la liste (il peut prendre un moment sur un gros export) ; la liste s'affiche avec le dernier
+  // résultat, puis est redessinée une fois si le nouveau diffère.
+  let waitingTimer = null;
+  const waitingSig = result => (result && result.ready ? JSON.stringify(Array.from(result.byProject).filter(([, info]) => info.status === 'todo').map(([id, info]) => [id, info.anomalies, info.openCodes || []])) : '');
+  function refreshWaitingMarks() {
+    clearTimeout(waitingTimer);
+    if (!state.importRows.length) return;
+    waitingTimer = setTimeout(() => {
+      const before = waitingSig(waitingCache && waitingCache.result);
+      const result = importWaiting();
+      const list = $('db-list');
+      if (result && waitingSig(result) !== before && model && list) list.innerHTML = listHtml(model);
+    }, 20);
   }
   function waitingLine(info) {
     if (!info) return '';

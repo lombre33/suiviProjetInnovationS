@@ -160,6 +160,7 @@ async function main() {
   await loadScript('suite-dashboard-alerts-page.js');
   await loadScript('suite-dashboard-import-attente.js');
   await loadScript('suite-controle-gestion.js');
+  await loadScript('suite-dashboard-decisions-alerte.js');
   await loadScript('suite-dashboard-bi.js');
   await loadScript('suite-xlsx-reader.js');
   await loadScript('suite-import-historique.js');

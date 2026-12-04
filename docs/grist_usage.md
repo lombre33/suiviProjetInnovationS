@@ -1173,6 +1173,17 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     100 % que si c'est exact ; un euro consommé donne « <1 % », 99,5 % à 99,99 % donne « >99 % », juste au-dessus de l'attribué « >100 % » ; partout (liste, total, graphiques, alertes).
     La barre montre au moins un trait dès qu'il y a du consommé.
     Un **vrai 100 %** (consommé = attribué au centime, `DashboardLogic.isFull`) : le texte du pourcentage passe en vert (`--success`), discrètement, sans pastille ni bulle.
+- **« N décisions » sur une OPE** (04/12/2026, Antoine : « OPE-2024-0020 a deux lignes sur UB Invest, mais sur mon Dashboard j'ai la somme fusionnée des deux et pas de tag Réattribution ») : la ligne OPE
+  additionne toutes les décisions de l'OPE (l'export réunit les décisions d'une ligne de financement en un seul N° décision et un seul montant), donc le total fusionné est normal. Le tag Réattribution, lui, ne
+  vient que du **Type** d'une ligne de Projets (Réattribution ou Prolongation, avec son Projet parent) : sans seconde ligne dans Projets, rien à étiqueter. Le widget relit la colonne **Détail des décisions**
+  de l'export (`Import_Financements.Detail_decisions`, JSON `[{n, d, a, s}]`, la même que l'import ; `DashboardLogic.decisionSplit` / `decisionsOfOpe`) et montre une pastille **« 2 décisions »** (même style que
+  « N financeurs ») sur la ligne OPE, et sur la ligne du projet quand il n'a pas de ligne rattachée et qu'une seule de ses OPE a plusieurs décisions. Au survol : n°, date et montant de chaque décision (la
+  somme est l'attribué affiché), et l'invitation à créer la ligne de réattribution dans Projets (Type + Projet parent) pour la voir à part ; le volet de l'OPE liste la même chose (« Attribué par décision »).
+  Jamais « réattribution » affirmé : une prolongation acceptée à 0 € compte aussi comme décision ; une décision refusée sans montant, non. Une même décision chez deux financeurs = un co-financement, pas deux
+  décisions. Export sans la colonne (ancien export, formulaire sans le champ) : aucune pastille. Une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué.
+- **Triangle d'alerte « À régler »** (04/12/2026) : un petit triangle orange (`.db-todo`, dans la ligne, sans hauteur de plus) sur le projet, sa ligne rattachée ou sa ligne OPE encore « À régler » dans la review
+  de l'import UB Invest : même calcul que les alertes « Dans l'import » (`ImportWaitingLogic`, état « todo » ; la ligne OPE est celle dont l'état est rouge ou orange dans la review, `openCodes`). Pas de triangle pour
+  « Plus tard » ni « Prêt à écrire ». Le clic ouvre l'import. Le calcul se fait juste après le dessin de la liste (jamais pendant), puis la liste est redessinée une fois si le résultat diffère.
 - Pas dans cette version : export.
 
 ## Page Contrôle de gestion (page cachée Alt+Maj+G, 04/12/2026)
