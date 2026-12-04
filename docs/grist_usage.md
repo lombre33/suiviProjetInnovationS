@@ -1226,8 +1226,13 @@ Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_O
   **programme** inconnu de Grist ou différent de celui du projet retrouvé ; **financements manquants** (N° OPE absent de Lignes_OPE, présent mais relié à aucun projet de la famille, porté par un autre
   projet, ou financeur de l'export pas noté dans le bailleur de la ligne OPE) ; **financements en trop** (N° OPE de la famille que l'export ne cite pas, financeur noté que l'export ne cite pas) ; à part,
   en bas de page, les **projets de Grist qui portent une ligne OPE sans dossier d'export** et les **programmes de Grist sans projet dans l'export**. Cinq compteurs filtrent le tableau (union), la recherche lit
-  projet, programme, projet de Grist, N° OPE et financeur ; une ligne s'ouvre pour dire ce qui diffère et lister les financements avec leur état ; les financements d'un projet absent sont comptés à part
-  (pas comme manquants). Liens : fiche projet, ligne OPE, « Voir ce dossier dans l'import » (`DashboardPage.openImportOn`). Pas de contrôle de financeur sans la table `Grands_Programmes`. Lecture seule.
+  projet, programme, projet de Grist, N° OPE et financeur ; les financements d'un projet absent sont comptés à part (pas comme manquants).
+  **Deux côtés alignés (04/12/2026, 15:10, Antoine : « un côté Grist / Dashboard et l'autre côté UB Invest, les volets se déplient en même temps pour garder l'alignement »)** : un seul tableau à sept
+  colonnes de largeur fixe (`table-layout:fixed`) : à gauche le **Dashboard (Grist)** (projet et lignes rattachées, attribué), au milieu un glyphe (✓ identique, ≠ écart, ✕ manque dans le Dashboard, + seulement
+  dans le Dashboard, ? à confirmer), à droite **UB Invest (export)** (projet, financeur · ligne budgétaire, attribué) puis les écarts. Chaque ligne de programme, de projet et de financement tient dans les
+  mêmes colonnes, donc une ligne du Dashboard est en face de celle d'UB Invest qui lui correspond ; un projet = un `<tbody>`. Un clic sur le projet insère d'un seul geste, dans ce `<tbody>`, la bande « ce qui
+  diffère » (une phrase par écart, liens) puis une ligne par financement d'UB Invest, avec en face la ligne OPE de Grist (attribué, bailleurs notés, projet qui la porte ; `rowspan` quand une OPE a
+  plusieurs financeurs), enfin les N° OPE que Grist porte et que l'export ne cite pas (côté gauche seul, en italique). Un projet absent du Dashboard : gauche vide, financements à droite. Liens : fiche projet, ligne OPE, « Voir ce dossier dans l'import » (`DashboardPage.openImportOn`). Pas de contrôle de financeur sans la table `Grands_Programmes`. Lecture seule.
 - Pas dans cette version : export, écriture de corrections depuis la page (les liens ouvrent la ligne OPE, la fiche projet ou l'import).
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)

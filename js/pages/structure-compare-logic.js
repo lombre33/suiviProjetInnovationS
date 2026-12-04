@@ -62,6 +62,12 @@
     const codesOf = id => unique((ctx.slotsByProject.get(id) || []).flatMap(slot => slot.ids)).map(ligneId => ctx.ligneById.get(ligneId)).filter(Boolean)
       .map(ligne => ({ key: IH.opeKey(ligne.N_OPE), code: text(ligne.N_OPE), ligneId: Number(ligne.id), att: num(ligne.Montant_attribue) })).filter(item => item.key);
     const programmeOfProject = id => { const raw = ctx.projectById.get(id); const p = raw ? ctx.programmeById.get(refIdOf(raw.Programme)) : null; return p ? p.label : ''; };
+    // Les bailleurs notés sur une ligne OPE de Grist (RefList vers Grands_Programmes, ou noms d'une ancienne colonne de choix).
+    const bailleurNamesOf = ligne => {
+      const raw = ligne ? ligne[IH.BAILLEUR_COLUMN || 'Bailleur'] : null;
+      const items = Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : [raw]);
+      return unique(items.map(item => (typeof item === 'number' ? (ctx.grands.byId.get(item) || {}).name : (typeof item === 'string' && item !== 'L' ? item : ''))).filter(Boolean));
+    };
     const labelsOfHolders = (ids, exclude) => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []).filter(id => !exclude || !exclude.has(id)).map(id => labelOf(byId.get(id))).filter(Boolean));
 
     // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
@@ -116,7 +122,10 @@
           return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), statuts: text(src.Statuts), state: lineState, note };
         });
         const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name)) : [];
-        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared });
+        // Le côté Dashboard de ce financement : la ligne OPE de Grist qui porte ce N° OPE (montant, bailleur noté, projet qui la porte), même quand elle n'est pas reliée à ce projet.
+        const ligne = ids.length ? ctx.ligneById.get(ids[0]) : null;
+        const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), linked: state === 'ok' } : null;
+        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared, grist });
       });
       // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
       if (root) {
@@ -133,9 +142,17 @@
       Array.from(group.family).forEach(id => codesOf(id).forEach(item => {
         if (group.keys.has(item.key) || seen.has(item.key)) return;
         seen.add(item.key);
-        extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), ligneId: item.ligneId });
+        extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), ligneId: item.ligneId, bailleurs: bailleurNamesOf(ctx.ligneById.get(item.ligneId)) });
       }));
       if (extra.length) group.nodes[0].extraOpes = extra; // portés par le premier dossier de la famille (les autres ne les répètent pas)
+    });
+
+    // Montants attribués de chaque côté : tout ce que Grist porte pour la famille du projet, tout ce que l'export attribue au dossier.
+    nodes.forEach(node => {
+      node.ubAtt = node.opes.reduce((sum, ope) => sum + ope.att, 0);
+      if (!node.project) { node.gristAtt = null; return; }
+      const seen = new Set();
+      node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
     });
 
     // --- Les écarts de chaque dossier ---------------------------------------------------------------------------------------------------
@@ -179,6 +196,7 @@
       const gap = list.find(node => node.programmeGap && node.programmeGap.kind === 'inconnu');
       return {
         name, projects: list, known: !gap, suggestion: gap ? gap.programmeGap.suggestion : '',
+        gristProgrammes: unique(list.map(node => (node.project ? node.project.programme : '')).filter(Boolean)),
         counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
       };
     }).sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name, 'fr'));

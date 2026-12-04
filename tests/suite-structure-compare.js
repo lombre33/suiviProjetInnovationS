@@ -107,6 +107,35 @@
       assertEqual(model.counts.financements.extraFinanceurs, 1);
     });
 
+    it('le côté Dashboard de chaque financement : la ligne OPE de Grist (attribué, bailleurs notés, projet qui la porte) et, par projet, les attribués des deux côtés', function () {
+      const model = S().compute(input({ lignes: LIGNES().map(line => Object.assign({ Montant_attribue: line.id * 1000 }, line)) }));
+      const alpha = nodeOf(model, 'Projet Alpha'), beta = nodeOf(model, 'Projet Beta'), gamma = nodeOf(model, 'Projet Gamma'), epsilon = nodeOf(model, 'Projet Epsilon');
+      assertEqual(opeOf(alpha, 'OPE-ALPHA').grist.att, 1000, 'attribué de la ligne OPE de Grist');
+      assertEqual(opeOf(alpha, 'OPE-ALPHA').att, 1500, 'attribué de l\'export (deux financeurs)');
+      assertDeepEqual(opeOf(beta, 'OPE-BETA').grist.bailleurs, ['InnovationS', 'IdEx'], 'bailleurs notés sur la ligne OPE');
+      assertEqual(alpha.ubAtt, 2500, 'total du dossier côté UB Invest');
+      assertEqual(alpha.gristAtt, 8000, 'côté Grist : le projet et sa ligne rattachée (OPE-ALPHA 1000 + OPE-ALPHA-R 7000)');
+      assertEqual(gamma.gristAtt, 3000, 'côté Grist : seulement les OPE que Grist porte pour ce projet (pas les OPE à relier ou d\'un autre projet)');
+      assertDeepEqual(opeOf(gamma, 'OPE-FREE').grist.holders, [], 'OPE à relier : aucun projet ne la porte');
+      assertDeepEqual(opeOf(gamma, 'OPE-RH').grist.holders, ['PROJETOR'], 'OPE d\'un autre projet : le projet qui la porte');
+      assertEqual(opeOf(gamma, 'OPE-GAMMA2').grist, null, 'OPE absente de Grist : rien en face');
+      assertEqual(opeOf(gamma, 'OPE-GAMMA').grist.linked, true);
+      assertEqual(opeOf(gamma, 'OPE-FREE').grist.linked, false);
+      assertEqual(epsilon.gristAtt, null, 'projet absent du Dashboard : rien côté Grist');
+      assertEqual(epsilon.ubAtt, 1000);
+      assertEqual(beta.ubAtt, 1000);
+      assertEqual(beta.gristAtt, 7000, 'OPE-BETA 2000 + OPE-BETA-X 5000 (en trop, mais portée par le projet)');
+      assertDeepEqual(beta.extraOpes.map(item => [item.code, item.att, item.bailleurs]), [['OPE-BETA-X', 5000, ['InnovationS']]], 'l\'OPE en trop garde son attribué et son bailleur');
+    });
+
+    it('le programme de Grist de chaque groupe : celui des projets retrouvés (un groupe d\'export peut en avoir un autre, ou aucun)', function () {
+      const model = S().compute(input());
+      const group = name => model.programmes.find(item => item.name === name);
+      assertDeepEqual(group('FARE').gristProgrammes, ['FARE']);
+      assertDeepEqual(group('SAT').gristProgrammes, ['FARE'], 'Beta est dans SAT chez UB Invest, dans FARE chez nous');
+      assertDeepEqual(group('Programmation inconnue').gristProgrammes, [], 'projet absent : pas de programme de Grist');
+    });
+
     it('programme : inconnu de Grist, ou différent de celui du projet retrouvé', function () {
       const model = S().compute(input());
       assertEqual(nodeOf(model, 'Projet Epsilon').programmeGap.kind, 'inconnu');
@@ -249,8 +278,8 @@
       assertEqual(sChip('finMissing').querySelector('b').textContent, '2');
       assertEqual(sChip('finExtra').querySelector('b').textContent, '1');
       assertEqual(sChip('confirm').querySelector('b').textContent, '0');
-      const groups = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog')).map(row => norm(row.textContent));
-      assertTrue(/^FARE · 2 projets/.test(groups[0]) && /Programmation inconnue/.test(groups[1]) && /Inconnu de Grist/.test(groups[1]) && /^SAT/.test(groups[2]), groups.join(' | '));
+      const groups = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog')).map(row => norm(row.querySelector('.cg-rc').textContent));
+      assertTrue(/^FARE · 2 projets/.test(groups[0]) && /^Programmation inconnue/.test(groups[1]) && /Inconnu de Grist/.test(groups[1]) && /^SAT/.test(groups[2]), groups.join(' | '));
       unloadPage();
     });
 
@@ -276,26 +305,106 @@
       unloadPage();
     });
 
-    it('une ligne s\'ouvre au clic : ce qui diffère en clair et les financements d\'UB Invest avec leur état dans le Dashboard', async function () {
+    it('deux côtés alignés : le Dashboard (Grist) à gauche, UB Invest (export) à droite, sept colonnes fixes partout, un glyphe au milieu', async function () {
       await loadPage();
       toStructure();
-      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
-      const detail = byId('cg-stbl').querySelector('[data-cg-sdetail="projet gamma"]');
-      assertEqual(detail.hidden, false);
-      const text = norm(detail.textContent);
-      assertIncludes(text, 'OPE-GAMMA2 : absente de Grist');
-      assertIncludes(text, 'OPE-FREE : à relier au projet');
-      assertIncludes(text, 'OPE-RH : portée par un autre projet');
-      const states = Array.from(detail.querySelectorAll('.cg-fintbl tbody tr')).map(row => norm(row.lastElementChild.textContent));
-      assertDeepEqual(states, ['Dans le Dashboard', 'OPE absente de Grist', 'OPE à relier au projet', 'OPE d\'un autre projet']);
-      assertTrue(!!detail.querySelector('[data-cg-project]') && !!detail.querySelector('[data-cg-simport]'), 'ouvrir le projet, voir le dossier dans l\'import');
+      const table = byId('cg-stbl').querySelector('table.cg-split');
+      assertTrue(!!table, 'tableau à deux côtés');
+      assertDeepEqual(Array.from(table.querySelectorAll('thead tr:first-child th')).map(th => norm(th.textContent)).filter(Boolean), ['Dashboard (Grist)', 'UB Invest (export)']);
+      assertEqual(table.querySelectorAll('colgroup col').length, 7, 'sept colonnes de largeur fixe');
+      const mains = Array.from(table.querySelectorAll('tr.cg-main'));
+      assertEqual(mains.length, 4);
+      mains.forEach(row => assertEqual(row.children.length, 7, 'chaque ligne de projet occupe les sept colonnes'));
+      Array.from(table.querySelectorAll('tr.cg-prog')).forEach(row => assertEqual(Array.from(row.children).reduce((sum, cell) => sum + cell.colSpan, 0), 7, 'un programme aussi'));
+      const gamma = table.querySelector('[data-cg-srow="projet gamma"]');
+      assertIncludes(norm(gamma.children[0].textContent), 'PROJETGA', 'à gauche : le projet de Grist');
+      assertEqual(norm(gamma.children[3].textContent), 'Projet Gamma', 'à droite : le dossier de l\'export');
+      assertEqual(norm(gamma.children[1].textContent).replace(/\s/g, ''), '100000', 'attribué côté Grist');
+      assertEqual(norm(gamma.children[5].textContent).replace(/\s/g, ''), '4000', 'attribué côté UB Invest (quatre financements)');
+      assertEqual(norm(gamma.children[2].textContent), '≠', 'écart entre les deux côtés');
+      assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
+      assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent du Dashboard'), true);
+      const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
+      assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
+      assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Inconnu de Grist');
+      assertEqual(progs[2][0], 'FARE'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
+      unloadPage();
+    });
+
+    it('un clic sur le projet déplie les deux côtés en même temps : chaque financement d\'UB Invest a, en face, la ligne OPE de Grist ou ce qui lui manque', async function () {
+      await loadPage();
+      toStructure();
+      const stbl = byId('cg-stbl');
+      click(stbl.querySelector('[data-cg-srow="projet gamma"]'));
+      const group = stbl.querySelector('tbody[data-cg-sgrp="projet gamma"]');
+      assertEqual(group.querySelector('tr.cg-main').getAttribute('aria-expanded'), 'true');
+      const rows = Array.from(group.querySelectorAll('tr.cg-sd'));
+      assertEqual(rows.length, 5, 'la bande « ce qui diffère » puis un financement d\'UB Invest par ligne');
+      assertEqual(stbl.querySelectorAll('tr.cg-sd').length, 5, 'les autres projets restent repliés');
+      const why = norm(rows[0].textContent);
+      assertIncludes(why, 'OPE-GAMMA2 : absente de Grist');
+      assertIncludes(why, 'OPE-FREE : à relier au projet');
+      assertIncludes(why, 'OPE-RH : portée par un autre projet');
+      assertTrue(!!rows[0].querySelector('[data-cg-project]') && !!rows[0].querySelector('[data-cg-simport]'), 'ouvrir le projet, voir le dossier dans l\'import');
+      const side = row => ({ left: norm(Array.from(row.querySelectorAll('.cg-lc')).map(cell => cell.textContent).join(' ')), right: norm(Array.from(row.querySelectorAll('.cg-rc')).map(cell => cell.textContent).join(' ')), glyph: norm((row.querySelector('.cg-mid') || {}).textContent || '') });
+      const [ok, absent, free, other] = rows.slice(1).map(side);
+      assertIncludes(ok.left, 'OPE-GAMMA'); assertIncludes(ok.left, 'bailleur : InnovationS'); assertIncludes(ok.right, 'InnovationS · CRB / SO'); assertEqual(ok.glyph, '✓');
+      assertIncludes(absent.left, 'absente de Grist'); assertIncludes(absent.right, 'OPE-GAMMA2'); assertEqual(absent.glyph, '✕');
+      assertIncludes(free.left, 'reliée à aucun projet'); assertIncludes(free.right, 'OPE-FREE'); assertEqual(free.glyph, '✕');
+      assertIncludes(other.left, 'portée par PROJETOR'); assertIncludes(other.right, 'OPE-RH'); assertEqual(other.glyph, '✕');
+      click(stbl.querySelector('[data-cg-srow="projet gamma"]'));
+      assertEqual(stbl.querySelectorAll('tr.cg-sd').length, 0, 'un second clic referme les deux côtés d\'un coup');
+      assertEqual(group.querySelector('tr.cg-main').getAttribute('aria-expanded'), 'false');
+      unloadPage();
+    });
+
+    it('plusieurs financements pour une même OPE : la ligne OPE de Grist s\'étend en face de toutes ses lignes (rowspan), sans décaler les colonnes', async function () {
+      await loadPage();
+      toStructure();
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet alpha"]'));
+      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet alpha"] tr.cg-sd')).slice(1);
+      assertEqual(rows.length, 3, 'OPE-ALPHA : deux financeurs ; OPE-ALPHA-R : un');
+      const first = rows[0].querySelector('td.cg-lc');
+      assertEqual(first.rowSpan, 2, 'le côté Dashboard couvre les deux financeurs');
+      assertEqual(rows[1].querySelectorAll('.cg-lc').length, 0, 'la 2e ligne n\'a rien à gauche');
+      rows.forEach((row, index) => {
+        const width = Array.from(row.children).reduce((sum, cell) => sum + cell.colSpan, 0) + (index === 1 ? 3 : 0);
+        assertEqual(width, 7, 'ligne ' + index + ' : sept colonnes, rowspan compris');
+      });
+      assertIncludes(norm(rows[0].textContent), 'InnovationS · CRB / SO');
+      assertIncludes(norm(rows[1].textContent), 'IdEx · CRB / SO');
+      assertIncludes(norm(rows[1].textContent), 'non noté sur la ligne OPE', 'IdEx n\'est pas noté dans le bailleur de la ligne OPE');
+      unloadPage();
+    });
+
+    it('ce que Grist porte en trop apparaît à gauche, avec rien en face à droite ; le programme et le financeur en trop sont dits dans la bande', async function () {
+      await loadPage();
+      toStructure();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
-      const beta = norm(byId('cg-stbl').querySelector('[data-cg-sdetail="projet beta"]').textContent);
-      assertIncludes(beta, 'Programme « SAT » dans UB Invest, « FARE » pour le projet de Grist');
-      assertIncludes(beta, 'OPE-BETA-X en trop');
-      assertIncludes(beta, 'IdEx');
-      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
-      assertEqual(byId('cg-stbl').querySelector('[data-cg-sdetail="projet gamma"]').hidden, true, 'un second clic referme');
+      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet beta"] tr.cg-sd'));
+      const extra = rows.find(row => row.classList.contains('is-extra'));
+      assertTrue(!!extra, 'une ligne « seulement dans le Dashboard »');
+      assertIncludes(norm(extra.querySelector('.cg-lc').textContent), 'OPE-BETA-X');
+      assertEqual(norm(extra.querySelector('.cg-mid').textContent), '+');
+      assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente de l\'export d\'UB Invest');
+      assertEqual(rows.indexOf(extra), rows.length - 1, 'en dernier, sous les financements d\'UB Invest');
+      const why = norm(rows[0].textContent);
+      assertIncludes(why, 'Programme « SAT » dans UB Invest, « FARE » pour le projet de Grist');
+      assertIncludes(why, 'OPE-BETA-X en trop');
+      assertIncludes(why, 'IdEx');
+      unloadPage();
+    });
+
+    it('un dossier sans aucun écart est coché des deux côtés', async function () {
+      await loadPage({ Import_Financements: [exp(1, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] });
+      toStructure();
+      const row = byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]');
+      assertEqual(norm(row.children[2].textContent), '✓');
+      assertIncludes(norm(row.children[6].textContent), 'OK');
+      click(row);
+      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] tr.cg-sd'));
+      assertIncludes(norm(rows[0].textContent), 'Aucun écart pour ce projet');
+      assertEqual(norm(rows[1].querySelector('.cg-mid').textContent), '✓');
       unloadPage();
     });
 
@@ -305,8 +414,11 @@
       const row = byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]');
       assertIncludes(norm(row.textContent), 'Absent du Dashboard');
       click(row);
-      assertIncludes(norm(byId('cg-stbl').querySelector('[data-cg-sdetail="projet epsilon"]').textContent), 'Projet absent du Dashboard');
-      assertEqual(byId('cg-stbl').querySelector('[data-cg-sdetail="projet epsilon"]').querySelector('[data-cg-project]'), null, 'pas de projet à ouvrir');
+      assertIncludes(norm(byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"]').textContent), 'Projet absent du Dashboard');
+      assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet epsilon"]').querySelector('[data-cg-project]'), null, 'pas de projet à ouvrir');
+      const opeRow = byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet epsilon"] tr.cg-sd')[1];
+      assertIncludes(norm(opeRow.querySelector('.cg-rc').textContent), 'OPE-NEW', 'le financement d\'UB Invest est là, à droite');
+      assertEqual(norm(opeRow.querySelector('.cg-lc').textContent), '—', 'rien en face, à gauche');
       const extra = norm(byId('cg-root').querySelector('#cg-h-extra').parentElement.textContent);
       assertIncludes(extra, 'PROJETOR');
       assertIncludes(extra, 'OPE-ORPH, OPE-RH');
@@ -322,7 +434,7 @@
       let opened = 0;
       page.open = () => { opened += 1; return Promise.resolve(); };
       try {
-        click(byId('cg-stbl').querySelector('[data-cg-sdetail="projet epsilon"] [data-cg-simport]'));
+        click(byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"] [data-cg-simport]'));
         await wait(30);
         assertEqual(opened, 1);
       } finally { page.open = original; unloadPage(); }
