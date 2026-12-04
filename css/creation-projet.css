@@ -334,3 +334,4 @@
   .cp-error { margin:10px 16px 0; }
   .cp-warning-banner { margin:10px 16px 0; }
 }
+.cp-ub-sub { margin:12px 0 0; font-size:12px; font-weight:800; color:var(--text-muted,#667085); text-transform:none; }
