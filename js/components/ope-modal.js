@@ -66,10 +66,31 @@
   const hasCol = (existing, colId) => !!colId && Object.prototype.hasOwnProperty.call(existing, colId);
   const colHelp = colId => (global.CoreGrist && typeof global.CoreGrist.getColumnDescription === 'function' ? global.CoreGrist.getColumnDescription('Lignes_OPE', colId) : '') || '';
   // Cellule d'un tableau : la valeur de la colonne (lecture seule), ou « — » quand la colonne n'existe pas (l'import ne l'a pas encore créée).
-  function ubCell(existing, colId, kind) {
+  // `extra` (facultatif) : { cls, title, suffix } pour une cellule qui porte une marque (écart du disponible).
+  function ubCell(existing, colId, kind, extra) {
     if (!hasCol(existing, colId)) return `<td class="is-na" title="${esc(colId ? 'Colonne pas encore créée par l\'import UB Invest' : 'UB Invest ne donne pas d\'attribué en CP, seulement en AE')}">—</td>`;
-    const help = colHelp(colId);
-    return `<td data-ub-col="${esc(colId)}"${help ? ` title="${esc(help)}"` : ''}>${esc(formatUb(existing[colId], kind))}</td>`;
+    const help = (extra && extra.title) || colHelp(colId);
+    return `<td${extra && extra.cls ? ` class="${extra.cls}"` : ''} data-ub-col="${esc(colId)}"${help ? ` title="${esc(help)}"` : ''}>${esc(formatUb(existing[colId], kind))}${(extra && extra.suffix) || ''}</td>`;
+  }
+  // Le « Disponible » d'UB Invest n'est PAS attribué − consommé (04/12/2026, Antoine : « d'où vient les 5 840 de disponible alors que 75 000 AE et CP ? ») : le script d'export
+  // le calcule sur le montant POSITIONNÉ dans UB Invest (positionné − consommé, cumulé sur tous les exercices), qui peut différer de l'attribué (décisions acceptées). Le widget
+  // n'invente rien : il montre la valeur de l'export et, quand elle s'écarte de attribué − consommé, un « ≠ » dont la bulle donne le positionné déduit (consommé + disponible).
+  const DISPO_HELP = 'Disponible d\'UB Invest = montant positionné − consommé (cumulé sur tous les exercices). Ce n\'est pas « attribué − consommé » : le positionné (budget ouvert dans UB Invest) peut être plus grand ou plus petit que l\'attribué (décisions acceptées).';
+  const num = value => (value == null || value === '' ? null : (Number.isFinite(Number(value)) ? Number(value) : null));
+  const eur = n => formatUb(n, 'money').replace(/\u00a0/g, ' ');
+  // Écart d'une ligne AE/CP : { avail, gap, positioned, attribue } ou null quand les chiffres manquent ou s'accordent (au demi-euro).
+  function dispoGap(existing, attCol, consCol, availCol) {
+    const attribue = num(existing[attCol || 'Montant_attribue']), consumed = num(existing[consCol]), avail = num(existing[availCol]);
+    if (attribue == null || consumed == null || avail == null) return null;
+    const gap = avail - (attribue - consumed);
+    return Math.abs(gap) <= 0.5 ? null : { avail, gap, positioned: consumed + avail, attribue, consumed };
+  }
+  function dispoCell(existing, att, cons, avail) {
+    const gap = hasCol(existing, avail) ? dispoGap(existing, att, cons, avail) : null;
+    if (!gap) return ubCell(existing, avail, 'money');
+    const why = `Disponible UB Invest : ${eur(gap.avail)}. Attribué − consommé : ${eur(gap.attribue - gap.consumed)}. Écart : ${gap.gap > 0 ? '+' : '−'}${eur(Math.abs(gap.gap))}. `
+      + `Positionné déduit (consommé + disponible) : ${eur(gap.positioned)}, pour ${eur(gap.attribue)} attribués.`;
+    return ubCell(existing, avail, 'money', { cls: 'is-gap', title: why, suffix: ' <span class="cp-ub-gap" aria-label="Écart avec attribué − consommé">≠</span>' });
   }
   function ubSection(existing) {
     const meta = UB_META.filter(([colId]) => hasCol(existing, colId));
@@ -83,8 +104,8 @@
       html += `<dl class="cp-ub-meta">${meta.map(([colId, label, kind, full]) => `<div${full ? ' class="is-wide"' : ''}><dt>${esc(label)}</dt><dd data-ub-col="${esc(colId)}">${esc(formatUb(existing[colId], kind))}</dd></div>`).join('')}</dl>`;
     }
     if (amounts) {
-      html += '<table class="cp-ub-table"><thead><tr><th scope="col"></th><th scope="col">Attribué</th><th scope="col">Consommé</th><th scope="col">Disponible</th></tr></thead><tbody>' +
-        UB_AMOUNTS.map(([label, att, cons, avail]) => `<tr><th scope="row">${esc(label)}</th>${ubCell(existing, att, 'money')}${ubCell(existing, cons, 'money')}${ubCell(existing, avail, 'money')}</tr>`).join('') + '</tbody></table>';
+      html += '<table class="cp-ub-table"><thead><tr><th scope="col"></th><th scope="col">Attribué</th><th scope="col">Consommé</th><th scope="col"><span data-ub-dispo>Disponible</span></th></tr></thead><tbody>' +
+        UB_AMOUNTS.map(([label, att, cons, avail]) => `<tr><th scope="row">${esc(label)}</th>${ubCell(existing, att, 'money')}${ubCell(existing, cons, 'money')}${dispoCell(existing, att, cons, avail)}</tr>`).join('') + '</tbody></table>';
     }
     if (years.length) {
       html += `<table class="cp-ub-table"><thead><tr><th scope="col"></th>${years.map(year => `<th scope="col">${year}</th>`).join('')}</tr></thead>` +
@@ -94,6 +115,8 @@
     if (hasCol(existing, 'Bailleur')) fillBailleurNames(box.querySelector('[data-ub-col="Bailleur"]'), existing.Bailleur);
     // Bulles d'aide (description de la colonne) : sur les libellés de la liste ; dans les tableaux, c'est la bulle de survol de la cellule.
     box.querySelectorAll('.cp-ub-meta > div').forEach(item => withHelp(item.querySelector('dt'), item.querySelector('dd').dataset.ubCol));
+    const dispoHead = box.querySelector('[data-ub-dispo]');
+    if (dispoHead && global.HelpTooltip) global.HelpTooltip.attach(dispoHead, 'Lignes_OPE', 'Disponible_AE', DISPO_HELP);
     return box;
   }
 

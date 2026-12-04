@@ -296,7 +296,7 @@
 
   const CHECKS = [
     { id: 'annees', label: 'Somme des années = montant attribué' },
-    { id: 'disponible', label: 'Disponible = attribué − consommé (AE et CP)' },
+    { id: 'disponible', label: 'Disponible (positionné − consommé) = attribué − consommé, AE et CP, par N° OPE' },
     { id: 'cp-ae', label: 'Consommé CP ≤ consommé AE' },
     { id: 'parts', label: 'Parts d\'un projet = 100 %' },
     { id: 'financeurs', label: 'Financeurs du projet = financeurs de ses lignes' },
@@ -320,14 +320,29 @@
         const total = years.reduce((a, b) => a + b, 0);
         if (!near(total, attribue)) add('warn', 'annees', line, `Somme des années ${money(total)} ≠ montant attribué ${money(attribue)}`);
       }
-      [['AE', 'Consomme_AE', 'Disponible_AE'], ['CP', 'Consomme_CP', 'Disponible_CP']].forEach(([label, consumed, available]) => {
-        const c = toNumber(line[consumed]), d = toNumber(line[available]);
-        if (attribue != null && c != null && d != null && !near(attribue - c, d)) add('warn', 'disponible', line, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)})`);
-      });
       const ae = toNumber(line.Consomme_AE), cp = toNumber(line.Consomme_CP);
       if (ae != null && cp != null && cp > ae + MONEY_TOLERANCE) add('warn', 'cp-ae', line, `Consommé CP ${money(cp)} > consommé AE ${money(ae)}`);
       const start = toNumber(line.Date_debut), end = toNumber(line.Date_fin);
       if (start != null && end != null && end < start) add('warn', 'dates', line, 'Date de fin avant la date de début');
+    });
+    // Disponible (04/12/2026, Antoine : « d'où vient les 5 840 de disponible alors que 75 000 AE et CP ? ») : le script d'export calcule le disponible d'une OPE sur le montant POSITIONNÉ dans UB Invest
+    // (positionné − consommé, cumulé sur tous les exercices), pas sur l'attribué. Le consommé et le disponible valent pour tout le N° OPE (ils se répètent sur chacune de ses lignes d'export) : on les compare
+    // à l'attribué de TOUTES les lignes du N° OPE (plusieurs financeurs = plusieurs lignes), une fois par OPE, sur la ligne la plus récente. Le message donne le positionné déduit (consommé + disponible).
+    const byOpe = new Map();
+    lines.forEach(line => { if (text(line.N_OPE) && text(line.Projet)) pushTo(byOpe, opeKey(line.N_OPE), line); });
+    byOpe.forEach(group => {
+      const attributed = group.map(line => toNumber(line.Montant_attribue)).filter(v => v != null);
+      if (!attributed.length) return;
+      const attribue = attributed.reduce((a, b) => a + b, 0), last = group[group.length - 1];
+      const found = [['AE', 'Consomme_AE', 'Disponible_AE'], ['CP', 'Consomme_CP', 'Disponible_CP']].map(([label, consumed, available]) => {
+        const c = toNumber(last[consumed]), d = toNumber(last[available]);
+        return c != null && d != null && !near(attribue - c, d) ? { label, c, d } : null;
+      }).filter(Boolean);
+      if (!found.length) return;
+      const same = found.length === 2 && near(found[0].d, found[1].d) && near(found[0].c, found[1].c);
+      (same ? [{ label: 'AE et CP', c: found[0].c, d: found[0].d }] : found).forEach(({ label, c, d }) => {
+        add('warn', 'disponible', last, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)}) : l'export le calcule sur le positionné d'UB Invest (positionné − consommé), soit ${money(c + d)} positionnés pour ${money(attribue)} attribués`);
+      });
     });
     const byProject = new Map();
     lines.forEach(line => { if (text(line.Projet)) pushTo(byProject, projectKey(line), line); });

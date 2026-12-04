@@ -227,6 +227,40 @@
       assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: 'OPE-2026-002', installe_chez: 2 }, 'jamais les colonnes d\'UB Invest');
     });
 
+    it('le disponible d\'UB Invest (positionné − consommé) qui s\'écarte de attribué − consommé est marqué « ≠ » avec le positionné déduit, et le « ? » du libellé explique d\'où il vient (04/12/2026)', async function () {
+      await loadFixtureState();
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2
+        ? { ...l, Montant_attribue: 75000, Consomme_AE: 75000, totalCPConsomme: 75000, Disponible_AE: 5840, Disponible_CP: 5840 }
+        : l)));
+      const modal = window.openEditOpeModal(2);
+      const flat = text => text.replace(/[\u00a0\u202f]/g, ' ');
+      const ae = modal.querySelector('[data-ub-col="Disponible_AE"]'), cp = modal.querySelector('[data-ub-col="Disponible_CP"]');
+      [ae, cp].forEach(cell => {
+        assertTrue(cell.classList.contains('is-gap'), 'écart marqué');
+        assertTrue(!!cell.querySelector('.cp-ub-gap'), 'le « ≠ » est dans la cellule (pas de ligne de plus)');
+        const why = flat(cell.getAttribute('title'));
+        assertIncludes(why, 'Disponible UB Invest : 5 840 €');
+        assertIncludes(why, 'Attribué − consommé : 0 €');
+        assertIncludes(why, 'Positionné déduit (consommé + disponible) : 80 840 €, pour 75 000 € attribués');
+      });
+      const head = modal.querySelector('[data-ub-dispo]').parentNode.querySelector('.help-icon');
+      assertTrue(!!head, 'la bulle d\'aide est posée sur le libellé « Disponible »');
+      assertIncludes(head.dataset.helpText, 'positionné − consommé');
+      assertEqual(modal.querySelectorAll('.cp-ub-table')[0].querySelectorAll('tbody tr').length, 2, 'toujours deux lignes : AE et CP');
+      assertEqual(Array.from(modal.querySelectorAll('.cp-ub-table')[0].querySelectorAll('thead th')).map(th => th.textContent).join('|'), '|Attribué|Consommé|Disponible');
+    });
+
+    it('pas de « ≠ » quand le disponible égale attribué − consommé, ni quand un chiffre manque', async function () {
+      await loadFixtureState();
+      const patch = fields => window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2 ? { ...l, ...fields } : l)));
+      patch({ Montant_attribue: 75000, Consomme_AE: 70000, totalCPConsomme: 70000, Disponible_AE: 5000, Disponible_CP: 5000 });
+      assertEqual(window.openEditOpeModal(2).querySelectorAll('.is-gap').length, 0, 'attribué − consommé = disponible : rien à signaler');
+      patch({ Montant_attribue: 75000, Consomme_AE: 70000, totalCPConsomme: 70000, Disponible_AE: null, Disponible_CP: 4000 });
+      const modal = window.openEditOpeModal(2);
+      assertEqual(modal.querySelectorAll('.is-gap').length, 1, 'disponible AE vide : pas de comparaison ; CP 4 000 ≠ 5 000');
+      assertEqual(modal.querySelector('.is-gap').dataset.ubCol, 'Disponible_CP');
+    });
+
     it('pas de bloc UB Invest sur une ligne sans ces colonnes, ni à la création', async function () {
       await loadFixtureState();
       const plain = window.openEditOpeModal(2);
