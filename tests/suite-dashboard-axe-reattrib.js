@@ -283,8 +283,9 @@
     const LIGNES = [{ id: 1, N_OPE: 'OPE-R', totalCPConsomme: 200 }];
     const FAMILY = [
       p(1, 'MERE', 1, 100, { Ligne_OPE: ['L', 1] }),
-      p(2, 'FILLE1', 1, 40, { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, prolongation_DateCTOInitial: UTC(2026, 9, 2), prolongation_numeroDecisionInitial: 'DEC-52' }),
-      p(3, 'FILLE2', 1, 30, { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, prolongation_DateCTOInitial: UTC(2026, 5, 18), prolongation_numeroDecisionInitial: 'DEC-31' })
+      // Des réattributions : leur Type le dit (04/12/2026 : un parent seul ne fait plus dire « réattribution », voir suite-dashboard-rattache.js).
+      p(2, 'FILLE1', 1, 40, { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, Type_projet: 'reattribution', prolongation_DateCTOInitial: UTC(2026, 9, 2), prolongation_numeroDecisionInitial: 'DEC-52' }),
+      p(3, 'FILLE2', 1, 30, { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, Type_projet: 'reattribution', prolongation_DateCTOInitial: UTC(2026, 5, 18), prolongation_numeroDecisionInitial: 'DEC-31' })
     ];
     const DEP = [{ id: 1, Exercice: 2026, Code_operation: 'OPE-R', Nature_depense: 'M10', CP_consomme: 60, AE_consomme: 60, Fournisseur: 'ACME', Date_creation: UTC(2026, 2, 1) }];
     const open = () => click(list().querySelector('.db-vhead'));

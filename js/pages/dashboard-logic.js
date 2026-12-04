@@ -392,7 +392,17 @@
     // projets sans parent d'abord — une réattribution partage l'OPE de sa mère, le consommé reste sur la mère.
     const knownIds = new Set(projects.map(project => project.id));
     const isChild = project => !!project.parentId && project.parentId !== project.id && knownIds.has(project.parentId);
-    projects.filter(project => !isChild(project)).concat(projects.filter(isChild)).forEach(project => {
+    // Le chef de file d'un dossier porte l'OPE (04/12/2026, Antoine : « une structure claire ET fidèle à UB Invest ») : le projet le plus haut dans la chaîne des parents passe en premier,
+    // jamais un poste ou une ligne rattachée parce qu'il est plus haut dans la table. À profondeur égale, l'ordre de la table (comme avant). Une chaîne qui boucle s'arrête.
+    const byId = new Map(projects.map(project => [project.id, project]));
+    const depthOf = project => {
+      let depth = 0, current = project;
+      const seen = new Set([project.id]);
+      while (isChild(current) && depth < 8) { current = byId.get(current.parentId); if (!current || seen.has(current.id)) break; seen.add(current.id); depth += 1; }
+      return depth;
+    };
+    const depths = new Map(projects.map(project => [project.id, depthOf(project)]));
+    projects.map((project, order) => ({ project, order })).sort((a, b) => depths.get(a.project.id) - depths.get(b.project.id) || a.order - b.order).map(item => item.project).forEach(project => {
       project.ope.forEach(code => { if (!opeOwner.has(opeKey(code))) opeOwner.set(opeKey(code), project); });
     });
     // Consommé cumulé d'une ligne OPE à compter dans les totaux : seulement pour le projet qui la porte (sinon une réattribution, ou un second projet
@@ -568,6 +578,9 @@
     const projectEntries = new Map();
     const visibleIds = new Set(perProject.map(entry => entry.project.id));
     const parentOf = project => (project.parentId && project.parentId !== project.id && visibleIds.has(project.parentId) ? project.parentId : 0);
+    // Nom du projet auquel une ligne est rattachée (étiquette « rattaché à … » du Dashboard) : lu dans tout le jeu de données, même quand ce projet est dans un autre groupe de la liste.
+    const projectById = new Map(dataset.projects.map(project => [project.id, project]));
+    const parentNameOf = project => { const parent = projectById.get(project.parentId); return parent && parent !== project ? parent.acronyme : ''; };
     const kidIds = new Set(), motherIds = new Set();
     perProject.forEach(entry => { const parent = parentOf(entry.project); if (parent) { kidIds.add(entry.project.id); motherIds.add(parent); } });
     const entryOf = entry => {
@@ -595,7 +608,7 @@
         attShared: opeRows.length > 0 && opeRows.every(row => row.attSource === 'ope' && row.shared),
         // D'où vient l'attribué du projet : 'ope' (toutes ses OPE lues sur la ligne), 'projet' (saisi), 'mixte'.
         attSource: !opeRows.length || opeRows.every(row => row.attSource !== 'ope') ? 'projet' : (opeRows.every(row => row.attSource === 'ope') ? 'ope' : 'mixte'),
-        role: kidIds.has(entry.project.id) ? 'reattrib' : (motherIds.has(entry.project.id) ? 'initial' : ''), kids: []
+        role: kidIds.has(entry.project.id) ? 'reattrib' : (motherIds.has(entry.project.id) ? 'initial' : ''), parentName: parentNameOf(entry.project), kids: []
       };
       projectEntries.set(entry.project.id, made);
       return made;

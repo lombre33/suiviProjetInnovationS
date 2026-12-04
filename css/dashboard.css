@@ -234,6 +234,8 @@
 .db-vol.db-sub .db-vbody .db-name { padding-left:14px; }
 .db-multi { background:var(--accent-soft); color:var(--accent-hover); }
 .db-reat { background:#fdf1dc; color:#8a5a00; }
+/* « rattaché à <projet> » : le nom du projet d'origine peut être long, l'étiquette ne doit pas agrandir la ligne */
+.db-attached { max-width:22ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .db-kidsbtn { appearance:none; border:0; font-family:inherit; cursor:pointer; background:var(--accent-soft); color:var(--accent-hover); }
 .db-kidsbtn:hover { filter:brightness(.96); }
 .db-kidsbtn.is-open { background:var(--accent); color:#fff; }
