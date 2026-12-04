@@ -960,7 +960,8 @@
       const nameOfGp = id => (ctx.grands.byId.get(id) || { name: '#' + id }).name;
       const bailleur = { column: BAILLEUR_COLUMN, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
-      const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid)) : [];
+      // Une OPE que la personne a décidé de retirer du projet de Grist qui la porte (review dans les deux sens, 04/12/2026) n'est plus un conflit pour ce projet de l'export.
+      const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid) && edits.get(`gv|${pid}|${existingId}`) !== 'remove') : [];
       const conflictId = key + '|c|' + ope.key;
       const ownerProject = owners.length ? ctx.projects.find(p => p.id === owners[0]) : null;
       // Trois réponses à « N° OPE déjà utilisé » (04/12/2026, Antoine : « retirer une OPE d'un projet ») : `keep` la rattacher aussi à ce projet (elle reste dans l'autre), `move` la DÉPLACER ici (elle est
@@ -1275,6 +1276,8 @@
     const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
     table.instance = summarizeInstances(rows);
     table.orphans = global.ImportRattachements ? global.ImportRattachements.orphanLines(ctx, editMap, rattachHelpers()) : null; // lignes « Sans dossier » : ni OPE ni parent, que l'export ne cite pas
+    // Review dans les deux sens (04/12/2026) : les projets de Grist qui portent des OPE que l'export donne à un autre projet (voir import-sens-inverse-logic.js).
+    table.extras = global.ImportSensInverse ? global.ImportSensInverse.extras(ctx, rows, editMap, Object.assign(rattachHelpers(), { opeKey })) : null;
     table.plan = planFromTable(table, ctx);
     // Les « Modifications » que le plan n'écrit pas passent en « Inchangés » (voir planFromTable) : un seul compte, celui de ce qui s'écrit vraiment.
     const noOp = rows.filter(row => row.noOpWhy);
@@ -1559,6 +1562,7 @@
     });
     // Retrait des OPE déplacées : UNE mise à jour par projet d'origine (ses rangs Ligne_OPE, Ligne_OPE_2… sans les lignes déplacées), fusionnée avec une mise à jour déjà prévue sur ce projet, valeur d'avant
     // gardée pour l'annulation du lot. Placé après les écritures des projets qui reçoivent l'OPE : si l'une échoue, l'OPE n'est pas déjà retirée de son projet.
+    if (table.extras && global.ImportSensInverse) global.ImportSensInverse.removals(table.extras).forEach(item => moves.push(item)); // retraits décidés depuis « Dans Grist, à vérifier »
     if (moves.length) {
       const byOwner = new Map();
       moves.forEach(({ ownerId, ligneId }) => { if (!byOwner.has(ownerId)) byOwner.set(ownerId, new Set()); byOwner.get(ownerId).add(ligneId); });
