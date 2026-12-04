@@ -171,6 +171,8 @@ async function main() {
   await loadScript('suite-import-ecarts-groupes.js');
   await loadScript('suite-import-plus-tard.js');
   await loadScript('suite-import-tri-filtre.js');
+  await loadScript('suite-import-fenetre-ecriture.js');
+  await loadScript('suite-import-compteurs-filtres.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');

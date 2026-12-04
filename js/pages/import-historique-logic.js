@@ -1204,6 +1204,10 @@
     const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
     table.instance = summarizeInstances(rows);
     table.plan = planFromTable(table, ctx);
+    // Les « Modifications » que le plan n'écrit pas passent en « Inchangés » (voir planFromTable) : un seul compte, celui de ce qui s'écrit vraiment.
+    const noOp = rows.filter(row => row.noOpWhy);
+    noOp.forEach(row => { row.state = 'same'; });
+    if (noOp.length) { table.mod -= noOp.length; table.same += noOp.length; table.okMod -= noOp.length; table.okSame += noOp.length; table.ready -= noOp.length; table.noOp = noOp.length; }
     return table;
   }
 
@@ -1345,7 +1349,7 @@
       const entry = row.entry;
       if (row.state === 'skip') { counts.misDeCote++; skipped.push({ entry, reason: row.decision.reason }); return; }
       if (row.state === 'tbd' || row.anomalies) { counts.aConfirmer++; notReady.push({ entry, status: row.match.status }); return; }
-      let changed = false;
+      let changed = false, lost = [];
       const refs = [];
       row.lines.forEach(line => {
         if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => {
@@ -1453,6 +1457,7 @@
         const texts = ctx.withTexts ? textFields(row) : null;
         if (texts) Object.keys(texts).forEach(col => put(col, texts[col], project[col] == null ? '' : project[col]));
         const safe = writable(ctx, 'Projets', fields);
+        lost = Object.keys(fields).filter(col => !(col in safe));
         Object.keys(before).forEach(col => { if (!(col in safe)) delete before[col]; });
         if (Object.keys(safe).length) {
           phase2.push({ table: 'Projets', kind: 'update', id: project.id, fields: safe, before, label: ctx.projects.find(p => p.id === project.id).label, entry: entry.key });
@@ -1462,7 +1467,12 @@
           changed = true;
         }
       }
-      if (!changed) counts.dejaAJour++;
+      if (!changed) {
+        counts.dejaAJour++;
+        // 04/12/2026 (Antoine : « modifications dit 3 mais aucun projet listé », pied « 3 à écrire » et « Rien à écrire ») : un projet classé « Modification » dont le plan n'écrit rien (colonne en formule ou
+        // absente de Projets, valeur déjà rattachée…) n'est pas « à écrire » : `buildTable` le range en « Inchangé » avec la raison, pour que les compteurs et le bouton disent la même chose.
+        if (row.state === 'mod') row.noOpWhy = lost.length ? `colonne non écrivable dans Projets (formule ou absente) : ${lost.join(', ')}` : 'rien à écrire (déjà identique ou déjà rattaché)';
+      }
     });
     return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
   }

@@ -185,9 +185,9 @@
       assertTrue(actions > 0, 'départ : des écritures prévues');
       openMenu('prog'); click(pop().querySelector('[data-ih-colall="none"]'));
       assertEqual(names().length, 0);
-      assertIncludes(document.querySelector('.ih-empty').textContent, 'filtres de colonnes');
+      assertIncludes(document.querySelector('.ih-empty').textContent, 'Masqués par : 1 filtre de colonne');
       assertEqual(P().state.table.plan.actionCount, actions, 'le filtre ne retire rien de l\'écriture');
-      click(document.querySelector('.ih-empty [data-ih-colclear-all]'));
+      click(document.querySelector('.ih-empty [data-ih-clear-filters]'));
       assertEqual(names().length, 9);
     }));
 
