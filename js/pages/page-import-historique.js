@@ -497,16 +497,50 @@
   const shownRows = () => state.table.rows.filter(rowMatches);
   // Les montants des cases du pied de page (celles de buildTable : un projet dans une seule) ; le pied de page compte tout, filtres d'affichage ou non.
   function tallyAmounts() {
-    const out = { todo: 0, later: 0, ready: 0, same: 0, skip: 0 };
+    const out = { todo: 0, later: 0, ready: 0, same: 0, skip: 0, todoAbsent: 0 };
     state.table.rows.forEach(row => {
       const a = amountOf(row);
       if (row.state === 'skip') out.skip += a;
       else if (row.anomalies && row.later) out.later += a;
-      else if (row.anomalies) out.todo += a;
+      else if (row.anomalies) { out.todo += a; if (row.state === 'add') out.todoAbsent += a; } // todoAbsent : les « à régler » que Grist ne connaît pas encore
       else if (row.state === 'add' || row.state === 'mod') out.ready += a;
       else if (row.state === 'same') out.same += a;
     });
     return out;
+  }
+  // Rapprochement des attribués (04/12/2026, Antoine : « que les projets qui ne sont pas déjà présents dans le dashboard (en à régler car des soucis sur certaines colonnes) ; mon cas d'usage c'est de voir si en tout
+  // j'ai bien tous mes attribués ») : le total de l'export UB Invest = ce que Grist a déjà (projets trouvés : modifications et inchangés) + ce que Grist n'a pas encore (projets absents) + les rapprochements à
+  // confirmer + les écartés. Chaque projet est dans une seule case, quel que soit son statut ; le détail (inchangés, à écrire, à régler, plus tard) précise pourquoi un projet attend. Montants de l'export, tels
+  // que la colonne « Attribué ».
+  function reconcileAmounts() {
+    const part = row => (row.later ? 'later' : row.anomalies ? 'todo' : row.state === 'same' ? 'same' : 'ready');
+    const bucket = () => ({ n: 0, amount: 0, parts: { same: { n: 0, amount: 0 }, ready: { n: 0, amount: 0 }, todo: { n: 0, amount: 0 }, later: { n: 0, amount: 0 } } });
+    const groups = { grist: bucket(), absent: bucket(), tbd: bucket(), skip: bucket() };
+    state.table.rows.forEach(row => {
+      const a = amountOf(row), g = row.state === 'skip' ? groups.skip : row.state === 'tbd' ? groups.tbd : row.state === 'add' ? groups.absent : groups.grist;
+      g.n++; g.amount += a;
+      if (g !== groups.skip) { const p = g.parts[part(row)]; p.n++; p.amount += a; }
+    });
+    const rowsTotal = groups.grist.amount + groups.absent.amount + groups.tbd.amount + groups.skip.amount;
+    const linesTotal = state.lines.reduce((sum, line) => sum + (Number(line.Montant_attribue) || 0), 0);
+    const other = Math.abs(linesTotal - rowsTotal) > 0.5 ? linesTotal - rowsTotal : 0; // lignes de l'export qui n'entrent dans aucun projet du tableau (sans nom de projet…)
+    return Object.assign(groups, { total: rowsTotal + other, other, projects: state.table.rows.length });
+  }
+  function reconcileHtml() {
+    const r = reconcileAmounts();
+    const partLabels = [['same', 'inchangés'], ['ready', 'à écrire'], ['todo', 'à régler'], ['later', 'plus tard']];
+    const sub = g => partLabels.filter(([k]) => g.parts[k].n).map(([k, label]) => `<tr class="is-sub"><td>${label}</td><td>${g.parts[k].n}</td><td>${eurosShort(g.parts[k].amount)}</td></tr>`).join('');
+    const main = (label, g, cls, title) => (g.n ? `<tr class="is-main${cls ? ` ${cls}` : ''}"${title ? ` title="${esc(title)}"` : ''}><td>${label}</td><td>${g.n}</td><td>${euros(g.amount)}</td></tr>${sub(g)}` : '');
+    return `<div class="ih-recon" data-ih-recon>
+      <p class="ih-recon-head"><b>Rapprochement avec Grist</b><span class="ih-muted"> · ${plural(r.projects, 'projet', 'projets')}</span></p>
+      <table class="ih-recon-t"><tbody>
+        <tr class="is-total"><td>Total de l'export UB Invest</td><td>${r.projects}</td><td>${euros(r.total)}</td></tr>
+        ${main('= déjà dans Grist', r.grist, '', 'Projets trouvés dans Grist (modifications et inchangés), même quand une case reste à régler.')}
+        ${main('+ absents de Grist', r.absent, 'is-absent', 'Projets que Grist ne connaît pas encore : à ajouter. Ceux qui attendent à cause d\'une case à régler sont dans « à régler ».')}
+        ${main('+ à confirmer', r.tbd, '', 'Le rapprochement avec un projet de Grist n\'est pas encore tranché : on ne sait pas si le projet y est.')}
+        ${main('+ écartés', r.skip, '', 'Projets mis de côté : jamais écrits.')}
+        ${r.other ? `<tr class="is-main" title="Lignes de l'export qui ne sont dans aucun projet du tableau (sans nom de projet…)."><td>+ lignes sans projet</td><td></td><td>${euros(r.other)}</td></tr>` : ''}
+      </tbody></table></div>`;
   }
   function chipAmounts() {
     const amounts = {};
@@ -641,7 +675,8 @@
       return `<div class="ih-colpop" id="ih-colpop" role="dialog" aria-label="Trier : ${esc(label)}">
       <div class="ih-colpop-head"><strong>Montant attribué</strong><button type="button" class="ih-drawer-x" data-ih-colmenu-close aria-label="Fermer">✕</button></div>
       <div class="ih-colpop-sorts">${sortBtn('asc', 'Plus petit d\'abord')}${sortBtn('desc', 'Plus grand d\'abord')}</div>
-      <p class="ih-colpop-total"><b>${euros(sumAmount(shown))}</b> attribués ${shownLabel(shown.length)}</p>
+      ${reconcileHtml()}
+      <p class="ih-colpop-total"><b>${euros(sumAmount(shown))}</b> attribués ${shownLabel(shown.length)} dans le tableau</p>
       <div class="ih-colpop-foot"><span class="ih-muted">Somme des lignes de l'export.</span>${sorted ? `<button type="button" class="ih-link" data-ih-colclear>Effacer ici</button>` : ''}</div>
     </div>`;
     }
@@ -657,7 +692,8 @@
   function placeColPop() {
     const el = colPopEl(), root = $('ih-root');
     if (!el || !root || !state.colMenu) return;
-    const anchor = Array.from(root.querySelectorAll('[data-ih-colmenu]')).find(item => item.getAttribute('data-ih-colmenu') === state.colMenu.col);
+    const fromSummary = state.colMenu.from === 'summary'; // la fenêtre du montant s'ouvre aussi depuis le résumé (« X M€ attribués ▾ ») : elle se place sous le bouton cliqué
+    const anchor = Array.from(root.querySelectorAll('[data-ih-colmenu]')).find(item => item.getAttribute('data-ih-colmenu') === state.colMenu.col && item.hasAttribute('data-ih-from') === fromSummary);
     if (!anchor || !anchor.getBoundingClientRect) return;
     const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight, vw = global.innerWidth || 1200, vh = global.innerHeight || 800;
     let top = r.bottom + 6;
@@ -671,9 +707,9 @@
     const el = colPopEl(); if (el) el.remove();
     const root = $('ih-root'); if (root) root.querySelectorAll('[data-ih-colmenu]').forEach(btn => btn.setAttribute('aria-expanded', 'false'));
   }
-  function toggleColMenu(col) {
-    if (state.colMenu && state.colMenu.col === col) { closeColMenu(); return; }
-    state.colMenu = { col, search: '' };
+  function toggleColMenu(col, from) {
+    if (state.colMenu && state.colMenu.col === col && (state.colMenu.from || '') === (from || '')) { closeColMenu(); return; }
+    state.colMenu = { col, search: '', from: from || '' };
     state.editing = null; state.editDraft = null;
     render();
     const input = colPopEl() && colPopEl().querySelector('[data-ih-colsearch]'); if (input) input.focus();
@@ -843,7 +879,8 @@
       const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
       const hidden = (totals[id] || 0) - (counts[id] || 0);
       const cut = filtered.length && hidden > 0 ? `${plural(hidden, 'projet masqué', 'projets masqués')} par : ${filtered.join(', ')}` : '';
-      const text = [counts[id] ? `${euros(amounts[id])} attribués` : '', tip, cut].filter(Boolean).join(' · ');
+      const absent = id === 'todo' && counts.todo ? sumAmount(state.table.rows.filter(row => row.state === 'add' && rowMatchesFilter(row, 'todo', null))) : 0;
+      const text = [counts[id] ? `${euros(amounts[id])} attribués${absent && absent !== amounts[id] ? ` (dont ${euros(absent)} de projets absents de Grist)` : ''}` : '', tip, cut].filter(Boolean).join(' · ');
       return text ? ` title="${esc(text)}"` : '';
     };
     const chips = FILTERS.filter(([id]) => (id !== 'later' || t.later || state.filter === 'later') && (id !== 'rat' || counts.rat || state.filter === 'rat')).map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
@@ -1692,12 +1729,14 @@
   function tallyHtml() {
     const t = state.table, ready = t.ready, am = tallyAmounts();
     const money$ = n => (n ? ` <span class="ih-amt-inline">(${eurosShort(n)})</span>` : '');
-    const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${money$(am.todo)}` : '<span class="is-ok">rien à régler</span>'];
+    // « dont X absents de Grist » : seulement les « à régler » que Grist ne connaît pas encore (Antoine, 04/12/2026) ; les autres sont déjà dans le dashboard.
+    const absent$ = am.todo && am.todoAbsent && am.todoAbsent !== am.todo ? ` <span class="ih-amt-inline">(${eurosShort(am.todo)}<span class="ih-wide-only">, dont ${eurosShort(am.todoAbsent)} absents de Grist</span>)</span>` : money$(am.todo);
+    const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${absent$}` : '<span class="is-ok">rien à régler</span>'];
     if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>${money$(am.later)}`);
     if (ready) parts.push(`${ready} à écrire${money$(am.ready)}`);
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
-    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler, ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
+    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler (dont ${euros(am.todoAbsent)} de projets absents de Grist, le reste est déjà dans Grist), ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
@@ -2221,7 +2260,7 @@
   function amountSummary() {
     if (!state.table) return '';
     const shown = shownRows(), total = sumAmount(shown);
-    return total ? ` · <span title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes de l'export)`)}"><strong>${eurosShort(total)}</strong> attribués affichés</span>` : '';
+    return total ? `<span class="ih-amt-wrap"> · <button type="button" class="ih-amt-btn" data-ih-colmenu="amount" data-ih-from="summary" aria-haspopup="dialog" title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes de l'export). Cliquer : rapprochement avec Grist (déjà dans Grist + absents de Grist = total de l'export).`)}"><strong>${eurosShort(total)}</strong><span class="ih-wide-only"> attribués affichés</span> ▾</button></span>` : '';
   }
   function summaryHtml() {
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
@@ -2844,7 +2883,7 @@
     if (laterEl) { if (laterEl.hasAttribute('data-ih-later')) setLater(laterEl.getAttribute('data-ih-later'), true); else setLater(laterEl.getAttribute('data-ih-unlater'), false); return; }
     // Tri et filtres par colonne (03/12/2026) : le ▾ de l'en-tête ouvre la fenêtre ; ses boutons agissent tout de suite (rien à valider : une préférence d'affichage).
     const colBtn = target.closest('[data-ih-colmenu]');
-    if (colBtn) { toggleColMenu(colBtn.getAttribute('data-ih-colmenu')); return; }
+    if (colBtn) { toggleColMenu(colBtn.getAttribute('data-ih-colmenu'), colBtn.hasAttribute('data-ih-from') ? 'summary' : ''); return; }
     if (target.closest('[data-ih-colmenu-close]')) { closeColMenu(); return; }
     if (state.colMenu) {
       const col = state.colMenu.col, sortBtn = target.closest('[data-ih-sort]'), allBtn = target.closest('[data-ih-colall]');
@@ -3012,5 +3051,5 @@
 
   // Les rattachements (bloc « Dans Grist » sous chaque projet) empruntent l'état, l'historique des choix et le rendu de la page.
   if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

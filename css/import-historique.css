@@ -549,4 +549,21 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-t td.ih-amt { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .ih-amt-inline { color:var(--text-muted); font-weight:600; }
 .ih-colpop-total { margin:0; font-size:13px; }
+.ih-wide-only { }
+@media (max-width:1262px) { .ih-wide-only { display:none; } } /* le pied de page ne grandit pas : sous cette largeur, « dont … absents de Grist » est dans l'infobulle et la fenêtre du montant */
+@media (max-width:1130px) { .ih-amt-wrap { display:none; } } /* trop étroit pour la ligne de résumé : le montant reste dans la colonne « Attribué » (▾ de l'en-tête) */
+.ih-amt-btn { padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
+.ih-amt-btn:hover, .ih-amt-btn[aria-expanded="true"] { color:var(--accent); }
+/* Rapprochement des attribués (04/12/2026) : total de l'export = déjà dans Grist + absents de Grist (+ à confirmer, écartés) ; le détail par statut est en petit, sous chaque case. */
+.ih-colpop:has(.ih-recon) { width:340px; overflow-y:auto; }
+.ih-recon-head { margin:0 0 4px; font-size:13px; }
+.ih-recon-t { width:100%; border-collapse:collapse; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.ih-recon-t td { padding:3px 0; }
+.ih-recon-t td:nth-child(2) { width:34px; text-align:right; color:var(--text-muted); padding-right:10px; }
+.ih-recon-t td:nth-child(3) { width:104px; text-align:right; white-space:nowrap; }
+.ih-recon-t tr.is-total td { padding-bottom:6px; border-bottom:1px solid var(--border); font-weight:800; }
+.ih-recon-t tr.is-main td { padding-top:6px; font-weight:700; }
+.ih-recon-t tr.is-main.is-absent td { color:var(--ih-maybe); }
+.ih-recon-t tr.is-sub td { padding-top:0; padding-bottom:0; color:var(--text-muted); font-size:11.5px; }
+.ih-recon-t tr.is-sub td:first-child { padding-left:14px; }
 
