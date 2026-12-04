@@ -1,0 +1,413 @@
+/**
+ * Non-regression suite : les rattachements dans l'outil de review de l'import UB Invest — 04/12/2026.
+ *
+ * Antoine : « fiabiliser la structure des projets et financements » ; cas « Fab Lab Coh@bit » : un projet d'UB Invest porte plusieurs lignes dans Projets (une « Emploi Etudiant » déjà rattachée,
+ * deux postes de technicien faits à la main) qui partagent toutes l'OPE OPE-2023-0015. Modèle validé : la colonne `Projet parent` dit « rattaché à », le Type dit la nature, un seul dossier par ligne.
+ * Outil unifié : les rattachements se règlent dans le tableau de review, sous le projet de l'export.
+ *
+ *  - plusieurs lignes de Grist portent l'OPE du projet de l'export : si une porte son nom (ou si elles forment déjà une famille), c'est le chef de file, au lieu d'un « à trancher » ;
+ *  - les lignes sans parent qui portent cette OPE sont proposées au rattachement (cochées, décochables) ; rien n'est écrit sans « Écrire » ; une ligne rattachée ailleurs n'est jamais touchée ;
+ *  - une ligne de même nom que son chef de file et de Type « Projet » est à qualifier (réattribution ou prolongation) : jamais devinée, non écrite tant que rien n'est choisi ;
+ *  - les écritures sont annulables avec le lot (valeur d'avant) ; un parent ou un Type calculé par formule n'est pas écrit ;
+ *  - le bloc « Dans Grist » se plie / se déplie, le statut dit « Rattachement », la puce Rattachements filtre.
+ */
+(function () {
+  'use strict';
+
+  const L = () => window.ImportHistoriqueLogic;
+  const R = () => window.ImportRattachements;
+  const P = () => window.ImportHistoriquePage;
+  const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+  const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const change = (el, value) => { if (value !== undefined) el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
+  const VIEW_KEY = 'suiviProjetInnovationS:importTri';
+  const FIN_KEY = 'suiviProjetInnovationS:importFinanceur';
+  const NOW = Date.UTC(2026, 11, 4);
+  const columnar = rows => {
+    const keys = Array.from(new Set(rows.flatMap(r => Object.keys(r)).filter(k => k !== 'id')));
+    const out = { id: rows.map(r => r.id) };
+    keys.forEach(k => { out[k] = rows.map(r => (r[k] === undefined ? null : r[k])); });
+    return out;
+  };
+  const PROGRAMMES = [{ id: 1, Programme: 'FARE' }];
+  const STRUCTURES = [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire fictif' }];
+  const OPE = 'OPE-2023-0015';
+  const FAB = 'Fab Lab Coh@bit';
+  const journal = (name = FAB) => [{
+    id: 1, Lot: '2026-12-04T09:00:00Z', Programme: 'FARE', Projet: name, Financeur: 'InnovationS', N_OPE: OPE, Ligne_budgetaire: 'CRB / SO',
+    Date_debut: UTC(2023, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1', Montant_attribue: 90000
+  }];
+  const projet = (id, name, extra = {}) => Object.assign({ id, Acronyme: 'FL' + id, Projet: name, Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2023, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours', Type_projet: 'Projet', Projet_Parent_le_cas_echeant_: 0 }, extra);
+  // Le cas d'Antoine : le projet « Fab Lab Coh@bit », sa ligne « Emploi Etudiant » déjà rattachée, deux postes de technicien sans parent ; une seule OPE pour tous.
+  const fabLab = () => [
+    projet(1, FAB), projet(2, FAB + ' Emploi Etudiant', { Projet_Parent_le_cas_echeant_: 1 }),
+    projet(3, 'Poste technicien 1'), projet(4, 'Poste technicien 2')
+  ];
+  const lignes = () => [{ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet' }];
+
+  function build({ journalRows, projets, edits, decisions, isFormula, hasColumn }) {
+    const rows = (journalRows || journal()).map((row, i) => Object.assign({ id: i + 1 }, row));
+    const lines = L().latestVersions(rows).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+    const ctx = L().buildContext({ projets, lignes: lignes(), programmes: PROGRAMMES, structures: STRUCTURES, isFormula, hasColumn });
+    const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
+    const table = L().buildTable({ entries: grouped.entries, matches, decisions: decisions || new Map(), edits: edits || new Map(), ctx, now: NOW });
+    return { ctx, matches, entries: grouped.entries, table, row: table.rows[0], match: matches.get(grouped.entries[0].key) };
+  }
+  const roles = row => row.rattach.lines.map(line => [line.id, line.role]);
+  const updates = table => table.plan.phase2.filter(op => op.table === 'Projets' && op.kind === 'update');
+
+  async function setup(projets = fabLab(), journalRows = journal()) {
+    try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ }
+    window.__mockSetTable('Import_Financements', columnar(journalRows));
+    window.__mockSetTable('Projets', columnar(projets));
+    window.__mockSetTable('Lignes_OPE', columnar(lignes()));
+    window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES));
+    P().resetState();
+    await P().open();
+  }
+  const clean = () => { try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
+  const withClean = body => async function () { try { await body(); } finally { clean(); } };
+  const block = () => document.querySelector('.ih-ra-block');
+  const lineEl = id => document.querySelector(`.ih-ra-line[data-ih-ra-line="${id}"]`);
+  const chipCount = f => { const chip = document.querySelector(`[data-ih-filter="${f}"] .kanban-count`); return chip ? Number(chip.textContent) : null; };
+
+  describe('Import — rattachements : trouver le chef de file parmi plusieurs lignes qui portent l\'OPE', function () {
+    it('Fab Lab : quatre lignes portent l\'OPE, celle qui porte le nom de l\'export est le chef de file (sûr), plus de « à trancher »', function () {
+      const { match, row } = build({ projets: fabLab() });
+      assertEqual(match.status, 'sure'); assertEqual(match.projectId, 1); assertTrue(match.family, 'un chef de file de famille');
+      assertEqual(row.target.id, 1);
+      assertDeepEqual(roles(row), [[1, 'chief'], [2, 'attached'], [3, 'toAttach'], [4, 'toAttach']]);
+      assertEqual(row.rattach.chiefId, 1); assertEqual(row.rattach.pending, 2, 'les deux postes sont proposés au rattachement');
+      assertEqual(row.rattach.todo, 0);
+    });
+
+    it('une famille déjà écrite (un seul parent parmi les lignes qui portent l\'OPE) : le haut de la chaîne est le chef de file, même sans le nom', function () {
+      const projets = [projet(1, 'Autre nom'), projet(2, 'Sous-projet', { Projet_Parent_le_cas_echeant_: 1 })];
+      const { match, row } = build({ projets });
+      assertEqual(match.status, 'sure'); assertEqual(match.projectId, 1);
+      assertEqual(row.rattach.pending, 0, 'rien à écrire : la famille est déjà rattachée'); assertEqual(row.rattach.toAttach, 0);
+      assertDeepEqual(roles(row), [[1, 'chief'], [2, 'attached']]);
+      assertEqual(row.state, 'same'); row.lines.forEach(line => assertEqual(line.state === 'bad', false, 'les deux lignes qui portent l\'OPE sont de la même famille : pas de conflit d\'OPE'));
+    });
+
+    it('un nom un peu différent, seul de son genre : proposé « à confirmer », jamais sûr', function () {
+      const projets = [projet(1, 'Fab Lab Cohabit'), projet(3, 'Poste technicien 1'), projet(4, 'Poste technicien 2')];
+      const { match } = build({ projets });
+      assertEqual(match.status, 'maybe'); assertEqual(match.projectId, 1); assertTrue(match.family);
+    });
+
+    it('aucune ligne ne ressemble à l\'export : rien n\'est deviné, le projet reste à trancher', function () {
+      const projets = [projet(3, 'Poste technicien 1'), projet(4, 'Poste technicien 2')];
+      const { match, row } = build({ projets });
+      assertEqual(match.status, 'conflict'); assertEqual(row.rattach, null);
+    });
+
+    it('deux lignes de même nom parmi les têtes : conflit, jamais l\'une plutôt que l\'autre', function () {
+      const projets = [projet(1, FAB), projet(2, FAB), projet(3, 'Poste technicien 1')];
+      assertEqual(build({ projets }).match.status, 'conflict');
+    });
+
+    it('même nom avec une ligne initiale et une prolongation : la ligne initiale est le chef de file', function () {
+      const projets = [projet(1, FAB, { Type_projet: 'prolongation' }), projet(2, FAB), projet(3, 'Poste technicien 1')];
+      const { match } = build({ projets });
+      assertEqual(match.projectId, 2); assertEqual(match.status, 'sure');
+    });
+
+    it('une boucle de parents dans Grist ne fige rien : la chaîne s\'arrête à la première répétition', function () {
+      const projets = [projet(1, FAB, { Projet_Parent_le_cas_echeant_: 2 }), projet(2, 'Autre', { Projet_Parent_le_cas_echeant_: 1 }), projet(3, 'Poste technicien 1')];
+      const ctx = L().buildContext({ projets, lignes: lignes(), programmes: PROGRAMMES, structures: STRUCTURES });
+      assertDeepEqual(R().ancestorsOf(1, R().idMap(ctx)), [2]);
+      assertEqual(R().familyOf(1, ctx).length, 2);
+    });
+  });
+
+  describe('Import — rattachements : ce qui est proposé et ce qui est écrit', function () {
+    it('les deux postes sont rattachés au chef de file : une mise à jour de Projets chacun, avec la valeur d\'avant pour annuler', function () {
+      const { table, row } = build({ projets: fabLab() });
+      const ops = updates(table).filter(op => op.fields.Projet_Parent_le_cas_echeant_ !== undefined);
+      assertEqual(ops.length, 2); assertDeepEqual(ops.map(op => op.id).sort(), [3, 4]);
+      ops.forEach(op => { assertEqual(op.fields.Projet_Parent_le_cas_echeant_, 1); assertEqual(op.before.Projet_Parent_le_cas_echeant_, 0); assertEqual(op.entry, row.entry.key); });
+      assertEqual(table.plan.counts.rattaches, 2); assertEqual(table.plan.counts.typesQualifies, 0);
+      assertEqual(row.state, 'mod'); assertTrue(row.structOnly, 'le seul changement est le rattachement');
+    });
+
+    it('décocher une ligne : elle n\'est pas écrite, l\'autre l\'est ; le brouillon (edits) le retient', function () {
+      const edits = new Map([[R().offKey(build({ projets: fabLab() }).row.key, 3), 'off']]);
+      const { table, row } = build({ projets: fabLab(), edits });
+      assertDeepEqual(updates(table).map(op => op.id), [4]);
+      assertEqual(row.rattach.lines.find(line => line.id === 3).checked, false);
+      assertEqual(row.rattach.pending, 1);
+    });
+
+    it('tout décocher : plus rien à écrire, la ligne reste « à rattacher » (le projet n\'est pas à régler pour autant)', function () {
+      const key = build({ projets: fabLab() }).row.key;
+      const { table, row } = build({ projets: fabLab(), edits: new Map([[R().offKey(key, 3), 'off'], [R().offKey(key, 4), 'off']]) });
+      assertEqual(updates(table).length, 0); assertEqual(row.rattach.pending, 0); assertEqual(row.rattach.toAttach, 2);
+      assertEqual(row.state, 'same'); assertEqual(table.plan.counts.rattaches, 0);
+    });
+
+    it('une ligne déjà rattachée à un autre projet n\'est jamais touchée : « rattachée ailleurs », rien n\'est écrit pour elle', function () {
+      const projets = [projet(1, FAB), projet(5, 'Autre dossier', { Ligne_OPE: ['L'] }), projet(3, 'Poste technicien 1', { Projet_Parent_le_cas_echeant_: 5 })];
+      const { table, row } = build({ projets });
+      assertDeepEqual(roles(row), [[1, 'chief'], [3, 'elsewhere']]);
+      assertEqual(updates(table).length, 0);
+    });
+
+    it('le projet de l\'export relié à la main à une ligne qui ne porte pas l\'OPE : le porteur de l\'OPE n\'est pas proposé au rattachement, l\'OPE reste « prise par un autre projet »', function () {
+      const projets = [projet(1, FAB, { Ligne_OPE: ['L'] }), projet(3, 'Poste technicien 1'), projet(4, 'Poste technicien 2')];
+      const key = build({ projets }).entries[0].key;
+      const { row, table } = build({ projets, decisions: new Map([[key, { mode: 'project', projectId: 1, confirmed: true }]]) });
+      assertEqual(row.target.id, 1); assertEqual(row.rattach, null, 'aucune proposition : le chef de file ne porte pas l\'OPE');
+      assertEqual(row.lines[0].state, 'bad', 'conflit d\'OPE conservé, à trancher comme avant'); assertEqual(updates(table).length, 0);
+    });
+
+    it('un projet sans autre ligne ne reçoit aucun bloc : rien ne change pour les projets simples', function () {
+      const { row, table } = build({ projets: [projet(1, FAB)] });
+      assertEqual(row.rattach, null); assertEqual(updates(table).length, 0);
+    });
+
+    it('une ligne de même nom que le chef de file et de Type « Projet » est à qualifier : jamais écrite, anomalie, tant que rien n\'est choisi', function () {
+      const projets = [projet(1, FAB), projet(2, FAB, { Projet_Parent_le_cas_echeant_: 1 })];
+      const first = build({ projets });
+      assertDeepEqual(roles(first.row), [[1, 'chief'], [2, 'qualify']]);
+      assertEqual(first.row.rattach.todo, 1); assertEqual(first.row.rattach.pending, 0);
+      assertEqual(updates(first.table).length, 0, 'ni réattribution ni prolongation devinée');
+      assertTrue(first.row.anomalies > 0, 'le projet est « à régler »');
+      const chosen = build({ projets, edits: new Map([[R().natKey(first.row.key, 2), 'prolongation']]) });
+      assertEqual(chosen.row.rattach.todo, 0);
+      const op = updates(chosen.table)[0];
+      assertEqual(op.id, 2); assertEqual(op.fields.Type_projet, 'prolongation'); assertEqual(op.before.Type_projet, 'Projet');
+      assertEqual(op.fields.Projet_Parent_le_cas_echeant_, undefined, 'le parent est déjà là : seul le Type s\'écrit');
+      assertEqual(chosen.table.plan.counts.typesQualifies, 1); assertEqual(chosen.table.plan.counts.rattaches, 0);
+    });
+
+    it('le Type écrit reprend la valeur du Choice de Grist (accents, majuscules)', function () {
+      const projets = [projet(1, FAB), projet(2, FAB, { Projet_Parent_le_cas_echeant_: 1 })];
+      const first = build({ projets });
+      const { table } = build({ projets, edits: new Map([[R().natKey(first.row.key, 2), 'reattribution']]) });
+      assertEqual(updates(table)[0].fields.Type_projet, 'reattribution');
+    });
+
+    it('colonne « Projet parent » calculée par une formule : rien n\'est écrit, la ligne dit pourquoi', function () {
+      const { table, row } = build({ projets: fabLab(), isFormula: (t, col) => t === 'Projets' && col === 'Projet_Parent_le_cas_echeant_' });
+      assertEqual(updates(table).length, 0);
+      row.rattach.lines.filter(line => line.role === 'toAttach').forEach(line => assertIncludes(line.blocked, 'Projet parent'));
+      assertEqual(row.rattach.toAttach, 0, 'les lignes bloquées ne comptent pas comme « à rattacher »');
+    });
+
+    it('colonne Type absente : la ligne à qualifier est bloquée avec la raison, rien n\'est écrit', function () {
+      const projets = fabLab().concat([projet(5, FAB, { Projet_Parent_le_cas_echeant_: 1 })]);
+      const noType = projets.map(p => { const copy = Object.assign({}, p); delete copy.Type_projet; return copy; });
+      const { row, table } = build({ projets: noType, hasColumn: (t, c) => !(t === 'Projets' && c === 'Type_projet') });
+      const qualify = row.rattach.lines.find(line => line.id === 5);
+      assertEqual(qualify.role, 'qualify'); assertIncludes(qualify.blocked, 'Type'); assertEqual(row.rattach.todo, 0, 'une ligne bloquée n\'est pas une décision à prendre');
+      assertEqual(updates(table).filter(op => op.fields.Type_projet !== undefined).length, 0);
+    });
+
+    it('les OPE partagées (RH) ne servent pas à regrouper : deux racines qui partagent une OPE RH restent des racines', function () {
+      const rhLignes = [{ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'RH' }];
+      const rows = journal().map(row => Object.assign({ id: 1 }, row));
+      const lines = L().latestVersions(rows).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+      const ctx = L().buildContext({ projets: fabLab(), lignes: rhLignes, programmes: PROGRAMMES, structures: STRUCTURES });
+      const match = L().matchEntry(grouped.entries[0], ctx);
+      assertTrue(match.status !== 'sure' || !match.family, 'une OPE RH ne désigne pas un chef de file de famille');
+    });
+  });
+
+  describe('Import — rattachements : dans le tableau de review', function () {
+    it('le bouton « N lignes · N à rattacher » est sous le nom, le bloc est ouvert d\'office, une ligne par projet de Grist', withClean(async function () {
+      await setup();
+      const toggle = document.querySelector('[data-ih-ra-toggle]');
+      assertTrue(!!toggle, 'bouton sous le nom du projet');
+      assertIncludes(toggle.textContent, '4 lignes'); assertIncludes(toggle.getAttribute('aria-label'), 'dans Grist'); assertIncludes(toggle.textContent, '2 à rattacher');
+      assertEqual(toggle.getAttribute('aria-expanded'), 'true');
+      assertEqual(document.querySelectorAll('.ih-ra-line').length, 4);
+      assertIncludes(lineEl(1).textContent, 'chef de file'); assertIncludes(lineEl(2).textContent, 'déjà rattachée');
+      assertTrue(lineEl(3).querySelector('[data-ih-ra-on]').checked); assertTrue(lineEl(4).querySelector('[data-ih-ra-on]').checked);
+      assertEqual(document.querySelectorAll('.ih-ra-tr').length, 1, 'un seul bloc, pas de ligne en plus');
+    }));
+
+    it('plier et déplier : le bloc disparaît du tableau, le bouton le dit, et le choix est retenu', withClean(async function () {
+      await setup();
+      click(document.querySelector('[data-ih-ra-toggle]'));
+      assertEqual(block(), null); assertEqual(document.querySelector('[data-ih-ra-toggle]').getAttribute('aria-expanded'), 'false');
+      click(document.querySelector('[data-ih-ra-toggle]'));
+      assertTrue(!!block());
+    }));
+
+    it('le statut du projet dit « Rattachement » (et le N° OPE du chef de file), la puce Rattachements le compte et le filtre', withClean(async function () {
+      await setup();
+      const tr = document.querySelector('tr[data-ih-entry]');
+      assertIncludes(tr.querySelector('td.s1').textContent, 'Rattachement');
+      assertIncludes(tr.querySelector('td.s1').textContent, '2 rattachements à écrire');
+      assertEqual(chipCount('rat'), 1);
+      click(document.querySelector('[data-ih-filter="rat"]'));
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 1);
+      assertIncludes(document.querySelector('.ih-tally').textContent, 'à écrire');
+    }));
+
+    it('décocher une ligne dans le bloc : le compte du statut baisse ; Ctrl+Z la recoche ; « Tout décocher » puis « Tout cocher »', withClean(async function () {
+      await setup();
+      const box = lineEl(3).querySelector('[data-ih-ra-on]');
+      box.checked = false; change(box);
+      assertEqual(lineEl(3).querySelector('[data-ih-ra-on]').checked, false);
+      assertIncludes(document.querySelector('tr[data-ih-entry] td.s1').textContent, '1 rattachement à écrire');
+      assertEqual(P().state.table.plan.counts.rattaches, 1);
+      P().stepHistory('undo');
+      assertTrue(lineEl(3).querySelector('[data-ih-ra-on]').checked, 'Ctrl+Z rend la case');
+      click(document.querySelector('[data-ih-ra-all]'));
+      assertEqual(document.querySelectorAll('[data-ih-ra-on]:checked').length, 0);
+      assertEqual(P().state.table.plan.counts.rattaches, 0);
+      assertTrue(!!block(), 'tout décocher ne fait pas disparaître le projet de la liste : on peut recocher');
+      click(document.querySelector('[data-ih-ra-all]'));
+      assertEqual(document.querySelectorAll('[data-ih-ra-on]:checked').length, 2);
+    }));
+
+    it('une ligne à qualifier : la liste « À choisir… » demande la nature, le projet est « à régler » tant que rien n\'est choisi', withClean(async function () {
+      await setup([projet(1, FAB), projet(2, FAB, { Projet_Parent_le_cas_echeant_: 1 })]);
+      const select = lineEl(2).querySelector('[data-ih-ra-nat]');
+      assertTrue(!!select); assertEqual(select.value, '');
+      assertIncludes(lineEl(2).textContent, 'réattribution ou prolongation');
+      assertTrue(P().state.table.rows[0].anomalies > 0);
+      change(lineEl(2).querySelector('[data-ih-ra-nat]'), 'reattribution');
+      assertEqual(lineEl(2).querySelector('[data-ih-ra-nat]').value, 'reattribution');
+      assertEqual(P().state.table.rows[0].rattach.todo, 0); assertEqual(P().state.table.plan.counts.typesQualifies, 1);
+    }));
+
+    it('choisir un autre chef de file : le projet de l\'export est relié à cette ligne, les autres lui sont rattachées', withClean(async function () {
+      await setup();
+      const radio = lineEl(3).querySelector('[data-ih-ra-chief]');
+      radio.checked = true; change(radio);
+      const row = P().state.table.rows[0];
+      assertEqual(row.target.id, 3); assertEqual(row.rattach.chiefId, 3);
+    }));
+
+    it('la fenêtre « Écrire » compte les lignes rattachées et dit que c\'est la colonne Projet parent', withClean(async function () {
+      await setup();
+      assertIncludes(document.querySelector('.ih-tally').textContent, 'à écrire');
+      click(document.getElementById('ih-write-open'));
+      assertIncludes(document.getElementById('ih-write-modal').textContent, '2 lignes rattachées à leur projet');
+      assertIncludes(document.getElementById('ih-write-modal').textContent, 'Projet parent');
+    }));
+
+    it('écrire : les deux postes reçoivent leur Projet parent dans Grist, rien d\'autre n\'est touché ; au relancement du même export il n\'y a plus rien à rattacher', withClean(async function () {
+      await setup();
+      click(document.getElementById('ih-write-open')); const box = document.getElementById('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); click(document.getElementById('ih-write'));
+      await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+      const projets = await CoreGrist.getTable('Projets');
+      assertEqual(projets.find(p => p.id === 3).Projet_Parent_le_cas_echeant_, 1); assertEqual(projets.find(p => p.id === 4).Projet_Parent_le_cas_echeant_, 1);
+      assertEqual(projets.find(p => p.id === 1).Projet_Parent_le_cas_echeant_ || 0, 0, 'le chef de file n\'a pas de parent'); assertEqual(projets.find(p => p.id === 2).Projet_Parent_le_cas_echeant_, 1);
+      P().resetState(); await P().open();
+      const row = P().state.table.rows[0];
+      assertEqual(row.rattach.pending, 0); assertEqual(row.rattach.toAttach, 0); assertEqual(row.state, 'same');
+      assertEqual(document.querySelector('[data-ih-filter="rat"]'), null, 'plus de puce Rattachements : tout est rattaché');
+    }));
+
+    it('annuler le lot : les deux lignes retrouvent leur valeur d\'avant (aucun parent), et rien n\'est défait si la ligne a changé depuis', async function () {
+      const { table } = build({ projets: fabLab() });
+      const written = [], journalRows = [];
+      const result = await L().execute(table.plan, { apply: async actions => { written.push(...actions); return actions.map((a, i) => 100 + i); }, addJournal: async rows => { journalRows.push(...rows); }, now: () => new Date(Date.UTC(2026, 11, 4, 15)) });
+      assertEqual(result.error, null);
+      const updated = written.filter(a => a[0] === 'UpdateRecord' && a[1] === 'Projets');
+      assertDeepEqual(updated.map(a => a[2]).sort(), [3, 4]);
+      updated.forEach(a => assertEqual(a[3].Projet_Parent_le_cas_echeant_, 1));
+      const nowProjects = fabLab().map(p => updated.some(a => a[2] === p.id) ? Object.assign({}, p, { Projet_Parent_le_cas_echeant_: 1 }) : p);
+      const journalWithIds = journalRows.map((r, i) => Object.assign({ id: i + 1 }, r));
+      const undo = L().planUndo(journalWithIds, result.lot, { Projets: nowProjects, Lignes_OPE: lignes() });
+      assertEqual(undo.skipped.length, 0, JSON.stringify(undo.skipped));
+      const back = undo.actions.filter(a => a[0] === 'UpdateRecord' && a[1] === 'Projets');
+      assertDeepEqual(back.map(a => a[2]).sort(), [3, 4]);
+      back.forEach(a => assertEqual(a[3].Projet_Parent_le_cas_echeant_, 0));
+      const edited = nowProjects.map(p => p.id === 3 ? Object.assign({}, p, { Projet_Parent_le_cas_echeant_: 2 }) : p);
+      const partial = L().planUndo(journalWithIds, result.lot, { Projets: edited, Lignes_OPE: lignes() });
+      assertDeepEqual(partial.actions.filter(a => a[1] === 'Projets').map(a => a[2]), [4]); assertEqual(partial.skipped[0].why, 'modifiée depuis l\'import');
+    });
+  });
+  // « Sans dossier » : les lignes de Grist que l'export ne cite pas et que rien ne rattache.
+  describe('Import — rattachements : le bloc « Sans dossier »', function () {
+    const NO_OPE = { Ligne_OPE: ['L'] };
+    // Le dossier « Fab Lab Coh@bit » (porte l'OPE de l'export, déjà rattaché) + des lignes sans OPE : une réattribution de même nom, un poste d'ingénierie, un projet ordinaire hors UB Invest,
+    // une prolongation qui a déjà son parent.
+    const withOrphans = (extra = []) => [
+      projet(1, FAB), projet(2, FAB + ' Emploi Etudiant', { Projet_Parent_le_cas_echeant_: 1 }),
+      projet(5, FAB, Object.assign({ Type_projet: 'reattribution' }, NO_OPE)), projet(6, 'Technicien laboratoire', Object.assign({ Type_projet: 'Ingenierie_creation' }, NO_OPE)),
+      projet(7, 'Projet hors UB Invest', NO_OPE), projet(8, 'Prolongation rattachée', Object.assign({ Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 1 }, NO_OPE))
+    ].concat(extra);
+    const orphans = (projets, edits) => build({ projets, edits }).table.orphans;
+
+    it('seuls un poste, une réattribution ou une prolongation sans OPE ni parent sont listés ; un projet ordinaire hors UB Invest ou une ligne déjà rattachée ne le sont pas', function () {
+      const info = orphans(withOrphans());
+      assertDeepEqual(info.lines.map(line => line.id), [5, 6]);
+      assertDeepEqual(info.dossiers.map(item => item.id), [1], 'les dossiers proposés : les projets sans parent qui portent une OPE');
+    });
+
+    it('même nom qu\'un seul dossier : proposé d\'office (jamais écrit sans « Écrire ») ; sinon rien n\'est deviné ; le choix de l\'utilisateur et « laisser sans dossier » priment', function () {
+      const line = (info, id) => info.lines.find(item => item.id === id);
+      const first = orphans(withOrphans());
+      assertEqual(line(first, 5).pickId, 1); assertTrue(line(first, 5).suggested, 'la réattribution se rattache à la ligne qu\'elle modifie');
+      assertEqual(line(first, 6).pickId, 0, 'un poste sans nom commun : à choisir'); assertEqual(first.todo, 1); assertEqual(first.pending, 1);
+      const set = orphans(withOrphans([projet(9, 'Autre dossier')]), new Map([[R().orphanKey(6), '9']]));
+      assertEqual(line(set, 6).pickId, 9); assertEqual(line(set, 6).suggested, false); assertEqual(set.pending, 2);
+      const declined = orphans(withOrphans(), new Map([[R().orphanKey(5), 'none']]));
+      assertEqual(line(declined, 5).pickId, 0); assertTrue(line(declined, 5).declined); assertEqual(declined.pending, 0);
+      const twins = orphans(withOrphans([projet(9, FAB)]));
+      assertEqual(line(twins, 5).pickId, 0, 'deux dossiers de ce nom : rien n\'est deviné');
+      const wrong = orphans(withOrphans(), new Map([[R().orphanKey(6), '77']]));
+      assertEqual(line(wrong, 6).pickId, 0, 'un choix qui n\'est pas un dossier est ignoré');
+    });
+
+    it('le plan écrit Projet parent pour chaque ligne rattachée, avec sa valeur d\'avant, sans projet de l\'export derrière ; une colonne calculée par une formule n\'est pas écrite', function () {
+      const { table } = build({ projets: withOrphans(), edits: new Map([[R().orphanKey(6), '1']]) });
+      const ops = updates(table).filter(op => op.id === 5 || op.id === 6);
+      assertDeepEqual(ops.map(op => op.id).sort(), [5, 6]);
+      ops.forEach(op => { assertEqual(op.fields.Projet_Parent_le_cas_echeant_, 1); assertEqual(op.before.Projet_Parent_le_cas_echeant_, 0); assertEqual(op.entry, undefined); });
+      assertEqual(table.plan.counts.rattaches, 2);
+      const blocked = build({ projets: withOrphans(), isFormula: (t, col) => t === 'Projets' && col === 'Projet_Parent_le_cas_echeant_' });
+      assertEqual(updates(blocked.table).length, 0); assertIncludes(blocked.table.orphans.lines[0].blocked, 'Projet parent'); assertEqual(blocked.table.orphans.todo, 0);
+    });
+
+    it('le bloc est sous le tableau (puces Tous et Rattachements), il compte dans la puce, se plie, et la recherche le filtre', withClean(async function () {
+      await setup(withOrphans());
+      const box = () => document.querySelector('[data-ih-ra-orphans]');
+      assertTrue(!!box()); assertIncludes(box().textContent, '2 lignes que l\'export ne cite pas');
+      assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 2);
+      assertEqual(chipCount('rat'), 2, 'la puce Rattachements compte les lignes « Sans dossier »');
+      click(document.querySelector('[data-ih-ra-orph-toggle]'));
+      assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 0); click(document.querySelector('[data-ih-ra-orph-toggle]'));
+      assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 2);
+      P().state.search = 'technicien'; P().render();
+      assertDeepEqual(Array.from(box().querySelectorAll('.ih-ra-nm')).map(el => el.textContent), ['Technicien laboratoire']);
+      P().state.search = ''; click(document.querySelector('[data-ih-filter="mod"]'));
+      assertEqual(box(), null, 'les autres puces ne montrent pas le bloc');
+    }));
+
+    it('choisir un dossier : le compte et le plan suivent, Ctrl+Z défait le choix ; « Laisser sans dossier » refuse la proposition', withClean(async function () {
+      await setup(withOrphans());
+      const pick = id => document.querySelector(`[data-ih-ra-orphan="${id}"]`);
+      assertEqual(pick(5).value, '1'); assertEqual(P().state.table.plan.counts.rattaches, 1, 'seule la proposition même nom');
+      pick(6).value = '1'; change(pick(6));
+      assertEqual(P().state.table.plan.counts.rattaches, 2); assertEqual(pick(6).value, '1');
+      P().stepHistory('undo');
+      assertEqual(P().state.table.plan.counts.rattaches, 1); assertEqual(pick(6).value, '', 'le choix est défait');
+      pick(5).value = 'none'; change(pick(5));
+      assertEqual(P().state.table.plan.counts.rattaches, 0); assertIncludes(document.querySelector('[data-ih-ra-orph-line="5"]').textContent, 'Laissé sans dossier');
+    }));
+
+    it('une longue liste de dossiers a son champ de recherche (composant commun)', withClean(async function () {
+      const many = Array.from({ length: 12 }, (_, i) => projet(20 + i, 'Dossier ' + (i + 1), { Ligne_OPE: ['L', 1] }));
+      await setup(withOrphans(many));
+      assertTrue(!!document.querySelector('[data-ih-ra-orphans] .ih-ss'), 'champ de recherche ajouté au-dessus de la liste');
+    }));
+
+    it('écrire : la ligne rattachée reçoit son Projet parent dans Grist ; le relancement du même export ne la propose plus ; elle est annulable avec le lot', withClean(async function () {
+      await setup(withOrphans());
+      click(document.getElementById('ih-write-open')); assertIncludes(document.getElementById('ih-write-modal').textContent, '1 ligne rattachée à son projet');
+      const box = document.getElementById('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); click(document.getElementById('ih-write'));
+      await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
+      const projets = await CoreGrist.getTable('Projets');
+      assertEqual(projets.find(p => p.id === 5).Projet_Parent_le_cas_echeant_, 1); assertEqual(projets.find(p => p.id === 6).Projet_Parent_le_cas_echeant_ || 0, 0, 'la ligne sans choix n\'est pas touchée');
+      P().resetState(); await P().open();
+      assertDeepEqual(P().state.table.orphans.lines.map(line => line.id), [6], 'seule la ligne encore sans dossier reste');
+    }));
+  });
+})();

@@ -24,7 +24,7 @@
   const esc = value => CoreUtils.escapeHtml(value);
   const $ = id => document.getElementById(id);
   const trimEnd = value => (value == null ? '' : String(value)).replace(/\s+$/g, '');
-  const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['later', 'Plus tard'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
+  const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['later', 'Plus tard'], ['rat', 'Rattachements'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
   const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début'], ['end', 'Fin'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
@@ -80,7 +80,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -463,6 +463,7 @@
     return numbered.map.get(row.key) || 0;
   };
 
+  const hasRattach = row => !!(row.rattach && (row.rattach.pending || row.rattach.todo || row.rattach.toAttach));
   function rowMatches(row) { return rowMatchesFilter(row, state.filter, null); }
   // `except` : la colonne dont on dresse la liste de valeurs (son propre filtre ne compte pas, sinon les valeurs masquées disparaîtraient de la liste qui permet de les remettre).
   const rowMatchesExcept = (row, except) => rowMatchesFilter(row, state.filter, except);
@@ -474,10 +475,11 @@
     if (f === 'skip' && row.state !== 'skip') return false;
     if (f === 'todo' && (!row.anomalies || row.later)) return false;
     if (f === 'later' && !row.later) return false;
+    if (f === 'rat' && !hasRattach(row)) return false; // 04/12/2026 : les projets dont des lignes de Grist sont à rattacher ou à qualifier (une puce de plus, pas une ligne de plus)
     if (state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
     const needle = L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
-    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(row.inst && row.inst.state === 'type')) return false; // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
+    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(row.inst && row.inst.state === 'type') && !hasRattach(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
@@ -539,12 +541,12 @@
   const EMPTY_VALUE = '(vide)';
   const COL_LABELS = { status: 'Statut', amount: 'Attribué', lines: 'Lignes OPE · structure' };
   COLUMNS.forEach(([kind, label]) => { COL_LABELS[kind] = label; });
-  const STATUS_ORDER = ['À régler', 'À confirmer', 'Plus tard', 'Modification', 'Ajout', 'Inchangé', 'Écarté'];
+  const STATUS_ORDER = ['À régler', 'À confirmer', 'Plus tard', 'Rattachement', 'Modification', 'Ajout', 'Inchangé', 'Écarté'];
   const viewColumns = () => ['status'].concat(activeColumns().map(([kind]) => kind), ['amount', 'lines']);
   function statusLabelOf(row) {
     if (row.later) return 'Plus tard';
     if (row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state)) return 'À régler';
-    return ROW_LABEL[row.state];
+    return row.structOnly && row.state === 'mod' ? 'Rattachement' : ROW_LABEL[row.state];
   }
   // Les valeurs de la colonne pour cette ligne, telles qu'elles s'affichent dans le tableau.
   function colValuesOf(row, col) {
@@ -834,8 +836,9 @@
     // (30/11/2026, Antoine) ; la première puce devient « À voir » (tout sauf eux) et ils restent un clic plus loin (puce « Inchangés »), ou trouvés par la recherche.
     // 04/12/2026 (Antoine : « Modifications dit 3 mais aucun projet listé » : le filtre Financeur cachait les 3) : le nombre d'une puce est celui des projets qu'elle montre avec les filtres en cours (financeur,
     // recherche, colonnes) ; sans filtre, c'est le compte du pied de page. Le pied de page, lui, compte toujours tout (ce qui s'écrit ne dépend pas de l'affichage).
-    const totals = { all: t.projects - t.okSame, todo: t.todo, later: t.later, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
+    const totals = { all: t.projects - t.okSame, todo: t.todo, later: t.later, rat: t.rows.filter(hasRattach).length, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
     const counts = chipCounts(), amounts = chipAmounts(), filtered = displayFilterParts();
+    if (global.ImportRattachementsUI) { const extra = global.ImportRattachementsUI.orphanCount(); totals.rat += extra; counts.rat += extra; } // les lignes « Sans dossier » comptent dans la puce Rattachements
     const chipTitle = id => {
       const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
       const hidden = (totals[id] || 0) - (counts[id] || 0);
@@ -843,7 +846,7 @@
       const text = [counts[id] ? `${euros(amounts[id])} attribués` : '', tip, cut].filter(Boolean).join(' · ');
       return text ? ` title="${esc(text)}"` : '';
     };
-    const chips = FILTERS.filter(([id]) => id !== 'later' || t.later || state.filter === 'later').map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
+    const chips = FILTERS.filter(([id]) => (id !== 'later' || t.later || state.filter === 'later') && (id !== 'rat' || counts.rat || state.filter === 'rat')).map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
       ${backHtml}
       ${tabsHtml()}
@@ -1092,7 +1095,7 @@
     ? `<button type="button" class="ih-bubble-btn${state.info === row.key ? ' is-on' : ''}" data-ih-info="${esc(row.key)}" aria-label="Description et commentaire UB Invest de ${esc(row.entry.name)}" aria-expanded="${state.info === row.key}" title="Description et commentaire d'UB Invest (clic)">ⓘ</button>` : '');
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id, info = kind === 'name' && hasInfo(row);
-    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${info ? infoBtnHtml(row) : ''}</td>`;
+    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}" data-ih-cell="${esc(cell.id)}" tabindex="0" title="${esc(cellTitle(cell))}">${cellInner(cell)}${kind === 'name' && global.ImportRattachementsUI ? global.ImportRattachementsUI.toggleHtml(row) : ''}${info ? infoBtnHtml(row) : ''}</td>`;
   }
   const bubbleEl = () => $('ih-bubble');
   function bubbleHtml() {
@@ -1262,8 +1265,10 @@
     if (row.state === 'skip') how = row.reason;
     else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${row.parent.typeTag ? ' (' + row.parent.typeTag + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
-    else how = 'trouvé par ' + (row.match.rung === 1 ? 'N° OPE' : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
+    else how = 'trouvé par ' + (row.match.rung === 1 ? (row.match.family ? 'N° OPE (chef de file)' : 'N° OPE') : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
     if (row.noOpWhy) how += ` · écart non écrit : ${row.noOpWhy}`; // classé « Inchangé » parce que rien ne peut s'écrire
+    if (row.rattach && row.rattach.pending) how += ` · ${plural(row.rattach.pending, 'rattachement à écrire', 'rattachements à écrire')}`;
+    if (row.rattach && row.rattach.todo) how += ` · ${plural(row.rattach.todo, 'ligne à qualifier', 'lignes à qualifier')}`;
     // 01/12/2026 (Antoine : « si orange quelque part → à régler ») : la pastille dit la même chose que la puce « À régler » et le pied de page. Un projet qui a une case rouge ou orange est « À régler » ;
     // sa nature (ajout, modification, inchangé) passe dans la ligne du dessous.
     const todo = row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state) && !row.later;
@@ -1273,7 +1278,7 @@
     const laterBtn = row.state === 'skip' || !row.anomalies ? ''
       : row.later ? `<button type="button" class="ih-later-btn" data-ih-unlater="${esc(row.key)}" title="Renvoyer ce projet vers « À régler »" aria-label="Renvoyer ce projet vers À régler">↩</button>`
         : `<button type="button" class="ih-later-btn" data-ih-later="${esc(row.key)}" title="Plus tard : sort ce projet de « À régler » vers la catégorie « Plus tard ». Il n'est pas écrit tant qu'il n'est pas tranché." aria-label="Mettre ce projet de côté : plus tard">⏱</button>`;
-    const inner = `<span class="ih-pill ${row.later ? 'is-later' : todo ? 'is-bad' : ROW_CLASS[row.state]}">${row.later ? 'Plus tard' : todo ? 'À régler' : ROW_LABEL[row.state]}</span>${laterBtn}<small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
+    const inner = `<span class="ih-pill ${row.later ? 'is-later' : todo ? 'is-bad' : ROW_CLASS[row.state]}">${row.later ? 'Plus tard' : todo ? 'À régler' : statusLabelOf(row)}</span>${laterBtn}<small><span class="ih-mono ih-rownum" title="N° de ligne : place du projet dans la liste complète, par ordre alphabétique (la recherche « #${numberOf(row)} » le retrouve)">#${numberOf(row)}</span> · ${esc(how)}</small>`;
     return `<td class="s1 st${row.state === 'tbd' ? ' c-bad' : ''}${editing ? ' editing' : ''}"${blocked ? '' : ` data-ih-cell="${esc(id)}" tabindex="0" title="${esc(row.state === 'tbd' ? tbdTitle(row) : row.match.reason + ' : cliquer pour changer')}"`}>${inner}</td>`;
   }
 
@@ -1664,7 +1669,7 @@
     return `<td class="ih-amt${a ? '' : ' ih-faint'}" title="${esc(a ? `Montant attribué total : ${euros(a)} (somme des lignes de l'export)` : 'Aucun montant attribué dans l\'export pour ce projet')}">${a ? esc(euros(a)) : '—'}</td>`;
   }
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${global.ImportRattachementsUI ? global.ImportRattachementsUI.rowsHtml(row, activeColumns().length + 2 + state.cols.size) : ''}${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
@@ -1677,7 +1682,7 @@
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (displayFilterParts().length ? `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(displayFilterParts().join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>` : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -1723,12 +1728,13 @@
   }
   function actionsHtml() {
     const t = state.table, plan = t.plan, c = plan.counts;
-    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.rattaches ? `, ${plural(c.rattaches, 'ligne de Grist rattachée à son projet (Projet parent)', 'lignes de Grist rattachées à leur projet (Projet parent)')}` : ''}${c.typesQualifies ? `, ${plural(c.typesQualifies, 'type de ligne écrit (réattribution ou prolongation)', 'types de ligne écrits (réattribution ou prolongation)')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
     // 04/12/2026 (Antoine : « cette pop-up reste illisible » : un gros paragraphe d'énumérations) : la fenêtre montre l'essentiel d'un coup d'œil, des chiffres en tuiles (seulement ceux qui ne sont pas à zéro) et au plus
     // quelques lignes courtes sur ce qui n'est PAS écrit ; l'ancien récapitulatif, mot pour mot, est dans « Voir le détail » (replié).
     const tile = (n, one, many, warn, hint) => (n ? `<div class="ih-kpi${warn ? ' is-warn' : ''}"${hint ? ` title="${esc(hint)}"` : ''}><b>${n}</b> <span>${n > 1 ? many : one}</span></div>` : '');
     const tiles = tile(c.projetsCrees, 'projet créé', 'projets créés') + tile(c.projetsLies, 'projet complété', 'projets complétés') + tile(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées') + tile(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')
       + tile(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile(c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
+      + tile(c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile(c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile(c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile(c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile(c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
     const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
@@ -2269,6 +2275,7 @@
     root.innerHTML = barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml() + bubbleHtml();
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
+    if (global.ImportRattachementsUI) global.ImportRattachementsUI.afterRender(root);
     if (editPanel()) openedEditPanel();
     if (bubbleEl()) placeBubble();
     else if (state._refocus) { const el = $(state._refocus); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (err) { /* champ sans sélection */ } } }
@@ -2731,6 +2738,7 @@
   }
   function onChange(event) {
     const target = event.target;
+    if (global.ImportRattachementsUI && global.ImportRattachementsUI.onChange(event)) return; // cases, natures et chef de file du bloc « Dans Grist »
     if (target.id === 'ih-bailleur') { // filtre « Financeur » de la barre
       state.bailleurFilter = target.value;
       try { if (state.bailleurFilter) localStorage.setItem(BAILLEUR_FILTER_KEY, state.bailleurFilter); else localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance */ }
@@ -2812,6 +2820,7 @@
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
     if (state.colMenu && !target.closest('.ih-colpop') && !target.closest('[data-ih-colmenu]')) closeColMenu();
     if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
+    if (global.ImportRattachementsUI && global.ImportRattachementsUI.onClick(event)) return; // bloc « Dans Grist » sous un projet (rattachements, 04/12/2026)
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
       const key = infoBtn.getAttribute('data-ih-info');
@@ -3001,5 +3010,7 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDraft(); });
   global.addEventListener('pagehide', () => { flushDraft(); });
 
+  // Les rattachements (bloc « Dans Grist » sous chaque projet) empruntent l'état, l'historique des choix et le rendu de la page.
+  if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
   global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

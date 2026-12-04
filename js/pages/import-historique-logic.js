@@ -530,6 +530,7 @@
         id: Number(project.id), name, acronyme, label: acronyme || name || `Projet #${project.id}`,
         nName: normalize(name), nAcr: isGenericAcronym(acronyme) ? '' : normalize(acronyme),
         type: text(project.Type_projet), typeTag: typeTag(project.Type_projet), derived: isDerivedType(project.Type_projet),
+        parentId: isEmptyRef(project[PARENT_COLUMN]) || Array.isArray(project[PARENT_COLUMN]) ? 0 : Number(project[PARENT_COLUMN]) || 0, // « rattaché à » (04/12/2026) : le projet de Grist dont celui-ci est une ligne de plus
         decisionText: opeKey(`${text(project.numero_descisions_OLD)} ${text(project.prolongation_numeroDecisionInitial)}`)
       };
     });
@@ -562,6 +563,8 @@
   // OPE partagée : portée par plusieurs projets dans l'export, ou déclarée « RH » dans Grist (Lignes_OPE.Type_ligne_OPE).
   const isSharedOpe = (ope, ctx) => !!ope.shared || (ctx.ligneIdsByKey.get(ope.key) || []).some(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
   const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', score, why });
+  // Ce que ImportRattachements (rattachements des lignes de Grist à leur projet d'UB Invest) emprunte à ce fichier ; une fonction, pour que les constantes définies plus bas existent à l'appel.
+  const rattachHelpers = () => ({ normalize, nameScore, MIN_SIMILARITY, isSharedOpe, programmeLabelOf, isoOfUnix, isEmptyRef });
 
   // Ressemblance entre le nom d'un projet de l'export (déjà normalisé) et un projet de Grist : par son nom, ou par son acronyme.
   function nameScore(name, project) {
@@ -601,6 +604,15 @@
     }
     if (byOpe.size > 1) {
       const candidates = Array.from(byOpe.keys()).map(id => candidateOf(ctx.projects.find(p => p.id === id), 1, 'N° OPE'));
+      // 04/12/2026 (Antoine : « les deux postes de technicien sont en fait rattachés au projet « Fab Lab Coh@bit » d'UB Invest ») : plusieurs lignes de Grist sur la même OPE ne sont plus « à trancher » quand elles
+      // forment une famille (parents écrits) ou que l'une porte le nom de l'export : c'est le chef de file, les autres lui seront rattachées (voir ImportRattachements).
+      const R = global.ImportRattachements, chief = R ? R.familyChief(Array.from(byOpe.keys()), entry, ctx, rattachHelpers()) : null;
+      if (chief) {
+        const picked = ctx.projects.find(p => p.id === chief.id), opes = unique(Array.from(byOpe.values()).flat()).join(', ');
+        const reason = chief.exact ? `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci est le chef de file (${chief.family ? 'les autres lui sont déjà rattachées' : 'elle porte le nom de l\'export, les autres lui seront rattachées'})`
+          : `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci a le nom le plus proche (${Math.round(chief.score * 100)} %)`;
+        return { status: chief.exact ? 'sure' : 'maybe', rung: 1, byName: !chief.family, family: true, projectId: chief.id, candidates: [candidateOf(picked, chief.score || 1, chief.family ? 'N° OPE (famille)' : 'N° OPE + nom')].concat(candidates.filter(item => item.id !== chief.id)), reason, project: ctx.projectById.get(chief.id) };
+      }
       return { status: 'conflict', rung: 1, projectId: null, candidates, reason: 'Les N° OPE de ce projet sont déjà dans plusieurs projets de Grist' };
     }
     // 1 bis. Aucune OPE propre au projet (OPE RH ou partagées seulement) : son nom exact suffit quand TOUTES les OPE de l'export sont déjà dans ce même projet de Grist.
@@ -833,6 +845,10 @@
     // le nom de ce projet (`sameName`), et le type choisi dans le panneau (edits `<projet>|type`), écrit dans Projets.Type_projet (nouveau projet, ou ligne de Grist liée).
     row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag, derived: p.derived }));
     if (skip) row.reason = decision.reason === 'blocked' ? match.reason : 'Mis de côté';
+    // Rattachements (04/12/2026) : les lignes de Grist du projet (chef de file, déjà rattachées, à rattacher, à qualifier). Seulement pour un projet relié et confirmé ; rien d'écrit sans case cochée.
+    // Calculé avant les lignes OPE : une ligne de Grist de la même famille, ou qui porte la même OPE sans appartenir à un autre dossier (à rattacher, décochée comprise), n'est pas « un autre projet » qui la réclame (voir `owners`).
+    row.rattach = !skip && !unresolved && !neu && global.ImportRattachements ? global.ImportRattachements.analyse(row, ctx, edits, rattachHelpers()) : null;
+    const sameFamily = new Set(row.rattach ? row.rattach.lines.filter(line => line.role !== 'chief' && line.role !== 'elsewhere').map(line => line.id) : []); // une ligne décochée reste à part, mais son OPE partagée n'est plus un conflit : seule une ligne d'un AUTRE dossier en est un
     // En attente d'un choix avec une piste (« à confirmer ») : les valeurs sont comparées à ce projet, sans rien écrire.
     const shownProject = target || (unresolved && match.projectId ? ctx.projectById.get(match.projectId) || null : null);
     const isNewHere = !shownProject;
@@ -922,7 +938,7 @@
       const nameOfGp = id => (ctx.grands.byId.get(id) || { name: '#' + id }).name;
       const bailleur = { column: BAILLEUR_COLUMN, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
-      const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => !shownProject || pid !== shownProject.id) : [];
+      const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid)) : [];
       const conflictId = key + '|c|' + ope.key;
       const ownerProject = owners.length ? ctx.projects.find(p => p.id === owners[0]) : null;
       const conflict = owners.length ? { id: conflictId, owner: ownerProject ? ownerProject.label : '#' + owners[0], resolved: edits.get(conflictId) === 'keep' } : null;
@@ -972,7 +988,9 @@
     else if (neu) row.state = 'add';
     else {
       const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill' || line.comment.write) || row.type.write || row.projectComment.write;
-      row.state = changed ? 'mod' : 'same';
+      const attaches = !!(row.rattach && row.rattach.pending);
+      row.structOnly = attaches && !changed; // seuls des rattachements changent : la pastille dit « Rattachement »
+      row.state = changed || attaches ? 'mod' : 'same';
     }
     if (!skip) {
       // 01/12/2026 (Antoine : « un projet ayant une colonne en orange est dans « Modifications » au lieu d'être dans « À régler » : si orange quelque part → à régler ») : un écart (orange : Grist rempli
@@ -985,7 +1003,7 @@
       // Une instance dont l'export ne donne que le nom ou que la date (`partial`) n'est qu'un avertissement : il n'y a rien à trancher dans la page.
       const inst = row.cells.inst;
       if (inst) inst.toSettle = !unresolved && !inst.none && inst.pending === 'type' && (inst.v == null || inst.v === '');
-      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0);
+      row.anomalies = (unresolved ? 1 : 0) + Object.keys(row.cells).filter(k => open(row.cells[k].state)).length + row.lines.filter(line => open(line.state)).length + (inst && inst.toSettle ? 1 : 0) + (row.rattach ? row.rattach.todo : 0); // une ligne à qualifier (réattribution ou prolongation ?) est une décision à prendre
       row.later = !!edits.get(laterKey(key)) && row.anomalies > 0;
     } else row.later = false;
     return row;
@@ -1218,6 +1236,7 @@
     });
     const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
     table.instance = summarizeInstances(rows);
+    table.orphans = global.ImportRattachements ? global.ImportRattachements.orphanLines(ctx, editMap, rattachHelpers()) : null; // lignes « Sans dossier » : ni OPE ni parent, que l'export ne cite pas
     table.plan = planFromTable(table, ctx);
     // Les « Modifications » que le plan n'écrit pas passent en « Inchangés » (voir planFromTable) : un seul compte, celui de ce qui s'écrit vraiment.
     const noOp = rows.filter(row => row.noOpWhy);
@@ -1335,7 +1354,7 @@
     const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0 };
+    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -1482,6 +1501,14 @@
           changed = true;
         }
       }
+      // Rattachements (04/12/2026) : une mise à jour de Projets par ligne rattachée (Projet parent) ou qualifiée (Type), avec sa valeur d'avant : le lot reste annulable.
+      if (row.rattach && global.ImportRattachements) {
+        global.ImportRattachements.planOps(row, ctx, writable, rattachHelpers()).forEach(op => {
+          phase2.push(op); changed = true;
+          if (PARENT_COLUMN in op.fields) counts.rattaches++;
+          if ('Type_projet' in op.fields) counts.typesQualifies++;
+        });
+      }
       if (!changed) {
         counts.dejaAJour++;
         // 04/12/2026 (Antoine : « modifications dit 3 mais aucun projet listé », pied « 3 à écrire » et « Rien à écrire ») : un projet classé « Modification » dont le plan n'écrit rien (colonne en formule ou
@@ -1489,6 +1516,8 @@
         if (row.state === 'mod') row.noOpWhy = lost.length ? `colonne non écrivable dans Projets (formule ou absente) : ${lost.join(', ')}` : 'rien à écrire (déjà identique ou déjà rattaché)';
       }
     });
+    // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
+    if (table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
     return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
   }
 
