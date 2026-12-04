@@ -290,7 +290,8 @@
       + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}</div>`
         + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}</div></div>`
       + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
-        + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div></div>`
+        + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div>`
+          + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span></div></div>`
       + `<div class="cg-card"><span class="cg-t">Seulement dans le Dashboard<span>à part, en bas de page</span></span><div class="cg-legend"><span><b>${c.projects.extra}</b> projet${c.projects.extra > 1 ? 's' : ''} avec une ligne OPE, sans dossier d'export</span><span><b>${c.programmes.extra}</b> programme${c.programmes.extra > 1 ? 's' : ''} sans projet dans l'export</span></div></div></div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
@@ -330,6 +331,8 @@
       + `<td class="cg-proj cg-rc"><b>${esc(node.name)}</b></td><td class="is-r cg-rc">${codes ? `${plural(codes, 'OPE', 'OPE')} · ${plural(lines, 'ligne', 'lignes')}` : '<span class="cg-none">sans N° OPE</span>'}</td>`
       + `<td class="is-r cg-rc">${codes ? esc(plain(node.ubAtt)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`;
   }
+  // Les trois sortes de correctif : réglé tout seul à « Écrire », un choix à faire dans l'import, ou à faire à la main dans Grist.
+  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], manual: ['À la main', 'Hors de l\'import : à faire dans Grist'] };
   const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
   // La bande « ce qui diffère » : une phrase par écart, et les liens (fiche projet, import, ligne OPE en trop).
   function sWhyRowHtml(node) {
@@ -347,7 +350,8 @@
     const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
       .concat([`<button type="button" class="cg-link" data-cg-simport="${esc(node.key)}">Voir ce dossier dans l'import</button>`])
       .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
-    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}<div class="cg-links">${links}</div></div></td></tr>`;
+    const fixes = node.fixes.length ? `<div class="cg-fixes"><h4>Correctifs proposés</h4><ul class="cg-why">${node.fixes.map(fix => `<li><span class="cg-fx is-${fix.tone}" title="${esc(FIX_TONE[fix.tone][1])}">${esc(FIX_TONE[fix.tone][0])}</span><span><b>${esc(fix.label)}</b> <small class="cg-how">${esc(fix.how)}</small></span></li>`).join('')}</ul></div>` : '';
+    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}${fixes}<div class="cg-links">${links}</div></div></td></tr>`;
   }
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
   function sGristCells(node, ope, span) {
