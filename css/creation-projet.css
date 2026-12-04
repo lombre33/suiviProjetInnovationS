@@ -111,6 +111,8 @@
 .cp-ub-table thead th:first-child { text-align:left; }
 .cp-ub-table td { font-weight:600; color:var(--text,#101828); }
 .cp-ub-table td.is-na { color:var(--text-faint,#98a2b3); font-weight:500; }
+.cp-ub-table td.is-gap { background:#fff7ed; cursor:help; }
+.cp-ub-gap { display:inline-block; margin-left:4px; color:#c2410c; font-weight:800; }
 @media (max-width:700px) { .cp-ub-meta { grid-template-columns:1fr 1fr; } }
 .cp-hint { display:block; margin-top:4px; font-size:11.5px; font-weight:500; color:var(--text-muted,#667085); }
 .cp-switch-hint { font-size:11.5px; color:var(--text-faint,#98a2b3); }
