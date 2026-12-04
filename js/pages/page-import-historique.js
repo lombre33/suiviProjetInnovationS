@@ -1364,6 +1364,7 @@
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `${rankTag(row, line)} ` : ''}<span class="ih-mono">${esc(line.ope)}</span>${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}${bailleurTag(line)}`
           + (line.state === 'bad' ? `<small class="err">${esc(conflict ? 'Déjà sur ' + line.conflict.owner : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
+          + (line.conflict && line.conflict.move ? `<small class="alt" title="Cette OPE sera retirée de ce projet de Grist à « Écrire » (annulable avec le lot)">retirée de ${esc(shortLabel(line.conflict.owner, 28))}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.final)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
       return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc(line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist')}">${inner}</span>`;
@@ -1429,8 +1430,11 @@
       const { line } = target;
       title = `N° OPE ${line.ope} déjà utilisé`;
       facts = editFact('Projet de l\'export', esc(row.entry.name));
-      problem = `Ce N° OPE est déjà rattaché au projet « ${line.conflict.owner} » dans Grist. Le rattacher aussi à ce projet, ou écarter ce projet et garder Grist tel quel ?`;
-      body = listbox(`class="ih-in ih-list" data-ih-in="${esc(line.id)}" data-ih-type="conflict" data-ih-row="${esc(row.key)}" aria-label="Décision"`, [['keep', 'Rattacher aussi à ce projet'], ['skip', 'Écarter ce projet, garder Grist']], null);
+      // 04/12/2026 (Antoine : « retirer une OPE d'un projet ») : « Déplacer ici » retire l'OPE du projet de Grist qui la porte (rangée là à tort) ; la valeur d'avant est gardée, annulable avec le lot.
+      // Le choix vaut pour les autres N° OPE de ce projet qui sont dans le même cas (même projet d'origine).
+      const same = row.lines.filter(item => item.conflict && !item.conflict.resolved && item.id !== line.id && item.conflict.owner === line.conflict.owner).length;
+      problem = `Ce N° OPE est déjà rattaché au projet « ${line.conflict.owner} » dans Grist. Le rattacher aussi à ce projet, le déplacer ici (retiré de « ${line.conflict.owner} »), ou écarter ce projet et garder Grist tel quel ?`;
+      body = listbox(`class="ih-in ih-list" data-ih-in="${esc(line.id)}" data-ih-type="conflict" data-ih-row="${esc(row.key)}" aria-label="Décision"`, [['keep', 'Rattacher aussi à ce projet'], ['move', `Déplacer ici : la retirer de « ${shortLabel(line.conflict.owner, 36)} »${same ? ` (et ${same === 1 ? 'l\'autre OPE' : same + ' autres OPE'} dans ce cas)` : ''}`], ['skip', 'Écarter ce projet, garder Grist']], null);
     } else {
       const { cell, line } = target;
       title = line ? `${L.KIND_LABEL[cell.kind]} · ${line.ope}` : L.KIND_LABEL[cell.kind];
@@ -1796,6 +1800,7 @@
       + tile(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile(c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
       + tile(c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile(c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile(c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile(c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
+      + tile(c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
       + tile(c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
     const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
     const lines = [
@@ -2743,7 +2748,11 @@
     } else if (type === 'conflict') {
       if (value === '') return false;
       if (value === 'skip') setDecision(editor.getAttribute('data-ih-row'), { mode: 'skip' });
-      else state.edits.set(id, 'keep'); // l'identifiant du conflit est <projet>|c|<N° OPE>
+      else if (value === 'move') { // les autres N° OPE du projet qui viennent du même projet de Grist suivent (un seul geste pour « tout ce projet est rangé dans le mauvais projet »)
+        const found = findEditTarget(id), owner = found && found.line && found.line.conflict ? found.line.conflict.owner : null;
+        state.edits.set(id, 'move');
+        if (found && found.row && owner) found.row.lines.forEach(item => { if (item.conflict && !item.conflict.resolved && item.conflict.owner === owner) state.edits.set(item.conflict.id, 'move'); });
+      } else state.edits.set(id, 'keep'); // l'identifiant du conflit est <projet>|c|<N° OPE>
     } else {
       if (value === '' && editor.tagName === 'SELECT') return false;
       if (value === '') state.edits.delete(id); // champ vidé : retour à la valeur de l'export

@@ -963,7 +963,10 @@
       const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid)) : [];
       const conflictId = key + '|c|' + ope.key;
       const ownerProject = owners.length ? ctx.projects.find(p => p.id === owners[0]) : null;
-      const conflict = owners.length ? { id: conflictId, owner: ownerProject ? ownerProject.label : '#' + owners[0], resolved: edits.get(conflictId) === 'keep' } : null;
+      // Trois réponses à « N° OPE déjà utilisé » (04/12/2026, Antoine : « retirer une OPE d'un projet ») : `keep` la rattacher aussi à ce projet (elle reste dans l'autre), `move` la DÉPLACER ici (elle est
+      // retirée de l'autre projet, valeur d'avant gardée pour l'annulation du lot), `skip` écarter ce projet (décision du projet, pas de la ligne).
+      const conflictValue = edits.get(conflictId);
+      const conflict = owners.length ? { id: conflictId, owner: ownerProject ? ownerProject.label : '#' + owners[0], ownerIds: owners.slice(), resolved: conflictValue === 'keep' || conflictValue === 'move', move: conflictValue === 'move' } : null;
       const inProject = !!existingId && current.includes(existingId);
       const needsLink = !inProject && !(conflict && !conflict.resolved);
       let state = structure.state;
@@ -1389,7 +1392,8 @@
     const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
-    const counts = { projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
+    const moves = []; // { ownerId, ligneId } : OPE prises à un autre projet
+    const counts = { opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -1536,6 +1540,8 @@
           changed = true;
         }
       }
+      // OPE déplacées (04/12/2026) : les lignes OPE que cette ligne de l'export prend à un autre projet (réponse « Déplacer ici » à « N° OPE déjà utilisé »), retirées de leur projet d'origine plus bas.
+      row.lines.forEach(line => { if (line.conflict && line.conflict.move && line.existingId) (line.conflict.ownerIds || []).forEach(ownerId => moves.push({ ownerId: Number(ownerId), ligneId: Number(line.existingId) })); });
       // Rattachements (04/12/2026) : une mise à jour de Projets par ligne rattachée (Projet parent) ou qualifiée (Type), avec sa valeur d'avant : le lot reste annulable.
       if (row.rattach && global.ImportRattachements) {
         global.ImportRattachements.planOps(row, ctx, writable, rattachHelpers()).forEach(op => {
@@ -1551,6 +1557,30 @@
         if (row.state === 'mod') row.noOpWhy = lost.length ? `colonne non écrivable dans Projets (formule ou absente) : ${lost.join(', ')}` : 'rien à écrire (déjà identique ou déjà rattaché)';
       }
     });
+    // Retrait des OPE déplacées : UNE mise à jour par projet d'origine (ses rangs Ligne_OPE, Ligne_OPE_2… sans les lignes déplacées), fusionnée avec une mise à jour déjà prévue sur ce projet, valeur d'avant
+    // gardée pour l'annulation du lot. Placé après les écritures des projets qui reçoivent l'OPE : si l'une échoue, l'OPE n'est pas déjà retirée de son projet.
+    if (moves.length) {
+      const byOwner = new Map();
+      moves.forEach(({ ownerId, ligneId }) => { if (!byOwner.has(ownerId)) byOwner.set(ownerId, new Set()); byOwner.get(ownerId).add(ligneId); });
+      byOwner.forEach((ligneIds, ownerId) => {
+        const owner = ctx.projectById.get(ownerId);
+        if (!owner) return;
+        const existing = phase2.find(op => op.table === 'Projets' && op.kind === 'update' && Number(op.id) === ownerId);
+        const fields = {}, before = {};
+        slotRanks().forEach(rank => {
+          const column = slotColumn(rank), base = existing && column in existing.fields ? existing.fields[column] : owner[column], list = refListIds(base);
+          if (!list.some(id => ligneIds.has(id))) return;
+          fields[column] = ['L', ...list.filter(id => !ligneIds.has(id))];
+          before[column] = existing && column in (existing.before || {}) ? existing.before[column] : (owner[column] == null ? ['L'] : owner[column]);
+        });
+        const safe = writable(ctx, 'Projets', fields);
+        if (!Object.keys(safe).length) return;
+        Object.keys(before).forEach(col => { if (!(col in safe)) delete before[col]; });
+        if (existing) { Object.assign(existing.fields, safe); existing.before = Object.assign({}, before, existing.before || {}); }
+        else phase2.push({ table: 'Projets', kind: 'update', id: ownerId, fields: safe, before, label: ctx.projects.find(p => p.id === ownerId).label, entry: null, moved: true });
+        counts.opesRetirees += Array.from(ligneIds).filter(id => Object.keys(safe).some(col => refListIds(owner[col]).includes(id))).length;
+      });
+    }
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
     if (table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
     return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
