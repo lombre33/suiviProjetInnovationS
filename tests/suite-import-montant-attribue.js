@@ -89,7 +89,7 @@
       // La puce « À régler » : le résumé donne le montant de ce qui est affiché.
       click(document.querySelector('[data-ih-filter="todo"]'));
       assertIncludes(document.querySelector('.ih-summary').textContent.replace(/\s+/g, ' '), '1 M€ attribués affichés');
-      assertIncludes(document.querySelector('.ih-summary span[title]').getAttribute('title'), `${eur(1000000)} attribués pour le projet affiché`);
+      assertIncludes(document.querySelector('.ih-summary .ih-amt-btn').getAttribute('title'), `${eur(1000000)} attribués pour le projet affiché`);
       click(document.querySelector('[data-ih-filter="add"]'));
       assertIncludes(document.querySelector('.ih-summary').textContent.replace(/\s+/g, ' '), '240 k€ attribués affichés');
     }));
@@ -102,6 +102,89 @@
       assertIncludes(document.querySelector('.ih-tally').textContent.replace(/\s+/g, ' '), '3 à écrire (1,5 M€)');
       P().state.search = 'Cartographie'; P().render();
       assertIncludes(document.querySelector('.ih-tally').textContent.replace(/\s+/g, ' '), '1 à régler (1 M€)', 'le pied de page compte toujours tout');
+    }));
+  });
+
+  // Rapprochement avec Grist (04/12/2026, Antoine : « que les projets qui ne sont pas déjà présents dans le dashboard ; mon cas d'usage c'est de voir si en tout j'ai bien tous mes attribués »).
+  // Fixture : Projet A (dans Grist, nom différent = à régler), Cartographie (dans Grist, programme manquant = modification prête), Stable (dans Grist, rien à changer),
+  // Observatoire marin (absent, prêt), Orange (absent, structure inconnue = à régler), Écarté (absent, écarté à la main).
+  async function setupRecon() {
+    try { localStorage.removeItem(VIEW_KEY); } catch (err) { /* pas de stockage */ }
+    const lines = [
+      line({ id: 1, Projet: 'Projet A (export)', N_OPE: 'OPE-A', Montant_attribue: 600000 }), line({ id: 2, Projet: 'Projet A (export)', N_OPE: 'OPE-A2', Montant_attribue: 400000 }),
+      line({ id: 3, Projet: 'Observatoire marin', N_OPE: 'OPE-N', Montant_attribue: 240000 }), line({ id: 4, Projet: 'Cartographie', N_OPE: 'OPE-C', Montant_attribue: 1300000 }),
+      line({ id: 5, Projet: 'Orange', N_OPE: 'OPE-O', Montant_attribue: 5000000, Structure: 'STRUCTURE-INCONNUE' }),
+      line({ id: 6, Projet: 'Stable', N_OPE: 'OPE-S', Montant_attribue: 800000 }), line({ id: 7, Projet: 'Écarté', N_OPE: 'OPE-E', Montant_attribue: 70000 })
+    ];
+    window.__mockSetTable('Import_Financements', columnar(lines));
+    const base = { Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours', Type_projet: 'Projet' };
+    window.__mockSetTable('Projets', columnar([
+      Object.assign({ id: 10, Acronyme: 'PA', Projet: 'Projet A', Programme: 1, Ligne_OPE: ['L', 1] }, base),
+      Object.assign({ id: 11, Acronyme: 'CARTO', Projet: 'Cartographie', Programme: 0, Ligne_OPE: ['L', 2] }, base),
+      Object.assign({ id: 12, Acronyme: 'STABLE', Projet: 'Stable', Programme: 1, Ligne_OPE: ['L', 3] }, base)
+    ]));
+    window.__mockSetTable('Lignes_OPE', columnar([1, 2, 3].map((id, i) => ({ id, N_OPE: ['OPE-A', 'OPE-C', 'OPE-S'][i], installe_chez: 1, Type_ligne_OPE: 'Projet' }))));
+    window.__mockSetTable('Programmes', columnar([{ id: 1, Programme: 'FARE' }])); window.__mockSetTable('Structures', columnar([{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire fictif' }]));
+    P().resetState();
+    await P().open();
+    const skipRow = P().state.table.rows.find(r => r.entry.name === 'Écarté');
+    P().state.decisions.set(skipRow.key, { mode: 'skip' });
+    P().state.table = null; // le tableau est reconstruit par la page
+    await P().open();
+  }
+  const norm = text => text.replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+
+  describe('Import — rapprochement des attribués avec Grist (04/12/2026)', function () {
+    it('chaque projet est dans une seule case : déjà dans Grist, absent de Grist, à confirmer, écarté ; le total est celui de l\'export', withClean(async function () {
+      await setupRecon();
+      const rows = P().state.table.rows, byName = name => rows.find(r => r.entry.name === name);
+      assertEqual(byName('Orange').state, 'add', 'projet absent de Grist');
+      assertTrue(byName('Orange').anomalies > 0, 'qui attend à cause d\'une case en souci : « à régler »');
+      assertTrue(byName('Projet A (export)').anomalies > 0 || byName('Projet A').anomalies > 0, 'Projet A est dans Grist mais à régler');
+      click(document.querySelector('.ih-summary .ih-amt-btn'));
+      const box = document.querySelector('#ih-colpop [data-ih-recon]');
+      assertTrue(!!box, 'la fenêtre du résumé donne le rapprochement');
+      const text = norm(box.textContent), numbers = Array.from(box.querySelectorAll('tr.is-main td:nth-child(3), tr.is-total td:nth-child(3)')).map(td => norm(td.textContent));
+      assertIncludes(text, 'Total de l\'export UB Invest');
+      assertIncludes(text, '= déjà dans Grist'); assertIncludes(text, '+ absents de Grist'); assertIncludes(text, '+ écartés');
+      const total = 600000 + 400000 + 240000 + 1300000 + 5000000 + 800000 + 70000;
+      assertEqual(numbers[0], eur(total).replace(/[\u00a0\u202f]/g, ' '), 'total = somme des lignes de l\'export');
+      const r = P().reconcileAmounts();
+      assertEqual(r.grist.amount, 600000 + 400000 + 1300000 + 800000, 'dans Grist : Projet A (à régler), Cartographie (à écrire), Stable (inchangé)');
+      assertEqual(r.absent.amount, 240000 + 5000000, 'absents : Observatoire marin (prêt) et Orange (à régler)');
+      assertEqual(r.skip.amount, 70000);
+      assertEqual(r.grist.amount + r.absent.amount + r.tbd.amount + r.skip.amount + r.other, r.total, 'l\'égalité tient : dans Grist + absents + à confirmer + écartés = total');
+      assertEqual(r.grist.parts.todo.amount, 1000000, 'dans Grist mais à régler : Projet A');
+      assertEqual(r.absent.parts.todo.amount, 5000000, 'absent et à régler : Orange');
+      assertEqual(r.absent.parts.ready.amount, 240000);
+    }));
+
+    it('le pied de page et l\'infobulle de la puce « À régler » séparent ce qui est déjà dans Grist de ce qui est absent', withClean(async function () {
+      await setupRecon();
+      const t = norm(document.querySelector('.ih-tally').textContent);
+      assertIncludes(t, 'à régler (6 M€, dont 5 M€ absents de Grist)');
+      assertIncludes(norm(document.querySelector('.ih-tally').getAttribute('title')), `${eur(5000000)} de projets absents de Grist`.replace(/[\u00a0\u202f]/g, ' '));
+      assertIncludes(norm(document.querySelector('[data-ih-filter="todo"]').getAttribute('title')), `${eur(6000000)} attribués (dont ${eur(5000000)} de projets absents de Grist)`.replace(/[\u00a0\u202f]/g, ' '));
+    }));
+
+    it('quand tous les « à régler » sont déjà dans Grist (ou tous absents), pas de « dont » inutile', withClean(async function () {
+      await setup(); // un seul à régler : Projet A, dans Grist
+      assertTrue(!/dont .* absents de Grist/.test(norm(document.querySelector('.ih-tally').textContent)), 'tous dans Grist : pas de précision');
+      assertIncludes(norm(document.querySelector('.ih-tally').textContent), '1 à régler (1 M€)');
+    }));
+
+    it('la fenêtre s\'ouvre depuis le résumé ou depuis l\'en-tête, sans nouvelle ligne dans la page, et se referme au deuxième clic', withClean(async function () {
+      await setupRecon();
+      const summaryBefore = document.querySelectorAll('.ih-summary').length;
+      click(document.querySelector('.ih-summary .ih-amt-btn'));
+      assertEqual(P().state.colMenu.from, 'summary');
+      assertTrue(!!document.getElementById('ih-colpop'), 'ouverte');
+      click(document.querySelector('.ih-t [data-ih-colmenu="amount"]'));
+      assertEqual(P().state.colMenu.from, '', 'depuis l\'en-tête : le total et le tri sont les mêmes');
+      assertTrue(!!document.querySelector('#ih-colpop [data-ih-recon]'), 'le rapprochement est aussi là');
+      click(document.querySelector('.ih-t [data-ih-colmenu="amount"]'));
+      assertEqual(document.getElementById('ih-colpop'), null, 'refermée');
+      assertEqual(document.querySelectorAll('.ih-summary').length, summaryBefore, 'aucune ligne de plus');
     }));
   });
 }());
