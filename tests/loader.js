@@ -182,6 +182,7 @@ async function main() {
   await loadScript('suite-import-fenetre-ecriture.js');
   await loadScript('suite-import-compteurs-filtres.js');
   await loadScript('suite-import-montant-attribue.js');
+  await loadScript('suite-import-recherche.js');
   await loadScript('suite-import-rattachements.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');

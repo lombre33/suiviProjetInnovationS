@@ -103,7 +103,7 @@
   const moreOpen = info => { const s = state(); if (norm(s.search || '')) return true; if (s.dosOpen && s.dosOpen.has(MORE_KEY)) return s.dosOpen.get(MORE_KEY); return info.more.some(line => line.pickId); };
   function matching(lines) {
     const s = state(), needle = norm(s.search || '');
-    return needle ? lines.filter(line => norm([line.name, line.label, line.acronyme, line.programme].join(' ')).includes(needle)) : lines;
+    return needle ? lines.filter(line => norm([line.name, line.label, line.acronyme, line.typeTag, line.programme, line.date, 'aucune OPE', 'sans dossier'].join(' ')).includes(needle)) : lines;
   }
   function orphanRowHtml(info, line) {
     const options = info.dossiers.filter(item => item.id !== line.id).map(item => `<option value="${item.id}" title="${esc(item.name)}"${line.pickId === item.id ? ' selected' : ''}>${esc(item.name)}${item.typeTag ? ' · ' + esc(item.typeTag) : ''}${item.programme || item.date ? ' · ' + esc([item.programme, item.date].filter(Boolean).join(' · ')) : ''}</option>`).join('');
