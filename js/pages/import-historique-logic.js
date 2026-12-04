@@ -503,6 +503,11 @@
   // mélangés avec le commentaire importé d'UB Invest (colonne `Commentaire_financement_UB_Invest`). La saisie est un choix du brouillon (`edits`), écrite à « Écrire ».
   const PROJECT_COMMENT_COLUMN = 'comentaire_general_Suivi_projet';
   const opeCommentColumn = rank => (global.CoreOpes ? global.CoreOpes.commentColumn(rank) : (rank > 1 ? 'Commentaire_ligne_OPE_' + rank : 'Commentaire_ligne_OPE'));
+  // Correspondances retenues (04/12/2026, Antoine : « SPARK se mappe sur SPARK-Bordeaux : est-ce que l'outil peut le retenir ? ») : les noms que l'export donne à un programme, une structure ou une
+  // instance de Grist sont dans une colonne de cet élément (`Noms_UB_Invest`, « SPARK ; SPARK Bordeaux »), créée par le widget. Voir import-correspondances-logic.js.
+  const ALIAS_COLUMN = 'Noms_UB_Invest';
+  const aliasesOf = row => text(row && row[ALIAS_COLUMN]).split(/[;\n]+/).map(item => item.trim()).filter(Boolean);
+  const aliasFields = row => { const aliases = aliasesOf(row); return { aliases, aliasText: text(row && row[ALIAS_COLUMN]), aliasN: unique(aliases.map(normalize).filter(Boolean)) }; };
   const opeCommentKey = (rowKey, opeKey) => `${rowKey}|oc|${opeKey}`;
   const projectCommentKey = rowKey => `${rowKey}|pc`;
   const trimEnd = value => text(value).replace(/\s+$/g, '');
@@ -544,11 +549,11 @@
     });
     grands.list.forEach(item => { if (!grands.byN.has(item.n)) grands.byN.set(item.n, item); });
     (grandsProgrammes || []).forEach(row => { const acr = normalize(row.Acronymes || row.Acronyme), item = grands.byId.get(Number(row.id)); if (acr && item && !grands.byN.has(acr)) grands.byN.set(acr, item); });
-    const programmeList = (programmes || []).map(p => ({ id: Number(p.id), label: text(p.Programme), n: normalize(p.Programme) })).filter(p => p.label);
-    const structureList = (structures || []).map(s => ({
-      id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet), full: text(s.Nom_Complet),
-      names: unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean))
-    })).filter(s => s.label);
+    const programmeList = (programmes || []).map(p => Object.assign({ id: Number(p.id), label: text(p.Programme), n: normalize(p.Programme) }, aliasFields(p))).filter(p => p.label);
+    const structureList = (structures || []).map(s => {
+      const own = unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean)), alias = aliasFields(s);
+      return Object.assign({ id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet), full: text(s.Nom_Complet), own, names: unique(own.concat(alias.aliasN)) }, alias);
+    }).filter(s => s.label);
     return {
       withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
@@ -878,11 +883,12 @@
       start: isoOfUnix(shownProject.Date_debut_Projet), end: isoOfUnix(shownProject.Date_de_fin_Projet), stat: text(shownProject.Statut_operationnel_projet) || null,
       inst: seanceLabelOf(ctx, shownProject[SEANCE_COLUMN])
     } : {};
-    const canonProgramme = label => { const m = matchLabel(label, ctx.programmeList, p => [p.n]); return m.exact ? m.item.label : label; };
+    const programmeNames = p => [p.n].concat(p.aliasN || []); // le nom de Grist, et ceux que l'export lui donne (Noms_UB_Invest)
+    const canonProgramme = label => { const m = matchLabel(label, ctx.programmeList, programmeNames); return m.exact ? m.item.label : label; };
     const canonStructure = label => { const m = matchLabel(label, ctx.structureList, s => s.names); return m.exact ? m.item.label : label; };
     const programmeCheck = value => {
       if (!ctx.programmeList.length || ctx.programmeList.some(p => p.label === value)) return null;
-      const near = matchLabel(value, ctx.programmeList, p => [p.n], p => [p.label]).suggestion;
+      const near = matchLabel(value, ctx.programmeList, programmeNames, p => [p.label]).suggestion;
       return { err: 'Programme inconnu dans Grist', hint: near ? near.label : '' };
     };
     const structureCheck = value => {
@@ -895,6 +901,7 @@
     row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
+    if (entry.programme && ctx.programmeList.some(p => (p.aliasN || []).includes(normalize(entry.programme)) && p.n !== normalize(entry.programme))) row.cells.prog.via = text(entry.programme); // l'export dit « SPARK », Grist « SPARK-Bordeaux » : correspondance retenue
     cell('start', isoOfUnix(entry.dateDebut), null);
     cell('end', isoOfUnix(entry.dateFin), value => { const start = row.cells.start.v; return start && value < start ? { err: 'Fin avant le début' } : null; });
     const statusChoices = ctx.statusChoices || [];
@@ -951,6 +958,7 @@
         neu: !existingId, edits, check: structureCheck,
         same: reverseLike ? (base, cur) => cur === base || cur === reverseLabel || (proposeReverse && cur === exportLabel) : undefined
       });
+      if (ope.structure && ctx.structureList.some(item => (item.aliasN || []).includes(normalize(ope.structure)) && !(item.own || []).includes(normalize(ope.structure)))) structure.via = text(ope.structure); // nom d'export retenu pour cette structure
       const reverse = { column: REVERSE_COLUMN, like: reverseLike, g: reverseLabel, e: proposeReverse ? exportLabel : null, write: proposeReverse && structure.state === 'same' };
       // Bailleur de l'OPE : les grands programmes de l'export qui manquent à la ligne de Grist s'ajoutent (jamais retirés). Une ligne à créer reçoit tous ceux de l'export ; un financeur absent de la table
       // Grands_Programmes n'est pas écrit (`unknown`).
@@ -1152,7 +1160,7 @@
   function buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn }) {
     const typeList = (instanceTypes || []).map(t => {
       const name = text(t.Instances) || text(t.Instance) || text(t.Nom);
-      return { id: Number(t.id), name, n: normalize(name) };
+      return Object.assign({ id: Number(t.id), name, n: normalize(name) }, aliasFields(t));
     }).filter(t => t.id && t.name);
     const typeById = new Map(typeList.map(t => [t.id, t]));
     const used = new Set();
@@ -1197,10 +1205,10 @@
     const nName = normalize(info.name), typeKey = INSTANCE_TYPE_PREFIX + nName;
     const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
     let type = null, newType = false, candidates = [];
-    const aliasName = INSTANCE_ALIASES.get(nName), aliased = aliasName ? I.typeList.find(t => t.n === normalize(aliasName)) : null;
+    const aliasName = INSTANCE_ALIASES.get(nName), aliased = (aliasName ? I.typeList.find(t => t.n === normalize(aliasName)) : null) || I.typeList.find(t => (t.aliasN || []).includes(nName)) || null; // la colonne Noms_UB_Invest d'une instance de Grist retient ses noms d'export
     if (mapped === 'new') newType = true;
     else if (mapped && I.typeById.has(Number(mapped))) type = I.typeById.get(Number(mapped));
-    else if (aliased) type = aliased; // nom d'UB Invest connu une fois pour toutes (« CTO Institution » = « CTO Innovation ») : aucune question
+    else if (aliased) type = aliased; // nom d'UB Invest connu une fois pour toutes (« CTO Institution » = « CTO Innovation ») ou retenu dans Grist : aucune question
     else {
       const scored = I.typeList.map(t => ({ t, score: typeScore(nName, t.n) })).filter(item => item.score > 0);
       const best = scored.reduce((max, item) => Math.max(max, item.score), 0);
@@ -1253,6 +1261,9 @@
     const nowSeconds = Math.floor((now || Date.now()) / 1000), editMap = edits || new Map(), decisionMap = decisions || new Map();
     const renamed = applyRenames(ctx, editMap);
     ctx = renamed.ctx;
+    // Correspondances retenues (04/12/2026) : les noms que l'export donne aux programmes, structures et instances de Grist (colonne Noms_UB_Invest, déduites ou apprises de tes corrections).
+    const resolved = global.ImportCorrespondances ? global.ImportCorrespondances.resolve(ctx, entries, matches, decisionMap, editMap) : null;
+    if (resolved) ctx = resolved.ctx;
     const rows = entries.map(entry => buildRow(entry, matches.get(entry.key), decisionMap.get(entry.key), editMap, ctx, nowSeconds));
     // add / mod / same / tbd / skip : l'état de chaque projet (un projet à régler garde son état). todo : les projets qui ont au moins une anomalie.
     // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + later + okAdd + okMod + okSame + skip = nombre de projets
@@ -1273,7 +1284,7 @@
         if (line.cell.state === 'conf') count.ecarts++;
       });
     });
-    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, ctx }, count);
+    const table = Object.assign({ rows, cellIndex, lineIndex, edits: editMap, projects: rows.length, ready: count.okAdd + count.okMod, renames: renamed.renames, correspondances: resolved ? resolved.info : null, ctx }, count);
     table.instance = summarizeInstances(rows);
     table.orphans = global.ImportRattachements ? global.ImportRattachements.orphanLines(ctx, editMap, rattachHelpers()) : null; // lignes « Sans dossier » : ni OPE ni parent, que l'export ne cite pas
     // Review dans les deux sens (04/12/2026) : les projets de Grist qui portent des OPE que l'export donne à un autre projet (voir import-sens-inverse-logic.js).
@@ -1396,11 +1407,14 @@
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const moves = []; // { ownerId, ligneId } : OPE prises à un autre projet
-    const counts = { opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
+    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
     });
+    // Correspondances retenues (04/12/2026) : une mise à jour de la colonne Noms_UB_Invest par programme, structure ou instance dont les noms changent (valeur d'avant gardée : annulable avec le lot).
+    const co = table.correspondances;
+    (co ? co.ops : []).forEach(op => { phase1.push(op); counts.correspondances++; });
     const opeRef = new Map(); // N° OPE (clé) -> id existant ou { tmp }
     const programmeId = label => { const p = ctx.programmeList.find(item => item.label === label); return p ? p.id : 0; };
     const structureId = label => { const s = ctx.structureList.find(item => item.label === label); return s ? s.id : 0; };
@@ -1587,7 +1601,7 @@
     }
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
     if (table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
-    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1963,7 +1977,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

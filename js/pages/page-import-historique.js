@@ -111,7 +111,7 @@
     // Séances (Suivi_Instance) et instances (Instances) : pour rapprocher l'instance et la date de l'export ; une table illisible (null) coupe seulement cette fonction.
     const [projets, lignes, programmes, structures, detail, journal, lots, seances, instanceTypes, grandsProgrammes] = await Promise.all(
       ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE, 'Suivi_Instance', 'Instances', L.BAILLEUR_TABLE].map(readTable));
-    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [] };
+    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], Structures: structures || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [] };
     state.detail = detail || [];
     state.journal = journal || [];
     state.lots = lots || [];
@@ -780,7 +780,7 @@
     const item = (attrs, label, hint) => `<button type="button" class="ih-item" ${attrs}>${label}${hint ? `<span class="ih-muted">${hint}</span>` : ''}</button>`;
     const form = state.form && state.form.exists ? (state.form.published ? 'publié' : 'pas publié') : state.form ? 'à créer' : '';
     return `<div class="ih-menu" id="ih-tools-menu" role="menu"${state.tools ? '' : ' hidden'}>
-      ${item('id="ih-pick"', 'Charger un autre fichier', 'xlsx')}${queueMenuHtml()}${draftMenuHtml()}${kidsLinkHtml()}
+      ${item('id="ih-pick"', 'Charger un autre fichier', 'xlsx')}${queueMenuHtml()}${draftMenuHtml()}${kidsLinkHtml()}${global.ImportCorrespondancesUI ? global.ImportCorrespondancesUI.menuItem(item) : ''}
       <div class="ih-menu-sep"></div>${item('data-ih-open-box="formulaire"', 'Formulaire du script', form)}</div>`;
   }
 
@@ -923,7 +923,7 @@
 
   // Les cinq volets du bandeau d'état sont des puces d'une ligne qui ouvrent leur contenu dans un volet sur le côté (rien ne pousse le tableau vers le bas) ;
   // « formulaire » n'a pas de puce, il s'ouvre depuis le menu ⋯ Outils. Les autres boîtes (lots écrits, BO) restent des volets dans la page.
-  const PILLS = new Set(['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire']);
+  const PILLS = new Set(['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire', 'correspondances']);
   // Intitulé court de la puce (une seule ligne) ; le titre complet est dans l'infobulle et en tête du volet.
   const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux' };
   function toneOf(id) {
@@ -1134,6 +1134,7 @@
     : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même nom : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
     : cellTitleBase(cell));
   const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
+    + (cell.via ? ` · L'export dit « ${cell.via} » : correspondance retenue (menu ⋯ Outils › Correspondances)` : '')
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
 
@@ -1368,7 +1369,7 @@
           + (line.conflict && line.conflict.move ? `<small class="alt" title="Cette OPE sera retirée de ce projet de Grist à « Écrire » (annulable avec le lot)">retirée de ${esc(shortLabel(line.conflict.owner, 28))}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.final)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
-      return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc(line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist')}">${inner}</span>`;
+      return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc((line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist') + (c.via ? ` · L'export dit « ${c.via} » : correspondance retenue` : ''))}">${inner}</span>`;
     }).join('');
     return `<td class="lines"><div class="ih-lines">${chips}</div></td>`;
   }
@@ -1808,6 +1809,7 @@
       + tile(c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile(c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile(c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile(c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile(c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
+      + tile(c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom que l\'export donne à un programme, une structure ou une instance est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
       + tile(c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
     const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
     const lines = [
@@ -2128,6 +2130,8 @@
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
+    if (e.colonnesCorrespondances && e.colonnesCorrespondances.length) add(`Colonne « Noms UB Invest » créée dans ${e.colonnesCorrespondances.join(', ')} (les correspondances retenues par l'import).`);
+    if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom que l'export donne à un programme, une structure ou une instance est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
     if (e.statutsAjoutes && e.statutsAjoutes.length) add(`${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${v} »`).join(', ')}.`);
     if (e.statutsNonAjoutes && e.statutsNonAjoutes.length) add(`Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${v} »`).join(', ')} à la liste de choix du statut du projet (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.`, true);
     if (e.lotError) add(`Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} : ${e.lotError}.`, true);
@@ -2307,7 +2311,7 @@
     return `<div class="ih-strip">${envoisHtml()}${montantsHtml()}`
       + boxHtml('checks', 'Contrôles de l\'export', issues ? plural(issues, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
       + boxHtml('totals', 'Contrôle des totaux : UB Invest / BO', state.totals && state.totals.available ? (state.totals.gaps ? plural(state.totals.gaps, 'écart', 'écarts') : 'concordants') : 'détail BO absent', totalsHtml(), false)
-      + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + summaryHtml() + '</div>';
+      + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + (global.ImportCorrespondancesUI ? global.ImportCorrespondancesUI.boxHtml(boxHtml) : '') + summaryHtml() + '</div>';
   }
 
   // La bulle du bilan est posée après le dessin de la page (position fixe : elle ne change la hauteur de rien).
@@ -2476,6 +2480,22 @@
     return missing.map(col => col.id);
   }
 
+  // Correspondances retenues (04/12/2026) : la colonne « Noms UB Invest » des tables Programmes, Structures et Instances (texte simple) est créée par le widget juste avant d'écrire.
+  async function ensureAliasColumns(plan) {
+    const created = [];
+    for (const table of plan.neededAliases || []) {
+      const known = CoreGrist.knownColumns(table);
+      if (known && known.has(L.ALIAS_COLUMN)) continue;
+      try { await CoreGrist.ensureColumns(table, [global.ImportCorrespondances.columnDef()]); }
+      catch (error) {
+        throw Object.assign(new Error(`la colonne « Noms UB Invest » n'a pas pu être créée dans la table ${table} (${error.message}). Rien n'a été écrit.`),
+          { cause: error, gristAccess: { op: 'write', table, columns: [L.ALIAS_COLUMN], what: `création de la colonne des correspondances dans ${table}` } });
+      }
+      created.push(table);
+    }
+    return created;
+  }
+
   // Statut proposé (30/11/2026) : la liste de choix de Projets.Statut_operationnel_projet n'avait pas la valeur que l'import fabrique. Comme la modale d'un projet,
   // le widget l'ajoute à la liste avant d'écrire (les autres choix et leurs couleurs restent). Rend { added, failed } ; un refus de Grist (droits) ne bloque pas l'écriture :
   // la valeur s'écrit quand même, et le message dit qu'il faut l'ajouter à la main.
@@ -2598,9 +2618,10 @@
       const reverseColumns = await ensureReverseColumn(t.plan);
       const bailleurColumn = await ensureBailleurColumn(t.plan);
       const textColumns = await ensureTextColumns(t.plan);
+      const aliasColumns = await ensureAliasColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
@@ -2815,6 +2836,7 @@
   function onChange(event) {
     const target = event.target;
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onChange(event)) return; // cases, natures et chef de file du bloc « Dans Grist »
+    if (global.ImportCorrespondancesUI && global.ImportCorrespondancesUI.onChange(event)) return; // changer la correspondance d'un nom d'export (04/12/2026)
     if (target.id === 'ih-bailleur') { // filtre « Financeur » de la barre
       state.bailleurFilter = target.value;
       try { if (state.bailleurFilter) localStorage.setItem(BAILLEUR_FILTER_KEY, state.bailleurFilter); else localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance */ }
@@ -2897,6 +2919,7 @@
     if (state.colMenu && !target.closest('.ih-colpop') && !target.closest('[data-ih-colmenu]')) closeColMenu();
     if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onClick(event)) return; // bloc « Dans Grist » sous un projet (rattachements, 04/12/2026)
+    if (global.ImportCorrespondancesUI && global.ImportCorrespondancesUI.onClick(event)) return; // fenêtre « Correspondances » (04/12/2026)
     if (global.ImportSensInverseUI && global.ImportSensInverseUI.onClick(event)) return; // section « Dans Grist, à vérifier » (review dans les deux sens, 04/12/2026)
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
@@ -3090,5 +3113,6 @@
   // Les rattachements (bloc « Dans Grist » sous chaque projet) empruntent l'état, l'historique des choix et le rendu de la page.
   if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
   if (global.ImportSensInverseUI) global.ImportSensInverseUI.install({ state: () => state, recordChoices, recompute, render });
+  if (global.ImportCorrespondancesUI) global.ImportCorrespondancesUI.install({ state: () => state, recordChoices, recompute, render });
   global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
