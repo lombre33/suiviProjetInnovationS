@@ -1175,6 +1175,29 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
     Un **vrai 100 %** (consommé = attribué au centime, `DashboardLogic.isFull`) : le texte du pourcentage passe en vert (`--success`), discrètement, sans pastille ni bulle.
 - Pas dans cette version : export.
 
+## Page Contrôle de gestion (page cachée Alt+Maj+G, 04/12/2026)
+
+Page dédiée, **lecture seule**, qui repère les écarts entre Projets, `Lignes_OPE` (export UB Invest) et les dépenses. Ouverture : **Alt+Maj+G**, ou le lien « Ouvrir le contrôle de gestion » de l'onglet **Écarts** du
+tiroir d'alertes du Dashboard (`← Dashboard` ramène). Code : `js/pages/control-gestion-logic.js` (règles pures), `js/pages/page-controle-gestion.js`, `css/controle-gestion.css` ; tests `tests/suite-controle-gestion.js`.
+Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_OPE`, export UB Invest) : aucune table nouvelle, aucun appel réseau.
+
+- **Une unité = un N° OPE** (la première ligne de `Lignes_OPE` par N° ; les lignes sans N° OPE ou en double comptent dans la lecture du total, cas 8). Plusieurs lignes OPE d'un même rang de projet forment une
+  unité « multi » comparée ensemble, comme dans l'onglet Écarts. Un projet avec un budget saisi mais sans ligne OPE reliée a sa propre ligne.
+- **Financeur** : bascule InnovationS (par défaut) / Idex / Les deux, **la même que les puces du Dashboard** (`Preferences_Widget.Dash_bailleurs`, retenue par personne). Le financeur est celui de la ligne OPE
+  (`Lignes_OPE.Bailleur`, vide = InnovationS) ; le tableau de détail « Attribué par financeur » d'une OPE co-financée lit le financeur de chaque ligne de l'export (InnovationS a bien de l'attribué en 2022 chez UB Invest :
+  rien n'est supposé « autre financeur » d'après l'année).
+- **La chaîne des chiffres** : attribué Projets et attribué OPE (comparables, `Montant_attribue`), puis, **seulement dans l'OPE**, le positionné, l'engagé AE (`Consomme_AE`) et le payé CP (`totalCPConsomme`).
+  Le **positionné** n'est pas une colonne de l'export : le script d'export écrit `Disponible = Σ positionné − Σ consommé` (AE et CP séparément), donc **positionné AE = engagé + disponible AE**, exactement ; on l'appelle « retrouvé ».
+  « Positionné − engagé » = le disponible par construction : jamais présenté comme un écart. Ce qui se compare à l'attribué, c'est le positionné AE (cas 6, pastille grise : à confirmer avec l'écran du site d'UB Invest).
+- **Les huit cas** (un clic sur un compteur filtre le tableau) : A attribué : 1 Projets ≠ OPE, 2 hors suivi (ligne OPE sans projet, ou projet avec montant sans ligne OPE), 3 années ≠ total ; B consommation (OPE seulement) :
+  4 consommé sans attribué, 5 payé > engagé, 6 positionné ≠ attribué, 7 consommé ≠ détail des dépenses (grisé tant que `Depenses_OPE` est vide) ; C lecture du total : 8 la barre « Affiché / hors financeur / sans N° OPE ou en double / total de la table ».
+- **Comparer à UB Invest** (04/12/2026, demande d'Antoine : « un champ libre pour rentrer le total attribué par année tel que je le vois sur UB Invest ») : un bouton dans l'en-tête du bloc « Attribué » (aucune ligne ajoutée à la
+  page) ouvre une bulle : une ligne par année 2022-2026 avec un champ libre (« 1 250 000 », « 1 250 000,50 € », « 1.250.000 » sont lus ; vide = pas de comparaison ; texte incompréhensible = champ marqué, rien d'enregistré), le total OPE
+  de l'année, l'écart **UB Invest − OPE**, le total Projets de l'année (2023-2026 : 2022 n'existe pas dans Projets) et l'écart **UB Invest − Projets**, plus un total des seules années saisies. Le bouton résume : « Comparer à UB Invest »,
+  « UB Invest : concorde » ou « UB Invest : N années en écart ». Les saisies sont **par financeur** (InnovationS, Idex ; « Les deux » les additionne et ne permet pas de saisir) et **retenues par personne** dans
+  `Preferences_Widget.Dash_ub_totaux` (colonne texte créée par le widget, JSON `{"inn":{"2024":400000},"idex":{}}`, écrite par le Dashboard avec ses autres préférences) : rien d'autre n'est écrit dans Grist.
+- Pas dans cette version : export, écriture de corrections depuis la page (les liens ouvrent la ligne OPE ou la fiche projet).
+
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)
 
 Outil qui relie les lignes de l'export UB Invest (une ligne par N° OPE × financeur × ligne budgétaire, feuille `Reporting`, 24 colonnes) aux
