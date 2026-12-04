@@ -137,4 +137,67 @@
       assertFalse(document.querySelector('.ih-tally').textContent.includes('à écrire'), 'et le pied de page ne parle plus de projets « à écrire »');
     }));
   });
+
+  // Tableau vide (04/12/2026, Antoine, puce « Rattachements (12) » avec le financeur InnovationS : « Masqués par : financeur InnovationS » alors que les 12 étaient les lignes « Sans dossier », en bas).
+  describe('Import — un tableau vide n\'accuse les filtres d\'affichage que s\'ils cachent vraiment des projets', function () {
+    const FAB = 'Fab Lab Coh@bit', OPE = 'OPE-2023-0015';
+    const proj = (id, name, extra = {}) => Object.assign({ id, Acronyme: 'FL' + id, Projet: name, Programme: 1, Ligne_OPE: ['L', 1], Date_debut_Projet: UTC(2023, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours', Type_projet: 'Projet' }, extra);
+    const journalFab = () => [{ id: 1, Lot: '2026-12-04T09:00:00Z', Programme: 'FARE', Projet: FAB, Financeur: 'InnovationS', N_OPE: OPE, Ligne_budgetaire: 'CRB / SO', Date_debut: UTC(2023, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1', Montant_attribue: 90000 }];
+    // Sans dossier seulement : le projet de l'export est seul sur son OPE ; deux postes sans OPE ni parent sont « Sans dossier ».
+    const sansDossier = () => [proj(1, FAB), proj(6, 'Technicien laboratoire', { Type_projet: 'Ingenierie_creation', Ligne_OPE: ['L'] }), proj(7, 'Gestionnaire de données', { Type_projet: 'Ingenierie_creation', Ligne_OPE: ['L'] })];
+    // Avec un projet à rattacher : deux postes sans parent portent la même OPE que le projet de l'export.
+    const aRattacher = () => [proj(1, FAB), proj(3, 'Poste technicien 1'), proj(4, 'Poste technicien 2')];
+    async function open(projetsRows) {
+      try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ }
+      window.__mockSetTable('Import_Financements', columnar(journalFab()));
+      window.__mockSetTable('Projets', columnar(projetsRows));
+      window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet' }]));
+      window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES));
+      P().resetState();
+      await P().open();
+    }
+    const emptyText = () => (document.querySelector('.ih-t td.ih-empty') || { textContent: '' }).textContent.replace(/\s+/g, ' ').trim();
+    const gotoChip = id => { P().state.filter = id; P().render(); };
+
+    it('puce Rattachements : seules des lignes « Sans dossier » existent, le tableau est vide et le dit, sans accuser le filtre financeur', withClean(async function () {
+      await open(sansDossier());
+      assertEqual(P().state.table.rows.filter(row => row.rattach && (row.rattach.pending || row.rattach.todo || row.rattach.toAttach)).length, 0, 'aucun projet à rattacher');
+      P().state.bailleurFilter = 'InnovationS'; gotoChip('rat');
+      assertEqual(document.querySelector('[data-ih-filter="rat"] .kanban-count').textContent, '2', 'la puce compte les 2 lignes « Sans dossier »');
+      const text = emptyText();
+      assertTrue(!/Masqués par/.test(text), 'le filtre financeur ne cache rien : pas de « Masqués par »');
+      assertIncludes(text, 'Aucun projet de l\'export n\'a de ligne de Grist à rattacher');
+      assertIncludes(text, 'Les 2 lignes « Sans dossier » sont juste en dessous');
+      assertEqual(document.querySelectorAll('[data-ih-ra-orph-line]').length, 2, 'et elles y sont');
+      assertEqual(document.querySelector('[data-ih-clear-filters]'), null, 'rien à effacer');
+    }));
+
+    it('la recherche cache les lignes « Sans dossier » : on ne dit pas qu\'elles sont en dessous', withClean(async function () {
+      await open(sansDossier());
+      P().state.search = 'zzz-introuvable'; gotoChip('rat');
+      assertTrue(!/juste en dessous/.test(emptyText()), 'le bloc est vide : rien « en dessous »');
+      assertTrue(!!document.querySelector('.ih-t td.ih-empty'), 'un message reste affiché');
+    }));
+
+    it('un projet à rattacher caché par le filtre financeur : là, « Masqués par » est vrai et le bouton efface le filtre', withClean(async function () {
+      await open(aRattacher());
+      assertEqual(P().state.table.rows[0].rattach.pending, 2, 'deux postes à rattacher');
+      P().state.bailleurFilter = 'Région Test'; gotoChip('rat');
+      const text = emptyText();
+      assertIncludes(text, 'Masqués par : financeur « Région Test »');
+      click(document.querySelector('[data-ih-clear-filters]'));
+      assertEqual(P().state.bailleurFilter, '');
+      assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 1, 'le projet à rattacher revient');
+    }));
+
+    it('puce vide sans rien de caché : « Aucun projet dans cette catégorie », même avec un filtre qui ne change rien', withClean(async function () {
+      await open(sansDossier());
+      gotoChip('skip');
+      assertEqual(emptyText(), 'Aucun projet ne correspond à ce filtre.');
+      P().state.bailleurFilter = 'InnovationS'; P().render();
+      const text = emptyText();
+      assertTrue(!/Masqués par/.test(text), 'aucun projet écarté, filtre ou non');
+      assertIncludes(text, 'Aucun projet dans cette catégorie');
+    }));
+  });
 }());

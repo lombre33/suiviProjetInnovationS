@@ -468,16 +468,17 @@
   // `except` : la colonne dont on dresse la liste de valeurs (son propre filtre ne compte pas, sinon les valeurs masquées disparaîtraient de la liste qui permet de les remettre).
   const rowMatchesExcept = (row, except) => rowMatchesFilter(row, state.filter, except);
   // `f` : la puce (Tous, À régler…). Le même test sert à la liste et aux nombres des puces : ce que la puce annonce est ce qu'elle montre.
-  function rowMatchesFilter(row, f, except) {
-    if (!colPass(row, except)) return false;
+  // `bare` : la puce seule, sans les filtres d'affichage (financeur, recherche, colonnes) : de quoi savoir si un tableau vide est dû à ces filtres ou si la puce est simplement vide.
+  function rowMatchesFilter(row, f, except, bare) {
+    if (!bare && !colPass(row, except)) return false;
     // Chaque projet est dans une seule case (comme les compteurs) : « À régler » = au moins une anomalie ; Ajouts, Modifications, Inchangés = les projets prêts ; Écartés.
     if ((f === 'add' || f === 'mod' || f === 'same') && (row.state !== f || row.anomalies)) return false;
     if (f === 'skip' && row.state !== 'skip') return false;
     if (f === 'todo' && (!row.anomalies || row.later)) return false;
     if (f === 'later' && !row.later) return false;
     if (f === 'rat' && !hasRattach(row)) return false; // 04/12/2026 : les projets dont des lignes de Grist sont à rattacher ou à qualifier (une puce de plus, pas une ligne de plus)
-    if (state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
-    const needle = L.normalize(state.search);
+    if (!bare && state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
+    const needle = bare ? '' : L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
     if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(row.inst && row.inst.state === 'type') && !hasRattach(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
@@ -1709,6 +1710,16 @@
     return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${global.ImportRattachementsUI ? global.ImportRattachementsUI.rowsHtml(row, activeColumns().length + 2 + state.cols.size) : ''}${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
+  // Tableau vide (04/12/2026, Antoine, puce « Rattachements (12) » + financeur InnovationS : « Masqués par : financeur InnovationS » alors que les 12 étaient les lignes « Sans dossier », en bas) : on ne
+  // met les filtres d'affichage en cause que s'ils cachent vraiment des projets de la puce ; sinon on dit ce qui est vrai (puce vide, ou lignes « Sans dossier » juste en dessous).
+  function emptyMessage() {
+    const parts = displayFilterParts(), hidden = parts.length ? state.table.rows.filter(row => rowMatchesFilter(row, state.filter, null, true)).length : 0;
+    if (hidden) return `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(parts.join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>`;
+    const orphans = state.filter === 'rat' && global.ImportRattachementsUI ? (global.ImportRattachementsUI.orphansHtml().match(/data-ih-ra-orph-line=/g) || []).length : 0; // celles que le bloc montre vraiment (la recherche peut en cacher)
+    if (orphans) return `Aucun projet de l'export n'a de ligne de Grist à rattacher. ${orphans > 1 ? `Les ${orphans} lignes « Sans dossier » sont` : 'La ligne « Sans dossier » est'} juste en dessous.`;
+    return parts.length ? 'Aucun projet dans cette catégorie, même sans les filtres d\'affichage.' : 'Aucun projet ne correspond à ce filtre.';
+  }
+
   function tableHtml() {
     const visible = sortedRows(state.table.rows.filter(rowMatches));
     const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
@@ -1717,7 +1728,7 @@
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (displayFilterParts().length ? `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(displayFilterParts().join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>` : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}`;
   }
