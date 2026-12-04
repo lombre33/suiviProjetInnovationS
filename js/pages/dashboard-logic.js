@@ -157,6 +157,13 @@
     if (!list.length) return '';
     return list.find(item => bailleurClass(item) === 'inn') || list[0];
   }
+  // Fin de l'OPE : celle de la ligne OPE (`Date_fin_OPE`, écrite par l'import, avec son historique), à défaut celle du dernier export UB Invest (pas encore écrite : `endFrom` = 'export').
+  function endOfOpe(ope) {
+    const written = ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '';
+    if (written) return { end: written, endFrom: 'grist' };
+    const exported = (ope.exportDates && ope.exportDates.end) || '';
+    return exported ? { end: exported, endFrom: 'export' } : { end: '', endFrom: '' };
+  }
   function lineInfo(line) {
     const attYears = {};
     OPE_YEARS.forEach(year => { attYears[year] = num(line[`Attribue_${year}`]); });
@@ -234,6 +241,36 @@
       });
     });
     return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(decisionOrder)]));
+  }
+  // Début et fin d'une OPE d'après le dernier export d'UB Invest (Antoine, 04/12/2026 : « je n'étais pas censé avoir mes dates de début et de fin d'OPE ? ») : les colonnes « Date début » et « Date fin » de l'export
+  // sont celles de l'OPE (`dateDebutOpe`, `dateFinOpe` du script d'export), une valeur par ligne de financement. Le début de l'OPE est le plus ancien, la fin la plus tardive. Lues dans l'export déjà dans
+  // Grist (rien à écrire) : elles apparaissent dès le chargement de l'export, sans attendre « Écrire » dans l'import.
+  // lines : lignes d'export (N_OPE, Date_debut, Date_fin) ; renvoie Map(code OPE normalisé → { start, end } en AAAA-MM-JJ, '' quand l'export n'en donne pas).
+  function opeDatesSplit(lines) {
+    const byOpe = new Map();
+    (lines || []).forEach(line => {
+      const key = opeKey(line.N_OPE);
+      if (!key) return;
+      const start = isoDate(typeof line.Date_debut === 'number' ? line.Date_debut : NaN), end = isoDate(typeof line.Date_fin === 'number' ? line.Date_fin : NaN);
+      if (!start && !end) return;
+      const known = byOpe.get(key) || { start: '', end: '' };
+      if (start && (!known.start || start < known.start)) known.start = start;
+      if (end && end > known.end) known.end = end;
+      byOpe.set(key, known);
+    });
+    return byOpe;
+  }
+  // Les dates d'une OPE de projet (ses lignes OPE) : le plus ancien début et la fin la plus tardive de leurs lignes d'export.
+  function datesOfOpe(split, keys) {
+    const out = { start: '', end: '' };
+    if (!(split instanceof Map)) return out;
+    Array.from(new Set(keys.filter(Boolean))).forEach(key => {
+      const item = split.get(key);
+      if (!item) return;
+      if (item.start && (!out.start || item.start < out.start)) out.start = item.start;
+      if (item.end && item.end > out.end) out.end = item.end;
+    });
+    return out;
   }
   // Les décisions d'une OPE de projet (ses lignes OPE) : fusionnées par numéro ; vide tant qu'il n'y en a pas au moins deux (rien à signaler).
   function decisionsOfOpe(split, keys) {
@@ -392,7 +429,7 @@
       return Object.assign({}, line, { Bailleur: ['L'].concat(items.map(item => (typeof item === 'number' ? names.get(item) : item)).filter(Boolean)) });
     });
   }
-  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {}, financeurs = null, decisions = null } = {}) {
+  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {}, financeurs = null, decisions = null, opeDates = null } = {}) {
     const lignes = withBailleurNames(rawLignes, grandsProgrammes);
     const axeOf = row => (typeof row.Axe_InnovationS === 'string' ? text(row.Axe_InnovationS) : (namesOf(row.Axe_InnovationS, refNames.Axe_InnovationS)[0] || ''));
     const actionsOf = row => namesOf(row.Actions_InnovationS, refNames.Actions_InnovationS);
@@ -457,6 +494,7 @@
     projects.forEach(project => project.opes.forEach(entry => {
       entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key));
       entry.decisions = entry.shared ? [] : decisionsOfOpe(decisions, entry.lines.map(line => line.key)); // une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué
+      entry.exportDates = datesOfOpe(opeDates, entry.lines.map(line => line.key)); // les dates sont celles de l'OPE : elles se lisent aussi sur le projet qui la partage
     }));
 
     const withAE = lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Consomme_AE')); // colonne créée par le fil d'import
@@ -638,7 +676,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], decisions: ope.decisions || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: (ope.exportDates && ope.exportDates.start) || '', ...endOfOpe(ope), attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], decisions: ope.decisions || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -786,7 +824,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

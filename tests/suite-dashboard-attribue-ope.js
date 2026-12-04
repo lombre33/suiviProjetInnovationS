@@ -331,24 +331,73 @@
       unload();
     });
 
-    it('la ligne OPE montre début (instance) et fin à droite du numéro ; au survol de la fin, l\'historique des prolongations', async function () {
+    // Dates de l'OPE (Antoine, 04/12/2026 : « je n'étais pas censé avoir mes dates de début et de fin d'OPE ? là j'ai une date de début qui ne semble pas la bonne et pas de date de fin ») : celles de l'export
+    // UB Invest (« Date début » / « Date fin » de l'OPE), jamais la date de l'instance du projet, qui est la même sur toutes ses OPE.
+    const EXPORT = (id, ope, start, end, extra) => Object.assign({ id, Lot: '', N_OPE: ope, Projet: 'Projet', Financeur: 'InnovationS', Ligne_budgetaire: `L${id}`, Montant_attribue: 1000, Date_debut: start, Date_fin: end }, extra);
+
+    it('la ligne OPE montre le début de l\'OPE (export) et sa fin à droite du numéro, jamais la date de l\'instance ; au survol de la fin, l\'historique des prolongations', async function () {
       const lignes = [{ id: 1, N_OPE: 'OPE-DATES', totalCPConsomme: 100, Montant_attribue: 1000, Attribue_2026: 1000, Date_fin_OPE: UTC(2026, 12, 31) }, { id: 2, N_OPE: 'OPE-SANS-DATE', totalCPConsomme: 0, Montant_attribue: 1000, Attribue_2026: 1000 }];
-      const projets = [p(1, 'DATES', { Ligne_OPE: ['L', 1], Instance_ratache_date: UTC(2024, 3, 1) }), p(2, 'SANSDATE', { Ligne_OPE: ['L', 2] })];
+      const projets = [p(1, 'DATES', { Ligne_OPE: ['L', 1], Instance_ratache_date: UTC(2026, 11, 16) }), p(2, 'SANSDATE', { Ligne_OPE: ['L', 2], Instance_ratache_date: UTC(2026, 11, 16) })];
       const journal = [
         { id: 1, Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'ajout', Annule: false, Avant: 'null', Horodatage: '2026-10-01T08:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2025, 12, 31) }) },
         { id: 2, Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'modif', Annule: false, Horodatage: '2026-12-01T09:00:00.000Z', Apres: JSON.stringify({ Date_fin_OPE: UTC(2026, 12, 31) }), Avant: JSON.stringify({ Date_fin_OPE: UTC(2025, 12, 31) }) }
       ];
-      await load(projets, lignes, [], null, { tables: { Import_Journal: journal } });
+      await load(projets, lignes, [], null, { tables: { Import_Journal: journal, Import_Financements: [EXPORT(1, 'OPE-DATES', UTC(2025, 3, 1), UTC(2026, 12, 31))] } });
       click(prow('DATES').querySelector('[data-db-exp]'));
       const row = prow('DATES').nextElementSibling.querySelector('.db-orow');
-      assertEqual(norm(row.querySelector('.db-odates').textContent), '01/03/2024 → 31/12/2026', 'début = date de l\'instance, fin = Date_fin_OPE');
+      assertEqual(norm(row.querySelector('.db-odates').textContent), '01/03/2025 → 31/12/2026', 'début = « Date début » de l\'OPE dans l\'export, fin = Date_fin_OPE ; pas la date de l\'instance (16/11/2026)');
+      assertTrue(!/16\/11\/2026/.test(row.textContent), 'la date de l\'instance n\'est plus affichée sur la ligne OPE');
+      assertIncludes(row.querySelector('.db-ostart').title, 'Début de l\'OPE');
       const title = row.querySelector('.db-oend').title;
       assertIncludes(title, 'Fin de l\'OPE : 31/12/2026');
       assertIncludes(title, '01/10/2026 : date posée au 31/12/2025');
       assertIncludes(title, '01/12/2026 : 31/12/2025 → 31/12/2026 (prolongation de 365 jours)');
       click(prow('SANSDATE').querySelector('[data-db-exp]'));
-      assertEqual(prow('SANSDATE').nextElementSibling.querySelector('.db-odates'), null, 'ni instance ni fin : rien à montrer');
+      assertEqual(prow('SANSDATE').nextElementSibling.querySelector('.db-odates'), null, 'une OPE absente de l\'export, sans fin écrite : rien à montrer (surtout pas la date de l\'instance du projet)');
       unload();
+    });
+
+    it('avant le premier « Écrire » (Date_fin_OPE vide), le début et la fin viennent de l\'export : le plus ancien début et la fin la plus tardive de ses lignes de financement', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-NEUVE', totalCPConsomme: 0, Montant_attribue: 2000, Attribue_2026: 2000 }];
+      const projets = [p(1, 'NEUVE', { Ligne_OPE: ['L', 1], Instance_ratache_date: UTC(2026, 11, 16) })];
+      const tables = { Import_Financements: [EXPORT(1, 'OPE-NEUVE', UTC(2025, 6, 1), UTC(2026, 6, 30)), EXPORT(2, 'OPE-NEUVE', UTC(2025, 1, 15), UTC(2027, 3, 31), { Financeur: 'IdEx' })] };
+      await load(projets, lignes, [], null, { tables });
+      click(prow('NEUVE').querySelector('[data-db-exp]'));
+      const row = prow('NEUVE').nextElementSibling.querySelector('.db-orow');
+      assertEqual(norm(row.querySelector('.db-odates').textContent), '15/01/2025 → 31/03/2027');
+      const title = row.querySelector('.db-oend').title;
+      assertIncludes(title, 'Fin de l\'OPE : 31/03/2027');
+      assertIncludes(title, 'dernier export UB Invest');
+      assertIncludes(title, 'pas encore écrite sur la ligne OPE');
+      unload();
+    });
+
+    it('chaque OPE d\'un projet a ses propres dates (celles de son export), pas une date commune venue du projet', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-A', totalCPConsomme: 0, Montant_attribue: 1000, Attribue_2025: 1000 }, { id: 2, N_OPE: 'OPE-B', totalCPConsomme: 0, Montant_attribue: 1000, Attribue_2026: 1000 }, { id: 3, N_OPE: 'OPE-C', totalCPConsomme: 0, Montant_attribue: 1000, Attribue_2026: 1000 }];
+      const projets = [p(1, 'MULTI', { Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Ligne_OPE_3: ['L', 3], Instance_ratache_date: UTC(2026, 11, 16) })];
+      const tables = { Import_Financements: [EXPORT(1, 'OPE-A', UTC(2024, 2, 1), UTC(2025, 12, 31)), EXPORT(2, 'OPE-B', UTC(2026, 3, 1), UTC(2027, 12, 31))] };
+      await load(projets, lignes, [], null, { tables });
+      click(prow('MULTI').querySelector('[data-db-exp]'));
+      const rows = Array.from(prow('MULTI').nextElementSibling.querySelectorAll('.db-orow'));
+      const byCode = code => rows.find(row => norm(row.textContent).includes(code));
+      assertEqual(norm(byCode('OPE-A').querySelector('.db-odates').textContent), '01/02/2024 → 31/12/2025');
+      assertEqual(norm(byCode('OPE-B').querySelector('.db-odates').textContent), '01/03/2026 → 31/12/2027');
+      assertEqual(byCode('OPE-C').querySelector('.db-odates'), null, 'OPE-C n\'est pas dans l\'export : pas de date inventée');
+      unload();
+    });
+
+    it('règles pures : début le plus ancien, fin la plus tardive, dates absentes ou illisibles ignorées, plusieurs lignes OPE d\'un projet fusionnées', function () {
+      const split = L().opeDatesSplit([
+        { N_OPE: 'OPE-1', Date_debut: UTC(2025, 6, 1), Date_fin: UTC(2026, 6, 30) }, { N_OPE: 'OPE-1', Date_debut: UTC(2025, 1, 15), Date_fin: UTC(2027, 3, 31) },
+        { N_OPE: 'OPE-2', Date_debut: null, Date_fin: UTC(2026, 1, 1) }, { N_OPE: 'OPE-3', Date_debut: 'pas une date', Date_fin: 0 }, { N_OPE: '', Date_debut: UTC(2020, 1, 1) }
+      ]);
+      assertDeepEqual(split.get(L().opeKey('OPE-1')), { start: '2025-01-15', end: '2027-03-31' });
+      assertDeepEqual(split.get(L().opeKey('OPE-2')), { start: '', end: '2026-01-01' }, 'un début absent n\'efface pas la fin');
+      assertEqual(split.has(L().opeKey('OPE-3')), false, 'aucune date lisible : rien');
+      assertDeepEqual(L().datesOfOpe(split, [L().opeKey('OPE-1'), L().opeKey('OPE-2')]), { start: '2025-01-15', end: '2027-03-31' });
+      assertDeepEqual(L().datesOfOpe(split, [L().opeKey('INCONNUE')]), { start: '', end: '' });
+      assertDeepEqual(L().datesOfOpe(null, ['x']), { start: '', end: '' });
+      assertEqual(L().opeDatesSplit(null).size, 0);
     });
 
     it('page : une OPE co-financée porte une pastille « 2 financeurs » (qui a attribué quoi, par année) et le détail dans son volet ; une OPE à un seul financeur n\'en a pas', async function () {
