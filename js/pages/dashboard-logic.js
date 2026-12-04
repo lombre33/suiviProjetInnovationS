@@ -168,6 +168,45 @@
       end: isoDate(line.Date_fin_OPE)
     };
   }
+  // Attribué d'une OPE par financeur (Antoine, 04/12/2026 : « 174 000 € de 2022, ça paraît bizarre qu'il y ait des fonds InnovationS en 2022, c'est peut-être un autre financeur ? »).
+  // La ligne OPE additionne toutes les lignes de l'export (financeur × ligne budgétaire) : son attribué, par année, mélange donc les financeurs d'une OPE co-financée. L'export garde le détail :
+  // on le relit ici (Import_Financements, dernières versions) pour dire QUI a attribué quoi. Le consommé (AE, CP) vaut pour toute l'OPE et ne se répartit pas par financeur : les pourcentages
+  // restent ceux de l'OPE entière.
+  // lines : lignes d'export (N_OPE, Financeur, Montant_attribue, Attribue_2022…2026) ; renvoie Map(code OPE normalisé → [{ name, inn, att, years }]), InnovationS d'abord puis par montant.
+  function financeurSplit(lines) {
+    const byOpe = new Map();
+    (lines || []).forEach(line => {
+      const key = opeKey(line.N_OPE);
+      if (!key) return;
+      const name = text(line.Financeur) || 'Financeur non précisé';
+      const group = byOpe.get(key) || new Map();
+      const item = group.get(fold(name)) || { name, inn: !!text(line.Financeur) && bailleurClass(name) === 'inn', att: 0, years: {} };
+      item.att += num(line.Montant_attribue);
+      OPE_YEARS.forEach(year => { item.years[year] = (item.years[year] || 0) + num(line[`Attribue_${year}`]); });
+      group.set(fold(name), item);
+      byOpe.set(key, group);
+    });
+    const order = (a, b) => (a.inn === b.inn ? b.att - a.att || a.name.localeCompare(b.name, 'fr') : (a.inn ? -1 : 1));
+    return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(order)]));
+  }
+  // Lignes de l'export UB Invest qui comptent : les envois valides (ni refusés, ni annulés, ni essais), dernière version de chaque ligne — mêmes règles que la page d'import.
+  function exportLines(rows, lots) {
+    const active = global.ImportLotsLogic ? global.ImportLotsLogic.activeRows(rows || [], lots || []) : (rows || []);
+    return global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.latestVersions(active).lines : active;
+  }
+  // Les financeurs d'une OPE de projet (ses lignes OPE) : fusionnés par nom ; vide quand un seul financeur apporte de l'argent (rien à signaler).
+  function financeursOfOpe(split, keys) {
+    if (!(split instanceof Map)) return [];
+    const merged = new Map();
+    Array.from(new Set(keys.filter(Boolean))).forEach(key => (split.get(key) || []).forEach(item => {
+      const mine = merged.get(fold(item.name)) || { name: item.name, inn: item.inn, att: 0, years: {} };
+      mine.att += item.att;
+      OPE_YEARS.forEach(year => { mine.years[year] = (mine.years[year] || 0) + (item.years[year] || 0); });
+      merged.set(fold(item.name), mine);
+    }));
+    const list = Array.from(merged.values()).filter(item => item.att > 0 || OPE_YEARS.some(year => item.years[year] > 0));
+    return list.length > 1 ? list.sort((a, b) => (a.inn === b.inn ? b.att - a.att : (a.inn ? -1 : 1))) : [];
+  }
   // Attribué lu sur les lignes OPE d'un ensemble d'OPE de projets (une ligne posée sur deux rangs, ou sur deux projets, ne compte qu'une fois).
   // `complete` : chaque ligne porte un montant importé (sinon on retombe sur le budget saisi du projet, qui sert de repli).
   function opeAttribue(opes) {
@@ -313,7 +352,7 @@
       return Object.assign({}, line, { Bailleur: ['L'].concat(items.map(item => (typeof item === 'number' ? names.get(item) : item)).filter(Boolean)) });
     });
   }
-  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {} } = {}) {
+  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {}, financeurs = null } = {}) {
     const lignes = withBailleurNames(rawLignes, grandsProgrammes);
     const axeOf = row => (typeof row.Axe_InnovationS === 'string' ? text(row.Axe_InnovationS) : (namesOf(row.Axe_InnovationS, refNames.Axe_InnovationS)[0] || ''));
     const actionsOf = row => namesOf(row.Actions_InnovationS, refNames.Actions_InnovationS);
@@ -365,6 +404,7 @@
     projects.forEach(project => project.ope.forEach(code => { const key = opeKey(code); if (!holders.has(key)) holders.set(key, new Set()); holders.get(key).add(project.id); }));
     projects.forEach(project => { project.sharesLine = project.ope.some(code => holders.get(opeKey(code)).size > 1); });
     resolveOpeAmounts(projects, opeOwner);
+    projects.forEach(project => project.opes.forEach(entry => { entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key)); }));
 
     const withAE = lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Consomme_AE')); // colonne créée par le fil d'import
     const orphans = [];
@@ -542,7 +582,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -690,7 +730,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

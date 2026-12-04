@@ -227,6 +227,32 @@
       assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: 'OPE-2026-002', installe_chez: 2 }, 'jamais les colonnes d\'UB Invest');
     });
 
+    it('OPE co-financée (Antoine, 04/12/2026 : « 174 000 € de 2022… c\'est peut-être un autre financeur ? ») : « Attribué par financeur » relu dans l\'export ; rien avec un seul financeur', async function () {
+      await loadFixtureState();
+      const columnar = rows => { const cols = Array.from(new Set(rows.flatMap(r => Object.keys(r)))); const out = {}; cols.forEach(c => { out[c] = rows.map(r => (r[c] === undefined ? null : r[c])); }); return out; };
+      const row = (id, financeur, att, extra) => Object.assign({ id, Lot: '', N_OPE: 'OPE-2026-002', Projet: 'Tiers lieux', Financeur: financeur, Ligne_budgetaire: `L${id}`, Montant_attribue: att }, extra);
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2 ? { ...l, Montant_attribue: 332000, Attribue_2022: 174000, Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 } : l)));
+      window.__mockSetTable('Import_Financements', columnar([
+        row(1, 'InnovationS', 158000, { Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }),
+        row(2, 'IdEx', 174000, { Attribue_2022: 174000 }),
+        row(3, 'IdEx', 999, { Attribue_2022: 999, N_OPE: 'OPE-AUTRE' })
+      ]));
+      const flat = el => el.textContent.replace(/[\u00a0\u202f]/g, ' ');
+      const modal = window.openEditOpeModal(2);
+      await waitFor(() => modal.querySelector('[data-ub-financeurs]'), 'tableau par financeur');
+      const box = modal.querySelector('[data-ub-financeurs]');
+      assertEqual(Array.from(box.querySelectorAll('thead th')).map(th => th.textContent).join('|'), '|Attribué|2022|2024|2025|2026', 'une colonne par année qui porte un montant');
+      const lines = Array.from(box.querySelectorAll('tbody tr')).map(tr => Array.from(tr.children).map(flat).join('|'));
+      assertDeepEqual(lines, ['InnovationS|158 000 €|—|18 000 €|66 000 €|74 000 €', 'IdEx|174 000 €|174 000 €|—|—|—'], 'InnovationS d\'abord, le 2022 est celui d\'IdEx ; l\'autre OPE n\'est pas mélangée');
+      assertIncludes(box.textContent, 'ne se répartissent pas par financeur');
+      // un seul financeur : rien à ajouter
+      window.__mockSetTable('Import_Financements', columnar([row(1, 'InnovationS', 332000, { Attribue_2022: 174000 })]));
+      window.CoreGrist.invalidateTable('Import_Financements');
+      const single = window.openEditOpeModal(2);
+      await new Promise(resolve => setTimeout(resolve, 60));
+      assertEqual(single.querySelector('[data-ub-financeurs]'), null, 'un seul financeur : pas de tableau');
+    });
+
     it('pas de bloc UB Invest sur une ligne sans ces colonnes, ni à la création', async function () {
       await loadFixtureState();
       const plain = window.openEditOpeModal(2);

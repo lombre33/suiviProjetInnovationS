@@ -63,6 +63,26 @@
       cell.textContent = items.map(item => (typeof item === 'number' ? names.get(item) : text(item))).filter(Boolean).join(', ') || '—';
     }).catch(() => { cell.textContent = '—'; });
   }
+  // Attribué par financeur (Antoine, 04/12/2026 : « 174 000 € de 2022… c'est peut-être un autre financeur ? ») : la ligne OPE additionne tous les financeurs de l'export ; le détail est relu
+  // dans Import_Financements (dernières versions). Montré seulement quand plusieurs financeurs apportent de l'argent. Lecture seule, au mieux : une table illisible = pas de tableau.
+  function fillFinanceurs(box, existing) {
+    const L = global.DashboardLogic;
+    if (!L || !L.exportLines || !global.CoreGrist || typeof global.CoreGrist.getTable !== 'function' || !text(existing.N_OPE)) return;
+    Promise.all([global.CoreGrist.getTable('Import_Financements'), Promise.resolve(global.CoreGrist.getTable('Import_Lots')).catch(() => [])]).then(([rows, lots]) => {
+      if (!rows || !rows.length || !box.isConnected) return;
+      const list = L.financeursOfOpe(L.financeurSplit(L.exportLines(rows, lots)), [L.opeKey(existing.N_OPE)]);
+      if (list.length < 2) return;
+      const years = UB_YEARS.filter(year => list.some(item => item.years[year] > 0));
+      const money = value => formatUb(value, 'money');
+      const table = document.createElement('div');
+      table.setAttribute('data-ub-financeurs', '');
+      table.innerHTML = '<h4 class="cp-ub-sub">Attribué par financeur</h4>' +
+        `<table class="cp-ub-table"><thead><tr><th scope="col"></th><th scope="col">Attribué</th>${years.map(year => `<th scope="col">${year}</th>`).join('')}</tr></thead><tbody>` +
+        list.map(item => `<tr><th scope="row">${esc(item.name)}</th><td>${esc(money(item.att))}</td>${years.map(year => `<td>${item.years[year] > 0 ? esc(money(item.years[year])) : '—'}</td>`).join('')}</tr>`).join('') +
+        '</tbody></table><small class="cp-hint">Le consommé et le disponible valent pour toute l\'OPE : ils ne se répartissent pas par financeur.</small>';
+      box.appendChild(table);
+    }).catch(() => { /* export illisible : pas de détail par financeur */ });
+  }
   const hasCol = (existing, colId) => !!colId && Object.prototype.hasOwnProperty.call(existing, colId);
   const colHelp = colId => (global.CoreGrist && typeof global.CoreGrist.getColumnDescription === 'function' ? global.CoreGrist.getColumnDescription('Lignes_OPE', colId) : '') || '';
   // Cellule d'un tableau : la valeur de la colonne (lecture seule), ou « — » quand la colonne n'existe pas (l'import ne l'a pas encore créée).
@@ -91,6 +111,7 @@
         `<tbody><tr><th scope="row">Attribué (AE)</th>${years.map(year => ubCell(existing, `Attribue_${year}`, 'money')).join('')}</tr></tbody></table>`;
     }
     box.innerHTML = html;
+    fillFinanceurs(box, existing);
     if (hasCol(existing, 'Bailleur')) fillBailleurNames(box.querySelector('[data-ub-col="Bailleur"]'), existing.Bailleur);
     // Bulles d'aide (description de la colonne) : sur les libellés de la liste ; dans les tableaux, c'est la bulle de survol de la cellule.
     box.querySelectorAll('.cp-ub-meta > div').forEach(item => withHelp(item.querySelector('dt'), item.querySelector('dd').dataset.ubCol));

@@ -52,6 +52,36 @@
       assertEqual(build(projets, lignes).projects[0].opes[0].budget, 332000, 'alertes : même total que le Dashboard');
     });
 
+    it('OPE co-financée (Antoine, 04/12/2026 : « 174 000 € de 2022… c\'est peut-être un autre financeur ? ») : l\'attribué est réparti par financeur d\'après l\'export, les pourcentages restent ceux de l\'OPE', function () {
+      const ex = (id, financeur, att, extra) => Object.assign({ id, Lot: '2026-12-01T09:00:00Z', N_OPE: 'OPE-2023-0015', Projet: 'Technicien', Financeur: financeur, Ligne_budgetaire: `L${id}`, Montant_attribue: att }, extra);
+      const lines = [
+        ex(1, 'InnovationS', 158000, { Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }),
+        ex(2, 'IdEx', 174000, { Attribue_2022: 174000 }),
+        ex(3, 'IdEx', 1, { Lot: '2026-11-01T09:00:00Z', Ligne_budgetaire: 'L2' }),           // ancienne version de la ligne 2 : n'est pas dans les dernières versions fournies
+        ex(4, 'InnovationS', 5000, { N_OPE: 'OPE-SEUL', Attribue_2025: 5000 })
+      ].filter(line => line.id !== 3);
+      const split = L().financeurSplit(lines);
+      const list = split.get(L().opeKey('OPE-2023-0015'));
+      assertDeepEqual(list.map(item => [item.name, item.inn, item.att]), [['InnovationS', true, 158000], ['IdEx', false, 174000]], 'InnovationS d\'abord');
+      assertEqual(list[1].years[2022], 174000, 'le 2022 est celui d\'IdEx');
+      const lignes = [{ id: 1, N_OPE: 'OPE-2023-0015', totalCPConsomme: 249748, Consomme_AE: 249748, Montant_attribue: 332000, Attribue_2022: 174000, Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }, { id: 2, N_OPE: 'OPE-SEUL', totalCPConsomme: 0, Consomme_AE: 0, Montant_attribue: 5000, Attribue_2025: 5000 }];
+      const projets = [p(1, 'TECHNICIEN', { Ligne_OPE: ['L', 1] }), p(2, 'SEUL', { Ligne_OPE: ['L', 2] })];
+      const model = L().compute(L().buildDataset({ projets, programmes: PROGRAMMES, lignes, depenses: [], financeurs: split }), { years: null });
+      assertDeepEqual(find(model, 'TECHNICIEN').opes[0].financeurs.map(item => item.name), ['InnovationS', 'IdEx']);
+      assertEqual(find(model, 'SEUL').opes[0].financeurs.length, 0, 'un seul financeur : rien à signaler');
+      assertEqual(find(model, 'TECHNICIEN').att, 332000, 'le total reste celui de l\'OPE entière (le consommé ne se répartit pas par financeur)');
+      assertEqual(L().financeursOfOpe(split, [L().opeKey('OPE-SEUL')]).length, 0);
+      assertEqual(L().financeursOfOpe(null, ['x']).length, 0, 'sans export : aucun détail, jamais d\'erreur');
+      // exportLines : dernière version de chaque ligne, envois refusés ignorés
+      const rows = [
+        { id: 1, Lot: 'A', N_OPE: 'OPE-X', Projet: 'P', Financeur: 'IdEx', Ligne_budgetaire: 'L', Montant_attribue: 10 },
+        { id: 2, Lot: 'B', N_OPE: 'OPE-X', Projet: 'P', Financeur: 'IdEx', Ligne_budgetaire: 'L', Montant_attribue: 20 },
+        { id: 3, Lot: 'C', N_OPE: 'OPE-X', Projet: 'P', Financeur: 'Région', Ligne_budgetaire: 'L', Montant_attribue: 99 }
+      ];
+      const kept = L().exportLines(rows, [{ Lot: 'A', Statut: 'Valide' }, { Lot: 'B', Statut: 'Valide' }, { Lot: 'C', Statut: 'Refuse' }]);
+      assertDeepEqual(kept.map(line => [line.Financeur, line.Montant_attribue]), [['IdEx', 20]], 'dernière version, envoi refusé écarté');
+    });
+
     it('historique de la date de fin d\'une OPE : relu dans Import_Journal (posée puis prolongée) ; lot annulé, autre table ou autre colonne ne comptent pas', function () {
       const row = (extra) => Object.assign({ Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'modif', Annule: false, Avant: 'null' }, extra);
       const journal = [
@@ -318,6 +348,30 @@
       assertIncludes(title, '01/12/2026 : 31/12/2025 → 31/12/2026 (prolongation de 365 jours)');
       click(prow('SANSDATE').querySelector('[data-db-exp]'));
       assertEqual(prow('SANSDATE').nextElementSibling.querySelector('.db-odates'), null, 'ni instance ni fin : rien à montrer');
+      unload();
+    });
+
+    it('page : une OPE co-financée porte une pastille « 2 financeurs » (qui a attribué quoi, par année) et le détail dans son volet ; une OPE à un seul financeur n\'en a pas', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-2023-0015', totalCPConsomme: 249748, Consomme_AE: 249748, Montant_attribue: 332000, Attribue_2022: 174000, Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }, { id: 2, N_OPE: 'OPE-SEUL', totalCPConsomme: 0, Montant_attribue: 5000, Attribue_2025: 5000 }];
+      const projets = [p(1, 'COFIN', { Ligne_OPE: ['L', 1] }), p(2, 'SEUL', { Ligne_OPE: ['L', 2] })];
+      const ex = (id, financeur, att, extra) => Object.assign({ id, Lot: '', N_OPE: 'OPE-2023-0015', Projet: 'Technicien', Financeur: financeur, Ligne_budgetaire: `L${id}`, Montant_attribue: att }, extra);
+      const tables = { Import_Financements: [ex(1, 'InnovationS', 158000, { Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }), ex(2, 'IdEx', 174000, { Attribue_2022: 174000 }), ex(3, 'InnovationS', 5000, { N_OPE: 'OPE-SEUL', Attribue_2025: 5000 })] };
+      await load(projets, lignes, [], null, { tables });
+      click(prow('COFIN').querySelector('[data-db-exp]'));
+      click(prow('SEUL').querySelector('[data-db-exp]'));
+      const orow = acr => prow(acr).nextElementSibling.querySelector('.db-orow');
+      const pill = orow('COFIN').querySelector('.db-cofin');
+      assertTrue(!!pill, 'la pastille est là');
+      assertEqual(pill.textContent, '2 financeurs');
+      assertIncludes(norm(pill.title), 'IdEx : 174 000 € (2022 : 174 000 €)');
+      assertIncludes(norm(pill.title), 'InnovationS : 158 000 € (2024 : 18 000 €, 2025 : 66 000 €, 2026 : 74 000 €)');
+      assertIncludes(pill.title, 'ne se répartit pas par financeur');
+      assertEqual(orow('SEUL').querySelector('.db-cofin'), null, 'un seul financeur : pas de pastille');
+      click(orow('COFIN').querySelector('[data-db-ope]'));
+      const note = prow('COFIN').nextElementSibling.querySelector('[data-db-financeurs]');
+      assertTrue(!!note, 'le volet de l\'OPE redit la répartition en clair');
+      assertIncludes(norm(note.textContent), 'IdEx 174 000 € (2022 : 174 000 €)');
+      assertEqual(norm(orow('COFIN').querySelector('.db-att').textContent), '332 000 €', 'le total reste celui de l\'OPE entière');
       unload();
     });
 

@@ -48,7 +48,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], refNames: {}, endHistory: new Map(), expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
   });
   let model = null;
@@ -56,10 +56,11 @@
   let control = null; // contrôle des montants OPE / Projets (OpeControlLogic)
   let datasetCache = null;
   let statusRefresh = null;
+  let waitingCache = null; // projets en attente dans l'import (ImportWaitingLogic), recalculés seulement quand une donnée change
 
   function resetState() {
     Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6 });
-    model = null; alerts = null; control = null; datasetCache = null;
+    model = null; alerts = null; control = null; datasetCache = null; waitingCache = null;
     dropBi(); biFailure = null;
     clearTimeout(statusRefresh); statusRefresh = null;
   }
@@ -67,7 +68,7 @@
 
   // --- Données ----------------------------------------------------------------------------------------
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
@@ -89,6 +90,25 @@
     return out;
   }
 
+  // L'export UB Invest et ce que la page d'import en fait : lecture seule, au mieux (une table illisible = pas de détail, la page ne s'arrête pas).
+  //  - attribué par financeur : dernières versions de Import_Financements (DashboardLogic.exportLines) ;
+  //  - projets en attente dans l'import : l'export, le brouillon de tri et les tables dont l'import rapproche (ImportWaitingLogic).
+  async function loadImportData() {
+    ['Import_Financements', 'Import_Lots', 'Import_Brouillon'].forEach(name => CoreGrist.invalidateTable && CoreGrist.invalidateTable(name));
+    const rows = (await CoreGrist.getTable('Import_Financements').catch(() => [])) || [];
+    const lots = rows.length ? (await CoreGrist.getTable('Import_Lots').catch(() => [])) || [] : [];
+    const aux = {};
+    if (rows.length) {
+      const read = async name => (await CoreGrist.getTable(name).catch(() => null)) || null;
+      aux.draft = (await read('Import_Brouillon')) || [];
+      aux.structures = (await read('Structures')) || [];
+      aux.seances = await read('Suivi_Instance');
+      aux.instanceTypes = (await read('Instances')) || [];
+    }
+    state.importRows = rows; state.importLots = lots; state.importAux = aux; waitingCache = null;
+    state.financeurs = L.financeurSplit(L.exportLines(rows, lots));
+  }
+
   async function loadExpenses(force) {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
     if (state.expensesState === 'loading') return;
@@ -102,6 +122,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -265,7 +286,9 @@
       `<button type="button" class="db-linkbtn" data-db-opeclear="${esc(ope.key)}"${opeFilterActive(f) ? '' : ' hidden'}>Effacer les filtres</button></div>`;
     const noLine = ope.withoutLine ? '<p class="db-exp-empty">Aucune ligne OPE n\'est rattachée à cette OPE : pas de dépense détaillée possible.</p>' : '';
     const undetailed = ope.undetailed ? `<p class="db-exp-note">${esc(L.eur(ope.undetailed))} consommés sur la ligne OPE sans détail de dépense (total de la ligne OPE, non ventilé par année).</p>` : '';
-    return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
+    const split = ope.financeurs && ope.financeurs.length > 1
+      ? `<p class="db-exp-note" data-db-financeurs>Attribué par financeur : ${ope.financeurs.map(item => `<b>${esc(item.name)}</b> ${esc(L.eur(item.att))}${L.OPE_YEARS.filter(year => item.years[year] > 0).length ? ` (${esc(L.OPE_YEARS.filter(year => item.years[year] > 0).map(year => `${year} : ${L.eur(item.years[year])}`).join(', '))})` : ''}`).join(' · ')}. Le consommé vaut pour toute l'OPE : il ne se répartit pas par financeur.</p>` : '';
+    return `<div class="db-opep" data-db-opepanel="${esc(ope.key)}">${split}${noLine}${ope.withoutLine ? '' : tools}<div data-db-blocks="${esc(ope.key)}">${ope.withoutLine ? '' : opeBlocksHtml(ope)}</div>${undetailed}</div>`;
   }
   // Dates de l'OPE à droite du numéro (Antoine, 04/12/2026) : début = date de l'instance du projet, fin = `Lignes_OPE.Date_fin_OPE` ; au survol de la fin, l'historique des changements
   // (prolongations) relu dans le journal de l'import. Dans la ligne existante : aucune hauteur de plus.
@@ -293,13 +316,25 @@
     const end = ope.end ? `<span class="db-oend" tabindex="0" title="${esc(endTitle(ope))}">${esc(frDate(ope.end))}</span>` : '';
     return `<span class="db-odates">${start}${start && end ? ' → ' : ''}${end}</span>`;
   }
+  // OPE co-financée (Antoine, 04/12/2026) : qui a attribué quoi, par année, d'après l'export UB Invest ; le consommé (AE, CP) vaut pour toute l'OPE.
+  function financeursTitle(list) {
+    const years = L.OPE_YEARS;
+    const lines = ['OPE co-financée : attribué par financeur (export UB Invest)'];
+    list.forEach(item => {
+      const detail = years.filter(year => item.years[year] > 0).map(year => `${year} : ${L.eur(item.years[year])}`).join(', ');
+      lines.push(`• ${item.name} : ${L.eur(item.att)}${detail ? ` (${detail})` : ''}`);
+    });
+    lines.push('Le consommé (AE, CP) vaut pour toute l\'OPE : il ne se répartit pas par financeur, les pourcentages portent sur l\'OPE entière.');
+    return lines.join('\n');
+  }
   function opeRowHtml(entry, ope, many) {
     const open = state.openOpes.has(ope.key);
     const bailleur = L.bailleurClass(ope.bailleur) === 'idx' ? `<span class="db-idex" title="Bailleur de cette OPE">${esc(ope.bailleur)}</span>` : '';
+    const cofin = ope.financeurs && ope.financeurs.length > 1 ? `<span class="db-cofin" tabindex="0" title="${esc(financeursTitle(ope.financeurs))}">${ope.financeurs.length} financeurs</span>` : '';
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
-      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
+      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
@@ -457,7 +492,7 @@
   // Bandeau : années, listes à cases, mesure, bouton des graphiques.
   function renderBand(m) {
     const years = $('db-years');
-    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${year === L.NO_YEAR ? ' title="Attribué en dehors de 2023-2026 (2022 et avant, ou après 2026) et consommé non rattaché à une année : le total de la ligne OPE, cumulé depuis l\'origine"' : ''}>${esc(L.yearLabel(year))}</button>`).join('');
+    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${year === L.NO_YEAR ? ' title="Attribué en dehors de 2023-2026 (par exemple 2022, souvent d\'un autre financeur : voir la pastille « financeurs » de l\'OPE) ou après 2026, et consommé non rattaché à une année : le total de la ligne OPE, cumulé depuis l\'origine"' : ''}>${esc(L.yearLabel(year))}</button>`).join('');
     const bailleurs = $('db-bailleurs');
     if (bailleurs) {
       const b = m.bailleur;
@@ -603,12 +638,49 @@
     if (issue.kind === 'rank') return `${L.eur(issue.amount)} saisis sur l'OPE ${issue.rank} (Budget et OPE) sans ligne OPE reliée`;
     return `${issue.code} ne figure dans aucun envoi validé : faute de frappe ?`;
   }
+  // Projets de la liste « À compléter » qui attendent déjà dans l'import UB Invest (Antoine, 04/12/2026) : le même calcul que la page d'import, sur ses données.
+  // Mémorisé : recalculé seulement quand l'export, le brouillon (Grist ou copie du navigateur) ou les tables de Grist changent.
+  function importWaiting() {
+    const W = global.ImportWaitingLogic;
+    if (!W || !state.importRows.length) return null;
+    const aux = state.importAux || {};
+    const draftJson = W.pickDraft(aux.draft, W.readLocalDraft());
+    const inputs = [state.importRows, state.importLots, aux, table('Projets'), table('Lignes_OPE'), table('Programmes')];
+    if (waitingCache && waitingCache.draftJson === draftJson && inputs.every((item, index) => waitingCache.inputs[index] === item)) return waitingCache.result;
+    const grist = global.CoreGrist;
+    const result = W.compute({
+      rows: state.importRows, lots: state.importLots, draftJson,
+      projets: table('Projets'), lignes: table('Lignes_OPE'), programmes: table('Programmes'), structures: aux.structures || [], grandsProgrammes: state.grands,
+      seances: aux.seances || undefined, instanceTypes: aux.instanceTypes || [],
+      isFormula: (tableId, col) => !!grist && grist.isFormulaColumn(tableId, col),
+      hasColumn: (tableId, col) => { const known = grist && grist.knownColumns ? grist.knownColumns(tableId) : null; return !known || known.has(col); },
+      statusChoices: grist && grist.columnChoices ? grist.columnChoices('Projets', 'Statut_operationnel_projet') : [],
+      typeChoices: grist && grist.columnChoices ? grist.columnChoices('Projets', 'Type_projet') : [],
+      now: Date.now()
+    });
+    waitingCache = { inputs, draftJson, result };
+    return result;
+  }
+  function waitingLine(info) {
+    if (!info) return '';
+    const label = info.status === 'todo' ? `à régler (${info.anomalies})` : (info.status === 'later' ? 'mis de côté (« Plus tard »)' : 'prêt à écrire');
+    const codes = info.opes.length ? ` · ${info.opes.map(ope => `${ope.code || 'N° à venir'} ${ope.how}`).join(', ')}` : '';
+    const title = info.status === 'ready' ? 'Le projet est dans l\'export UB Invest : « Écrire » dans l\'import crée ou relie sa ligne OPE. Cliquer pour ouvrir l\'import (Alt+Maj+I).'
+      : info.status === 'later' ? 'Le projet est dans l\'export UB Invest, mis de côté dans l\'import (« Plus tard »). Cliquer pour ouvrir l\'import (Alt+Maj+I).'
+        : 'Le projet est dans l\'export UB Invest : l\'import attend des corrections avant d\'écrire. Cliquer pour ouvrir l\'import (Alt+Maj+I).';
+    return `<button type="button" class="db-linkbtn db-aimp is-${esc(info.status)}" data-db-import-open title="${esc(title)}">Dans l'import UB Invest : ${esc(label + codes)}</button>`;
+  }
   function alertsOpeTab(a) {
+    const waiting = importWaiting();
+    const infoOf = item => (waiting ? waiting.byProject.get(item.project.id) || null : null);
+    const inImport = a.ope.items.filter(item => infoOf(item)).length;
     const cards = a.ope.items.map(item => `<div class="db-acard">${cardHead(item, `<span class="db-rk is-ope">${esc(item.reasonLabel)}</span>`)}` +
-      `<div class="db-acr-row"><div class="db-astack"><span class="db-al1">${esc(L.eur(item.amount))} ${item.issues[0].kind === 'rank' ? 'non suivis' : 'attribués'} · ${esc(item.project.statut || 'sans statut')}</span><span class="db-asub">${esc(opeSubText(item))}</span></div>` +
+      `<div class="db-acr-row"><div class="db-astack"><span class="db-al1">${esc(L.eur(item.amount))} ${item.issues[0].kind === 'rank' ? 'non suivis' : 'attribués'} · ${esc(item.project.statut || 'sans statut')}</span><span class="db-asub">${esc(opeSubText(item))}</span>${waitingLine(infoOf(item))}</div>` +
       `<button type="button" class="db-abtn is-main" data-db-alert-fix="${esc(item.project.id)}">Compléter la fiche</button></div></div>`).join('');
-    return `<div class="db-asum is-ope"><div><div class="db-asl">Attribué sans suivi du consommé</div><div class="db-asv">${esc(L.eur(a.ope.amount))}</div></div><div class="db-asr"><span>Projets à compléter</span><b>${a.ope.items.length}</b></div></div>` +
-      `<p class="db-aleg">Sans ligne OPE reliée à l'export, ni le consommé ni les alertes d'échéance ne se calculent. Projets en cours, en retard ou en attente des fonds ; l'alerte disparaît dès que la fiche est complétée.</p>` +
+    return `<div class="db-asum is-ope"><div><div class="db-asl">Attribué sans suivi du consommé</div><div class="db-asv">${esc(L.eur(a.ope.amount))}</div></div><div class="db-asr"><span>Projets à compléter</span><b>${a.ope.items.length}</b></div>` +
+      `${inImport ? `<div class="db-asr"><span>Dans l'import</span><b>${inImport}</b></div>` : ''}</div>` +
+      `<p class="db-aleg">Sans ligne OPE reliée à l'export, ni le consommé ni les alertes d'échéance ne se calculent. Projets en cours, en retard ou en attente des fonds ; l'alerte disparaît dès que la fiche est complétée.` +
+      `${inImport ? ' « Dans l\'import UB Invest » : le projet est déjà dans l\'export, l\'import attend ses corrections (à régler), son retour de « Plus tard » ou le clic sur « Écrire » : la fiche se complète alors toute seule.' : ''}</p>` +
       (cards || '<div class="db-aempty">Toutes les OPE sont renseignées.</div>');
   }
   function alertsEchTab(a) {
@@ -787,7 +859,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -802,6 +874,9 @@
       state.alertsMore = !state.alertsMore; renderAlerts();
     } else if (target.dataset.dbOpeOpen !== undefined) {
       if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.dataset.dbOpeOpen), () => render());
+    } else if (target.dataset.dbImportOpen !== undefined) {
+      setAlertsOpen(false);
+      if (global.ImportHistoriquePage && ImportHistoriquePage.open) ImportHistoriquePage.open();
     } else if (target.dataset.dbAlertFix !== undefined) {
       const row = projectRow(target.dataset.dbAlertFix);
       setAlertsOpen(false);

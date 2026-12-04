@@ -930,6 +930,10 @@ la création), la modale s'élargit (classe `cp-ope-wide`, 760 px ; « Installé
 montrées (une colonne que l'import n'a pas encore créée donne une cellule « — » dans un tableau, rien dans la liste ; une colonne créée mais vide s'affiche « — ») ; rien n'est un champ de saisie, l'enregistrement n'écrit toujours
 que `N_OPE` et `installe_chez`. La description de la colonne est la bulle de survol de la cellule (bulle « ? » sur les libellés de la liste). Autre colonne importée plus tard : l'ajouter à `UB_META` / `UB_AMOUNTS` / `UB_YEARS`.
 La modale s'ouvre aussi d'un clic sur le N° OPE dans le Dashboard.
+**OPE co-financée : attribué par financeur** (04/12/2026, Antoine : « 174 000 € de 2022 ça paraît bizarre qu'il y ait des fonds InnovationS en 2022, c'est peut-être un autre financeur ? il faut prendre ça en compte ») : la ligne OPE additionne
+**toutes** les lignes de l'export (financeur × ligne budgétaire) : `Montant_attribue` et `Attribue_2022…2026` mélangent donc les financeurs d'une OPE co-financée. Le détail est relu dans `Import_Financements` (dernières versions des envois valides,
+`DashboardLogic.exportLines` puis `financeurSplit` : par N° OPE et par financeur) et la modale montre, **quand plusieurs financeurs apportent de l'argent**, un tableau « Attribué par financeur » (InnovationS d'abord, une colonne par année portant
+un montant) sous les deux autres. Le consommé et le disponible valent pour toute l'OPE et ne se répartissent pas par financeur : les pourcentages restent ceux de l'OPE entière. Table illisible ou un seul financeur : rien n'est ajouté.
 
 ## Installation des fonds (12/11/2026)
 
@@ -1094,7 +1098,13 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   bandeau, tiroir à droite (À compléter, Échéances, Consommation, Écarts, Clôtures), lecture seule (aucun envoi, aucune écriture ; on ouvre la fiche du projet). Calcul : `js/pages/alerts-logic.js`
   (`AlertsLogic.compute`), tests `tests/suite-alerts.js` et `tests/suite-dashboard-alerts-page.js`. **À compléter** : projet en cours, en retard ou en attente des
   fonds dont l'OPE n'est pas exploitable (aucune ligne OPE, ligne sans numéro, montants sur l'OPE 2 à 4 sans ligne reliée) ; « Compléter la fiche » ouvre la
-  fiche sur l'onglet Budget et OPE. Le motif « N° OPE inconnu de l'export » n'existe pas encore (il faut les N° vus dans un envoi validé : `knownCodes`, non
+  fiche sur l'onglet Budget et OPE. **« Dans l'import UB Invest » (04/12/2026, Antoine : « quand ça met « OPE manquant », est-ce que ça peut indiquer que le projet est en fait en attente dans l'outil d'import ? »)** : sur la carte, une
+  ligne cliquable (elle ouvre l'import et ferme le tiroir) dit où en est le projet dans l'import : « à régler (N) » (orange), « mis de côté (« Plus tard ») » (gris) ou « prêt à écrire » (vert), avec les lignes OPE que « Écrire »
+  créera ou reliera (« OPE-2024-0123 à créer »). Le résumé gagne « Dans l'import : N » (rien quand N = 0, pas de ligne de plus). **C'est le même calcul que la page d'import** : `js/pages/import-waiting-logic.js` (`ImportWaitingLogic.compute`)
+  rejoue `latestVersions`, `checkLines`, `groupProjects`, `matchEntry` et `buildTable` sur l'export (`Import_Financements` + `Import_Lots`), le brouillon de tri (**`Import_Brouillon` dans Grist**, plus la copie du navigateur
+  `suiviProjetInnovationS:importBrouillon` quand elle est au moins aussi récente, comme la page d'import) et les tables de rapprochement (Projets, Lignes_OPE, Programmes, Structures, Suivi_Instance, Instances, Grands_Programmes). Lecture
+  seule, rien n'est écrit, aucun état de la page d'import n'est touché ; calculé à l'ouverture de l'onglet et mémorisé tant que les données ne changent pas. Un projet « mis de côté » (écarté) ou « inchangé » n'attend rien ; un rapprochement en
+  conflit marque tous ses candidats. Export vide, envoi refusé / annulé / d'essai ou table illisible : aucune mention. Le motif « N° OPE inconnu de l'export » n'existe pas encore (il faut les N° vus dans un envoi validé : `knownCodes`, non
   branché). **Échéances** : projet en cours / en retard avec une `Date_limite_financement` ; rythme = part engagée (AE) de l'attribué (toutes années, toutes OPE)
   comparée à la part du temps écoulé depuis **la date de l'instance** (`prolongation_DateCTOInitial` pour une prolongation / réattribution, sinon
   `Instance_ratache_date` ; **décision d'Antoine du 30/11/2026** : l'instance fait foi, `Date_debut_Projet` = démarrage opérationnel optionnel, dernier recours ;
@@ -1137,6 +1147,8 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   - **Axe et actions en références (04/12/2026, bug du « 11 » vu par Antoine)** : `Programmes.Axe_InnovationS` et `Actions_InnovationS` sont des colonnes de choix à l'origine ; converties en références, Grist rend des
     identifiants. Le Dashboard lit alors la table cible (`CoreGrist.refDisplay(table, colonne)` : table et « colonne à afficher » lues dans `_grist_Tables_column`, `visibleCol`) avec les dépenses et affiche le nom
     (`DashboardLogic.refNameMap` : colonne affichée, sinon une colonne de nom usuelle `Nom`, `Libellé`, `Titre`…, sinon la première colonne texte) ; une table cible illisible donne « #11 », jamais « 11 » nu. Choix texte : inchangé.
+  - **OPE co-financée (04/12/2026, Antoine)** : une pastille « 2 financeurs » (bleue, bulle de survol) à côté du N° OPE, quand l'export montre plusieurs financeurs sur l'OPE ; la bulle et la première ligne du volet de l'OPE disent qui a attribué quoi,
+    par année (« IdEx 174 000 € (2022 : 174 000 €) »). Le total, les pourcentages et la puce « Sans année » restent ceux de l'OPE entière : le consommé (AE, CP) ne se répartit pas par financeur. Pas de pastille avec un seul financeur.
   - **Dates de l'OPE sur sa ligne (04/12/2026, Antoine)** : à droite du numéro, « début → fin » ; début = date de l'instance du projet (`Instance_ratache_date`, ou décision initiale), fin = `Lignes_OPE.Date_fin_OPE` (la plus tardive
     des lignes de l'OPE). Rien n'est affiché sans date. Au survol de la fin, une bulle donne l'**historique des changements** (« date posée au… », « 31/12/2025 → 31/12/2026 (prolongation de 365 jours) ») relu dans `Import_Journal`
     (lignes `Lignes_OPE` dont `Apres` contient `Date_fin_OPE`, `Avant` = la valeur d'avant ; un lot annulé ne compte pas ; `DashboardLogic.endHistory`) ; journal illisible = pas d'historique. Aucune hauteur de plus.
