@@ -58,7 +58,7 @@
   // (donc par utilisateur), comme les colonnes : rien n'est exclu de l'écriture, le tableau est seulement réduit ou rangé autrement. Les filtres retiennent les valeurs MASQUÉES : une valeur nouvelle d'un
   // prochain import s'affiche d'office, jamais cachée par un vieux filtre.
   const VIEW_KEY = 'suiviProjetInnovationS:importTri';
-  const VIEW_COLS = ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'inst', 'lines'];
+  const VIEW_COLS = ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'inst', 'amount', 'lines'];
   function readView() {
     const view = { sort: null, hide: {} };
     try {
@@ -485,6 +485,32 @@
     return L.normalize([entry.name, row.cells.name.v, row.cells.acr.v, entry.programme, entry.financeurs.join(' '), entry.opes.map(o => o.ope).join(' '), entry.opes.flatMap(o => (o.decisions || []).map(d => d.number)).join(' ')].join(' ')).includes(needle);
   }
 
+  // Montant attribué (04/12/2026, Antoine : « le montant attribué total des projets dans le tableau de review, pour voir ce que représentent en montant les x projets à régler ») : la somme des lignes
+  // d'UB Invest du projet (dernières versions), le même chiffre pour la colonne, les totaux des puces, du pied de page et de la liste affichée. Rien à écrire : c'est une lecture de l'export.
+  const euros = n => `${Math.round(Number(n) || 0).toLocaleString('fr-FR')} €`;
+  const eurosShort = n => { const v = Number(n) || 0; return Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M€` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3).toLocaleString('fr-FR')} k€` : `${Math.round(v)} €`; };
+  const amountOf = row => Number(row.entry.attribue) || 0;
+  const sumAmount = rows => rows.reduce((total, row) => total + amountOf(row), 0);
+  const shownLabel = n => (n > 1 ? `pour les ${n} projets affichés` : 'pour le projet affiché');
+  const shownRows = () => state.table.rows.filter(rowMatches);
+  // Les montants des cases du pied de page (celles de buildTable : un projet dans une seule) ; le pied de page compte tout, filtres d'affichage ou non.
+  function tallyAmounts() {
+    const out = { todo: 0, later: 0, ready: 0, same: 0, skip: 0 };
+    state.table.rows.forEach(row => {
+      const a = amountOf(row);
+      if (row.state === 'skip') out.skip += a;
+      else if (row.anomalies && row.later) out.later += a;
+      else if (row.anomalies) out.todo += a;
+      else if (row.state === 'add' || row.state === 'mod') out.ready += a;
+      else if (row.state === 'same') out.same += a;
+    });
+    return out;
+  }
+  function chipAmounts() {
+    const amounts = {};
+    FILTERS.forEach(([id]) => { amounts[id] = sumAmount(state.table.rows.filter(row => rowMatchesFilter(row, id, null))); });
+    return amounts;
+  }
   function chipCounts() {
     const counts = {};
     FILTERS.forEach(([id]) => { counts[id] = state.table.rows.filter(row => rowMatchesFilter(row, id, null)).length; });
@@ -511,10 +537,10 @@
   // Chaque colonne du tableau (sauf les colonnes facultatives, des textes libres) a un petit ▾ dans son en-tête : aucune ligne de plus. Il ouvre une fenêtre posée par-dessus (position fixe) :
   // trier, chercher une valeur, cocher celles à garder. Un filtre masque des valeurs ; une ligne reste affichée si au moins une de ses valeurs n'est pas masquée (« Lignes OPE · structure » en a plusieurs).
   const EMPTY_VALUE = '(vide)';
-  const COL_LABELS = { status: 'Statut', lines: 'Lignes OPE · structure' };
+  const COL_LABELS = { status: 'Statut', amount: 'Attribué', lines: 'Lignes OPE · structure' };
   COLUMNS.forEach(([kind, label]) => { COL_LABELS[kind] = label; });
   const STATUS_ORDER = ['À régler', 'À confirmer', 'Plus tard', 'Modification', 'Ajout', 'Inchangé', 'Écarté'];
-  const viewColumns = () => ['status'].concat(activeColumns().map(([kind]) => kind), ['lines']);
+  const viewColumns = () => ['status'].concat(activeColumns().map(([kind]) => kind), ['amount', 'lines']);
   function statusLabelOf(row) {
     if (row.later) return 'Plus tard';
     if (row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state)) return 'À régler';
@@ -546,6 +572,7 @@
   function sortKeyOf(row, col) {
     if (col === 'status') return STATUS_ORDER.indexOf(statusLabelOf(row));
     if (col === 'lines') return row.lines.length ? String(row.lines[0].ope) : '';
+    if (col === 'amount') return amountOf(row) || ''; // un projet sans montant passe en dernier, quel que soit le sens
     const cell = row.cells[col];
     return cell && cell.v != null ? String(cell.v) : '';
   }
@@ -607,6 +634,15 @@
     const sorted = state.sort && state.sort.col === col ? state.sort.dir : '';
     const total = colValueCounts(col).length, active = sorted || (state.colHide[col] && state.colHide[col].size);
     const sortBtn = (dir, text) => `<button type="button" class="ih-colpop-sort${sorted === dir ? ' is-on' : ''}" data-ih-sort="${dir}" aria-pressed="${sorted === dir}">${dir === 'asc' ? '▲' : '▼'} ${text}</button>`;
+    if (col === 'amount') { // un montant se trie, il ne se filtre pas par valeur : la fenêtre donne le total de ce qui est affiché
+      const shown = shownRows();
+      return `<div class="ih-colpop" id="ih-colpop" role="dialog" aria-label="Trier : ${esc(label)}">
+      <div class="ih-colpop-head"><strong>Montant attribué</strong><button type="button" class="ih-drawer-x" data-ih-colmenu-close aria-label="Fermer">✕</button></div>
+      <div class="ih-colpop-sorts">${sortBtn('asc', 'Plus petit d\'abord')}${sortBtn('desc', 'Plus grand d\'abord')}</div>
+      <p class="ih-colpop-total"><b>${euros(sumAmount(shown))}</b> attribués ${shownLabel(shown.length)}</p>
+      <div class="ih-colpop-foot"><span class="ih-muted">Somme des lignes de l'export.</span>${sorted ? `<button type="button" class="ih-link" data-ih-colclear>Effacer ici</button>` : ''}</div>
+    </div>`;
+    }
     return `<div class="ih-colpop" id="ih-colpop" role="dialog" aria-label="Trier et filtrer : ${esc(label)}">
       <div class="ih-colpop-head"><strong>${esc(label)}</strong><button type="button" class="ih-drawer-x" data-ih-colmenu-close aria-label="Fermer">✕</button></div>
       <div class="ih-colpop-sorts">${sortBtn('asc', date ? 'Plus ancien d\'abord' : col === 'status' ? 'Urgent d\'abord' : 'A → Z')}${sortBtn('desc', date ? 'Plus récent d\'abord' : col === 'status' ? 'Urgent en dernier' : 'Z → A')}</div>
@@ -799,12 +835,12 @@
     // 04/12/2026 (Antoine : « Modifications dit 3 mais aucun projet listé » : le filtre Financeur cachait les 3) : le nombre d'une puce est celui des projets qu'elle montre avec les filtres en cours (financeur,
     // recherche, colonnes) ; sans filtre, c'est le compte du pied de page. Le pied de page, lui, compte toujours tout (ce qui s'écrit ne dépend pas de l'affichage).
     const totals = { all: t.projects - t.okSame, todo: t.todo, later: t.later, mod: t.okMod, add: t.okAdd, same: t.okSame, skip: t.skip };
-    const counts = chipCounts(), filtered = displayFilterParts();
+    const counts = chipCounts(), amounts = chipAmounts(), filtered = displayFilterParts();
     const chipTitle = id => {
       const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
       const hidden = (totals[id] || 0) - (counts[id] || 0);
       const cut = filtered.length && hidden > 0 ? `${plural(hidden, 'projet masqué', 'projets masqués')} par : ${filtered.join(', ')}` : '';
-      const text = [tip, cut].filter(Boolean).join(' · ');
+      const text = [counts[id] ? `${euros(amounts[id])} attribués` : '', tip, cut].filter(Boolean).join(' · ');
       return text ? ` title="${esc(text)}"` : '';
     };
     const chips = FILTERS.filter(([id]) => id !== 'later' || t.later || state.filter === 'later').map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
@@ -1617,26 +1653,30 @@
       const amount = kind === 'ign' ? '<span class="ih-muted">—</span>' : dec.amount > 0 ? `<b class="ih-plus">+ ${money(dec.amount)} €</b>` : '<span class="ih-warn-inline">0 € · à qualifier</span>';
       const notAccepted = dec.amount === 0 && L.decisionKind(dec) === 'ign' && dec.status ? ` · ${esc(dec.status)}` : '';
       return `<tr class="ih-tr ih-child${i === kids.length - 1 ? ' is-last' : ''}" data-ih-child="${esc(row.key)}"><td class="s1"><div class="ih-indent"></div></td>`
-        + `<td colspan="${activeColumns().length}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
+        + `<td colspan="${activeColumns().length + 1}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
         + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td>${extraFill()}</tr>`;
     }).join('');
   }
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);
 
+  function amountTd(row) {
+    const a = amountOf(row);
+    return `<td class="ih-amt${a ? '' : ' ih-faint'}" title="${esc(a ? `Montant attribué total : ${euros(a)} (somme des lignes de l'export)` : 'Aucun montant attribué dans l\'export pour ce projet')}">${a ? esc(euros(a)) : '—'}</td>`;
+  }
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${state.showKids ? childRowsHtml(row) : ''}`;
   }
 
   function tableHtml() {
     const visible = sortedRows(state.table.rows.filter(rowMatches));
-    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${thInner(kind, label)}</th>`).join('')}<th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export"' : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length;
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 2 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (displayFilterParts().length ? `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(displayFilterParts().join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>` : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
-    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 980 : 852) + LINES_WIDTH + extraWidth}px"` : '';
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? (displayFilterParts().length ? `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(displayFilterParts().join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>` : 'Aucun projet ne correspond à ce filtre.') : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
@@ -1645,12 +1685,14 @@
   // Pied de page (30/11/2026, Antoine : « OK + à régler devrait retomber sur le total ») : tout est compté en PROJETS, une seule fois chacun :
   // N projets = R à régler + K à écrire + J déjà à jour + E écartés. Le nombre d'ACTIONS (écritures dans Grist) n'est que dans la fenêtre de confirmation.
   function tallyHtml() {
-    const t = state.table, ready = t.ready, parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>` : '<span class="is-ok">rien à régler</span>'];
-    if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>`);
-    if (ready) parts.push(`${ready} à écrire`);
+    const t = state.table, ready = t.ready, am = tallyAmounts();
+    const money$ = n => (n ? ` <span class="ih-amt-inline">(${eurosShort(n)})</span>` : '');
+    const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${money$(am.todo)}` : '<span class="is-ok">rien à régler</span>'];
+    if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>${money$(am.later)}`);
+    if (ready) parts.push(`${ready} à écrire${money$(am.ready)}`);
     if (t.okSame) parts.push(`${t.okSame} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
-    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés.`;
+    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${t.okSame} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler, ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
@@ -2169,11 +2211,17 @@
 
   // Bandeau d'état (une ligne) : cinq puces qui ouvrent un volet sur le côté, et les compteurs. Les écarts de l'export et « détail BO absent » sont dans
   // les puces Contrôles et Totaux ; les commandes dans le menu ⋯ Outils.
+  // Le montant attribué des projets que le tableau affiche en ce moment (la puce choisie, avec les filtres) : « ce que représentent les projets à régler » en cliquant sur la puce.
+  function amountSummary() {
+    if (!state.table) return '';
+    const shown = shownRows(), total = sumAmount(shown);
+    return total ? ` · <span title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes de l'export)`)}"><strong>${eurosShort(total)}</strong> attribués affichés</span>` : '';
+  }
   function summaryHtml() {
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${colViewNote()}${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
   function stripHtml() {
