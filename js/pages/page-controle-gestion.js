@@ -291,7 +291,7 @@
         + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}</div></div>`
       + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
         + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div>`
-          + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span></div></div>`
+          + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div></div>`
       + `<div class="cg-card"><span class="cg-t">Seulement dans le Dashboard<span>à part, en bas de page</span></span><div class="cg-legend"><span><b>${c.projects.extra}</b> projet${c.projects.extra > 1 ? 's' : ''} avec une ligne OPE, sans dossier d'export</span><span><b>${c.programmes.extra}</b> programme${c.programmes.extra > 1 ? 's' : ''} sans projet dans l'export</span></div></div></div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
@@ -332,7 +332,7 @@
       + `<td class="is-r cg-rc">${codes ? esc(plain(node.ubAtt)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`;
   }
   // Les trois sortes de correctif : réglé tout seul à « Écrire », un choix à faire dans l'import, ou à faire à la main dans Grist.
-  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], manual: ['À la main', 'Hors de l\'import : à faire dans Grist'] };
+  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], manual: ['À la main', 'Hors de l\'import : à faire dans Grist'], done: ['Posé au brouillon', 'Le choix est dans le brouillon de l\'import : il reste à « Écrire » (Ctrl+Z dans l\'import l\'annule)'] };
   const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
   // La bande « ce qui diffère » : une phrase par écart, et les liens (fiche projet, import, ligne OPE en trop).
   function sWhyRowHtml(node) {
@@ -350,7 +350,12 @@
     const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
       .concat([`<button type="button" class="cg-link" data-cg-simport="${esc(node.key)}">Voir ce dossier dans l'import</button>`])
       .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
-    const fixes = node.fixes.length ? `<div class="cg-fixes"><h4>Correctifs proposés</h4><ul class="cg-why">${node.fixes.map(fix => `<li><span class="cg-fx is-${fix.tone}" title="${esc(FIX_TONE[fix.tone][1])}">${esc(FIX_TONE[fix.tone][0])}</span><span><b>${esc(fix.label)}</b> <small class="cg-how">${esc(fix.how)}</small></span></li>`).join('')}</ul></div>` : '';
+    const fixLi = (fix, index) => {
+      const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="Pose ce choix au brouillon de l'import : rien n'est écrit dans Grist avant « Écrire » (Ctrl+Z l'annule dans l'import)">${esc(act.label)}</button>`).join('');
+      const done = fix.done ? `<span class="cg-doneit">${esc(fix.done)}</span>` : '';
+      return `<li><span class="cg-fx is-${fix.tone}" title="${esc(FIX_TONE[fix.tone][1])}">${esc(FIX_TONE[fix.tone][0])}</span><span><b>${esc(fix.label)}</b> <small class="cg-how">${esc(fix.how)}</small>${acts || done ? `<span class="cg-acts">${acts}${done}</span>` : ''}</span></li>`;
+    };
+    const fixes = node.fixes.length ? `<div class="cg-fixes"><h4>Correctifs proposés</h4><ul class="cg-why">${node.fixes.map(fixLi).join('')}</ul></div>` : '';
     return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}${fixes}<div class="cg-links">${links}</div></div></td></tr>`;
   }
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
@@ -426,6 +431,20 @@
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
         + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
   }
+  // Un bouton de correctif : pose le choix au brouillon de l'import (même brouillon, même Ctrl+Z que dans le tableau), puis recalcule la comparaison. Rien n'est écrit dans Grist.
+  async function applyFix(button) {
+    const [key, fixIndex, actIndex] = button.getAttribute('data-cg-fix').split('|'), node = findNode(structureModel(), key);
+    const fix = node && node.fixes[Number(fixIndex)], act = fix && fix.acts[Number(actIndex)];
+    const page = global.ImportHistoriquePage;
+    if (!act || !page || !page.applyChoices || !SC()) return;
+    button.disabled = true;
+    let placed = false;
+    try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
+    catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
+    if (!placed) { button.disabled = false; button.textContent = 'Non posé : à faire dans l\'import'; button.title = 'Le choix n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.'; return; }
+    state.structure = null;
+    render();
+  }
   // Un clic sur la ligne du projet déplie (ou replie) d'un seul geste les deux côtés : les lignes de détail s'insèrent dans le même <tbody>, sous les mêmes colonnes.
   function toggleStructureRow(row) {
     const key = row.getAttribute('data-cg-srow'), open = !state.sOpen.has(key), node = findNode(structureModel(), key);
@@ -497,12 +516,13 @@
   }
   function onClick(event) {
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([target.getAttribute('data-cg-simport')]); }
+    else if (target.hasAttribute('data-cg-fix')) applyFix(target);
     else if (target.hasAttribute('data-cg-srow')) toggleStructureRow(target);
     else if (target.hasAttribute('data-cg-ub-toggle')) setUbOpen(!state.ubOpen, true);
     else if (target.hasAttribute('data-cg-ub-close')) setUbOpen(false, true);

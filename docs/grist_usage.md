@@ -1233,7 +1233,15 @@ Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_O
   mêmes colonnes, donc une ligne du Dashboard est en face de celle d'UB Invest qui lui correspond ; un projet = un `<tbody>`. Un clic sur le projet insère d'un seul geste, dans ce `<tbody>`, la bande « ce qui
   diffère » (une phrase par écart, liens) puis une ligne par financement d'UB Invest, avec en face la ligne OPE de Grist (attribué, bailleurs notés, projet qui la porte ; `rowspan` quand une OPE a
   plusieurs financeurs), enfin les N° OPE que Grist porte et que l'export ne cite pas (côté gauche seul, en italique). Un projet absent du Dashboard : gauche vide, financements à droite. Liens : fiche projet, ligne OPE, « Voir ce dossier dans l'import » (`DashboardPage.openImportOn`). Pas de contrôle de financeur sans la table `Grands_Programmes`. Lecture seule.
-- Pas dans cette version : export, écriture de corrections depuis la page (les liens ouvrent la ligne OPE, la fiche projet ou l'import).
+  **Correctifs proposés (04/12/2026, 15:20 puis 15:30, Antoine : « être capable, en cas de défaut, de proposer un correctif… les sous-outils doivent travailler ensemble » ; choix : correctif proposé, posé au
+  brouillon)** : dans le détail d'un projet, un bloc « Correctifs proposés » donne, pour chaque écart, le geste de l'import qui le règle : **Automatique** (l'import le règle à « Écrire » : OPE absente créée,
+  OPE à relier ou partagée rattachée, financeur noté au bailleur, projet absent créé), **Choix à faire** (projet à confirmer ou à choisir, programme à corriger ou à renommer comme l'export, OPE prise par un
+  autre projet « Déplacer ici » / « Garder aux deux », OPE en trop « Retirer de ce projet » / « Elle est bien ici » quand la review de l'import la propose), **À la main** (programme à créer, bailleur en trop,
+  ligne illisible). Chaque choix a son bouton : il **pose le choix au brouillon de l'import** (`ImportHistoriquePage.applyChoices` : même pile annulable, Ctrl+Z dans l'import, même brouillon enregistré dans Grist),
+  **sans rien écrire dans les données** ; le correctif passe à « Posé au brouillon » (le bandeau compte les posés) et reste à « Écrire » dans l'import. Les choix sont ceux que la review connaît déjà
+  (`decisions` mode nouveau / projet confirmé, `edits` clé `projet|c|OPE` = move / keep, `gv|projet|ligne` = remove / keep, cellule `projet|prog`, `rename-programme|id`) : `StructureCompareLogic.applyAct`
+  les rejoue sur les Maps du brouillon. Une OPE d'un projet « rattaché ailleurs » (déjà fille d'un autre projet) est la seule à produire « N° OPE déjà utilisé » ; une OPE d'un projet sans parent est « à rattacher ».
+- Pas dans cette version : export, écriture directe de corrections hors review (les liens ouvrent la ligne OPE, la fiche projet ou l'import).
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)
 

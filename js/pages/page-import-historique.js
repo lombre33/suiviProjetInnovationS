@@ -3114,5 +3114,17 @@
   if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
   if (global.ImportSensInverseUI) global.ImportSensInverseUI.install({ state: () => state, recordChoices, recompute, render });
   if (global.ImportCorrespondancesUI) global.ImportCorrespondancesUI.install({ state: () => state, recordChoices, recompute, render });
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  // Pose des choix au brouillon depuis un autre écran (Contrôle de gestion, « correctifs proposés », 04/12/2026) : mêmes choix, même pile annulable (Ctrl+Z ici), même brouillon que si on les
+  // faisait dans le tableau ; rien n'est écrit dans Grist. `change(stores)` modifie { decisions, edits, table } et rend faux si rien n'a pu se poser. Charge la page si elle ne l'est pas encore.
+  async function applyChoices(label, change) {
+    if (state.phase !== 'ready') await load();
+    if (state.phase !== 'ready' || !state.table) return false;
+    const placed = recordChoices(label, () => change({ decisions: state.decisions, edits: state.edits, table: state.table }));
+    if (!placed) return false;
+    state.ack = false;
+    if (state.entries.length) recompute();
+    render();
+    return true;
+  }
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
