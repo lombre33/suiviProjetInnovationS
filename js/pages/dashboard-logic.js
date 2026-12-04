@@ -209,6 +209,44 @@
     const list = Array.from(merged.values()).filter(item => item.att > 0 || OPE_YEARS.some(year => item.years[year] > 0));
     return list.length > 1 ? list.sort((a, b) => (a.inn === b.inn ? b.att - a.att : (a.inn ? -1 : 1))) : [];
   }
+  // Décisions d'UB Invest d'une OPE (Antoine, 04/12/2026 : « OPE-2024-0020 a deux lignes sur UB Invest (2023 et 2026, une réattribution) ; sur mon Dashboard j'ai la somme fusionnée des deux et pas de tag »).
+  // La ligne OPE additionne toutes les décisions : l'export réunit les décisions d'une ligne de financement en une seule (N° décision et Montant attribué), et garde le détail dans sa colonne
+  // « Détail des décisions » (`Detail_decisions`, JSON `[{ n, d, a, s }]` : numéro, date, montant, statuts ; lue comme la page d'import, ImportHistoriqueLogic.parseDecisions). On la relit pour
+  // montrer « 2 décisions » et leurs montants, sans jamais affirmer que la seconde est une réattribution ou une prolongation (seul le Type d'une ligne de Projets le dit). Export sans cette colonne : rien.
+  // lines : lignes d'export (N_OPE, Financeur, Detail_decisions) ; renvoie Map(code OPE normalisé → [{ number, date (AAAA-MM-JJ ou ''), att, financeurs }]), la plus ancienne d'abord.
+  const decisionOrder = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.number.localeCompare(b.number, 'fr', { numeric: true });
+  function decisionSplit(lines) {
+    const byOpe = new Map();
+    const IH = global.ImportHistoriqueLogic;
+    if (!IH || !IH.parseDecisions) return byOpe;
+    (lines || []).forEach(line => {
+      const key = opeKey(line.N_OPE);
+      if (!key) return;
+      const financeur = text(line.Financeur);
+      IH.parseDecisions(line.Detail_decisions).forEach(decision => {
+        if (IH.decisionKind(decision) === 'ign') return; // refusée ou pas encore acceptée, sans montant : ce n'est pas une décision qui compte
+        const group = byOpe.get(key) || new Map();
+        const item = group.get(decision.number) || { number: decision.number, date: decision.date == null ? '' : new Date(decision.date * 1000).toISOString().slice(0, 10), att: 0, financeurs: [] };
+        item.att += num(decision.amount);
+        if (financeur && !item.financeurs.includes(financeur)) item.financeurs.push(financeur);
+        group.set(decision.number, item);
+        byOpe.set(key, group);
+      });
+    });
+    return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(decisionOrder)]));
+  }
+  // Les décisions d'une OPE de projet (ses lignes OPE) : fusionnées par numéro ; vide tant qu'il n'y en a pas au moins deux (rien à signaler).
+  function decisionsOfOpe(split, keys) {
+    if (!(split instanceof Map)) return [];
+    const merged = new Map();
+    Array.from(new Set(keys.filter(Boolean))).forEach(key => (split.get(key) || []).forEach(item => {
+      const mine = merged.get(item.number) || { number: item.number, date: item.date, att: 0, financeurs: [] };
+      mine.att += item.att;
+      item.financeurs.forEach(name => { if (!mine.financeurs.includes(name)) mine.financeurs.push(name); });
+      merged.set(item.number, mine);
+    }));
+    return merged.size > 1 ? Array.from(merged.values()).sort(decisionOrder) : [];
+  }
   // Attribué lu sur les lignes OPE d'un ensemble d'OPE de projets (une ligne posée sur deux rangs, ou sur deux projets, ne compte qu'une fois).
   // `complete` : chaque ligne porte un montant importé (sinon on retombe sur le budget saisi du projet, qui sert de repli).
   function opeAttribue(opes) {
@@ -354,7 +392,7 @@
       return Object.assign({}, line, { Bailleur: ['L'].concat(items.map(item => (typeof item === 'number' ? names.get(item) : item)).filter(Boolean)) });
     });
   }
-  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {}, financeurs = null } = {}) {
+  function buildDataset({ projets = [], programmes = [], lignes: rawLignes = [], depenses = [], grandsProgrammes = [], refNames = {}, financeurs = null, decisions = null } = {}) {
     const lignes = withBailleurNames(rawLignes, grandsProgrammes);
     const axeOf = row => (typeof row.Axe_InnovationS === 'string' ? text(row.Axe_InnovationS) : (namesOf(row.Axe_InnovationS, refNames.Axe_InnovationS)[0] || ''));
     const actionsOf = row => namesOf(row.Actions_InnovationS, refNames.Actions_InnovationS);
@@ -416,7 +454,10 @@
     projects.forEach(project => project.ope.forEach(code => { const key = opeKey(code); if (!holders.has(key)) holders.set(key, new Set()); holders.get(key).add(project.id); }));
     projects.forEach(project => { project.sharesLine = project.ope.some(code => holders.get(opeKey(code)).size > 1); });
     resolveOpeAmounts(projects, opeOwner);
-    projects.forEach(project => project.opes.forEach(entry => { entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key)); }));
+    projects.forEach(project => project.opes.forEach(entry => {
+      entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key));
+      entry.decisions = entry.shared ? [] : decisionsOfOpe(decisions, entry.lines.map(line => line.key)); // une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué
+    }));
 
     const withAE = lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Consomme_AE')); // colonne créée par le fil d'import
     const orphans = [];
@@ -597,7 +638,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: entry.project.decisionDate || '', end: ope.lines.map(line => line.end).filter(Boolean).sort().pop() || '', attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], decisions: ope.decisions || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: selYears.includes(NO_YEAR) && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
@@ -745,7 +786,7 @@
   global.DashboardLogic = {
     YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

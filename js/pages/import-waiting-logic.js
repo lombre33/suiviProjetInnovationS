@@ -56,7 +56,7 @@
 
   // input : rows, lots (export), draftJson, et les tables lues par la page d'import : projets, lignes, programmes, structures, seances, instanceTypes, grandsProgrammes ;
   //         isFormula(table, col), hasColumn(table, col), statusChoices, typeChoices (comme la page d'import) ; now (ms).
-  // Renvoie { ready, byProject: Map(id de projet → { status: 'todo' | 'later' | 'ready', anomalies, opes: [{ code, how }], names }), counts }.
+  // Renvoie { ready, byProject: Map(id de projet → { status: 'todo' | 'later' | 'ready', anomalies, opes: [{ code, how }], openCodes: [N° OPE encore ouverts], names }), counts }.
   // `ready: false` : l'export est vide ou illisible (rien à dire) ; jamais d'erreur.
   function compute(input) {
     const IH = global.ImportHistoriqueLogic, K = global.ImportLotsLogic;
@@ -79,10 +79,16 @@
         const status = stateOf(row);
         if (!status) return;
         const opes = row.lines.filter(line => line.isNew || line.needsLink).map(line => ({ code: text(line.ope), how: line.isNew ? 'à créer' : 'à relier' }));
+        // Les lignes OPE encore ouvertes dans la review (rouge, ou orange une fois le projet rapproché) : le Dashboard y pose un triangle d'alerte (04/12/2026).
+        const openCodes = status === 'todo' ? row.lines.filter(line => line.state === 'bad' || (line.state === 'conf' && row.state !== 'tbd')).map(line => text(line.ope)).filter(Boolean) : [];
         projectsOf(row).forEach(id => {
           const known = out.byProject.get(id);
-          if (known && RANK[known.status] <= RANK[status]) { known.names.push(row.entry.name); return; }
-          out.byProject.set(id, { status, anomalies: row.anomalies, opes, names: [row.entry.name] });
+          if (known && RANK[known.status] <= RANK[status]) {
+            known.names.push(row.entry.name);
+            if (known.status === status) openCodes.forEach(code => { if (!known.openCodes.includes(code)) known.openCodes.push(code); });
+            return;
+          }
+          out.byProject.set(id, { status, anomalies: row.anomalies, opes, openCodes: openCodes.slice(), names: [row.entry.name] });
         });
       });
       out.byProject.forEach(info => { out.counts[info.status] += 1; });
