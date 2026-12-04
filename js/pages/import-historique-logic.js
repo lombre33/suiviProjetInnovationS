@@ -566,13 +566,27 @@
   // Ce que ImportRattachements (rattachements des lignes de Grist à leur projet d'UB Invest) emprunte à ce fichier ; une fonction, pour que les constantes définies plus bas existent à l'appel.
   const rattachHelpers = () => ({ normalize, nameScore, MIN_SIMILARITY, isSharedOpe, programmeLabelOf, isoOfUnix, isEmptyRef });
 
+  // Deux noms qui ne diffèrent que par une année ne sont pas le même projet (04/12/2026, Antoine : « j'ai des lignes OPE ajoutées par l'import par erreur sur ce projet » : OPE-2024-0425,
+  // OPE-2025-0024 et OPE-2024-0747 étaient rangées dans « Programmation 2027 - formation innovation », dont l'OPE 1 est « N° à venir »). « Programmation 2024 - formation innovation » et
+  // « Programmation 2027 - … » ne diffèrent que d'un chiffre : le coefficient des bigrammes les trouvait proches à 90 %, l'import proposait « nom proche », et une confirmation (ou la correction
+  // d'une case de la ligne, qui vaut accord sur la piste) rangeait les OPE de l'export dans le mauvais projet. Une programmation, un appel, une édition par année sont des projets distincts :
+  // quand les deux noms portent des nombres (2024, 2027, 24…) et qu'aucun des deux jeux de nombres n'est inclus dans l'autre, la ressemblance des lettres ne compte plus. Un nom sans nombre d'un
+  // côté, ou les mêmes nombres des deux côtés, se rapprochent comme avant ; le choix explicite d'une personne (« Autre projet… ») n'est jamais empêché.
+  const numbersIn = value => unique((String(value || '').match(/\d+/g) || []).map(n => String(Number(n))));
+  function differByNumbers(a, b) {
+    const na = numbersIn(a), nb = numbersIn(b);
+    return !!na.length && !!nb.length && !na.every(n => nb.includes(n)) && !nb.every(n => na.includes(n));
+  }
+  const NUMBER_CLASH_SCORE = 0.3; // sous MIN_CANDIDATE : la piste n'est même pas listée
+  const diceNames = (a, b) => (differByNumbers(a, b) ? Math.min(dice(a, b), NUMBER_CLASH_SCORE) : dice(a, b));
+
   // Ressemblance entre le nom d'un projet de l'export (déjà normalisé) et un projet de Grist : par son nom, ou par son acronyme.
   function nameScore(name, project) {
     let score = 0, why = '';
-    if (project.nName) { const s = name === project.nName ? 1 : dice(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même nom' : 'nom proche'; } }
+    if (project.nName) { const s = name === project.nName ? 1 : diceNames(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même nom' : 'nom proche'; } }
     if (project.nAcr) {
       const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
-      const s = name === project.nAcr ? 1 : (whole ? 0.9 : dice(name, project.nAcr));
+      const s = name === project.nAcr ? 1 : (whole ? 0.9 : diceNames(name, project.nAcr));
       if (s > score) { score = s; why = name === project.nAcr ? 'même acronyme' : (whole ? 'acronyme dans le nom' : 'acronyme proche'); }
     }
     return { score, why };
