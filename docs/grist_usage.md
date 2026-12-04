@@ -1183,7 +1183,13 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   décisions. Export sans la colonne (ancien export, formulaire sans le champ) : aucune pastille. Une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué.
 - **Triangle d'alerte « À régler »** (04/12/2026) : un petit triangle orange (`.db-todo`, dans la ligne, sans hauteur de plus) sur le projet, sa ligne rattachée ou sa ligne OPE encore « À régler » dans la review
   de l'import UB Invest : même calcul que les alertes « Dans l'import » (`ImportWaitingLogic`, état « todo » ; la ligne OPE est celle dont l'état est rouge ou orange dans la review, `openCodes`). Pas de triangle pour
-  « Plus tard » ni « Prêt à écrire ». Le clic ouvre l'import. Le calcul se fait juste après le dessin de la liste (jamais pendant), puis la liste est redessinée une fois si le résultat diffère.
+  « Plus tard » ni « Prêt à écrire ». Le calcul se fait juste après le dessin de la liste (jamais pendant), puis la liste est redessinée une fois si le résultat diffère.
+  **Le survol dit le souci** (04/12/2026, 14:32) : chaque case rouge ou orange encore ouverte de la review, en clair et avec les deux valeurs (« structure de OPE-… : Grist « LAB1 » ≠ export « LAB2 » »,
+  « fin « 01/01/2023 » : Fin avant le début », « rapprochement à trancher : Plusieurs projets de Grist portent ce nom », « instance … à rattacher ou à écarter », ligne de Grist à qualifier…) : `causes` et
+  `opeCauses` (rangées par N° OPE) de `ImportWaitingLogic`, jusqu'à 5 lignes puis « … et N autres » ; le triangle d'une ligne OPE ne dit que le souci de son OPE. **Le clic ouvre l'import sur la ligne du
+  projet** (`openImportOn` ; ancre `tr.ih-tr[data-ih-entry]`, clés `keys` portées par `data-db-import-keys`, aussi sur les boutons « Dans l'import UB Invest » des alertes) : si une puce, la recherche, le
+  financeur ou un filtre de colonne la cache, ils sont levés pour la visite (rien n'est enregistré dans la vue de la personne) ; la ligne est centrée (`scrollIntoView`) et éclairée ~2,6 s (`.db-flash`, css/dashboard.css) ;
+  sans ancre trouvée (export non chargé, projet absent), l'import s'ouvre simplement. Seuls l'API exportée de la page d'import (`open`, `state`, `render`) et le DOM sont utilisés.
 - Pas dans cette version : export.
 
 ## Page Contrôle de gestion (page cachée Alt+Maj+G, 04/12/2026)

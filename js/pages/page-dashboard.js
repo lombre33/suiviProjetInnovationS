@@ -355,7 +355,19 @@
     const info = result && result.ready && project ? result.byProject.get(project.id) : null;
     return info && info.status === 'todo' ? info : null;
   };
-  const todoMarkHtml = (info, what) => (info ? `<button type="button" class="db-todo" data-db-import-open title="${esc(`${what} : à régler dans l'import UB Invest (${info.anomalies} point${info.anomalies > 1 ? 's' : ''} à trancher). Cliquer pour ouvrir l'import (Alt+Maj+I).`)}" aria-label="${esc(`${what} : à régler dans l'import UB Invest`)}">${ICON_TODO}</button>` : '');
+  // Le survol dit le souci précis (Antoine, 04/12/2026 : « au survol, que le triangle indique le souci ») : chaque case rouge ou orange encore ouverte de la review, en clair (instance, structure, dates,
+  // rapprochement…), telle que le tableau d'import la montre ; au-delà de 5, le nombre de celles qui restent. Le clic ouvre l'import sur la ligne de ce projet (voir `openImportOn`).
+  const MAX_CAUSES = 5;
+  function todoTitle(info, what) {
+    const causes = (info.causes || []).filter(Boolean);
+    const lines = [causes.length ? `${what} : à régler dans l'import UB Invest` : `${what} : à régler dans l'import UB Invest (${info.anomalies} point${info.anomalies > 1 ? 's' : ''} à trancher)`];
+    causes.slice(0, MAX_CAUSES).forEach(cause => lines.push(`• ${cause}`));
+    if (causes.length > MAX_CAUSES) lines.push(`… et ${causes.length - MAX_CAUSES} autre${causes.length - MAX_CAUSES > 1 ? 's' : ''}`);
+    lines.push(info.key ? 'Cliquer pour ouvrir l\'import sur ce projet (Alt+Maj+I).' : 'Cliquer pour ouvrir l\'import (Alt+Maj+I).');
+    return lines.join('\n');
+  }
+  const importKeysAttr = info => (info && info.keys && info.keys.length ? ` data-db-import-keys="${esc(JSON.stringify(info.keys))}"` : '');
+  const todoMarkHtml = (info, what) => (info ? `<button type="button" class="db-todo" data-db-import-open${importKeysAttr(info)} title="${esc(todoTitle(info, what))}" aria-label="${esc(`${what} : à régler dans l'import UB Invest`)}">${ICON_TODO}</button>` : '');
   // Sur la ligne du projet : seulement quand une seule de ses OPE a plusieurs décisions (sinon la liste serait ambiguë : elles sont sur les lignes OPE), et que le projet n'a pas de ligne rattachée.
   function projectDecisionsHtml(entry) {
     if (!entry.kids || entry.kids.length) return '';
@@ -366,7 +378,11 @@
     const info = waitingTodo(project);
     if (!info || !info.openCodes || !info.openCodes.length) return null;
     const keys = new Set(info.openCodes.map(code => L.opeKey(code)).filter(Boolean));
-    return ope.codes.some(code => keys.has(L.opeKey(code))) ? info : null;
+    if (!ope.codes.some(code => keys.has(L.opeKey(code)))) return null;
+    // Le triangle d'une ligne OPE ne dit que ce qui concerne cette OPE.
+    const causes = [];
+    Object.keys(info.opeCauses || {}).forEach(code => { if (ope.codes.some(own => L.opeKey(own) === L.opeKey(code))) (info.opeCauses[code] || []).forEach(cause => { if (!causes.includes(cause)) causes.push(cause); }); });
+    return Object.assign({}, info, { causes });
   };
   function opeRowHtml(entry, ope, many) {
     const open = state.openOpes.has(ope.key);
@@ -720,7 +736,7 @@
   // Triangles « À régler » de la liste : le calcul de l'import n'est jamais fait pendant le dessin de la liste (il peut prendre un moment sur un gros export) ; la liste s'affiche avec le dernier
   // résultat, puis est redessinée une fois si le nouveau diffère.
   let waitingTimer = null;
-  const waitingSig = result => (result && result.ready ? JSON.stringify(Array.from(result.byProject).filter(([, info]) => info.status === 'todo').map(([id, info]) => [id, info.anomalies, info.openCodes || []])) : '');
+  const waitingSig = result => (result && result.ready ? JSON.stringify(Array.from(result.byProject).filter(([, info]) => info.status === 'todo').map(([id, info]) => [id, info.anomalies, info.openCodes || [], info.causes || []])) : '');
   function refreshWaitingMarks() {
     clearTimeout(waitingTimer);
     if (!state.importRows.length) return;
@@ -731,6 +747,33 @@
       if (result && waitingSig(result) !== before && model && list) list.innerHTML = listHtml(model);
     }, 20);
   }
+  // Ouvre l'import UB Invest et se pose sur la ligne du projet (Antoine, 04/12/2026 : « quand on clique dessus, on arrive sur l'ancre du projet directement, sans avoir à le chercher »). Seuls l'API exportée de
+  // la page d'import et le DOM sont utilisés : si une puce, la recherche, le filtre de financeur ou un filtre de colonne cache la ligne, ils sont levés pour cette visite (rien n'est enregistré dans la vue
+  // de l'utilisateur) ; sans ligne trouvée (export non chargé, projet absent), l'import s'ouvre simplement.
+  async function openImportOn(keys) {
+    const page = global.ImportHistoriquePage;
+    if (!page || !page.open) return;
+    await page.open();
+    const wanted = (keys || []).filter(Boolean);
+    const st = page.state;
+    if (!wanted.length || !st || !page.render) return;
+    const find = () => {
+      const root = document.getElementById('ih-root');
+      const rows = root ? Array.from(root.querySelectorAll('tr.ih-tr[data-ih-entry]')) : [];
+      for (const key of wanted) { const hit = rows.find(tr => tr.getAttribute('data-ih-entry') === key); if (hit) return hit; }
+      return null;
+    };
+    let row = find();
+    if (!row && st.phase === 'ready') {
+      st.tab = 'ubinvest'; st.filter = 'all'; st.search = ''; st.bailleurFilter = ''; st.colHide = {}; st.editing = null; st.colMenu = null;
+      page.render();
+      row = find();
+    }
+    if (!row) return;
+    if (row.scrollIntoView) row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    row.classList.add('db-flash');
+    setTimeout(() => row.classList.remove('db-flash'), 2600);
+  }
   function waitingLine(info) {
     if (!info) return '';
     const label = info.status === 'todo' ? `à régler (${info.anomalies})` : (info.status === 'later' ? 'mis de côté (« Plus tard »)' : 'prêt à écrire');
@@ -738,7 +781,7 @@
     const title = info.status === 'ready' ? 'Le projet est dans l\'export UB Invest : « Écrire » dans l\'import crée ou relie sa ligne OPE. Cliquer pour ouvrir l\'import (Alt+Maj+I).'
       : info.status === 'later' ? 'Le projet est dans l\'export UB Invest, mis de côté dans l\'import (« Plus tard »). Cliquer pour ouvrir l\'import (Alt+Maj+I).'
         : 'Le projet est dans l\'export UB Invest : l\'import attend des corrections avant d\'écrire. Cliquer pour ouvrir l\'import (Alt+Maj+I).';
-    return `<button type="button" class="db-linkbtn db-aimp is-${esc(info.status)}" data-db-import-open title="${esc(title)}">Dans l'import UB Invest : ${esc(label + codes)}</button>`;
+    return `<button type="button" class="db-linkbtn db-aimp is-${esc(info.status)}" data-db-import-open${importKeysAttr(info)} title="${esc(title)}">Dans l'import UB Invest : ${esc(label + codes)}</button>`;
   }
   function alertsOpeTab(a) {
     const waiting = importWaiting();
@@ -950,7 +993,9 @@
       if (global.ControlGestionPage && ControlGestionPage.open) ControlGestionPage.open();
     } else if (target.dataset.dbImportOpen !== undefined) {
       setAlertsOpen(false);
-      if (global.ImportHistoriquePage && ImportHistoriquePage.open) ImportHistoriquePage.open();
+      let keys = [];
+      try { keys = JSON.parse(target.dataset.dbImportKeys || '[]'); } catch (err) { keys = []; }
+      openImportOn(keys);
     } else if (target.dataset.dbAlertFix !== undefined) {
       const row = projectRow(target.dataset.dbAlertFix);
       setAlertsOpen(false);
@@ -1169,6 +1214,6 @@
 
   global.renderDashboard = render;
   global.loadDashboardUserPreferences = loadDashboardUserPreferences;
-  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
+  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);

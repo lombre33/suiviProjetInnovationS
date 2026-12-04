@@ -5,7 +5,9 @@
  * mais sur mon Dashboard j'ai la somme fusionnée des deux et pas le tag Réattribution : c'est normal ? on peut faire mieux ? ».
  * La ligne OPE additionne toutes les décisions : l'export réunit les décisions d'une ligne de financement en une valeur et garde le détail dans « Détail des décisions » (Detail_decisions, JSON) : on le relit,
  * comme la page d'import. Le widget n'affirme jamais « réattribution » : seul le Type d'une ligne de Projets le dit.
- * Règles pures : js/pages/dashboard-logic.js (decisionSplit, decisionsOfOpe), js/pages/import-waiting-logic.js (openCodes) ; page : js/pages/page-dashboard.js. Données fictives.
+ * Suite (même jour, 14:32) : « au survol du triangle, qu'il indique le souci ; au clic, qu'on arrive sur l'ancre du projet dans l'import » : `causes` / `opeCauses` / `keys` de ImportWaitingLogic, infobulle du triangle,
+ * clic qui ouvre l'import sur la ligne du projet (filtres levés pour la visite, ligne éclairée).
+ * Règles pures : js/pages/dashboard-logic.js (decisionSplit, decisionsOfOpe), js/pages/import-waiting-logic.js (openCodes, causes) ; page : js/pages/page-dashboard.js. Données fictives.
  */
 (function () {
   'use strict';
@@ -112,6 +114,38 @@
       const result = W().compute({ rows: [exp(1, 'Projet Alpha', 'OPE-ALPHA', { Structure: 'LAB2' })], lots: [], projets: PROJETS, lignes: LIGNES, programmes: [{ id: 1, Programme: 'FARE' }], structures: STRUCTURES, draftJson: later, now: Date.UTC(2026, 11, 4) });
       assertEqual(result.byProject.get(30).status, 'later');
       assertDeepEqual(result.byProject.get(30).openCodes, []);
+      assertDeepEqual(result.byProject.get(30).causes, [], 'mis de côté : plus rien à régler, donc aucun souci à afficher');
+    });
+
+    it('chaque projet « à régler » dit son souci précis (la structure qui diffère, avec les deux valeurs) et la ligne du tableau d\'import où le retrouver', function () {
+      const result = compute([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Structure: 'LAB2' }), exp(2, 'Projet Beta', 'OPE-BETA')]);
+      const alpha = result.byProject.get(30);
+      assertDeepEqual(alpha.causes, ['structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »'], 'les deux valeurs en clair');
+      assertDeepEqual(alpha.opeCauses, { 'OPE-ALPHA': ['structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »'] }, 'le souci est aussi rangé par N° OPE : la ligne OPE du Dashboard ne montre que le sien');
+      assertEqual(alpha.key, 'projet alpha', 'l\'ancre : la ligne du projet dans le tableau d\'import');
+      assertDeepEqual(alpha.keys, ['projet alpha']);
+      const beta = result.byProject.get(31);
+      assertTrue(!beta || !(beta.causes || []).length, 'un projet conforme n\'a aucun souci');
+    });
+
+    it('les autres soucis sont nommés comme dans le tableau : structure inconnue, dates, rapprochement à trancher ou à confirmer, N° OPE d\'un autre projet', function () {
+      const causesOf = (rows, id) => { const info = compute(rows).byProject.get(id); return info ? info.causes : null; };
+      assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Structure: 'ZZZ' })], 30), ['structure de OPE-ALPHA « ZZZ » : Structure inconnue dans Grist']);
+      assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_fin: UTC(2023, 1, 1) })], 30), ['fin « 01/01/2023 » : Fin avant le début']);
+      assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_debut: UTC(2025, 3, 1) })], 30), ['début : Grist « 01/01/2024 » ≠ export « 01/03/2025 »']);
+      const near = causesOf([exp(1, 'Projet Alpha 2', 'OPE-NEUF')], 30);
+      assertEqual(near.length, 1);
+      assertTrue(/^rapprochement à confirmer : nom proche/.test(near[0]), near[0]);
+      const twin = W().compute({ rows: [exp(1, 'Projet Delta', 'OPE-ZZZ')], lots: [], programmes: [{ id: 1, Programme: 'FARE' }], structures: STRUCTURES, now: Date.UTC(2026, 11, 4),
+        projets: PROJETS.concat([proj(32, 'Projet Delta', { Ligne_OPE: ['L', 3] }), proj(33, 'Projet Delta', { Ligne_OPE: ['L', 4] })]), lignes: LIGNES.concat([{ id: 3, N_OPE: 'OPE-D1', installe_chez: 1, Type_ligne_OPE: 'Projet' }, { id: 4, N_OPE: 'OPE-D2', installe_chez: 1, Type_ligne_OPE: 'Projet' }]) });
+      assertDeepEqual(twin.byProject.get(32).causes, ['rapprochement à trancher : Plusieurs projets de Grist portent ce nom']);
+    });
+
+    it('le souci d\'une date est tiré d\'une case de projet : il reste au niveau du projet, aucune ligne OPE ne le porte', function () {
+      const info = compute([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_fin: UTC(2023, 1, 1) })]).byProject.get(30);
+      assertDeepEqual(info.openCodes, []);
+      assertDeepEqual(info.opeCauses, {});
+      assertEqual(info.causes.length, 1);
     });
   });
 
@@ -243,6 +277,30 @@
       unloadPage();
     });
 
+    it('au survol, le triangle du projet dit le souci précis (les deux valeurs, la ligne OPE), invite à ouvrir l\'import sur ce projet ; celui de la ligne OPE ne dit que le sien', async function () {
+      await loadPage();
+      openAll();
+      const mark = prow('ALPHA').querySelector('.db-todo');
+      const lines = mark.title.split('\n');
+      assertEqual(lines[0], 'ALPHA : à régler dans l\'import UB Invest');
+      assertEqual(lines[1], '• structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »');
+      assertIncludes(lines[lines.length - 1], 'ouvrir l\'import sur ce projet');
+      assertEqual(lines.length, 3, 'une cause, pas de bruit');
+      assertDeepEqual(JSON.parse(mark.getAttribute('data-db-import-keys')), ['projet alpha'], 'l\'ancre du projet dans l\'import');
+      const orowMark = orowsOf('ALPHA')[0].querySelector('.db-todo');
+      assertIncludes(orowMark.title, '• structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »');
+      assertIncludes(orowMark.title, 'OPE OPE-ALPHA : à régler');
+      unloadPage();
+    });
+
+    it('au-delà de 5 soucis, l\'infobulle en compte les autres au lieu de grandir sans fin', function () {
+      const info = { anomalies: 8, key: 'k', keys: ['k'], causes: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] };
+      const html = window.DashboardPage.todoMarkHtml(info, 'ALPHA');
+      const title = new DOMParser().parseFromString(html, 'text/html').querySelector('button').title.split('\n');
+      assertEqual(title.length, 1 + 5 + 1 + 1, 'en-tête, 5 soucis, « … et 3 autres », invitation');
+      assertEqual(title[6], '… et 3 autres');
+    });
+
     it('le clic sur le triangle ouvre l\'import', async function () {
       await loadPage();
       openAll();
@@ -252,6 +310,75 @@
       try {
         click(prow('ALPHA').querySelector('.db-todo'));
         assertEqual(opened, 1);
+      } finally { page.open = original; unloadPage(); }
+    });
+
+    // Le clic arrive sur la ligne du projet dans l'import (Antoine, 04/12/2026) : l'import s'ouvre pour de vrai (tables fictives), la ligne est trouvée, centrée et éclairée.
+    const importRow = key => Array.from(document.querySelectorAll('#ih-root tr.ih-tr[data-ih-entry]')).find(tr => tr.getAttribute('data-ih-entry') === key);
+    const closeImport = () => { window.ImportHistoriquePage.resetState(); const root = document.getElementById('ih-root'); if (root) root.innerHTML = ''; document.getElementById('view-import-historique').classList.add('hidden'); };
+    const withScrollSpy = async fn => {
+      const seen = [], original = Element.prototype.scrollIntoView;
+      Element.prototype.scrollIntoView = function () { seen.push(this); };
+      try { await fn(seen); } finally { Element.prototype.scrollIntoView = original; }
+    };
+
+    it('le clic sur le triangle ouvre l\'import SUR la ligne du projet : elle est centrée à l\'écran et éclairée un instant', async function () {
+      await loadPage();
+      openAll();
+      await withScrollSpy(async seen => {
+        click(prow('ALPHA').querySelector('.db-todo'));
+        await waitFor(() => !!importRow('projet alpha') && seen.length > 0, 'l\'import est ouvert sur le projet');
+        const tr = importRow('projet alpha');
+        assertEqual(seen[seen.length - 1], tr, 'la ligne du projet est celle qui défile jusqu\'au centre');
+        assertTrue(tr.classList.contains('db-flash'), 'ligne éclairée');
+        assertEqual(window.ImportHistoriquePage.state.tab, 'ubinvest');
+      });
+      closeImport();
+      unloadPage();
+    });
+
+    it('si une puce, la recherche, le financeur ou un filtre de colonne cache la ligne, ils sont levés pour cette visite : on arrive quand même sur le projet', async function () {
+      await loadPage();
+      openAll();
+      const page = window.ImportHistoriquePage, original = page.open;
+      page.open = async function () {
+        await original.apply(this, arguments);
+        page.state.filter = 'same'; page.state.search = 'zzz-introuvable'; page.state.bailleurFilter = 'Quelqu\'un'; page.state.colHide = { name: new Set(['projet alpha']) };
+        page.render();
+      };
+      try {
+        await withScrollSpy(async seen => {
+          assertEqual(importRow('projet alpha'), undefined, 'avant le clic : la ligne n\'est pas affichée');
+          click(prow('ALPHA').querySelector('.db-todo'));
+          await waitFor(() => !!importRow('projet alpha') && seen.length > 0, 'le projet est retrouvé malgré les filtres');
+          assertEqual(page.state.filter, 'all');
+          assertEqual(page.state.search, '');
+          assertEqual(page.state.bailleurFilter, '');
+          assertDeepEqual(page.state.colHide, {});
+        });
+      } finally { page.open = original; closeImport(); unloadPage(); }
+    });
+
+    it('un bouton « dans l\'import » sans ancre (ou un export illisible) ouvre simplement l\'import, sans erreur', async function () {
+      await loadPage();
+      openAll();
+      const page = window.ImportHistoriquePage, original = page.open;
+      let opened = 0;
+      page.open = () => { opened += 1; return Promise.resolve(); };
+      try {
+        const bare = document.createElement('button');
+        bare.setAttribute('data-db-import-open', '');
+        view().appendChild(bare);
+        click(bare);
+        await wait(30);
+        assertEqual(opened, 1);
+        const broken = document.createElement('button');
+        broken.setAttribute('data-db-import-open', ''); broken.setAttribute('data-db-import-keys', '{pas du json');
+        view().appendChild(broken);
+        click(broken);
+        await wait(30);
+        assertEqual(opened, 2, 'une ancre illisible n\'empêche pas l\'ouverture');
+        bare.remove(); broken.remove();
       } finally { page.open = original; unloadPage(); }
     });
 

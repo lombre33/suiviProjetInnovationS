@@ -54,9 +54,44 @@
     return row.state === 'mod' || row.state === 'add' ? 'ready' : null;   // « inchangé » : Grist est à jour, rien n'attend
   };
 
+  // Le souci précis de chaque case ouverte de la review (Antoine, 04/12/2026 : « au survol du triangle, qu'il indique le souci ») : les mêmes cases rouges et orange que le tableau d'import et le même
+  // décompte que `row.anomalies` (un rapprochement à confirmer, une case de projet, une ligne OPE, l'instance à rattacher, une ligne de Grist à qualifier). Rien n'est écrit ni décidé ici.
+  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin', stat: 'statut', inst: 'instance' };
+  const shown = value => { const t = text(value); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t); return m ? `${m[3]}/${m[2]}/${m[1]}` : t; };
+  function causesOf(row) {
+    const all = [], byOpe = new Map();
+    const unresolved = row.state === 'tbd';
+    const open = state => state === 'bad' || (state === 'conf' && !unresolved);
+    const gap = cell => `Grist « ${shown(cell.g)} » ≠ export « ${shown(cell.alt != null ? cell.alt : cell.raw)} »`;
+    if (unresolved) all.push(`${row.match && row.match.status === 'conflict' ? 'rapprochement à trancher' : 'rapprochement à confirmer'}${row.match && row.match.reason ? ` : ${row.match.reason}` : ''}`);
+    Object.keys(row.cells || {}).forEach(k => {
+      const cell = row.cells[k];
+      if (!open(cell.state)) return;
+      const label = CELL_LABEL[k] || k;
+      all.push(cell.state === 'bad' ? `${label}${cell.raw == null || cell.raw === '' ? '' : ` « ${shown(cell.raw)} »`} : ${cell.err}` : `${label} : ${gap(cell)}`);
+    });
+    (row.lines || []).forEach(line => {
+      if (!open(line.state)) return;
+      const code = text(line.ope);
+      let cause;
+      if (line.conflict && !line.conflict.resolved) cause = `N° OPE ${code} déjà dans « ${line.conflict.owner} »`;
+      else if (line.state === 'bad') cause = `structure de ${code}${line.cell && line.cell.raw ? ` « ${line.cell.raw} »` : ''} : ${line.cell ? line.cell.err : 'à corriger'}`;
+      else cause = `structure de ${code} : ${line.cell ? gap(line.cell) : 'écart avec Grist'}`;
+      all.push(cause);
+      if (code) { if (!byOpe.has(code)) byOpe.set(code, []); byOpe.get(code).push(cause); }
+    });
+    if (row.cells && row.cells.inst && row.cells.inst.toSettle) all.push(`instance « ${row.inst && row.inst.name ? row.inst.name : ''} » à rattacher ou à écarter`);
+    if (row.rattach && row.rattach.todo) {
+      const names = (row.rattach.lines || []).filter(line => line.role === 'qualify' && !line.choice && !line.blocked).map(line => text(line.name || line.label)).filter(Boolean);
+      names.forEach(name => all.push(`ligne de Grist « ${name} » à qualifier (réattribution ou prolongation ?)`));
+      if (names.length < row.rattach.todo) all.push(`${row.rattach.todo - names.length} ligne${row.rattach.todo - names.length > 1 ? 's' : ''} de Grist à rattacher ou à qualifier`);
+    }
+    return { all, byOpe };
+  }
+
   // input : rows, lots (export), draftJson, et les tables lues par la page d'import : projets, lignes, programmes, structures, seances, instanceTypes, grandsProgrammes ;
   //         isFormula(table, col), hasColumn(table, col), statusChoices, typeChoices (comme la page d'import) ; now (ms).
-  // Renvoie { ready, byProject: Map(id de projet → { status: 'todo' | 'later' | 'ready', anomalies, opes: [{ code, how }], openCodes: [N° OPE encore ouverts], names }), counts }.
+  // Renvoie { ready, byProject: Map(id de projet → { status: 'todo' | 'later' | 'ready', anomalies, opes: [{ code, how }], openCodes: [N° OPE encore ouverts], causes: [le souci de chaque case ouverte], opeCauses: { N° OPE: [soucis] }, key (ligne du tableau d'import, avec `keys` quand plusieurs lignes de l'export portent le projet), names }), counts }.
   // `ready: false` : l'export est vide ou illisible (rien à dire) ; jamais d'erreur.
   function compute(input) {
     const IH = global.ImportHistoriqueLogic, K = global.ImportLotsLogic;
@@ -81,14 +116,22 @@
         const opes = row.lines.filter(line => line.isNew || line.needsLink).map(line => ({ code: text(line.ope), how: line.isNew ? 'à créer' : 'à relier' }));
         // Les lignes OPE encore ouvertes dans la review (rouge, ou orange une fois le projet rapproché) : le Dashboard y pose un triangle d'alerte (04/12/2026).
         const openCodes = status === 'todo' ? row.lines.filter(line => line.state === 'bad' || (line.state === 'conf' && row.state !== 'tbd')).map(line => text(line.ope)).filter(Boolean) : [];
+        const found = status === 'todo' ? causesOf(row) : { all: [], byOpe: new Map() };
+        const opeCauses = {};
+        found.byOpe.forEach((list, code) => { opeCauses[code] = list; });
         projectsOf(row).forEach(id => {
           const known = out.byProject.get(id);
           if (known && RANK[known.status] <= RANK[status]) {
             known.names.push(row.entry.name);
-            if (known.status === status) openCodes.forEach(code => { if (!known.openCodes.includes(code)) known.openCodes.push(code); });
+            if (known.status === status) {
+              openCodes.forEach(code => { if (!known.openCodes.includes(code)) known.openCodes.push(code); });
+              found.all.forEach(cause => { if (!known.causes.includes(cause)) known.causes.push(cause); });
+              if (!known.keys.includes(row.key)) known.keys.push(row.key);
+              Object.keys(opeCauses).forEach(code => { known.opeCauses[code] = (known.opeCauses[code] || []).concat(opeCauses[code]); });
+            }
             return;
           }
-          out.byProject.set(id, { status, anomalies: row.anomalies, opes, openCodes: openCodes.slice(), names: [row.entry.name] });
+          out.byProject.set(id, { status, anomalies: row.anomalies, opes, openCodes: openCodes.slice(), causes: found.all.slice(), opeCauses: Object.assign({}, opeCauses), key: row.key, keys: [row.key], names: [row.entry.name] });
         });
       });
       out.byProject.forEach(info => { out.counts[info.status] += 1; });
@@ -100,5 +143,5 @@
     return out;
   }
 
-  global.ImportWaitingLogic = { compute, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
+  global.ImportWaitingLogic = { compute, causesOf, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
 })(window);
