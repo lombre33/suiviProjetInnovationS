@@ -907,8 +907,16 @@
     {
       const I = ctx.instance;
       const derivedHere = isDerivedType(typeEdit || typeNow), gristSeanceId = shownProject && !Array.isArray(shownProject[SEANCE_COLUMN]) ? Number(shownProject[SEANCE_COLUMN]) || 0 : 0;
-      const picked = I.on ? instanceFor(entry.lines, { gristSeanceId, derived: derivedHere, otherDerived: row.sameName.some(p => p.derived && (!shownProject || p.id !== shownProject.id)), ctx, edits }) : { info: null };
-      const seance = picked.ambiguous ? Object.assign(matchSeance(null, ctx, edits), { ambiguous: true }) : matchSeance(picked.info, ctx, edits);
+      // Dossier d'origine : les lignes parentes (en remontant la chaîne « rattaché à ») et leurs séances ; une ligne renouvelée, réattribuée, prolongée ou rattachée poursuit ce dossier.
+      const originSeanceIds = [], seenUp = new Set(shownProject ? [Number(shownProject.id)] : []);
+      for (let up = shownProject ? refIdOf(shownProject[PARENT_COLUMN]) : 0; up && !seenUp.has(up) && ctx.projectById.has(up); up = refIdOf(ctx.projectById.get(up)[PARENT_COLUMN])) {
+        seenUp.add(up);
+        const seanceId = refIdOf(ctx.projectById.get(up)[SEANCE_COLUMN]);
+        if (seanceId) originSeanceIds.push(seanceId);
+      }
+      const continues = derivedHere || typeKey(typeEdit || typeNow) === 'ingenierie_renouvellement' || (shownProject ? !!refIdOf(shownProject[PARENT_COLUMN]) : false);
+      const picked = I.on ? instanceFor(entry.lines, { gristSeanceId, derived: derivedHere, otherDerived: row.sameName.some(p => p.derived && (!shownProject || p.id !== shownProject.id)), continues, originSeanceIds, ctx, edits }) : { info: null };
+      const seance = picked.ambiguous ? Object.assign(matchSeance(null, ctx, edits), { ambiguous: true }) : Object.assign(matchSeance(picked.info, ctx, edits), picked.ofOrigin ? { ofOrigin: picked.ofOrigin } : {});
       // « Pas d'instance pour ce projet » (01/12/2026) : le choix qui règle une instance qu'on ne veut pas rattacher (séance à créer ou instance inconnue) ; rien n'est alors proposé ni créé.
       const none = !!edits.get(noInstanceKey(key)) && (seance.state === 'create' || seance.state === 'type');
       const proposed = none ? null : seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
@@ -1076,12 +1084,25 @@
   //  1. une décision de l'export qui désigne DÉJÀ la séance rattachée à la ligne de Grist : c'est la bonne, aucun écart ;
   //  2. une ligne réattribuée / prolongée : jamais la décision initiale. La plus récente quand elle est la seule de son espèce ; sinon (plusieurs lignes dérivées de même nom) rien n'est deviné ;
   //  3. une ligne initiale (ou sans type) : la décision la plus ancienne.
-  function instanceFor(lines, { gristSeanceId, derived, otherDerived, ctx, edits }) {
-    const pairs = instancePairs(lines), dated = pairs.filter(pair => pair.date && pair.name);
+  // 4. Une ligne qui POURSUIT un dossier (04/12/2026, Antoine, « Animation des communautés », Ingénierie renouvellement : Grist « CTO Innovation#23 - 2026-04-27 », export « CTO Innovation 2023-07-19 »,
+  //    « nouvelle séance » proposée et la ligne « À régler » : « l'une des dates correspond au projet parent et l'autre au renouvellement ») : renouvellement, réattribution, prolongation ou ligne reliée à un
+  //    parent. L'export cite la décision du DOSSIER ; ce qui est plus ancien que la séance propre de la ligne, ou qui désigne la séance d'une ligne parente, est celle du dossier d'origine : ce n'est pas
+  //    un écart, la séance de cette ligne reste, et la séance de 2023 n'est pas créée. Seules les décisions de l'export qui ne sont pas « d'origine » peuvent encore être proposées (la plus récente
+  //    pour une ligne réattribuée / prolongée). Sans séance propre ni parent rattaché à une séance, rien ne change.
+  function instanceFor(lines, { gristSeanceId, derived, otherDerived, continues, originSeanceIds, ctx, edits }) {
+    const pairs = instancePairs(lines);
+    let dated = pairs.filter(pair => pair.date && pair.name);
     if (!pairs.length) return { info: null };
     if (gristSeanceId) {
       const hit = dated.find(pair => { const m = matchSeance(pair, ctx, edits); return m.state === 'found' && m.seance.id === gristSeanceId; });
       if (hit) return { info: hit };
+    }
+    if (continues && dated.length) {
+      const own = gristSeanceId ? ctx.instance.seanceById.get(gristSeanceId) : null, origin = originSeanceIds || [];
+      const ofOrigin = pair => (own && own.date && pair.date < own.date) || (origin.length > 0 && (() => { const m = matchSeance(pair, ctx, edits); return m.state === 'found' && origin.includes(m.seance.id); })());
+      const mine = dated.filter(pair => !ofOrigin(pair));
+      if (!mine.length) return { info: null, ofOrigin: dated[dated.length - 1] };
+      dated = mine;
     }
     if (derived && dated.length > 1) return otherDerived ? { info: null, ambiguous: true } : { info: dated[dated.length - 1] };
     return { info: dated[0] || pairs[0] };
