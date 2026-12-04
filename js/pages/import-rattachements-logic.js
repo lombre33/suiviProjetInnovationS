@@ -136,9 +136,10 @@
     return ops;
   }
 
-  // « Sans dossier » (04/12/2026) : les lignes de Grist que l'export ne cite jamais et que rien ne rattache — un poste (ingénierie), une réattribution ou une prolongation, sans OPE ni parent. Le dashboard les affiche
-  // à 0 € sans dire à quoi elles se rattachent. Les projets de Type « Projet » sans OPE (hors UB Invest) n'y figurent pas. On choisit le dossier (projet sans parent qui porte une OPE) ; un même nom que
-  // l'unique dossier de ce nom est proposé d'avance (une réattribution se rattache à la ligne qu'elle modifie), jamais écrit sans « Écrire ». Choix du brouillon : edits `rat-sans-dossier|<id>` (id du dossier, ou « none »).
+  // « Sans dossier » (04/12/2026) : les lignes de Grist que l'export ne cite jamais et que rien ne rattache (ni OPE, ni parent). Le dashboard les affiche à 0 € sans dire à quoi elles se rattachent.
+  // Deux groupes (Antoine, même jour : « ça ne ratisse pas assez large » — les postes de technicien des tiers lieux n'y étaient pas) : les `primary` (poste d'ingénierie, réattribution, prolongation : presque sûrement un
+  // morceau d'un dossier) et toutes les autres lignes sans OPE ni parent, quel que soit leur Type (`primary: false`, liste repliée : projets hors UB Invest ou postes oubliés). On choisit le dossier (projet sans parent
+  // qui porte une OPE) ; un même nom que l'unique dossier de ce nom est proposé d'avance pour les `primary` seulement, jamais écrit sans « Écrire ». Choix du brouillon : edits `rat-sans-dossier|<id>` (id du dossier, ou « none »).
   const ORPHAN_TYPES = ['reattribution', 'prolongation', 'ingenierie_creation', 'ingenierie_renouvellement'];
   function orphanLines(ctx, edits, H) {
     const carries = id => (ctx.slotsByProject.get(id) || []).some(slot => slot.ids && slot.ids.length);
@@ -147,21 +148,26 @@
       return { id: item.id, name: item.name || item.label, label: item.label, acronyme: item.acronyme, nName: item.nName, type: item.type, typeTag: item.typeTag,
         programme: raw.Programme ? H.programmeLabelOf(ctx, raw.Programme) || '' : '', date: monthYear(H.isoOfUnix(raw.Date_debut_Projet)) };
     };
-    const dossiers = ctx.projects.filter(item => !item.parentId && carries(item.id)).map(describe).sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' }));
+    const byLabel = (a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' });
+    const dossiers = ctx.projects.filter(item => !item.parentId && carries(item.id)).map(describe).sort(byLabel);
     const dossierIds = new Set(dossiers.map(item => item.id)), byName = new Map();
     dossiers.forEach(item => { if (item.nName) { if (!byName.has(item.nName)) byName.set(item.nName, []); byName.get(item.nName).push(item); } });
     const blocked = canWriteColumn(ctx, PARENT_COLUMN) ? '' : 'La colonne « Projet parent » est absente de Projets ou calculée par une formule : le widget ne l\'écrit pas.';
-    const lines = ctx.projects.filter(item => !item.parentId && !carries(item.id) && ORPHAN_TYPES.includes(typeKeyOf(item.type))).map(item => {
-      const raw = edits.get(orphanKey(item.id)), same = item.nName ? byName.get(item.nName) || [] : [], suggestion = same.length === 1 ? same[0] : null;
+    const one = item => {
+      const primary = ORPHAN_TYPES.includes(typeKeyOf(item.type));
+      const raw = edits.get(orphanKey(item.id)), same = item.nName ? byName.get(item.nName) || [] : [], suggestion = primary && same.length === 1 ? same[0] : null;
       let pick = null, suggested = false;
       if (raw !== 'none') {
         const chosen = Number(raw);
         if (chosen && dossierIds.has(chosen) && chosen !== item.id) pick = dossiers.find(d => d.id === chosen);
         else if (suggestion) { pick = suggestion; suggested = true; }
       }
-      return Object.assign(describe(item), { pickId: pick ? pick.id : 0, pickName: pick ? pick.name : '', suggested, declined: raw === 'none', blocked, write: !!pick && !blocked });
-    });
-    return { lines, dossiers, pending: lines.filter(line => line.write).length, todo: lines.filter(line => !line.pickId && !line.blocked).length, blocked };
+      return Object.assign(describe(item), { primary, pickId: pick ? pick.id : 0, pickName: pick ? pick.name : '', suggested, declined: raw === 'none', blocked, write: !!pick && !blocked });
+    };
+    const all = ctx.projects.filter(item => !item.parentId && !carries(item.id)).map(one);
+    const main = all.filter(line => line.primary), more = all.filter(line => !line.primary).sort((a, b) => String(a.programme).localeCompare(String(b.programme), 'fr', { sensitivity: 'base' }) || byLabel(a, b));
+    const lines = main.concat(more);
+    return { lines, main, more, dossiers, pending: lines.filter(line => line.write).length, todo: main.filter(line => !line.pickId && !line.blocked).length, blocked };
   }
   // Une mise à jour de Projets par ligne « sans dossier » rattachée, avec sa valeur d'avant (annulation du lot) ; hors de tout projet de l'export, donc sans `entry`.
   function orphanOps(info, ctx, writable, H) {
