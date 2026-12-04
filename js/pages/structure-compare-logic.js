@@ -155,6 +155,34 @@
       node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
     });
 
+    // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
+    // Trois sortes : « auto » = l'import le règle tout seul à « Écrire » une fois le dossier rapproché (rien à décider) ; « choice » = un choix à faire dans l'import (la review
+    // le propose déjà) ; « manual » = hors de l'import, à faire à la main dans Grist. Chaque correctif nomme le geste de l'import, pour que l'outil de review le retrouve.
+    const fixesOf = node => {
+      const fixes = [], add = (gap, tone, label, how, code) => fixes.push({ gap, tone, label, how, code: code || '' });
+      const name = node.project ? labelOf(node.project) : '';
+      if (node.status === 'missing') add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».');
+      else if (node.status === 'probable') add('projet', 'choice', `Confirmer le rapprochement avec « ${name} »`, 'Dans l\'import : confirmer le projet proposé, ou en choisir un autre.');
+      else if (node.status === 'ambiguous') add('projet', 'choice', `Choisir le bon projet parmi ${node.candidates.length} candidats`, 'Dans l\'import : « Autre projet… », puis le projet de Grist.');
+      else if (node.status === 'blocked') add('projet', 'manual', 'Corriger la ligne illisible de l\'export', 'Le nom ou le N° OPE de la ligne est illisible : à corriger dans le tableur d\'UB Invest, puis relancer l\'export.');
+      const gap = node.programmeGap;
+      if (gap && gap.kind === 'inconnu') {
+        if (gap.suggestion) add('programme', 'choice', `Renommer « ${gap.suggestion} » comme l'export (« ${gap.e} »)`, 'Dans l\'import : cellule Programme du projet, « renommer le programme comme l\'export ».');
+        else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : à créer dans Programmes, puis relancer l\'import.');
+      } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».');
+      const matched = node.status === 'found';
+      node.opes.forEach(ope => {
+        const wait = matched ? '' : ' (une fois le projet rapproché)';
+        if (ope.state === 'absente') add('ope', 'auto', `Créer la ligne OPE ${ope.code}`, `« Écrire » dans l'import la crée${wait}.`, ope.code);
+        else if (ope.state === 'a-relier') add('ope', 'auto', `Relier ${ope.code} au projet`, `« Écrire » dans l'import la rattache${wait} (rattachements du projet).`, ope.code);
+        else if (ope.state === 'autre') add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${ope.grist && ope.grist.holders.length ? ope.grist.holders.join(', ') : 'l\'autre projet'}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code);
+        ope.lines.filter(line => line.state === 'financeur').forEach(line => add('financeur', 'auto', `Noter ${line.financeur} comme bailleur de ${ope.code}`, `« Écrire » dans l'import l'ajoute au bailleur de la ligne OPE${wait}.`, ope.code));
+        if (ope.extraFinanceurs.length) add('financeur', 'manual', `Retirer ${ope.extraFinanceurs.join(', ')} du bailleur de ${ope.code} si c'est une erreur`, 'L\'import ajoute des bailleurs, il n\'en retire jamais : à retirer à la main sur la ligne OPE.', ope.code);
+      });
+      node.extraOpes.forEach(item => add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`, 'Dans l\'import, section « Dans Grist, à vérifier » : « Retirer de ce projet » ou « Elle est bien ici ».', item.code));
+      return fixes;
+    };
+
     // --- Les écarts de chaque dossier ---------------------------------------------------------------------------------------------------
     nodes.forEach(node => {
       const flags = node.flags;
@@ -169,6 +197,7 @@
       node.gaps = (node.status === 'found' ? 0 : 1) + (node.programmeGap ? 1 : 0)
         + node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0)
         + node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
+      node.fixes = fixesOf(node);
     });
 
     // --- À part : ce que Grist porte sans dossier d'export -------------------------------------------------------------------------------
@@ -220,8 +249,10 @@
         extraFinanceurs: allOpes.reduce((sum, item) => sum + item.ope.extraFinanceurs.length, 0),
         withoutNumber: nodes.filter(node => node.opes.some(ope => !ope.key)).length
       },
+      fixes: { auto: 0, choice: 0, manual: 0 },
       byFilter: {}
     };
+    nodes.forEach(node => node.fixes.forEach(fix => { counts.fixes[fix.tone] += 1; }));
     FILTERS.forEach(def => { counts.byFilter[def.key] = nodes.filter(node => node.flags.has(def.key)).length; });
     const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';

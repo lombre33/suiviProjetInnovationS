@@ -128,6 +128,31 @@
       assertDeepEqual(beta.extraOpes.map(item => [item.code, item.att, item.bailleurs]), [['OPE-BETA-X', 5000, ['InnovationS']]], 'l\'OPE en trop garde son attribué et son bailleur');
     });
 
+    it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), « manual » (à la main dans Grist)', function () {
+      const model = S().compute(input());
+      const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
+      assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'choice', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE d\'un autre projet : un choix (Déplacer ici)');
+      assertDeepEqual(fixes('Projet Alpha'), [['financeur', 'auto', 'OPE-ALPHA']], 'financeur non noté : l\'import ajoute le bailleur');
+      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop : retirer ou garder');
+      assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'choice'], ['programme', 'manual']], 'projet absent : le créer (choix) ; programme inconnu sans proche : à créer dans Programmes');
+      const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
+      assertIncludes(epsilon[0].how, '« Nouveau projet »');
+      assertIncludes(epsilon[1].label, 'Programmation inconnue');
+      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
+      assertDeepEqual(model.counts.fixes, { auto: 3, choice: 4, manual: 2 });
+    });
+
+    it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
+      const clean = S().compute(input({ rows: [exp(5, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] }));
+      assertDeepEqual(nodeOf(clean, 'Projet Gamma').fixes, []);
+      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, manual: 0 });
+      const dup = S().compute(input({ projets: PROJETS().concat([proj(9, 'Projet Epsilon', { Programme: 1 }), proj(10, 'Projet Epsilon', { Programme: 1 })]), rows: [exp(9, 'Projet Epsilon', 'OPE-NEW', 'InnovationS')] }));
+      const node = nodeOf(dup, 'Projet Epsilon');
+      assertEqual(node.status, 'ambiguous');
+      assertEqual(node.fixes[0].tone, 'choice');
+      assertIncludes(node.fixes[0].label, 'Choisir le bon projet');
+    });
+
     it('le programme de Grist de chaque groupe : celui des projets retrouvés (un groupe d\'export peut en avoir un autre, ou aucun)', function () {
       const model = S().compute(input());
       const group = name => model.programmes.find(item => item.name === name);
@@ -392,6 +417,23 @@
       assertIncludes(why, 'Programme « SAT » dans UB Invest, « FARE » pour le projet de Grist');
       assertIncludes(why, 'OPE-BETA-X en trop');
       assertIncludes(why, 'IdEx');
+      unloadPage();
+    });
+
+    it('le détail d\'un projet propose les correctifs (automatique / choix / à la main) et le bandeau les compte', async function () {
+      await loadPage();
+      toStructure();
+      const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['3', '4', '2'], 'automatiques, choix, à la main');
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
+      const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
+      const items = Array.from(band.querySelectorAll('.cg-fixes li')).map(li => [norm(li.querySelector('.cg-fx').textContent), norm(li.querySelector('b').textContent)]);
+      assertDeepEqual(items, [['Automatique', 'Créer la ligne OPE OPE-GAMMA2'], ['Automatique', 'Relier OPE-FREE au projet'], ['Choix à faire', 'Déplacer OPE-RH ici, ou la laisser chez PROJETOR']]);
+      assertIncludes(norm(band.querySelector('.cg-fixes').textContent), 'Dans l\'import : « Déplacer ici »');
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
+      const beta = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw .cg-fixes').textContent);
+      assertIncludes(beta, 'À la main');
+      assertIncludes(beta, 'Dans l\'import, section « Dans Grist, à vérifier »');
       unloadPage();
     });
 
