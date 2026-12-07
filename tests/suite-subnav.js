@@ -42,10 +42,10 @@
     try { await run(); } finally { object[name] = original; }
   }
   // Le squelette de test est caché (display:none) : on l'affiche le temps du test, avec la feuille de style du widget, pour mesurer la vraie mise en page.
-  async function visibly(fn) {
+  async function visibly(fn, sheets) {
     const host = byId('app-dom'), before = host.getAttribute('style');
     const style = document.createElement('style');
-    style.textContent = await (await fetch('../style.css', { cache: 'no-store' })).text();
+    style.textContent = (await Promise.all((sheets || ['../style.css']).map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
     document.head.appendChild(style);
     host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1200px';
     try { await fn(); } finally {
@@ -71,7 +71,7 @@
         const current = () => tabs().filter(button => button.getAttribute('aria-current') === 'page').map(button => button.getAttribute('data-subnav'));
         showOnly('view-dashboard'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['dashboard']); assertDeepEqual(current(), ['dashboard']);
         showOnly('view-import-historique'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['import']); assertDeepEqual(current(), ['import']);
-        showOnly('view-controle-gestion'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['cg']); assertDeepEqual(current(), ['cg']);
+        showOnly('view-controle-gestion'); assertEqual(bar().hidden, true, 'sur le contrôle, les entrées sont dans sa barre de filtres : un seul bandeau'); assertDeepEqual(activeNames(), ['cg']); assertDeepEqual(current(), ['cg']);
         ['view-administratif', 'view-todo', 'view-annuaire', 'view-instances', 'view-installation-fonds'].forEach(id => {
           showOnly(id);
           assertEqual(bar().hidden, true, 'cachée sur ' + id);
@@ -85,8 +85,10 @@
       try {
         showOnly('view-todo');
         assertEqual(bar().hidden, true);
-        byId('view-controle-gestion').classList.remove('hidden'); byId('view-todo').classList.add('hidden'); // comme le fait showView, sans passer par la bande
-        await waitFor(() => !bar().hidden && activeNames().join() === 'cg', 'la bande suit l\'ouverture du contrôle');
+        byId('view-import-historique').classList.remove('hidden'); byId('view-todo').classList.add('hidden'); // comme le fait showView, sans passer par la bande
+        await waitFor(() => !bar().hidden && activeNames().join() === 'import', 'la bande suit l\'ouverture de l\'import');
+        byId('view-import-historique').classList.add('hidden'); byId('view-controle-gestion').classList.remove('hidden');
+        await waitFor(() => bar().hidden && activeNames().join() === 'cg', 'sur le contrôle la bande s\'efface (ses entrées sont dans la barre de la page)');
         byId('view-controle-gestion').classList.add('hidden'); byId('view-annuaire').classList.remove('hidden');
         await waitFor(() => bar().hidden, 'la bande se cache hors de la famille Dashboard');
       } finally { restore(); }
@@ -161,20 +163,55 @@
   });
 
   describe('Onglet Dashboard allumé et plus de boutons de retour redondants (import, contrôle de gestion)', function () {
-    it('ouvrir le contrôle de gestion allume l\'onglet Dashboard (et lui seul), la bande marque « Contrôle de gestion », et sa barre n\'a plus de « ← Dashboard » ni de titre visible', async function () {
+    it('ouvrir le contrôle de gestion allume l\'onglet Dashboard (et lui seul) ; les trois entrées sont dans SA barre de filtres (un seul bandeau), « Contrôle de gestion » marquée ; plus de « ← Dashboard » ni de titre visible', async function () {
       const restore = snapshot();
       try {
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects'));
         await window.ControlGestionPage.open();
         assertDeepEqual(activeIds(), ['btn-dashboard'], 'Dashboard seul est allumé');
         assertEqual(byId('view-controle-gestion').classList.contains('hidden'), false);
-        await waitFor(() => !bar().hidden && activeNames().join() === 'cg', 'bande sur le contrôle');
+        await waitFor(() => bar().hidden, 'la bande du haut est cachée : une seule barre');
+        const inline = () => Array.from(byId('cg-root').querySelectorAll('.cg-top [data-subnav]'));
+        assertDeepEqual(inline().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg'], 'les trois entrées, dans la barre du contrôle');
+        assertDeepEqual(inline().filter(button => button.classList.contains('is-active')).map(button => button.getAttribute('data-subnav')), ['cg']);
+        assertEqual(inline().filter(button => button.getAttribute('aria-current') === 'page').length, 1, 'une seule entrée « page en cours »');
+        // un clic sur « Structure UB Invest » redessine la barre : les entrées y sont toujours, « Contrôle de gestion » marquée
+        click(byId('cg-root').querySelector('[data-cg-view="structure"]'));
+        await waitFor(() => inline().length === 3 && inline().some(button => button.getAttribute('data-subnav') === 'cg' && button.classList.contains('is-active')), 'barre redessinée avec ses entrées');
+        click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
         assertEqual(byId('cg-root').querySelector('[data-cg-back]'), null, 'le sous-header fait le retour');
         const title = byId('cg-root').querySelector('.cg-top h2');
         assertTrue(!!title && title.classList.contains('visually-hidden') && title.textContent.trim() === 'Contrôle de gestion', 'le titre reste pour les lecteurs d\'écran, sans occuper la barre');
-        window.ControlGestionPage.back(); // la fonction de retour existe toujours (lien « ← Dashboard » éventuel d'un autre écran)
+        // « Import UB Invest » de la barre du contrôle ouvre l'import (même chemin que la bande) ; « Contrôle de gestion » ne relance rien
+        const opened = [];
+        await withStub(window.ImportHistoriquePage, 'open', () => { opened.push('import'); return Promise.resolve(); }, async () => {
+          await withStub(window.ControlGestionPage, 'open', () => { opened.push('cg'); return Promise.resolve(); }, async () => {
+            click(inline().find(button => button.getAttribute('data-subnav') === 'cg')); assertDeepEqual(opened, [], 'déjà sur le contrôle : rien');
+            click(inline().find(button => button.getAttribute('data-subnav') === 'import')); assertDeepEqual(opened, ['import']);
+          });
+        });
+        window.ControlGestionPage.back(); // la fonction de retour existe toujours
         assertEqual(byId('view-dashboard').classList.contains('hidden'), false);
         assertDeepEqual(activeIds(), ['btn-dashboard']);
+        window.ControlGestionPage.resetState();
+      } finally { restore(); }
+    });
+
+    it('mise en page : la barre du contrôle (entrées + Vue + Financeur + recherche) tient sur UNE ligne (feuilles du widget, 1 200 px) ; sans financeur (vue Structure) aussi', async function () {
+      const restore = snapshot();
+      try {
+        await visibly(async () => {
+          await window.ControlGestionPage.open();
+          await waitFor(() => !!byId('cg-root').querySelector('.cg-top [data-subnav]'), 'barre du contrôle');
+          const top = byId('cg-root').querySelector('.cg-top'), box = top.getBoundingClientRect();
+          assertTrue(box.height <= 70, 'une seule ligne de contrôles : ' + box.height + ' px (deux lignes feraient ~100 px)');
+          assertTrue(top.querySelector('.subnav-tabs').getBoundingClientRect().height === top.querySelector('.cg-seg').getBoundingClientRect().height, 'mêmes hauteurs que les bascules');
+          assertEqual(top.querySelector('.cg-seg-lbl'), null, 'plus de mots « Vue » / « Financeur » (la place sert aux entrées ; ils restent en nom accessible et au survol)');
+          assertTrue(!!top.querySelector('[aria-label="Vue"]') && !!top.querySelector('[aria-label="Financeur"]'), 'groupes toujours nommés');
+          click(top.querySelector('[data-cg-view="structure"]'));
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
+          assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
+        }, ['../style.css', '../kanban.css', '../css/controle-gestion.css']);
         window.ControlGestionPage.resetState();
       } finally { restore(); }
     });

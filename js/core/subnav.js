@@ -18,9 +18,12 @@
   // Page affichée -> entrée du sous-header ; hors de cette liste, la bande est cachée.
   const KEY_OF_VIEW = { 'view-dashboard': 'dashboard', 'view-import-historique': 'import', 'view-controle-gestion': 'cg' };
   const VIEW_OF_KEY = { dashboard: 'view-dashboard', import: 'view-import-historique', cg: 'view-controle-gestion' };
+  // Pages qui portent les entrées dans leur propre barre de filtres (un seul bandeau, demande d'Antoine du 07/12) : la bande est alors cachée.
+  const INLINE = { cg: true };
 
   const $ = id => document.getElementById(id);
-  const buttons = () => Array.from(document.querySelectorAll(`#${ROOT_ID} [data-subnav]`));
+  // Toutes les entrées : celles de la bande et celles qu'une page dessine dans sa propre barre (voir INLINE).
+  const buttons = () => Array.from(document.querySelectorAll('[data-subnav]'));
   const visibleView = () => { const el = document.querySelector('.view:not(.hidden)'); return el ? el.id : ''; };
 
   // Montre ou cache la bande selon la page affichée et marque l'entrée en cours (aria-current).
@@ -28,13 +31,26 @@
     const root = $(ROOT_ID);
     if (!root) return '';
     const key = KEY_OF_VIEW[visibleView()] || '';
-    root.hidden = !key;
+    root.hidden = !key || !!INLINE[key];
     buttons().forEach(button => {
       const here = button.getAttribute('data-subnav') === key;
       button.classList.toggle('is-active', here);
       if (here) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
     });
     return key;
+  }
+
+  // Le balisage des trois entrées pour une page de INLINE : copie de celui de la bande (index.html reste la seule source), l'entrée `active` déjà marquée.
+  function tabsHtml(active) {
+    const nav = document.querySelector(`#${ROOT_ID} .subnav-tabs`);
+    if (!nav) return '';
+    const copy = nav.cloneNode(true);
+    copy.querySelectorAll('[data-subnav]').forEach(button => {
+      const here = button.getAttribute('data-subnav') === active;
+      button.classList.toggle('is-active', here);
+      if (here) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
+    });
+    return copy.outerHTML;
   }
 
   // Ouvre la page choisie : mêmes appels que les raccourcis clavier (Alt+Maj+I, Alt+Maj+G) et le clic sur l'onglet Dashboard.
@@ -63,5 +79,5 @@
     sync();
   }
 
-  global.SubNav = { wire, sync, go, KEY_OF_VIEW };
+  global.SubNav = { wire, sync, go, tabsHtml, KEY_OF_VIEW };
 })(window);
