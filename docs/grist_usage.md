@@ -53,7 +53,7 @@ d'Alt+Maj+D (Tester les accès, règles lues, références non lisibles, identit
 
 ## Mesure des colonnes de Projets (24/11/2026)
 
-Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer Projets** (même bouton que pour la structure ci-dessous ; `js/core/column-audit.js`, chargé seulement à ce clic, jamais au
+Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer les colonnes de Projets** (`js/core/column-audit.js`, chargé seulement à ce clic, jamais au
 démarrage). **Lecture seule** : sept lectures de métadonnées (`_grist_Tables`, `_grist_Tables_column`, vues, sections, champs, règles d'accès), la table
 `Projets` et les modèles Publipostage+ ; rien n'est écrit, aucune valeur de projet n'est gardée. Pour chaque colonne : combien de projets la remplissent,
 quelles colonnes du document la citent dans une formule (et si ce « miroir » est lui-même repris par un modèle, une vue ou une autre formule), quels
@@ -62,17 +62,28 @@ se range en A (jamais remplie, rien ne la cite), B (remplie, rien ne la cite : d
 (jamais remplie mais citée). Un compte qui n'est pas propriétaire ne lit pas les règles d'accès : le rapport le dit. Une mention dans un commentaire de formule
 compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas écarter). Le widget ne supprime jamais rien.
 
-## Mesure de la structure de Projets (07/12/2026)
+## Structure de Projets et doublons (07/12/2026)
 
-Même bouton **Mesurer Projets**, onglet **Structure** (`js/core/structure-audit.js`, chargé au clic, jamais au démarrage). **Lecture seule** : lit
-`Projets`, `Lignes_OPE`, `Programmes`, `Grands_Programmes` et les métadonnées ; rien n'est écrit, le rapport ne cite que des acronymes de projets
-(ni personne, ni adresse). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien
-ne relie, « à qualifier », parent invalide, OPE portée par des lignes sans lien), **doublons** (point 14, 07/12 : même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ; lignes vides qui doublent un
-projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à garder (celle que le plus
-de références visent) et les références à reporter : le widget lit pour cela toutes les colonnes du document qui pointent vers Projets), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin
-d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas
-être lu est dit « non mesurable », jamais deviné. « Copier » reprend la structure dans le rapport complet une fois mesurée. Les règles sont dans
-`StructureAudit.analyse` (pure, testée : `tests/suite-structure-audit.js`).
+Pas d'outil à part (décision d'Antoine, 07/12) : la mesure vit dans le **Contrôle de gestion** (case « Doublons ») et dans l'**Import** (projet de Grist en
+double). Le moteur est `js/core/structure-audit.js` (`StructureAudit.analyse`, pure, testée : `tests/suite-structure-audit.js` ; `measure()` lit le document,
+**lecture seule**). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien ne relie, « à qualifier »,
+parent invalide, OPE portée par des lignes sans lien), **doublons** (même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ;
+lignes vides qui doublent un projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à
+garder, celle que le plus de références visent), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
+(type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas être lu est dit « non mesurable », jamais deviné.
+
+## Suppressions et fusions : `Historique_Suppressions` (07/12/2026)
+
+Une ligne que le widget supprime vraiment de Grist (doublon de Projets fusionné, ligne OPE supprimée) disparaît tout de suite de sa table (aucune colonne
+« archivée ») ; **une seule table commune** la garde pour pouvoir annuler : `Historique_Suppressions`, créée par le widget (`js/core/deletion-history.js`,
+`DeletionHistory`). Une ligne = une suppression ou une fusion : `Horodatage`, `Table_source` (`Projets` | `Lignes_OPE`), `Motif` (`fusion` | `suppression`),
+`Libelle`, `Statut` (`Faite` | `Annulée`), `Auteur`, `Annule_le`, et trois JSON : `Lignes` (copie des colonnes de données de chaque ligne supprimée, avec son
+identifiant d'origine), `References` (valeur avant/après de chaque colonne `Ref` / `RefList` d'une autre ligne qui pointait dessus : reportée sur la ligne gardée pour
+une fusion, retirée de la liste pour une suppression) et `Modifs` (champs repris sur la ligne gardée). Toute l'écriture est UN `applyUserActions` (tout ou rien).
+`prepare` lit la structure du document et TOUTES les colonnes (hors formules) qui pointent vers la table ; **si l'une de ces tables est illisible avec les droits de la
+personne, le plan est refusé avec la raison** (une référence non reportée deviendrait vide en silence). L'annulation recrée les lignes sous leur identifiant
+(`AddRecord` à identifiant explicite), remet les références et les champs, mais n'écrase pas une valeur modifiée depuis (elle est signalée) ; elle est refusée si une
+ligne porte déjà l'identifiant. Le journal de l'import (`Import_Journal`) n'est pas réutilisé : son annulation ne connaît que ajout / modification.
 
 ## Bulles d'aide (descriptions de colonnes)
 
@@ -1246,8 +1257,8 @@ Historique : Antoine a d'abord choisi un menu ▾ (livré `2d70146`), puis, le 0
 - **Un seul bandeau sur le Contrôle de gestion** (07/12/2026, demande d'Antoine, capture à l'appui) : sur cette page, la bande du haut est cachée et les trois entrées sont dans la barre de filtres de la page, sur la même ligne : `[Dashboard | Import UB Invest | Contrôle de gestion] │ [Montants | Structure UB Invest] │ [InnovationS | Idex | Les deux] … [recherche]`. Les mots « Vue » et « Financeur » sont retirés pour que tout tienne sur une ligne à 1100 px (ils restent en nom accessible et au survol) ; sous ~1000 px la recherche passe à la ligne. Code : `SubNav.tabsHtml('cg')` (copie du balisage de `#subnav`, `INLINE = { cg: true }` dans `subnav.js`) appelée par `topHtml()` de `page-controle-gestion.js` ; styles `.cg-top .subnav-tabs` dans `css/controle-gestion.css`. Le Dashboard et l'import gardent la bande (leurs barres sont déjà pleines). Hauteur : le contrôle de gestion retrouve celle d'avant le sous-header (la barre fait une ligne, 58 px, et la bande n'ajoute rien).
 - La bande n'apparaît que sur les quatre pages de la famille Dashboard (Dashboard, import, contrôle, **OPE**, voir plus bas) ; l'entrée de la page affichée est marquée (fond blanc, texte bleu, `aria-current="page"`). Ailleurs (Projets, Administratif, Annuaire…) elle est cachée et n'occupe rien.
 - Code : `js/core/subnav.js` (`window.SubNav` : `wire()` appelée par `initializeApp`, `sync()`, `go(clé)`) ; elle se règle toute seule sur la page affichée (observateur sur la classe des `.view`), quel que soit le chemin d'ouverture (raccourci, lien, onglet). Balisage `#subnav` dans `index.html` et dans le squelette `tests/index.html` ; styles `.subnav*` dans `style.css`. Tests `tests/suite-subnav.js` et un cas dans `tests/suite-performance.js` (bouton cliqué pendant le chargement : mis de côté puis rejoué, comme les onglets ; `[data-subnav]` est dans `LOCKED_CLICK_SELECTOR`).
-- « Dashboard » dans la bande passe par l'onglet Dashboard de l'en-tête (même chemin que son clic : page retenue, rendu, nouvel onglet) ; « Import UB Invest » et « Contrôle de gestion » appellent `ImportHistoriquePage.open()` / `ControlGestionPage.open()`. Sur la page déjà affichée, un clic ne relance rien.
-- L'onglet **Dashboard de l'en-tête reste allumé** sur l'import et le contrôle (avant, aucun onglet ne l'était).
+- « Dashboard » dans la bande passe par l'onglet principal de l'en-tête (appelé **Finance** depuis le 07/12/2026 12:11, demande d'Antoine : « renommer en haut Dashboard en Finance, et le sous-menu Dashboard on le garde, il fait sens » ; son id reste `btn-dashboard` / `view-dashboard`, donc la page retenue au rechargement ne change pas) (même chemin que son clic : page retenue, rendu, nouvel onglet) ; « Import UB Invest » et « Contrôle de gestion » appellent `ImportHistoriquePage.open()` / `ControlGestionPage.open()`. Sur la page déjà affichée, un clic ne relance rien.
+- L'onglet **Finance de l'en-tête reste allumé** sur le Dashboard, l'import, le contrôle de gestion et la page OPE (avant, aucun onglet ne l'était).
 - **Boutons de retour retirés** (la bande fait le retour, une information n'est dite qu'une fois) : « ← Dashboard » du contrôle de gestion et « ← Dashboard » de l'import. Le titre « Contrôle de gestion » reste pour les lecteurs d'écran (masqué visuellement). Le bouton « ← Contrôle de gestion » de l'import ouvert depuis un dossier du contrôle (`openOnDossier`) reste : il ramène à ce dossier.
 - Hauteur (mesurée à 1100 px, vraie page, jeu de démonstration) : bande 37 px + 12 px dessous. Dashboard : le contenu commence 25 px plus bas qu'avant ; Contrôle de gestion : la barre du haut passe de 102 à 58 px (plus de retour ni de titre qui reviennent à la ligne) et la bande est fondue dans cette barre, la page est donc 44 px **plus courte** qu'avant le sous-header ; import : +37 px (l'import n'a pas d'autre gain), le mode ▴ Réduire rend toute la hauteur.
 - Largeur : la barre du haut est revenue à sa largeur d'avant le menu (839 px à 1400 px) ; aucune ligne de plus entre 1190 et 1240 px.
@@ -1974,3 +1985,5 @@ replier la ligne). Un clic sur l'en-tête **Personne**, **Réponse** ou **Appel 
 puis à confirmer puis excusé ; présent puis pas appelé puis absent), puis décroissant, puis retour à l'ordre d'origine
 (invités ajoutés sur un point d'abord) ; à égalité, nom de A à Z. Le tri est retenu par utilisateur
 (`Preferences_Widget.Inst_tri_invites`, auto-créée, valeur `clé:sens`).
+
+- **Retours d'Antoine du 07/12/2026 (suite 2 : programmes « fusionnés », « Écrire » à portée de main, code couleur), non validés dans un vrai Grist.** *Ligne du programme* (Contrôle de gestion, structure) : à gauche, le seul programme de Grist qui porte le NOM du programme de l'export (exact, écrit autrement, correspondance retenue, nom proche confirmé par le projet) ; elle ne liste plus les programmes des projets rapprochés (« Labcom'UP, Attractivité des carrières » : un rapprochement discutable collait deux programmes sans rapport) : l'écart d'un projet se dit sur sa propre ligne (« Autre programme », « Mettre dans … »). *Alignement de deux programmes* : sur le nom seulement (casse, espaces, nom contenu dans l'autre en mots entiers, nom voisin), le projet retrouvé le confirme ; jamais parce qu'un projet les relie (sinon « Programme inconnu »). *Choix posé au brouillon* : la fenêtre « Écrire dans Grist » de l'import s'ouvre aussitôt (`ImportHistoriquePage.openWriteConfirm`, dans la ligne d'import du dossier), « Retour » laisse le choix au brouillon avec « Écrire maintenant » à côté du correctif ; les écritures immédiates (renommer, garder, ajouter un programme, retirer un bailleur) n'ont pas de brouillon. *Code couleur* : orange = souci, bleu = modification, gris/blanc = inchangé, aucun autre style (ni vert, rouge, violet, jaune, italique) dans `css/controle-gestion.css`, vérifié par un test sur les couleurs calculées.

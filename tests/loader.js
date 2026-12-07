@@ -36,6 +36,8 @@ async function main() {
   await loadScript('../js/core/project-type.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
+  await loadScript('../js/core/structure-audit.js');
+  await loadScript('../js/core/deletion-history.js');
   await loadScript('../js/core/access-diagnostic.js');
   await loadScript('../js/core/access-expectations.js');
   await loadScript('../js/core/perf-trace.js');
@@ -218,6 +220,7 @@ async function main() {
   await loadScript('suite-perf-trace.js');
   await loadScript('suite-column-audit.js');
   await loadScript('suite-structure-audit.js');
+  await loadScript('suite-deletion-history.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');

@@ -140,6 +140,7 @@ Au 07/12, le même triangle orange désigne **deux choses différentes** sur le 
 - Actions destructives annulables (Ctrl+Z) ; confirmations en boutons colorés ; **jamais de bouton grisé sans explication** (la raison au survol ou dessous).
 - Tout se fait aussi au clavier : Tab, Entrée, Échap ; focus visible ; cibles ≥ 24 px.
 - Un seul bouton principal (bleu plein) par zone.
+- **Une action posée au brouillon n'est jamais une impasse** (Antoine, 07/12/2026 : « c'est ok qu'elle soit au brouillon et que je relise, mais ne me laisse pas dans une impasse… propose-moi « Écrire » directement, je relis et pouf ça part »). Juste après le geste, la fenêtre de confirmation « Écrire dans Grist » (récap, « J'ai relu », bouton) s'ouvre toute seule ; « Retour » laisse le choix au brouillon, et le correctif garde un bouton **« Écrire maintenant »** à côté de lui. Un texte « sera fait à « Écrire » » sans bouton à portée de main est interdit. Test : `tests/suite-structure-compare.js` (« tout correctif qui se pose au brouillon… »).
 
 ## 9. Avant de dessiner : quelle maquette ?
 

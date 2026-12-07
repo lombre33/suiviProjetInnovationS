@@ -16,8 +16,8 @@
  *  - COLONNES : type et colonne affichée de « Projet parent », types des colonnes de co-financement, valeur par défaut de la notification
  *    (le nom du projet comme clé), formules « doublon par nom ».
  *
- * LECTURE SEULE : aucune écriture dans Grist. Les exemples sont des acronymes de projets (jamais de personnes, jamais d'adresses). Chargé à la
- * demande par le panneau Alt+Maj+D (onglet « Structure »), à côté de la mesure des colonnes (column-audit.js).
+ * LECTURE SEULE : aucune écriture dans Grist. Les exemples sont des acronymes de projets (jamais de personnes, jamais d'adresses). Lu par le Contrôle de gestion et
+ * l'Import (case « Doublons ») : jamais un outil à part.
  *
  * `analyse(input)` est pure (testée sans Grist) ; `measure()` lit le document ; `reportLines()` met le résultat en forme.
  */
@@ -418,7 +418,7 @@
 
   const GLYPH = { warn: '⚠', ok: '✓', info: '·', na: '—' };
   function reportLines(result) {
-    if (!result) return ['Structure : rien de mesuré. Clique sur « Mesurer Projets » (lecture seule, quelques lectures Grist).'];
+    if (!result) return ['Structure : rien de mesuré.'];
     const out = [];
     const when = result.at ? new Date(result.at).toLocaleString('fr-FR') : '';
     out.push(`Structure de Projets — mesure${when ? ' du ' + when : ''}`);

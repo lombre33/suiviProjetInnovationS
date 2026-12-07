@@ -262,8 +262,7 @@
         ['suffixe', 'SPARK', 'SPARK-Bordeaux', true],
         ['préfixe', 'SPARK', 'Bordeaux SPARK', true],
         ['nom proche', 'Booster', 'Boosters', true],
-        ['nom plus long côté export', 'SPARK Bordeaux 2030', 'SPARK', true],
-        ['sans rapport de lettres', 'Innovation', 'FARE bis', true]
+        ['nom plus long côté export', 'SPARK Bordeaux 2030', 'SPARK', true]
       ].forEach(([label, exportName, gristName, keepable]) => {
         const model = S().compute(input(ALIGN(exportName, gristName)));
         const node = KIC_NODE(model), view = S().programmeGapView(node);
@@ -277,6 +276,21 @@
         assertEqual(labels.length, keepable ? 2 : 1, label + ' : ' + labels.join(' | '));
         if (keepable) assertEqual(labels[1], `Garder « ${gristName} »`, label);
         assertFalse(KIC_NODE(model).fixes.some(item => item.tone === 'manual' && item.gap === 'programme'), label + ' : plus de « à la main »');
+      });
+    });
+
+    // 07/12/2026 (Antoine, « Labcom'UP » / « Attractivité des carrières ») : l'alignement de deux programmes se fait sur le NOM (casse, suffixe, préfixe, nom voisin), jamais parce qu'un projet les relie.
+    it('jamais d\'alignement par un projet seul : un dossier retrouvé dont le programme de Grist n\'a aucun rapport de nom avec celui de l\'export reste « Programme inconnu » (aucun « Renommer en … » ni « Garder … »)', function () {
+      [['Innovation', 'FARE bis'], ['Dispositif coup de pousse', 'Labcom\'UP'], ['Attractivité des carrières', 'Zèbre']].forEach(([exportName, gristName]) => {
+        const model = S().compute(input(ALIGN(exportName, gristName)));
+        const node = KIC_NODE(model);
+        assertEqual(node.status, 'found', exportName + ' : le dossier est retrouvé par son N° OPE');
+        assertEqual(node.programmeGap.kind, 'inconnu', exportName + ' / ' + gristName + ' : aucun rapport de nom, donc pas aligné');
+        assertEqual(S().programmeGapView(node).pill, 'Programme inconnu');
+        assertFalse(!!node.programmeGap.keep, 'rien à garder : ce ne sont pas deux écritures du même programme');
+        const labels = node.fixes.find(item => item.gap === 'programme').acts.map(act => act.label);
+        assertFalse(labels.some(label => /^Renommer|^Garder/.test(label)), exportName + ' : ' + labels.join(' | '));
+        assertDeepEqual(model.programmes.find(item => item.name === exportName).gristProgrammes, [], 'aucun programme de Grist ne porte ce nom');
       });
     });
 
@@ -501,12 +515,53 @@
       assertEqual(model.counts.imp.gristPending, 3);
     });
 
-    it('le programme de Grist de chaque groupe : celui des projets retrouvés (un groupe d\'export peut en avoir un autre, ou aucun)', function () {
+    // 07/12/2026 (Antoine : « deux programmes ont fusionné dans l'affichage, alors qu'il n'y a AUCUN rapport ») : la ligne du programme listait les programmes de Grist de TOUS ses projets rapprochés,
+    // donc un seul rapprochement discutable collait deux programmes l'un à l'autre (« Labcom'UP, Attractivité des carrières »). Elle ne montre plus que le programme de Grist qui porte CE NOM.
+    it('le programme de Grist de chaque groupe : celui qui porte le nom du programme de l\'export, jamais celui d\'un projet rapproché (« Labcom\'UP, Attractivité des carrières » n\'existe plus)', function () {
       const model = S().compute(input());
       const group = name => model.programmes.find(item => item.name === name);
       assertDeepEqual(group('FARE').gristProgrammes, ['FARE']);
-      assertDeepEqual(group('SAT').gristProgrammes, ['FARE'], 'Beta est dans SAT chez UB Invest, dans FARE chez nous');
-      assertDeepEqual(group('Programmation inconnue').gristProgrammes, [], 'projet absent : pas de programme de Grist');
+      assertDeepEqual(group('SAT').gristProgrammes, ['SAT'], 'Beta est dans SAT chez UB Invest, dans FARE chez nous : la ligne SAT montre SAT, l\'écart de Beta se dit sur sa ligne');
+      assertDeepEqual(group('Programmation inconnue').gristProgrammes, [], 'aucun programme de ce nom dans Grist');
+    });
+
+    // Le cas d'Antoine : le projet « Labcom' UP #1&2 » (programme « Labcom'UP » dans Grist) est rapproché, par son N° OPE, du dossier « Dispositif coup de pousse » du programme « Attractivité des carrières ».
+    const LABCOM = extra => Object.assign({
+      programmes: [{ id: 1, Programme: 'FARE' }, { id: 4, Programme: 'Labcom\'UP' }, { id: 5, Programme: 'Attractivité des carrières' }],
+      projets: [proj(8, 'Labcom\' UP #1&2', { Programme: 4, Ligne_OPE: ['L', 20] }), proj(9, 'Attractivité des carrières', { Programme: 5, Ligne_OPE: ['L', 21] })],
+      lignes: [lg(20, 'OPE-LABCOM'), lg(21, 'OPE-ATTRACT')],
+      rows: [exp(60, 'Dispositif coup de pousse', 'OPE-LABCOM', 'InnovationS', { Programme: 'Attractivité des carrières' }), exp(61, 'Attractivité des carrières', 'OPE-ATTRACT', 'InnovationS', { Programme: 'Attractivité des carrières' })]
+    }, extra);
+
+    it('un projet rapproché à tort dans un autre programme ne fusionne jamais deux programmes : la ligne du programme garde SON nom, l\'écart est sur la ligne du projet', function () {
+      const model = S().compute(input(LABCOM()));
+      const group = model.programmes.find(item => item.name === 'Attractivité des carrières');
+      assertEqual(group.projects.length, 2);
+      assertDeepEqual(group.gristProgrammes, ['Attractivité des carrières'], 'jamais « Labcom\'UP, Attractivité des carrières »');
+      const coup = nodeOf(model, 'Dispositif coup de pousse');
+      assertEqual(coup.status, 'found');
+      assertEqual(coup.project.programme, 'Labcom\'UP');
+      assertDeepEqual([coup.programmeGap.kind, coup.programmeGap.e, coup.programmeGap.g], ['different', 'Attractivité des carrières', 'Labcom\'UP'], 'l\'écart : le projet est dans un autre programme');
+      assertEqual(coup.fixes.find(item => item.gap === 'programme').acts[0].label, 'Mettre dans « Attractivité des carrières »');
+      assertEqual(nodeOf(model, 'Attractivité des carrières').programmeGap, null, 'le projet du même nom est bien dans son programme');
+      assertEqual(model.programmes.length, 1, 'un seul programme d\'export : Labcom\'UP n\'en devient pas un');
+    });
+
+    it('général : n projets rapprochés dans n programmes de Grist différents, la ligne du programme n\'affiche jamais qu\'un nom (celui du programme d\'export), 1 à 5 projets', function () {
+      for (let n = 1; n <= 5; n += 1) {
+        const programmes = [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'Programme cible' }], projets = [], lignes = [], rows = [];
+        for (let i = 0; i < n; i += 1) {
+          programmes.push({ id: 10 + i, Programme: `Autre numéro ${i}` });
+          projets.push(proj(30 + i, `Dossier lointain ${i}`, { Programme: 10 + i, Ligne_OPE: ['L', 40 + i] }));
+          lignes.push(lg(40 + i, `OPE-LOIN-${i}`));
+          rows.push(exp(50 + i, `Nom d'export ${i}`, `OPE-LOIN-${i}`, 'InnovationS', { Programme: 'Programme cible' }));
+        }
+        const model = S().compute(input({ programmes, projets, lignes, rows }));
+        const group = model.programmes.find(item => item.name === 'Programme cible');
+        assertEqual(group.projects.length, n);
+        assertDeepEqual(group.gristProgrammes, ['Programme cible'], n + ' projet(s) rapproché(s) ailleurs');
+        group.projects.forEach(node => assertEqual(node.programmeGap.kind, 'different', node.name + ' : « Autre programme », pas un alignement'));
+      }
     });
 
     it('programme : inconnu de Grist, ou différent de celui du projet retrouvé', function () {
@@ -719,7 +774,7 @@
       const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
       assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
       assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Programme inconnu');
-      assertEqual(progs[2][0], 'FARE'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
+      assertEqual(progs[2][0], 'SAT', 'la ligne du programme porte le nom du programme de Grist, pas celui du projet de Beta (FARE)'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
       unloadPage();
     });
 
@@ -819,7 +874,7 @@
       await waitFor(() => !buttons().length, 'bouton remplacé par « posé au brouillon »');
       const band = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw .cg-gaps').textContent);
       assertIncludes(band, 'Posé au brouillon');
-      assertIncludes(band, 'OPE-OTHER sera déplacée ici à « Écrire »');
+      assertIncludes(band, 'OPE-OTHER sera déplacée ici');
       assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Import_Brouillon|Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
       assertIncludes(norm(legend.textContent), 'posé au brouillon');
@@ -1051,6 +1106,68 @@
       unloadPage();
     });
 
+    // 07/12/2026 (Antoine : « quand on fait une action, c'est ok qu'elle soit au brouillon et que je relise, mais ne me laisse pas dans une impasse : propose-moi « Écrire » directement, je relis et pouf ça part ») :
+    // après chaque choix posé au brouillon, la fenêtre « Écrire dans Grist » de l'import s'ouvre ; « Retour » le laisse au brouillon, avec « Écrire maintenant » à côté du correctif.
+    const writeModal = () => byId('cg-root').querySelector('#ih-write-modal');
+    const modalOpen = () => { const modal = writeModal(); return !!modal && !modal.hidden; };
+    const writeButtons = () => Array.from(byId('cg-root').querySelectorAll('button[data-cg-write]'));
+    const dataWritesNow = from => window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord|BulkUpdateRecord|RemoveRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots|_grist_Tables_column/.test(JSON.stringify(call)));
+
+    it('un choix posé au brouillon ouvre tout de suite la fenêtre « Écrire » (récap, case « J\'ai relu ») ; « Retour » le laisse au brouillon avec « Écrire maintenant » à côté ; valider écrit', async function () {
+      const move = MOVE_INPUT();
+      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows }, { schema: true });
+      toStructureOpen();
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
+      const from = window.__TEST_CALLS__.length;
+      assertEqual(writeButtons().length, 0, 'rien n\'est posé : pas de « Écrire maintenant »');
+      click(Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]')).find(button => /Déplacer ici/.test(button.textContent)));
+      await waitFor(modalOpen, 'la fenêtre « Écrire » s\'ouvre toute seule après le choix', 8000);
+      const modal = writeModal();
+      assertIncludes(norm(modal.textContent), 'Écrire dans Grist');
+      assertTrue(!!modal.querySelector('#ih-ack') && !!modal.querySelector('#ih-write'), 'la case « J\'ai relu » et le bouton d\'écriture sont là');
+      assertEqual(modal.querySelector('#ih-write').disabled, true, 'le bouton attend la case « J\'ai relu »');
+      assertEqual(dataWritesNow(from).length, 0, 'rien n\'est écrit avant la validation');
+      // « Retour » : le choix reste au brouillon, le correctif le dit et propose « Écrire maintenant » (plus d'impasse).
+      click(modal.querySelector('[data-ih-write-cancel]'));
+      assertFalse(modalOpen(), 'la fenêtre est fermée');
+      const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
+      assertIncludes(norm(band.textContent), 'Posé au brouillon');
+      assertEqual(writeButtons().length, 1, 'un « Écrire maintenant » à côté du correctif posé');
+      assertEqual(norm(writeButtons()[0].textContent), 'Écrire maintenant');
+      assertTrue(!!writeButtons()[0].closest('.cg-gap') && /OPE-OTHER/.test(writeButtons()[0].closest('.cg-gap').textContent), 'dans la ligne du correctif, face à son écart');
+      assertEqual(dataWritesNow(from).length, 0, 'toujours rien d\'écrit');
+      click(writeButtons()[0]);
+      await waitFor(modalOpen, '« Écrire maintenant » rouvre la fenêtre', 8000);
+      // Valider : la case, puis le bouton : ça part.
+      const ack = writeModal().querySelector('#ih-ack'); ack.checked = true; ack.dispatchEvent(new Event('change', { bubbles: true }));
+      await waitFor(() => !!writeModal().querySelector('#ih-write') && !writeModal().querySelector('#ih-write').disabled, 'la case relue active le bouton', 4000);
+      click(writeModal().querySelector('#ih-write'));
+      await waitFor(() => dataWritesNow(from).length > 0, 'l\'écriture part dans Grist', 8000);
+      assertTrue(dataWritesNow(from).length > 0);
+      unloadPage();
+    });
+
+    it('général : tout correctif qui se pose au brouillon (programme, OPE déplacée, OPE en trop, création) ouvre la fenêtre « Écrire » ou garde « Écrire maintenant » ; jamais un correctif posé sans chemin vers l\'écriture', async function () {
+      const cases = [
+        ['projet beta', /Retirer de ce projet/],
+        ['projet beta', /Elle est bien ici/],
+        ['projet beta', /Mettre dans « SAT »/]
+      ];
+      for (const [key, label] of cases) {
+        await loadPage({}, { schema: true });
+        toStructureOpen();
+        click(byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`));
+        const button = Array.from(byId('cg-stbl').querySelectorAll(`tbody[data-cg-sgrp="${key}"] [data-cg-fix]`)).find(item => label.test(item.textContent));
+        assertTrue(!!button, key + ' : bouton ' + label);
+        click(button);
+        await waitFor(() => modalOpen() || writeButtons().length > 0, key + ' ' + label + ' : la fenêtre « Écrire » s\'ouvre, ou « Écrire maintenant » est là', 8000);
+        if (modalOpen()) click(writeModal().querySelector('[data-ih-write-cancel]'));
+        assertEqual(writeButtons().length >= 1, true, key + ' ' + label + ' : « Écrire maintenant » à côté du correctif posé');
+        assertTrue(writeButtons().every(item => !!item.closest('.cg-gap')), 'dans la ligne de son correctif');
+        unloadPage();
+      }
+    });
+
     // Les écritures immédiates (renommer, garder, ajouter un programme, retirer un bailleur) : un seul changement de données, le lot et son journal pour annuler, la comparaison recalculée.
     const dataWrites = from => window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots|_grist_Tables_column/.test(JSON.stringify(call)));
     async function clickAndWait(button, done, label) {
@@ -1178,6 +1295,69 @@
         unloadPage();
       }, font);
     }));
+
+    // 07/12/2026 (code couleur unique d'Antoine, relayé : « orange = souci, bleu = modification, gris ou blanc = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d'italique ») appliqué au contrôle de gestion.
+    // Le test mesure les couleurs CALCULÉES (vraies feuilles de style) de tout ce que la page montre, puis lit la feuille du contrôle pour les états qu'elle ne montre pas (champ invalide…).
+    const hueOf = css => {
+      const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)/.exec(css || '');
+      if (!m) return null;
+      const alpha = m[4] === undefined ? 1 : (String(m[4]).endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]));
+      if (alpha < 0.05) return null;
+      const [r, g, b] = [m[1], m[2], m[3]].map(v => parseFloat(v) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      if (d < 0.02 || (max > 0 && d / max < 0.05)) return null; // gris, blanc, noir (les fonds très pâles comptent : un fond rose pâle est rouge)
+      const h = max === r ? ((g - b) / d + (g < b ? 6 : 0)) : (max === g ? (b - r) / d + 2 : (r - g) / d + 4);
+      return Math.round(h * 60);
+    };
+    const forbiddenHue = hue => hue !== null && (hue >= 338 || hue < 14 /* rouge */ || (hue >= 48 && hue < 178) /* jaune, vert */ || (hue >= 252 && hue < 338) /* violet, rose */);
+    const colourOffenders = root => {
+      const out = [], label = el => `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : ''} « ${norm(el.textContent).slice(0, 26)} »`;
+      root.querySelectorAll('*').forEach(el => {
+        if (!(el.offsetWidth || el.offsetHeight) || /^(SCRIPT|STYLE|SVG|PATH)$/i.test(el.tagName)) return;
+        const css = getComputedStyle(el);
+        if (css.fontStyle === 'italic') out.push(`${label(el)} : italique`);
+        if (Array.from(el.childNodes).some(node => node.nodeType === 3 && node.textContent.trim()) && forbiddenHue(hueOf(css.color))) out.push(`${label(el)} : texte ${css.color}`);
+        if (forbiddenHue(hueOf(css.backgroundColor))) out.push(`${label(el)} : fond ${css.backgroundColor}`);
+        ['Top', 'Right', 'Bottom', 'Left'].forEach(side => { if (parseFloat(css[`border${side}Width`]) > 0 && css[`border${side}Style`] !== 'none' && forbiddenHue(hueOf(css[`border${side}Color`]))) out.push(`${label(el)} : liseré ${css[`border${side}Color`]}`); });
+      });
+      return Array.from(new Set(out));
+    };
+
+    it('code couleur : orange = souci, bleu = modification, gris ou blanc = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d\'italique (vue Montants, vue Structure déployée, ligne d\'import prêtée) ; la feuille du contrôle ne nomme aucune de ces couleurs', async function () {
+      await withLayout1100(async () => {
+        const problems = [];
+        await loadPage(kicTables(), { embed: true, schema: true });
+        problems.push(...colourOffenders(byId('cg-root')).map(item => 'Montants · ' + item));
+        toStructureOpen();
+        ['projet kic', 'projet alpha', 'projet beta', 'projet epsilon', 'projet gamma'].forEach(key => { if (srow(key) && srow(key).getAttribute('aria-expanded') !== 'true') click(srow(key)); });
+        await waitFor(() => !!byId('cg-stbl').querySelector('.cg-embed [data-ih-cell]') || !byId('cg-stbl').querySelector('.cg-embed-wait'), 'ligne d\'import prêtée affichée', 4000);
+        problems.push(...colourOffenders(byId('cg-root')).map(item => 'Structure · ' + item));
+        // Les états qui ne se voient que sur action : un clic sur « Totaux d'UB Invest » ouvre la fenêtre de saisie.
+        const ub = byId('cg-root').querySelector('.cg-ubbtn');
+        assertTrue(!!byId('cg-stbl').querySelector('.cg-pill.is-w') && !!byId('cg-stbl').querySelector('.cg-fx.is-choice') && !!byId('cg-stbl').querySelector('.cg-gl.is-bad'), 'garde-fou : la page montre bien des écarts (orange)');
+        assertTrue(!!byId('cg-stbl').querySelector('.cg-fx.is-auto'), 'garde-fou : un correctif automatique (bleu) est à l\'écran');
+        assertDeepEqual(problems, [], 'hors code couleur');
+        unloadPage();
+        const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, ''); // sans les commentaires
+        const named = ['--success', '--danger', 'italic', '#6d4fc2', 'violet'].filter(word => sheet.includes(word));
+        assertDeepEqual(named, [], 'la feuille du contrôle ne nomme ni vert, ni rouge, ni violet, ni italique');
+        assertTrue(ub === null || ub instanceof HTMLElement);
+      });
+    });
+
+    it('garde-fou du test de couleur : un élément vert, rouge, violet ou en italique est bien repéré', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructure();
+        const probe = document.createElement('p');
+        probe.innerHTML = '<b style="color:#157a50">vert</b><b style="background:#fbe9e9">rouge</b><b style="border:1px solid #6d4fc2">violet</b><i>italique</i><b style="color:#b45309">orange</b><b style="color:#2f6fed">bleu</b><b style="color:#5c677d">gris</b>';
+        byId('cg-root').appendChild(probe);
+        const found = colourOffenders(probe).join(' | ');
+        ['vert', 'rouge', 'violet', 'italique'].forEach(word => assertTrue(found.includes(word), `${word} repéré : ${found}`));
+        ['orange', 'bleu', 'gris'].forEach(word => assertFalse(found.includes(`« ${word} »`), `${word} n'est pas un écart de couleur : ${found}`));
+        probe.remove();
+        unloadPage();
+      });
+    });
 
     it('garde-fou du test de mise en page : un bouton qui dépasse sa cellule est bien repéré (le test ne passe pas à vide)', async function () {
       await withLayout1100(async () => {

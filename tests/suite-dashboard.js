@@ -961,10 +961,12 @@
   });
 
   describe('Dashboard — branchement dans l\'application', function () {
-    it('le bouton « Dashboard » existe dans la barre de navigation et la page est rendue par la table des rendus (VIEW_RENDERERS)', function () {
+    it('l\'onglet « Finance » (ex-« Dashboard », renommé le 07/12/2026) existe dans la barre de navigation et la page est rendue par la table des rendus (VIEW_RENDERERS)', function () {
       const btn = document.querySelector('.nav-btn[data-view="view-dashboard"]');
       assertTrue(!!btn, 'bouton');
-      assertEqual(btn.textContent, 'Dashboard');
+      assertEqual(btn.textContent, 'Finance');
+      assertEqual(btn.id, 'btn-dashboard', 'l\'identifiant ne change pas : la page retenue au rechargement (view-dashboard) reste valable');
+      assertEqual(Array.from(document.querySelectorAll('.nav-btn')).filter(other => other.textContent.trim() === 'Dashboard').length, 0, 'plus d\'onglet principal « Dashboard » : le nom reste à l\'entrée du sous-header');
       assertTrue(!!view(), 'section');
       assertEqual(typeof window.renderDashboard, 'function');
       assertEqual(typeof window.loadDashboardUserPreferences, 'function');
