@@ -2965,9 +2965,9 @@
     const row = grip.closest('.in-pt'); if (row) row.classList.add('in-dragging');
     const list = rootEl().querySelector('.in-pts'); if (list) list.classList.add('in-dragon'); // les zones « tout en bas » et « en option » apparaissent
   }
-  const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-drop-no', 'in-rcdrop', 'in-rcdrop-no'];
+  const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-rcdrop', 'in-rcdrop-no'];
   function clearDrag() { S.drag = null; S.dragSubs = false; S.rcDrag = null; rootEl().querySelectorAll('.' + DROP_MARKS.join(',.')).forEach(el => el.classList.remove.apply(el.classList, DROP_MARKS)); }
-  const clearDropMarks = () => rootEl().querySelectorAll('.in-drop,.in-drop-after,.in-drop-in,.in-drop-no').forEach(el => el.classList.remove('in-drop', 'in-drop-after', 'in-drop-in', 'in-drop-no'));
+  const clearDropMarks = () => rootEl().querySelectorAll('.in-drop,.in-drop-after,.in-drop-in').forEach(el => el.classList.remove('in-drop', 'in-drop-after', 'in-drop-in'));
   // Fin d'un glissement (dragend) : les repères partent, et le rendu repoussé pendant le glissement se fait enfin.
   function endDrag() { clearDrag(); flushDragRender(); }
   // Dernier élément du bloc d'un point : le point, puis ses sous-points, ses lignes de notes et sa ligne d'ajout.
@@ -2996,10 +2996,10 @@
     });
     return best ? { el: best, y: bestY } : null;
   }
-  // Où tomberait le point glissé : { kind, id, where, after, self, refuse, el } (el = l'élément à surligner ; self = sur lui-même, rien ne se passe).
+  // Où tomberait le point glissé : { kind, id, where, after, self, el } (el = l'élément à surligner ; self = sur lui-même, rien ne se passe).
   // Ligne d'un point (premier niveau) : tiers haut = avant, tiers bas = après (sous ses sous-points), CENTRE = devient son sous-point ; ligne d'un sous-point : moitié haute = avant, moitié basse = après
-  // (le point glissé rejoint alors les sous-points de ce point). Un point qui porte des sous-points ne peut pas devenir sous-point : au centre, le dépôt est refusé (`refuse`) et le dit ; sur un sous-point
-  // il se place après son point, comme avant. L'intitulé « En option » et la zone du bas mettent le point en option ; la zone « tout en bas » le met dernier des points chronométrés.
+  // (le point glissé rejoint alors les sous-points de ce point). Un point qui porte des sous-points ne peut pas devenir sous-point (deux niveaux seulement) : il n'y a alors PAS de centre, la moitié
+  // haute de la ligne = avant, la basse = après (Antoine, 07/12/2026 : un refus qui ne laisse rien bouger sur 40 % de chaque ligne, c'est « rien ne bouge ») ; sur un sous-point il se place après son point, comme avant. L'intitulé « En option » et la zone du bas mettent le point en option ; la zone « tout en bas » le met dernier des points chronométrés.
   // Partout ailleurs dans le volet, le dépôt va à l'élément le plus proche (voir nearestDropSlot) : il n'y a plus de zone morte.
   function dropTarget(e) {
     const t = e.target; if (!t || !t.closest) return null;
@@ -3016,10 +3016,11 @@
       const after = f > 0.5;
       return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfSub(row) : row };
     }
-    if (id !== S.drag && f >= 0.3 && f <= 0.7) return S.dragSubs ? { kind: 'in', id, refuse: 'subs', el: row } : { kind: 'in', id, el: row };
+    if (id !== S.drag && !S.dragSubs && f >= 0.3 && f <= 0.7) return { kind: 'in', id, el: row };
     const after = f > 0.5;
     return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfBlock(row) : row };
   }
+  // Filet de sécurité : le plan (logique pure) refuse toujours un point à sous-points sous un autre point ; la page ne le propose plus jamais, mais le dit si cela arrivait.
   const SUBS_REFUSED = 'Un point qui a des sous-points ne peut pas devenir sous-point : déplacez ou supprimez d\'abord ses sous-points.';
   // Ce que le dépôt demande au plan (logique pure : instances-logic.js).
   const placementOf = to => (to.kind === 'option' ? { kind: 'option', where: to.where } : (to.kind === 'end' ? { kind: 'end' } : { kind: to.kind, id: to.id }));
@@ -3032,7 +3033,6 @@
     e.preventDefault();
     try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* navigateur sans dataTransfer */ }
     if (to.self) return;
-    if (to.refuse) { to.el.classList.add('in-drop-no'); to.el.setAttribute('data-hint', SUBS_REFUSED); return; }
     const V = currentView(), pl = V && V.s ? L.planPlacement(V.s.points, S.drag, placementOf(to)) : null;
     if (pl && pl.ok && pl.noop) return; // déjà à cette place : ni trait ni changement
     if (to.kind === 'in' || (to.kind === 'option' && to.where === 'start')) to.el.classList.add('in-drop-in');
@@ -3046,7 +3046,6 @@
     const from = S.drag; clearDrag();
     try {
       const V = currentView(); if (!V || !V.s || to.self) return;
-      if (to.refuse) { toast(SUBS_REFUSED, true); return; }
       const pl = L.planPlacement(V.s.points, from, placementOf(to));
       if (!pl.ok) { if (pl.reason === 'subs') toast(SUBS_REFUSED, true); return; }
       applyPlan(V, pl);

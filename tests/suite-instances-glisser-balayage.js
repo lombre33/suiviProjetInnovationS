@@ -116,7 +116,7 @@
 
     it('ce qui est surligné est ce qui arrive : à chaque position (haut / milieu / bas de chaque élément, chaque interstice), repère allumé ⇔ le dépôt écrit ; refus rouge ⇒ rien d\'écrit', async function () {
       await withLayout(async () => {
-        for (const source of [25, 2, 24]) { // un point simple, un point qui porte des sous-points (refusé au centre d'une ligne), un point en option
+        for (const source of [25, 2, 24]) { // un point simple, un point qui porte des sous-points (pas de « centre » : avant / après), un point en option
           let ys = null, cycles = 0;
           const wrong = [];
           for (let k = 0; ys === null || k < ys.length; k++) {
@@ -139,7 +139,7 @@
             const where = 'source ' + source + ' (' + x + ',' + y + ') ' + el.tagName + '.' + String(el.className).slice(0, 24);
             if (!over.defaultPrevented) { if (on || no || w) wrong.push(where + ' refusé mais repère ' + on + '/' + no + ', écritures ' + w); }
             else if ((on > 0) !== (w > 0)) wrong.push(where + ' repère ' + on + ', écritures ' + w);
-            else if (no && w) wrong.push(where + ' refus rouge mais écritures ' + w);
+            else if (no) wrong.push(where + ' trait rouge de refus (il n\'y a plus de refus)');
             const grip = point(source) && point(source).querySelector('[data-drag]');
             if (grip) grip.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dt }));
           }
