@@ -50,7 +50,7 @@
     const i = info();
     if (!i) return '';
     const summary = i.count ? plural(i.count, 'retenue', 'retenues') + (i.pending ? ` · ${i.pending} à écrire` : '') : 'aucune';
-    const body = `<p class="ih-co-intro">Les noms que l'export UB Invest donne à tes programmes, structures et instances. Une correspondance est retenue dans la colonne « Noms UB Invest » de l'élément de Grist (créée à « Écrire », modifiable dans Grist) : le nom est reconnu à tous les imports suivants, sans question.</p>`
+    const body = `<p class="ih-co-intro">Les noms que l'export UB Invest donne à tes programmes, structures, instances et grands programmes (financeurs). Une correspondance est retenue dans la colonne « Noms UB Invest » de l'élément de Grist (créée à « Écrire », modifiable dans Grist) : le nom est reconnu à tous les imports suivants, sans question.</p>`
       + (i.list.length ? `<ul class="ih-co-list">${i.list.map(rowHtml).join('')}</ul>` : '<p class="ih-muted">Aucune correspondance pour l\'instant. Quand tu corriges toutes les cases d\'un même nom de l\'export vers le même élément de Grist (« SPARK » → « SPARK-Bordeaux »), elle est retenue.</p>');
     return box('correspondances', 'Correspondances retenues', summary, body, false);
   }

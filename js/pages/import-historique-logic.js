@@ -545,11 +545,14 @@
       };
     });
     // Grands programmes (le bailleur) : { id, name, n } ; le rapprochement lit le nom et l'acronyme.
-    const grands = { list: [], byN: new Map(), byId: new Map() };
+    // 07/12/2026 (Antoine : « c'est qui le truc de MESRI non noté ? ») : un financeur absent de la table se règle depuis l'import (l'ajouter aux Grands programmes, ou le rattacher à l'un d'eux : le
+    // rapprochement est alors retenu dans la colonne Noms_UB_Invest de Grands programmes) ; `nameColumn` = la colonne où écrire le nom d'un grand programme ajouté, `own` = ses noms propres (nom, acronyme).
+    const grands = { list: [], byN: new Map(), byId: new Map(), nameColumn: ['Nom', 'Grands_Programmes', 'Acronymes', 'Acronyme'].find(col => (grandsProgrammes || []).some(row => text(row[col]))) || 'Nom' };
     (grandsProgrammes || []).forEach(row => {
       const name = text(row.Nom) || text(row.Grands_Programmes) || text(row.Acronymes) || text(row.Acronyme);
       if (!name || !Number(row.id)) return;
-      const item = { id: Number(row.id), name, n: normalize(name) };
+      const item = Object.assign({ id: Number(row.id), name, n: normalize(name) }, aliasFields(row));
+      item.own = unique([item.n, normalize(row.Acronymes || row.Acronyme)].filter(Boolean));
       grands.list.push(item); grands.byId.set(item.id, item);
     });
     grands.list.forEach(item => { if (!grands.byN.has(item.n)) grands.byN.set(item.n, item); });
@@ -998,7 +1001,10 @@
       const eIds = unique(wanted.filter(w => w.gp).map(w => w.gp.id)), unknown = unique(wanted.filter(w => !w.gp).map(w => w.raw));
       const gIds = ligne ? bailleurIdsOfCell(ligne[BAILLEUR_COLUMN], ctx) : [], addIds = eIds.filter(id => !gIds.includes(id));
       const nameOfGp = id => (ctx.grands.byId.get(id) || { name: '#' + id }).name;
-      const bailleur = { column: BAILLEUR_COLUMN, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
+      // names : chaque financeur de l'export de cette OPE, et ce que Grist en fait ({ raw, n, id, name, state } : « known » = nom propre d'un grand programme, « alias » = rattaché à un autre nom (correspondance),
+      // « add » = grand programme à ajouter à « Écrire », « unknown » = absent de Grands programmes, rien de décidé).
+      const names = wanted.map(w => ({ raw: w.raw, n: normalize(w.raw), id: w.gp ? w.gp.id : 0, name: w.gp ? w.gp.name : '', state: !w.gp ? 'unknown' : w.gp.pending ? 'add' : (w.gp.own || []).includes(normalize(w.raw)) ? 'known' : 'alias' }));
+      const bailleur = { column: BAILLEUR_COLUMN, names, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
       // Une OPE que la personne a décidé de retirer du projet de Grist qui la porte (review dans les deux sens, 04/12/2026) n'est plus un conflit pour ce projet de l'export.
       const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid) && edits.get(`gv|${pid}|${existingId}`) !== 'remove') : [];
@@ -1300,6 +1306,26 @@
     return true;
   }
 
+  // « Ajouter MESRI aux Grands programmes » (07/12/2026) : un choix du brouillon par financeur absent de la table (clé `bailleur-ajout|<nom normalisé>`). Le grand programme n'existe pas encore : il est
+  // présenté comme un grand programme « à créer » (identifiant négatif, jamais dans la liste proposée), créé à « Écrire » avant les lignes OPE qui le citent (annulable avec le lot).
+  // L'autre choix, « Rattacher à… », est une correspondance retenue (clé `alias|bail|<nom>` du brouillon, colonne Noms_UB_Invest de Grands programmes).
+  const BAILLEUR_ADD_PREFIX = 'bailleur-ajout|';
+  const bailleurAddKey = raw => BAILLEUR_ADD_PREFIX + normalize(raw);
+  function withPendingGrands(ctx, entries, edits) {
+    if (!ctx.withBailleur || !ctx.grands) return ctx;
+    const pending = [], seen = new Set();
+    entries.forEach(entry => (entry.opes || []).forEach(ope => (ope.bailleurs || []).forEach(raw => {
+      const n = normalize(raw);
+      if (!n || seen.has(n) || ctx.grands.byN.has(n) || edits.get(BAILLEUR_ADD_PREFIX + n) !== '1') return;
+      seen.add(n);
+      pending.push({ id: -(pending.length + 1), name: text(raw), n, own: [n], aliases: [], aliasText: '', aliasN: [], pending: true, tmp: 'grand:' + n });
+    })));
+    if (!pending.length) return ctx;
+    const byN = new Map(ctx.grands.byN), byId = new Map(ctx.grands.byId);
+    pending.forEach(item => { byN.set(item.n, item); byId.set(item.id, item); });
+    return Object.assign({}, ctx, { grands: Object.assign({}, ctx.grands, { byN, byId }) });
+  }
+
   function buildTable({ entries, matches, decisions, edits, ctx, now }) {
     const nowSeconds = Math.floor((now || Date.now()) / 1000), editMap = edits || new Map(), decisionMap = decisions || new Map();
     const renamed = applyRenames(ctx, editMap);
@@ -1307,6 +1333,7 @@
     // Correspondances retenues (04/12/2026) : les noms que l'export donne aux programmes, structures et instances de Grist (colonne Noms_UB_Invest, déduites ou apprises de tes corrections).
     const resolved = global.ImportCorrespondances ? global.ImportCorrespondances.resolve(ctx, entries, matches, decisionMap, editMap) : null;
     if (resolved) ctx = resolved.ctx;
+    ctx = withPendingGrands(ctx, entries, editMap);
     const rows = entries.map(entry => buildRow(entry, matches.get(entry.key), decisionMap.get(entry.key), editMap, ctx, nowSeconds));
     // add / mod / same / tbd / skip : l'état de chaque projet (un projet à régler garde son état). todo : les projets qui ont au moins une anomalie.
     // ok* : les projets prêts (ni écartés ni à régler), par état ; chaque projet est dans UNE seule case de : todo + later + okAdd + okMod + okSame + skip = nombre de projets
@@ -1449,11 +1476,16 @@
     let neededReverse = false; // le plan écrit « Reversé à » : sa colonne de Lignes_OPE est à créer avant l'écriture
     let neededBailleur = false; // le plan écrit des bailleurs : la colonne « Bailleur » de Lignes_OPE (liste de Grands programmes) est à créer ou convertir avant l'écriture
     const bailleursInconnus = []; // financeurs de l'export absents de la table Grands programmes : non écrits
+    const noteUnknown = name => { if (!bailleursInconnus.some(item => normalize(item) === normalize(name))) bailleursInconnus.push(name); };
     const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const moves = []; // { ownerId, ligneId } : OPE prises à un autre projet
-    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
+    // Grands programmes à AJOUTER (choix « Ajouter MESRI », 07/12/2026) : seuls ceux qu'une ligne OPE écrite par ce plan cite sont créés (phase 0, avant les lignes) ; les lignes les citent par { tmp }.
+    const usedGrands = new Map(); // tmp -> grand programme à créer
+    const grandRef = id => (id > 0 ? id : { tmp: ctx.grands.byId.get(id).tmp });
+    const useGrands = value => { if (Array.isArray(value)) value.forEach(item => { if (item && typeof item === 'object' && item.tmp && !usedGrands.has(item.tmp)) usedGrands.set(item.tmp, Array.from(ctx.grands.byId.values()).find(g => g.tmp === item.tmp)); }); };
+    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     (table.renames || []).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
@@ -1489,8 +1521,9 @@
       const refs = [];
       row.lines.forEach(line => {
         if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => {
-          if (!gaps.has(name)) gaps.set(name, { name, lignes: new Set(), projets: new Set() });
-          gaps.get(name).lignes.add(line.key); gaps.get(name).projets.add(entry.key);
+          const gk = normalize(name); // « MESRI » et « mesri » sont le même financeur
+          if (!gaps.has(gk)) gaps.set(gk, { name, lignes: new Set(), projets: new Set() });
+          gaps.get(gk).lignes.add(line.key); gaps.get(gk).projets.add(entry.key);
         });
         const known = opeRef.get(line.key);
         if (known !== undefined) { refs.push(known); return; }
@@ -1517,9 +1550,10 @@
             }
           }
           // Bailleur : ajouté à ceux déjà notés (RefList = ['L', ...]) ; la valeur d'avant est gardée pour l'annulation du lot.
-          if (line.bailleur && line.bailleur.on) line.bailleur.unknown.forEach(name => { if (!bailleursInconnus.includes(name)) bailleursInconnus.push(name); });
+          if (line.bailleur && line.bailleur.on) line.bailleur.unknown.forEach(noteUnknown);
           if (line.bailleur && line.bailleur.write) {
-            const fields = writable(ctx, 'Lignes_OPE', { [BAILLEUR_COLUMN]: ['L', ...line.bailleur.gIds, ...line.bailleur.addIds] });
+            const fields = writable(ctx, 'Lignes_OPE', { [BAILLEUR_COLUMN]: ['L', ...line.bailleur.gIds, ...line.bailleur.addIds.map(grandRef)] });
+            if (BAILLEUR_COLUMN in fields) useGrands(fields[BAILLEUR_COLUMN]);
             if (Object.keys(fields).length) {
               if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
               Object.assign(op.fields, fields); op.before[BAILLEUR_COLUMN] = line.ligne[BAILLEUR_COLUMN] === undefined ? null : (hasBailleurNames(line.ligne[BAILLEUR_COLUMN]) ? ['L', ...line.bailleur.gIds] : line.ligne[BAILLEUR_COLUMN]);
@@ -1538,11 +1572,11 @@
         } else {
           const tmp = 'ope:' + line.key;
           refs.push({ tmp }); opeRef.set(line.key, { tmp });
-          const bailleurIds = ctx.withBailleur && line.bailleur ? line.bailleur.eIds : [];
-          if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(name => { if (!bailleursInconnus.includes(name)) bailleursInconnus.push(name); });
+          const bailleurIds = ctx.withBailleur && line.bailleur ? line.bailleur.eIds.map(grandRef) : [];
+          if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(noteUnknown);
           const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, bailleurIds.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurIds] } : {}));
           if (amount && Object.keys(amount.fields).some(col => col in fields)) { counts.montantsEcrits++; neededAmounts = true; }
-          if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; neededBailleur = true; }
+          if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; neededBailleur = true; useGrands(fields[BAILLEUR_COLUMN]); }
           phase1.push({ table: 'Lignes_OPE', kind: 'add', tmp, fields, label: `OPE ${line.ope}`, entry: entry.key });
           counts.opesCreees++; changed = true;
         }
@@ -1642,9 +1676,15 @@
         counts.opesRetirees += Array.from(ligneIds).filter(id => Object.keys(safe).some(col => refListIds(owner[col]).includes(id))).length;
       });
     }
+    // Grands programmes ajoutés (07/12/2026) : créés en premier (phase 0), les lignes OPE écrites les citent par { tmp } ; le nom est celui de l'export.
+    const grandsAjoutes = [];
+    usedGrands.forEach((item, tmp) => {
+      phase0.push({ table: BAILLEUR_TABLE, kind: 'add', tmp, fields: { [ctx.grands.nameColumn]: item.name }, label: `Grand programme « ${item.name} »` });
+      counts.grandsCrees++; grandsAjoutes.push(item.name);
+    });
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
     if (table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
-    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => ({ name, lignes: gaps.get(name) ? gaps.get(name).lignes.size : 0, projets: gaps.get(name) ? gaps.get(name).projets.size : 0 })), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -1708,12 +1748,15 @@
     const removeProjects = new Set();
     const restoredRefs = new Map(); // projet -> colonne de rang (Ligne_OPE, Ligne_OPE_2…) -> lignes OPE qu'elle aura une fois les modifications défaites
     const restoredSeance = new Map(); // projet -> séance rattachée une fois les modifications défaites
+    const restoredBailleur = new Map(); // ligne OPE -> bailleurs qu'elle aura une fois les modifications défaites
+    const removedLignes = new Set(); // lignes OPE créées par le lot, supprimées par l'annulation
     rows.filter(r => r.Operation === 'modif').forEach(row => {
       const current = find(row.Table_modifiee, row.Ligne), after = JSON.parse(row.Apres || '{}'), before = JSON.parse(row.Avant || '{}');
       if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
       if (!rowMatches(current, after)) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
       actions.push(['UpdateRecord', row.Table_modifiee, Number(row.Ligne), before]); done.push(row.id);
       if (row.Table_modifiee === 'Projets' && SEANCE_COLUMN in before) restoredSeance.set(Number(row.Ligne), Number(before[SEANCE_COLUMN]) || 0);
+      if (row.Table_modifiee === 'Lignes_OPE' && BAILLEUR_COLUMN in before) restoredBailleur.set(Number(row.Ligne), bailleurIdsOf(before[BAILLEUR_COLUMN]));
       if (row.Table_modifiee === 'Projets') slotRanks().forEach(rank => {
         const column = slotColumn(rank);
         if (!(column in before)) return;
@@ -1737,7 +1780,7 @@
           return (restored && restored.has(column) ? restored.get(column) : refListIds(project[column])).includes(Number(row.Ligne));
         }));
       if (stillUsed) { skipped.push({ row, why: 'encore utilisée par un projet' }); return; }
-      actions.push(['RemoveRecord', 'Lignes_OPE', Number(row.Ligne)]); done.push(row.id);
+      actions.push(['RemoveRecord', 'Lignes_OPE', Number(row.Ligne)]); removedLignes.add(Number(row.Ligne)); done.push(row.id);
     });
     // Séances créées par l'import (30/11/2026) : supprimées si personne n'y a touché, qu'aucun projet restant ne les cite, et qu'aucune donnée de la page Instances n'y est saisie ; puis les
     // instances créées avec elles, si plus aucune séance ne s'y rattache.
@@ -1761,6 +1804,16 @@
       const stillUsed = (tables.Suivi_Instance || []).some(seance => !removedSeances.has(Number(seance.id)) && Number(seance.Instance) === Number(row.Ligne));
       if (stillUsed) { skipped.push({ row, why: 'encore utilisée par une séance' }); return; }
       actions.push(['RemoveRecord', 'Instances', Number(row.Ligne)]); done.push(row.id);
+    });
+    // Grands programmes ajoutés par le lot (07/12/2026, « Ajouter MESRI aux Grands programmes ») : supprimés si personne n'y a touché et qu'aucune ligne OPE restante ne le cite (une fois les bailleurs d'avant remis).
+    rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === BAILLEUR_TABLE).forEach(row => {
+      const current = find(BAILLEUR_TABLE, row.Ligne), id = Number(row.Ligne);
+      if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
+      if (!rowMatches(current, JSON.parse(row.Apres || '{}'))) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
+      const stillUsed = (tables.Lignes_OPE || []).some(ligne => !removedLignes.has(Number(ligne.id)) && (restoredBailleur.has(Number(ligne.id)) ? restoredBailleur.get(Number(ligne.id)) : bailleurIdsOf(ligne[BAILLEUR_COLUMN])).includes(id))
+        || (tables.Instance_Points || []).some(point => bailleurIdsOf(point.Grands_programmes).includes(id));
+      if (stillUsed) { skipped.push({ row, why: 'encore utilisé par une ligne OPE' }); return; }
+      actions.push(['RemoveRecord', BAILLEUR_TABLE, id]); done.push(row.id);
     });
     // Lignes ajoutées dans une autre table (détail des dépenses) : supprimées si personne n'y a touché depuis.
     rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === DETAIL_TABLE).forEach(row => {
@@ -1990,7 +2043,7 @@
     const count = list => (list ? list.length : 0);
     const made = result ? {
       projetsCrees: count(result.ajouts.Projets), projetsCompletes: count(result.modifs.Projets), opesCreees: count(result.ajouts.Lignes_OPE), opesCompletees: count(result.modifs.Lignes_OPE),
-      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, bailleursEcrits: plan.counts.bailleursEcrits || 0, seancesCreees: plan.counts.seancesCreees || 0, instancesRattachees: plan.counts.instancesRattachees || 0, textesEcrits: plan.counts.textesEcrits
+      montantsOpes: Array.from(written.values()).reduce((n, item) => n + item.montants.length, 0), reversesEcrits: plan.counts.reversesEcrits, bailleursEcrits: plan.counts.bailleursEcrits || 0, grandsCrees: plan.counts.grandsCrees || 0, grandsAjoutes: plan.grandsAjoutes || [], seancesCreees: plan.counts.seancesCreees || 0, instancesRattachees: plan.counts.instancesRattachees || 0, textesEcrits: plan.counts.textesEcrits
     } : null;
     const items = [], problems = [];
     let clean = 0, montantsVerifies = 0, montantsAbsents = 0;
@@ -2023,7 +2076,7 @@
     ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

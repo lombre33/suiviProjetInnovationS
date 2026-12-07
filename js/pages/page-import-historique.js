@@ -122,7 +122,7 @@
     // Séances (Suivi_Instance) et instances (Instances) : pour rapprocher l'instance et la date de l'export ; une table illisible (null) coupe seulement cette fonction.
     const [projets, lignes, programmes, structures, detail, journal, lots, seances, instanceTypes, grandsProgrammes] = await Promise.all(
       ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE, 'Suivi_Instance', 'Instances', L.BAILLEUR_TABLE].map(readTable));
-    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], Structures: structures || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [] };
+    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], Structures: structures || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [], [L.BAILLEUR_TABLE]: grandsProgrammes || [] };
     state.detail = detail || [];
     state.journal = journal || [];
     state.lots = lots || [];
@@ -1417,10 +1417,48 @@
     const fill = line.isNew || b.write;
     const other = b.e.some(name => L.normalize(name) !== 'innovations') || b.unknown.length > 0;
     const shown = b.e.concat(b.unknown.map(name => name + ' ?')).join(' + ');
-    const unknown = b.unknown.length ? ` « ${b.unknown.join(', ')} » n'est pas dans la table Grands programmes : il n'est pas noté (à y ajouter, puis relire).` : '';
-    const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + unknown : unknown.trim();
+    const unknown = b.unknown.length ? ` « ${b.unknown.join(', ')} » n'est pas dans les Grands programmes : ouvre la case de la ligne pour l'ajouter ou le rattacher à l'un d'eux.` : '';
+    const added = (b.names || []).filter(item => item.state === 'add').map(item => item.name);
+    const via = (b.names || []).filter(item => item.state === 'alias').map(item => `« ${item.raw} » = ${item.name}`);
+    const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + (added.length ? ` ${added.join(', ')} sera ajouté aux Grands programmes à « Écrire ».` : '') + (via.length ? ` Rattaché : ${via.join(' ; ')}.` : '') + unknown : unknown.trim();
     return ` <small class="ih-bail${other ? ' is-other' : ''}${b.unknown.length ? ' is-unknown' : ''}${fill ? ' is-fill' : ''}" title="${esc(title)}">${esc(shown)}</small>`;
   };
+  // Financeur de l'export absent de Grands programmes (07/12/2026, Antoine : « c'est qui le truc de MESRI non noté ? ») : une phrase qui dit QUI et CE QUI MANQUE, et deux gestes, tous deux annulables (Ctrl+Z)
+  // et valables pour TOUTES les lignes OPE de ce financeur : l'ajouter aux Grands programmes (créé à « Écrire »), ou le rattacher à un grand programme de Grist (retenu pour les imports suivants).
+  const CO = () => global.ImportCorrespondances;
+  const bailleurLinesOf = n => { const keys = new Set(); (state.table ? state.table.rows : []).forEach(row => row.lines.forEach(line => { if (line.bailleur && (line.bailleur.names || []).some(item => item.n === n)) keys.add(line.key); })); return keys.size; };
+  function bailleurAskHtml(line) {
+    const b = line && line.bailleur;
+    if (!b || !b.on || !b.names || !state.table || !CO()) return '';
+    const grands = (state.table.ctx.grands && state.table.ctx.grands.list) || [];
+    const linked = item => { const value = state.edits.get(CO().overrideKey('bail', item.n)); return item.state === 'alias' && !!value && value !== CO().FORGET; };
+    return b.names.filter(item => item.state === 'unknown' || item.state === 'add' || linked(item)).map(item => {
+      const lines = plural(bailleurLinesOf(item.n), 'ligne OPE', 'lignes OPE'), name = `<b>${esc(shortLabel(item.raw, 30))}</b>`;
+      if (item.state === 'unknown') {
+        const picks = grands.map(g => [String(g.id), esc(g.name)]);
+        return `<div class="ih-edit-bail" data-ih-bail="${esc(item.n)}"><p class="ih-edit-problem">${name} n'est pas dans les Grands programmes : son bailleur n'est pas noté (${lines} de l'export).</p>`
+          + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-bail-add="${esc(item.n)}" title="Crée « ${esc(item.raw)} » dans la table Grands programmes à « Écrire », puis le note comme bailleur de ${esc(lines)} (annulable avec le lot).">Ajouter ${esc(shortLabel(item.raw, 22))}</button>`
+          + (picks.length ? closedList(`data-ih-bail-set="${esc(item.n)}" aria-label="Rattacher « ${esc(item.raw)} » à un grand programme" title="Le nom « ${esc(item.raw)} » sera reconnu comme ce grand programme, à cet import et aux suivants (colonne « Noms UB Invest » de Grands programmes)."`, picks, null, 'Rattacher à…') : '')
+          + '</div></div>';
+      }
+      const what = item.state === 'add' ? `sera ajouté aux Grands programmes à « Écrire », puis noté sur ${lines}.` : `sera noté comme <b>${esc(item.name)}</b> sur ${lines}, et retenu pour les imports suivants.`;
+      return `<p class="ih-edit-added ih-edit-bail" data-ih-bail="${esc(item.n)}">${name} ${what} <button type="button" class="ih-linkbtn" data-ih-bail-undo="${esc(item.n)}">Annuler</button></p>`;
+    }).join('');
+  }
+  // Le choix d'un financeur : ajouter aux Grands programmes ('add'), le rattacher à un grand programme ('link'), ou revenir en arrière (rien).
+  function chooseBailleur(n, mode, id) {
+    if (!n || !CO()) return;
+    const label = mode === 'add' ? 'financeur à ajouter aux Grands programmes' : mode === 'link' ? 'financeur rattaché à un grand programme' : 'choix du financeur';
+    recordChoices(label, () => {
+      state.edits.delete(L.BAILLEUR_ADD_PREFIX + n); state.edits.delete(CO().overrideKey('bail', n));
+      if (mode === 'add') state.edits.set(L.BAILLEUR_ADD_PREFIX + n, '1');
+      else if (mode === 'link' && id) state.edits.set(CO().overrideKey('bail', n), String(id));
+    });
+    state.ack = false;
+    recompute(); render();
+    if (mode === 'add') flash('Le grand programme sera ajouté à « Écrire » (Ctrl+Z pour annuler).');
+    else if (mode === 'link') flash('Le financeur est rattaché ; la correspondance sera retenue à « Écrire » (Ctrl+Z pour annuler).');
+  }
   function linesTd(row) {
     const chips = row.lines.map(line => {
       const editing = state.editing === line.id;
@@ -1537,7 +1575,7 @@
         + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
-        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');
+        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}`) : '');
       // « Est-ce le même projet ? » (nom différent entre Grist et l'export) : le même tableau de contexte, pour comparer leurs OPE avant de trancher.
       if (cell.kind === 'name' && cell.state === 'conf' && hasGristProject(row)) {
         const same = row.target || state.ctx.projectById.get(Number(row.match.projectId)), project = same ? state.ctx.projects.find(p => p.id === Number(same.id)) : null;
@@ -1574,6 +1612,7 @@
         }
         if (!cell.none && noneBtn) { if (cell.pending === 'type') typeAfter += noneBtn; else extra = (extra || '') + noneBtn; }
       }
+      extra = (extra || '') + bailleurAskHtml(line);
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
@@ -1929,7 +1968,7 @@
     const gaps = (plan.bailleursManquants || []).filter(g => g.name);
     if (!gaps.length) return '';
     const list = gaps.map(g => `« ${esc(g.name)} » (${plural(g.lignes, 'ligne OPE', 'lignes OPE')}, ${plural(g.projets, 'projet écrit', 'projets écrits')})`).join(', ');
-    return `<br><b class="ih-info-inline">ⓘ Bailleur non noté pour ${gaps.length > 1 ? 'ces financeurs' : 'ce financeur'} (l'écriture n'est pas bloquée) :</b> ${list} ${gaps.length > 1 ? 'ne sont pas' : 'n\'est pas'} dans la table Grands programmes. Les projets sont écrits quand même, sans ${gaps.length > 1 ? 'eux' : 'lui'} comme bailleur : ajoute ${gaps.length > 1 ? 'les financeurs' : 'le financeur'} dans Grands programmes, ${gaps.length > 1 ? 'ils seront notés' : 'il sera noté'} au prochain import.`;
+    return `<br><b class="ih-info-inline">ⓘ Bailleur non noté pour ${gaps.length > 1 ? 'ces financeurs' : 'ce financeur'} (l'écriture n'est pas bloquée) :</b> ${list} ${gaps.length > 1 ? 'ne sont pas' : 'n\'est pas'} dans la table Grands programmes. Les projets sont écrits quand même, sans ${gaps.length > 1 ? 'eux' : 'lui'} comme bailleur. Pour ${gaps.length > 1 ? 'les noter' : 'le noter'} : cherche ${gaps.map(g => `« ${esc(g.name)} »`).join(' ou ')} dans le tableau, ouvre sa ligne OPE (case « Structure ») et choisis « Ajouter » ou « Rattacher à… ».`;
   }
   const RECAP_UI = () => global.ImportRecapUI || null;
   function actionsHtml() {
@@ -1944,7 +1983,8 @@
       + tile('rattaches', c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile('typesQualifies', c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile('opesRetirees', c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
-      + tile('correspondances', c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom que l\'export donne à un programme, une structure ou une instance est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
+      + tile('grandsCrees', c.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés', false, 'Financeur de l\'export ajouté à la table Grands programmes pour noter le bailleur des lignes OPE (annulable avec le lot)')
+      + tile('correspondances', c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom que l\'export donne à un programme, une structure, une instance ou un financeur est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
       + tile('programmesRenommes', c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
     const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
     const lines = [
@@ -2260,13 +2300,14 @@
     if (e.bailleursPerdus && e.bailleursPerdus.length) add(`Absents de Grands programmes, non reportés : ${e.bailleursPerdus.map(v => `« ${v} »`).join(', ')}.`, true);
     if (e.bailleursInconnus && e.bailleursInconnus.length) {
       const counted = new Map((e.bailleursManquants || []).map(g => [g.name, g]));
-      add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »${counted.has(v) ? ` (${plural(counted.get(v).lignes, 'ligne OPE', 'lignes OPE')})` : ''}`).join(', ')}. Ajoute-le dans cette table : il sera noté au prochain import.`, true);
+      add(`Financeur absent de Grands programmes, bailleur non noté : ${e.bailleursInconnus.map(v => `« ${v} »${counted.has(v) ? ` (${plural(counted.get(v).lignes, 'ligne OPE', 'lignes OPE')})` : ''}`).join(', ')}. Dans l'import, cherche son nom, ouvre sa ligne OPE et choisis « Ajouter » ou « Rattacher à… ».`, true);
     }
+    if (e.grandsAjoutes && e.grandsAjoutes.length) add(`${plural(e.grandsAjoutes.length, 'grand programme ajouté', 'grands programmes ajoutés')} à la table Grands programmes : ${e.grandsAjoutes.map(v => `« ${v} »`).join(', ')} (bailleur noté sur les lignes OPE écrites).`);
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
     if (e.colonnesCorrespondances && e.colonnesCorrespondances.length) add(`Colonne « Noms UB Invest » créée dans ${e.colonnesCorrespondances.join(', ')} (les correspondances retenues par l'import).`);
-    if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom que l'export donne à un programme, une structure ou une instance est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
+    if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom que l'export donne à un programme, une structure, une instance ou un financeur est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
     if (e.statutsAjoutes && e.statutsAjoutes.length) add(`${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${v} »`).join(', ')}.`);
     if (e.statutsNonAjoutes && e.statutsNonAjoutes.length) add(`Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${v} »`).join(', ')} à la liste de choix du statut du projet (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.`, true);
     if (e.lotError) add(`Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} : ${e.lotError}.`, true);
@@ -2693,7 +2734,7 @@
     const badge = b.error ? (m ? 'Écriture interrompue' : 'Écriture impossible') : b.problems.length ? '⚠ Écrit, à vérifier' : '✓ Écrit';
     const tile = (n, one, many, always) => (n || always ? `<div class="ih-kpi${n ? '' : ' is-zero'}"><b>${n}</b> <span>${n > 1 ? many : one}</span></div>` : '');
     const kpis = m ? tile(m.projetsCrees, 'projet créé', 'projets créés', true) + tile(m.projetsCompletes, 'projet complété', 'projets complétés', true) + tile(m.opesCreees, 'ligne OPE créée', 'lignes OPE créées', true) + tile(m.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées', true)
-      + tile(m.bailleursEcrits, 'bailleur noté', 'bailleurs notés') + tile(m.seancesCreees, 'séance créée', 'séances créées') + tile(m.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(m.reversesEcrits, 'reversé à noté', 'reversés à notés') : '';
+      + tile(m.bailleursEcrits, 'bailleur noté', 'bailleurs notés') + tile(m.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés') + tile(m.seancesCreees, 'séance créée', 'séances créées') + tile(m.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(m.reversesEcrits, 'reversé à noté', 'reversés à notés') : '';
     const check = (ok, html) => `<li class="${ok ? 'is-ok' : 'is-warn'}"><span class="ih-chk" aria-hidden="true">${ok ? '✓' : '⚠'}</span><span>${html}</span></li>`;
     const checks = [];
     if (b.written) checks.push(written.length ? check(false, `Relu depuis Grist : <b>${b.clean} sur ${b.written}</b> projets écrits sont « déjà à jour », <b>${plural(written.length, 'ne l\'est pas', 'ne le sont pas')}</b>.`)
@@ -2767,7 +2808,7 @@
       const aliasColumns = await ensureAliasColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
@@ -3009,6 +3050,7 @@
     const target = event.target;
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onChange(event)) return; // cases, natures et chef de file du bloc « Dans Grist »
     if (global.ImportCorrespondancesUI && global.ImportCorrespondancesUI.onChange(event)) return; // changer la correspondance d'un nom d'export (04/12/2026)
+    if (target.matches && target.matches('[data-ih-bail-set]')) { chooseBailleur(target.getAttribute('data-ih-bail-set'), 'link', target.value); return; } // « Rattacher à… » un financeur absent de Grands programmes (07/12/2026)
     if (target.id === 'ih-bailleur') { // filtre « Financeur » de la barre
       state.bailleurFilter = target.value;
       try { if (state.bailleurFilter) localStorage.setItem(BAILLEUR_FILTER_KEY, state.bailleurFilter); else localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance */ }
@@ -3174,6 +3216,8 @@
     else if (button.hasAttribute('data-ih-bulk-one')) { state.scope = null; state.bulk = null; applyEdit({ single: true }); }
     else if (button.hasAttribute('data-ih-bulk-no')) { state.bulk = null; render(); }
     else if (button.hasAttribute('data-ih-edit-create-structure')) createStructureFromEdit();
+    else if (button.hasAttribute('data-ih-bail-add')) chooseBailleur(button.getAttribute('data-ih-bail-add'), 'add');
+    else if (button.hasAttribute('data-ih-bail-undo')) chooseBailleur(button.getAttribute('data-ih-bail-undo'), 'undo');
     else if (button.hasAttribute('data-ih-inst-none')) noInstance(button.getAttribute('data-ih-inst-none'), true);
     else if (button.hasAttribute('data-ih-inst-some')) noInstance(button.getAttribute('data-ih-inst-some'), false);
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
