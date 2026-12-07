@@ -251,9 +251,11 @@
     const structure = state.view === 'structure';
     const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure UB Invest', 'Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
-    return `<div class="project-filters cg-top" role="search" aria-label="Filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
-      + `<div class="cg-seg" role="group" aria-label="Vue"><span class="cg-seg-lbl">Vue</span>${views}</div>`
-      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur"><span class="cg-seg-lbl">Financeur</span>${seg}</div>`)
+    // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
+    return `<div class="project-filters cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
+      + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
+      + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
+      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
       + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
   }
   function footHtml() {
