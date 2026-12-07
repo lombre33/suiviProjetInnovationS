@@ -2871,6 +2871,32 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // Retient TOUT DE SUITE une correspondance de programme « nom de l'export = programme de Grist » (Contrôle de gestion, 07/12/2026 : « Garder « SPARK-Bordeaux » ») : le choix est déjà au brouillon
+  // (clé `alias|prog|<nom>`), seule la mise à jour de la colonne Noms_UB_Invest de ce programme est écrite (colonne créée au besoin), avec le journal et le lot annulable de « Écrire ».
+  async function keepProgrammeNow(programmeId, exportName) {
+    const id = Number(programmeId), key = global.ImportCorrespondances.overrideKey('prog', L.normalize(exportName)), t = state.table;
+    const op = t && t.correspondances ? t.correspondances.ops.find(item => item.table === 'Programmes' && item.id === id) : null;
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!op) return { ok: false, message: 'Aucune correspondance à retenir pour ce programme.' };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      await ensureAliasColumns({ neededAliases: ['Programmes'] });
+      result = await L.execute({ phase0: [], phase1: [op], phase2: [] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'correspondance de programme', table: 'Programmes' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'correspondance de programme', table: 'Programmes' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Correspondance impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    state.edits.delete(key); state.hist = histEmpty(); scheduleDraft(); await flushDraft();
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Programmes');
+    const message = `✓ Correspondance retenue : « ${exportName} » = « ${(t.ctx.programmeList.find(item => item.id === id) || {}).label || id} » (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
   async function changeLotStatus(actions, message) {
     if (!actions.length) return;
@@ -3438,5 +3464,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

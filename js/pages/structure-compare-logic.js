@@ -55,7 +55,10 @@
     const { IH, ctx, table, versions } = replayed, draftChoices = (replayed.draft && replayed.draft.decisions) || new Map();
     const renamedTo = new Set((table.renames || []).map(item => item.to)); // programmes de Grist que le brouillon renomme comme l'export
     const compactOf = label => IH.normalize(label).replace(/\s+/g, ''); // sans espaces : « KIC Raw Materials » = « KIC RawMaterials »
-    const aliasesOfProgramme = new Map(((table.ctx || ctx).programmeList || []).map(p => [p.id, p.aliasN || []])); // les noms que l'export donne à chaque programme (retenus dans Grist ou posés au brouillon)
+    // Les noms que l'export donne à chaque programme, RETENUS (colonne Noms_UB_Invest de Grist, ou posés au brouillon). Une correspondance seulement déduite (« tous les projets retrouvés sont dans ce programme »)
+    // n'est écrite nulle part : le nom diffère bel et bien dans Grist, c'est un écart à dire (Renommer / Garder), pas un nom retenu.
+    const deducedAliases = new Set(((table.correspondances && table.correspondances.list) || []).filter(m => m.kind === 'prog' && m.source === 'deduit').map(m => `${m.targetId}|${m.n}`));
+    const aliasesOfProgramme = new Map(((table.ctx || ctx).programmeList || []).map(p => [p.id, (p.aliasN || []).filter(n => !deducedAliases.has(`${p.id}|${n}`))]));
 
     // --- Les projets de Grist, leurs familles et leurs lignes OPE ----------------------------------------------------------------------
     const byId = new Map(ctx.projects.map(project => [project.id, project]));
@@ -65,6 +68,7 @@
     const familyOf = root => { const list = [], seen = new Set(); const walk = id => { if (seen.has(id)) return; seen.add(id); list.push(id); (children.get(id) || []).forEach(walk); }; walk(root); return list; };
     const codesOf = id => unique((ctx.slotsByProject.get(id) || []).flatMap(slot => slot.ids)).map(ligneId => ctx.ligneById.get(ligneId)).filter(Boolean)
       .map(ligne => ({ key: IH.opeKey(ligne.N_OPE), code: text(ligne.N_OPE), ligneId: Number(ligne.id), att: num(ligne.Montant_attribue) })).filter(item => item.key);
+    const programmeIdOfProject = id => { const raw = ctx.projectById.get(id); return raw ? refIdOf(raw.Programme) : 0; };
     const programmeOfProject = id => { const raw = ctx.projectById.get(id); const p = raw ? ctx.programmeById.get(refIdOf(raw.Programme)) : null; return p ? p.label : ''; };
     // Les bailleurs notés sur une ligne OPE de Grist (RefList vers Grands_Programmes, ou noms d'une ancienne colonne de choix).
     const bailleurNamesOf = ligne => {
@@ -130,9 +134,15 @@
           const near = found.suggestion;
           // Le même nom à une espace près (« KIC Raw Materials » / « KIC RawMaterials ») : c'est le même programme, écrit autrement, quand le projet y est déjà.
           const sameProgramme = near && compactOf(near.label) === compactOf(node.programme) && (!projectProgramme || projectProgramme === near.label);
+          // Aligné par le projet (07/12/2026, Antoine : « SPARK-Bordeaux » dans Grist, « SPARK » dans l'export, alignés mais dits « inconnus ») : le dossier est RETROUVÉ dans Grist (N° OPE, décision) et le projet
+          // est dans ce programme : le contrôle a déjà aligné les deux noms, c'est le même cas qu'une écriture différente (suffixe, préfixe, nom proche) : renommer, ou garder le nom de Grist (correspondance retenue).
+          // « Inconnu » est réservé à un programme que rien n'aligne.
+          const projectProgrammeId = node.status === 'found' && node.project ? programmeIdOfProject(node.project.id) : 0;
+          const aligned = !sameProgramme && projectProgramme && projectProgrammeId && (!near || near.label === projectProgramme);
           node.programmeGap = sameProgramme
-            ? { kind: 'ecriture', e: node.programme, g: near.label, programmeId: near.id, planned: false }
-            : { kind: 'inconnu', e: node.programme, g: projectProgramme, suggestion: near ? near.label : '', suggestionId: near ? near.id : 0 };
+            ? { kind: 'ecriture', e: node.programme, g: near.label, programmeId: near.id, planned: false, keep: true }
+            : (aligned ? { kind: 'ecriture', e: node.programme, g: projectProgramme, programmeId: projectProgrammeId, planned: false, keep: true, alignedBy: 'projet' }
+              : { kind: 'inconnu', e: node.programme, g: projectProgramme, suggestion: near ? near.label : '', suggestionId: near ? near.id : 0 });
         }
         else if (node.project && projectProgramme && found.item.label !== projectProgramme) node.programmeGap = { kind: 'different', e: found.item.label, g: projectProgramme, suggestion: '' };
         // Même programme, écrit autrement (07/12/2026, Antoine : « « boosters » / « Boosters » : un écart, mais aucune explication, aucun bouton ») : l'import le rapproche déjà (majuscules, accents et
@@ -192,6 +202,21 @@
       if (extra.length) group.nodes[0].extraOpes = extra; // portés par le premier dossier de la famille (les autres ne les répètent pas)
     });
 
+    // Un même nom d'export aligné par ses projets sur PLUSIEURS programmes de Grist : le programme où vont le plus de dossiers est celui de l'export ; les projets des autres sont « Autre programme »
+    // (« Mettre dans … »). Un dossier de ce nom que rien n'aligne (projet absent, à confirmer) prend l'alignement du groupe : « Inconnu » ne reste que pour un programme aligné avec rien.
+    const alignedBy = new Map();
+    nodes.forEach(node => { const gap = node.programmeGap; if (gap && gap.alignedBy === 'projet') { const k = IH.normalize(node.programme); if (!alignedBy.has(k)) alignedBy.set(k, []); alignedBy.get(k).push(node); } });
+    alignedBy.forEach((list, k) => {
+      const tally = new Map();
+      list.forEach(node => tally.set(node.programmeGap.programmeId, (tally.get(node.programmeGap.programmeId) || 0) + 1));
+      const winner = Array.from(tally).sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))[0][0], win = list.find(node => node.programmeGap.programmeId === winner).programmeGap;
+      list.forEach(node => { if (node.programmeGap.programmeId !== winner) node.programmeGap = { kind: 'different', e: win.g, g: node.programmeGap.g, suggestion: '' }; });
+      nodes.forEach(node => {
+        const gap = node.programmeGap;
+        if (gap && gap.kind === 'inconnu' && IH.normalize(node.programme) === k && (!gap.suggestion || gap.suggestion === win.g)) node.programmeGap = { kind: 'ecriture', e: node.programme, g: win.g, programmeId: win.programmeId, planned: false, keep: true, alignedBy: 'groupe' };
+      });
+    });
+
     // Montants attribués de chaque côté : tout ce que Grist porte pour la famille du projet, tout ce que l'export attribue au dossier.
     nodes.forEach(node => {
       node.ubAtt = node.opes.reduce((sum, ope) => sum + ope.att, 0);
@@ -225,19 +250,26 @@
       const gap = node.programmeGap;
       // Renommer un programme de Grist comme l'export : le bouton l'applique TOUT DE SUITE (journal et lot annulable comme « Écrire », sans les autres projets ; Antoine, 07/12/2026 : « pourquoi ce n'est
       // pas appliqué directement ? »). Déjà posé au brouillon (cellule Programme de l'import) : le bouton ne fait que l'appliquer.
-      const renameFix = (from, to, programmeId, planned, how) => {
+      // Deux boutons quand le nom de l'export n'est pas déjà un nom de Grist à la casse près (`keepable`) : « Renommer en « export » » (tout de suite) ou « Garder « nom de Grist » » (la correspondance
+      // « export = Grist » est retenue dans la colonne Noms_UB_Invest de Programmes, tout de suite aussi : les prochains imports ne reposent plus la question). « À la main » seulement sans aucun bouton possible.
+      const aliasKey = to => (global.ImportCorrespondances ? global.ImportCorrespondances.overrideKey('prog', IH.normalize(to)) : `alias|prog|${IH.normalize(to)}`);
+      const renameFix = (from, to, programmeId, planned, how, keepable) => {
         const can = ctx.canRename !== false && !!programmeId;
-        const act = { act: 'rename', immediate: true, applyOnly: !!planned, label: planned ? 'Appliquer le renommage' : `Renommer en « ${to} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
-        add('programme', can ? 'choice' : 'manual', planned ? `Renommage prévu : « ${from} » deviendra « ${to} »` : `Renommer « ${from} » en « ${to} » (comme l'export)`,
-          can ? how : 'La colonne Programme de la table Programmes est une formule : à renommer à la main dans Grist.', '', can ? [act] : []);
+        const act = { act: 'rename', immediate: true, now: 'rename', applyOnly: !!planned, label: planned ? 'Appliquer le renommage' : `Renommer en « ${to} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
+        const keep = keepable && !planned && programmeId ? { act: 'keep', immediate: true, now: 'keep', programmeId: Number(programmeId), exportName: to, label: `Garder « ${from} »`, change: { type: 'edit', id: aliasKey(to), value: String(programmeId) } } : null;
+        const acts = (can ? [act] : []).concat(keep ? [keep] : []);
+        add('programme', acts.length ? 'choice' : 'manual', planned ? `Renommage prévu : « ${from} » deviendra « ${to} »` : `Renommer « ${from} » en « ${to} » (comme l'export)`,
+          can ? how : 'La colonne Programme de la table Programmes est une formule : à renommer à la main dans Grist.' + (keep ? ' Ou garder le nom de Grist : la correspondance est retenue.' : ''), '', acts);
       };
       if (gap && gap.kind === 'inconnu') {
         // Un proche existe : le même bouton que pour une écriture différente (« Renommer en « export » »), appliqué tout de suite. La cellule Programme du projet, déjà corrigée dans l'import, est dite telle quelle.
         if (gap.suggestion && node.progEdited && node.progValue) add('programme', 'choice', `Programme du projet : « ${node.progValue} »`, 'La cellule Programme du projet est déjà corrigée dans l\'import : « Écrire » l\'applique.', '', [], `Programme du projet posé à « ${node.progValue} », à écrire`);
-        else if (gap.suggestion) renameFix(gap.suggestion, gap.e, gap.suggestionId, false, 'Le programme de Grist prend le nom de l\'export, tout de suite (lot annulable dans l\'import). Autre choix : la cellule Programme du projet, dans l\'import.');
+        else if (gap.suggestion) renameFix(gap.suggestion, gap.e, gap.suggestionId, false, 'Le programme de Grist prend le nom de l\'export, tout de suite (lot annulable dans l\'import), ou son nom est gardé et la correspondance retenue. Autre choix : la cellule Programme du projet, dans l\'import.', true);
         else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : à créer dans Programmes, puis relancer l\'import.');
       } else if (gap && gap.kind === 'ecriture') {
-        renameFix(gap.g, gap.e, gap.programmeId, gap.planned, 'Même programme, seule l\'écriture diffère (majuscules, accents…). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; ne rien faire est possible : rien n\'est faux dans les données.');
+        renameFix(gap.g, gap.e, gap.programmeId, gap.planned, gap.keep
+          ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
+          : 'Même programme, seule l\'écriture diffère (majuscules, accents…). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; ne rien faire est possible : rien n\'est faux dans les données.', !!gap.keep);
       } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire à « Écrire »` : '');
       const matched = node.status === 'found';
       node.opes.forEach(ope => {

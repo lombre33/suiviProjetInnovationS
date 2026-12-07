@@ -717,10 +717,14 @@
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
   }
 
-  // Un projet de Grist ne se donne pas à deux dossiers de l'export sans qu'on le confirme (Antoine, 07/12/2026, point 14 : « un projet qui apparaît en triple » : le même projet de Grist, « NanoVectors », se
-  // retrouvait en face de trois dossiers d'UB Invest). Quand UN dossier retrouve le projet par son N° OPE (le lien le plus solide : la ligne OPE est dans ce projet) et que d'autres dossiers, de noms différents,
-  // ne le retrouvent que par un indice plus faible (N° de décision partagé, nom), ceux-là passent à « à confirmer » : « déjà retrouvé par … », avec le choix d'un autre projet ou d'une création. Rien n'est refusé :
-  // confirmer ce projet reste possible (un choix de la personne l'emporte, comme partout). Les dossiers retrouvés tous par N° OPE (un projet de Grist qui porte plusieurs OPE de l'export) ne sont pas touchés.
+  // Un projet de Grist ne se donne pas à deux dossiers de l'export sans qu'on le confirme (Antoine, 07/12/2026, point 14 : « un projet qui apparaît en triple », puis « un projet mal reconnu dans un autre
+  // projet alors qu'il est bien reconnu en dessous comme projet à part entière »). Le « propriétaire » d'un projet de Grist est son propre dossier d'export :
+  //  1) le dossier qui porte EXACTEMENT son nom (« Fab Lab Coh@bit Emploi Etudiant » en face du projet de ce nom) ; tout autre dossier de nom différent qui le retrouve, par n'importe quel indice
+  //     (même par un N° OPE : une OPE rangée dans le mauvais projet), passe à « à confirmer » ;
+  //  2) sans dossier de ce nom : l'unique dossier qui le retrouve par un N° OPE du projet ; les dossiers de noms différents qui ne le retrouvent que par un indice plus faible (N° de décision partagé,
+  //     nom proche) passent à « à confirmer ».
+  // Les dossiers « à confirmer » disent « déjà pris par … », proposent le projet en dernier choix après les projets de nom proche, et la création. Rien n'est refusé : confirmer ce projet reste possible
+  // (un choix de la personne l'emporte, comme partout). Ne sont pas touchés : deux dossiers du même nom (réattribution, prolongation), des dossiers retrouvés tous par N° OPE sans dossier de même nom que le projet.
   function matchAll(entries, ctx) {
     const matches = new Map(entries.map(entry => [entry.key, matchEntry(entry, ctx)]));
     const claims = new Map();
@@ -732,19 +736,24 @@
     });
     claims.forEach((list, projectId) => {
       if (list.length < 2) return;
-      const owners = list.filter(item => item.match.rung === 1 && item.match.status === 'sure');
-      if (owners.length !== 1) return;
-      const owner = owners[0], project = ctx.projects.find(p => p.id === projectId);
+      const project = ctx.projects.find(p => p.id === projectId);
       if (!project) return;
+      const ownName = item => { const n = normalize(item.entry.name); return !!n && (n === project.nName || (!!project.nAcr && n === project.nAcr)); };
+      const named = list.filter(ownName), byOpe = list.filter(item => item.match.rung === 1 && item.match.status === 'sure');
+      let owner, downgrade;
+      if (named.length) { owner = named[0]; downgrade = item => !ownName(item); }
+      else if (byOpe.length === 1) { owner = byOpe[0]; downgrade = item => item !== owner && item.match.rung >= 2 && normalize(item.entry.name) !== normalize(owner.entry.name); }
+      else return;
       list.forEach(item => {
-        if (item === owner || item.match.rung < 2 || normalize(item.entry.name) === normalize(owner.entry.name)) return;
+        if (!downgrade(item) || normalize(item.entry.name) === normalize(owner.entry.name)) return;
         const name = normalize(item.entry.name);
         const others = ctx.projects.filter(p => p.id !== projectId).map(p => Object.assign({ project: p }, nameScore(name, p))).filter(c => c.score >= MIN_CANDIDATE).sort((a, b) => b.score - a.score).slice(0, 2)
           .map(c => candidateOf(c.project, Math.round(c.score * 100) / 100, c.why));
+        const held = item.match.candidates && item.match.candidates.find(c => c.id === projectId);
         matches.set(item.entry.key, Object.assign({}, item.match, {
           status: 'maybe', claimedBy: { key: owner.entry.key, name: owner.entry.name, reason: owner.match.reason },
-          candidates: [candidateOf(project, item.match.candidates && item.match.candidates[0] ? item.match.candidates[0].score : 1, 'déjà retrouvé par un autre dossier')].concat(others),
-          reason: `Déjà pris par « ${owner.entry.name} » : ${owner.match.reason}`
+          candidates: others.concat([candidateOf(project, held ? held.score : 1, 'déjà pris par un autre dossier')]),
+          reason: `Déjà pris par « ${owner.entry.name} » : ${named.length ? 'c\'est le dossier de ce projet (même nom)' : owner.match.reason}`
         }));
       });
     });

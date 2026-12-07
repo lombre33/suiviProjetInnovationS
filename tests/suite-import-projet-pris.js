@@ -51,14 +51,14 @@
       assertEqual(m.single('NLOptics').rung, 2);
     });
 
-    it('`matchAll` : le dossier qui porte la ligne OPE garde le projet ; les deux autres passent à « à confirmer », « déjà pris par … », avec le projet en première piste', function () {
+    it('`matchAll` : le dossier qui porte la ligne OPE garde le projet ; les deux autres passent à « à confirmer », « déjà pris par … », avec le projet en dernier choix', function () {
       const m = pure();
       const owner = m.match('Nouvelles céramiques');
       assertEqual(owner.status, 'sure'); assertEqual(owner.projectId, 1); assertFalse(!!owner.claimedBy);
       ['NanOVEctors_Lysoso', 'NLOptics'].forEach(name => {
         const other = m.match(name);
         assertEqual(other.status, 'maybe', name + ' : à confirmer'); assertEqual(other.claimedBy.name, 'Nouvelles céramiques');
-        assertEqual(other.projectId, 1, 'la piste reste proposée : rien n\'est refusé'); assertEqual(other.candidates[0].id, 1);
+        assertEqual(other.projectId, 1, 'la piste reste proposée : rien n\'est refusé'); assertEqual(other.candidates[other.candidates.length - 1].id, 1, 'le projet pris est proposé en dernier choix');
         assertTrue(other.reason.startsWith('Déjà pris par « Nouvelles céramiques »') && other.reason.length < 110, 'une ligne, qui nomme l\'autre dossier : ' + other.reason);
       });
     });
@@ -86,6 +86,47 @@
       const entry = (key, ope, extra) => Object.assign({ key, name: 'Nouvelles céramiques', opes: [{ key: ope, ope }], decisions: [DECISION] }, extra);
       const twin = L().matchAll([entry('a', 'OPE-NANO'), entry('b', 'OPE-LYS')], ctx);
       assertFalse(!!twin.get('b').claimedBy, 'même nom : même projet');
+    });
+
+    // 07/12/2026 (Antoine, point 14, suite : « un projet mal reconnu dans un autre projet alors qu'il est bien reconnu en dessous comme projet à part entière ») : « Fab Lab Coh@bit » (export) retrouvait
+    // « Fab Lab Coh@bit Emploi Etudiant » (Grist) par son N° OPE, rangé dans ce projet, alors que ce projet est le dossier « Fab Lab Coh@bit Emploi Etudiant » de l'export.
+    const FAB = () => ({
+      rows: [line(1, 'Fab Lab Coh@bit', 'OPE-2023-0015', { Montant_attribue: 328000 }), line(2, 'Fab Lab Coh@bit Emploi Etudiant', 'OPE-EMPLOI', { Montant_attribue: 4000, N_decision: '20250101_1' })].map(row => Object.assign(row, row.Projet === 'Fab Lab Coh@bit' ? { N_decision: '20230101_5' } : {})),
+      projets: [{ id: 1, Acronyme: 'Fab Lab Coh@bit Emploi Etudiant', Projet: 'Fab Lab Coh@bit Emploi Etudiant', Programme: 1, Ligne_OPE: ['L', 1, 2], Type_projet: 'Projet' }],
+      lignes: [{ id: 1, N_OPE: 'OPE-2023-0015', installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 328000 }, { id: 2, N_OPE: 'OPE-EMPLOI', installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 4000 }]
+    });
+    it('un dossier qui porte EXACTEMENT le nom du projet de Grist en est le propriétaire : un autre dossier, même retrouvé par un N° OPE rangé dans ce projet, passe à « à confirmer »', function () {
+      const m = pure(FAB());
+      assertEqual(m.single('Fab Lab Coh@bit').status, 'sure', 'avant : les deux dossiers retrouvaient le même projet, par leur N° OPE');
+      assertEqual(m.single('Fab Lab Coh@bit').rung, 1);
+      const own = m.match('Fab Lab Coh@bit Emploi Etudiant'), other = m.match('Fab Lab Coh@bit');
+      assertEqual(own.status, 'sure'); assertFalse(!!own.claimedBy);
+      assertEqual(other.status, 'maybe'); assertEqual(other.claimedBy.name, 'Fab Lab Coh@bit Emploi Etudiant');
+      assertEqual(other.reason, 'Déjà pris par « Fab Lab Coh@bit Emploi Etudiant » : c\'est le dossier de ce projet (même nom)');
+      assertEqual(other.projectId, 1, 'le projet reste proposé : rien n\'est refusé');
+    });
+
+    it('même règle quand le propriétaire ne retrouve le projet que par son nom (à confirmer) : un dossier de nom différent ne le prend pas pour autant', function () {
+      const fab = FAB();
+      fab.rows = fab.rows.filter(row => row.Projet === 'Fab Lab Coh@bit').concat([line(5, 'Fab Lab Coh@bit Emploi Etudiant', 'OPE-NOUVELLE', { Montant_attribue: 1000, N_decision: '20250101_1' })]);
+      const m = pure(fab);
+      assertEqual(m.match('Fab Lab Coh@bit Emploi Etudiant').status, 'maybe', 'le dossier de même nom est proposé (à confirmer)');
+      assertEqual(m.match('Fab Lab Coh@bit').claimedBy.name, 'Fab Lab Coh@bit Emploi Etudiant');
+    });
+
+    it('le contrôle montre le dossier pris en orange avec « Créer le projet » et « C\'est … » ; le propriétaire reste trouvé ; confirmer ou créer se pose au brouillon', function () {
+      const fab = FAB();
+      const model = control({ rows: fab.rows, projets: fab.projets, lignes: fab.lignes });
+      assertEqual(nodeOf(model, 'Fab Lab Coh@bit Emploi Etudiant').status, 'found');
+      const node = nodeOf(model, 'Fab Lab Coh@bit');
+      assertEqual(node.status, 'probable'); assertEqual(node.claimedBy, 'Fab Lab Coh@bit Emploi Etudiant');
+      assertTrue(node.flags.has('confirm'), 'à confirmer : compté dans les projets à régler');
+      const fix = node.fixes.find(item => item.gap === 'projet');
+      assertEqual(fix.tone, 'choice');
+      assertEqual(fix.acts[0].label, 'Créer le projet');
+      assertTrue(fix.acts.slice(1).every(act => act.label.startsWith('C\'est « ')), fix.acts.map(act => act.label).join(' | '));
+      assertEqual(fix.acts[fix.acts.length - 1].change.patch.projectId, 1, 'le projet pris est le dernier choix');
+      assertFalse(fix.acts.some(act => act.tone === 'manual'));
     });
 
     it('de vrais doublons dans Grist ne donnent jamais trois « trouvé » : trois lignes « NanoVectors » → « plusieurs candidats », rien de rapproché en silence', function () {
