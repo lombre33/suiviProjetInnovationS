@@ -76,10 +76,10 @@ Dans le tableau d'import UB Invest et ses fenêtres (récap, rattachements, sens
 |---|---|---|
 | **Orange** (`--ih-maybe`) | un souci : à confirmer, en erreur, absent de Grist | « À régler », « Fin avant l'ouverture », financeur « MESRI ? » |
 | **Bleu** (`--ih-new`) | une modification : ajout, remplissage, retrait, rattachement | « Modification », « Ajout », case qui sera écrite, ligne qui sera retirée |
-| **Gris ou blanc** (`--ih-same`) | inchangé, conforme, information, mis de côté | case identique, ✓ d'un contrôle, « Plus tard », date d'instance absente de l'export |
+| **Gris ou blanc** (`--ih-same`) | inchangé, conforme, information, mis de côté | case identique, « Plus tard », date d'instance absente de l'export |
 
 Interdits : vert, rouge, violet, jaune, **italique**, et tout style propre à une seule case (un ajout est bleu comme une modification : le mot « Ajout » le dit). Le fond dit l'état, le texte
-et le liseré ne reprennent que ces trois couleurs. Seule exception : le bouton rouge qui **confirme une suppression** (`.ih-cbtn.is-danger`), parce que c'est une action, pas un état.
+et le liseré ne reprennent que ces trois couleurs. Deux exceptions seulement : le bouton rouge qui **confirme une suppression** (`.ih-cbtn.is-danger`), parce que c'est une action, pas un état ; et la **coche verte ✓ « conforme »** de la colonne du milieu du Contrôle de gestion (`.cg-gl.is-ok`, Antoine, 07/12/2026 : « c'était mieux la coche verte »). Dans un tableau à deux côtés, la colonne du milieu n'a **aucun fond propre** : elle prend la couleur de sa ligne (blanc sur blanc, gris sur la ligne de programme).
 Un nouvel état ne crée pas une couleur : il prend l'une des trois. Mise en œuvre : les jetons `--ih-new`, `--ih-maybe`, `--ih-same` de `css/import-historique.css` (`--ih-sure` et `--ih-bad` n'existent plus) ;
 le test `tests/suite-import-couleurs.js` mesure les couleurs calculées de chaque case sur un tableau qui montre tous les états et échoue sur toute autre couleur ou sur un italique.
 

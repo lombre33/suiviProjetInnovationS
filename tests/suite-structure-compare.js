@@ -1313,6 +1313,7 @@
       const out = [], label = el => `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : ''} « ${norm(el.textContent).slice(0, 26)} »`;
       root.querySelectorAll('*').forEach(el => {
         if (!(el.offsetWidth || el.offsetHeight) || /^(SCRIPT|STYLE|SVG|PATH)$/i.test(el.tagName)) return;
+        if (el.matches('.cg-gl.is-ok')) return; // l'unique exception : le ✓ vert « conforme » (Antoine, 07/12/2026)
         const css = getComputedStyle(el);
         if (css.fontStyle === 'italic') out.push(`${label(el)} : italique`);
         if (Array.from(el.childNodes).some(node => node.nodeType === 3 && node.textContent.trim()) && forbiddenHue(hueOf(css.color))) out.push(`${label(el)} : texte ${css.color}`);
@@ -1321,6 +1322,34 @@
       });
       return Array.from(new Set(out));
     };
+
+    // 07/12/2026 (Antoine : « elle reste de la même couleur que le reste de la ligne ») : la colonne du milieu (✓ / ✕ / ≠) n'a AUCUN fond propre ; elle prend celui de sa ligne (blanc sur une ligne blanche, gris sur la ligne de programme, gris sur un détail).
+    it('colonne du milieu de la vue Structure : aucun fond propre, même couleur que le reste de sa ligne (ligne de programme, de projet repliée ou dépliée, détails) ; le ✓ « conforme » est vert', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructure();
+        click(byId('cg-spall'));
+        ['projet kic', 'projet alpha', 'projet beta', 'projet epsilon'].forEach(key => { if (srow(key)) click(srow(key)); });
+        const table = byId('cg-stbl').querySelector('table.cg-split');
+        const effective = cell => { for (let el = cell; el; el = el.parentElement) { const bg = getComputedStyle(el).backgroundColor; if (hueOf(bg) !== null || (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')) return bg; } return 'rgba(255, 255, 255, 1)'; };
+        const rows = Array.from(table.querySelectorAll('tbody > tr')).filter(row => row.querySelector('td.cg-mid') && (row.offsetWidth || row.offsetHeight));
+        assertTrue(rows.length >= 8, 'garde-fou : des lignes de tous les types sont à l\'écran (' + rows.length + ')');
+        const kinds = new Set(rows.map(row => row.className.split(/\s+/).filter(name => /^cg-(prog|main|sd|sw)$/.test(name)).join('')));
+        ['cg-prog', 'cg-main', 'cg-sd'].forEach(kind => assertTrue(kinds.has(kind), 'garde-fou : une ligne « ' + kind + ' » est à l\'écran'));
+        const different = rows.filter(row => { const mid = row.querySelector('td.cg-mid'), first = row.querySelector('td:not(.cg-mid)'); return effective(mid) !== effective(first); }).map(row => row.className + ' : ' + effective(row.querySelector('td.cg-mid')) + ' ≠ ' + effective(row.querySelector('td:not(.cg-mid)')));
+        assertDeepEqual(different, [], 'la colonne du milieu a la couleur de sa ligne');
+        const header = table.querySelector('th.cg-mid');
+        assertTrue(!!header && effective(header) === effective(header.parentElement.querySelector('th:not(.cg-mid)')) || getComputedStyle(header).backgroundColor === 'rgba(0, 0, 0, 0)', 'l\'en-tête du milieu n\'a pas de fond propre non plus');
+        const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, '');
+        const ownBackground = sheet.split('}').map(rule => rule.split('{')).filter(([selector, body]) => body && /cg-mid/.test(selector) && /background/.test(body)).map(([selector]) => selector.trim());
+        assertDeepEqual(ownBackground, [], 'aucune règle de la feuille ne donne un fond à la colonne du milieu');
+        const tick = table.querySelector('.cg-gl.is-ok');
+        assertTrue(!!tick, 'garde-fou : un ✓ « conforme » est à l\'écran');
+        const hue = hueOf(getComputedStyle(tick).color);
+        assertTrue(hue !== null && hue >= 100 && hue <= 170, 'le ✓ « conforme » est vert (teinte ' + hue + ')');
+        unloadPage();
+      });
+    });
 
     it('code couleur : orange = souci, bleu = modification, gris ou blanc = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d\'italique (vue Montants, vue Structure déployée, ligne d\'import prêtée) ; la feuille du contrôle ne nomme aucune de ces couleurs', async function () {
       await withLayout1100(async () => {
@@ -1338,8 +1367,10 @@
         assertDeepEqual(problems, [], 'hors code couleur');
         unloadPage();
         const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, ''); // sans les commentaires
-        const named = ['--success', '--danger', 'italic', '#6d4fc2', 'violet'].filter(word => sheet.includes(word));
-        assertDeepEqual(named, [], 'la feuille du contrôle ne nomme ni vert, ni rouge, ni violet, ni italique');
+        const named = ['--danger', 'italic', '#6d4fc2', 'violet'].filter(word => sheet.includes(word));
+        assertDeepEqual(named, [], 'la feuille du contrôle ne nomme ni rouge, ni violet, ni italique');
+        const greenRules = sheet.split('}').filter(rule => rule.includes('--success')).map(rule => rule.split('{')[0].trim());
+        assertDeepEqual(greenRules, ['.cg-gl.is-ok'], 'le vert n\'existe que pour le ✓ « conforme » (l\'unique exception au code couleur)');
         assertTrue(ub === null || ub instanceof HTMLElement);
       });
     });
