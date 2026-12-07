@@ -80,7 +80,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -90,6 +90,7 @@
   // Repart de zéro (utilisé par les tests ; l'application, elle, ne l'appelle jamais : un rechargement garde le brouillon).
   // `keepColumns` : garde le choix de colonnes retenu dans le navigateur (les tests y simulent le rechargement de la page).
   function resetState(options) {
+    releaseEmbed();
     clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
     try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); if (!(options && options.keepColumns)) localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
@@ -226,6 +227,7 @@
   function recompute() {
     state.table = L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now() });
     scheduleDraft();
+    notifyEmbed();
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -293,7 +295,7 @@
     const direction = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : k === 'y' && !event.shiftKey ? 'redo' : null;
     if (!direction) return;
     const view = $('view-import-historique');
-    if (!view || view.classList.contains('hidden') || state.tab !== 'ubinvest' || state.phase !== 'ready' || state.writing || state.confirmWrite) return;
+    if (!state.embed && (!view || view.classList.contains('hidden')) || state.tab !== 'ubinvest' || state.phase !== 'ready' || state.writing || state.confirmWrite) return;
     const target = event.target;
     if (target && target.matches && target.matches('textarea, [contenteditable="true"], input:not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return;
     event.preventDefault();
@@ -1754,7 +1756,7 @@
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}`}`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -1787,6 +1789,18 @@
     if (!t.plan.actionCount) return t.todo ? `Rien à écrire pour l'instant : ${plural(t.todo, 'projet reste', 'projets restent')} à régler${later}.` : t.later ? `Rien à écrire pour l'instant : ${plural(t.later, 'projet est', 'projets sont')} mis de côté (plus tard).` : 'Rien à écrire : tout est déjà à jour dans Grist.';
     // Écriture partielle (30/11/2026, Antoine : « oui, écriture partielle ») : « Écrire » envoie les projets prêts ; ceux qui restent à régler ne sont pas touchés.
     return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}${later}.` : t.later ? `${plural(t.later, 'projet plus tard ne sera', 'projets plus tard ne seront')} pas écrit${t.later > 1 ? 's' : ''}.` : 'Prêt à écrire.';
+  }
+  // Note de la barre quand la ligne d'un dossier est prêtée à un autre écran : ce que « Écrire » fera de CE dossier (l'écriture, elle, est celle de tout l'import : les projets prêts).
+  function embedNote() {
+    const t = state.table, row = t && state.dossier ? t.rows.find(item => item.key === state.dossier.keys[0]) : null;
+    if (!row) return footNote();
+    const ready = row.anomalies > 0 ? false : (row.state === 'mod' || row.state === 'add'), others = Math.max(0, t.ready - (ready ? 1 : 0));
+    const with$ = others ? ` avec ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : '';
+    if (row.state === 'skip') return 'Écarté : « Écrire » ne l\'écrit pas.';
+    if (row.anomalies > 0 && row.later) return 'Mis de côté (⏱) : « Écrire » ne l\'écrit pas.';
+    if (row.anomalies > 0) return `Ce dossier reste à régler : « Écrire » ne l'écrit pas${others ? `, il écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : ''}.`;
+    if (!ready) return 'À jour : rien à écrire pour ce dossier.';
+    return `Prêt : « Écrire » l'écrit${with$}.`;
   }
   // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
   function historyButtonsHtml() {
@@ -1827,7 +1841,7 @@
       statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
     ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
-    const note = state.flash || footNote();
+    const note = state.flash || (state.embed ? embedNote() : footNote());
     const label = t.ready ? `Écrire ${plural(t.ready, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
       <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${t.ready} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
@@ -2356,7 +2370,9 @@
     if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
     const t = state.table;
     const grid = root.querySelector('.ih-grid'), scrollLeft = grid ? grid.scrollLeft : 0, scrollTop = grid ? grid.scrollTop : 0;
-    root.innerHTML = barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml() + bubbleHtml();
+    // Ligne d'un dossier dans un autre écran (embedRow) : seulement le tableau (une ligne), la barre d'actions, le panneau d'édition et la bulle.
+    root.innerHTML = state.embed ? tableHtml() + actionsHtml() + editPanelHtml() + bubbleHtml()
+      : barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml() + bubbleHtml();
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
     if (global.ImportRattachementsUI) global.ImportRattachementsUI.afterRender(root);
@@ -2379,7 +2395,7 @@
     addJournal: rows => CoreGrist.gristInstance.docApi.applyUserActions(rows.map(row => ['AddRecord', L.JOURNAL_TABLE, null, row])),
     now: () => new Date()
   });
-  function notifyChanged() { try { global.dispatchEvent(new Event('project-created')); } catch (err) { /* aucun écouteur */ } }
+  function notifyChanged() { try { global.dispatchEvent(new Event('project-created')); } catch (err) { /* aucun écouteur */ } notifyEmbed(); }
 
   // Écriture réussie : les lots du tableau passent en « Valide » (photo du contrôle, lien vers le lot du journal annulable).
   async function validateLots(table, result) {
@@ -3088,7 +3104,7 @@
 
   let wired = false;
   function wire() {
-    const root = $('ih-root');
+    const root = rootEl || $('ih-root');
     if (!root || wired === root) return;
     wired = root;
     root.addEventListener('change', onChange);
@@ -3105,6 +3121,7 @@
   }
 
   async function open() {
+    releaseEmbed(); // l'import revient dans sa vue (il pouvait être prêté au Contrôle de gestion)
     state.dossier = null; // une ouverture ordinaire (Alt+Maj+I, menu) montre tout le tableau
     wire(); ensureFileInput(); ensureDetailInput();
     if (global.SuiviApp && typeof global.SuiviApp.showView === 'function') global.SuiviApp.showView('view-import-historique');
@@ -3141,6 +3158,42 @@
     render();
     return true;
   }
+  // La ligne d'un dossier dans un autre écran (Contrôle de gestion, 07/12/2026, Antoine : « afficher sa ligne avec ses valeurs dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») :
+  // le VRAI tableau (mêmes cellules, mêmes panneaux, même brouillon, même Ctrl+Z), filtré sur ce dossier, dans un conteneur de l'écran qui l'accueille. Rien n'est copié : #ih-root est déplacé dans le conteneur
+  // (ses écouteurs le suivent) et rendu à sa vue par releaseEmbed(). L'écran qui l'accueille appelle releaseEmbed() avant de redessiner le conteneur, puis embedRow() de nouveau.
+  // `onChange` est appelé (au plus une fois par tour) quand les choix ou l'écriture changent le tableau.
+  let rootEl = null, embedTimer = null;
+  function notifyEmbed() {
+    if (!state.embed || !state.embed.onChange || embedTimer) return;
+    embedTimer = setTimeout(() => { embedTimer = null; if (state.embed && state.embed.onChange) state.embed.onChange(); }, 0);
+  }
+  function releaseEmbed() {
+    clearTimeout(embedTimer); embedTimer = null;
+    const root = rootEl, view = $('view-import-historique'), e = state.embed;
+    if (root && view && root.parentNode !== view) view.appendChild(root);
+    if (root) root.classList.remove('is-embedded');
+    if (!e) return false;
+    if (e.host && e.host.classList) e.host.classList.remove('ih-embed');
+    Object.assign(state, { filter: e.saved.filter, search: e.saved.search, tab: e.saved.tab, bailleurFilter: e.saved.bailleurFilter, dossier: e.saved.dossier, editing: null, colMenu: null, info: null });
+    state.embed = null;
+    return true;
+  }
+  async function embedRow(host, key, options) {
+    const root = rootEl || $('ih-root'), opts = options || {};
+    if (!host || !root || !key) return false;
+    rootEl = root; wire();
+    if (state.phase !== 'ready') await load();
+    if (state.phase !== 'ready' || !state.table || !host.isConnected || (opts.stillWanted && !opts.stillWanted())) return false; // le conteneur peut avoir été redessiné pendant la lecture
+    const row = state.table.rows.find(item => item.key === key);
+    if (!row) return false;
+    if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, bailleurFilter: state.bailleurFilter, dossier: state.dossier } };
+    state.embed.host = host; state.embed.onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
+    state.dossier = { keys: [row.key], label: opts.label || row.entry.name, back: null, backLabel: '' };
+    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.bailleurFilter = ''; state.editing = null; state.colMenu = null; state.info = null;
+    host.classList.add('ih-embed'); host.appendChild(root); root.classList.add('is-embedded');
+    render();
+    return true;
+  }
   // Ouvre l'import sur un dossier précis (Contrôle de gestion, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau, filtré sur ce
   // dossier, avec toutes ses actions ; « Tout afficher » rend le tableau entier, « ← Contrôle de gestion » revient là d'où l'on vient. Le pied de page et « Écrire » restent ceux de tout l'import.
   async function openOnDossier(keys, options) {
@@ -3155,5 +3208,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
