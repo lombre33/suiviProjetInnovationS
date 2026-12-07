@@ -1,27 +1,46 @@
-/* Page « OPE » (js/pages/page-ope.js) : le type de chaque ligne OPE. Guide d'interface : 5 tailles de police (11, 12, 12,5, 13, 16), pas de couleur décorative, un seul bouton principal. */
-.opg-band { gap:8px; margin-bottom:12px; }
-/* La recherche cède de la place aux puces et à « Valider » (police plus large : la barre reste sur une ligne) ; kanban.css lui impose 220 px de minimum. */
-.opg-band .filter-search { flex:1 1 160px; min-width:140px; max-width:260px; }
+/* Page « OPE » (js/pages/page-ope.js) : le type de chaque ligne OPE, son programme, son financeur, son % consommé. Guide d'interface : 4 tailles de police (11, 12, 12,5, 13), pas de couleur décorative, un seul bouton principal.
+   Largeur (Antoine, 07/12 : « prends de la largeur, et du scroll horizontal si besoin ») : les colonnes gardent leur largeur, la carte défile de côté sous 1 040 px au lieu d'écraser les colonnes. */
+.opg-band { gap:8px; margin-bottom:12px; padding:10px 12px; }
+/* La recherche cède de la place aux onglets et à la bascule Financeur (police plus large : la barre reste sur une ligne) ; kanban.css lui impose 220 px de minimum. */
+.opg-band .filter-search { flex:1 1 130px; min-width:110px; max-width:240px; }
 .opg-band .filter-search input { width:100%; min-width:0; text-overflow:ellipsis; }
-.opg-chip { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-sp { flex:1; }
+.opg-tabs { display:inline-flex; gap:2px; height:36px; padding:3px; border-radius:999px; background:var(--surface-sunken); flex:none; box-sizing:border-box; }
+.opg-tab { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 8px; border:0; border-radius:999px; background:transparent; color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
+.opg-tab:hover { color:var(--text); }
+.opg-tab b { font-weight:800; }
+.opg-tab.is-warn { color:var(--warning); }
+.opg-tab.is-on { background:var(--accent); color:#fff; }
+.opg-tab.is-on.is-warn { background:var(--warning); }
+.opg-chip { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; flex:none; cursor:pointer; }
 .opg-chip b { font-weight:800; }
-.opg-chip .ope-ty { margin:0; }
 .opg-chip:hover { border-color:var(--border-strong); }
 .opg-chip.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
-.opg-chip.is-warn { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning); }
-.opg-sp { flex:1; }
-.opg-helpwrap { position:relative; display:inline-flex; }
-.opg-q { width:24px; height:24px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
-.opg-pop { position:absolute; right:0; top:32px; z-index:5; width:380px; display:grid; gap:8px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); font-size:12px; font-weight:600; color:var(--text-muted); }
+.opg-q { width:20px; height:20px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:11px; font-weight:800; cursor:pointer; text-transform:none; letter-spacing:0; }
+/* Les deux petites fenêtres de l'en-tête sont posées par rapport à l'écran (la carte défile de côté et les couperait). */
+.opg-pop, .opg-pgpop { position:fixed; z-index:30; display:grid; gap:8px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); font-size:12px; font-weight:600; color:var(--text-muted); text-transform:none; letter-spacing:0; }
+.opg-pop { width:380px; max-width:calc(100vw - 16px); }
 .opg-pop > div { display:grid; grid-template-columns:92px minmax(0,1fr); }
 .opg-pop b { color:var(--text); font-weight:800; }
+.opg-pgpop { width:208px; gap:4px; padding:8px; font-size:12.5px; color:var(--text); }
+.opg-pgpop label { display:flex; align-items:center; gap:8px; min-height:28px; padding:0 8px; border-radius:8px; cursor:pointer; }
+.opg-pgpop label:hover { background:var(--surface-sunken); }
+.opg-pgpop .opg-lk { padding:4px 8px; font-size:12.5px; }
 .opg-bulk { height:32px; padding:0 16px; border:0; border-radius:999px; background:var(--accent); color:#fff; font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }
-.opg-bulk:hover:not(:disabled) { background:var(--accent-hover); }
-.opg-bulk:disabled { background:var(--surface-sunken); color:var(--text-muted); cursor:not-allowed; }
-.opg-chip:focus-visible, .opg-q:focus-visible, .opg-bulk:focus-visible, .opg-sg:focus-visible, .opg-ok:focus-visible, .opg-lk:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.opg-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow-card); }
-.opg-rg { display:grid; grid-template-columns:28px 148px minmax(0,1fr) 96px 84px 272px 96px 76px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
+.opg-bulk:hover { background:var(--accent-hover); }
+.opg-btn { height:28px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
+.opg-btn:hover { border-color:var(--border-strong); }
+.opg-btn.is-danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+.opg-btn.is-danger:hover { filter:brightness(.92); }
+.opg-chip:focus-visible, .opg-tab:focus-visible, .opg-q:focus-visible, .opg-bulk:focus-visible, .opg-btn:focus-visible, .opg-sg:focus-visible, .opg-ok:focus-visible, .opg-lk:focus-visible, .opg-hb:focus-visible, .opg-pc:focus-visible, .opg-tr:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.opg-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); overflow-x:auto; overflow-y:hidden; box-shadow:var(--shadow-card); }
+/* Colonnes : case · N° OPE · Projets (la seule qui s'étire) · Programme · Début · Fin · % consommé · Type (3 pictogrammes) · Pourquoi / Reversé à · actions. */
+.opg-rg { display:grid; grid-template-columns:24px 136px minmax(128px,1fr) 108px 88px 80px 76px 100px 100px 96px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
+.opg-hd, .opg-rw { min-width:1040px; }
 .opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
+.opg-hc { display:inline-flex; align-items:center; gap:2px; position:relative; }
+.opg-hb { display:inline-flex; align-items:center; gap:4px; padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
+.opg-hb:hover, .opg-hb.is-on { color:var(--accent); }
 .opg-rw { border-bottom:1px solid var(--surface-sunken); }
 .opg-rw:last-child { border-bottom:0; }
 .opg-rw:hover { background:#f9fafc; }
@@ -34,24 +53,56 @@
 .opg-lk:hover { text-decoration:underline; }
 .opg-nm { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .opg-pj { min-width:0; }
+.opg-pg { display:flex; flex-direction:column; min-width:0; color:var(--text-muted); font-size:12px; font-weight:600; line-height:1.3; }
 .opg-dim { color:var(--text-muted); font-size:12px; font-weight:600; }
 .opg-dt { display:flex; flex-direction:column; justify-content:center; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3; }
 .opg-dt small { color:var(--text-muted); font-size:12px; font-weight:600; }
 .opg-dt small span { white-space:nowrap; }
 .opg-dt .opg-dim { font-size:13px; }
+/* % consommé : le pourcentage (règle du Dashboard) et une fine barre ; orange quand le consommé dépasse l'attribué. */
+.opg-pc { display:grid; gap:4px; width:100%; padding:4px 0; border:0; border-radius:6px; background:transparent; color:var(--text); font:inherit; font-size:13px; font-weight:700; font-variant-numeric:tabular-nums; text-align:left; cursor:pointer; }
+.opg-pc:hover { background:var(--surface-sunken); }
+.opg-pc.is-none { color:var(--text-muted); font-weight:600; cursor:default; }
+.opg-pc.is-none:hover { background:transparent; }
+.opg-tk { display:block; height:4px; border-radius:999px; background:var(--accent-soft-border); overflow:hidden; }
+.opg-tk i { display:block; height:100%; border-radius:999px; background:var(--accent); }
+.opg-pc.is-over { color:var(--warning); }
+.opg-pc.is-over .opg-tk { background:var(--warning-soft-border); }
+.opg-pc.is-over .opg-tk i { background:var(--warning); }
 .opg-seg { display:flex; gap:4px; }
-.opg-sg { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 6px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
-.opg-sg .ope-ty { margin:0; width:14px; height:14px; color:inherit; }
-.opg-sg .ope-ty svg { width:14px; height:14px; }
+.opg-sg { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-width:30px; height:28px; padding:0 6px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); cursor:pointer; }
 .opg-sg:hover { border-color:var(--text-faint); }
 .opg-sg.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
 .opg-sg.is-prop { border:1px dashed var(--accent); color:var(--accent); }
+.opg-wy { display:flex; flex-direction:column; justify-content:center; gap:2px; min-width:0; }
 .opg-why { display:inline-flex; align-items:center; color:var(--text-muted); font-size:12px; font-weight:600; }
 .opg-dot { width:8px; height:8px; margin-right:8px; border-radius:999px; background:var(--warning); flex:none; }
-.opg-ok { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-rv { display:flex; flex-wrap:wrap; gap:2px 6px; min-width:0; }
+.opg-sm, .opg-tg { min-width:0; font-size:12.5px; font-weight:700; overflow-wrap:anywhere; }
+.opg-tg { color:var(--text); }
+.opg-rv > :not(:last-child)::after { content:','; color:var(--text-muted); }
+.opg-ok { height:28px; padding:0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
 .opg-ok:hover { border-color:var(--accent); }
-.opg-det { display:grid; gap:4px; padding:0 16px 12px 208px; }
+.opg-act { display:flex; align-items:center; justify-content:flex-end; gap:4px; }
+/* La poubelle se montre au survol de la ligne, au clavier, et en permanence sur une ligne vide (celle qu'on est venu supprimer). */
+.opg-tr { display:inline-flex; align-items:center; justify-content:center; flex:none; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:999px; background:transparent; color:var(--text-faint); cursor:pointer; }
+.opg-rw:hover .opg-tr, .opg-tr:focus-visible, .opg-tr.is-show { color:var(--text-muted); border-color:var(--border); background:var(--surface); }
+.opg-tr:hover { color:var(--danger); border-color:var(--danger-soft-border); }
+.opg-det { display:grid; gap:4px; padding:0 16px 12px 192px; }
 .opg-det > div { display:flex; gap:12px; align-items:baseline; }
+/* Panneaux sous une ligne (montants, refus, confirmation) : une liste « sujet · constat », les boutons à droite. */
+.opg-pn { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 16px 12px 48px; padding:12px; border-radius:12px; border:1px solid var(--border); background:var(--surface-sunken); }
+.opg-pn.is-warn { background:var(--warning-soft); border-color:var(--warning-soft-border); }
+.opg-pn.is-danger { background:var(--danger-soft); border-color:var(--danger-soft-border); }
+.opg-pn ul { display:grid; flex:1 1 300px; gap:4px; margin:0; padding:0; list-style:none; }
+.opg-pn li { display:flex; gap:8px; font-size:12.5px; font-weight:600; }
+.opg-pn li > span:first-child { flex:none; width:76px; color:var(--text-muted); }
+.opg-pn li b { font-weight:800; }
 .opg-empty, .opg-state { padding:24px 16px; color:var(--text-muted); font-size:13px; font-weight:600; }
+/* Barre du bas (comme « Écrire » dans l'import) : l'action sur les lignes cochées, toujours à portée de main. */
+.opg-bar { position:sticky; bottom:12px; z-index:7; display:flex; align-items:center; gap:12px; margin-top:12px; padding:8px 8px 8px 16px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); box-shadow:var(--shadow-float); }
+.opg-bt { flex:1; min-width:0; color:var(--text-muted); font-size:12.5px; font-weight:600; }
+.opg-bar .opg-btn { height:32px; padding:0 16px; }
 .opg-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border-radius:999px; background:var(--text); color:#fff; font-size:13px; font-weight:600; box-shadow:var(--shadow-float); }
+.opg-toast.has-bar { bottom:84px; }
 .opg-toast button { height:28px; padding:0 12px; border:0; border-radius:999px; background:#fff; color:var(--text); font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }
