@@ -27,14 +27,15 @@
   const FILTERS = [['all', 'Tous'], ['todo', 'À régler'], ['later', 'Plus tard'], ['rat', 'Rattachements'], ['mod', 'Modifications'], ['add', 'Ajouts'], ['same', 'Inchangés'], ['skip', 'Écartés']];
   const ROW_LABEL = { add: 'Ajout', mod: 'Modification', same: 'Inchangé', tbd: 'À confirmer', skip: 'Écarté' };
   const ROW_CLASS = { add: 'is-add', mod: 'is-mod', same: 'is-same', tbd: 'is-bad', skip: 'is-skip' };
-  // Les dates de l'import (07/12/2026, Antoine : « il y a 3 dates de début et il faut clarifier à chaque fois, en haut de la colonne, de laquelle on parle ») : 1) la date de l'INSTANCE qui a validé le projet,
-  // date de début par défaut (colonne Instance) ; 2) « Début projet » = `Date_debut_Projet` de Grist, stockée, en info ; 3) « OPE créée » = la date de création de l'OPE dans UB Invest, souvent différente de
-  // celle de l'instance, à garder. La colonne « Début projet » met 2) en face de 3). Fin (07/12/2026) : seule « Fin de l'OPE » (UB Invest) compte pour l'import ; ni la fin opérationnelle du projet ni la date limite de financement ne sont écrites.
+  // Les dates de l'import (07/12/2026, Antoine, règle définitive après deux essais jugés « pas clairs du tout » : « date début projet (opérationnel) : on s'en contre-fout, jamais traité par notre widget ;
+  // date début : récupérer sur l'instance ; date d'ouverture de l'OPE : stockée dans la table OPE »). Trois dates, trois noms, jamais un autre : « Début (instance) » (la date de la séance rattachée, une
+  // information : aucun choix, aucune fenêtre), « Ouverture OPE » (UB Invest, écrite dans `Lignes_OPE`, colonne facultative) et « Fin OPE » (UB Invest, écrite dans `Lignes_OPE`). `Projets.Date_debut_Projet`,
+  // `Date_de_fin_Projet` et `Date_limite_financement` ne sont jamais écrites par l'import ; la date limite se voit dans une colonne facultative.
   const DATE_WORDS = {
-    start: { head: 'Début projet', grist: 'Début projet (Grist)', exp: 'OPE créée (UB Invest)', alt: 'OPE créée', help: 'Début projet : la date de début du projet stockée dans Grist (info). En dessous, en orange : la date de création de l\'OPE dans UB Invest. La date qui compte par défaut est celle de l\'instance rattachée (colonne Instance).' },
-    end: { head: 'Fin de l\'OPE', grist: 'Fin de l\'OPE dans Grist', exp: 'Fin de l\'OPE (UB Invest)', alt: 'fin OPE', help: 'Fin de l\'OPE : la date d\'UB Invest, la seule que l\'import écrit (sur la ligne OPE). La date limite de financement de la fiche projet n\'est jamais modifiée par l\'import : elle s\'affiche dans la colonne facultative « Date limite de financement ». La fin opérationnelle du projet n\'est pas prise en compte.' }
+    start: { head: 'Début (instance)', help: 'Début (instance) : la date de la séance d\'instance rattachée au projet (colonne Instance), son début. Rien à choisir ici : pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (le début opérationnel).' },
+    end: { head: 'Fin OPE', help: 'Fin OPE : la date de fin de l\'OPE dans UB Invest, la seule fin que l\'import écrit (sur la ligne OPE). La date limite de financement de la fiche projet n\'est jamais modifiée : elle s\'affiche dans la colonne facultative « Date limite de financement ». La fin opérationnelle du projet n\'est pas prise en compte.' }
   };
-  const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début projet'], ['end', 'Fin de l\'OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
+  const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début (instance)'], ['end', 'Fin OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
   // La colonne « Instance » n'apparaît que quand l'export donne une instance (un export d'avant n'a pas la colonne : le tableau reste comme avant).
   const activeColumns = () => COLUMNS.filter(([kind]) => kind !== 'inst' || !!(state.table && state.table.instance && state.table.instance.shown));
   const TABLE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -58,7 +59,8 @@
     ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
     ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après l\'export, et ce qui sera noté sur la ligne OPE.'],
     ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.'],
-    ['limit', 'Date limite de financement', 190, 'La date limite saisie dans la fiche projet : l\'import ne la modifie jamais. Elle diffère de la fin de l\'OPE (colonne « Fin de l\'OPE »), notamment en cas de renouvellement.']
+    ['open', 'Ouverture OPE', 150, 'La date d\'ouverture de chaque OPE dans UB Invest, qui sera écrite dans « Date d\'ouverture de l\'OPE » de la ligne OPE (Lignes_OPE).'],
+    ['limit', 'Date limite de financement', 190, 'La date limite saisie dans la fiche projet : l\'import ne la modifie jamais. Elle diffère de la fin de l\'OPE (colonne « Fin OPE »), notamment en cas de renouvellement.']
   ];
   const LINES_WIDTH = 340; // « Lignes OPE · structure » garde une largeur confortable quand des colonnes facultatives font défiler le tableau (852 px = colonnes fixes, 980 avec Instance)
   const EXTRA_IDS = new Set(EXTRA_COLUMNS.map(item => item[0]));
@@ -885,13 +887,23 @@
         status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur de l\'export ; déjà noté sur la ligne OPE ou rien à noter.'
       };
     }
+    // Ouverture OPE (07/12/2026, Antoine : « date ouverture OPE : stockée dans la table OPE ») : la date d'ouverture de chaque OPE dans UB Invest, écrite dans `Lignes_OPE.Date_ouverture_OPE` ; ce n'est ni le début du projet ni la création de la fiche.
+    if (id === 'open') {
+      const shown = row.lines.filter(line => line.opening && line.opening.e);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucune date d\'ouverture dans l\'export.' };
+      const write = shown.some(line => line.opening.e !== line.opening.g);
+      return {
+        empty: false, write, html: shown.map(line => `${opeTag(row, line)}${esc(dateFr(line.opening.e))}${line.opening.g && line.opening.g !== line.opening.e ? ` <small>avant : ${esc(dateFr(line.opening.g))}</small>` : ''}`).join('<br>'),
+        status: write ? 'Sera écrite dans « Date d\'ouverture de l\'OPE » de la ligne OPE.' : 'Déjà dans la ligne OPE, identique.'
+      };
+    }
     // Date limite de financement (07/12/2026, Antoine : « garder les deux dates et parfois pouvoir les afficher ») : celle de la fiche projet de Grist, à voir, jamais écrite par l'import.
     if (id === 'limit') {
       const project = row.target || (row.match && row.match.projectId ? state.ctx.projectById.get(Number(row.match.projectId)) : null), limit = row.cells.end && row.cells.end.limit, ope = row.cells.end && row.cells.end.v;
       const status = 'Saisie dans la fiche projet : l\'import ne la modifie jamais.';
       if (!project) return { empty: true, html: FAINT, write: false, status: 'Projet pas encore dans Grist : pas de date limite.' };
       if (!limit) return { empty: true, html: FAINT, write: false, status: 'Aucune date limite de financement dans la fiche projet. ' + status };
-      return { empty: false, write: false, html: `${esc(dateFr(limit))}${ope && ope !== limit ? ` <small>fin de l'OPE ${esc(dateFr(ope))}</small>` : ''}`, status };
+      return { empty: false, write: false, html: `${esc(dateFr(limit))}${ope && ope !== limit ? ` <small>Fin OPE ${esc(dateFr(ope))}</small>` : ''}`, status };
     }
     // Montants : l'attribué et le consommé / disponible de chaque OPE, tels que l'export les donne.
     const amt = row.lines.filter(line => line.amounts && Object.keys(line.amounts).some(k => k !== 'conflict' && line.amounts[k] != null));
@@ -900,7 +912,7 @@
     const changed = row.lines.filter(line => amountIndex && amountIndex.has(row.key + '|' + line.ope));
     return {
       empty: false, write: written && changed.length > 0,
-      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}${a.Date_fin_OPE != null ? ` · fin de l'OPE ${dayFr(a.Date_fin_OPE)}` : ''}`; }).join('<br>'),
+      html: amt.map(line => { const a = line.amounts; return `${opeTag(row, line)}attribué ${fmt(a.Montant_attribue)} · consommé AE ${fmt(a.Consomme_AE)} / CP ${fmt(a[L.CP_COLUMN])} · disponible AE ${fmt(a.Disponible_AE)} / CP ${fmt(a.Disponible_CP)}${a.Date_fin_OPE != null ? ` · Fin OPE ${dayFr(a.Date_fin_OPE)}` : ''}`; }).join('<br>'),
       status: written && changed.length ? `Change dans Lignes_OPE : ${changed.map(line => `${line.ope} (${amountIndex.get(row.key + '|' + line.ope).changes.map(c => c.label).join(', ')})`).join(' ; ')}.` : 'Montants déjà identiques dans Lignes_OPE, ou projet pas écrit.'
     };
   }
@@ -1155,8 +1167,8 @@
       return '<span class="v ih-faint">—</span>';
     }
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
-    if (cell.info && cell.differs) html += `<small class="src" title="Fin de l'OPE d'avant dans Grist, remplacée par celle d'UB Invest quand tu écris">avant : ${esc(shownValue(cell.kind, cell.g))}</small>`;
-    if (cell.state === 'conf') html += `<small class="alt">${esc(DATE_WORDS[cell.kind] ? DATE_WORDS[cell.kind].alt : 'export')} : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
+    if (cell.info && cell.differs) html += `<small class="src" title="Fin OPE d'avant dans Grist, remplacée par celle d'UB Invest quand tu écris">avant : ${esc(shownValue(cell.kind, cell.g))}</small>`;
+    if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
     if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
@@ -1164,12 +1176,15 @@
   }
   // 03/12/2026 : plusieurs lignes réattribuées / prolongées de même nom, l'export donne plusieurs décisions : l'instance de CETTE ligne n'est pas devinée (rien n'est proposé).
   const instanceAmbiguous = cell => { const m = cell.kind === 'inst' ? instanceInfoOf(cell) : null; return !!(m && m.ambiguous); };
-  const endTitle = cell => (cell.state === 'bad' ? 'Fin avant le début : corrige le début (la fin d\'UB Invest ne se modifie pas ici). ' : '') + `Fin de l'OPE (UB Invest) : ${cell.e == null ? '(vide)' : shownValue('end', cell.e)} · Fin de l'OPE dans Grist : ${cell.g == null ? '(vide)' : shownValue('end', cell.g)}`
+  const endTitle = cell => (cell.state === 'bad' ? 'Fin avant l\'ouverture de l\'OPE : la donnée est à corriger dans UB Invest (elle ne se modifie pas ici). ' : '') + `Fin OPE (UB Invest) : ${cell.e == null ? '(vide)' : shownValue('end', cell.e)} · Fin OPE dans Grist : ${cell.g == null ? '(vide)' : shownValue('end', cell.g)}`
     + (cell.limit ? ` · Date limite de financement (fiche projet) : ${shownValue('end', cell.limit)}` : '') + ' · L\'import n\'écrit que la fin de l\'OPE, jamais la date limite de financement ni la fin du projet.';
-  const cellTitle = cell => (cell.info ? endTitle(cell) : cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
+  // Début (instance) : la date de la séance rattachée ; rien à choisir (la case n'est pas cliquable), pour la changer on change l'instance.
+  const startTitle = cell => (cell.v ? `Début (instance) : ${shownValue('start', cell.v)} · date de la séance d'instance rattachée (${cell.instance}).` : 'Début (instance) : aucune instance rattachée, donc pas de date de début.')
+    + ' Pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (début opérationnel du projet).';
+  const cellTitle = cell => (cell.kind === 'start' ? startTitle(cell) : cell.info ? endTitle(cell) : cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
     : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même nom : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
     : cellTitleBase(cell));
-  const cellTitleBase = cell => `${DATE_WORDS[cell.kind] ? DATE_WORDS[cell.kind].grist : 'Grist'} : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · ${DATE_WORDS[cell.kind] ? DATE_WORDS[cell.kind].exp : 'Export'} : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
+  const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
     + (cell.via ? ` · L'export dit « ${cell.via} » : correspondance retenue (menu ⋯ Outils › Correspondances)` : '')
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
@@ -1245,7 +1260,7 @@
     const guess = shown && !(d.mode === 'child' && d.parentId) ? L.guessParent(row, state.ctx) : null;
     const lead = d.mode === 'child' && d.parentId ? String(d.parentId) : (guess ? String(guess.id) : (row.match.projectId ? String(row.match.projectId) : (row.sameName && row.sameName[0] ? String(row.sameName[0].id) : null)));
     const all = state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${p.typeTag ? ' · ' + esc(p.typeTag) : ''}`]);
-    const why = guess ? ` Proposé : le plus ancien des projets semblables${guess.start ? ` (début le ${dateFr(guess.start)})` : ''}. La liste permet d'en choisir un autre.` : '';
+    const why = guess ? ` Proposé : le plus ancien des projets semblables. La liste permet d'en choisir un autre.` : '';
     return `<div class="ih-edit-child"${shown ? '' : ' hidden'}><p class="ih-edit-sub">Projet parent</p><p class="ih-edit-note">La nouvelle ligne est créée à part, reliée à ce projet (colonne « Projet parent »). Le projet de Grist n'est pas modifié.${why}</p>`
       + closedList(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|parent" data-ih-type="parent" data-ih-row="${esc(row.key)}" aria-label="Projet parent"`, all, lead && all.some(([value]) => value === lead) ? lead : null, `Choisir le projet parent (${all.length})…`) + '</div>';
   }
@@ -1393,8 +1408,9 @@
     const who = structureShown(r.g || r.e);
     return ` <small class="ih-rev${r.write ? ' is-fill' : ''}" title="${esc(r.write ? `Ligne de reversement : l'export cite le partenaire « ${who} », qui sera écrit dans « Reversé à » (« Installé chez » n'est pas touchée).` : `Ligne de reversement : installée chez ${line.cell.v || '—'}, reversée à « ${who} ».`)}">→ ${esc(shortLabel(who, 36))}</small>`;
   };
-  // Bailleur de la ligne OPE (30/11/2026) : dans la même ligne que le N° OPE (la hauteur de la puce ne change pas). InnovationS en discret ; tout autre financeur (Idex…) ressort ; en bleu
-  // quand il sera écrit sur la ligne OPE (nouvelle ligne, ou bailleur qui manque à Grist).
+  // Bailleur de la ligne OPE (30/11/2026) : dans la même ligne que le N° OPE (la hauteur de la puce ne change pas). InnovationS en gris discret ; tout autre financeur connu (Idex…) en gris soutenu, SANS orange
+  // (07/12/2026, Antoine : « le orange est réservé aux erreurs ») ; orange seulement pour un financeur absent de Grands programmes (« MESRI ? ») ; liseré bleu quand il sera écrit sur la ligne OPE
+  // (nouvelle ligne, ou bailleur qui manque à Grist).
   const bailleurTag = line => {
     const b = line.bailleur;
     if (!b || !b.on || (!b.e.length && !b.unknown.length)) return '';
@@ -1403,7 +1419,7 @@
     const shown = b.e.concat(b.unknown.map(name => name + ' ?')).join(' + ');
     const unknown = b.unknown.length ? ` « ${b.unknown.join(', ')} » n'est pas dans la table Grands programmes : il n'est pas noté (à y ajouter, puis relire).` : '';
     const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + unknown : unknown.trim();
-    return ` <small class="ih-bail${other ? ' is-other' : ''}${fill ? ' is-fill' : ''}" title="${esc(title)}">${esc(shown)}</small>`;
+    return ` <small class="ih-bail${other ? ' is-other' : ''}${b.unknown.length ? ' is-unknown' : ''}${fill ? ' is-fill' : ''}" title="${esc(title)}">${esc(shown)}</small>`;
   };
   function linesTd(row) {
     const chips = row.lines.map(line => {
@@ -1436,31 +1452,6 @@
       for (const line of row.lines) if (line.id === id) return line.conflict && !line.conflict.resolved ? { kind: 'conflict', row, line } : { kind: 'cell', row, cell: line.cell, line };
     }
     return null;
-  }
-  // 03/12/2026 (Antoine : « dans la modale, rajouter la date de l'instance rattachée, ça m'aidera à arbitrer ») : pour arbitrer le début ou la fin d'un projet, la séance d'instance qui lui est
-  // rattachée dans Grist (type, numéro, date) ; à défaut, ce que l'export dit de l'instance. Une seule ligne de plus, et seulement quand il y a quelque chose à dire.
-  function instanceFact(row) {
-    const I = state.ctx && state.ctx.instance;
-    if (!I || !I.on || !row.cells.inst) return '';
-    const seance = row.cells.inst.g ? I.seanceByLabel.get(row.cells.inst.g) : null, m = row.inst;
-    const describe = s => { const type = I.typeById.get(s.typeId); return `${esc(type ? type.name : 'Instance')}${s.num ? ` #${esc(s.num)}` : ''} · <b>${esc(s.date ? dateFr(s.date) : '—')}</b>`; };
-    if (seance) {
-      const other = m && m.ofOrigin ? ` <small>(l'export cite ${esc(m.ofOrigin.name)} · ${esc(dateFr(m.ofOrigin.date))} : la décision du dossier d'origine, rien à changer)</small>` : m && m.state === 'found' && m.seance.id !== seance.id ? ` <small>(l'export dit : ${esc(m.seance.label)})</small>` : m && m.name && m.date && m.state !== 'found' ? ` <small>(l'export dit : ${esc(m.name)} · ${esc(dateFr(m.date))})</small>` : '';
-      return editFact('Instance rattachée', describe(seance) + other);
-    }
-    if (row.cells.inst.g) return editFact('Instance rattachée', esc(row.cells.inst.g));
-    if (m && m.name && m.date) return editFact('Instance (export)', `${esc(m.name)} · <b>${esc(dateFr(m.date))}</b> <small>(pas encore rattachée)</small>`);
-    return '';
-  }
-  // 03/12/2026 (Antoine : « si un projet a eu des prolongations, j'aimerais bien avoir l'historique dans la modale des dates ») : une ligne par ligne de Projets du même nom (initiale, prolongations,
-  // réattributions) avec ses dates et sa séance, la ligne comparée en gras ; plus, quand l'export cite plusieurs décisions, leurs instances et dates. Compact : une seule ligne de faits.
-  function historyFact(row) {
-    const I = state.ctx && state.ctx.instance, items = L.projectHistory(row, state.ctx);
-    const seanceText = s => { const type = I && I.typeById.get(s.typeId); return `${type ? type.name : 'Instance'}${s.num ? ' #' + s.num : ''} ${s.date ? dateFr(s.date) : ''}`.trim(); };
-    const lines = items.map(it => `<div class="ih-hist-line${it.current ? ' is-current' : ''}"><b>${esc(it.tag || 'Projet')}</b> ${it.start ? esc(dateFr(it.start)) : '—'} → ${it.end ? esc(dateFr(it.end)) : '—'}${it.seance ? ` · ${esc(seanceText(it.seance))}` : ''}${it.current ? ' <small>◀ cette ligne</small>' : ''}</div>`);
-    const pairs = (I && I.on ? L.instancePairs(row.entry.lines) : []).filter(pair => pair.date && pair.name);
-    if (pairs.length > 1) lines.push(`<div class="ih-hist-line"><small>Décisions de l'export : ${pairs.map(pair => `${esc(pair.name)} ${esc(dateFr(pair.date))}`).join(' · ')}</small></div>`);
-    return lines.length ? editFact('Historique', lines.join(''), 'ih-edit-hist') : '';
   }
   const editFact = (label, value, cls) => `<div class="ih-edit-fact${cls ? ' ' + cls : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
   // Tableau de contexte (07/12/2026, Antoine, fenêtre « N° OPE … déjà utilisé » : « un tableau de contexte très simple : en lignes le projet de Grist et celui de l'export, en colonnes l'OPE indiqué sur
@@ -1539,9 +1530,8 @@
       const { cell, line } = target;
       title = line ? `${L.KIND_LABEL[cell.kind]} · ${line.ope}` : L.KIND_LABEL[cell.kind];
       facts = editFact('Projet', esc(row.entry.name))
-        + editFact(DATE_WORDS[cell.kind] ? DATE_WORDS[cell.kind].grist : 'Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
-        + editFact(DATE_WORDS[cell.kind] ? DATE_WORDS[cell.kind].exp : 'Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
-        + ((cell.kind === 'start' || cell.kind === 'end') ? instanceFact(row) + historyFact(row) : '')
+        + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
+        + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');
@@ -1556,7 +1546,6 @@
       }
       else if (cell.state === 'conf') soft = true, problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
-      if ((cell.kind === 'start' || cell.kind === 'end') && row.dateNote) extra = `<p class="ih-edit-note ih-edit-added"><b>Quel que soit ton choix</b>, il est noté avec les deux dates dans le commentaire de la ligne OPE (colonne « ${esc(row.dateNote.column.replace(/_/g, ' '))} »), à la suite de ce qui y est déjà :<br>${esc(row.dateNote.text)}</p>`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
         const m = row.inst;
         facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
@@ -1843,14 +1832,14 @@
 
   function tableHtml() {
     const visible = sortedRows(state.table.rows.filter(rowMatches));
-    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est la date de début par défaut du projet."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
-    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1088 : 960) + LINES_WIDTH + extraWidth}px"` : '';
+    const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1124 : 996) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}`}`;
   }
 
@@ -2021,7 +2010,7 @@
     return String(value);
   }
 
-  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE']);
+  const AMOUNT_MAIN = new Set(['Montant_attribue', 'Consomme_AE', L.CP_COLUMN, 'Disponible_AE', 'Disponible_CP', 'Date_ouverture_OPE', 'Date_fin_OPE']);
   function montantsHtml() {
     const t = state.table, changes = K.amountChanges(t.plan);
     const names = new Map(t.rows.map(row => [row.key, row.entry.name]));
