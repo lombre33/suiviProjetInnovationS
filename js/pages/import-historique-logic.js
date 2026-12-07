@@ -316,7 +316,7 @@
     const add = (level, check, line, message) => issues.push({ level, check, key: line && line._key, ope: line ? text(line.N_OPE) : '', project: line ? text(line.Projet) : '', message });
     const money = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR');
     lines.forEach(line => {
-      if (!text(line.Projet)) { add('error', 'projet-vide', line, 'Ligne sans nom de projet'); return; }
+      if (!text(line.Projet)) { add('error', 'projet-vide', line, 'Ligne sans titre complet de projet'); return; }
       const attribue = toNumber(line.Montant_attribue);
       const years = YEAR_COLUMNS.map(col => toNumber(line[col])).filter(v => v != null);
       if (attribue != null && years.length) {
@@ -599,11 +599,11 @@
   // Ressemblance entre le nom d'un projet de l'export (déjà normalisé) et un projet de Grist : par son nom, ou par son acronyme.
   function nameScore(name, project) {
     let score = 0, why = '';
-    if (project.nName) { const s = name === project.nName ? 1 : diceNames(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même nom' : 'nom proche'; } }
+    if (project.nName) { const s = name === project.nName ? 1 : diceNames(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même titre complet' : 'titre complet proche'; } }
     if (project.nAcr) {
       const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
       const s = name === project.nAcr ? 1 : (whole ? 0.9 : diceNames(name, project.nAcr));
-      if (s > score) { score = s; why = name === project.nAcr ? 'même acronyme' : (whole ? 'acronyme dans le nom' : 'acronyme proche'); }
+      if (s > score) { score = s; why = name === project.nAcr ? 'même acronyme' : (whole ? 'acronyme dans le titre complet' : 'acronyme proche'); }
     }
     return { score, why };
   }
@@ -639,9 +639,9 @@
       const R = global.ImportRattachements, chief = R ? R.familyChief(Array.from(byOpe.keys()), entry, ctx, rattachHelpers()) : null;
       if (chief) {
         const picked = ctx.projects.find(p => p.id === chief.id), opes = unique(Array.from(byOpe.values()).flat()).join(', ');
-        const reason = chief.exact ? `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci est le chef de file (${chief.family ? 'les autres lui sont déjà rattachées' : 'elle porte le nom de l\'export, les autres lui seront rattachées'})`
-          : `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci a le nom le plus proche (${Math.round(chief.score * 100)} %)`;
-        return { status: chief.exact ? 'sure' : 'maybe', rung: 1, byName: !chief.family, family: true, projectId: chief.id, candidates: [candidateOf(picked, chief.score || 1, chief.family ? 'N° OPE (famille)' : 'N° OPE + nom')].concat(candidates.filter(item => item.id !== chief.id)), reason, project: ctx.projectById.get(chief.id) };
+        const reason = chief.exact ? `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci est le chef de file (${chief.family ? 'les autres lui sont déjà rattachées' : 'elle porte le titre complet de l\'export, les autres lui seront rattachées'})`
+          : `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci a le titre complet le plus proche (${Math.round(chief.score * 100)} %)`;
+        return { status: chief.exact ? 'sure' : 'maybe', rung: 1, byName: !chief.family, family: true, projectId: chief.id, candidates: [candidateOf(picked, chief.score || 1, chief.family ? 'N° OPE (famille)' : 'N° OPE + titre complet')].concat(candidates.filter(item => item.id !== chief.id)), reason, project: ctx.projectById.get(chief.id) };
       }
       return { status: 'conflict', rung: 1, projectId: null, candidates, reason: 'Les N° OPE de ce projet sont déjà dans plusieurs projets de Grist' };
     }
@@ -653,7 +653,7 @@
       const exactName = normalize(entry.name);
       const holders = exactName ? ctx.projects.filter(p => p.nName && p.nName === exactName && entry.opes.every(ope => holds(p, ope))) : [];
       if (holders.length === 1) {
-        return { status: 'sure', rung: 1, byName: true, projectId: holders[0].id, candidates: [candidateOf(holders[0], 1, 'même nom + N° OPE')], project: ctx.projectById.get(holders[0].id),
+        return { status: 'sure', rung: 1, byName: true, projectId: holders[0].id, candidates: [candidateOf(holders[0], 1, 'même titre complet + N° OPE')], project: ctx.projectById.get(holders[0].id),
           reason: `Même nom et N° OPE ${unique(entry.opes.map(ope => ope.ope)).join(', ')} (partagé) déjà dans ce projet` };
       }
     }
@@ -680,18 +680,18 @@
         const near = ranked.filter(item => ranked[0].s.score - item.s.score < 0.15);
         if (ranked[0].s.score >= MIN_SIMILARITY && near.length === 1) {
           const pct = Math.round(ranked[0].s.score * 100);
-          return { status: 'sure', rung: 2, byName: true, projectId: ranked[0].p.id, candidates: [candidateOf(ranked[0].p, ranked[0].s.score, 'N° décision + nom')],
+          return { status: 'sure', rung: 2, byName: true, projectId: ranked[0].p.id, candidates: [candidateOf(ranked[0].p, ranked[0].s.score, 'N° décision + titre complet')],
             reason: `N° décision ${numbers} partagé par ${hits.length} projets : celui-ci par son nom (${pct} %)` };
         }
         // Même nom (la ligne initiale et ses prolongations / réattributions) : la ligne initiale est proposée, jamais fusionnée avec une prolongation sans qu'on le confirme.
         const initial = near.filter(item => !item.p.derived);
         if (ranked[0].s.score >= MIN_SIMILARITY && initial.length === 1) {
           const others = unique(near.filter(item => item.p.derived).map(item => item.p.typeTag)).join(', ');
-          return { status: 'maybe', rung: 2, byName: true, byType: true, projectId: initial[0].p.id, candidates: ranked.map(item => candidateOf(item.p, item.s.score, 'N° décision + nom')),
-            reason: `N° décision ${numbers} partagé par ${hits.length} projets de même nom (${others}) : la ligne initiale est proposée` };
+          return { status: 'maybe', rung: 2, byName: true, byType: true, projectId: initial[0].p.id, candidates: ranked.map(item => candidateOf(item.p, item.s.score, 'N° décision + titre complet')),
+            reason: `N° décision ${numbers} partagé par ${hits.length} projets de même titre complet (${others}) : la ligne initiale est proposée` };
         }
         const candidates = ranked.map(({ p }) => candidateOf(p, 1, 'N° décision'));
-        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le nom de l\'export ne permet pas de choisir' };
+        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le titre complet de l\'export ne permet pas de choisir' };
       }
     }
     // 3. nom
@@ -753,7 +753,7 @@
         matches.set(item.entry.key, Object.assign({}, item.match, {
           status: 'maybe', claimedBy: { key: owner.entry.key, name: owner.entry.name, reason: owner.match.reason },
           candidates: others.concat([candidateOf(project, held ? held.score : 1, 'déjà pris par un autre dossier')]),
-          reason: `Déjà pris par « ${owner.entry.name} » : ${named.length ? 'c\'est le dossier de ce projet (même nom)' : owner.match.reason}`
+          reason: `Déjà pris par « ${owner.entry.name} » : ${named.length ? 'c\'est le dossier de ce projet (même titre complet)' : owner.match.reason}`
         }));
       });
     });
@@ -805,7 +805,10 @@
   // L'utilisateur change une valeur d'un clic : `edits` (id de cellule -> valeur ; null = ne pas renseigner) l'emporte sur l'export.
   // Ce que le tableau montre est exactement ce qu'écrit buildPlan : le plan se déduit des cellules.
 
-  const KIND_LABEL = { name: 'Projet', acr: 'Acronyme', prog: 'Programme', start: 'Début', end: 'Fin', stat: 'Statut du projet', s: 'Structure', inst: 'Instance rattachée' };
+  // Un projet a DEUX noms dans Grist (07/12/2026, Antoine, point 20 : « partout où l'on parle de nom, il faut bien préciser, comme pour les dates, si on travaille sur l'acronyme ou sur le titre complet ») :
+  // `Projets.Projet` = le TITRE COMPLET, `Projets.Acronyme` = l'ACRONYME. Aucun écran de l'import ne dit « Projet » ni « Nom » pour l'un ou l'autre : il dit toujours l'un de ces deux mots.
+  const NAME_LABEL = 'Titre complet', ACRONYM_LABEL = 'Acronyme';
+  const KIND_LABEL = { name: NAME_LABEL, acr: ACRONYM_LABEL, prog: 'Programme', start: 'Début', end: 'Fin', stat: 'Statut du projet', s: 'Structure', inst: 'Instance rattachée' };
   const APPLY_ALL_KINDS = ['prog', 'stat', 's'];
   const isoOfUnix = seconds => (seconds == null || seconds === '' || Number(seconds) === 0 ? null : new Date(Number(seconds) * 1000).toISOString().slice(0, 10));
   const unixOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text(iso)); return m ? unixOf(Number(m[1]), Number(m[2]), Number(m[3])) : null; };
@@ -2074,7 +2077,7 @@
   // retrouvés dans Lignes_OPE) ; sinon la cause est dite. Les projets devenus « à régler » sans avoir été écrits (et qui ne l'étaient pas avant) sont listés à part.
   // Pur et sérialisable (JSON) : la page le garde dans le navigateur pour le montrer encore après un rechargement.
   // ---------------------------------------------------------------------------------------------------------------
-  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin de l\'OPE', stat: 'statut' };
+  const CELL_LABEL = { name: 'titre complet', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin de l\'OPE', stat: 'statut' };
   const amountOnly = fields => Object.keys(fields || {}).filter(col => AMOUNT_IDS.has(col) && !AMOUNT_META.includes(col));
   const amountLabel = col => (AMOUNT_COLUMNS.find(item => item.id === col) || { label: col }).label;
 
@@ -2099,7 +2102,7 @@
   // Ce qui reste à trancher dans un projet (07/12/2026, Antoine : « j'ai modifié la colonne projet en mettant "prendre l'import", mais ça ne me proposait pas d'écrire : ça laisse "rien à écrire" » : l'instance,
   // restée orange, était la seule case à régler, mais rien ne le disait) : une entrée par case rouge ou orange, avec la case à ouvrir (`id`, null pour les rattachements) et un libellé court (la colonne).
   // Même règle que `row.anomalies` (un projet à régler a au moins une entrée, un projet sans souci n'en a aucune).
-  const OPEN_LABEL = { name: 'Projet', acr: 'Acronyme', prog: 'Programme', start: 'Début', end: 'Fin OPE', stat: 'Statut', inst: 'Instance' };
+  const OPEN_LABEL = { name: NAME_LABEL, acr: ACRONYM_LABEL, prog: 'Programme', start: 'Début', end: 'Fin OPE', stat: 'Statut', inst: 'Instance' };
   function unsettled(row) {
     if (!row || row.state === 'skip') return [];
     if (row.state === 'tbd') return [{ id: row.key + '|status', label: 'Projet de Grist', kind: 'status' }];
@@ -2175,7 +2178,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

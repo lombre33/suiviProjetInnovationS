@@ -57,7 +57,7 @@
   const pick = id => click(document.querySelector(`[data-ih-col="${id}"]`));
   const rowOf = name => Array.from(document.querySelectorAll('.ih-tr')).find(tr => tr.textContent.includes(name));
   const xc = (name, col) => { const tr = rowOf(name); return tr ? tr.querySelector(`td.ih-xc-${col}`) : null; };
-  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
+  const BASE = ['Statut', 'Titre complet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
 
   describe('Import — menu « Colonnes » : colonnes facultatives pour chaque élément importé', function () {
     it('rien n\'est ajouté d\'office : le tableau est celui d\'avant, avec un bouton « Colonnes » dans la barre (pas de nouvelle ligne) et un menu fermé', async function () {

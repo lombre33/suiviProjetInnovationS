@@ -76,7 +76,7 @@
       try {
         const row = rowOf('Projet Labcom@Bordeaux');
         assertEqual(row.cells.name.state, 'conf'); assertEqual(row.cells.inst.state, 'conf');
-        assertDeepEqual(L().unsettled(row).map(item => item.label), ['Projet', 'Instance'], 'les deux cases orange');
+        assertDeepEqual(L().unsettled(row).map(item => item.label), ['Titre complet', 'Instance'], 'les deux cases orange');
         await pick('nom : prendre l\'import', edits => edits.set(row.key + '|name', row.entry.name));
         const after = rowOf('Projet Labcom@Bordeaux');
         assertEqual(after.cells.name.state, 'fill', 'le nom est un choix fait (bleu : une modification)'); assertEqual(after.state, 'mod', 'le projet compte comme modification');
@@ -217,7 +217,7 @@
       // Étape 2 : la fenêtre de la case Nom propose « Garder Grist » / « Prendre l'export ».
       document.querySelector(`[data-ih-cell="${row.cells.name.id}"]`).click();
       const nameWindow = norm(byId('ih-edit').textContent);
-      assertIncludes(nameWindow, 'Prendre l\'export : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder Grist');
+      assertIncludes(nameWindow, 'Prendre le titre complet de l\'export : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder le titre complet de Grist');
       P().state.editing = null; P().render();
       await P().applyChoices('nom : prendre l\'import', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.alt); return true; });
       row = rowP();
@@ -229,7 +229,7 @@
       const rc = document.querySelector('#ih-write-modal [data-ih-rc="projetsLies"]');
       assertTrue(!!rc, 'le tableau « Projets complétés »');
       const rcText = norm(rc.textContent);
-      assertIncludes(rcText, 'Nom'); assertIncludes(rcText, NAME_GRIST); assertIncludes(rcText, 'Prospective Partenariale');
+      assertIncludes(rcText, 'Titre complet'); assertIncludes(rcText, NAME_GRIST); assertIncludes(rcText, 'Prospective Partenariale');
       assertTrue(Array.from(rc.querySelectorAll('.ih-rc-line.is-add')).some(el => norm(el.textContent).includes('Prospective Partenariale')), 'le nouveau nom est en bleu (ajout / modification)');
       click(document.querySelector('#ih-write-modal [data-ih-write-cancel]'));
       // « Écrire » : le rattachement (la ligne OPE entre dans le projet) ET le nouveau nom.

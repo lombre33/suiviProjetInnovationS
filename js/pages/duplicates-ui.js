@@ -120,6 +120,12 @@
     if (group.kind === 'check') return `<b>Doublon possible</b> : ${group.sub === 'near' ? `nom proche de ${list} (${esc(reasonOf(group).replace(/^nom proche, /, ''))})` : `même nom que ${list}, mais ni OPE ni montants en commun : à vérifier avant de fusionner`}.`;
     return `<b>Doublon</b> : même projet que ${list} (${esc(reasonOf(group))}).`;
   }
+  // « Pas un doublon » posé sur la ligne elle-même (Antoine, 07/12 14:52 : « parfois ça n'en est pas un : il faut pouvoir dire que c'est reçu et OK pour effacer l'erreur ») : même enregistrement que dans la fenêtre
+  // (Motif « écarté » de l'historique commun, pour ce groupe de lignes), l'orange disparaît partout, Ctrl+Z ou « Remettre » le ramène.
+  function dismissButtonHtml(id, cls) {
+    const group = groupOfProject(id);
+    return group ? `<button type="button" class="${esc(cls || 'dup-btn is-ghost')}" data-dup-dismiss="${esc(group.key)}" title="Ces lignes ne sont pas les mêmes projets : plus de pastille nulle part, rien n'est supprimé (Ctrl+Z annule)">Pas un doublon</button>` : '';
+  }
   function mergeButtonHtml(id, cls) {
     const group = groupOfProject(id);
     return group ? `<button type="button" class="${esc(cls || 'dup-btn is-soft')}" data-dup-open="${esc(group.key)}" title="Compare les lignes et garde la bonne : les autres sont supprimées de Projets (annulable)">Fusionner…</button>` : '';
@@ -164,11 +170,12 @@
     layer = global.document.createElement('div');
     layer.id = 'dup-layer';
     layer.addEventListener('click', onLayerClick);
-    layer.addEventListener('change', event => { if (event.target && event.target.name === 'dup-keep' && store.modal) { store.modal.keep = Number(event.target.value); store.modal.choices = {}; drawModal(); const radio = layer.querySelector('input[name="dup-keep"]:checked'); if (radio) radio.focus(); } });
+    layer.addEventListener('change', event => { if (event.target && event.target.name === 'dup-keep' && store.modal) { store.modal.keep = Number(event.target.value); drawModal(); const radio = layer.querySelector('input[name="dup-keep"]:checked'); if (radio) radio.focus(); } });
     global.document.body.appendChild(layer);
     return layer;
   }
-  function cellHtml(field, item, at, c, M) {
+  // Une case de valeur. Les colonnes ne bougent jamais (ordre du groupe) ; une valeur à choisir est un vrai bouton : ○ à choisir (orange), ● gardée (bleu, « gardé »), grise quand l'autre est gardée ; re-cliquer la valeur gardée annule le choix.
+  function cellHtml(field, item, at, c) {
     const row = c.header[at];
     const text = field.shown[at];
     if (field.key === '__ope') {
@@ -177,26 +184,34 @@
       return `<td class="dup-v${src ? ' is-src' : ''}">${codes.length ? codes.join(' ') : '<span class="dup-muted">—</span>'}</td>`;
     }
     const filled = text !== '—';
-    let cls = 'dup-v';
-    let attrs = '';
-    if (field.state === 'conflict' && filled) { cls += ' is-pick'; attrs = ` data-dup-pick="${esc(field.key)}" data-dup-row="${row.id}" tabindex="0" role="button" aria-label="Garder cette valeur : ${esc(text)}"`; }
-    else if (field.state === 'picked' && filled) { cls += field.pick === row.id ? ' is-picked' : ' is-dim'; attrs = ` data-dup-pick="${esc(field.key)}" data-dup-row="${row.id}" tabindex="0" role="button" aria-label="Garder cette valeur : ${esc(text)}"`; }
-    else if (field.state === 'moved' && !row.kept && filled && text === field.resultText) cls += ' is-src';
-    return `<td class="${cls}"${attrs} title="${esc(text)}">${esc(text)}</td>`;
+    const pickable = filled && (field.state === 'conflict' || field.state === 'picked');
+    if (pickable) {
+      const chosen = field.state === 'picked' && field.pick === row.id;
+      const cls = field.state === 'conflict' ? 'is-pick' : (chosen ? 'is-picked' : 'is-dim');
+      const help = chosen ? 'Valeur gardée : clique pour annuler ce choix' : (field.state === 'picked' ? 'Garder plutôt cette valeur' : 'Garder cette valeur');
+      return `<td class="dup-v ${cls}"><button type="button" class="dup-opt" data-dup-pick="${esc(field.key)}" data-dup-row="${row.id}" aria-pressed="${chosen}" title="${esc(help)}"><span class="dup-mk" aria-hidden="true"></span><span class="dup-ot">${esc(text)}</span>${chosen ? '<span class="dup-tag">gardé</span>' : ''}</button></td>`;
+    }
+    const src = field.state === 'moved' && !row.kept && filled && text === field.resultText;
+    return `<td class="dup-v${src ? ' is-src' : ''}">${esc(text)}</td>`;
   }
   function modalHtml() {
     const M = store.modal, group = M.group, c = compareOf(M), name = nameOfGroup(group);
     const sameNames = c.header.every(h => h.name === c.header[0].name);
-    const head = `<tr><th></th>${c.header.map(h => `<th class="${h.kept ? 'is-kept' : ''}"><span class="dup-keepl"><input type="radio" name="dup-keep" value="${h.id}" id="dup-k${h.id}" aria-label="Garder #${h.id}"${h.kept ? ' checked' : ''}><label for="dup-k${h.id}">Garder</label> ${projectButton(h.id, `#${h.id}`, `Ouvrir la fiche #${h.id}`)}</span><small>${[sameNames ? '' : esc(h.name), h.refs ? esc(plural(h.refs, 'référence', 'références')) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</small></th>`).join('')}<th class="is-res">Après fusion</th></tr>`;
-    const body = c.fields.map(field => `<tr><td class="dup-f">${esc(field.label)}</td>${field.vals.map((item, at) => cellHtml(field, item, at, c, M)).join('')}<td class="dup-res is-${field.state}">${field.key === '__ope' ? (c.opesAfter.length ? c.opesAfter.map(id => { const head2 = c.header.find(h => h.opes.some(o => o.id === id)); const o = head2 && head2.opes.find(x => x.id === id); return o ? opeButton(o) : esc(`OPE #${id}`); }).join(' ') : '—') : esc(field.resultText)}</td></tr>`).join('');
-    const refs = c.refs.length ? `<tr class="dup-section"><td colspan="${c.header.length + 2}">Reportées sur la ligne gardée</td></tr>${c.refs.map(ref => `<tr><td class="dup-f">${esc(ref.label)}</td>${c.header.map(h => `<td class="dup-v${!h.kept && ref.per[h.id] ? ' is-src' : ''}">${ref.per[h.id] || '—'}</td>`).join('')}<td class="dup-res is-moved">${Object.values(ref.per).reduce((sum, n) => sum + n, 0)}</td></tr>`).join('')}` : '';
+    const order = M.ids, at = id => c.header.findIndex(h => h.id === id); // colonnes dans l'ordre du groupe, jamais réordonnées par le choix de la ligne gardée
+    const head = `<tr><th></th>${order.map(id => { const h = c.header[at(id)]; return `<th class="${h.kept ? 'is-kept' : ''}"><span class="dup-keepl"><label><input type="radio" name="dup-keep" value="${h.id}" aria-label="Garder #${h.id}"${h.kept ? ' checked' : ''}> Garder</label> ${projectButton(h.id, `#${h.id}`, `Ouvrir la fiche #${h.id}`)}</span><small>${[sameNames ? '' : esc(h.name), h.refs ? esc(plural(h.refs, 'référence', 'références')) : ''].filter(Boolean).join(' · ') || '&nbsp;'}</small></th>`; }).join('')}<th class="is-res">Après fusion</th></tr>`;
+    const resultOf = field => (field.key === '__ope' ? (c.opesAfter.length ? c.opesAfter.map(id => { const head2 = c.header.find(h => h.opes.some(o => o.id === id)); const o = head2 && head2.opes.find(x => x.id === id); return o ? opeButton(o) : esc(`OPE #${id}`); }).join(' ') : '—') : esc(field.resultText));
+    const body = c.fields.map(field => `<tr><td class="dup-f">${esc(field.label)}</td>${order.map(id => cellHtml(field, field.vals[at(id)], at(id), c)).join('')}<td class="dup-res is-${field.state}">${resultOf(field)}</td></tr>`).join('');
+    const refs = c.refs.length ? `<tr class="dup-section"><td colspan="${order.length + 2}">Reportées sur la ligne gardée</td></tr>${c.refs.map(ref => `<tr><td class="dup-f">${esc(ref.label)}</td>${order.map(id => `<td class="dup-v${id !== c.keepId && ref.per[id] ? ' is-src' : ''}">${ref.per[id] || '—'}</td>`).join('')}<td class="dup-res is-moved">${Object.values(ref.per).reduce((sum, n) => sum + n, 0)}</td></tr>`).join('')}` : '';
+    const choosing = c.fields.some(field => field.state === 'conflict' || field.state === 'picked');
+    const how = choosing ? `<p class="dup-how">${c.conflicts ? 'Clique la valeur à garder dans chaque case orange.' : 'Choix faits (bleu) : clique l\'autre valeur pour changer, la même pour annuler.'}</p>` : '';
+    const sameOpen = !!M.showSame;
+    const same = c.same.length ? `<p class="dup-same">${esc(plural(c.same.length, 'champ identique', 'champs identiques'))} <button type="button" class="dup-link" data-dup-same aria-expanded="${sameOpen}">${sameOpen ? 'masquer' : 'voir'}</button>${sameOpen ? `<span class="dup-same-list">${esc(c.same.join(' · '))}</span>` : ''}</p>` : '';
     const gone = c.others.map(id => `#${id}`).join(' et ');
     const status = M.error ? `<span class="dup-todo">${esc(M.error)}</span>`
       : (c.ready ? `<span class="dup-hint">${esc(gone)} ${c.others.length > 1 ? 'seront supprimées' : 'sera supprimée'} de Projets</span><button type="button" class="dup-q" data-dup-delhelp aria-label="Que devient une ligne supprimée ?" title="Que devient une ligne supprimée ?">?</button>` : `<span class="dup-todo">${esc(c.reason)}</span>`);
     const disabled = !c.ready || !!store.busy;
     return `<div class="dup-scrim" data-dup-scrim><div class="dup-dlg" role="dialog" aria-modal="true" aria-labelledby="dup-dt"><header><h3 id="dup-dt">Fusionner ${esc(name)}</h3><button type="button" class="dup-x" data-dup-close aria-label="Fermer">✕</button></header>`
-      + `<div class="dup-body"><table class="dup-cmp"><colgroup><col style="width:128px">${c.header.map(() => '<col>').join('')}<col style="width:200px"></colgroup><thead>${head}</thead><tbody>${body}${refs}</tbody></table>`
-      + (c.same.length ? `<p class="dup-same">Inchangés : ${esc(c.same.join(' · '))}</p>` : '') + '</div>'
+      + `<div class="dup-body">${how}<table class="dup-cmp"><colgroup><col style="width:136px">${c.header.map(() => '<col>').join('')}<col style="width:232px"></colgroup><thead>${head}</thead><tbody>${body}${refs}</tbody></table>${same}</div>`
       + `<footer>${status}<span class="dup-sp"></span><button type="button" class="dup-btn is-ghost" data-dup-dismiss="${esc(group.key)}"${store.busy ? ' disabled' : ''} title="Ces lignes ne sont pas les mêmes projets : plus de pastille, rien n\'est supprimé (annulable)">Pas un doublon</button><button type="button" class="dup-btn is-plain" data-dup-close>Annuler</button><button type="button" class="dup-btn is-primary" data-dup-go${disabled ? ' disabled' : ''}${!c.ready ? ` title="${esc(c.reason)}"` : ''}>${store.busy === 'merge' ? 'Fusion…' : 'Fusionner'}</button></footer></div></div>`;
   }
   function drawModal() {
@@ -297,13 +312,20 @@
 
   // Clics de la fenêtre (et de l'avis d'annulation)
   function onLayerClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-dup-close],[data-dup-go],[data-dup-dismiss],[data-dup-pick],[data-dup-project],[data-dup-ope],[data-dup-undo],[data-dup-delhelp],[data-dup-scrim]') : null;
+    const target = event.target.closest ? event.target.closest('[data-dup-close],[data-dup-go],[data-dup-dismiss],[data-dup-pick],[data-dup-same],[data-dup-project],[data-dup-ope],[data-dup-undo],[data-dup-delhelp],[data-dup-scrim]') : null;
     if (!target) return;
     if (target.hasAttribute('data-dup-scrim')) { if (event.target === target) closeModal(); return; }
     if (target.hasAttribute('data-dup-close')) closeModal();
     else if (target.hasAttribute('data-dup-go')) { if (!target.disabled) doMerge(); }
     else if (target.hasAttribute('data-dup-dismiss')) { if (!target.disabled) doDismiss(target.getAttribute('data-dup-dismiss')); }
-    else if (target.hasAttribute('data-dup-pick') && store.modal) { store.modal.choices[target.getAttribute('data-dup-pick')] = Number(target.getAttribute('data-dup-row')); drawModal(); }
+    else if (target.hasAttribute('data-dup-pick') && store.modal) {
+      const key = target.getAttribute('data-dup-pick'), row = Number(target.getAttribute('data-dup-row'));
+      if (store.modal.choices[key] === row) delete store.modal.choices[key]; else store.modal.choices[key] = row; // re-cliquer la valeur gardée = revenir à « à choisir »
+      drawModal();
+      const again = ensureLayer().querySelector(`[data-dup-pick="${key.replace(/"/g, '\\"')}"][data-dup-row="${row}"]`);
+      if (again) again.focus();
+    }
+    else if (target.hasAttribute('data-dup-same') && store.modal) { store.modal.showSame = !store.modal.showSame; drawModal(); }
     else if (target.hasAttribute('data-dup-project')) openProject(Number(target.getAttribute('data-dup-project')));
     else if (target.hasAttribute('data-dup-ope')) openOpe(Number(target.getAttribute('data-dup-ope')));
     else if (target.hasAttribute('data-dup-undo')) { if (store.toast && store.toast.undo) store.toast.undo(); }
@@ -315,15 +337,15 @@
   global.document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && store.modal) { event.preventDefault(); closeModal(); return; }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && String(event.key).toLowerCase() === 'z' && !store.modal && store.undo.length && visibleHost() && !/^(INPUT|TEXTAREA|SELECT)$/.test((global.document.activeElement || {}).tagName || '')) { event.preventDefault(); undoLast(); }
-    else if ((event.key === 'Enter' || event.key === ' ') && event.target && event.target.matches && event.target.matches('td[data-dup-pick]')) { event.preventDefault(); event.target.click(); }
   });
   // Les contrôles posés dans les pages hôtes (pastille, « Fusionner… », pli « Fusions récentes ») : un écouteur du document, en phase de capture, pour que la ligne qui les porte
   // (qui se déplie au clic) ne réagisse pas en même temps.
   global.document.addEventListener('click', event => {
-    const target = event.target && event.target.closest ? event.target.closest('[data-dup-open],[data-dup-recent-toggle],[data-dup-unmerge],[data-dup-restore]') : null;
+    const target = event.target && event.target.closest ? event.target.closest('[data-dup-open],[data-dup-dismiss],[data-dup-recent-toggle],[data-dup-unmerge],[data-dup-restore]') : null;
     if (!target || (layer && layer.contains(target))) return;
     event.preventDefault(); event.stopPropagation();
     if (target.hasAttribute('data-dup-open')) openMerge(target.getAttribute('data-dup-open'));
+    else if (target.hasAttribute('data-dup-dismiss')) { if (!target.disabled) doDismiss(target.getAttribute('data-dup-dismiss')); }
     else if (target.hasAttribute('data-dup-recent-toggle')) { store.recentOpen = !store.recentOpen; redrawRecent(); }
     else if (target.hasAttribute('data-dup-unmerge')) { const id = Number(target.getAttribute('data-dup-unmerge')); runUndo(id, `Fusion de ${(store.history.find(entry => entry.id === id) || {}).label || 'ce projet'} annulée`); }
     else if (target.hasAttribute('data-dup-restore')) { const id = Number(target.getAttribute('data-dup-restore')); runUndo(id, `${(store.history.find(entry => entry.id === id) || {}).label || 'Le groupe'} remis parmi les doublons`); }
@@ -333,7 +355,7 @@
   global.addEventListener('tables-refreshed', () => { store.stale = true; });
 
   global.DuplicatesUI = {
-    warm, groupOfProject, countIn, openCount, flagHtml, noteHtml, mergeButtonHtml, recentHtml, openMerge, load, state: store,
+    warm, groupOfProject, countIn, openCount, flagHtml, noteHtml, mergeButtonHtml, dismissButtonHtml, recentHtml, openMerge, load, state: store,
     _modalHtml: () => (store.modal ? modalHtml() : ''),
     _reset() { Object.assign(store, { status: 'idle', error: '', result: null, input: null, groups: { open: [], dismissed: [] }, history: [], modal: null, busy: '', toast: null, undo: [], labels: new Map(), loadedAt: 0, stale: false, recentOpen: false, everReady: false }); pendingLoad = null; listeners.clear(); if (layer) { layer.remove(); layer = null; } }
   };

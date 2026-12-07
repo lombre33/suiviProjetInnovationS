@@ -234,6 +234,8 @@
       assertEqual(block(), null); assertEqual(document.querySelector('[data-ih-ra-toggle]').getAttribute('aria-expanded'), 'false');
       click(document.querySelector('[data-ih-ra-toggle]'));
       assertTrue(!!block());
+      // Point 20 (07/12/2026) : les lignes de Grist montrent le titre complet du projet ; l'en-tête du bloc le dit (jamais « Projet » ni « Nom »).
+      assertDeepEqual(Array.from(block().querySelectorAll('.ih-ra-cols span')).map(el => el.textContent.trim()).filter(Boolean), ['Titre complet', 'Type', 'Rattachement', 'OPE']);
     }));
 
     it('le statut du projet dit « Rattachement » (et le N° OPE du chef de file), la puce Rattachements le compte et le filtre', withClean(async function () {
@@ -382,6 +384,7 @@
       await setup(withOrphans());
       const box = () => document.querySelector('[data-ih-ra-orphans]');
       assertTrue(!!box()); assertIncludes(box().textContent, '2 lignes que l\'export ne cite pas');
+      assertDeepEqual(Array.from(box().querySelectorAll('.ih-ra-cols span')).map(el => el.textContent.trim()).filter(Boolean), ['Titre complet', 'Type', 'Rattacher à'], 'l\'en-tête de la liste dit que la première colonne est le titre complet');
       assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 2);
       assertEqual(chipCount('rat'), 2, 'la puce Rattachements compte les lignes « Sans dossier »');
       click(document.querySelector('[data-ih-ra-orph-toggle]'));
@@ -496,10 +499,34 @@
         assertEqual(lineEl(1).querySelector('.dup-flag'), null, 'le chef de file n\'a pas de doublon');
         assertEqual(lineEl(4).querySelector('.dup-flag'), null, 'ni le poste 2');
         assertEqual(document.querySelector('.dup-imp'), null, 'plus de section « Doublons de projets » sous le tableau');
+        assertEqual(norm(lineEl(3).querySelector('.ih-ra-dismiss').textContent), 'Pas un doublon', 'le refus est sur la ligne, à côté de « Fusionner… »');
+        assertEqual(lineEl(1).querySelector('.ih-ra-dismiss'), null, 'rien sur la ligne sans doublon');
         click(lineEl(3).querySelector('.ih-ra-merge'));
         await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
         assertTrue(/^Fusionner (FL\d+|Poste technicien 1)$/.test(norm(document.querySelector('#dup-layer .dup-dlg h3').textContent)), norm(document.querySelector('#dup-layer .dup-dlg h3').textContent));
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); }
+    }));
+
+    it('« Pas un doublon » sur la ligne de Grist : les pastilles des deux lignes jumelles disparaissent de l\'import sans ouvrir la fenêtre, le choix est retenu (historique « écarté ») et la bulle « Annuler » les ramène', withClean(async function () {
+      window.DuplicatesUI._reset();
+      const rows = fabLab().concat([projet(5, 'Poste technicien 1')]);
+      const cols = { id: [], parentId: [], colId: [], type: [], isFormula: [], formula: [], visibleCol: [], label: [], widgetOptions: [], description: [] };
+      Object.keys(columnar(rows)).filter(col => col !== 'id').forEach((col, at) => { cols.id.push(at + 1); cols.parentId.push(1); cols.colId.push(col); cols.type.push(col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Text'))); cols.isFormula.push(false); cols.formula.push(''); cols.visibleCol.push(0); cols.label.push(col); cols.widgetOptions.push(''); cols.description.push(''); });
+      window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
+      window.__mockSetTable('_grist_Tables_column', cols);
+      window.__mockSetTable('Historique_Suppressions', { id: [], Horodatage: [], Table_source: [], Motif: [], Libelle: [], Lignes: [], References: [], Modifs: [], Statut: [], Auteur: [], Annule_le: [] });
+      await setup(rows);
+      try {
+        await waitFor(() => !!lineEl(3) && !!lineEl(3).querySelector('.dup-flag') && !!lineEl(5).querySelector('.dup-flag'), 'pastilles sur les deux lignes jumelles');
+        click(lineEl(3).querySelector('.ih-ra-dismiss'));
+        await waitFor(() => !lineEl(3).querySelector('.dup-flag') && !lineEl(5).querySelector('.dup-flag') && !lineEl(3).querySelector('.ih-ra-dismiss'), 'plus de pastille ni de bouton, sur les deux lignes');
+        assertEqual(document.querySelector('#dup-layer .dup-dlg'), null, 'aucune fenêtre');
+        const history = await window.grist.docApi.fetchTable('Historique_Suppressions');
+        assertEqual(history.Motif.join(','), 'écarté');
+        assertEqual(JSON.parse(history.Modifs[0]).ids.slice().sort((a, b) => a - b).join(','), '3,5', 'pour ce groupe de lignes');
+        click(document.querySelector('#dup-layer [data-dup-undo]'));
+        await waitFor(() => !!lineEl(3).querySelector('.dup-flag') && !!lineEl(5).querySelector('.dup-flag'), '« Annuler » ramène les pastilles');
       } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); }
     }));
   });

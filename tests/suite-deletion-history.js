@@ -41,6 +41,11 @@
   const prepare = (tableName, ids) => DH().prepare(io(), { table: tableName, ids });
 
   describe('Historique des suppressions — préparation et plan (js/core/deletion-history.js)', function () {
+    it('lit les colonnes même si les métadonnées n\'ont ni « isFormula » ni « label » (faux schéma incomplet : la lecture des doublons ne doit pas tomber en erreur)', function () {
+      const read = DH().columnsByTable({ id: [1], tableId: ['Projets'] }, { id: [1, 2], parentId: [1, 1], colId: ['Acronyme', 'Projet'], type: ['Text', 'Text'] });
+      assertDeepEqual(read.get('Projets').map(col => [col.id, col.isFormula, col.label]), [['Acronyme', false, 'Acronyme'], ['Projet', false, 'Projet']]);
+    });
+
     it('lit les colonnes de tout le document qui pointent vers la table, sans les formules, et ne garde que les lignes concernées', async function () {
       install();
       const prep = await prepare('Projets', [2]);

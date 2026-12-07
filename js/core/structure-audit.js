@@ -180,7 +180,7 @@
       const projetsTableId = metaTables ? (metaTables.id || []).filter((id, index) => metaTables.tableId[index] === 'Projets')[0] : 0;
       const numericTypes = new Set(['Numeric', 'Int', 'Currency']);
       const metaType = new Map(); // colonne de Projets -> son type d'après les métadonnées (une colonne absente des métadonnées n'est pas exclue)
-      if (metaCols && projetsTableId) (metaCols.id || []).forEach((id, index) => { if (metaCols.parentId[index] === projetsTableId) metaType.set(metaCols.colId[index], metaCols.isFormula[index] ? 'formula' : text(metaCols.type[index]).split('(')[0]); });
+      if (metaCols && projetsTableId) (metaCols.id || []).forEach((id, index) => { if ((metaCols.parentId || [])[index] === projetsTableId) metaType.set(metaCols.colId[index], (metaCols.isFormula || [])[index] ? 'formula' : text((metaCols.type || [])[index]).split('(')[0]); });
       const AMOUNT_NAME = /^c20\d\d_|montant|^part_/i;
       const amountCols = projets.length ? Object.keys(projets[0]).filter(col => col !== 'id' && AMOUNT_NAME.test(col) && (!metaType.has(col) || numericTypes.has(metaType.get(col)))) : [];
       const amountKey = row => amountCols.map(col => [col, row[col]]).filter(([, value]) => typeof value === 'number' && value !== 0).map(([col, value]) => `${col}=${value}`).join('|');
@@ -196,11 +196,8 @@
         if (!nameGroups.has(name)) nameGroups.set(name, []);
         nameGroups.get(name).push(row.id);
       }));
-      // Deux lignes qui ont chacune un titre (Projet) et dont les titres diffèrent ne sont pas « de même nom » parce qu'elles partagent un acronyme : acronyme recopié, pas copie du projet.
-      const titlesAgree = (A, B) => { const ta = fold(A.Projet), tb = fold(B.Projet); return isGeneric(ta) || isGeneric(tb) || ta === tb; };
       const sameKind = (a, b) => {
         const A = info.get(a).row, B = info.get(b).row;
-        if (!titlesAgree(A, B)) return false;
         const typeA = isPlain(A.Type_projet) ? 'projet' : typeKey(A.Type_projet), typeB = isPlain(B.Type_projet) ? 'projet' : typeKey(B.Type_projet);
         const progA = refId(A.Programme), progB = refId(B.Programme);
         return typeA === typeB && (!progA || !progB || progA === progB) && rootOf.get(a) !== rootOf.get(b);

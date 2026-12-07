@@ -57,7 +57,10 @@
   }
 
   // Doublon de Projets (point 14, 07/12/2026) : la pastille orange et « Fusionner… » sur la ligne de Grist concernée (js/pages/duplicates-ui.js).
-  const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}` : '');
+  const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}${global.DuplicatesUI.dismissButtonHtml(id, 'ih-ra-dismiss')}` : '');
+  // Les lignes de Grist montrent le TITRE COMPLET du projet (point 20, 07/12/2026) : une ligne d'en-tête, sur la même grille que les lignes, le dit (jamais « Projet » ni « Nom »).
+  const nameLabel = () => (global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.NAME_LABEL : 'Titre complet');
+  const colsHtml = (labels, cls) => `<div class="ih-ra-cols ${cls || ''}">${labels.map(([text, mod]) => `<span class="${mod}">${esc(text)}</span>`).join('')}</div>`;
   function lineHtml(row, info, line) {
     const key = esc(row.key);
     const first = line.role === 'chief' ? `<input type="radio" checked disabled name="ih-ra-chief-${key}" aria-label="Chef de file : ${esc(line.name)}" title="Chef de file : la ligne qui porte le projet de l'export">`
@@ -75,7 +78,7 @@
       if (line.blocked) state$ = `<span class="ih-ra-chip is-warn" title="${esc(line.blocked)}">Type non écrit : colonne indisponible</span>`;
       else {
         cls = line.choice ? 'is-pend' : 'is-ask';
-        const hint = line.choice ? '' : `<span class="ih-ra-hint">Même nom que son parent, Type « Projet » : réattribution ou prolongation ? ${decisionHint(row)}</span>`;
+        const hint = line.choice ? '' : `<span class="ih-ra-hint">Même titre complet que son parent, Type « Projet » : réattribution ou prolongation ? ${decisionHint(row)}</span>`;
         state$ = `<select class="ih-ra-select${line.choice ? '' : ' is-todo'}" data-ih-ra-nat="${key}|${line.id}" aria-label="Nature de la ligne « ${esc(line.name)} »"><option value="">À choisir…</option>${Object.keys(NATURE_LABEL).map(value => `<option value="${value}"${line.choice === value ? ' selected' : ''}>${NATURE_LABEL[value]}</option>`).join('')}</select>${hint}`;
       }
     }
@@ -91,7 +94,7 @@
     if (!info || !isOpen(row)) return '';
     const key = esc(row.key), left = info.lines.filter(line => line.role === 'toAttach' && !line.blocked);
     const all = left.length > 1 ? `<button type="button" class="ih-ra-all" data-ih-ra-all="${key}">${left.every(line => line.checked) ? 'Tout décocher' : 'Tout cocher'}</button>` : '';
-    return `<tr class="ih-tr ih-ra-tr" data-ih-ra="${key}"><td class="s1 ih-ra-gutter"></td><td colspan="${colspan}" class="ih-ra-wrap"><div class="ih-ra-block"><div class="ih-ra-head"><b>Dans Grist · ${plural(info.lines.length, 'ligne', 'lignes')}</b><span class="ih-ra-why">La ligne qui porte le projet de l'export est le chef de file ; les autres lignes qui ont ses N° OPE lui sont rattachées (Projet parent). Rien n'est écrit avant « Écrire ».</span>${all}</div>${info.lines.map(line => lineHtml(row, info, line)).join('')}</div></td></tr>`;
+    return `<tr class="ih-tr ih-ra-tr" data-ih-ra="${key}"><td class="s1 ih-ra-gutter"></td><td colspan="${colspan}" class="ih-ra-wrap"><div class="ih-ra-block"><div class="ih-ra-head"><b>Dans Grist · ${plural(info.lines.length, 'ligne', 'lignes')}</b><span class="ih-ra-why">La ligne qui porte le projet de l'export est le chef de file ; les autres lignes qui ont ses N° OPE lui sont rattachées (Projet parent). Rien n'est écrit avant « Écrire ».</span>${all}</div>${colsHtml([['', 'ih-ra-c-first'], [nameLabel(), ''], ['Type', 'ih-ra-c-type'], ['Rattachement', ''], ['OPE', 'ih-ra-c-opes']])}${info.lines.map(line => lineHtml(row, info, line)).join('')}</div></td></tr>`;
   }
 
   // « Sans dossier » : sous le tableau, les lignes de Grist que l'export ne cite pas et que rien ne rattache (poste, réattribution, prolongation sans OPE ni parent). Une liste de recherche par ligne : le dossier.
@@ -131,7 +134,7 @@
     if (open) {
       const showMore = moreOpen(info);
       const moreHead = more.length ? `<button type="button" class="ih-ra-orph-more" data-ih-ra-more-toggle aria-expanded="${showMore}"><span class="ih-ra-tg" aria-hidden="true">${showMore ? '▾' : '▸'}</span> ${showMore ? 'Masquer' : 'Voir aussi'} ${plural(more.length, 'autre ligne sans OPE ni parent', 'autres lignes sans OPE ni parent')} <small>(tous Types : projets hors UB Invest, postes oubliés…)</small></button>` : '';
-      body = `<p class="ih-ra-orph-why">Poste, ingénierie, réattribution ou prolongation sans OPE ni parent : le dashboard les affiche à 0 € sans dire à quoi elles se rattachent. Choisis le projet (le dossier) auquel chacune appartient ; rien n'est écrit avant « Écrire ».</p>${main.map(line => orphanRowHtml(info, line)).join('')}${moreHead}${showMore ? more.map(line => orphanRowHtml(info, line)).join('') : ''}`;
+      body = `<p class="ih-ra-orph-why">Poste, ingénierie, réattribution ou prolongation sans OPE ni parent : le dashboard les affiche à 0 € sans dire à quoi elles se rattachent. Choisis le projet (le dossier) auquel chacune appartient ; rien n'est écrit avant « Écrire ».</p>${main.length || more.length ? colsHtml([[nameLabel(), ''], ['Type', 'ih-ra-c-type'], ['Rattacher à', '']], 'is-orph') : ''}${main.map(line => orphanRowHtml(info, line)).join('')}${moreHead}${showMore ? more.map(line => orphanRowHtml(info, line)).join('') : ''}`;
     }
     return `<section class="ih-ra-orphans" data-ih-ra-orphans>${head}${body}</section>`;
   }
