@@ -1730,7 +1730,8 @@
         const cell = id => norm(((slot && slot.querySelector(`[data-ih-cell="${id}"]`)) || { textContent: '' }).textContent);
         return {
           left: norm(srow('projet beta').querySelector('td.cg-lc b').textContent),
-          link: norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-link[data-cg-project]').textContent).replace(/^Ouvrir /, ''),
+          // Toutes les références cliquables de Beta côté Dashboard (ligne du projet, OPE qu'il porte) : un seul libellé possible, le nom actuel. (Le titre de l'export, côté UB Invest, reste celui de l'export.)
+          link: Array.from(new Set(Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet beta"] .cg-ref[data-cg-project="2"]')).filter(button => !button.closest('td.cg-rc')).map(button => norm(button.textContent)))).join(' | '),
           family: (srow('projet alpha').querySelector('.cg-none[title]') || { title: '' }).title,
           importName: cell('projet beta|name'), importAcr: cell('projet beta|acr'),
           want: { label: labelOf(beta), title: beta.Projet, acr: beta.Acronyme, reat: labelOf(reat) }
@@ -1742,7 +1743,7 @@
         ['le titre et l\'acronyme', { 2: { Projet: 'Beta titre 2', Acronyme: 'BETA2' }, 6: { Projet: 'Reat titre 2', Acronyme: 'REAT2' } }],
         ['un acronyme vidé (le titre prend le relais)', { 2: { Acronyme: '' }, 6: { Acronyme: '' } }]
       ];
-      VARIANTS.forEach(([what, patches]) => it(`${what} : le contrôle (ligne du projet, rattachés, lien « Ouvrir … ») et la ligne d'import prêtée montrent tous le nom actuel, sans rechargement`, async function () {
+      VARIANTS.forEach(([what, patches]) => it(`${what} : le contrôle (ligne du projet, rattachés, références cliquables) et la ligne d'import prêtée montrent tous le nom actuel, sans rechargement`, async function () {
         await loadPage(undefined, { embed: true });
         toStructureOpen();
         click(srow('projet beta'));
@@ -1758,7 +1759,7 @@
           await waitFor(() => { const now = places(rows); return now.left === want.label && now.link === want.label && now.family.includes(want.reat) && now.importName.includes(want.title); }, `les noms de Beta et de sa famille relus (${what})`, 5000).catch(() => null);
           const now = places(rows);
           assertEqual(now.left, want.label, 'la ligne du projet');
-          assertEqual(now.link, want.label, 'le lien « Ouvrir … » : ' + now.link);
+          assertEqual(now.link, want.label, 'les références cliquables du projet : ' + now.link);
           assertIncludes(now.family, want.reat, 'le projet rattaché (« +1 rattachée »)');
           assertIncludes(now.importName, want.title, 'la colonne « Projet » de la ligne d\'import');
           if (want.acr) assertIncludes(now.importAcr, want.acr, 'la colonne « Acronyme » de la ligne d\'import');
@@ -2064,7 +2065,7 @@
         assertTrue(/✓ \d+ projets? écrits? dans Grist à \d{2}:\d{2}/.test(line), 'le retour reste lisible après la relecture de l\'application : ' + line);
         assertIncludes(line, 'relu :');
         assertEqual(await descriptionOf(), 'Description nouvelle', 'Grist a la description');
-        assertIncludes(deltaBand(), 'À jour dans l\'import'); assertIncludes(deltaBand(), 'rien à écrire');
+        assertIncludes(deltaBand(), 'À jour dans l\'import'); assertFalse(deltaBand().includes('Prêt'), deltaBand()); // la phrase « rien à écrire » n'est pas répétée dans la bande : la pastille et la note de la ligne le disent
         assertEqual(deltaNote(), 'À jour : rien à écrire pour ce dossier.');
         assertEqual(deltaButton(), 'Rien à écrire', 'plus d\'« Écrire N projets » périmé');
         unloadPage();
