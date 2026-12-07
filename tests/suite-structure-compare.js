@@ -231,7 +231,7 @@
 
     // 07/12/2026 (Antoine, point 11 : « KIC Raw Materials » dans l'export, « KIC RawMaterials » dans Grist, dit de trois façons différentes) : un seul vocabulaire, un seul bouton (jeu d'essai KIC en tête de fichier).
 
-    it('« KIC Raw Materials » (export) / « KIC RawMaterials » (Grist), projet déjà dans ce programme : une écriture différente, un seul bouton « Renommer en « KIC Raw Materials » », le même sur la ligne du programme', function () {
+    it('« KIC Raw Materials » (export) / « KIC RawMaterials » (Grist), projet déjà dans ce programme : une écriture différente, deux boutons « Renommer en « KIC Raw Materials » » et « Garder « KIC RawMaterials » », les mêmes sur la ligne du programme', function () {
       const model = S().compute(input(KIC()));
       const kic = nodeOf(model, 'Projet KIC');
       assertDeepEqual([kic.programmeGap.kind, kic.programmeGap.e, kic.programmeGap.g, kic.programmeGap.programmeId], ['ecriture', 'KIC Raw Materials', 'KIC RawMaterials', 4]);
@@ -241,11 +241,86 @@
       assertEqual(view.why, '« KIC RawMaterials » dans Grist, « KIC Raw Materials » dans UB Invest. Projet bien rattaché.', 'les deux échelles : le projet est au bon endroit, seul le nom diffère');
       assertEqual(view.scale, 'Nom du programme');
       const fix = kic.fixes.find(item => item.gap === 'programme');
-      assertEqual(fix.acts.length, 1);
-      assertEqual(fix.acts[0].label, 'Renommer en « KIC Raw Materials »');
+      assertDeepEqual(fix.acts.map(act => act.label), ['Renommer en « KIC Raw Materials »', 'Garder « KIC RawMaterials »']);
       const group = model.programmes.find(item => item.name === 'KIC Raw Materials');
       assertTrue(group.known && group.mismatch && !!group.spelling, 'la ligne du programme porte le même constat (connu de Grist, écrit autrement)');
-      assertEqual(group.programmeFix.acts[0].label, fix.acts[0].label, 'le même bouton sur la ligne du programme et dans le détail');
+      assertDeepEqual(group.programmeFix.acts.map(act => act.label), fix.acts.map(act => act.label), 'les mêmes boutons sur la ligne du programme et dans le détail');
+    });
+
+    // 07/12/2026 (Antoine, point 11 : « SPARK-Bordeaux » dans Grist, « SPARK » dans UB Invest, alignés mais dits « Inconnu de Grist », sans renommage) : dès que le contrôle aligne deux programmes de noms
+    // différents (le projet retrouvé est dans ce programme), c'est le cas « boosters » : même pastille, « Renommer en … » ou « Garder … » (correspondance retenue). « Inconnu » = aligné avec rien.
+    const ALIGN = (exportName, gristName, extra) => KIC(Object.assign({
+      programmes: KIC().programmes.map(item => (item.id === 4 ? Object.assign({}, item, { Programme: gristName }) : item)),
+      rows: ROWS().concat([exp(50, 'Projet KIC', 'OPE-KIC', 'InnovationS', { Programme: exportName })])
+    }, extra));
+    const KIC_NODE = model => nodeOf(model, 'Projet KIC');
+
+    it('tous les cas d\'alignement (casse, suffixe, préfixe, nom proche, nom plus long) : « Écriture différente », jamais « Programme inconnu », renommer ou garder sauf à la casse près', function () {
+      [
+        ['casse', 'Spark', 'SPARK', false],
+        ['suffixe', 'SPARK', 'SPARK-Bordeaux', true],
+        ['préfixe', 'SPARK', 'Bordeaux SPARK', true],
+        ['nom proche', 'Booster', 'Boosters', true],
+        ['nom plus long côté export', 'SPARK Bordeaux 2030', 'SPARK', true],
+        ['sans rapport de lettres', 'Innovation', 'FARE bis', true]
+      ].forEach(([label, exportName, gristName, keepable]) => {
+        const model = S().compute(input(ALIGN(exportName, gristName)));
+        const node = KIC_NODE(model), view = S().programmeGapView(node);
+        assertEqual(node.status, 'found', label + ' : le dossier est retrouvé');
+        assertEqual(node.programmeGap.kind, 'ecriture', label + ' : même programme, écrit autrement');
+        assertEqual(view.pill, 'Écriture différente', label);
+        assertIncludes(view.why, `« ${gristName} » dans Grist, « ${exportName} » dans UB Invest`);
+        assertEqual(model.programmes.find(item => item.name === exportName).known, true, label + ' : la ligne du programme ne dit pas « inconnu »');
+        const labels = KIC_NODE(model).fixes.find(item => item.gap === 'programme').acts.map(act => act.label);
+        assertEqual(labels[0], `Renommer en « ${exportName} »`, label);
+        assertEqual(labels.length, keepable ? 2 : 1, label + ' : ' + labels.join(' | '));
+        if (keepable) assertEqual(labels[1], `Garder « ${gristName} »`, label);
+        assertFalse(KIC_NODE(model).fixes.some(item => item.tone === 'manual' && item.gap === 'programme'), label + ' : plus de « à la main »');
+      });
+    });
+
+    it('« Inconnu » est réservé à un programme que rien n\'aligne : projet absent de Grist et aucun nom proche', function () {
+      const model = S().compute(input(KIC({ rows: ROWS().concat([exp(50, 'Xylophone sans équivalent', 'OPE-XYLO', 'InnovationS', { Programme: 'Programme sans rien' })]), projets: PROJETS() })));
+      const node = nodeOf(model, 'Xylophone sans équivalent');
+      assertEqual(node.status, 'missing');
+      assertEqual(node.programmeGap.kind, 'inconnu');
+      assertEqual(S().programmeGapView(node).pill, 'Programme inconnu');
+      assertFalse(model.programmes.find(item => item.name === 'Programme sans rien').known);
+    });
+
+    it('un dossier du même programme que rien n\'aligne (projet absent) prend l\'alignement du groupe : plus de ligne « Programme inconnu » à côté de dossiers alignés', function () {
+      const extra = ALIGN('SPARK', 'SPARK-Bordeaux', { rows: ROWS().concat([exp(50, 'Projet KIC', 'OPE-KIC', 'InnovationS', { Programme: 'SPARK' }), exp(51, 'Projet Nouveau SPARK', 'OPE-SPARK-NEW', 'InnovationS', { Programme: 'SPARK' })]) });
+      const model = S().compute(input(extra));
+      const group = model.programmes.find(item => item.name === 'SPARK');
+      assertTrue(group.known, 'la ligne du programme ne dit pas « inconnu »');
+      assertEqual(group.projects.length, 2);
+      group.projects.forEach(node => assertEqual(node.programmeGap.kind, 'ecriture', node.name + ' : écriture différente'));
+      assertEqual(group.projects.find(node => node.name === 'Projet Nouveau SPARK').status, 'missing');
+    });
+
+    it('un même nom d\'export aligné sur DEUX programmes de Grist : le plus fréquent est celui de l\'export, les projets de l\'autre sont « Autre programme » (jamais deux renommages vers le même nom)', function () {
+      const extra = ALIGN('SPARK', 'SPARK-Bordeaux', {
+        projets: PROJETS().concat([proj(8, 'Projet KIC', { Programme: 4, Ligne_OPE: ['L', 20] }), proj(9, 'Projet Kappa', { Programme: 4, Ligne_OPE: ['L', 21] }), proj(10, 'Projet Lambda', { Programme: 2, Ligne_OPE: ['L', 22] })]),
+        lignes: LIGNES().concat([lg(20, 'OPE-KIC'), lg(21, 'OPE-KAPPA'), lg(22, 'OPE-LAMBDA')]),
+        rows: ROWS().concat([exp(50, 'Projet KIC', 'OPE-KIC', 'InnovationS', { Programme: 'SPARK' }), exp(51, 'Projet Kappa', 'OPE-KAPPA', 'InnovationS', { Programme: 'SPARK' }), exp(52, 'Projet Lambda', 'OPE-LAMBDA', 'InnovationS', { Programme: 'SPARK' })])
+      });
+      const model = S().compute(input(extra));
+      assertEqual(nodeOf(model, 'Projet KIC').programmeGap.kind, 'ecriture');
+      assertEqual(nodeOf(model, 'Projet Kappa').programmeGap.kind, 'ecriture');
+      const lambda = nodeOf(model, 'Projet Lambda').programmeGap;
+      assertDeepEqual([lambda.kind, lambda.e, lambda.g], ['different', 'SPARK-Bordeaux', 'SAT']);
+      assertEqual(nodeOf(model, 'Projet Lambda').fixes.find(item => item.gap === 'programme').acts[0].label, 'Mettre dans « SPARK-Bordeaux »');
+    });
+
+    it('« Garder » retient la correspondance : la clé du brouillon est celle de la fenêtre « Correspondances », et le programme n\'est plus un écart ; « Renommer » reste proposé', function () {
+      const extra = ALIGN('SPARK', 'SPARK-Bordeaux');
+      const fix = KIC_NODE(S().compute(input(extra))).fixes.find(item => item.gap === 'programme');
+      const keep = fix.acts.find(act => act.act === 'keep');
+      assertDeepEqual([keep.immediate, keep.now, keep.programmeId, keep.exportName], [true, 'keep', 4, 'SPARK']);
+      assertDeepEqual([keep.change.type, keep.change.id, keep.change.value], ['edit', 'alias|prog|spark', '4']);
+      const kept = place(extra, 'Projet KIC', 'programme', 'keep');
+      assertEqual(KIC_NODE(kept).programmeGap, null, 'l\'export nomme ce programme autrement, c\'est retenu');
+      assertEqual(kept.programmes.find(item => item.name === 'SPARK').mismatch, false);
     });
 
     it('même nom à une espace près, mais le projet est dans un AUTRE programme de Grist : « Programme inconnu » avec le même bouton « Renommer en … » (le renommage ne règle pas le projet, la phrase le dit)', function () {
@@ -908,6 +983,38 @@
         Import_Financements: k.rows.map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row))
       }, extra || {});
     };
+
+    it('« SPARK » (export) / « SPARK-Bordeaux » (Grist), dossiers retrouvés : la ligne du programme et le détail disent « Écriture différente » avec « Renommer en … » et « Garder … » ; « Garder » retient la correspondance tout de suite (Noms_UB_Invest, lot annulable), rien d\'autre n\'est écrit', async function () {
+      const rows = ROWS().map(row => (row.Programme === 'FARE' ? Object.assign({}, row, { Programme: 'SPARK' }) : row));
+      await loadPage({ Import_Financements: rows, Programmes: [{ id: 1, Programme: 'SPARK-Bordeaux' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }] }, { schema: true });
+      toStructure();
+      const row = pgOf('SPARK');
+      assertEqual(norm(row.querySelector('.cg-mid').textContent), '≠', 'écart');
+      assertIncludes(norm(row.querySelector('.cg-rc').textContent), 'Écriture différente');
+      assertFalse(/inconnu/i.test(norm(row.querySelector('.cg-rc').textContent)), 'jamais « inconnu » pour un programme aligné');
+      assertDeepEqual(Array.from(row.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)), ['Renommer en « SPARK »', 'Garder « SPARK-Bordeaux »']);
+      assertIncludes(row.querySelector('button.cg-act').getAttribute('title'), 'Écrit tout de suite', 'le titre dit vrai : écrit tout de suite, pas au brouillon');
+      click(row);
+      click(srow('projet alpha'));
+      const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet alpha"]');
+      assertDeepEqual(Array.from(band.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)).slice(0, 2), ['Renommer en « SPARK »', 'Garder « SPARK-Bordeaux »'], 'les mêmes boutons dans le détail');
+      window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+      const writes = window.__TEST_CALLS__.length;
+      try {
+        click(Array.from(pgOf('SPARK').querySelectorAll('button.cg-act')).find(button => /Garder/.test(button.textContent)));
+        await waitFor(() => !!pgOf('SPARK') && norm(pgOf('SPARK').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après la correspondance retenue', 6000);
+      } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+      const all = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call)));
+      assertTrue(all.some(call => call.table === '_grist_Tables_column'), 'la colonne « Noms UB Invest » est créée (sa description) avant d\'écrire');
+      const calls = all.filter(call => call.table !== '_grist_Tables_column');
+      assertEqual(calls.length, 1, 'un seul changement de données : la correspondance du programme ' + JSON.stringify(calls).slice(0, 600));
+      assertDeepEqual([calls[0].table, calls[0].id, calls[0].fields], ['Programmes', 1, { Noms_UB_Invest: 'SPARK' }]);
+      assertTrue(window.__TEST_CALLS__.slice(writes).some(call => /Import_Journal/.test(JSON.stringify(call))), 'le journal est écrit : annulable avec le lot');
+      assertEqual(pgOf('SPARK').querySelector('button.cg-act'), null, 'plus de bouton');
+      assertEqual(pgOf('SPARK').querySelector('.cg-pill.is-w'), null, 'plus de pastille d\'écart');
+      assertEqual(window.ImportHistoriquePage.state.edits.has('alias|prog|spark'), false, 'la correspondance a quitté le brouillon : elle est écrite');
+      unloadPage();
+    });
 
     it('un même écart de programme se dit pareil aux trois endroits : même pastille orange sur la ligne du programme et sur la ligne du projet, même phrase dans la bande, même bouton « Renommer en … »', async function () {
       await loadPage(kicTables());
