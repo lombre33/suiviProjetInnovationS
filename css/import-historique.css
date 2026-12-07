@@ -131,6 +131,16 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-edit-fact { display:grid; grid-template-columns:116px minmax(0,1fr); gap:8px; font-size:13px; line-height:1.4; }
 .ih-edit-fact dt { color:var(--text-muted); font-weight:600; }
 .ih-edit-fact dd { margin:0; font-weight:700; overflow-wrap:anywhere; }
+.ih-edit.has-ctx { width:min(560px,calc(100vw - 24px)); }
+/* Tableau de contexte d'une fenêtre de choix (07/12/2026, Antoine) : en lignes les projets en cause, en colonnes les OPE indiqués dans Grist et dans UB Invest ; l'OPE qui pose question est en gras bleu. */
+.ih-ctx { width:100%; margin:0 0 12px; border-collapse:separate; border-spacing:0; border:1px solid var(--border); border-radius:12px; overflow:hidden; font-size:13px; line-height:1.4; }
+.ih-ctx thead th { height:34px; white-space:nowrap; padding:0 12px; background:var(--surface-sunken); color:var(--text-muted); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; text-align:left; }
+.ih-ctx tbody th, .ih-ctx td { padding:8px 12px; vertical-align:top; text-align:left; border-top:1px solid var(--border); }
+.ih-ctx tbody th { font-weight:400; overflow-wrap:anywhere; }
+.ih-ctx tbody th b { display:block; font-weight:700; }
+.ih-ctx tbody th small { display:block; color:var(--text-muted); font-size:12px; font-weight:600; }
+.ih-ctx-ope { display:block; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ih-ctx-ope.is-hot { font-weight:800; color:var(--accent); }
 /* Le souci / À faire d'une ligne « À confirmer » : deux phrases sur fond neutre (pas de rouge : le widget demande de trancher, l'export n'est pas en faute). */
 .ih-edit-ask { margin:0 0 12px; padding:9px 11px; border:1px solid var(--border); border-left:3px solid var(--ih-maybe); border-radius:8px; background:var(--surface-sunken); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
 .ih-edit-ask p { margin:0; }

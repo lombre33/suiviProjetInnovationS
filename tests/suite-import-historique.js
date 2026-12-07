@@ -1055,6 +1055,19 @@
       assertFalse(type.hasAttribute('size'), 'le type d\'une ligne est une liste à une ligne, pas 9 lignes');
     });
 
+    it('« Quel projet de Grist ? » : le tableau de contexte met les projets de Grist en piste et la ligne de l\'export face à face, avec leurs OPE de chaque côté (07/12/2026)', async function () {
+      await setup();
+      openCell(KEY.gamma + '|status');
+      const table = byId('ih-edit').querySelector('table.ih-ctx');
+      assertTrue(!!table, 'le tableau de contexte est dans la fenêtre');
+      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['', 'OPE Grist', 'OPE UB Invest']);
+      const rows = Array.from(table.querySelectorAll('tbody tr')), who = tr => tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim();
+      assertTrue(rows.length >= 2, 'au moins un projet de Grist, puis l\'export');
+      assertIncludes(who(rows[0]), 'Projet de Grist'); assertIncludes(who(rows[0]), 'Projet Gamma');
+      assertIncludes(who(rows[rows.length - 1]), 'Projet de l\'export'); assertIncludes(who(rows[rows.length - 1]), 'GAMMA - Projet Gamma financé');
+      assertFalse(Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'N° OPE' || dt.textContent === 'Ligne de l\'export'), 'le nom de la ligne et ses N° OPE ne sont dits qu\'une fois, dans le tableau');
+    });
+
     it('écriture partielle (30/11/2026, Antoine : « oui ») : « Écrire » reste actif tant qu\'un projet est prêt, même s\'il reste du rouge ; la fenêtre dit combien de projets ne seront pas écrits ; la case « relu » reste obligatoire ; rien n\'est écrit avant le clic', async function () {
       await setup();
       assertEqual(P().state.table.ready, 0, 'au départ rien n\'est prêt : depuis le 01/12/2026, l\'écart de nom d\'ALPHA (orange) est à régler lui aussi');

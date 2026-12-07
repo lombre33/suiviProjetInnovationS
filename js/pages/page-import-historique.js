@@ -1425,25 +1425,56 @@
     return lines.length ? editFact('Historique', lines.join(''), 'ih-edit-hist') : '';
   }
   const editFact = (label, value, cls) => `<div class="ih-edit-fact${cls ? ' ' + cls : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  // Tableau de contexte (07/12/2026, Antoine, fenêtre « N° OPE … déjà utilisé » : « un tableau de contexte très simple : en lignes le projet de Grist et celui de l'export, en colonnes l'OPE indiqué sur
+  // Grist et l'OPE indiqué sur UB Invest, comme ça j'ai tous les éléments pour faire mon choix »). Une ligne par projet de Grist en cause, puis la ligne de l'export ; `marked` : les N° OPE à mettre en gras
+  // (celui qui pose question). Une pure lecture : rien n'est calculé ici qui ne soit déjà dans le tableau d'import.
+  const opeColumnRank = col => Number((/_(\d+)$/.exec(col) || [0, 1])[1]);
+  function gristOpesOf(project) {
+    const raw = project && state.ctx.projectById.get(Number(project.id));
+    if (!raw) return [];
+    return Object.keys(raw).filter(col => /^Ligne_OPE(_\d+)?$/.test(col)).sort((a, b) => opeColumnRank(a) - opeColumnRank(b))
+      .flatMap(col => L.refListIds(raw[col])).map(id => { const ligne = state.ctx.ligneById.get(id); return ligne ? String(ligne.N_OPE || '').trim() || 'sans N° OPE' : '#' + id; });
+  }
+  const exportOpesOf = entry => Array.from(new Set((entry.opes || []).map(ope => ope.ope).filter(Boolean)));
+  // Ce que l'export dit des OPE d'un projet de Grist : celles de la ligne d'export que ce projet porte (une autre que celle qu'on ouvre), sinon rien.
+  const gristProjectIdOf = row => Number(row.target ? row.target.id : (row.state === 'tbd' && row.match ? row.match.projectId : 0)) || 0; // le projet de Grist de la ligne : le sien, ou la piste en attente de choix
+  function exportOpesOfGristProject(project, except) {
+    const other = state.table.rows.find(item => item !== except && gristProjectIdOf(item) === Number(project.id));
+    return other ? exportOpesOf(other.entry) : [];
+  }
+  function contextTableHtml(row, gristProjects, marked) {
+    const hot = new Set((marked || []).map(n => String(n).trim().toLowerCase()));
+    const cell = list => (list.length ? list.map(n => `<span class="ih-ctx-ope${hot.has(String(n).trim().toLowerCase()) ? ' is-hot' : ''}">${esc(n)}</span>`).join('') : '<span class="ih-faint">—</span>');
+    const label = (name, what) => `<th scope="row"><b>${esc(name)}</b><small>${esc(what)}</small></th>`;
+    const lines = gristProjects.slice(0, 4).map(project => `<tr>${label(project.name || project.label, 'Projet de Grist')}<td>${cell(gristOpesOf(project))}</td><td>${cell(exportOpesOfGristProject(project, row))}</td></tr>`);
+    const own = gristProjectIdOf(row) ? state.ctx.projectById.get(gristProjectIdOf(row)) : null;
+    lines.push(`<tr>${label(row.entry.name, 'Projet de l\'export')}<td>${cell(own && !gristProjects.some(project => Number(project.id) === Number(own.id)) ? gristOpesOf(own) : [])}</td><td>${cell(exportOpesOf(row.entry))}</td></tr>`);
+    return `<table class="ih-ctx"><thead><tr><th scope="col" aria-label="Projet"></th><th scope="col">OPE Grist</th><th scope="col">OPE UB Invest</th></tr></thead><tbody>${lines.join('')}</tbody></table>`;
+  }
   function editPanelHtml() {
     const target = findEditTarget(state.editing);
     if (!target) return '';
     const { row } = target;
-    let title, facts = '', problem = '', ask = '', extra = '', typeAfter = '', body, soft = false;
+    let title, facts = '', context = '', problem = '', ask = '', extra = '', typeAfter = '', body, soft = false;
     if (target.kind === 'status') {
       title = 'Quel projet de Grist ?';
-      const opes = Array.from(new Set((row.entry.opes || []).map(ope => ope.ope))).join(', '), decisions = (row.entry.decisions || []).join(', ');
-      facts = editFact('Ligne de l\'export', esc(row.entry.name)) + (opes ? editFact('N° OPE', `<span class="ih-mono">${esc(opes)}</span>`) : '') + (decisions ? editFact('N° décision', esc(decisions)) : '');
+      const decisions = (row.entry.decisions || []).join(', ');
+      // Le tableau de contexte dit déjà la ligne de l'export et ses N° OPE (une information, une fois) : il ne reste ici que les N° de décision.
+      const candidates = (row.match.candidates || []).map(c => state.ctx.projects.find(p => p.id === c.id)).filter(Boolean);
+      const known = candidates.length ? candidates : (row.target ? [state.ctx.projects.find(p => p.id === row.target.id)].filter(Boolean) : []);
+      context = contextTableHtml(row, known, exportOpesOf(row.entry));
+      facts = decisions ? editFact('N° décision', esc(decisions)) : '';
       if (row.state === 'tbd') ask = tbdAsk(row); else problem = row.match.reason;
       body = statusEditorHtml(row);
     } else if (target.kind === 'conflict') {
       const { line } = target;
       title = `N° OPE ${line.ope} déjà utilisé`;
-      facts = editFact('Projet de l\'export', esc(row.entry.name));
+      // 07/12/2026 (Antoine : « un tableau de contexte très simple ») : le projet de Grist qui porte déjà l'OPE, le projet de l'export, et les OPE que chacun indique ; l'OPE qui pose question est en gras.
+      context = contextTableHtml(row, (line.conflict.ownerIds || []).map(id => state.ctx.projects.find(p => p.id === Number(id))).filter(Boolean), [line.ope]);
       // 04/12/2026 (Antoine : « retirer une OPE d'un projet ») : « Déplacer ici » retire l'OPE du projet de Grist qui la porte (rangée là à tort) ; la valeur d'avant est gardée, annulable avec le lot.
       // Le choix vaut pour les autres N° OPE de ce projet qui sont dans le même cas (même projet d'origine).
       const same = row.lines.filter(item => item.conflict && !item.conflict.resolved && item.id !== line.id && item.conflict.owner === line.conflict.owner).length;
-      problem = `Ce N° OPE est déjà rattaché au projet « ${line.conflict.owner} » dans Grist. Le rattacher aussi à ce projet, le déplacer ici (retiré de « ${line.conflict.owner} »), ou écarter ce projet et garder Grist tel quel ?`;
+      problem = 'Ce N° OPE est déjà dans un autre projet de Grist.';
       body = listbox(`class="ih-in ih-list" data-ih-in="${esc(line.id)}" data-ih-type="conflict" data-ih-row="${esc(row.key)}" aria-label="Décision"`, [['keep', 'Rattacher aussi à ce projet'], ['move', `Déplacer ici : la retirer de « ${shortLabel(line.conflict.owner, 36)} »${same ? ` (et ${same === 1 ? 'l\'autre OPE' : same + ' autres OPE'} dans ce cas)` : ''}`], ['skip', 'Écarter ce projet, garder Grist']], null);
     } else {
       const { cell, line } = target;
@@ -1455,6 +1486,11 @@
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}${line.bailleur.unknown.length ? ` <small class="ih-warn-inline">(${esc(line.bailleur.unknown.join(', '))} : absent de Grands programmes, non noté)</small>` : ''}`) : '');
+      // « Est-ce le même projet ? » (nom différent entre Grist et l'export) : le même tableau de contexte, pour comparer leurs OPE avant de trancher.
+      if (cell.kind === 'name' && cell.state === 'conf' && hasGristProject(row)) {
+        const same = row.target || state.ctx.projectById.get(Number(row.match.projectId)), project = same ? state.ctx.projects.find(p => p.id === Number(same.id)) : null;
+        if (project) context = contextTableHtml(row, [project], exportOpesOf(row.entry));
+      }
       if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.kind === 's' ? structureShown(cell.hint) : cell.hint}` : ''}`;
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
@@ -1490,9 +1526,9 @@
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
-    return `<div class="ih-edit" id="ih-edit" role="dialog" aria-label="${esc(title)}">
+    return `<div class="ih-edit${context ? ' has-ctx' : ''}" id="ih-edit" role="dialog" aria-label="${esc(title)}">
       <div class="ih-edit-head" data-ih-drag title="Glisser pour déplacer cette fenêtre (double-clic : la remettre sous la case)"><span class="ih-edit-grip" aria-hidden="true">⠿</span><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
-      <dl class="ih-edit-facts">${facts}</dl>
+      ${context}${facts ? `<dl class="ih-edit-facts">${facts}</dl>` : ''}
       ${problem ? `<p class="ih-edit-problem${soft ? ' is-soft' : ''}">${esc(problem)}</p>` : ''}${ask ? `<div class="ih-edit-ask">${ask}</div>` : ''}
       ${extra}
       <div class="ih-edit-body">${body}</div>
