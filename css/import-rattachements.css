@@ -54,3 +54,7 @@
 .ih-ra-orphans .ih-ss > select.ih-ss-list option:checked { background:var(--accent-soft) linear-gradient(0deg,var(--accent-soft),var(--accent-soft)); font-weight:700; }
 .ih-ra-orph .ih-ra-select { min-width:0; }
 .ih-ra-line.ih-ra-orph:focus-within { position:relative; z-index:20; }
+/* Doublon de Projets (07/12/2026) : « Fusionner… » à côté de la pastille orange, même gabarit que les autres boutons de la ligne */
+.ih-ra-merge { appearance:none; padding:1px 8px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent); font:inherit; font-size:11.5px; font-weight:700; cursor:pointer; }
+.ih-ra-merge:hover { background:var(--accent-soft); }
+.ih-ra-merge:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

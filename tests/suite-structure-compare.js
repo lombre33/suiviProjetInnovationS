@@ -1973,4 +1973,38 @@
       unloadPage();
     });
   });
+  // Doublons de Projets (point 14, 07/12/2026) — Antoine : pas d'onglet « Doublons » ; une anomalie comme les autres sur la ligne du projet, avec son correctif « Fusionner… ».
+  describe('Page Contrôle de gestion — vue « Structure » : doublons de Projets', function () {
+    it('un projet qui existe deux fois dans Grist porte la pastille « Doublon » ; son détail la dit dans « Écart | Correctif » avec « Fusionner… » ; le programme compte ses doublons', async function () {
+      window.DuplicatesUI._reset();
+      const twin = () => PROJETS().concat([proj(8, 'Projet Alpha', { Ligne_OPE: ['L', 1] })]);
+      await loadPage({ Projets: twin(), Notifications: [], Historique_Suppressions: [] }, { schema: true });
+      // Le schéma complet de Projets, comme dans le vrai Grist (la lecture des doublons lit isFormula, le type et le libellé de chaque colonne).
+      const cols = { id: [], parentId: [], colId: [], type: [], isFormula: [], formula: [], visibleCol: [], label: [], widgetOptions: [], description: [] };
+      Object.keys(columnar(twin())).filter(col => col !== 'id').forEach((col, at) => { cols.id.push(at + 1); cols.parentId.push(1); cols.colId.push(col); cols.type.push(col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Text'))); cols.isFormula.push(false); cols.formula.push(''); cols.visibleCol.push(0); cols.label.push(col); cols.widgetOptions.push(''); cols.description.push(''); });
+      window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
+      window.__mockSetTable('_grist_Tables_column', cols);
+      window.DuplicatesUI._reset();
+      try {
+        toStructureOpen();
+        CG().render();
+        toStructureOpen();
+        await waitFor(() => !!byId('cg-stbl') && !!byId('cg-stbl').querySelector('[data-cg-srow="projet alpha"] .dup-flag'), 'pastille « Doublon » sur la ligne du projet');
+        const alphaRow = byId('cg-stbl').querySelector('[data-cg-srow="projet alpha"]');
+        assertEqual(norm(alphaRow.querySelector('.dup-flag').textContent).replace('?', '').trim(), 'Doublon');
+        assertEqual(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"] .dup-flag'), null, 'un projet sans doublon n\'a rien');
+        assertTrue(Array.from(byId('cg-stbl').querySelectorAll('.dup-count')).some(node => /1 doublon/.test(node.textContent)), 'la ligne du programme compte ses doublons');
+        assertEqual(Array.from(byId('cg-root').querySelectorAll('.cg-top [data-cg-view]')).map(button => button.getAttribute('data-cg-view')).join(','), 'montants,structure', 'aucune entrée « Doublons » dans la barre');
+        click(alphaRow);
+        const detail = byId('cg-stbl').querySelector('tr.cg-sw');
+        assertTrue(!!detail, 'détail déplié');
+        const gap = Array.from(detail.querySelectorAll('.cg-gap')).find(item => /Doublon/.test(item.textContent));
+        assertTrue(!!gap, 'une ligne « Doublon » dans les écarts : ' + norm(detail.textContent));
+        assertTrue(norm(gap.textContent).includes('Choix à faire') && !!gap.querySelector('[data-dup-open]'), 'son correctif : « Fusionner… » sur place');
+        click(gap.querySelector('[data-dup-open]'));
+        await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
+    });
+  });
 })();

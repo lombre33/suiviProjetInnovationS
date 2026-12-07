@@ -18,6 +18,7 @@
   const R = () => window.ImportRattachements;
   const P = () => window.ImportHistoriquePage;
   const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+  const norm = text => String(text).replace(/[\u00a0\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
   const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
   const change = (el, value) => { if (value !== undefined) el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
   const VIEW_KEY = 'suiviProjetInnovationS:importTri';
@@ -474,6 +475,32 @@
       assertEqual(projets.find(p => p.id === 5).Projet_Parent_le_cas_echeant_, 1); assertEqual(projets.find(p => p.id === 6).Projet_Parent_le_cas_echeant_ || 0, 0, 'la ligne sans choix n\'est pas touchée');
       P().resetState(); await P().open();
       assertDeepEqual(P().state.table.orphans.main.map(line => line.id), [6], 'seule la ligne encore sans dossier reste');
+    }));
+  });
+  // Doublons de Projets (point 14, 07/12/2026) — Antoine : pas de section « Doublons » dans l'import ; la pastille et « Fusionner… » sur la ligne de Grist concernée.
+  describe('Import — rattachements : doublons de Projets sur les lignes de Grist', function () {
+    it('deux lignes de Grist « Poste technicien 1 » (même OPE) portent chacune la pastille « Doublon » et « Fusionner… » ; les autres lignes n\'ont rien ; plus de section « Doublons »', withClean(async function () {
+      window.DuplicatesUI._reset();
+      const rows = fabLab().concat([projet(5, 'Poste technicien 1')]);
+      const cols = { id: [], parentId: [], colId: [], type: [], isFormula: [], formula: [], visibleCol: [], label: [], widgetOptions: [], description: [] };
+      Object.keys(columnar(rows)).filter(col => col !== 'id').forEach((col, at) => { cols.id.push(at + 1); cols.parentId.push(1); cols.colId.push(col); cols.type.push(col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Text'))); cols.isFormula.push(false); cols.formula.push(''); cols.visibleCol.push(0); cols.label.push(col); cols.widgetOptions.push(''); cols.description.push(''); });
+      window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
+      window.__mockSetTable('_grist_Tables_column', cols);
+      window.__mockSetTable('Historique_Suppressions', { id: [], Horodatage: [], Table_source: [], Motif: [], Libelle: [], Lignes: [], References: [], Modifs: [], Statut: [], Auteur: [], Annule_le: [] });
+      await setup(rows);
+      try {
+        await waitFor(() => !!lineEl(3) && !!lineEl(3).querySelector('.dup-flag'), 'pastille « Doublon » sur la ligne #3 du bloc « Dans Grist »');
+        assertTrue(!!lineEl(5).querySelector('.dup-flag'), 'la ligne jumelle aussi');
+        assertEqual(norm(lineEl(3).querySelector('.dup-flag').textContent), 'Doublon');
+        assertEqual(norm(lineEl(3).querySelector('.ih-ra-merge').textContent), 'Fusionner…');
+        assertEqual(lineEl(1).querySelector('.dup-flag'), null, 'le chef de file n\'a pas de doublon');
+        assertEqual(lineEl(4).querySelector('.dup-flag'), null, 'ni le poste 2');
+        assertEqual(document.querySelector('.dup-imp'), null, 'plus de section « Doublons de projets » sous le tableau');
+        click(lineEl(3).querySelector('.ih-ra-merge'));
+        await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
+        assertTrue(/^Fusionner (FL\d+|Poste technicien 1)$/.test(norm(document.querySelector('#dup-layer .dup-dlg h3').textContent)), norm(document.querySelector('#dup-layer .dup-dlg h3').textContent));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); }
     }));
   });
 })();
