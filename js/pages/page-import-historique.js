@@ -1977,7 +1977,13 @@
     const with$ = others ? ` avec ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : '';
     if (row.state === 'skip') return 'Écarté : « Écrire » ne l\'écrit pas.';
     if (row.anomalies > 0 && row.later) return 'Mis de côté (⏱) : « Écrire » ne l\'écrit pas.';
-    if (row.anomalies > 0) return `Ce dossier reste à régler : « Écrire » ne l'écrit pas${others ? `, il écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : ''}.`;
+    // 07/12/2026 (Antoine : « ça laisse "rien à écrire" » sans dire pourquoi) : la barre nomme chaque case qui reste à trancher ; un clic ouvre sa fenêtre (« Prochaine » ne sert pas ici : la ligne est seule).
+    if (row.anomalies > 0) {
+      const buttons = L.unsettled(row).map(item => (item.id
+        ? `<button type="button" class="ih-todo-btn" data-ih-todo="${esc(item.id)}" title="Ouvre cette case : ${esc(item.label)}">${esc(item.label)}</button>`
+        : `<button type="button" class="ih-todo-btn" data-ih-ra-toggle="${esc(row.key)}" title="Ouvre les lignes de Grist de ce projet">${esc(item.label)}</button>`)).join(' ');
+      return `<b class="ih-todo-lead">À trancher :</b> ${buttons}${others ? ` · « Écrire » écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : ''}`;
+    }
     if (!ready) return 'À jour : rien à écrire pour ce dossier.';
     return `Prêt : « Écrire » l'écrit${with$}.`;
   }
@@ -3303,6 +3309,16 @@
       if (select && select.getAttribute('data-ih-type') === 'status') global.SearchSelect.focusIn(panel.querySelector(select.value === 'other' ? '.ih-edit-other' : select.value === 'child' ? '.ih-edit-child' : '.ih-none'));
     }
     if (target.closest('select, input, label, [data-dp-open]')) return;
+    // Une case qui reste à trancher, nommée dans la barre d'un dossier (ligne prêtée à un autre écran) : un clic ouvre sa fenêtre et ramène la case à l'écran.
+    const todoBtn = target.closest('[data-ih-todo]');
+    if (todoBtn) {
+      const id = todoBtn.getAttribute('data-ih-todo'), box = $('ih-root');
+      const anchor = box ? Array.from(box.querySelectorAll('[data-ih-cell]')).find(el => el.getAttribute('data-ih-cell') === id) : null;
+      if (anchor && anchor.scrollIntoView) anchor.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // la case revient à l'écran AVANT que sa fenêtre se pose dessous
+      state.editing = id; state.editDraft = null; state.info = null; state.scope = null; state.bulk = null;
+      render();
+      return;
+    }
     const cell = target.closest('[data-ih-cell]');
     if (cell) {
       const id = cell.getAttribute('data-ih-cell');
