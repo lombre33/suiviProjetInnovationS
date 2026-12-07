@@ -296,6 +296,17 @@
       if (overview.rows.length < MAX_ROWS) overview.rows.push({ key: 'loose:' + id, cells: [{ t: projectName(id), sub: projectTag(id), tone: 'mod' }, Number(raw[L().PARENT_COLUMN]) ? projectName(raw[L().PARENT_COLUMN]) : DASH, raw.Programme ? programmeName(raw.Programme) : DASH, DASH, opeLines.length ? opeLines : DASH, others.length ? others : DASH] });
     });
 
+    // Le tableau des montants a six colonnes facultatives : celles où aucune ligne n'écrit rien ne sont que du bruit (une rangée de « — »), on les retire. Jamais les deux premières (quelle OPE, quel projet).
+    const montants = sections.montants;
+    if (montants.rows.length) {
+      const keep = montants.columns.map((col, i) => i < 2 || montants.rows.some(cells => cells[i] !== DASH));
+      if (!keep.every(Boolean)) {
+        montants.hidden = montants.columns.filter((col, i) => !keep[i]);
+        montants.columns = montants.columns.filter((col, i) => keep[i]);
+        montants.rows = montants.rows.map(cells => cells.filter((cell, i) => keep[i]));
+      }
+    }
+
     // Les sections vides ne sont gardées que pour les tuiles qui les ouvrent : on les retire de l'ordre (une tuile à zéro n'existe pas).
     return { overview, sections, order: order.filter(id => sections[id].total > 0), maxRows: MAX_ROWS };
   }
