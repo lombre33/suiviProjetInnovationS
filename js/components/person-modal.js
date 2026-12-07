@@ -165,8 +165,9 @@
   // `onSaved(ligne)` : appelé une fois la personne enregistrée (la ligne relue dans Grist, nom calculé compris) ; `onCancel()` : modale fermée sans enregistrer.
   // Ce sont les deux sorties du composant commun « Créer une personne » (PersonCreate, js/components/person-create.js) : il en fait une promesse.
   // `emailRequired` (demande d'Antoine du 03/12/2026) : l'email devient obligatoire ; seule la modale projet le demande, pour un champ Porteur 1 à 3 (son enregistrement
-  // exige l'email de chaque porteur). Partout ailleurs (Annuaire, Instances, Administratif, To Do…) l'email reste facultatif.
-  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '', onSaved = null, onCancel = null, emailRequired = false } = {}) {
+  // exige l'email de chaque porteur, et seulement à la création du projet : en modification il reste facultatif, règle d'Antoine du 07/12/2026). Partout ailleurs (Annuaire, Instances,
+  // Administratif, To Do…) l'email reste facultatif. `focusEmail` : le curseur arrive dans l'email d'une fiche qui n'en a pas (bouton « Compléter »), exigé ou non.
+  function openPersonModal({ mode = 'create', person = null, originInput = null, initialName = '', onSaved = null, onCancel = null, emailRequired = false, focusEmail = false } = {}) {
     const existing = document.getElementById('cp-person-modal');
     if (existing) { if (typeof existing._cpCancel === 'function') existing._cpCancel(); else existing.remove(); }
     const editing = mode === 'edit';
@@ -339,7 +340,7 @@
     };
     // Compléter l'email d'une fiche qui n'en a pas : le curseur est directement dans ce champ.
     const emailInput = modal.querySelector('#cpp-email');
-    (emailRequired && editing && !emailInput.value.trim() ? emailInput : nomInput).focus();
+    ((emailRequired || focusEmail) && editing && !emailInput.value.trim() ? emailInput : nomInput).focus();
     return modal;
   }
 
