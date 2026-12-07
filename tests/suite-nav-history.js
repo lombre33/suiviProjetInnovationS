@@ -101,10 +101,10 @@
       const restore = snapshot();
       try {
         await goTo('view-dashboard'); await goTo('view-instances');
-        assertDeepEqual(labels(), ['Installation des fonds', 'Dashboard', 'Instances']);
+        assertDeepEqual(labels(), ['Installation des fonds', 'Finance', 'Instances']);
         assertEqual(here(), 2);
         assertEqual(backBtn().disabled, false); assertEqual(forwardBtn().disabled, true);
-        assertIncludes(backBtn().title, 'Précédent : Dashboard');
+        assertIncludes(backBtn().title, 'Précédent : Finance');
         assertTrue(await NH().back(), 'on est allé en arrière');
         assertEqual(visibleView(), 'view-dashboard');
         assertDeepEqual(Array.from(document.querySelectorAll('.nav-btn.active')).map(btn => btn.dataset.view), ['view-dashboard'], 'l\'onglet de la barre suit');
@@ -113,7 +113,7 @@
         assertEqual(visibleView(), 'view-installation-fonds'); assertEqual(backBtn().disabled, true, 'au début, plus de « précédent »');
         click(forwardBtn()); await settle(); await settle();
         assertEqual(visibleView(), 'view-dashboard');
-        assertDeepEqual(labels(), ['Installation des fonds', 'Dashboard', 'Instances'], 'se déplacer ne change pas l\'historique');
+        assertDeepEqual(labels(), ['Installation des fonds', 'Finance', 'Instances'], 'se déplacer ne change pas l\'historique');
         assertEqual(here(), 1);
       } finally { restore(); }
     });
@@ -139,7 +139,7 @@
       try {
         await goTo('view-dashboard'); await goTo('view-instances');
         click(tabs.querySelector('[data-test-tab="conv"]')); await settle();
-        assertDeepEqual(labels(), ['Installation des fonds', 'Dashboard', 'Instances · Notifications', 'Instances · Conventions'], 'l\'entrée de la page dit son onglet');
+        assertDeepEqual(labels(), ['Installation des fonds', 'Finance', 'Instances · Notifications', 'Instances · Conventions'], 'l\'entrée de la page dit son onglet');
         await NH().back();
         assertEqual(tabs.querySelector('[data-test-tab="notif"]').getAttribute('aria-selected'), 'true', 'Notifications est de retour');
         assertEqual(visibleView(), 'view-instances');
@@ -216,7 +216,7 @@
         await goTo('view-dashboard'); await goTo('view-instances');
         click(rows.querySelector('[data-test-row="OPE-2"]')); await settle();
         click(rows.querySelector('[data-test-row="OPE-3"]')); await settle();
-        assertDeepEqual(labels(), ['Installation des fonds', 'Dashboard', 'Instances'], 'deux dossiers ouverts : toujours trois entrées');
+        assertDeepEqual(labels(), ['Installation des fonds', 'Finance', 'Instances'], 'deux dossiers ouverts : toujours trois entrées');
         assertDeepEqual(NH().state().stack[2].open.map(item => item[1]), ['OPE-2', 'OPE-3']);
         await goTo('view-dashboard');
         rows.querySelectorAll('[data-test-row]').forEach(row => row.setAttribute('aria-expanded', 'false')); // la page rouverte repart fermée
@@ -291,7 +291,7 @@
       try {
         await goTo('view-dashboard');
         NH().rebase();
-        assertDeepEqual(labels(), ['Dashboard']); assertEqual(backBtn().disabled, true);
+        assertDeepEqual(labels(), ['Finance']); assertEqual(backBtn().disabled, true);
         for (let i = 0; i < 70; i++) { showOnly(i % 2 ? 'view-dashboard' : 'view-installation-fonds'); await settle(); }
         const state = NH().state();
         assertTrue(state.stack.length <= 60 && state.stack.length >= 50, 'plafond : ' + state.stack.length);
