@@ -1,0 +1,154 @@
+/**
+ * Type des lignes OPE (RH / Projet / Reversement) : ce que la page « OPE » déduit et affiche — règles pures (aucun accès au DOM ni à Grist ; tests : tests/suite-ope-types.js).
+ *
+ * Demande d'Antoine (07/12/2026, point 6.2) : « il faut qu'on tag les OPE RH / projet / reversement, que ça apparaisse plus clairement, et un outil qui m'aide à remplir la colonne ».
+ * La colonne existe : `Lignes_OPE.Type_ligne_OPE` (Choice, js/core/ope-type.js l'affiche, l'import UB Invest la lit). Ce module DEVINE le type des lignes qui n'en ont pas, avec le motif
+ * en trois mots, pour qu'on valide en masse ce qui est sûr et qu'on choisisse à la main le reste. Rien n'est jamais écrit sans validation.
+ *
+ * Déduction (dans cet ordre ; une famille = un projet et ses lignes de prolongation / réattribution, qui ne comptent pas comme des projets de plus) :
+ *  - « Reversé à » rempli sur la ligne OPE                                   → Reversement, sûr (« Reversé à ») ;
+ *  - un projet qui la porte a « Convention de reversement » cochée           → Reversement ; sûr si une seule famille la porte (« Convention »), sinon « À arbitrer » ;
+ *  - tous les projets qui la portent sont de l'ingénierie (Type_projet)      → RH, sûr (« Ingénierie ») ;
+ *  - portée par 3 familles ou plus                                           → RH, sûr (« Partagée ») : c'est le pool RH partagé par de nombreux projets ;
+ *  - portée par 2 familles ou moins ET un indice de personnel                → RH, À CONFIRMER (« Dépenses RH » : au moins 80 % des dépenses importées sont en Personnel, M30 ;
+ *                                                                              « Libellé RH » : le libellé de l'opération parle de RH, de personnel, de postes ou de salaires) ;
+ *  - portée par 2 familles                                                   → rien de deviné (« À choisir ») : RH ou Projet ;
+ *  - portée par une seule famille                                            → Projet, sûr (« Projet unique ») ;
+ *  - portée par aucun projet                                                 → rien.
+ * Une OPE RH portée par un seul projet (et sa réattribution) ressemble à une OPE de projet : sans indice de personnel elle sera devinée « Projet » (sûr) ; c'est la limite de la règle, d'où la relecture.
+ *
+ * Dates (règle d'Antoine, 07/12/2026) : le DÉBUT par défaut est la date de l'instance qui a validé le projet (prolongation_DateCTOInitial, à défaut Instance_ratache_date ; le plus ancien
+ * des projets qui portent la ligne) ; la date de création de l'OPE dans UB Invest (`Date début` de l'export) ne vient qu'en complément. La FIN est celle de l'OPE : `Lignes_OPE.Date_fin_OPE`
+ * (écrite par l'import), à défaut celle du dernier export. Jamais `Date_limite_financement`.
+ */
+(function (global) {
+  'use strict';
+
+  const TYPES = ['RH', 'Projet', 'Reversement'];
+  const text = value => (value == null ? '' : String(value).trim());
+  const fold = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const refId = value => { const raw = value && typeof value === 'object' ? (value.id ?? value.rowId) : value; const id = Number(raw); return Number.isFinite(id) && id > 0 ? id : 0; };
+  const isoOf = value => (global.DashboardLogic && typeof global.DashboardLogic.isoDate === 'function' ? global.DashboardLogic.isoDate(value) : '') || '';
+  const typeOf = value => (global.OpeType ? global.OpeType.normalize(value) : (TYPES.find(type => type.toLowerCase() === text(value).toLowerCase()) || ''));
+  const isIngenierie = row => /^ingenierie/.test(fold(row && row.Type_projet));
+  const isDerived = row => (global.CoreProjectType ? global.CoreProjectType.isDerived(row && row.Type_projet) : /^(reattribution|prolongation)$/.test(fold(row && row.Type_projet)));
+  const nameOf = row => text(row && (row.Acronyme || row.Projet)) || `#${row && row.id}`;
+  const tagOf = (row, pool) => (global.CoreProjectType ? global.CoreProjectType.tagOf(row, pool) : '');
+
+  // L'identifiant de la « famille » de chaque projet : le projet d'origine (Projet_Parent_le_cas_echeant_, de proche en proche), et, pour une ligne de prolongation / réattribution
+  // sans parent renseigné, le projet de même nom. Sans cela une réattribution compterait comme un projet de plus et ferait passer une OPE de projet pour une OPE RH.
+  function familiesOf(projets) {
+    const byId = new Map(projets.map(row => [Number(row.id), row]));
+    const plainByName = new Map();
+    projets.forEach(row => { if (!isDerived(row) && fold(nameOf(row))) plainByName.set(fold(nameOf(row)), Number(row.id)); });
+    const rootOf = id => {
+      const seen = new Set();
+      let current = Number(id);
+      while (!seen.has(current)) {
+        seen.add(current);
+        const row = byId.get(current), parent = row ? refId(row.Projet_Parent_le_cas_echeant_) : 0;
+        if (parent && byId.has(parent)) current = parent;
+        else if (row && isDerived(row) && plainByName.has(fold(nameOf(row))) && plainByName.get(fold(nameOf(row))) !== current) current = plainByName.get(fold(nameOf(row)));
+        else break;
+      }
+      return current;
+    };
+    const map = new Map();
+    projets.forEach(row => map.set(Number(row.id), rootOf(row.id)));
+    return map;
+  }
+
+  // Début « instance » d'un projet : la date de l'instance qui l'a validé (la décision initiale pour une prolongation ou une réattribution) ; à défaut le démarrage saisi du projet.
+  function instanceStart(row) {
+    const decided = [row.prolongation_DateCTOInitial, row.Instance_ratache_date].map(isoOf).filter(Boolean)[0];
+    if (decided) return { iso: decided, from: 'instance' };
+    const started = isoOf(row.Date_debut_Projet);
+    return started ? { iso: started, from: 'projet' } : { iso: '', from: '' };
+  }
+
+  // Indice de « personnel » d'une ligne OPE : '' ou le motif à afficher. Dépenses (Depenses_OPE, import BO) : au moins 80 % du consommé en Personnel (M30) ; sinon le libellé de l'opération.
+  const RH_WORDS = /(^|[^a-z])rh([^a-z]|$)|ressources humaines|personnel|(^|[^a-z])postes?([^a-z]|$)|salari/;
+  const amountOf = row => { const cp = Number(row.CP_consomme), ae = Number(row.AE_consomme); return Math.abs(Number.isFinite(cp) && cp !== 0 ? cp : (Number.isFinite(ae) ? ae : 0)); };
+  function personnelShares(depenses) {
+    const masseOf = global.DashboardLogic && global.DashboardLogic.masseOf, opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
+    const byOpe = new Map();
+    (depenses || []).forEach(row => {
+      const key = opeKey(row.Code_operation);
+      if (!key) return;
+      const item = byOpe.get(key) || { total: 0, personnel: 0 };
+      const amount = amountOf(row);
+      item.total += amount;
+      if (masseOf && masseOf(row.Nature_depense) === 'M30_Personnel') item.personnel += amount;
+      byOpe.set(key, item);
+    });
+    return byOpe;
+  }
+  function personnelSignal(ligne, shares) {
+    const opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
+    const share = shares.get(opeKey(ligne.N_OPE));
+    if (share && share.total > 0 && share.personnel / share.total >= 0.8) return 'Dépenses RH';
+    return RH_WORDS.test(fold(ligne.N_OPE_LibelleOperation)) ? 'Libellé RH' : '';
+  }
+
+  // Le type deviné d'une ligne : { type, sure, why } ('' sans devinette). `rh` : l'indice de personnel de la ligne ('' sans indice).
+  function guessFor({ ligne, families, projects, rh = '' }) {
+    const n = families.size;
+    if (refId(ligne.Reverse_a)) return { type: 'Reversement', sure: true, why: 'Reversé à' };
+    if (projects.some(row => row.Convention_de_reversement === true || /^(true|oui|1)$/i.test(text(row.Convention_de_reversement)))) {
+      return n <= 1 ? { type: 'Reversement', sure: true, why: 'Convention' } : { type: 'Reversement', sure: false, why: 'À arbitrer' };
+    }
+    if (projects.length && projects.every(isIngenierie)) return { type: 'RH', sure: true, why: 'Ingénierie' };
+    if (n >= 3) return { type: 'RH', sure: true, why: 'Partagée' };
+    if (rh) return { type: 'RH', sure: false, why: rh };
+    if (n === 2) return { type: '', sure: false, why: 'À choisir' };
+    if (n === 1) return { type: 'Projet', sure: true, why: 'Projet unique' };
+    return { type: '', sure: false, why: '' };
+  }
+
+  // lignes : Lignes_OPE ; projets : Projets ; structures : Structures ; depenses : Depenses_OPE (indice de personnel) ; exportDates : Map(code OPE normalisé → { start, end }) lue dans l'export UB Invest
+  // (DashboardLogic.opeDatesSplit), ou null.
+  function compute({ lignes = [], projets = [], structures = [], depenses = [], exportDates = null } = {}) {
+    const shares = personnelShares(depenses);
+    const CoreOpes = global.CoreOpes;
+    const family = familiesOf(projets);
+    const projectsOf = new Map();
+    projets.forEach(row => {
+      const ids = CoreOpes ? CoreOpes.ligneIds(row) : [];
+      ids.forEach(id => { if (!projectsOf.has(id)) projectsOf.set(id, []); projectsOf.get(id).push(row); });
+    });
+    const structureById = new Map(structures.map(row => [Number(row.id), row]));
+    const opeKey = code => (global.DashboardLogic ? global.DashboardLogic.opeKey(code) : text(code).toUpperCase());
+    const rows = lignes.map(ligne => {
+      const projects = projectsOf.get(Number(ligne.id)) || [];
+      const families = new Set(projects.map(row => family.get(Number(row.id))));
+      const type = typeOf(ligne.Type_ligne_OPE);
+      const guess = type ? { type: '', sure: false, why: '' } : guessFor({ ligne, families, projects, rh: personnelSignal(ligne, shares) });
+      const code = text(ligne.N_OPE);
+      const structure = structureById.get(refId(ligne.installe_chez));
+      const instance = projects.map(instanceStart).filter(item => item.iso);
+      const decided = instance.filter(item => item.from === 'instance');
+      const pool = decided.length ? decided : instance;
+      const start = pool.length ? pool.map(item => item.iso).sort()[0] : '';
+      const startFrom = pool.length ? pool[0].from : '';
+      const exported = (exportDates && code && exportDates.get(opeKey(code))) || { start: '', end: '' };
+      const written = isoOf(ligne.Date_fin_OPE);
+      return {
+        id: Number(ligne.id), code, where: structure ? text(structure.Acronyme || structure.Nom_Complet) : '',
+        type, guess: guess.type, sure: guess.sure, why: type ? '' : guess.why, unsure: !type && !!guess.why && !guess.sure,
+        families: families.size, projects: projects.map(row => ({ id: Number(row.id), name: nameOf(row), kind: tagOf(row, projets), derived: isDerived(row) })),
+        start: { iso: start, from: startFrom }, created: exported.start || '',
+        end: written ? { iso: written, from: 'grist' } : (exported.end ? { iso: exported.end, from: 'export' } : { iso: '', from: '' })
+      };
+    });
+    // Les lignes sans type d'abord (ce qu'il reste à faire), puis les autres ; dans chaque groupe, l'ordre de la table.
+    rows.sort((a, b) => (a.type ? 1 : 0) - (b.type ? 1 : 0) || a.id - b.id);
+    return { rows, counts: countsOf(rows) };
+  }
+  function countsOf(rows) {
+    const counts = { all: rows.length, todo: 0, RH: 0, Projet: 0, Reversement: 0 };
+    rows.forEach(row => { if (!row.type) counts.todo += 1; else counts[row.type] += 1; });
+    return counts;
+  }
+
+  global.OpeTypesLogic = { TYPES, compute, countsOf, guessFor, instanceStart, familiesOf };
+}(window));

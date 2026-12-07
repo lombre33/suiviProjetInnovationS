@@ -2,8 +2,8 @@
  * Sous-header du Dashboard (07/12/2026, demande d'Antoine : « accès à l'import et au contrôle de gestion depuis le Dashboard, sous-header
  * horizontal comme Conventions / Notifications »).
  *
- * Une bande sous l'en-tête, visible seulement sur les trois pages de la famille Dashboard : Dashboard | Import UB Invest | Contrôle de
- * gestion. L'en-tête reste toujours là (l'onglet « Dashboard » y reste allumé sur les trois pages). Les raccourcis Alt+Maj+I et
+ * Une bande sous l'en-tête, visible seulement sur les pages de la famille Dashboard : Dashboard | Import UB Invest | Contrôle de
+ * gestion | OPE (types des lignes OPE, 07/12/2026). L'en-tête reste toujours là (l'onglet « Dashboard » y reste allumé sur toutes ces pages). Les raccourcis Alt+Maj+I et
  * Alt+Maj+G restent. Les deux pages cachées (ImportHistoriquePage, ControlGestionPage) restent des pages à part : le sous-header ne
  * fait que les ouvrir, comme leurs raccourcis.
  *
@@ -16,8 +16,8 @@
 
   const ROOT_ID = 'subnav';
   // Page affichée -> entrée du sous-header ; hors de cette liste, la bande est cachée.
-  const KEY_OF_VIEW = { 'view-dashboard': 'dashboard', 'view-import-historique': 'import', 'view-controle-gestion': 'cg' };
-  const VIEW_OF_KEY = { dashboard: 'view-dashboard', import: 'view-import-historique', cg: 'view-controle-gestion' };
+  const KEY_OF_VIEW = { 'view-dashboard': 'dashboard', 'view-import-historique': 'import', 'view-controle-gestion': 'cg', 'view-ope': 'ope' };
+  const VIEW_OF_KEY = { dashboard: 'view-dashboard', import: 'view-import-historique', cg: 'view-controle-gestion', ope: 'view-ope' };
   // Pages qui portent les entrées dans leur propre barre de filtres (un seul bandeau, demande d'Antoine du 07/12) : la bande est alors cachée.
   const INLINE = { cg: true };
 
@@ -58,7 +58,7 @@
   function go(key) {
     if (!VIEW_OF_KEY[key] || visibleView() === VIEW_OF_KEY[key]) return false;
     if (key === 'dashboard') { const tab = $('btn-dashboard'); if (tab) tab.click(); return !!tab; }
-    const page = key === 'import' ? global.ImportHistoriquePage : global.ControlGestionPage;
+    const page = key === 'import' ? global.ImportHistoriquePage : (key === 'ope' ? global.OpePage : global.ControlGestionPage);
     if (!page || typeof page.open !== 'function') { console.warn('Sous-header du Dashboard : page indisponible :', key); return false; }
     Promise.resolve(page.open()).catch(err => console.warn('Sous-header du Dashboard : ouverture impossible :', err && err.message));
     return true;

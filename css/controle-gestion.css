@@ -8,10 +8,10 @@
 /* Les trois entrées du sous-header dans le bandeau (même hauteur que les bascules, un trait les sépare des filtres) */
 .cg-top .subnav-tabs { flex:none; height:36px; padding:3px; position:relative; margin-right:8px; }
 .cg-top .subnav-tabs::after { content:''; position:absolute; right:-12px; top:6px; bottom:6px; border-left:1px solid var(--border); }
-.cg-top .subnav-btn { height:30px; padding:0 11px; }
+.cg-top .subnav-btn { height:30px; padding:0 8px; }
 .cg-seg { display:inline-flex; gap:2px; align-items:center; height:36px; padding:3px; border-radius:999px; background:var(--surface-sunken); flex:none; }
 .cg-seg-lbl { font-size:12px; font-weight:700; color:var(--text-muted); padding:0 4px 0 9px; }
-.cg-seg button { appearance:none; border:0; background:transparent; height:30px; padding:0 11px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
+.cg-seg button { appearance:none; border:0; background:transparent; height:30px; padding:0 8px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .cg-seg button:hover { color:var(--text); }
 .cg-seg button.is-on { background:var(--accent); color:#fff; }
 .cg-top .filter-search { flex:1 1 120px; max-width:260px; margin-left:auto; }

@@ -346,7 +346,7 @@
       `<button type="button" class="install-card-identity" data-open-project="${escape(project.id)}"><span class="install-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}${typeTag(project)}</span></button>` +
       `<div class="install-badges">` +
       (ope.id != null
-        ? `<button type="button" class="${opeClasses}" data-open-ope="${escape(ope.id)}" title="${escape(ope.title ? 'Ouvrir la ligne OPE — ' + ope.title : 'Ouvrir la ligne OPE')}">${escape(ope.label)}</button>`
+        ? `<button type="button" class="${opeClasses}" data-open-ope="${escape(ope.id)}" title="${escape(ope.title ? 'Ouvrir la ligne OPE — ' + ope.title : 'Ouvrir la ligne OPE')}">${OpeType.iconFor({ id: ope.id })}${escape(ope.label)}</button>`
         : `<span class="${opeClasses}"${ope.title ? ` title="${escape(ope.title)}"` : ''}>${escape(ope.label)}</span>`) +
       (alert ? `<span class="install-chip install-chip-alert">OPE à compléter</span>` : '') +
       (action ? `<span class="install-chip install-chip-action">${escape(action.label)}</span>` : '') +

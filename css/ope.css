@@ -1,0 +1,50 @@
+/* Page « OPE » (js/pages/page-ope.js) : le type de chaque ligne OPE. Guide d'interface : 5 tailles de police (11, 12, 12,5, 13, 16), pas de couleur décorative, un seul bouton principal. */
+.opg-band { gap:8px; margin-bottom:12px; }
+.opg-chip { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-chip b { font-weight:800; }
+.opg-chip .ope-ty { margin:0; }
+.opg-chip:hover { border-color:var(--border-strong); }
+.opg-chip.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
+.opg-chip.is-warn { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning); }
+.opg-sp { flex:1; }
+.opg-helpwrap { position:relative; display:inline-flex; }
+.opg-q { width:24px; height:24px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
+.opg-pop { position:absolute; right:0; top:32px; z-index:5; width:380px; display:grid; gap:8px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); font-size:12px; font-weight:600; color:var(--text-muted); }
+.opg-pop b { display:inline-block; width:92px; color:var(--text); font-weight:800; }
+.opg-bulk { height:32px; padding:0 16px; border:0; border-radius:999px; background:var(--accent); color:#fff; font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }
+.opg-bulk:hover:not(:disabled) { background:var(--accent-hover); }
+.opg-bulk:disabled { background:var(--surface-sunken); color:var(--text-muted); cursor:not-allowed; }
+.opg-chip:focus-visible, .opg-q:focus-visible, .opg-bulk:focus-visible, .opg-sg:focus-visible, .opg-ok:focus-visible, .opg-lk:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.opg-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow-card); }
+.opg-rg { display:grid; grid-template-columns:28px 148px minmax(0,1fr) 84px 84px 256px 96px 76px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
+.opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
+.opg-rw { border-bottom:1px solid var(--surface-sunken); }
+.opg-rw:last-child { border-bottom:0; }
+.opg-rw:hover { background:#f9fafc; }
+.opg-code { display:inline-flex; align-items:center; min-width:0; }
+.opg-code .ope-ty { margin-right:4px; }
+.opg-unt { color:var(--text-faint); }
+.opg-lk { appearance:none; padding:0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
+.opg-lk:hover { text-decoration:underline; }
+.opg-nm { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.opg-pj { min-width:0; }
+.opg-dim { color:var(--text-muted); font-size:12px; font-weight:600; }
+.opg-dt { display:flex; flex-direction:column; justify-content:center; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3; }
+.opg-dt small { color:var(--text-muted); font-size:12px; font-weight:600; }
+.opg-dt .opg-dim { font-size:13px; }
+.opg-seg { display:flex; gap:4px; }
+.opg-sg { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-sg .ope-ty { margin:0; width:14px; height:14px; color:inherit; }
+.opg-sg .ope-ty svg { width:14px; height:14px; }
+.opg-sg:hover { border-color:var(--text-faint); }
+.opg-sg.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.opg-sg.is-prop { border:1px dashed var(--accent); color:var(--accent); }
+.opg-why { display:inline-flex; align-items:center; color:var(--text-muted); font-size:12px; font-weight:600; }
+.opg-dot { width:8px; height:8px; margin-right:8px; border-radius:999px; background:var(--warning); flex:none; }
+.opg-ok { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-ok:hover { border-color:var(--accent); }
+.opg-det { display:grid; gap:4px; padding:0 16px 12px 208px; }
+.opg-det > div { display:flex; gap:12px; align-items:baseline; }
+.opg-empty, .opg-state { padding:24px 16px; color:var(--text-muted); font-size:13px; font-weight:600; }
+.opg-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border-radius:999px; background:var(--text); color:#fff; font-size:13px; font-weight:600; box-shadow:var(--shadow-float); }
+.opg-toast button { height:28px; padding:0 12px; border:0; border-radius:999px; background:#fff; color:var(--text); font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }

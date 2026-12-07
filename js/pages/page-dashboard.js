@@ -282,7 +282,7 @@
     return MASSE_BLOCKS.filter(([mass]) => mass || hasOther).map(([mass, label]) => masseBlockHtml(ope, mass, label, list)).join('');
   }
   // Le numéro d'une OPE est un bouton qui ouvre sa fiche (modale « Modifier la ligne OPE », Antoine 01/12/2026) : un bouton par ligne OPE.
-  const opeCodeButtons = lines => lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${esc(line.code || 'N° à venir')}</button>`).join('<span class="db-ocode-sep">, </span>');
+  const opeCodeButtons = lines => lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${OpeType.iconFor(line)}${esc(line.code || 'N° à venir')}</button>`).join('<span class="db-ocode-sep">, </span>');
   function opePanelHtml(entry, ope) {
     const f = opeFilter(ope.key);
     const tools = `<div class="db-ope-tools"><label>Du ${DateInput.markup({ cls: 'db-dp', iso: f.from, aria: `Dépenses de ${ope.codes[0] || 'l\'OPE'} à partir du`, attrs: `data-db-opedate="from:${esc(ope.key)}"` })}</label>` +
@@ -878,7 +878,7 @@
   // Écarts (30/11/2026, Antoine : « vérifier que les montants attribués (AE) de l'export UB Invest sur la table OPE correspondent au montant attribué au total dans Projet »).
   const ECART_TONES = { diff: 'is-high', noattrib: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok' };
   function ecartCard(item) {
-    const codes = item.lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${esc(line.code || 'N° à venir')}</button>`).join(' + ');
+    const codes = item.lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${OpeType.iconFor(line)}${esc(line.code || 'N° à venir')}</button>`).join(' + ');
     const bailleurs = item.bailleurs.length ? `<span class="db-acs"> · ${esc(item.bailleurs.join(', '))}</span>` : '';
     const projects = item.projects.slice(0, 3).map(project => `<button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.label)}</button><span class="db-acs"> ${esc(L.compact(project.amount))}</span>`).join('<span class="db-acs"> · </span>') +
       (item.projects.length > 3 ? `<span class="db-acs"> · +${item.projects.length - 3}</span>` : '');

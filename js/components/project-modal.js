@@ -110,7 +110,10 @@
     wrap.innerHTML = isPerson
       ? `<label>${esc(display.label)}${required ? ' *' : ''}</label><span class="cp-ref-avatar" aria-hidden="true"></span>${control}`
       : `<label>${esc(display.label)}${required ? ' *' : ''}</label>${control}`;
+    // Ligne OPE : le type de la ligne (RH / Projet / Reversement, js/core/ope-type.js) s'affiche en icône, à gauche du numéro retenu.
+    const typeSlot = table === 'Lignes_OPE' ? wrap.querySelector('.cp-ref-control').insertAdjacentElement('afterbegin', Object.assign(document.createElement('span'), { className: 'cp-ref-ty' })) : null;
     const input = wrap.querySelector('input'), list = wrap.querySelector('.cp-ref-list'), avatar = wrap.querySelector('.cp-ref-avatar'), clearBtn = wrap.querySelector('.cp-ref-clear');
+    if (typeSlot) typeSlot.onclick = () => input.click(); // l'icône ne bloque pas le clic : il ouvre la fiche de la ligne OPE comme sur le numéro
     const all = () => table === '__choice__' ? [] : rows(table);
     const displayValue = r => text(display.format ? display.format(r) : label(r, display.fields));
     const initials = str => (str || '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
@@ -129,6 +132,11 @@
       const hasValue = Number.isFinite(idNum) && idNum > 0;
       wrap.classList.toggle('cp-ref-has-value', hasValue);
       if (avatar) avatar.textContent = hasValue && !input.dataset.unreadable ? initials(input.value) : '';
+      if (typeSlot) {
+        const icon = hasValue && !input.dataset.unreadable && window.OpeType ? window.OpeType.iconFor({ id: idNum }) : '';
+        typeSlot.innerHTML = icon;
+        wrap.classList.toggle('cp-ref-typed', !!icon);
+      }
     };
     const refreshAvatar = () => {
       if (input.dataset.unreadable) { delete input.dataset.unreadable; input.removeAttribute('title'); }
