@@ -1,0 +1,115 @@
+/* Doublons de projets (point 14, 07/12/2026) : vue « Doublons » du Contrôle de gestion, section de l'Import, fenêtre de fusion. Classes « dup- » ; jetons de style.css.
+   Trois états seulement : orange = un choix à faire / un souci, bleu = repris sur la ligne gardée, gris = inchangé. Polices : 16, 13, 12, 11 px. Espacements : 4 · 8 · 12 · 16 · 24. */
+
+.dup-root, .dup-view { display:flex; flex-direction:column; gap:16px; }
+.dup-muted { color:var(--text-muted); font-weight:600; }
+.dup-sp { flex:1; }
+
+/* Où est le problème ? : une ligne de puces */
+.dup-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.dup-chip { appearance:none; display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 16px; border-radius:999px; border:1px solid var(--border-strong); background:var(--surface); font:inherit; font-size:13px; font-weight:700; color:var(--text); cursor:pointer; }
+.dup-chip b { font-size:16px; font-weight:800; }
+.dup-chip.is-warn b { color:var(--warning); }
+.dup-chip.is-new b { color:var(--accent); }
+.dup-chip.is-same b, .dup-chip.is-zero b { color:var(--text-muted); }
+.dup-chip:hover { border-color:var(--accent); }
+.dup-chip.is-warn[aria-pressed="true"] { background:var(--warning-soft); border-color:var(--warning-soft-border); }
+.dup-chip.is-new[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent-soft-border); }
+.dup-chip.is-same[aria-pressed="true"] { background:var(--surface-sunken); }
+.dup-q { appearance:none; width:24px; height:24px; padding:0; border-radius:999px; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:800; cursor:pointer; flex:none; }
+.dup-q:hover, .dup-q[aria-expanded="true"] { border-color:var(--accent); color:var(--accent); }
+.dup-help { margin:0; padding:12px 16px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text-muted); font-size:13px; font-weight:600; }
+
+/* Lequel ? : un tableau, une ligne = un groupe */
+.dup-card { background:var(--surface); border:1px solid var(--border); border-radius:16px; box-shadow:var(--shadow-card); overflow:hidden; }
+.dup-t { width:100%; border-collapse:collapse; table-layout:fixed; }
+.dup-t th { height:36px; padding:0 12px; text-align:left; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); background:var(--surface-sunken); border-bottom:1px solid var(--border); white-space:nowrap; }
+.dup-t th.r, .dup-t td.r { text-align:right; font-variant-numeric:tabular-nums; }
+.dup-t td { height:48px; padding:0 12px; border-bottom:1px solid var(--border); vertical-align:middle; font-size:13px; font-weight:500; overflow:hidden; text-overflow:ellipsis; }
+.dup-t tr:last-child > td { border-bottom:0; }
+.dup-t tr.dup-main:hover td { background:#fafbfd; }
+.dup-name { font-weight:700; white-space:nowrap; }
+.dup-pill { display:inline-block; margin-right:4px; padding:4px 8px; border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:12px; font-weight:700; white-space:nowrap; }
+.dup-pill.is-new { background:var(--accent-soft); color:var(--accent); }
+.dup-act { display:flex; justify-content:flex-end; gap:8px; }
+.dup-chev { appearance:none; width:24px; height:24px; padding:0; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font:inherit; font-weight:800; cursor:pointer; transition:transform .12s; }
+.dup-chev[aria-expanded="true"] { transform:rotate(90deg); color:var(--accent); }
+
+.dup-btn { appearance:none; display:inline-flex; align-items:center; justify-content:center; height:32px; padding:0 12px; border-radius:8px; border:1px solid transparent; background:transparent; font:inherit; font-size:13px; font-weight:700; color:var(--text); white-space:nowrap; cursor:pointer; }
+.dup-btn.is-soft { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
+.dup-btn.is-soft:hover { background:#dce8fd; }
+.dup-btn.is-ghost { color:var(--text-muted); }
+.dup-btn.is-ghost:hover { background:var(--surface-sunken); border-color:var(--border-strong); color:var(--text); }
+.dup-btn.is-plain { height:36px; padding:0 16px; border-color:var(--border-strong); background:var(--surface); }
+.dup-btn.is-plain:hover { background:var(--surface-sunken); }
+.dup-btn.is-primary { height:36px; padding:0 16px; background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 1px 2px rgba(47,111,237,.35); }
+.dup-btn.is-primary:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
+.dup-btn[disabled] { opacity:.55; cursor:not-allowed; }
+.dup-btn.is-primary[disabled] { background:var(--surface-sunken); border-color:var(--border-strong); color:var(--text-muted); box-shadow:none; opacity:1; }
+.dup-btn:focus-visible, .dup-chip:focus-visible, .dup-q:focus-visible, .dup-chev:focus-visible, .dup-link:focus-visible, .dup-x:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.dup-link { appearance:none; border:0; background:none; padding:0; font:inherit; font-size:13px; font-weight:800; color:var(--accent); cursor:pointer; }
+.dup-link:hover { text-decoration:underline; }
+
+/* Détail d'un groupe : une liste de lignes de Grist */
+.dup-t tr.dup-detail > td { height:auto; padding:0; background:#fafbfd; }
+.dup-lines { padding:8px 12px 12px 48px; }
+.dup-lines table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.dup-lines th { height:32px; padding:0 12px; background:transparent; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); text-align:left; }
+.dup-lines th.r { text-align:right; padding-right:24px; }
+.dup-lines td { height:40px; padding:0 12px; border-bottom:1px solid var(--border); background:transparent; font-size:13px; }
+.dup-lines td.r { padding-right:24px; }
+.dup-lines td:last-child { white-space:nowrap; padding-right:12px; text-align:right; }
+.dup-lines tr:last-child td { border-bottom:0; }
+.dup-keep { font-weight:800; }
+.dup-ope { margin-right:8px; }
+
+/* États vide / chargement / erreur */
+.dup-state { display:flex; align-items:center; gap:12px; min-height:96px; padding:0 24px; color:var(--text-muted); font-size:13px; font-weight:600; }
+.dup-state.is-err { color:var(--warning); }
+
+/* Fenêtre de fusion (au-dessus du widget, sous les fiches projet et OPE qu'elle ouvre : .cp-modal est à 1000) */
+#dup-layer { position:relative; }
+.dup-scrim { position:fixed; inset:0; z-index:900; display:flex; align-items:flex-start; justify-content:center; padding:48px 24px; overflow:auto; background:rgba(20,28,46,.45); }
+.dup-dlg { width:860px; max-width:100%; background:var(--surface); border-radius:16px; box-shadow:var(--shadow-float); }
+.dup-dlg header { display:flex; align-items:center; gap:12px; padding:16px 24px; border-bottom:1px solid var(--border); }
+.dup-dlg h3 { margin:0; flex:1; font-size:16px; font-weight:800; }
+.dup-x { appearance:none; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font:inherit; font-weight:800; cursor:pointer; }
+.dup-x:hover { background:var(--surface-sunken); }
+.dup-body { padding:16px 24px; }
+.dup-cmp { width:100%; border-collapse:collapse; table-layout:fixed; }
+.dup-cmp th { padding:8px 12px; text-align:left; vertical-align:bottom; font-size:12px; font-weight:700; color:var(--text-muted); border-bottom:1px solid var(--border); }
+.dup-cmp th.is-kept { border-bottom:2px solid var(--accent); }
+.dup-cmp th.is-res { border-left:1px solid var(--border-strong); }
+.dup-keepl { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:var(--text); }
+.dup-keepl input { width:16px; height:16px; margin:0; }
+.dup-keepl label { cursor:pointer; }
+.dup-cmp th.is-kept .dup-keepl, .dup-cmp th.is-kept .dup-keepl label { color:var(--accent); }
+.dup-cmp th small { display:block; margin:4px 0 0 24px; font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dup-cmp td { height:44px; padding:0 12px; border-bottom:1px solid var(--border); font-size:13px; }
+.dup-f { font-weight:700; color:var(--text-muted); }
+.dup-v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dup-v.is-src { background:var(--accent-soft); color:var(--accent); font-weight:700; }
+.dup-v.is-pick { background:var(--warning-soft); box-shadow:inset 0 0 0 1px var(--warning-soft-border); color:var(--warning); font-weight:700; cursor:pointer; }
+.dup-v.is-pick:hover { box-shadow:inset 0 0 0 2px var(--warning); }
+.dup-v.is-picked { background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); color:var(--accent); font-weight:700; cursor:pointer; }
+.dup-v.is-dim { color:var(--text-muted); text-decoration:line-through; cursor:pointer; }
+.dup-v:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.dup-res { font-weight:800; border-left:1px solid var(--border-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dup-res.is-moved, .dup-res.is-picked { color:var(--accent); }
+.dup-res.is-conflict { color:var(--warning); }
+.dup-section td { height:32px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); background:var(--surface-sunken); border-bottom:0; }
+.dup-same { margin:12px 0 0; color:var(--text-muted); font-size:13px; font-weight:600; }
+.dup-dlg footer { display:flex; align-items:center; gap:12px; padding:16px 24px; border-top:1px solid var(--border); }
+.dup-todo { color:var(--warning); font-size:13px; font-weight:800; }
+.dup-hint { color:var(--text-muted); font-size:13px; font-weight:600; }
+
+/* Avis d'annulation */
+.dup-toast { position:fixed; left:24px; bottom:24px; z-index:950; display:flex; align-items:center; gap:16px; max-width:min(720px,calc(100vw - 48px)); padding:12px 16px; background:var(--surface); border:1px solid var(--border-strong); border-radius:12px; box-shadow:var(--shadow-float); font-size:13px; font-weight:600; }
+
+/* Import : section repliée sous le tableau, comme « Dans Grist, à vérifier » */
+.dup-imp { margin-top:12px; background:var(--surface); border:1px solid var(--border); border-radius:12px; }
+.dup-imp-head { appearance:none; display:flex; align-items:center; gap:8px; width:100%; height:44px; padding:0 16px; border:0; background:transparent; font:inherit; font-size:13px; font-weight:700; color:var(--text); text-align:left; cursor:pointer; }
+.dup-imp-head .dup-pill { margin-right:0; }
+.dup-imp-body { border-top:1px solid var(--border); }
+.dup-imp-body .dup-t { margin:0; }
+.dup-foot { display:flex; align-items:center; gap:16px; padding:12px 16px; border-top:1px solid var(--border); }

@@ -322,7 +322,7 @@
   // On la vérifie sur TOUTES les feuilles de style, pas seulement sur l'étiquette signalée : aucune règle visant un financeur/bailleur (idex, bail, cofin, financeur) n'utilise une couleur
   // d'alerte, sauf les cas explicitement « problème » (`unknown` : financeur absent de Grands programmes ; `warn`).
   describe('Orange réservé aux problèmes — étiquettes de financeur', function () {
-    const SHEETS = ['../css/dashboard.css', '../css/import-historique.css', '../css/controle-gestion.css', '../css/creation-projet.css', '../css/import-sens-inverse.css', '../css/import-rattachements.css', '../css/import-recap.css', '../css/import-correspondances.css', '../style.css', '../kanban.css'];
+    const SHEETS = ['../css/dashboard.css', '../css/import-historique.css', '../css/controle-gestion.css', '../css/creation-projet.css', '../css/import-sens-inverse.css', '../css/import-rattachements.css', '../css/import-recap.css', '../css/import-correspondances.css', '../css/duplicates.css', '../style.css', '../kanban.css'];
     const ALERT = /--warning|--ih-maybe|--ih-bad|--danger|#fff4e5|#e08a17|#f2c88a|#8a4b08|#b45309|#fbd9ab|#d84343/i;
     const FINANCEUR = /idex|bail|cofin|financeur|\.cg-fin|\.ih-fin\b/i;
     const PROBLEM = /unknown|warn|error|bad|danger|alert|missing/i;

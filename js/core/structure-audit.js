@@ -494,6 +494,7 @@
       });
     }
     last = analyse({ projets, lignes, programmes, grands, meta, incoming, incomingFailed, at: Date.now() });
+    last.raw = { projets, lignes, meta, incoming: incoming || [], incomingFailed }; // lu par la fusion des doublons (js/pages/duplicates-logic.js)
     return last;
   }
 

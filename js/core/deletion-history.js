@@ -15,6 +15,7 @@
  *   DeletionHistory.plan({ ...prepare, keepId?, label, motif?, changes?, at?, author? })   PURE : { ok, reason?, actions, entry, counts } ;
  *   await DeletionHistory.apply(io, plan)               écrit (table d'historique créée au besoin) → { entryId, counts } ;
  *   await DeletionHistory.undo(io, entryId)             recrée les lignes sous leur identifiant d'origine, rétablit les références ;
+ *   await DeletionHistory.mark(io, { table, ids, label }) une décision qui ne supprime rien (« Pas un doublon », motif 'écarté') ;
  *   await DeletionHistory.list(io, { table?, limit? })  les dernières suppressions (les plus récentes d'abord).
  * `io` : { read(nom) → table au format fetchTable, write(actions) → résultat d'applyUserActions, ensure() } ; omis, le widget utilise CoreGrist.
  *
@@ -168,7 +169,7 @@
     const entry = {
       Horodatage: input.at || new Date().toISOString(), Table_source: table, Motif: input.motif || (keepId ? 'fusion' : 'suppression'), Libelle: input.label || '',
       Lignes: JSON.stringify(deleted), References: JSON.stringify(references),
-      Modifs: keepId && changed.length ? JSON.stringify({ id: keepId, changes: Object.fromEntries(changed.map(col => [col, changes[col]])) }) : '',
+      Modifs: keepId ? JSON.stringify({ id: keepId, changes: Object.fromEntries(changed.map(col => [col, changes[col]])) }) : '', // la ligne gardée est notée même sans champ repris
       Statut: DONE, Auteur: input.author || '', Annule_le: ''
     };
     actions.push(['AddRecord', TABLE, null, entry]); // en premier : l'identifiant de l'historique est le premier retour
@@ -240,6 +241,18 @@
     return { ok: true, actions, counts: { restored: entry.deleted.length, references: Array.from(grouped.values()).reduce((sum, group) => sum + group.ids.length, 0), fields: restoredFields, skipped } };
   }
 
+  /**
+   * Une décision qui ne supprime rien (« Pas un doublon » : motif 'écarté') : une ligne d'historique qui porte les identifiants, annulable comme le reste
+   * (`undo` la marque « Annulée »). Rend { entryId }.
+   */
+  async function mark(io, options) {
+    io = io || defaultIo();
+    await io.ensure();
+    const entry = { Horodatage: options.at || new Date().toISOString(), Table_source: options.table, Motif: options.motif || 'écarté', Libelle: options.label || '', Lignes: '', References: '', Modifs: JSON.stringify({ ids: options.ids }), Statut: DONE, Auteur: options.author || '', Annule_le: '' };
+    const result = await io.write([['AddRecord', TABLE, null, entry]]);
+    return { entryId: Number(result && result.retValues && result.retValues[0]) || 0 };
+  }
+
   async function list(io, options) {
     io = io || defaultIo();
     let raw = null;
@@ -265,5 +278,5 @@
     return Object.assign({ entry }, built);
   }
 
-  global.DeletionHistory = { TABLE, COLUMNS, prepare, plan, apply, undo, undoPlan, list, repoint, plural, _entryOf: entryOf };
+  global.DeletionHistory = { TABLE, COLUMNS, prepare, plan, apply, undo, undoPlan, list, mark, repoint, plural, columnsByTable, _entryOf: entryOf };
 })(typeof window !== 'undefined' ? window : globalThis);
