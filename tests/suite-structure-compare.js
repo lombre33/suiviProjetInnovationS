@@ -10,7 +10,7 @@
   const S = () => window.StructureCompareLogic;
   const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
   const proj = (id, name, extra) => Object.assign({ id, Acronyme: name.replace(/\s+/g, '').slice(0, 8).toUpperCase(), Projet: name, Programme: 1, Statut_operationnel_projet: 'en cours', Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31) }, extra);
-  const lg = (id, code, extra) => Object.assign({ id, N_OPE: code, installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1] }, extra);
+  const lg = (id, code, extra) => Object.assign({ id, N_OPE: code, installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 1000 }, extra); // 1000 = le montant par défaut de `exp` : un jeu cohérent n'a aucun écart de montant
   const exp = (id, projet, ope, financeur, extra) => Object.assign({
     id, Lot: '2026-11-30T09:00:00Z', Programme: 'FARE', Projet: projet, Financeur: financeur, N_OPE: ope, Ligne_budgetaire: 'CRB / SO',
     Date_debut: UTC(2024, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1', Montant_attribue: 1000, Statuts: 'Accepté'
@@ -25,7 +25,7 @@
     proj(6, 'Projet Reat', { Ligne_OPE: ['L', 7], Projet_Parent_le_cas_echeant_: 1, Type_projet: 'reattribution' }),
     proj(7, 'Projet Sans Export', { Programme: 3 })
   ];
-  const LIGNES = () => [lg(1, 'OPE-ALPHA'), lg(2, 'OPE-BETA', { Bailleur: ['L', 1, 2] }), lg(3, 'OPE-GAMMA'), lg(5, 'OPE-BETA-X'), lg(6, 'OPE-ORPH'), lg(7, 'OPE-ALPHA-R'), lg(8, 'OPE-FREE'), lg(10, 'OPE-RH', { Type_ligne_OPE: 'RH' })];
+  const LIGNES = () => [lg(1, 'OPE-ALPHA', { Montant_attribue: 1500 }), lg(2, 'OPE-BETA', { Bailleur: ['L', 1, 2] }), lg(3, 'OPE-GAMMA'), lg(5, 'OPE-BETA-X'), lg(6, 'OPE-ORPH'), lg(7, 'OPE-ALPHA-R'), lg(8, 'OPE-FREE'), lg(10, 'OPE-RH', { Type_ligne_OPE: 'RH' })];
   const ROWS = () => [
     exp(1, 'Projet Alpha', 'OPE-ALPHA', 'InnovationS'), exp(2, 'Projet Alpha', 'OPE-ALPHA', 'IdEx', { Montant_attribue: 500 }), exp(3, 'Projet Alpha', 'OPE-ALPHA-R', 'InnovationS'),
     exp(4, 'Projet Beta', 'OPE-BETA', 'InnovationS', { Programme: 'SAT' }),
@@ -119,7 +119,7 @@
     });
 
     it('le côté Dashboard de chaque financement : la ligne OPE de Grist (attribué, bailleurs notés, projet qui la porte) et, par projet, les attribués des deux côtés', function () {
-      const model = S().compute(input({ lignes: LIGNES().map(line => Object.assign({ Montant_attribue: line.id * 1000 }, line)) }));
+      const model = S().compute(input({ lignes: LIGNES().map(line => Object.assign({}, line, { Montant_attribue: line.id * 1000 })) }));
       const alpha = nodeOf(model, 'Projet Alpha'), beta = nodeOf(model, 'Projet Beta'), gamma = nodeOf(model, 'Projet Gamma'), epsilon = nodeOf(model, 'Projet Epsilon');
       assertEqual(opeOf(alpha, 'OPE-ALPHA').grist.att, 1000, 'attribué de la ligne OPE de Grist');
       assertEqual(opeOf(alpha, 'OPE-ALPHA').att, 1500, 'attribué de l\'export (deux financeurs)');
@@ -586,9 +586,109 @@
       const model = S().compute(input());
       assertEqual(model.counts.projects.ub, 4);
       assertEqual(model.counts.projects.found, 3);
-      assertDeepEqual(model.counts.byFilter, { missing: 1, confirm: 0, programme: 2, todo: 2, finMissing: 2, finExtra: 1 });
+      assertDeepEqual(model.counts.byFilter, { missing: 1, confirm: 0, programme: 2, valeurs: 0, todo: 2, finMissing: 2, finExtra: 1 });
       assertEqual(model.counts.financements.missing, 4, 'IdEx non noté + OPE-GAMMA2 + OPE-FREE + OPE-RH');
       assertEqual(model.counts.financements.ok, 4);
+    });
+
+    // 07/12/2026 (Antoine, devant « 2025_SCIENCE DE L'EDUCATION ET FORMATION_ » (Grist, 4 397) face à « …_RENCONTRE » (export, 555) : « d'où ça apparaît vert ? rien ne correspond, le nom n'est pas le même, le budget n'est pas le même »).
+    // Le dossier est retrouvé par son N° OPE ; la coche ✓ ne se gagnait pourtant qu'avec ce rapprochement. Règle : un dossier retrouvé n'est « conforme » que si le NOM est celui de l'export (titre ou acronyme,
+    // casse / accents / espaces près) ET si le montant attribué de chacune de ses OPE est celui d'UB Invest, à 0,50 € près ; sinon c'est un écart, dit, filtrable, avec son correctif : jamais un ✓.
+    describe('un écart de nom ou de montant ne donne jamais une coche verte', function () {
+      // Un seul dossier retrouvé par son N° OPE : « Science et formation » (acronyme SEF), 4 397 € dans Grist.
+      const single = (exportName, grist, exported, extra) => S().compute(input(Object.assign({
+        projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })],
+        lignes: [lg(1, 'OPE-SEF', { Montant_attribue: grist })],
+        rows: [exp(1, exportName, 'OPE-SEF', 'InnovationS', { Montant_attribue: exported })]
+      }, extra)));
+      const sole = model => model.programmes.flatMap(group => group.projects)[0];
+      // La coche ✓ du projet ne s'affiche que pour `found` sans aucun écart ; celle de l'OPE, que si `ok` sans écart de montant ni de financeur (page-controle-gestion.js : projectGlyph / opeGlyph).
+      const conforme = node => node.status === 'found' && node.gaps === 0 && !node.nameGap && !node.amountGaps.length;
+
+      it('même nom, même montant : conforme, aucun écart de valeur', function () {
+        const node = sole(single('Science et formation', 4397, 4397));
+        assertEqual(node.status, 'found');
+        assertTrue(conforme(node), 'garde-fou : le cas sans écart reste « conforme » (écarts : ' + node.gaps + ')');
+        assertTrue(!node.flags.has('valeurs'));
+      });
+      it('le nom est celui du projet de Grist, écrit autrement (casse, accents, espaces) ou par son acronyme : pas un écart de nom', function () {
+        ['SCIENCE   ET  FORMATION', 'Sciénce et formàtion', 'SEF', 'sef'].forEach(name => {
+          const node = sole(single(name, 4397, 4397));
+          assertEqual(node.nameGap, null, `« ${name} » : même nom`);
+          assertTrue(conforme(node), `« ${name} » : conforme`);
+        });
+      });
+      it('le nom n\'est pas celui de Grist : écart de nom, jamais conforme, avec son filtre, son correctif et sa ligne dans le détail', function () {
+        const node = sole(single('Science et formation Rencontre', 4397, 4397));
+        assertEqual(node.status, 'found', 'le dossier est bien retrouvé (par son N° OPE) : c\'est ce qui donnait la coche');
+        assertDeepEqual(node.nameGap, { g: 'Science et formation', e: 'Science et formation Rencontre' });
+        assertTrue(!conforme(node) && node.gaps >= 1, 'pas conforme, au moins un écart');
+        assertTrue(node.flags.has('valeurs'), 'le filtre « Nom ou montant différent » le retient');
+        assertTrue(node.fixes.some(fix => fix.gap === 'nom' && fix.tone === 'choice'), 'le correctif : un choix dans l\'import');
+      });
+      it('le montant n\'est pas celui d\'UB Invest (4 397 contre 555) : écart de montant sur l\'OPE, jamais conforme', function () {
+        const model = single('Science et formation', 4397, 555), node = sole(model);
+        assertEqual(node.nameGap, null, 'le nom est le même');
+        assertDeepEqual(node.amountGaps, [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], shared: false }]);
+        assertDeepEqual(opeOf(node, 'OPE-SEF').amountGap, { g: 4397, e: 555, part: 555, others: [] }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
+        assertTrue(!conforme(node) && node.gaps >= 1);
+        assertTrue(node.flags.has('valeurs') && model.counts.byFilter.valeurs === 1, 'filtre et compteur');
+        assertTrue(node.fixes.some(fix => fix.gap === 'montant' && fix.code === 'OPE-SEF'), 'le correctif nomme l\'OPE');
+      });
+      it('nom ET montant différents (le cas d\'Antoine) : deux écarts, une seule pastille « Nom et montant » côté écran', function () {
+        const node = sole(single('Science et formation Rencontre', 4397, 555));
+        assertTrue(node.nameGap && node.amountGaps.length === 1, 'les deux écarts sont dits');
+        assertEqual(node.gaps, 2);
+        assertTrue(!conforme(node));
+      });
+      it('le montant d\'une OPE se compare à la somme de ses lignes d\'export (deux financeurs) et se tolère à 0,50 € près', function () {
+        const two = ((grist) => S().compute(input({
+          projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF', { Montant_attribue: grist, Bailleur: ['L', 1, 2] })],
+          rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS', { Montant_attribue: 1000 }), exp(2, 'Science et formation', 'OPE-SEF', 'IdEx', { Montant_attribue: 500 })]
+        })));
+        assertTrue(conforme(sole(two(1500))), '1000 + 500 = 1500 : conforme');
+        assertTrue(conforme(sole(two(1500.4))), 'à 0,40 € près : conforme');
+        assertEqual(sole(two(1000)).amountGaps.length, 1, 'Grist ne porte que l\'un des deux financeurs : écart');
+        assertTrue(!conforme(sole(two(1500.6))), 'à 0,60 € : écart');
+      });
+      // Antoine (07/12, 15:03) : « OPE-2024-0609 : 25 200 au Dashboard, 14 000 dans UB Invest, avec une coche verte ». La ligne OPE de Grist porte le TOTAL de l'OPE (l'import additionne toutes les lignes d'export de ce N° OPE,
+      // tous dossiers et tous financeurs) ; un dossier ne voit que sa part. Deux dossiers citent la même OPE : 14 000 + 11 200 = 25 200.
+      const sharedModel = (grist, otherPart) => S().compute(input({
+        projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] }), proj(2, 'Autre dossier', { Acronyme: 'AUT', Ligne_OPE: ['L', 1] })],
+        lignes: [lg(1, 'OPE-PART', { Montant_attribue: grist })],
+        rows: [exp(1, 'Science et formation', 'OPE-PART', 'InnovationS', { Montant_attribue: 14000 }), exp(2, 'Autre dossier', 'OPE-PART', 'InnovationS', { Montant_attribue: otherPart })]
+      }));
+      it('OPE partagée entre deux dossiers : Grist porte le total (14 000 + 11 200 = 25 200), chaque dossier sa part ; conforme si les deux totaux concordent, et la composition est dite', function () {
+        const model = sharedModel(25200, 11200), node = nodeOf(model, 'Science et formation'), ope = opeOf(node, 'OPE-PART');
+        assertEqual(ope.att, 14000, 'la part de ce dossier');
+        assertEqual(ope.total, 25200, 'le total d\'UB Invest = sa part + celle des autres dossiers');
+        assertDeepEqual(ope.others, [{ name: 'Autre dossier', att: 11200 }]);
+        assertTrue(conforme(node) && ope.amountGap === null, 'les totaux concordent : conforme (la pastille « Partagée » dit pourquoi 25 200 ≠ 14 000)');
+        assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier aussi');
+      });
+      it('OPE partagée dont le total de Grist n\'est pas la somme des parts (25 200 contre 14 000 + 8 000) : écart, jamais conforme, avec la part de ce dossier et celle des autres', function () {
+        const model = sharedModel(25200, 8000), node = nodeOf(model, 'Science et formation');
+        assertDeepEqual(node.amountGaps, [{ code: 'OPE-PART', g: 25200, e: 22000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], shared: true }]);
+        assertTrue(!conforme(node) && node.flags.has('valeurs'));
+        assertTrue(!conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier voit le même écart');
+      });
+      it('invariant : sur tous les jeux (nom × montant), la coche n\'existe que si le nom ET le montant concordent', function () {
+        const names = [['Science et formation', true], ['SCIENCE ET FORMATION', true], ['SEF', true], ['Science et formation Rencontre', false], ['Autre projet', false], ['Science', false]];
+        const amounts = [[4397, true], [4397.3, true], [4398, false], [555, false], [0, false], [43970, false]];
+        const wrong = [];
+        names.forEach(([name, sameName]) => amounts.forEach(([exported, sameAmount]) => {
+          const node = sole(single(name, 4397, exported));
+          if (node.status !== 'found') return; // un autre rapprochement (nom proche) : jamais de coche non plus
+          const okGlyph = node.gaps === 0;
+          if (okGlyph !== (sameName && sameAmount)) wrong.push(`${name} / ${exported} : coche ${okGlyph}, attendu ${sameName && sameAmount}`);
+        }));
+        assertDeepEqual(wrong, [], 'jamais de coche sur un écart, jamais d\'écart sur du conforme');
+        // Même garde sur le jeu d'essai complet : aucun dossier « sans écart » ne porte un écart de nom ou de montant.
+        S().compute(input()).programmes.flatMap(group => group.projects).forEach(node => {
+          if (node.gaps === 0 && node.status === 'found') assertTrue(!node.nameGap && !node.amountGaps.length && node.opes.every(ope => !ope.amountGap), `${node.name} : « sans écart » mais nom ou montant différent`);
+          if (node.nameGap || node.amountGaps.length) assertTrue(node.gaps > 0 && node.flags.has('valeurs'), `${node.name} : un écart de valeur compte et se filtre`);
+        });
+      });
     });
 
     it('un rapprochement à confirmer (nom proche) est « à confirmer », pas « absent » ; les choix du brouillon de l\'import comptent', function () {
@@ -665,7 +765,7 @@
     columns.forEach(col => { out[col] = rows.map(row => (row[col] === undefined ? null : row[col])); });
     return out;
   };
-  const withAmounts = () => LIGNES().map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line));
+  const withAmounts = () => LIGNES().map(line => Object.assign({ Montant_attribue: 1000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line));
   // `options.embed` : le détail d'un dossier à régler s'ouvre avec sa ligne d'import (le vrai tableau, lu en tâche de fond) ; les autres tests ne chargent pas la page d'import à chaque dépliage.
   async function loadPage(extra, options) {
     const tables = Object.assign({
@@ -766,7 +866,7 @@
       const gamma = table.querySelector('[data-cg-srow="projet gamma"]');
       assertIncludes(norm(gamma.children[0].textContent), 'PROJETGA', 'à gauche : le projet de Grist');
       assertEqual(norm(gamma.children[3].textContent), 'Projet Gamma', 'à droite : le dossier de l\'export');
-      assertEqual(norm(gamma.children[1].textContent).replace(/\s/g, ''), '100000', 'attribué côté Grist');
+      assertEqual(norm(gamma.children[1].textContent).replace(/\s/g, ''), '1000', 'attribué côté Grist');
       assertEqual(norm(gamma.children[5].textContent).replace(/\s/g, ''), '4000', 'attribué côté UB Invest (quatre financements)');
       assertEqual(norm(gamma.children[2].textContent), '≠', 'écart entre les deux côtés');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
@@ -864,7 +964,7 @@
 
     it('un bouton de correctif pose le choix au brouillon de l\'import (sans rien écrire dans Grist), et le détail dit que c\'est posé', async function () {
       const move = MOVE_INPUT();
-      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows });
+      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 1000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows });
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]'));
@@ -1069,7 +1169,7 @@
     const kicTables = extra => {
       const k = KIC();
       return Object.assign({
-        Programmes: k.programmes, Projets: k.projets, Lignes_OPE: withAmounts().concat([Object.assign(lg(20, 'OPE-KIC'), { Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })]),
+        Programmes: k.programmes, Projets: k.projets, Lignes_OPE: withAmounts().concat([Object.assign(lg(20, 'OPE-KIC'), { Montant_attribue: 1000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })]),
         Import_Financements: k.rows.map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row))
       }, extra || {});
     };
@@ -1115,7 +1215,7 @@
 
     it('un choix posé au brouillon ouvre tout de suite la fenêtre « Écrire » (récap, case « J\'ai relu ») ; « Retour » le laisse au brouillon avec « Écrire maintenant » à côté ; valider écrit', async function () {
       const move = MOVE_INPUT();
-      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows }, { schema: true });
+      await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 1000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows }, { schema: true });
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const from = window.__TEST_CALLS__.length;
@@ -1329,78 +1429,169 @@
     // 07/12/2026 (Antoine : « les programmes il me faudrait qu'ils ressortent, plus gros ou autre, pour bien identifier programme ou projet d'un coup d'œil » ; « renforcé quand il est déplié » ; « une micro indentation, la navigation
     // n'est pas super claire quand on a les yeux fatigués ») : le programme est plus gros et plus gras que ses projets, avec un filet au-dessus ; déplié, il est plus appuyé et un filet à gauche court le long de ses projets ; programme,
     // projet, détail sont de plus en plus indentés des deux côtés ; les colonnes de montants restent alignées d'une ligne à l'autre.
-    it('programme, projet, détail : le programme ressort (taille, graisse, filet), le déplié est plus appuyé et son filet court le long de ses projets, trois niveaux d\'indentation, montants alignés', async function () {
+    // 07/12/2026 (Antoine, sur la maquette cliquable « plus fluide » : « top pour la version plus fluide ; seul retour : la ligne en hover doit être différente de la couleur de fond déjà utilisée sur les programmes ») :
+    // « les grosses lignes c'est pas fou, l'ensemble reste terne, lourd ; plus fluide, sans ligne mais avec de l'indentation ». La vue Structure n'a plus aucun filet entre les rangées (ni ombre de filet, ni liseré de chaque côté de la colonne du milieu),
+    // de l'air entre les programmes, le programme est un titre qui ne prend une teinte que déplié ou survolé, trois niveaux d'indentation avec un guide vertical pâle sous les chevrons, des montants alignés.
+    it('vue Structure fluide : aucun filet entre les rangées, de l\'air entre les programmes, le programme est un titre (taille, graisse) teinté seulement déplié, guide vertical sous les chevrons, trois niveaux d\'indentation, montants alignés', async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
         toStructureOpen();
         click(srow('projet kic'));
-        const table = byId('cg-stbl').querySelector('table.cg-split'), style = el => getComputedStyle(el);
+        const style = el => getComputedStyle(el);
+        let table = byId('cg-stbl').querySelector('table.cg-split');
         const prog = table.querySelector('tr.cg-prog'), project = table.querySelector('tr.cg-main'), detail = table.querySelector('tr.cg-sd:not(.cg-sw)');
         assertTrue(!!prog && !!project && !!detail, 'garde-fou : un programme, un projet et un détail sont à l\'écran');
         const progName = prog.querySelector('td.cg-lc b'), projectName = project.querySelector('td.cg-proj.cg-lc b');
         assertTrue(parseFloat(style(progName).fontSize) >= parseFloat(style(projectName).fontSize) + 1, `nom du programme plus gros : ${style(progName).fontSize} / ${style(projectName).fontSize}`);
         assertTrue(Number(style(progName).fontWeight) > Number(style(projectName).fontWeight), `et plus gras : ${style(progName).fontWeight} / ${style(projectName).fontWeight}`);
-        assertTrue(/inset 0px 2px 0px/.test(style(prog.querySelector('td')).boxShadow) || /0px 2px 0px 0px inset/.test(style(prog.querySelector('td')).boxShadow), 'un filet au-dessus de la ligne de programme : ' + style(prog.querySelector('td')).boxShadow);
-        // Déplié / replié : le fond du déplié est plus appuyé (plus sombre) et le filet de gauche existe sur le programme comme sur chacune de ses lignes.
-        const light = css => { const [r, g, b] = (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-        const openBg = style(prog.querySelector('td')).backgroundColor;
-        const rail = el => /4px/.test(style(el).boxShadow) && /inset/.test(style(el).boxShadow);
-        assertTrue(rail(prog.querySelector('td')), 'filet à gauche du programme déplié');
-        const railless = Array.from(table.querySelectorAll('tbody.cg-st')).filter(group => Array.from(group.querySelectorAll(':scope > tr')).some(row => !row.querySelector(':scope > td:first-child').classList.contains('cg-rc') && !rail(row.querySelector(':scope > td:first-child'))));
-        const strayRail = Array.from(table.querySelectorAll('tbody.cg-st > tr > td.cg-rc:first-child')).filter(rail);
-        assertEqual(strayRail.length, 0, 'aucun filet au milieu du tableau (ligne dont le côté Grist est sur la cellule du dessus)');
-        assertEqual(railless.length, 0, 'le filet court sur toutes les lignes des projets (' + railless.length + ' sans filet)');
+        // Aucun filet : pas de liseré visible (haut, bas, gauche, droite) ni d'ombre intérieure sur aucune cellule du tableau, colonne du milieu comprise.
+        const clear = css => css === 'rgba(0, 0, 0, 0)' || css === 'transparent';
+        const lined = [];
+        table.querySelectorAll(':scope > tbody > tr > td, :scope > thead th').forEach(cell => {
+          const css = style(cell);
+          // Une bande d'air blanche (10 px, au-dessus d'un projet ouvert : elle sépare deux blocs) n'est pas un filet ; toute autre bordure visible en est un.
+          const air = side => side === 'Top' && cell.parentElement.classList.contains('cg-main') && cell.parentElement.getAttribute('aria-expanded') === 'true' && parseFloat(css.borderTopWidth) === 10 && css.borderTopColor === 'rgb(255, 255, 255)';
+          ['Top', 'Right', 'Bottom', 'Left'].forEach(side => { if (parseFloat(css[`border${side}Width`]) > 0 && css[`border${side}Style`] !== 'none' && !clear(css[`border${side}Color`]) && !air(side)) lined.push(`${cell.className || cell.tagName} ${side} ${css[`border${side}Color`]}`); });
+          if (css.boxShadow !== 'none') lined.push(`${cell.className || cell.tagName} ombre ${css.boxShadow}`);
+        });
+        assertDeepEqual(Array.from(new Set(lined)), [], 'aucun filet entre les rangées ni autour de la colonne du milieu');
+        // Le programme est un titre : teinté déplié.
+        const tintOf = el => style(el.querySelector('td')).backgroundColor;
+        assertFalse(clear(tintOf(prog)), 'le programme déplié prend une teinte : ' + tintOf(prog));
+        // Le guide vertical : un trait pâle sous le chevron, sur chaque ligne des projets (un sous le chevron du programme, un second sur les détails), jamais sur une cellule qui n'est pas la première du côté Grist.
+        const guides = el => (style(el).backgroundImage.match(/linear-gradient/g) || []).length;
+        const wrong = [];
+        table.querySelectorAll('tbody.cg-st > tr').forEach(row => {
+          const first = row.querySelector(':scope > td:first-child');
+          if (first.classList.contains('cg-rc')) { if (guides(first)) wrong.push('trait au milieu du tableau : ' + row.className); return; }
+          const wanted = row.classList.contains('cg-sd') ? 2 : 1;
+          if (guides(first) !== wanted) wrong.push(`${row.className} : ${guides(first)} trait(s) au lieu de ${wanted}`);
+        });
+        assertDeepEqual(wrong, [], 'un guide sous le chevron du programme, un second sous celui du projet pour ses détails');
+        assertEqual(guides(prog.querySelector('td:first-child')), 0, 'pas de guide sur la ligne du programme elle-même');
+        // De l'air entre deux programmes : une rangée vide de 10 px, jamais entre l'en-tête et le premier programme.
+        const gaps = Array.from(table.querySelectorAll('tbody.cg-air'));
+        assertEqual(gaps.length, table.querySelectorAll('tbody.cg-pg').length - 1, 'une rangée d\'air entre deux programmes');
+        gaps.forEach(gap => assertTrue(Math.round(gap.getBoundingClientRect().height) === 10 && gap.getAttribute('aria-hidden') === 'true', 'rangée d\'air de 10 px, cachée aux lecteurs d\'écran'));
+        // Replié : plus de teinte, plus de ligne de projet.
         click(prog);
         const shut = pgRows()[0];
         assertEqual(shut.getAttribute('aria-expanded'), 'false', 'garde-fou : le programme est replié');
-        assertTrue(light(style(shut.querySelector('td')).backgroundColor) > light(openBg), `replié = plus clair que déplié : ${style(shut.querySelector('td')).backgroundColor} / ${openBg}`);
-        assertTrue(!rail(shut.querySelector('td:first-child')), 'plus de filet à gauche une fois replié');
+        assertTrue(clear(tintOf(shut)), 'replié, le programme n\'a aucune teinte : ' + tintOf(shut));
         click(pgRows()[0]); // rouvert (le tableau est redessiné : on relit ses lignes)
-        const tableNow = byId('cg-stbl').querySelector('table.cg-split');
+        table = byId('cg-stbl').querySelector('table.cg-split');
         // Indentation : programme < projet < détail, côté Grist et côté export (la marge gauche des cellules de nom).
         const pad = el => parseFloat(style(el).paddingLeft);
-        const progNow = tableNow.querySelector('tr.cg-prog'), projectNow = tableNow.querySelector('tr.cg-main'), detailNow = tableNow.querySelector('tr.cg-sd:not(.cg-sw)');
+        const progNow = table.querySelector('tr.cg-prog'), projectNow = table.querySelector('tr.cg-main'), detailNow = table.querySelector('tr.cg-sd:not(.cg-sw)');
         const left = [pad(progNow.querySelector('td.cg-lc')), pad(projectNow.querySelector('td.cg-proj.cg-lc')), pad(detailNow.querySelector('td.cg-proj'))];
         const right = [pad(progNow.querySelector('td.cg-pgc')), pad(projectNow.querySelector('td.cg-proj.cg-rc')), pad(detailNow.querySelector('td.cg-proj.cg-rc'))];
         [['Grist', left], ['export', right]].forEach(([side, values]) => assertTrue(values[1] >= values[0] + 8 && values[2] >= values[1] + 8, `trois niveaux d'indentation côté ${side} : ${values.join(' < ')}`));
+        // Le guide passe sous les chevrons : ses traits (16 et 34 px) tombent dans la largeur du chevron du programme puis de celui du projet.
+        const chevron = el => { const box = el.querySelector('.cg-chev').getBoundingClientRect(), cell = el.getBoundingClientRect(); return [box.left - cell.left, box.right - cell.left]; };
+        const [pl, pr] = chevron(progNow.querySelector('td.cg-lc')), [jl, jr] = chevron(projectNow.querySelector('td.cg-proj.cg-lc'));
+        assertTrue(16 >= pl - 1 && 18 <= pr + 1 && 34 >= jl - 1 && 36 <= jr + 1, `les guides (16 et 34 px) passent sous les chevrons (${pl}–${pr} et ${jl}–${jr})`);
         // Les montants ne bougent pas : même bord droit sur la ligne du projet et sur ses détails, des deux côtés.
         const edge = el => Math.round(el.getBoundingClientRect().right);
-        const gristEdges = new Set(Array.from(tableNow.querySelectorAll('tr.cg-main > td.is-r.cg-lc, tr.cg-sd > td.is-r.cg-lc')).map(edge));
-        const exportEdges = new Set(Array.from(tableNow.querySelectorAll('tr.cg-main, tr.cg-sd:not(.cg-sw)')).map(row => Array.from(row.querySelectorAll(':scope > td.is-r.cg-rc')).pop()).filter(Boolean).map(edge)); // la dernière cellule de montant de chaque ligne : « Attribué »
+        const gristEdges = new Set(Array.from(table.querySelectorAll('tr.cg-main > td.is-r.cg-lc, tr.cg-sd > td.is-r.cg-lc')).map(edge));
+        const exportEdges = new Set(Array.from(table.querySelectorAll('tr.cg-main, tr.cg-sd:not(.cg-sw)')).map(row => Array.from(row.querySelectorAll(':scope > td.is-r.cg-rc')).pop()).filter(Boolean).map(edge)); // la dernière cellule de montant de chaque ligne : « Attribué »
         assertTrue(gristEdges.size === 1 && exportEdges.size <= 1, `colonnes de montants alignées : ${Array.from(gristEdges)} / ${Array.from(exportEdges)}`);
         unloadPage();
       });
     });
 
-    it('survol d\'une ligne de projet : une teinte plus claire que le gris des lignes de programme et des détails, distincte du blanc', async function () {
+    // Survol : la teinte d'un projet (survol, bloc du projet déplié) n'est JAMAIS celle d'un programme (survolé, déplié, déplié et survolé), et on la distingue du blanc.
+    // Le survol ne se simule pas : on lit la règle de la feuille et on mesure la couleur calculée de ce qu'elle donne.
+    it('survol d\'une ligne de projet : une teinte plus claire que toutes celles d\'un programme (survolé, déplié, déplié et survolé), distincte du blanc ; le bloc du projet déplié aussi', async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
         toStructureOpen();
         click(srow('projet kic'));
         const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, '');
-        const hoverProg = sheet.split('}').map(rule => rule.split('{')).filter(([selector]) => /tr\.cg-prog[^,]*:hover/.test(selector)).map(([selector]) => selector).join(',');
-        const hoverRule = sheet.split('}').map(rule => rule.split('{')).find(([selector]) => /tr\.cg-main:hover/.test(selector));
-        assertTrue(!!hoverRule, 'garde-fou : la feuille a une règle de survol des lignes de projet');
-        const probe = document.createElement('div');
-        probe.setAttribute('style', 'background:' + (/background:\s*([^;]+)/.exec(hoverRule[1]) || [0, 'transparent'])[1].trim());
-        byId('view-controle-gestion').appendChild(probe);
+        const rules = sheet.split('}').map(rule => rule.split('{')).filter(([, body]) => body !== undefined);
         const rgb = css => (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number);
         const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        const hover = rgb(getComputedStyle(probe).backgroundColor);
-        probe.remove();
-        const programme = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-prog td')).backgroundColor);
-        const detail = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-sd td')).backgroundColor);
-        assertTrue(light(hover) > light(programme) + 2, 'le survol est plus clair que la ligne de programme : ' + hover + ' / ' + programme);
-        assertTrue(light(hover) > light(detail) + 2, 'et que les lignes de détail : ' + hover + ' / ' + detail);
-        assertTrue(light(hover) < 253, 'mais on le distingue du blanc : ' + hover);
-        // Le survol d'une ligne de programme a sa propre teinte, plus appuyée que le gris du programme déplié, et très éloignée de celle d'un projet.
         const toneOf = token => { const el = document.createElement('div'); el.setAttribute('style', `background:var(${token})`); byId('view-controle-gestion').appendChild(el); const value = rgb(getComputedStyle(el).backgroundColor); el.remove(); return value; };
-        const progHover = toneOf('--cg-prog-hover'), progOpen = toneOf('--cg-prog-open'), progShut = toneOf('--cg-prog-bg');
-        assertTrue(light(progHover) < light(progOpen) - 3 && light(progOpen) < light(progShut) - 3, `programme : replié ${progShut} > déplié ${progOpen} > survolé ${progHover}`);
-        assertTrue(light(hover) - light(progHover) > 15, 'le survol d\'un projet et celui d\'un programme se distinguent nettement');
-        assertTrue(/tr\.cg-prog:hover td[^{]*$/.test(hoverProg) || /cg-prog-hover/.test(sheet), 'la feuille donne sa teinte au survol d\'un programme');
+        // La feuille donne bien une teinte à chaque état, avec le bon jeton.
+        const tokenOf = selector => { const rule = rules.find(([name]) => name.trim() === selector); return rule ? (/background-color:\s*var\((--[a-z-]+)\)/.exec(rule[1]) || [])[1] : undefined; };
+        assertEqual(tokenOf('.cg-split tr.cg-main:hover > td'), '--cg-row-hover', 'la feuille : survol d\'un projet');
+        assertEqual(tokenOf('.cg-split tr.cg-prog:hover > td'), '--cg-prog-hover', 'la feuille : survol d\'un programme replié');
+        assertEqual(tokenOf('.cg-split tr.cg-prog[aria-expanded="true"] > td'), '--cg-prog-open', 'la feuille : programme déplié');
+        assertEqual(tokenOf('.cg-split tr.cg-prog[aria-expanded="true"]:hover > td'), '--cg-prog-open-hover', 'la feuille : programme déplié et survolé');
+        const programme = [toneOf('--cg-prog-hover'), toneOf('--cg-prog-open'), toneOf('--cg-prog-open-hover')];
+        const projectTones = { 'survol d\'un projet': toneOf('--cg-row-hover'), 'bloc du projet déplié': toneOf('--cg-block') };
+        const darkestProject = Math.min(...Object.values(projectTones).map(light)), lightestProgramme = Math.max(...programme.map(light));
+        assertTrue(darkestProject >= lightestProgramme + 6, `toute teinte de projet est plus claire que toute teinte de programme d'au moins 6 : ${JSON.stringify(projectTones)} / ${JSON.stringify(programme)}`);
+        assertTrue(light(projectTones['survol d\'un projet']) < 253, 'mais on distingue le survol du blanc : ' + projectTones['survol d\'un projet']);
+        assertTrue(light(programme[0]) > light(programme[1]) && light(programme[1]) > light(programme[2]), `programme : survolé ${programme[0]} > déplié ${programme[1]} > déplié et survolé ${programme[2]}`);
+        // Ce que la page montre : projet déplié et détails = le bloc ; programme déplié = sa teinte ; aucune cellule de projet ne porte une teinte de programme.
+        const same = (css, tone) => rgb(css).join() === tone.join();
+        const table = byId('cg-stbl').querySelector('table.cg-split');
+        assertTrue(same(getComputedStyle(table.querySelector('tr.cg-main[aria-expanded="true"] > td')).backgroundColor, projectTones['bloc du projet déplié']), 'le projet déplié est dans le bloc teinté');
+        assertTrue(same(getComputedStyle(table.querySelector('tr.cg-sd > td')).backgroundColor, projectTones['bloc du projet déplié']), 'ses détails aussi');
+        assertTrue(same(getComputedStyle(table.querySelector('tr.cg-prog > td')).backgroundColor, programme[1]), 'le programme déplié a sa teinte');
+        const borrowed = Array.from(table.querySelectorAll('tbody.cg-st > tr > td')).filter(cell => programme.some(tone => same(getComputedStyle(cell).backgroundColor, tone)));
+        assertEqual(borrowed.length, 0, 'aucune cellule de projet ni de détail ne porte une teinte de programme');
         unloadPage();
       });
+    });
+
+    // 07/12/2026 (Antoine, 14:50, deux projets ouverts d'affilée dont l'un avec un doublon : « giga pas clair de comprendre quelle ligne est en lien avec quoi, c'est très brouillon ») : chaque projet ouvert est UN bloc
+    // (sa ligne, son détail, ses OPE : même teinte, un guide vertical sous son chevron, ses OPE plus indentées que son nom) et deux blocs voisins sont séparés par une bande blanche : aucune ligne ne flotte entre deux projets.
+    it('deux projets ouverts d\'affilée : chacun est un bloc teinté (ligne, détail, OPE), ses OPE sont plus indentées que son nom, et une bande blanche de 10 px le sépare du bloc voisin', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructureOpen();
+        click(srow('projet alpha')); click(srow('projet gamma'));
+        const style = el => getComputedStyle(el), rgb = css => (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number).join();
+        const table = byId('cg-stbl').querySelector('table.cg-split');
+        const blocks = Array.from(table.querySelectorAll('tbody.cg-st')).filter(group => group.querySelector('tr.cg-main[aria-expanded="true"]'));
+        assertTrue(blocks.length >= 2, 'garde-fou : au moins deux projets ouverts : ' + blocks.length);
+        const heads = new Set(), problems = [];
+        blocks.forEach(group => {
+          const head = group.querySelector('tr.cg-main'), name = head.getAttribute('data-cg-srow'), below = Array.from(group.querySelectorAll(':scope > tr.cg-sd'));
+          if (!below.length) problems.push(name + ' : ouvert sans détail');
+          const tone = rgb(style(head.querySelector('td')).backgroundColor);
+          heads.add(tone);
+          if (tone === '255,255,255' || tone === '0,0,0') problems.push(`${name} : la ligne du projet ouvert n'est pas teintée (${tone})`);
+          below.forEach(row => { if (rgb(style(row.querySelector('td')).backgroundColor) !== tone) problems.push(`${name} : une ligne de détail n'a pas la teinte du bloc (${rgb(style(row.querySelector('td')).backgroundColor)} / ${tone})`); });
+          const band = style(head.querySelector('td'));
+          if (parseFloat(band.borderTopWidth) !== 10 || rgb(band.borderTopColor) !== '255,255,255') problems.push(`${name} : pas de bande blanche de 10 px au-dessus (${band.borderTopWidth} ${band.borderTopColor})`);
+          const ope = group.querySelector('tr.cg-sd:not(.cg-sw) td.cg-proj.cg-lc, tr.cg-sd:not(.cg-sw) td.cg-lc');
+          if (ope && parseFloat(style(ope).paddingLeft) < parseFloat(style(head.querySelector('td.cg-proj.cg-lc')).paddingLeft) + 20) problems.push(`${name} : les OPE ne sont pas nettement plus indentées que le nom du projet (${style(ope).paddingLeft} / ${style(head.querySelector('td.cg-proj.cg-lc')).paddingLeft})`);
+        });
+        assertDeepEqual(problems, [], 'chaque projet ouvert = un bloc lisible');
+        assertEqual(heads.size, 1, 'tous les blocs ont la même teinte : ' + Array.from(heads).join(' | '));
+        // Rien ne flotte entre deux blocs : toute rangée du tableau (hors programmes et rangées d'air) est la ligne d'un projet ou fait partie du tbody d'un projet.
+        const orphans = Array.from(table.querySelectorAll(':scope > tbody > tr')).filter(row => !row.closest('tbody.cg-st') && !row.closest('tbody.cg-pg') && !row.closest('tbody.cg-air') && !row.closest('thead'));
+        assertEqual(orphans.length, 0, 'aucune rangée hors d\'un programme, d\'un projet ou d\'une rangée d\'air');
+        unloadPage();
+      });
+    });
+
+    // 07/12/2026 (Antoine, 14:38 : « partout où l'on parle de nom, il faut bien préciser, comme pour les dates, si on travaille sur l'acronyme ou le nom complet ») : une colonne qui montre le nom d'un projet dit « Acronyme » ou « Titre complet »,
+    // jamais « Projet » tout court ; la recherche aussi dit sur quoi elle porte. Côté Grist c'est l'acronyme (à défaut d'acronyme, le titre) ; côté export c'est le titre complet, tel qu'UB Invest l'écrit.
+    it('noms de projet : chaque colonne dit « Acronyme » ou « Titre complet » (Montants, Structure, Seulement dans le Dashboard), jamais « Projet » tout court ; la recherche dit sur quoi elle porte', async function () {
+      await loadPage(kicTables());
+      const heads = scope => Array.from(scope.querySelectorAll('th')).map(th => norm(th.textContent)).filter(Boolean);
+      const bareProject = text => /^Projet( ·| \(|$)/.test(text);
+      const montants = heads(byId('cg-tbl'));
+      assertTrue(montants.includes('Acronyme'), 'Montants : la colonne des projets dit « Acronyme » : ' + montants.join(' | '));
+      assertDeepEqual(montants.filter(bareProject), [], 'Montants : aucun en-tête « Projet » nu');
+      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'acronyme');
+      toStructure();
+      const structure = heads(byId('cg-stbl').querySelector('table.cg-split'));
+      assertTrue(structure.includes('Acronyme · N° OPE'), 'Structure, côté Grist : « Acronyme · N° OPE » : ' + structure.join(' | '));
+      assertTrue(structure.includes('Titre complet · N° OPE'), 'Structure, côté export : « Titre complet · N° OPE »');
+      assertDeepEqual(structure.filter(bareProject), [], 'Structure : aucun en-tête « Projet » nu');
+      const head = Array.from(byId('cg-stbl').querySelectorAll('table.cg-split thead th')).find(th => /Titre complet/.test(th.textContent));
+      assertIncludes(head.getAttribute('title'), 'export', 'l\'infobulle dit d\'où vient le titre complet');
+      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'Acronyme');
+      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'titre complet');
+      const extra = byId('cg-root').querySelector('table.cg-extra');
+      assertTrue(!!extra, 'garde-fou : la section « Seulement dans le Dashboard » est à l\'écran');
+      assertDeepEqual(heads(extra).filter(bareProject), [], 'Seulement dans le Dashboard : aucun en-tête « Projet » nu');
+      assertTrue(heads(extra).includes('Acronyme (Dashboard)'), 'Seulement dans le Dashboard : « Acronyme (Dashboard) »');
+      unloadPage();
     });
 
     it('colonne du milieu de la vue Structure : aucun fond propre, même couleur que le reste de sa ligne (ligne de programme, de projet repliée ou dépliée, détails) ; le ✓ « conforme » est vert', async function () {
@@ -1786,7 +1977,8 @@
       it('cycle complet « Écrire depuis le contrôle → relecture → recalcul » : projet absent créé, montant, OPE manquantes créées et reliées, OPE en trop retirée, programme corrigé, projet créé sous un parent : plus aucun de ces écarts n\'est affiché, côtés Dashboard et UB Invest, lignes du projet et du programme', async function () {
         // Epsilon : projet absent (programme connu) ; Eta : projet absent, créé comme prolongation d'Alpha (parent) ; Alpha : montant différent ; Gamma : OPE absente / à relier / partagée ; Beta : programme et OPE en trop.
         const rows = ROWS().map(row => (row.Projet === 'Projet Epsilon' ? Object.assign({}, row, { Programme: 'FARE' }) : row)).concat([exp(60, 'Projet Eta', 'OPE-ETA', 'InnovationS', { Programme: 'FARE' })]);
-        await loadPage({ Import_Financements: rows }, { embed: true, schema: true });
+        // Les lignes OPE de Grist portent 100 000 € chacune : tous les montants diffèrent de l'export avant l'écriture, et l'import les réécrit (somme des lignes d'export de chaque N° OPE).
+        await loadPage({ Import_Financements: rows, Lignes_OPE: LIGNES().map(line => Object.assign({}, line, { Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })) }, { embed: true, schema: true });
         toStructureOpen();
         click(srow('projet beta'));
         await embedded('projet beta');
@@ -1974,6 +2166,71 @@
     });
   });
   // Doublons de Projets (point 14, 07/12/2026) — Antoine : pas d'onglet « Doublons » ; une anomalie comme les autres sur la ligne du projet, avec son correctif « Fusionner… ».
+  // 07/12/2026 (Antoine : « d'où ça apparaît vert ? rien ne correspond, le nom n'est pas le même, le budget n'est pas le même ») : à l'écran, un dossier retrouvé par son N° OPE mais dont le nom ou le montant diffère
+  // n'a JAMAIS la coche verte (ni sur sa ligne, ni sur celle de son OPE) : un ≠ orange, une pastille qui dit quoi, et la ligne « Nom différent » / « montant attribué » dans le détail.
+  describe('Page Contrôle de gestion — vue « Structure » : jamais de coche verte sur un nom ou un montant différent', function () {
+    const tables = (exportName, grist, exported) => ({
+      Programmes: [{ id: 1, Programme: 'FARE' }], Structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], Grands_Programmes: [{ id: 1, Nom: 'InnovationS' }],
+      Projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })],
+      Lignes_OPE: [lg(1, 'OPE-SEF', { Montant_attribue: grist, Attribue_2025: grist, totalCPConsomme: 0, Consomme_AE: 0 })],
+      Import_Financements: [exp(1, exportName, 'OPE-SEF', 'InnovationS', { Montant_attribue: exported })]
+    });
+    const withLayout1100 = fn => fn(); // les coches et pastilles sont lues dans le DOM : aucune mesure, donc aucun CSS à injecter
+    const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
+    const glyphs = () => {
+      const row = byId('cg-stbl').querySelector('tr.cg-main');
+      const ope = byId('cg-stbl').querySelector('tr.cg-sd:not(.cg-sw) td.cg-mid .cg-gl');
+      return { project: norm(row.querySelector('td.cg-mid .cg-gl').textContent), projectTone: row.querySelector('td.cg-mid .cg-gl').className, ope: ope ? norm(ope.textContent) : null, pills: Array.from(row.querySelectorAll('.cg-pill')).map(pill => norm(pill.textContent)) };
+    };
+    it('même nom, même montant : ✓ vert sur le projet et sur son OPE (garde-fou : la coche existe toujours quand tout concorde)', async function () {
+      await withLayout1100(async () => {
+        await loadPage(tables('Science et formation', 4397, 4397));
+        toStructureOpen();
+        click(srow('science et formation'));
+        const got = glyphs();
+        assertEqual(got.project, '✓', 'projet conforme'); assertTrue(/is-ok/.test(got.projectTone));
+        assertEqual(got.ope, '✓', 'OPE conforme');
+        assertDeepEqual(got.pills.filter(text => /Nom|Montant/.test(text)), [], 'aucune pastille de valeur');
+        assertEqual(sChip('valeurs').querySelector('b').textContent, '0');
+        unloadPage();
+      });
+    });
+    it('le cas d\'Antoine, nom ET montant différents : ≠ orange sur le projet et sur l\'OPE, pastille « Nom et montant », deux lignes dans le détail, puce « Nom ou montant différent » = 1', async function () {
+      await withLayout1100(async () => {
+        await loadPage(tables('Science et formation Rencontre', 4397, 555));
+        toStructureOpen();
+        const row = srow('science et formation rencontre');
+        click(row);
+        const got = glyphs();
+        assertEqual(got.project, '≠', 'jamais ✓'); assertTrue(/is-warn/.test(got.projectTone) && !/is-ok/.test(got.projectTone), 'orange, pas vert : ' + got.projectTone);
+        assertEqual(got.ope, '≠', 'la coche de l\'OPE non plus');
+        assertTrue(got.pills.includes('Nom et montant'), 'la pastille dit quoi : ' + got.pills.join(' | '));
+        const detail = norm(byId('cg-stbl').textContent);
+        assertIncludes(detail, 'Nom différent'); assertIncludes(detail, 'montant attribué');
+        assertEqual(sChip('valeurs').querySelector('b').textContent, '1');
+        click(sChip('valeurs'));
+        assertDeepEqual(srows(), ['science et formation rencontre'], 'le filtre retient ce dossier');
+        unloadPage();
+      });
+    });
+    it('un seul des deux écarts suffit : le nom seul, puis le montant seul, donnent chacun ≠ et la bonne pastille', async function () {
+      await withLayout1100(async () => {
+        await loadPage(tables('Science et formation Rencontre', 4397, 4397));
+        toStructureOpen(); click(srow('science et formation rencontre'));
+        let got = glyphs();
+        assertEqual(got.project, '≠'); assertTrue(got.pills.includes('Nom différent'), got.pills.join(' | '));
+        assertEqual(got.ope, '✓', 'le montant concorde : la coche de l\'OPE reste');
+        unloadPage();
+        await loadPage(tables('Science et formation', 4397, 555));
+        toStructureOpen(); click(srow('science et formation'));
+        got = glyphs();
+        assertEqual(got.project, '≠'); assertTrue(got.pills.includes('Montant différent'), got.pills.join(' | '));
+        assertEqual(got.ope, '≠');
+        unloadPage();
+      });
+    });
+  });
+
   describe('Page Contrôle de gestion — vue « Structure » : doublons de Projets', function () {
     it('un projet qui existe deux fois dans Grist porte la pastille « Doublon » ; son détail la dit dans « Écart | Correctif » avec « Fusionner… » ; le programme compte ses doublons', async function () {
       window.DuplicatesUI._reset();
