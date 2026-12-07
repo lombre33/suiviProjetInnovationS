@@ -163,7 +163,7 @@
   function isOrphan(c) { return !c.templates.length && !c.views && !c.rules && !c.display.length && !c.usedFormulas.length; }
 
   function reportLines(result) {
-    if (!result) return ['Colonnes : rien de mesuré. Clique sur « Mesurer Projets » (lecture seule, quelques lectures Grist).'];
+    if (!result) return ['Colonnes : rien de mesuré. Clique sur « Mesurer les colonnes de Projets » (lecture seule, quelques lectures Grist).'];
     const out = [];
     const cols = result.columns;
     const when = result.at ? new Date(result.at).toLocaleString('fr-FR') : '';

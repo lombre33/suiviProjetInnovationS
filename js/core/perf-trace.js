@@ -98,7 +98,7 @@
 
   // Section « Colonnes » (mesure des colonnes de Projets) : js/core/column-audit.js, chargé à la demande.
   function columnLines() {
-    try { return global.ColumnAudit ? global.ColumnAudit.reportLines() : ['Colonnes : rien de mesuré. Clique sur « Mesurer Projets » (lecture seule, quelques lectures Grist).']; }
+    try { return global.ColumnAudit ? global.ColumnAudit.reportLines() : ['Colonnes : rien de mesuré. Clique sur « Mesurer les colonnes de Projets » (lecture seule, quelques lectures Grist).']; }
     catch (err) { return ['Colonnes : rapport indisponible (' + ((err && err.message) || err) + ')']; }
   }
   function loadColumnAudit() {
@@ -112,27 +112,10 @@
     });
   }
 
-  // Section « Structure » (mesure de la structure de Projets : parents, décisions d'origine, dates, bailleur) : js/core/structure-audit.js, chargé à la demande.
-  function structureLines() {
-    try { return global.StructureAudit ? global.StructureAudit.reportLines() : ['Structure : rien de mesuré. Clique sur « Mesurer Projets » (lecture seule, quelques lectures Grist).']; }
-    catch (err) { return ['Structure : rapport indisponible (' + ((err && err.message) || err) + ')']; }
-  }
-  function loadStructureAudit() {
-    if (global.StructureAudit) return Promise.resolve(global.StructureAudit);
-    return new Promise((resolve, reject) => {
-      const script = global.document.createElement('script');
-      script.src = api.structureAuditUrl;
-      script.onload = () => (global.StructureAudit ? resolve(global.StructureAudit) : reject(new Error('module de la structure absent')));
-      script.onerror = () => reject(new Error('module de la structure introuvable'));
-      global.document.head.appendChild(script);
-    });
-  }
-
-  // `section` : 'load' (chargement seul), 'access' (permissions seules), 'columns' (mesure des colonnes), 'structure' (mesure de la structure) ; sans argument, le rapport complet.
+  // `section` : 'load' (chargement seul), 'access' (permissions seules), 'columns' (mesure des colonnes) ; sans argument, le rapport complet.
   function report(section) {
     if (section === 'access') return accessLines().join('\n');
     if (section === 'columns') return columnLines().join('\n');
-    if (section === 'structure') return structureLines().join('\n');
     const lines = [];
     lines.push('Diagnostic de chargement — widget Suivi Projet InnovationS');
     lines.push(`Date : ${new Date().toLocaleString('fr-FR')}`);
@@ -166,7 +149,6 @@
       const access = accessLines();
       if (access.length) { lines.push(''); lines.push('='.repeat(78)); access.forEach(line => lines.push(line)); }
       if (global.ColumnAudit && global.ColumnAudit.last()) { lines.push(''); lines.push('='.repeat(78)); columnLines().forEach(line => lines.push(line)); }
-      if (global.StructureAudit && global.StructureAudit.last()) { lines.push(''); lines.push('='.repeat(78)); structureLines().forEach(line => lines.push(line)); }
     }
     return lines.join('\n');
   }
@@ -189,11 +171,11 @@
       done(global.document.execCommand('copy'));
     } catch (err) { done(false); }
   }
-  // `options.tab` : 'load' (chargement, par défaut), 'access' (permissions : ouverte par la pastille ⚠ et par les messages d'erreur), 'columns' ou 'structure'.
+  // `options.tab` : 'load' (chargement, par défaut), 'access' (permissions : ouverte par la pastille ⚠ et par les messages d'erreur) ou 'columns'.
   function open(options) {
     if (!global.document || !global.document.body) return null;
     close();
-    let tab = options && (options.tab === 'access' || options.tab === 'columns' || options.tab === 'structure') ? options.tab : 'load';
+    let tab = options && (options.tab === 'access' || options.tab === 'columns') ? options.tab : 'load';
     panel = global.document.createElement('div');
     panel.className = 'perf-panel';
     panel.setAttribute('role', 'dialog');
@@ -201,11 +183,10 @@
     panel.innerHTML = '<div class="perf-panel-head"><strong>Diagnostic</strong>' +
       '<span class="perf-panel-tabs" role="tablist"><button type="button" class="perf-tab" role="tab" data-perf-tab="load">Chargement</button>' +
       '<button type="button" class="perf-tab" role="tab" data-perf-tab="access">Accès</button>' +
-      '<button type="button" class="perf-tab" role="tab" data-perf-tab="columns">Colonnes</button>' +
-      '<button type="button" class="perf-tab" role="tab" data-perf-tab="structure">Structure</button></span>' +
+      '<button type="button" class="perf-tab" role="tab" data-perf-tab="columns">Colonnes</button></span>' +
       '<span class="perf-panel-status" role="status"></span>' +
       '<button type="button" class="btn btn-secondary" data-perf-probe title="Relit les tables et cherche les règles d\'accès (propriétaires) : quelques appels Grist, uniquement à votre demande">Tester les accès</button>' +
-      '<button type="button" class="btn btn-secondary" data-perf-columns title="Lit le document (remplissage, formules, modèles Publipostage+, vues, règles d\'accès) pour dire quelles colonnes de Projets ne servent plus, puis compte les lignes sans parent, les dates et bailleurs qui se contredisent : lecture seule, rien n\'est modifié">Mesurer Projets</button>' +
+      '<button type="button" class="btn btn-secondary" data-perf-columns title="Lit le document (remplissage, formules, modèles Publipostage+, vues, règles d\'accès) pour dire quelles colonnes de Projets ne servent plus : lecture seule, rien n\'est modifié">Mesurer les colonnes de Projets</button>' +
       '<button type="button" class="btn btn-secondary" data-perf-refresh>Actualiser</button>' +
       '<button type="button" class="btn btn-primary" data-perf-copy>Copier</button>' +
       '<button type="button" class="btn btn-secondary" data-perf-close aria-label="Fermer">Fermer</button></div>' +
@@ -231,12 +212,8 @@
     });
     columnsButton.addEventListener('click', async () => {
       status.textContent = 'Mesure en cours…'; columnsButton.disabled = true;
-      // Les deux mesures sont indépendantes : l'échec de l'une (table illisible) ne cache pas l'autre ; la structure s'affiche en premier (courte), les colonnes à côté.
-      const failures = [];
-      try { const audit = await loadColumnAudit(); await audit.measure('Projets'); } catch (err) { failures.push('colonnes : ' + ((err && err.message) || err)); }
-      try { const audit = await loadStructureAudit(); await audit.measure(); } catch (err) { failures.push('structure : ' + ((err && err.message) || err)); }
-      tab = 'structure';
-      status.textContent = failures.length ? 'Mesure incomplète (' + failures.join(' ; ') + ').' : 'Mesure terminée : « Copier », puis colle.';
+      try { const audit = await loadColumnAudit(); await audit.measure('Projets'); tab = 'columns'; status.textContent = 'Mesure terminée : « Copier » puis colle-la dans la conversation.'; }
+      catch (err) { tab = 'columns'; status.textContent = 'Mesure impossible : ' + ((err && err.message) || err); }
       columnsButton.disabled = false; show();
     });
     panel.querySelector('[data-perf-close]').addEventListener('click', close);
@@ -270,7 +247,6 @@
   const api = global.PerfTrace = {
     // Adresse du module « Colonnes » (à côté de ce fichier) ; les tests, qui évaluent le code sans balise <script>, la fixent eux-mêmes.
     columnAuditUrl: SELF_SRC ? SELF_SRC.replace(/perf-trace\.js(\?.*)?$/, 'column-audit.js$1') : 'js/core/column-audit.js',
-    structureAuditUrl: SELF_SRC ? SELF_SRC.replace(/perf-trace\.js(\?.*)?$/, 'structure-audit.js$1') : 'js/core/structure-audit.js',
     mark, track, cellsOfTable, report, open, close, toggle, logToConsole,
     calls: () => calls.slice(), marks: () => marks.slice(),
     _reset() { marks.length = 0; calls.length = 0; close(); }

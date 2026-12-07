@@ -145,7 +145,6 @@ attendre le reste.
   (cumul ≈ durée réelle : le serveur traite les lectures l'une après l'autre ; cumul ≫ durée réelle : en parallèle), téléchargement des
   fichiers du widget (Resource Timing, servis par le cache ou non). **Aucune donnée de projet** : noms de tables, durées, tailles.
 - Onglet **Colonnes** : mesure des colonnes de Projets à la demande (`js/core/column-audit.js`, chargé au clic, aucune lecture au démarrage) — voir `docs/grist_usage.md`.
-- Onglet **Structure** : mesure du lien entre lignes, des dates et des bailleurs de Projets à la demande (`js/core/structure-audit.js`, même bouton « Mesurer Projets », chargé au clic) — voir `docs/grist_usage.md`.
 - Nouveau jalon à ajouter = `PerfTrace.mark('…')` ; nouvelle lecture Grist hors `CoreGrist` = `PerfTrace.track(label, () => …)`.
 
 ### Démarrage en deux temps (`js/app.js`, `CoreGrist.loadAllTablesStaged`)
