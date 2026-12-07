@@ -108,6 +108,7 @@
         project: mapped ? { id: mapped.id, label: mapped.label, name: mapped.name, type: mapped.typeTag || '', programme: programmeOfProject(mapped.id) } : null,
         family: family.size ? Array.from(family).map(id => ({ id, label: labelOf(byId.get(id)), type: (byId.get(id) || {}).typeTag || '' })) : [],
         candidates: status === 'ambiguous' || status === 'probable' ? (match.candidates || []).map(item => ({ id: item.id, label: item.label })) : [],
+        claimedBy: match.claimedBy ? match.claimedBy.name : '', // un autre dossier de l'export a déjà retrouvé ce projet de Grist (par son N° OPE) : celui-ci attend un choix
         programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set(),
         // Ce que le brouillon de l'import dit déjà : projet à créer, cellule Programme déjà corrigée (un correctif déjà posé n'est plus à proposer).
         // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
@@ -216,6 +217,8 @@
         if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée.');
         else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', 'Créer le projet', { mode: 'new' })], node.planned === 'chosen' ? 'Création prévue : le projet sera créé à « Écrire »' : '');
       }
+      else if (node.status === 'probable' && node.claimedBy) add('projet', 'choice', `« ${name} » est déjà pris par « ${node.claimedBy} » : le garder, en choisir un autre ou créer`, 'Dans l\'import : « Autre projet… » ou « Nouveau projet ». Rien n\'est repris en silence : un projet de Grist retrouvé par un dossier ne va à un autre qu\'après confirmation.', '',
+        [decide('create', 'Créer le projet', { mode: 'new' })].concat(node.candidates.slice(0, 3).map(item => decide(Number(item.id) === Number(node.project.id) ? 'confirm' : 'pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true }))));
       else if (node.status === 'probable') add('projet', 'choice', `Confirmer le rapprochement avec « ${name} »`, 'Dans l\'import : confirmer le projet proposé, ou en choisir un autre.', '', [decide('confirm', `Confirmer « ${name} »`, { mode: 'project', projectId: Number(node.project.id), confirmed: true })]);
       else if (node.status === 'ambiguous') add('projet', 'choice', `Choisir le bon projet parmi ${node.candidates.length} candidats`, 'Dans l\'import : « Autre projet… », puis le projet de Grist.', '', node.candidates.slice(0, 4).map(item => decide('pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true })));
       else if (node.status === 'blocked') add('projet', 'manual', 'Corriger la ligne illisible de l\'export', 'Le nom ou le N° OPE de la ligne est illisible : à corriger dans le tableur d\'UB Invest, puis relancer l\'export.');

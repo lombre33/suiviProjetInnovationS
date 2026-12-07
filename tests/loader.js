@@ -202,6 +202,7 @@ async function main() {
   await loadScript('suite-import-montant-attribue.js');
   await loadScript('suite-import-recherche.js');
   await loadScript('suite-import-nom-annee.js');
+  await loadScript('suite-import-projet-pris.js');
   await loadScript('suite-import-deplacer-ope.js');
   await loadScript('suite-import-sens-inverse.js');
   await loadScript('suite-import-correspondances.js');

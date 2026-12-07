@@ -938,11 +938,17 @@
     });
 
     // Les autres tests de cette suite n'ont aucun CSS : celui-ci injecte le CSS RÉEL et mesure (un test sans CSS ne mesurerait rien).
-    async function withLayout1100(fn) {
+    // `font` : une police forcée sur toute la page (la CI n'a pas Inter et replie sur DejaVu Sans, bien plus large : le test passait en local, pas sur la CI, 07/12/2026).
+    async function withLayout1100(fn, font) {
       const styles = [];
       for (const href of ['../style.css', '../css/dashboard.css', '../css/controle-gestion.css', '../css/import-historique.css', '../css/import-rattachements.css', '../css/import-sens-inverse.css']) {
         const style = document.createElement('style');
         style.textContent = await (await fetch(href, { cache: 'no-store' })).text();
+        document.head.appendChild(style); styles.push(style);
+      }
+      if (font) {
+        const style = document.createElement('style');
+        style.textContent = `#app-dom, #app-dom * { font-family: ${font} !important; }`;
         document.head.appendChild(style); styles.push(style);
       }
       const host = document.getElementById('app-dom'), before = host.getAttribute('style');
@@ -966,7 +972,8 @@
     };
 
     // 07/12/2026 (Antoine : « wtf UI cassé ça dépasse, tu n'as pas fait de tests ??? ») : à 1100 px, aucun texte ne déborde de sa cellule ni ne se fait couper, dans tous les états de la ligne du programme et du projet.
-    it('mise en page à 1100 px (CSS réel) : aucun texte ne déborde de sa cellule ni n\'est coupé (ligne du programme, ligne du projet, bande) dans l\'état de base, programme à renommer, détails ouverts, renommage posé au brouillon', async function () {
+    // La même mesure avec la police de la machine, puis avec une police large (DejaVu Sans, celle de repli de la CI) : le résultat ne dépend plus des polices installées.
+    [['police de la machine', null], ['police large (repli de la CI)', '"DejaVu Sans", Verdana, sans-serif']].forEach(([fontName, font]) => it(`mise en page à 1100 px, ${fontName} (CSS réel) : aucun texte ne déborde de sa cellule ni n\'est coupé (ligne du programme, ligne du projet, bande) dans l\'état de base, programme à renommer, détails ouverts, renommage posé au brouillon`, async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
         toStructure();
@@ -986,8 +993,8 @@
         problems.push(...overflowing('renommage posé'));
         assertDeepEqual(problems, [], 'rien ne déborde à 1100 px');
         unloadPage();
-      });
-    });
+      }, font);
+    }));
 
     it('garde-fou du test de mise en page : un bouton qui dépasse sa cellule est bien repéré (le test ne passe pas à vide)', async function () {
       await withLayout1100(async () => {

@@ -100,7 +100,10 @@ async function main() {
         console.log('\n--- logs navigateur ---');
         console.log(browserLogs.join('\n'));
       }
-      exitCode = summary.passed === summary.total ? 0 : 1;
+      // Un fichier de test qui lève à l'enregistrement (un `it` hors `describe`) perd en silence tous les tests qui le suivent : ce n'est jamais « vert ».
+      const dead = browserLogs.filter(log => log.startsWith('[pageerror]') && log.includes('outside describe'));
+      if (dead.length) console.log(`\n✗ ${dead.length} test(s) jamais enregistré(s) :\n${dead.join('\n')}`);
+      exitCode = summary.passed === summary.total && !dead.length ? 0 : 1;
     } finally {
       await browser.close();
     }
