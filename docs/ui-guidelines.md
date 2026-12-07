@@ -29,6 +29,7 @@ Corollaires :
 - **Chaque information est dite une seule fois** sur l'écran. Si la ligne du tableau dit « 3 écarts », le détail ne le répète pas en badge, puis en puce, puis en phrase.
 - Le **détail d'une ligne est une liste** (sujet · constat · action), pas un paragraphe, et pas plusieurs blocs titrés (« Dans l'import », « Correctifs proposés »…).
 - **Un état par objet** : une ligne ne peut pas afficher à la fois un ✓ vert et « À régler ». Si deux états coexistent, ils ont deux colonnes différentes, nommées.
+- **Une fenêtre ne redit ni son titre ni une autre ligne** (Antoine, point 15) : pas de ligne « Projet » qui répète le sujet ; si la fenêtre doit dire de quel projet il s'agit, il est dans le titre (sous-titre), sauf si une valeur affichée le dit déjà. Grist et export identiques = une seule ligne « Grist et export ». Gardé par `tests/suite-import-fenetres-sans-doublon.js` (ouvre toutes les cases d'un tableau réaliste).
 
 ## 2. Le budget de lisibilité (à ne pas dépasser, par écran)
 
