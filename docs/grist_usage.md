@@ -455,7 +455,7 @@ Le Dashboard n'est pas concerné (autre fil).
 `date`, `Heure` et `Salle`, et crée les colonnes suivantes à la première ouverture de la page :
 `Mail_invitation_le` (Date), `CR_V0_le` (Date), `CR_V0_par` (→ `Annuaire`), `CR_PDF`
 (Attachments : version PDF du compte rendu, exportée à la main depuis GFS une fois le texte relu),
-`Mail_CR_le` (Date). Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
+`Mail_CR_le` (Date), `Duree_min` (Int, 07/12/2026 : durée propre à la séance, voir « Heure de fin d'une séance »). Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
 (le compte rendu se rédige dans GFS, intégré à la page) ; si elles existent déjà dans le document,
 elles sont simplement ignorées. Voir la section « Page Instances » plus bas.
 
@@ -675,6 +675,17 @@ une durée déjà enregistrée hors de cette liste reste affichée et cochée. T
 « CTO Innovation » dure **1 h 45** (`INSTANCE_RULES[].duree`) et les autres instances 3 h ; une durée
 enregistrée l'emporte. Le sélecteur d'heure de début, lui, est déjà au quart d'heure.
 
+**Heure de fin d'une séance (07/12/2026, Antoine : « j'ai pu changer l'heure de début, par contre impossible de changer l'heure de fin »).** La fin n'était que
+« début + durée habituelle de l'instance », sans écriture possible (seul le paramétrage, qui change TOUTES les séances, y touchait). Désormais le bandeau montre
+**début → fin dans une seule pastille, deux boutons** : la fin ouvre son menu (champ « Heure de fin exacte » lu comme l'heure de début par `L.parseClock`, quarts d'heure
+après le début jusqu'à 8 h plus tard, « Habituelle · hh:mm » quand la séance a sa propre fin). Elle s'écrit **en durée** dans `Suivi_Instance.Duree_min` (Int, créée par le
+widget, bulle d'aide ; `L.durationUntil` = fin − début) : **vide ou 0 = la durée habituelle de l'instance** (`Instances.Duree_min`, 1 h 45 pour un CTO) ; taper ou choisir la fin
+habituelle efface la durée propre (jamais une durée propre égale à l'habituelle). Déplacer le début (grille, heure exacte, date) déplace la fin avec lui (durée conservée).
+Fin illisible, égale au début ou avant lui : message, rien d'écrit, menu ouvert ; même fin que celle affichée : aucune écriture. Le bouton de fin est bleu quand la fin est propre à
+la séance (code couleur : bleu = modifiée). La fin de la séance (`L.seanceDuree`) sert partout : « Fin prévue … après la fin » de l'ordre du jour, plage et boutons « jusqu'à la fin »
+des invités, jauge et plage du Récap ; la durée du paramétrage reste celle des **nouvelles** séances et de celles qui n'ont pas la leur. Code : `endMenu` / `writeEnd` de `page-instances.js`,
+`seanceDuree` / `durationUntil` de `instances-logic.js`, `dureeSeance` de `instances-data.js`, bloc `.in-tpair` de `css/instances.css`, tests `tests/suite-instances-heure-fin.js`.
+
 **Couleur des lignes d'invités (12/11/2026).** Dans l'étape Invités, la couleur d'une ligne suit la
 **présence prévue** (réponse à l'invitation) : fond vert = viendra, rouge = excusé, blanc par défaut
 (à confirmer). Un conflit de créneau reste signalé par une barre orange à gauche de la ligne et par
@@ -689,7 +700,7 @@ point, sans seconde fiche. Retirer un présentateur ne le retire PAS des invité
 le rechoisir ne recrée rien. Le menu « Présenté par » affiche « ajout aux invités » sous les personnes concernées.
 
 **Vue d'ensemble : rail complet par défaut (12/11/2026).** Le fil de jalons de la vue d'ensemble montre par défaut
-les 7 étapes depuis la Cellule op (01/12/2026 ; variante C « Rail complet », choix retenu dans `Preferences_Widget.Inst_vue_ensemble`) ; les variantes A
+les 7 étapes (Cellule op ajoutée le 01/12/2026, placée après les Invités le 07/12/2026 ; variante C « Rail complet », choix retenu dans `Preferences_Widget.Inst_vue_ensemble`) ; les variantes A
 (fil horizontal) et B (fil vertical) restent proposées et omettent les jalons 1 et 2 (déjà en tuiles). Jalons :
 **1 · ODJ validé** (étape Ordre du jour : points, durée, conflits), **2 · Présence invités confirmée** (étape Invités :
 `réponses reçues/invités`, viendra · excusés · à confirmer ; la validation reste manuelle), **3 · Mail d'invitation**
@@ -947,7 +958,7 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   une autre séance garde ses programmes (la ligne est la même). Non validé dans un vrai Grist. Code : `programmeShort` / `groupByProgramme` de `instances-logic.js`, `PROG_COL` / `buildModel` de `instances-data.js`,
   `progGroupHtml` / `progMenu` / `odjVue` de `page-instances.js`, bloc « Grands programmes d'un point » de `css/instances.css`, tests `tests/suite-instances-programmes.js`.
 - **Étape « Cellule op » (01/12/2026, demande d'Antoine : « prévoir dans le process d'une instance, juste après l'ODJ, une étape "Cellule op" qui reprend les sujets de l'ODJ et les commentaires déjà inscrits, avec une colonne pour les commentaires de la cellule OPE ; plus tard, pouvoir poser des To Do » ; maquette, option A « trois colonnes », validée le jour même)** :
-  une étape de plus dans `L.STEPS`, **n°2 juste après l'ordre du jour** (clé `cellule`, puce « Cellule op », libellé gardé « Cellule op » dans `Instances.Etapes_actives` et `Instance_Validations.Etape`) ; la frise
+  une étape de plus dans `L.STEPS`, **n°2 juste après l'ordre du jour** — **depuis le 07/12/2026 elle est n°3, APRÈS les Invités** (Antoine : « dans instance, dans l'ordre invité doit être collé après ODJ et cellule après » ; ordre : ODJ, Invités, Cellule op, Mail d'invitation, CR, Envoi du CR, Notifications) (clé `cellule`, puce « Cellule op », libellé gardé « Cellule op » dans `Instances.Etapes_actives` et `Instance_Validations.Etape`) ; la frise
   passe à 7 étapes (le bandeau garde ses deux lignes, mesuré de 1154 à 1600 px). **Proposée d'office au CTO Innovation, pas au Comité innovation** (règles `INSTANCE_RULES`) ; elle se règle par instance dans le paramétrage
   (« Étapes de cette instance »). **Une instance dont les étapes avaient déjà été enregistrées garde sa liste : la Cellule op y est grisée tant qu'on ne l'active pas** (rien n'est modifié à sa place). Le widget ajoute
   le libellé à la liste de choix de `Etapes_actives` (colonne créée avant elle ; les autres choix restent ; au mieux : un refus de Grist ne bloque rien). **Page** : un tableau à trois colonnes — « Sujet de l'ODJ » (heure,

@@ -156,6 +156,7 @@ async function main() {
   await loadScript('suite-signature.js');
   await loadScript('suite-instances.js');
   await loadScript('suite-instances-complements.js');
+  await loadScript('suite-instances-heure-fin.js');
   await loadScript('suite-instances-relecture.js');
   await loadScript('suite-instances-invitation.js');
   await loadScript('suite-instances-recap.js');
