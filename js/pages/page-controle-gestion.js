@@ -560,7 +560,7 @@
     if (!act || !page || !page.applyChoices || !SC()) return;
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
@@ -571,8 +571,8 @@
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).
   let awaitingTables = null;
   async function applyNow(button, act, node, page) {
-    const keep = act.now === 'keep';
-    button.textContent = keep ? 'Enregistrement…' : 'Renommage…';
+    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur';
+    button.textContent = keep ? 'Enregistrement…' : (create ? 'Création…' : (bailleur ? 'Retrait…' : 'Renommage…'));
     let outcome = { ok: false, message: '' };
     try {
       let placed = !!act.applyOnly;
@@ -580,12 +580,12 @@
       if (!placed) outcome = { ok: false, message: 'Le renommage n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.' };
       else {
         clearTimeout(awaitingTables); awaitingTables = setTimeout(() => { awaitingTables = null; }, 8000); // pas de redessin sur d'anciennes données pendant la relecture
-        outcome = keep ? await page.keepProgrammeNow(act.programmeId, act.exportName) : await page.renameProgrammeNow(act.change.programmeId);
+        outcome = keep ? await page.keepProgrammeNow(act.programmeId, act.exportName) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : await page.renameProgrammeNow(act.change.programmeId)));
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }
     if (!outcome.ok) { button.disabled = false; button.textContent = 'Non appliqué'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; return; }
-    button.textContent = keep ? 'Retenu ✓' : 'Renommé ✓'; button.title = outcome.message;
+    button.textContent = keep ? 'Retenu ✓' : (create ? 'Créé ✓' : (bailleur ? 'Retiré ✓' : 'Renommé ✓')); button.title = outcome.message;
   }
   // Un clic sur la ligne du projet déplie (ou replie) d'un seul geste les deux côtés : les lignes de détail s'insèrent dans le même <tbody>, sous les mêmes colonnes.
   function toggleStructureRow(row) {

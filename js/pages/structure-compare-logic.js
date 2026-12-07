@@ -177,10 +177,11 @@
           return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), statuts: text(src.Statuts), state: lineState, note };
         });
         const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name)) : [];
+        const extraBailleurIds = state === 'ok' && bailleur ? bailleur.gIds.filter(id => !bailleur.eIds.includes(id)) : []; // les bailleurs de Grist que l'export ne cite pas pour cette OPE (de quoi les retirer)
         // Le côté Dashboard de ce financement : la ligne OPE de Grist qui porte ce N° OPE (montant, bailleur noté, projet qui la porte), même quand elle n'est pas reliée à ce projet.
         const ligne = ids.length ? ctx.ligneById.get(ids[0]) : null;
         const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), linked: state === 'ok' } : null;
-        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
+        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, extraBailleurIds, bailleurIds: bailleur ? bailleur.gIds.slice() : [], shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
       });
       // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
       if (root) {
@@ -265,7 +266,9 @@
         // Un proche existe : le même bouton que pour une écriture différente (« Renommer en « export » »), appliqué tout de suite. La cellule Programme du projet, déjà corrigée dans l'import, est dite telle quelle.
         if (gap.suggestion && node.progEdited && node.progValue) add('programme', 'choice', `Programme du projet : « ${node.progValue} »`, 'La cellule Programme du projet est déjà corrigée dans l\'import : « Écrire » l\'applique.', '', [], `Programme du projet posé à « ${node.progValue} », à écrire`);
         else if (gap.suggestion) renameFix(gap.suggestion, gap.e, gap.suggestionId, false, 'Le programme de Grist prend le nom de l\'export, tout de suite (lot annulable dans l\'import), ou son nom est gardé et la correspondance retenue. Autre choix : la cellule Programme du projet, dans l\'import.', true);
-        else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : à créer dans Programmes, puis relancer l\'import.');
+        else if (ctx.canRename !== false) add('programme', 'choice', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : le bouton crée la ligne tout de suite (lot annulable dans l\'import).', '',
+          [{ act: 'create-programme', immediate: true, now: 'create', applyOnly: true, exportName: gap.e, label: `Ajouter « ${gap.e} »`, change: { type: 'create-programme', name: gap.e } }]);
+        else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'La colonne Programme de la table Programmes est une formule : le widget ne peut pas y écrire, la ligne est à créer à la main dans Grist.');
       } else if (gap && gap.kind === 'ecriture') {
         renameFix(gap.g, gap.e, gap.programmeId, gap.planned, gap.keep
           ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
@@ -283,7 +286,14 @@
           add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${owner}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code, acts, ope.conflict && ope.conflict.resolved ? (ope.conflict.move ? `${ope.code} sera déplacée ici à « Écrire »` : `${ope.code} gardée aux deux projets`) : '');
         }
         ope.lines.filter(line => line.state === 'financeur').forEach(line => add('financeur', 'auto', `Noter ${line.financeur} comme bailleur de ${ope.code}`, `« Écrire » dans l'import l'ajoute au bailleur de la ligne OPE${wait}.`, ope.code));
-        if (ope.extraFinanceurs.length) add('financeur', 'manual', `Retirer ${ope.extraFinanceurs.join(', ')} du bailleur de ${ope.code} si c'est une erreur`, 'L\'import ajoute des bailleurs, il n\'en retire jamais : à retirer à la main sur la ligne OPE.', ope.code);
+        if (ope.extraFinanceurs.length) {
+          // Retirer le bailleur en trop : un bouton, tout de suite (lot annulable dans l'import) ; « à la main » seulement si la colonne Bailleur n'est pas une liste de références (le widget n'y écrirait pas).
+          const can = ctx.withBailleur && ope.grist && ope.grist.ligneId && ope.extraBailleurIds.length;
+          const names = ope.extraFinanceurs.join(', ');
+          add('financeur', can ? 'choice' : 'manual', `Retirer ${names} du bailleur de ${ope.code} si c'est une erreur`,
+            can ? 'Le bouton retire ce bailleur de la ligne OPE tout de suite (lot annulable dans l\'import). Rien à faire si le bailleur est bon.' : 'La colonne Bailleur de la ligne OPE n\'est pas une liste de références : le widget n\'y écrit pas, à retirer à la main sur la ligne OPE.', ope.code,
+            can ? [{ act: 'remove-bailleur', immediate: true, now: 'bailleur', applyOnly: true, ligneId: ope.grist.ligneId, removeIds: ope.extraBailleurIds.slice(), label: `Retirer ${names}`, change: { type: 'remove-bailleur', ligneId: ope.grist.ligneId, ids: ope.extraBailleurIds.slice() } }] : []);
+        }
       });
       node.extraOpes.forEach(item => {
         const key = global.ImportSensInverse && global.ImportSensInverse.dropKey ? global.ImportSensInverse.dropKey(item.projectId, item.ligneId) : `gv|${item.projectId}|${item.ligneId}`;

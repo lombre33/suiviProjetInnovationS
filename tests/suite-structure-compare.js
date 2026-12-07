@@ -144,13 +144,14 @@
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
       assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
       assertDeepEqual(fixes('Projet Alpha'), [['financeur', 'auto', 'OPE-ALPHA']], 'financeur non noté : l\'import ajoute le bailleur');
-      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop : deux boutons, que la review de l\'import la propose ou non');
-      assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'auto'], ['programme', 'manual']], 'projet absent : l\'import le crée à « Écrire » ; programme inconnu sans proche : à créer dans Programmes');
+      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'choice', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : un bouton pour le retirer ; OPE en trop : deux boutons, que la review de l\'import la propose ou non');
+      assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'auto'], ['programme', 'choice']], 'projet absent : l\'import le crée à « Écrire » ; programme inconnu sans proche : un bouton le crée dans Programmes');
       const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
+      assertEqual(epsilon[1].acts[0].label, 'Ajouter « Programmation inconnue »');
       assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 2, manual: 2, done: 0 });
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, manual: 0, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
@@ -310,6 +311,40 @@
       const lambda = nodeOf(model, 'Projet Lambda').programmeGap;
       assertDeepEqual([lambda.kind, lambda.e, lambda.g], ['different', 'SPARK-Bordeaux', 'SAT']);
       assertEqual(nodeOf(model, 'Projet Lambda').fixes.find(item => item.gap === 'programme').acts[0].label, 'Mettre dans « SPARK-Bordeaux »');
+    });
+
+    // 07/12/2026 (Antoine, point 5, relayé : « À la main doit disparaître partout où une action est possible ») : un bouton pour chaque action que le widget peut faire ; « à la main » seulement quand rien n'est possible, avec la raison.
+    it('plus de « à la main » : « Ajouter … à la table Programmes » et « Retirer … du bailleur » sont des boutons appliqués tout de suite ; « à la main » reste seulement quand le widget ne peut pas écrire, avec la raison', function () {
+      const model = S().compute(input());
+      const create = nodeOf(model, 'Projet Epsilon').fixes.find(item => item.gap === 'programme');
+      assertDeepEqual([create.tone, create.acts[0].act, create.acts[0].now, create.acts[0].immediate, create.acts[0].exportName], ['choice', 'create-programme', 'create', true, 'Programmation inconnue']);
+      const drop = nodeOf(model, 'Projet Beta').fixes.find(item => item.gap === 'financeur');
+      assertDeepEqual([drop.tone, drop.acts[0].label, drop.acts[0].now, drop.acts[0].ligneId, drop.acts[0].removeIds], ['choice', 'Retirer IdEx', 'bailleur', 2, [2]]);
+      assertEqual(model.counts.fixes.manual, 0);
+      // Colonnes en formule : le widget n'y écrit pas, à la main avec la raison dite.
+      const blocked = S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' }));
+      const manual = nodeOf(blocked, 'Projet Epsilon').fixes.find(item => item.gap === 'programme');
+      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0]);
+      assertIncludes(manual.how, 'formule');
+    });
+
+    // L'annulation d'un lot (dans l'import) défait aussi les écritures immédiates du contrôle : un programme ajouté, un bailleur retiré.
+    it('annuler le lot : un programme ajouté est supprimé s\'il est intact et sans projet (rangé par le même lot : il part après le projet) ; gardé avec sa raison sinon ; un bailleur retiré est remis', function () {
+      const L = () => window.ImportHistoriqueLogic;
+      const row = (id, table, ligne, operation, avant, apres) => ({ id, Lot: 'LOT-1', Table_modifiee: table, Ligne: ligne, Operation: operation, Avant: JSON.stringify(avant), Apres: JSON.stringify(apres), Annule: false });
+      const added = row(1, 'Programmes', 7, 'ajout', null, { Programme: 'SPARK' });
+      const free = L().planUndo([added], 'LOT-1', { Programmes: [{ id: 7, Programme: 'SPARK' }], Projets: [{ id: 3, Programme: 1 }] });
+      assertDeepEqual(free.actions, [['RemoveRecord', 'Programmes', 7]]);
+      const used = L().planUndo([added], 'LOT-1', { Programmes: [{ id: 7, Programme: 'SPARK' }], Projets: [{ id: 3, Programme: 7 }] });
+      assertDeepEqual([used.actions.length, used.skipped[0].why], [0, 'encore utilisé par un projet']);
+      const edited = L().planUndo([added], 'LOT-1', { Programmes: [{ id: 7, Programme: 'SPARK 2' }], Projets: [] });
+      assertDeepEqual([edited.actions.length, edited.skipped[0].why], [0, 'modifiée depuis l\'import']);
+      const moved = row(2, 'Projets', 3, 'modif', { Programme: 1 }, { Programme: 7 });
+      const together = L().planUndo([added, moved], 'LOT-1', { Programmes: [{ id: 7, Programme: 'SPARK' }], Projets: [{ id: 3, Programme: 7 }] });
+      assertDeepEqual(together.actions, [['UpdateRecord', 'Projets', 3, { Programme: 1 }], ['RemoveRecord', 'Programmes', 7]], 'le projet retrouve son programme, puis le programme ajouté disparaît');
+      const bailleur = row(3, 'Lignes_OPE', 2, 'modif', { Bailleur: ['L', 1, 2] }, { Bailleur: ['L', 1] });
+      const back = L().planUndo([bailleur], 'LOT-1', { Lignes_OPE: [{ id: 2, Bailleur: ['L', 1] }] });
+      assertDeepEqual(back.actions, [['UpdateRecord', 'Lignes_OPE', 2, { Bailleur: ['L', 1, 2] }]], 'le bailleur retiré est remis');
     });
 
     it('« Garder » retient la correspondance : la clé du brouillon est celle de la fenêtre « Correspondances », et le programme n\'est plus un écart ; « Renommer » reste proposé', function () {
@@ -756,7 +791,7 @@
       await loadPage();
       toStructureOpen();
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '2', '2'], 'automatiques, choix, à la main');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4', '0'], 'automatiques, choix, à la main : plus rien à la main, chaque écart a son bouton');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
       const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => [norm(row.querySelector('.cg-fx').textContent), norm(row.querySelector('.cg-flabel').textContent)]);
@@ -765,7 +800,7 @@
       assertEqual(Array.from(band.querySelectorAll('.cg-gap')).every(row => row.querySelector('.cg-gt b')), true, 'chaque correctif est en face de son écart');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
       const beta = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw');
-      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'À la main', 'Choix à faire'], 'l\'OPE en trop a ses boutons même quand la review de l\'import ne la propose pas (plus de « À la main » quand une action existe)');
+      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'Choix à faire', 'Choix à faire'], 'l\'OPE en trop a ses boutons même quand la review de l\'import ne la propose pas (plus de « À la main » quand une action existe)');
       const extra = Array.from(beta.querySelectorAll('.cg-gap')).find(row => /OPE-BETA-X/.test(row.textContent));
       assertEqual(Array.from(extra.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)).join(' | '), 'Retirer de ce projet | Elle est bien ici');
       assertIncludes(extra.querySelector('.cg-fx').getAttribute('title'), 'annulable avec le lot');
@@ -1013,6 +1048,47 @@
       assertEqual(pgOf('SPARK').querySelector('button.cg-act'), null, 'plus de bouton');
       assertEqual(pgOf('SPARK').querySelector('.cg-pill.is-w'), null, 'plus de pastille d\'écart');
       assertEqual(window.ImportHistoriquePage.state.edits.has('alias|prog|spark'), false, 'la correspondance a quitté le brouillon : elle est écrite');
+      unloadPage();
+    });
+
+    // Les écritures immédiates (renommer, garder, ajouter un programme, retirer un bailleur) : un seul changement de données, le lot et son journal pour annuler, la comparaison recalculée.
+    const dataWrites = from => window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots|_grist_Tables_column/.test(JSON.stringify(call)));
+    async function clickAndWait(button, done, label) {
+      window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+      try { click(button); await waitFor(done, label, 6000); } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+    }
+
+    it('« Ajouter « Programmation inconnue » » crée le programme tout de suite : une ligne de Programmes, le journal et le lot pour annuler, la comparaison recalculée, rien d\'autre n\'est écrit', async function () {
+      await loadPage({}, { schema: true });
+      toStructure();
+      const button = pgOf('Programmation inconnue').querySelector('button.cg-act');
+      assertEqual(norm(button.textContent), 'Ajouter « Programmation inconnue »');
+      assertEqual(pgOf('Programmation inconnue').querySelector('.cg-pill.is-w').textContent, 'Programme inconnu');
+      const from = window.__TEST_CALLS__.length;
+      try { await clickAndWait(button, () => !!pgOf('Programmation inconnue') && !pgOf('Programmation inconnue').querySelector('.cg-pill.is-w'), 'programme créé : plus « inconnu »'); }
+      catch (err) { throw new Error(err.message + ' | bouton : ' + button.textContent + ' / ' + button.title + ' | ligne : ' + norm(pgOf('Programmation inconnue').textContent) + ' | écritures : ' + JSON.stringify(window.__TEST_CALLS__.slice(from)).slice(0, 500)); }
+      const writes = dataWrites(from);
+      assertEqual(writes.length, 1, 'un seul changement de données ' + JSON.stringify(writes).slice(0, 400));
+      assertDeepEqual([writes[0].type, writes[0].table, writes[0].fields], ['AddRecord', 'Programmes', { Programme: 'Programmation inconnue' }]);
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call))) && window.__TEST_CALLS__.slice(from).some(call => call.table === 'Import_Lots'), 'le lot et son journal sont écrits : annulable');
+      assertEqual(pgOf('Programmation inconnue').querySelector('button.cg-act'), null, 'plus de bouton');
+      unloadPage();
+    });
+
+    it('« Retirer IdEx » retire le bailleur en trop de la ligne OPE tout de suite : la colonne Bailleur de cette seule ligne (valeur d\'avant au journal), la comparaison recalculée', async function () {
+      await loadPage({}, { schema: true });
+      toStructureOpen();
+      click(srow('projet beta'));
+      const band = () => byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"]');
+      const button = Array.from(band().querySelectorAll('[data-cg-fix]')).find(item => /Retirer IdEx/.test(item.textContent));
+      assertTrue(!!button, 'le bouton « Retirer IdEx » est dans la bande de Projet Beta');
+      const from = window.__TEST_CALLS__.length;
+      await clickAndWait(button, () => dataWrites(from).length >= 1 && !Array.from(band().querySelectorAll('[data-cg-fix]')).some(item => /Retir(er IdEx|ait)/.test(item.textContent)), 'bailleur retiré');
+      const writes = dataWrites(from);
+      assertEqual(writes.length, 1, 'un seul changement de données ' + JSON.stringify(writes).slice(0, 400));
+      assertDeepEqual([writes[0].type, writes[0].table, writes[0].id, writes[0].fields], ['UpdateRecord', 'Lignes_OPE', 2, { Bailleur: ['L', 1] }]);
+      const journal = window.__TEST_CALLS__.slice(from).filter(call => /Import_Journal/.test(JSON.stringify(call)));
+      assertTrue(journal.some(call => /Avant/.test(JSON.stringify(call)) && /\[\\"L\\",1,2\]/.test(JSON.stringify(call))), 'la valeur d\'avant (InnovationS, IdEx) est au journal');
       unloadPage();
     });
 
@@ -1382,15 +1458,16 @@
           assertDeepEqual(item.extra, [], `${item.name} : plus d'OPE en trop`);
           assertEqual(item.imp, 'same', `${item.name} : à jour dans l'import`);
           assertEqual(item.amounts[0], item.amounts[1], `${item.name} : le même attribué des deux côtés`);
-          assertDeepEqual(item.fixes.filter(fix => fix !== 'financeur:manual'), [], `${item.name} : aucun correctif encore proposé (seul le bailleur en trop, à la main, reste possible)`);
+          assertDeepEqual(item.fixes.filter(fix => fix !== 'financeur:choice'), [], `${item.name} : aucun correctif encore proposé (seul « Retirer IdEx du bailleur » reste possible)`);
         });
         assertEqual(after.length, 5);
         assertDeepEqual([model.counts.projects.missing, model.counts.projects.programmeGap, model.counts.financements.missing, model.counts.financements.extraOpes, model.counts.imp.todo], [0, 0, 0, 0, 0], 'les cartes sont recalculées');
-        assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.done, 0, 'plus de correctif auto, à choisir ou posé');
+        assertDeepEqual([model.counts.fixes.auto, model.counts.fixes.choice, model.counts.fixes.done, model.counts.fixes.manual], [0, 1, 0, 0], 'plus de correctif auto ou posé ; reste « Retirer IdEx » à choisir, rien à la main');
         // Ce que l'écran montre : côté Dashboard (projet retrouvé, attribué) et côté UB Invest, ligne du projet comme ligne du programme.
         const table = byId('cg-stbl');
-        assertEqual(table.querySelectorAll('[data-cg-fix]').length, 0, 'aucun bouton de correctif à l\'écran');
-        // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : l'import ajoute des bailleurs, jamais n'en retire, c'est le seul écart « à la main » (dit comme tel).
+        if (srow('projet beta').getAttribute('aria-expanded') !== 'true') click(srow('projet beta'));
+        assertDeepEqual(Array.from(table.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)), ['Retirer IdEx'], 'un seul bouton à l\'écran : le bailleur en trop');
+        // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : un bouton le retire (le widget ne le retire jamais sans qu'on le demande).
         assertDeepEqual(Array.from(table.querySelectorAll('.cg-pill.is-w, .cg-pill.is-b')).map(item => [item.closest('tr').getAttribute('data-cg-srow'), norm(item.textContent)]), [['projet beta', '1 en trop']], 'aucune pastille d\'écart ni d\'absence, sauf le bailleur en trop de Beta');
         assertEqual(table.querySelectorAll('.cg-todo').length, 0, 'aucun triangle « à régler dans l\'import »');
         table.querySelectorAll('tr.cg-prog').forEach(row => assertEqual(norm(row.querySelector('.cg-mid').textContent), '✓', `programme ${row.getAttribute('data-cg-spg')} : ✓ des deux côtés`));
