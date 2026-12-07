@@ -56,18 +56,19 @@
   const planRows = () => columnar([{ id: 1, Annee: 2025, Texte: 'Engagé 2025' }, { id: 2, Annee: 2026, Texte: 'Engagé 2026' }], ['Annee', 'Texte']);
 
   describe('Plan d\'engagement — règles pures (années, ligne de l\'année)', function () {
-    it('les années proposées : 2023 à 2029 et toute autre année déjà écrite dans la table', function () {
-      assertDeepEqual(LOGIC().yearsFor([]), [2023, 2024, 2025, 2026, 2027, 2028, 2029]);
-      assertDeepEqual(LOGIC().yearsFor([{ Annee: 2031 }, { Annee: 2024 }, { Annee: 'x' }, { Annee: 0 }]), [2023, 2024, 2025, 2026, 2027, 2028, 2029, 2031], 'une année écrite à la main reste visible, une valeur absurde est ignorée');
+    it('les années proposées : 2022 à 2030 (liste partagée CoreYears) et toute autre année déjà écrite dans la table', function () {
+      assertDeepEqual(LOGIC().yearsFor([]), [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
+      assertDeepEqual(LOGIC().YEARS, window.CoreYears.list(), 'la liste vient du module partagé, pas d\'une copie locale');
+      assertDeepEqual(LOGIC().yearsFor([{ Annee: 2031 }, { Annee: 2024 }, { Annee: 'x' }, { Annee: 0 }]), [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 2031], 'une année écrite à la main reste visible, une valeur absurde est ignorée');
     });
     it('l\'année affichée à l\'ouverture : celle retenue si elle est proposée, sinon l\'année en cours, sinon la plus proche', function () {
-      const years = [2023, 2024, 2025, 2026, 2027, 2028, 2029];
+      const years = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
       assertEqual(LOGIC().defaultYear(years, 2025, new Date(2026, 5, 1)), 2025, 'préférence retenue');
       assertEqual(LOGIC().defaultYear(years, '2027', new Date(2026, 5, 1)), 2027, 'lue d\'une cellule texte aussi');
       assertEqual(LOGIC().defaultYear(years, 1999, new Date(2026, 5, 1)), 2026, 'préférence hors liste : année en cours');
       assertEqual(LOGIC().defaultYear(years, null, new Date(2026, 5, 1)), 2026);
-      assertEqual(LOGIC().defaultYear(years, null, new Date(2033, 0, 1)), 2029, 'année en cours hors liste : la plus proche');
-      assertEqual(LOGIC().defaultYear(years, null, new Date(2020, 0, 1)), 2023);
+      assertEqual(LOGIC().defaultYear(years, null, new Date(2033, 0, 1)), 2030, 'année en cours hors liste : la plus proche');
+      assertEqual(LOGIC().defaultYear(years, null, new Date(2020, 0, 1)), 2022);
     });
     it('rowOfYear : la première ligne (plus petit numéro) quand l\'équipe en a créé deux pour la même année ; firstRow pour RH', function () {
       const rows = [{ id: 9, Annee: 2026, Texte: 'b' }, { id: 4, Annee: '2026', Texte: 'a' }, { id: 5, Annee: 2025, Texte: 'c' }];
@@ -87,6 +88,24 @@
       assertDeepEqual(LOGIC().SPECS.plan.columns, [{ id: 'Annee', type: 'Int' }, { id: 'Texte', type: 'Text' }]); assertEqual(LOGIC().SPECS.plan.table, 'Plan_engagement');
       assertDeepEqual(LOGIC().SPECS.rh.columns, [{ id: 'Texte', type: 'Text' }]); assertEqual(LOGIC().SPECS.rh.table, 'Suivi_RH');
       assertDeepEqual(LOGIC().SPECS.planYear.columns, [{ id: 'Plan_engagement_annee', type: 'Int' }]); assertEqual(LOGIC().SPECS.planYear.table, 'Preferences_Widget');
+    });
+  });
+
+  describe('Années du programme — une liste partagée (js/core/program-years.js)', function () {
+    it('2022 à 2030, sans trou, dans l\'ordre ; chaque appel rend une copie (un appelant qui la modifie ne change pas celle des autres)', function () {
+      const years = window.CoreYears.list();
+      assertDeepEqual(years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
+      assertEqual(window.CoreYears.FIRST, 2022); assertEqual(window.CoreYears.LAST, 2030);
+      years.push(1999); years.reverse();
+      assertDeepEqual(window.CoreYears.list(), [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
+    });
+    it('la page affiche une puce par année : 2022 à 2030, l\'année en cours allumée', async function () {
+      await openPlan();
+      assertDeepEqual(Array.from(root('plan-root').querySelectorAll('[data-fnp-year]')).map(button => button.getAttribute('data-fnp-year')), ['2022', '2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030']);
+      assertEqual(yearButton(thisYear()).getAttribute('aria-pressed'), 'true');
+      yearButton(2022).click(); yearButton(2030).click();
+      assertEqual(yearButton(2030).getAttribute('aria-pressed'), 'true');
+      close();
     });
   });
 
@@ -353,7 +372,7 @@
       close();
     });
 
-    it('une année déjà écrite hors 2023-2029 apparaît parmi les années', async function () {
+    it('une année déjà écrite hors 2022-2030 apparaît parmi les années', async function () {
       await openPlan({ Plan_engagement: columnar([{ id: 1, Annee: 2031, Texte: 'Plan 2031' }], ['Annee', 'Texte']) });
       assertTrue(!!yearButton(2031));
       yearButton(2031).click();
@@ -420,7 +439,7 @@
         assertTrue(box.height <= 62, 'une seule ligne : ' + Math.round(box.height) + ' px');
         assertTrue(band.scrollWidth <= band.clientWidth + 1, 'rien ne déborde de la bande');
         const tops = Array.from(band.querySelectorAll('.fnp-tab')).map(button => Math.round(button.getBoundingClientRect().top));
-        assertEqual(new Set(tops).size, 1, 'les dix boutons sur la même ligne');
+        assertEqual(new Set(tops).size, 1, 'les douze boutons (neuf années, trois financeurs) sur la même ligne');
         const card = root('plan-root').querySelector('.fnp-card');
         assertTrue(card.getBoundingClientRect().right <= root('plan-root').getBoundingClientRect().right + 1, 'la carte ne dépasse pas');
         const head = card.querySelector('.fnp-head');
