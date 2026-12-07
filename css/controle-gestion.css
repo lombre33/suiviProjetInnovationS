@@ -223,6 +223,7 @@ small.cg-miss { display:block; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
 .cg-act:disabled { opacity:.6; cursor:default; }
+.cg-act + .cg-link { margin-left:8px; } /* « Pas un doublon » à côté de « Fusionner… » */
 .cg-impbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-height:40px; padding:8px 0; }
 .cg-impbar h4 { margin:0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }

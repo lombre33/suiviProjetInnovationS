@@ -58,7 +58,7 @@
       const table = name.get(columns.parentId[index]);
       if (!table) return;
       if (!out.has(table)) out.set(table, []);
-      out.get(table).push({ id: columns.colId[index], type: String(columns.type[index] || ''), isFormula: !!columns.isFormula[index], label: String((columns.label && columns.label[index]) || columns.colId[index]) });
+      out.get(table).push({ id: columns.colId[index], type: String(columns.type[index] || ''), isFormula: !!(columns.isFormula || [])[index], label: String((columns.label && columns.label[index]) || columns.colId[index]) });
     });
     return out;
   }

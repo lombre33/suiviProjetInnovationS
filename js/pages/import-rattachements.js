@@ -57,7 +57,7 @@
   }
 
   // Doublon de Projets (point 14, 07/12/2026) : la pastille orange et « Fusionner… » sur la ligne de Grist concernée (js/pages/duplicates-ui.js).
-  const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}` : '');
+  const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}${global.DuplicatesUI.dismissButtonHtml(id, 'ih-ra-dismiss')}` : '');
   // Les lignes de Grist montrent le TITRE COMPLET du projet (point 20, 07/12/2026) : une ligne d'en-tête, sur la même grille que les lignes, le dit (jamais « Projet » ni « Nom »).
   const nameLabel = () => (global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.NAME_LABEL : 'Titre complet');
   const colsHtml = (labels, cls) => `<div class="ih-ra-cols ${cls || ''}">${labels.map(([text, mod]) => `<span class="${mod}">${esc(text)}</span>`).join('')}</div>`;
