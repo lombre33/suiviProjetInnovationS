@@ -324,24 +324,34 @@
       assertEqual(found.examples[0].label, 'GAMMA');
     });
 
-    it('un acronyme recopié ne fait pas un doublon : deux lignes aux titres différents (NanoVectors, NLOptics, Nouvelles céramiques) ne sont pas « de même nom » ; mêmes titres et acronymes différents le sont', function () {
-      const copied = table([
+    it('un même acronyme sur plusieurs lignes est un signal, même quand les titres, les OPE et les montants diffèrent : les trois « NanoVectors » d\'Antoine ressortent « à vérifier » (aucun faux négatif ; « Pas un doublon » écarte les faux positifs)', function () {
+      // Le cas réel (Antoine, 07/12 14:53) : trois lignes d'acronyme « NanoVectors », chacune rapprochée par son N° OPE d'un projet différent de l'export (NanOVEctors_Lysoso 13 000, NLOptics, Nouvelles céramiques 14 000). Un vrai doublon.
+      const nano = table([
         { id: 1, Acronyme: 'NanoVectors', Projet: 'NanOVEctors_Lysoso', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 13000 },
         { id: 2, Acronyme: 'NanoVectors', Projet: 'NLOptics', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 11] },
         { id: 3, Acronyme: 'NanoVectors', Projet: 'Nouvelles céramiques', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 12], c2025_M10_Fonctionnement: 14000 }
       ], DUP_COLS);
-      const out = dup({ projets: copied });
-      ['dup-sure', 'dup-shell', 'dup-same', 'dup-near'].forEach(key => assertEqual((item(out, key) || { count: 0 }).count, 0, `${key} : trois titres, trois projets`));
+      const out = dup({ projets: nano });
+      const same = item(out, 'dup-same');
+      assertTrue(!!same && same.count === 1, 'un groupe « à vérifier »');
+      assertEqual(same.clusters[0].ids.slice().sort((a, b) => a - b).join(','), '1,2,3', 'les trois lignes dans le même groupe');
+      // « 2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME » / « … LP » : mêmes acronyme et OPE, titres presque identiques = quasi sûr.
+      const withOpe = table([
+        { id: 8, Acronyme: 'IDE AGEN', Projet: '2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 275] },
+        { id: 9, Acronyme: 'IDE AGEN', Projet: '2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME LP', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 275] }
+      ], DUP_COLS);
+      assertEqual(item(dup({ projets: withOpe }), 'dup-sure').count, 1, 'même OPE : doublon quasi sûr');
+      // Acronymes différents, même titre : un doublon aussi ; un titre vide ne départage pas.
       const sameTitle = table([
         { id: 4, Acronyme: 'FL3', Projet: 'Poste technicien 1', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
         { id: 5, Acronyme: 'FL5', Projet: 'Poste technicien 1', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] }
       ], DUP_COLS);
-      assertEqual(item(dup({ projets: sameTitle }), 'dup-sure').count, 1, 'même titre, même OPE : doublon quasi sûr');
+      assertEqual(item(dup({ projets: sameTitle }), 'dup-sure').count, 1, 'même titre, même OPE');
       const noTitle = table([
         { id: 6, Acronyme: 'ECO', Projet: '', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
         { id: 7, Acronyme: 'ECO', Projet: 'Écologie', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] }
       ], DUP_COLS);
-      assertEqual(item(dup({ projets: noTitle }), 'dup-sure').count, 1, 'un titre vide ne départage pas : l\'acronyme commun compte');
+      assertEqual(item(dup({ projets: noTitle }), 'dup-sure').count, 1, 'un titre vide ne départage pas');
     });
 
     it('nom contenu dans un autre sur la même OPE ; l\'OPE RH est dite', function () {

@@ -25,7 +25,8 @@
     { id: 71, Acronyme: 'Nouvelles céramiques', Projet: 'Nouvelles céramiques' },
     { id: 80, Acronyme: 'ZETA', Projet: 'ZETA', Programme: 2 }
   ];
-  function install() {
+  function install(rows) {
+    const data = rows || ROWS;
     const ids = [];
     const columns = { id: [], parentId: [], colId: [], type: [], isFormula: [], formula: [], visibleCol: [], label: [] };
     const push = (id, parentId, colId, type) => { columns.id.push(id); columns.parentId.push(parentId); columns.colId.push(colId); columns.type.push(type); columns.isFormula.push(false); columns.formula.push(''); columns.visibleCol.push(0); columns.label.push(colId); ids.push(id); };
@@ -33,8 +34,8 @@
     push(200, 2, 'Projet', 'Ref:Projets'); push(201, 2, 'Texte', 'Text'); push(300, 3, 'N_OPE', 'Text');
     window.__mockSetTable('_grist_Tables', { id: [1, 2, 3], tableId: ['Projets', 'Notifications', 'Lignes_OPE'] });
     window.__mockSetTable('_grist_Tables_column', columns);
-    const out = { id: ROWS.map(row => row.id) };
-    PROJETS_COLUMNS.forEach(([col]) => { out[col] = ROWS.map(row => (row[col] === undefined ? EMPTY[col] : row[col])); });
+    const out = { id: data.map(row => row.id) };
+    PROJETS_COLUMNS.forEach(([col]) => { out[col] = data.map(row => (row[col] === undefined ? EMPTY[col] : row[col])); });
     window.__mockSetTable('Projets', out);
     window.__mockSetTable('Lignes_OPE', { id: [10, 20], N_OPE: ['OPE-2023-0101', 'OPE-2023-0103'], Type_ligne_OPE: ['', ''] });
     window.__mockSetTable('Programmes', { id: [1, 2], Programme: ['Booster', 'Ingénierie'] });
@@ -43,10 +44,11 @@
   }
   let host = null;
   // Une page hôte factice : une ligne par projet avec la pastille et le bouton, puis le pli « Fusions récentes » ; elle se redessine quand le module le demande, comme le Contrôle de gestion.
-  const IDS = [41, 57, 62, 63, 70, 71, 80];
-  const paint = () => { if (host) host.innerHTML = IDS.map(id => `<p data-id="${id}">${UI().flagHtml(id, 'x-pill')}${UI().mergeButtonHtml(id, 'x-btn')}</p>`).join('') + UI().recentHtml(); };
-  async function mount() {
-    install();
+  let IDS = [41, 57, 62, 63, 70, 71, 80];
+  const paint = () => { if (host) host.innerHTML = IDS.map(id => `<p data-id="${id}">${UI().flagHtml(id, 'x-pill')}${UI().mergeButtonHtml(id, 'x-btn')}${UI().dismissButtonHtml(id, 'x-ok')}</p>`).join('') + UI().recentHtml(); };
+  async function mount(rows, ids) {
+    IDS = ids || [41, 57, 62, 63, 70, 71, 80];
+    install(rows);
     UI()._reset();
     host = document.createElement('div');
     host.id = 'dup-test-host';
@@ -222,13 +224,122 @@
         assertTrue(dlg.querySelectorAll('.dup-v.is-pick').length >= 2, 'cases orange');
         const go = dlg.querySelector('[data-dup-go]');
         assertTrue(go.disabled);
-        assertTrue(norm(go.title).includes('Choisis la valeur à garder pour 2 champs'), go.title);
-        assertTrue(norm(dlg.querySelector('footer').textContent).includes('Choisis la valeur à garder'), 'la raison est visible, pas seulement au survol');
-        for (let i = 0; i < 2; i += 1) click(layer().querySelector('.dup-v[data-dup-pick][data-dup-row="63"].is-pick')); // la fenêtre se redessine à chaque choix
+        assertTrue(norm(go.title).includes('2 champs à choisir'), go.title);
+        assertTrue(norm(dlg.querySelector('footer').textContent).includes('2 champs à choisir'), 'la raison est visible, pas seulement au survol');
+        assertTrue(norm(dlg.querySelector('.dup-how').textContent).includes('Clique la valeur à garder'), 'la phrase dit quoi faire');
+        for (let i = 0; i < 2; i += 1) click(layer().querySelector('.dup-v.is-pick [data-dup-pick][data-dup-row="63"]')); // la fenêtre se redessine à chaque choix
         dlg = layer().querySelector('.dup-dlg');
         assertFalse(dlg.querySelector('[data-dup-go]').disabled, 'tout est tranché');
-        assertTrue(dlg.querySelectorAll('.dup-v.is-picked').length >= 2 && dlg.querySelectorAll('.dup-v.is-dim').length >= 2, 'le choix se voit (bleu) et l\'autre valeur est barrée');
+        assertTrue(dlg.querySelectorAll('.dup-v.is-picked').length >= 2 && dlg.querySelectorAll('.dup-v.is-dim').length >= 2, 'le choix se voit (bleu, « gardé ») et l\'autre valeur passe en gris');
       } finally { cleanup(); }
+    });
+
+    it('choisir une valeur : ○ orange à choisir, ● bleu « gardé », « Après fusion » montre la valeur retenue ; un clic sur l\'autre valeur change d\'avis, un clic sur la valeur gardée revient à « à choisir »', async function () {
+      try {
+        await mount();
+        await openGroup('Frugal Lab');
+        const cell = (row, at) => layer().querySelector(`[data-dup-pick][data-dup-row="${row}"]`) && Array.from(layer().querySelectorAll(`[data-dup-pick][data-dup-row="${row}"]`))[at];
+        const fieldRow = at => layer().querySelectorAll('.dup-cmp tbody tr')[at];
+        const conflictRows = () => Array.from(layer().querySelectorAll('.dup-cmp tbody tr')).filter(tr => tr.querySelector('[data-dup-pick]'));
+        const first = () => conflictRows()[0];
+        const res = tr => norm(tr.querySelector('.dup-res').textContent);
+        assertEqual(res(first()), 'À choisir', 'rien n\'est deviné');
+        assertEqual(first().querySelectorAll('[data-dup-pick][aria-pressed="true"]').length, 0, 'rien de coché');
+        assertTrue(!!first().querySelector('.dup-mk'), 'chaque valeur a sa pastille ○');
+        // 1) je garde la valeur de #63
+        click(first().querySelector('[data-dup-pick][data-dup-row="63"]'));
+        let tr = first();
+        const kept = tr.querySelector('[data-dup-pick][data-dup-row="63"]');
+        assertEqual(kept.getAttribute('aria-pressed'), 'true');
+        assertTrue(kept.parentElement.classList.contains('is-picked') && norm(kept.textContent).endsWith('gardé'), 'bleu, avec « gardé »');
+        assertEqual(norm(tr.querySelector('.dup-res').textContent), norm(kept.querySelector('.dup-ot').textContent), '« Après fusion » = la valeur gardée');
+        assertTrue(tr.querySelector('.dup-res').classList.contains('is-picked'), 'bleu aussi dans « Après fusion »');
+        assertTrue(tr.querySelector('[data-dup-pick][data-dup-row="62"]').parentElement.classList.contains('is-dim'), 'l\'autre valeur est grisée, toujours cliquable');
+        // 2) je change d'avis : un clic sur l'autre valeur
+        click(first().querySelector('[data-dup-pick][data-dup-row="62"]'));
+        tr = first();
+        assertEqual(tr.querySelector('[data-dup-pick][data-dup-row="62"]').getAttribute('aria-pressed'), 'true');
+        assertEqual(tr.querySelector('[data-dup-pick][data-dup-row="63"]').getAttribute('aria-pressed'), 'false');
+        // 3) je reviens en arrière : un clic sur la valeur gardée
+        click(first().querySelector('[data-dup-pick][data-dup-row="62"]'));
+        tr = first();
+        assertEqual(res(tr), 'À choisir', 'retour à « à choisir »');
+        assertEqual(tr.querySelectorAll('[data-dup-pick][aria-pressed="true"]').length, 0);
+        assertTrue(tr.querySelector('[data-dup-pick]').parentElement.classList.contains('is-pick'), 'orange de nouveau');
+        assertTrue(layer().querySelector('[data-dup-go]').disabled, 'Fusionner redevient grisé, la raison est dite');
+        // 4) le focus reste sur la valeur cliquée (clavier)
+        const target = first().querySelector('[data-dup-pick][data-dup-row="63"]');
+        click(target);
+        assertTrue(document.activeElement && document.activeElement.getAttribute('data-dup-pick') === first().querySelector('[data-dup-pick]').getAttribute('data-dup-pick') && document.activeElement.getAttribute('data-dup-row') === '63', 'le focus reste sur la valeur choisie');
+      } finally { cleanup(); }
+    });
+
+    it('« Garder #… » est un vrai bouton radio : il se coche sur place, les colonnes ne bougent jamais, les choix déjà faits restent', async function () {
+      try {
+        await mount();
+        await openGroup('Frugal Lab');
+        const heads = () => Array.from(layer().querySelectorAll('.dup-cmp thead th')).map(th => norm(th.textContent));
+        const radios = () => Array.from(layer().querySelectorAll('input[name="dup-keep"]'));
+        const before = heads(), ids = radios().map(r => r.value);
+        assertEqual(ids.length, 2);
+        const kept = radios().find(r => r.checked).value;
+        click(layer().querySelector('.dup-v.is-pick [data-dup-pick]')); // un choix déjà fait (la fenêtre est redessinée)
+        const choice = layer().querySelector('[data-dup-pick][aria-pressed="true"]').getAttribute('data-dup-row');
+        const other = radios().find(r => !r.checked);
+        other.checked = true; other.dispatchEvent(new Event('change', { bubbles: true }));
+        assertDeepEqual(radios().map(r => r.value), ids, 'les colonnes restent dans le même ordre');
+        assertEqual(radios().find(r => r.checked).value, other.value, 'le radio est coché là où on a cliqué');
+        assertTrue(radios().find(r => r.checked).value !== kept);
+        assertEqual(heads().length, before.length);
+        assertEqual(layer().querySelector('[data-dup-pick][aria-pressed="true"]').getAttribute('data-dup-row'), choice, 'le choix fait avant reste fait');
+        assertEqual(layer().querySelectorAll('.dup-cmp th.is-kept').length, 1, 'une seule colonne soulignée en bleu');
+      } finally { cleanup(); }
+    });
+
+    // Mise en page : la vraie police du widget (Manrope) et ses feuilles, fenêtre de 1 100 px ; des noms réels de 40 à 100 caractères, dont un sans espace.
+    async function dialogAt1100(run) {
+      const style = document.createElement('style');
+      style.textContent = (await Promise.all(['../css/fonts.css', '../style.css', '../css/import-historique.css', '../css/duplicates.css'].map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n') + '\n#dup-layer .dup-scrim { right:auto; width:1100px; }';
+      document.head.appendChild(style);
+      await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+      await document.fonts.ready;
+      if (!document.fonts.check('700 13px Manrope')) throw new Error('police Manrope introuvable : la mesure de mise en page serait faussée');
+      try { await run(); } finally { style.remove(); }
+    }
+    const LONG_ROWS = [
+      { id: 134, Acronyme: 'IDE AGEN', Projet: '2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME', Description: 'IDE AGEN_CEREMONIE DIPLOME', Ligne_OPE: ['L', 10] },
+      { id: 135, Acronyme: 'IDE AGEN', Projet: '2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME LP', Description: 'Plateforme_mutualisee_d_observation_et_de_suivi_de_la_sante_des_sols_agricoles_en_zone_mediterraneenne', Ligne_OPE: ['L', 10], Instance_ratachee: 5 }
+    ];
+
+    it('valeurs longues à 1 100 px : la fenêtre est large, rien n\'est coupé (le texte passe à la ligne, même sans espace), rien ne déborde ni ne se chevauche, avant et après le choix', async function () {
+      await dialogAt1100(async () => {
+        try {
+          await mount(LONG_ROWS, [134, 135]);
+          click(rowOf(134).querySelector('[data-dup-open]:not(.dup-flag)'));
+          await waitFor(() => !!layer() && !!layer().querySelector('.dup-dlg'), 'fenêtre de fusion');
+          const check = label => {
+            const dlg = layer().querySelector('.dup-dlg'), box = dlg.getBoundingClientRect();
+            assertTrue(box.width >= 1000 && box.width <= 1052, `${label} : fenêtre large (${Math.round(box.width)} px)`);
+            assertTrue(box.left >= 0 && box.right <= 1100, `${label} : dans l'écran`);
+            const table = dlg.querySelector('.dup-cmp').getBoundingClientRect();
+            assertTrue(table.right <= box.right + 1 && dlg.querySelector('.dup-body').scrollWidth <= dlg.querySelector('.dup-body').clientWidth + 1, `${label} : pas de défilement latéral`);
+            Array.from(dlg.querySelectorAll('.dup-cmp td, .dup-cmp th, .dup-opt, .dup-ot, h3')).forEach(el => {
+              const css = getComputedStyle(el);
+              assertTrue(css.textOverflow !== 'ellipsis', `${label} : aucun texte tronqué par « … » (${norm(el.textContent).slice(0, 30)})`);
+              assertTrue(el.scrollWidth <= el.clientWidth + 1, `${label} : ${norm(el.textContent).slice(0, 40)} déborde de sa case (${el.scrollWidth} > ${el.clientWidth})`);
+            });
+            // chaque valeur longue est entièrement dans le texte affiché
+            ['2025_VAGUE 2_IDE AGEN_CEREMONIE DIPLOME LP', 'Plateforme_mutualisee_d_observation_et_de_suivi_de_la_sante_des_sols_agricoles_en_zone_mediterraneenne'].forEach(value => assertTrue(norm(dlg.textContent).includes(value), `${label} : « ${value.slice(0, 30)}… » en entier`));
+            const cells = Array.from(dlg.querySelectorAll('.dup-cmp tbody tr:first-child td')).map(td => td.getBoundingClientRect());
+            for (let i = 1; i < cells.length; i += 1) assertTrue(cells[i].left >= cells[i - 1].right - 1, `${label} : les colonnes ne se chevauchent pas`);
+          };
+          check('avant le choix');
+          assertTrue(layer().querySelectorAll('[data-dup-pick]').length >= 4, 'deux champs en conflit (titre, description)');
+          for (let guard = 0; guard < 6 && layer().querySelector('.dup-v.is-pick [data-dup-pick][data-dup-row="135"]'); guard += 1) click(layer().querySelector('.dup-v.is-pick [data-dup-pick][data-dup-row="135"]'));
+          check('après le choix');
+          assertTrue(norm(layer().querySelector('footer').textContent).includes('seront supprimées') || norm(layer().querySelector('footer').textContent).includes('sera supprimée'), 'la fusion est prête');
+        } finally { cleanup(); }
+      });
     });
 
     it('Fusionner supprime la ligne en trop de Projets, reporte les notifications, note tout dans l\'historique ; la pastille disparaît ; « Annuler » remet tout', async function () {
@@ -325,6 +436,31 @@
         } finally { docApi.applyUserActions = original; }
         assertTrue((await table('Projets')).id.includes(41), 'aucune ligne supprimée');
         assertFalse(layer().querySelector('[data-dup-go]').disabled, 'on peut réessayer');
+      } finally { cleanup(); }
+    });
+
+    it('« Pas un doublon » posé sur la ligne elle-même (sans ouvrir la fenêtre) : retenu dans l\'historique pour ce groupe, la pastille disparaît de toutes les lignes, rien n\'est supprimé, Ctrl+Z la ramène', async function () {
+      try {
+        await mount();
+        assertEqual(norm(rowOf(62).querySelector('.x-ok').textContent), 'Pas un doublon', 'le bouton est sur la ligne');
+        assertEqual(rowOf(80).querySelector('.x-ok'), null, 'un projet sans doublon n\'a rien');
+        click(rowOf(62).querySelector('.x-ok'));
+        await until(() => !rowOf(62).querySelector('.dup-flag') && !rowOf(63).querySelector('.dup-flag'), 'pastilles retirées sur les deux lignes du groupe');
+        assertEqual(layer() && layer().querySelector('.dup-dlg'), null, 'aucune fenêtre ouverte');
+        assertEqual((await table('Projets')).id.length, 7, 'rien n\'est supprimé');
+        assertEqual(flagged().join(','), '41,57,70,71', 'les autres groupes restent signalés');
+        const history = await table('Historique_Suppressions');
+        assertEqual(history.id.length, 1, 'une ligne d\'historique');
+        assertEqual(history.Motif[0], 'écarté');
+        assertEqual(history.Statut[0], 'Faite');
+        assertEqual(history.Table_source[0], 'Projets');
+        assertEqual(JSON.parse(history.Modifs[0]).ids.slice().sort((a, b) => a - b).join(','), '62,63', 'pour ce groupe de lignes');
+        assertTrue(norm(layer().querySelector('.dup-toast').textContent).includes('pas un doublon'), 'la bulle le dit');
+        // Ctrl+Z (hors champ de saisie) ramène la pastille
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+        await until(() => !!rowOf(62).querySelector('.dup-flag') && !!rowOf(63).querySelector('.dup-flag'), 'Ctrl+Z ramène les pastilles');
+        assertEqual((await table('Historique_Suppressions')).Statut[0], 'Annulée');
       } finally { cleanup(); }
     });
 

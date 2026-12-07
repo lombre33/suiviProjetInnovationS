@@ -86,7 +86,7 @@
       assertEqual(field(open, 'Instance_ratachee').state, 'conflict');
       assertEqual(field(open, 'Instance_ratachee').resultText, 'À choisir', 'jamais deviné');
       assertFalse(open.ready);
-      assertEqual(open.reason, 'Choisis la valeur à garder pour 2 champs (cases orange)');
+      assertEqual(open.reason, '2 champs à choisir (cases orange)');
       assertTrue(!('Instance_ratachee' in open.changes), 'rien n\'est écrit pour un conflit non tranché');
       const done = DL().compare(input(rows), [4, 5], 4, { Instance_ratachee: 5, c2026_M10_Fonctionnement: 5 });
       assertEqual(done.conflicts, 0);
