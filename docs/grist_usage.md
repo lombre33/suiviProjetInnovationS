@@ -1269,8 +1269,8 @@ Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_O
   d'édition, mêmes annuler / rétablir (Ctrl+Z), même brouillon, et sa barre d'écriture (« Écrire N projets… » : l'écriture reste celle de tout l'import, les projets prêts ; la note de la barre dit ce qu'elle fera de CE dossier). Rien n'est copié :
   `ImportHistoriquePage.embedRow(hôte, clé, {onChange, stillWanted})` déplace `#ih-root` dans le détail (ses écouteurs le suivent) et `releaseEmbed()` le rend à `#view-import-historique` (appelé avant chaque redessin du tableau de comparaison, par `open()` de l'import et
   par `resetState()`). Un choix ou une écriture (`recompute`, `notifyChanged`) rappelle `onChange` : cartes, tableau et bande se recalculent (comparaison mémorisée sur le brouillon, les tables et l'export), la ligne revient à sa place. Les règles CSS du
-  tableau de comparaison ne visent que ses propres cellules (`>`), sinon elles écraseraient celles du tableau d'import (`.cg-split > tbody > tr > td`, `.cg-tbl > table > thead > tr > th`…). À 1100 px le tableau d'import garde son défilement horizontal
-  (`min-width` du tableau d'import), dans sa carte.
+  tableau de comparaison ne visent que ses propres cellules (`>`), sinon elles écraseraient celles du tableau d'import (`.cg-split > tbody > tr > td`, `.cg-tbl > table > thead > tr > th`…). Dans la carte, le tableau d'import prend des colonnes fixes plus étroites (`.ih-embed`, css/import-historique.css) : à 1100 px la ligne entière tient sans défilement de côté
+  (« Lignes OPE · structure » garde ~200 px) ; sous 900 px de large, la grille défile.
 - Pas dans cette version : export, écriture directe de corrections hors review (les liens ouvrent la ligne OPE, la fiche projet ou l'import).
 
 ## Import financier (page cachée Alt+Maj+I, 18/11/2026 ; OPE multiples 24/11/2026)

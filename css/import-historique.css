@@ -577,3 +577,11 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-embed .ih-actions-bar { position:static; box-shadow:none; padding:8px 12px; }
 .ih-embed .ih-actions-bar .ih-tally, .ih-embed #ih-next { display:none; }
 .ih-embed .ih-grid { max-height:none; min-height:0; }
+/* La ligne tient dans une carte de ~1000 px (fenêtre de 1100 px) sans défilement de côté : colonnes fixes plus étroites, « Lignes OPE · structure » garde ~200 px ; en dessous de 900 px la grille défile. */
+.ih-embed table.ih-t { min-width:900px; }
+.ih-embed .ih-t th, .ih-embed .ih-t td { padding-left:8px; padding-right:8px; }
+.ih-embed .ih-t .s1 { width:96px; min-width:96px; max-width:96px; }
+.ih-embed .ih-t .s2 { left:96px; width:120px; min-width:120px; max-width:120px; }
+.ih-embed .ih-t th:nth-child(3) { width:88px; } .ih-embed .ih-t th:nth-child(4) { width:108px; }
+.ih-embed .ih-t th:nth-child(5), .ih-embed .ih-t th:nth-child(6) { width:88px; } .ih-embed .ih-t th:nth-child(7) { width:112px; }
+.ih-embed .ih-t th.ih-th-amt { width:88px; }
