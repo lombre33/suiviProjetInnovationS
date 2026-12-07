@@ -248,15 +248,15 @@
   function topHtml() {
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
     const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
-    const structure = state.view === 'structure';
-    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
+    const structure = state.view === 'structure', doublons = state.view === 'doublons';
+    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard'], ['doublons', 'Doublons', 'Lignes de Projets en double : les fusionner ou les écarter']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
     return `<div class="project-filters cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
-      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
+      + (structure || doublons ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${doublons ? 'Projet…' : (structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…')}" autocomplete="off" value="${esc(doublons && global.DuplicatesUI ? global.DuplicatesUI.searchValue() : (structure ? state.sSearch : state.search))}"></label></div>`;
   }
   function footHtml() {
     return '<div class="cg-foot"><p><b>Lecture :</b> « Projets » = budget saisi dans les projets rattachés (OPE 1 à 4). « OPE » = lignes de l\'export UB Invest, tous financeurs de l\'OPE ; le financeur choisi en haut est le bailleur de l\'OPE, comme au Dashboard. '
@@ -640,6 +640,7 @@
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
     if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
     if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}`; drawStructureTable(); return; }
+    if (state.view === 'doublons') { root.innerHTML = `${topHtml()}<div id="dup-root" class="dup-root"></div>`; if (global.DuplicatesUI) global.DuplicatesUI.mount($('dup-root')); return; } // doublons de Projets : js/pages/duplicates-ui.js
     if (!m) { root.innerHTML = `${topHtml()}<p class="cg-state">Contrôle indisponible.</p>`; return; }
     if (!m.available) {
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
@@ -695,7 +696,7 @@
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
     const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
-    if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
+    if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' || wanted === 'doublons' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
@@ -727,7 +728,7 @@
     wired = root;
     root.addEventListener('click', onClick);
     root.addEventListener('input', event => {
-      if (event.target && event.target.id === 'cg-search') { if (state.view === 'structure') { state.sSearch = event.target.value; renderStructureTable(); } else { state.search = event.target.value; renderTable(); } }
+      if (event.target && event.target.id === 'cg-search') { if (state.view === 'doublons') { if (global.DuplicatesUI) global.DuplicatesUI.setSearch(event.target.value); } else if (state.view === 'structure') { state.sSearch = event.target.value; renderStructureTable(); } else { state.search = event.target.value; renderTable(); } }
       else if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) { event.target.classList.remove('is-bad'); event.target.removeAttribute('aria-invalid'); }
     });
     root.addEventListener('change', event => { if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) onUbChange(event.target); });
@@ -749,6 +750,7 @@
     clearTimeout(awaitingTables); awaitingTables = null;
     const view = $(VIEW_ID);
     if (!view || view.classList.contains('hidden')) return;
+    if (state.view === 'doublons') return; // la vue des doublons se relit seule (duplicates-ui.js)
     if (state.view === 'structure') refreshAfterImport();
     else if (state.model) refresh();
   });
