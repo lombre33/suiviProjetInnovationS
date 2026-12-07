@@ -79,8 +79,8 @@ Désormais (`D.ensureSchema` rend les refus au lieu de lever, `fetchAll` retient
 | Étape | Tables propres à la page qu'elle lit |
 |---|---|
 | Ordre du jour | `Instance_Points`, `Instance_Invites` (conflits de disponibilité) |
-| Cellule op | `Instance_Points` |
 | Invités, Mail d'invitation | `Instance_Invites`, `Instance_Points` |
+| Cellule op | `Instance_Points` |
 | Compte rendu | `Instance_Relectures` (le texte vit dans GFS, relié à `Suivi_Instance`) |
 | Envoi du CR | aucune (la date est dans `Suivi_Instance`) |
 | Notifications, vue **Relecture & envoi** | `Instance_Points` seulement (les projets de la séance : `Instance_Points.Projets` ; colonnes `Seance`, `Projets`, `Ordre`, `Duree_min`) |

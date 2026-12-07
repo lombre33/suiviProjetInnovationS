@@ -371,7 +371,7 @@
       ['CTO FARE', 'COPIL', 'COT', 'CTO', 'Comité de pilotage', '', null].forEach(name => assertEqual(L.instanceRule(name), null, String(name)));
       assertDeepEqual(L.instanceRule('Comité innovation').steps, ['odj', 'invites', 'invitation', 'cr'], 'ni envoi du CR ni notifications');
       assertEqual(L.instanceRule('CTO Innovation').steps.length, 7, 'toutes les étapes, la Cellule op (01/12/2026) comprise');
-      assertEqual(L.STEPS[1].key, 'cellule', 'la Cellule op vient juste après l\'ordre du jour');
+      assertDeepEqual(L.STEPS.map(s => s.key), ['odj', 'invites', 'cellule', 'invitation', 'cr', 'crmail', 'notifs'], 'Invités juste après l\'ordre du jour, puis la Cellule op (Antoine, 07/12/2026)');
     });
 
     it('séances : la prochaine et la dernière épinglées, puis « à venir » (la plus proche d\'abord) et « passées » (la plus récente d\'abord)', function () {
@@ -411,7 +411,7 @@
       const addedInstances = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Instances').map(c => c.colId);
       assertDeepEqual(addedInstances, ['Heure_debut', 'Duree_min', 'Etapes_actives', 'Relecteurs_CR', 'Invites_permanents', 'Modele_invitation', 'Modele_invitation_specifique', 'Modele_CR', 'Modele_notification', 'Modele_courrier_notification']);
       const addedSeance = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Suivi_Instance').map(c => c.colId);
-      assertDeepEqual(addedSeance, ['Mail_invitation_le', 'CR_V0_le', 'CR_V0_par', 'CR_PDF', 'Mail_CR_le']);
+      assertDeepEqual(addedSeance, ['Mail_invitation_le', 'CR_V0_le', 'CR_V0_par', 'CR_PDF', 'Mail_CR_le', 'Duree_min']);
       assertEqual(window.__TEST_CALLS__.find(c => c.type === 'AddColumn' && c.table === 'Suivi_Instance' && c.colId === 'CR_PDF').colInfo.type, 'Attachments', 'la version PDF du compte rendu est une colonne de pièces jointes');
       assertIncludes(text('.in-band'), 'Aucune séance pour cette instance');
     });
@@ -489,8 +489,8 @@
       assertEqual(text('.in-inst-badge'), 'CTO Innovation');
       assertIncludes(text('.in-band .in-sel'), 'n°14 · 23/11/2026');
       assertIncludes(text('.in-band .in-sel'), 'à venir');
-      assertIncludes(text('.in-band .in-tp'), '09:30');
-      assertIncludes(text('.in-band .in-tp'), '→ 12:30');
+      assertEqual(text('.in-band [data-act="menu"][data-v="heure"]'), '09:30', 'heure de début');
+      assertEqual(text('.in-band [data-act="menu"][data-v="fin"]'), '12:30', 'heure de fin : un bouton à elle (09:30 + 3 h)');
       assertIncludes(root().textContent, 'Salle Condorcet');
       assertEqual(qa('.in-chip').length, 8, 'puce « vue d\'ensemble » + 7 étapes');
       assertEqual(qa('.in-chip.in-off').length, 0, 'le CTO Innovation suit les 7 étapes');
@@ -544,12 +544,12 @@
       assertEqual(r[0].t, 'ODJ validé');
       assertFalse(r[0].done, 'ODJ pas encore validé');
       assertIncludes(r[0].v, '3 points');
-      assertEqual(r[1].t, 'Cellule op', 'le jalon de la Cellule op vient juste après l\'ODJ');
-      assertEqual(r[2].t, 'Présence invités confirmée');
-      assertEqual(r[2].v, '1/3 confirmés', 'Alice a répondu (viendra) ; Bob et Chloé restent à confirmer');
-      assertIncludes(r[2].sub, '1 viendra');
-      assertIncludes(r[2].sub, '2 à confirmer');
-      assertFalse(r[2].done);
+      assertEqual(r[1].t, 'Présence invités confirmée', 'le jalon des invités vient juste après l\'ODJ');
+      assertEqual(r[2].t, 'Cellule op', 'puis celui de la Cellule op');
+      assertEqual(r[1].v, '1/3 confirmés', 'Alice a répondu (viendra) ; Bob et Chloé restent à confirmer');
+      assertIncludes(r[1].sub, '1 viendra');
+      assertIncludes(r[1].sub, '2 à confirmer');
+      assertFalse(r[1].done);
       // un jalon d'étape ouvre toujours son étape
       click('step', { v: 'invites' });
       assertIncludes(text('.in-panel h2'), 'Invités');
@@ -560,7 +560,7 @@
       await waitFor(() => calls('AddRecord', 'Instance_Validations').length === 1, 'étape Invités validée');
       click('step', { v: 'macro' });
       r = rail();
-      assertTrue(r[2].done, 'Présence invités confirmée validée');
+      assertTrue(r[1].done, 'Présence invités confirmée validée');
     });
 
     it('rail : jalon « Timing envoyé aux invités » (horaires de passage), sans numéro, qui ouvre l\'étape Invités', async function () {
@@ -2504,7 +2504,7 @@
         window.InstancesPage._setGfsTarget(gfsTarget);
         step('cr');
         const shown = sel => qa(sel).every(el => getComputedStyle(el).display !== 'none');
-        assertEqual(qa('.in-band .in-bhide').length, 3, 'heure, heures au choix du CTO et salle sont les éléments repliables');
+        assertEqual(qa('.in-band .in-bhide').length, 3, 'horaire (début → fin), heures au choix du CTO et salle sont les éléments repliables');
         assertTrue(shown('.in-band .in-bhide'), 'bandeau déplié par défaut');
         assertEqual(q('[data-act="fold"][data-v="bandeau"]').getAttribute('aria-expanded'), 'true');
         click('fold', { v: 'bandeau' });
@@ -2965,10 +2965,10 @@
 
     it('CTO : durée par défaut de 1 h 45 tant que la durée de l\'instance n\'est pas renseignée ; une durée enregistrée l\'emporte', async function () {
       await setup({ rows: d => { d.Instances.find(i => i.id === 1).Duree_min = null; d.Instances.find(i => i.id === 2).Duree_min = null; } });
-      assertIncludes(text('.in-band .in-tp'), '→ 11:15', 'CTO : 09:30 + 1 h 45');
+      assertEqual(text('.in-band [data-v="fin"]'), '11:15', 'CTO : 09:30 + 1 h 45');
       window.InstancesPage.state.prefs.instanceId = 2;
       window.InstancesPage.render();
-      assertIncludes(text('.in-band .in-tp'), '→ 12:00', 'Comité innovation : 09:00 + 3 h par défaut, inchangé');
+      assertEqual(text('.in-band [data-v="fin"]'), '12:00', 'Comité innovation : 09:00 + 3 h par défaut, inchangé');
       window.InstancesPage.state.prefs.instanceId = null;
     });
 
@@ -2983,7 +2983,7 @@
       click('time-pick', { s: 'cfg', v: '10:00' });
       assertEqual(lastFields('UpdateRecord', 'Instances', 1).Heure_debut, '10:00');
       click('settings-close');
-      assertIncludes(text('.in-band .in-tp'), '→ 13:30', '09:30 + 4 h');
+      assertEqual(text('.in-band [data-v="fin"]'), '13:30', '09:30 + 4 h');
     });
 
     it('étapes actives : ChoiceList écrite en [\'L\', ...libellés], « Ordre du jour » ne se décoche pas ; la puce disparaît de la page', async function () {
@@ -2992,7 +2992,7 @@
       click('cfg-step', { v: 'odj' });
       assertEqual(calls('UpdateRecord', 'Instances').length, 0, 'l\'ordre du jour est verrouillé');
       click('cfg-step', { v: 'crmail' });
-      assertDeepEqual(lastFields('UpdateRecord', 'Instances', 1).Etapes_actives, ['L', 'Ordre du jour', 'Cellule op', 'Invités', "Mail d'invitation", 'Compte rendu', 'Notifications liées']);
+      assertDeepEqual(lastFields('UpdateRecord', 'Instances', 1).Etapes_actives, ['L', 'Ordre du jour', 'Invités', 'Cellule op', "Mail d'invitation", 'Compte rendu', 'Notifications liées']);
       click('settings-close');
       assertEqual(qa('.in-chip').length, 8, 'les 7 étapes restent visibles + la vue d\'ensemble');
       assertEqual(qa('.in-chip.in-off').length, 1, 'l\'étape retirée est grisée, plus cliquable');
