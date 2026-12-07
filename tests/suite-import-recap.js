@@ -155,6 +155,19 @@
       assertIncludes(loose[0], 'Projet Y'); assertIncludes(loose[5], 'Rattaché à Projet X');
     });
 
+    it('tableau des montants : une colonne où aucune ligne n\'écrit rien disparaît (pas de rangée de « — »), une colonne remplie reste', function () {
+      const only = R().build(fake([{ table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: { Montant_attribue: 800 }, entry: null }]));
+      assertDeepEqual(only.sections.montants.columns, ['N° OPE', 'Projet', 'Attribué']);
+      assertDeepEqual(only.sections.montants.hidden, ['Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Fin de l\'OPE']);
+      assertEqual(only.sections.montants.rows[0].length, 3, 'les lignes suivent les colonnes');
+      const both = R().build(fake([
+        { table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: {}, entry: null },
+        { table: 'Lignes_OPE', kind: 'update', id: 4, fields: { Consomme_AE: 120, Disponible_AE: 30 }, before: {}, entry: null }
+      ]));
+      assertDeepEqual(both.sections.montants.columns, ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Disponible AE']);
+      assertEqual(both.sections.montants.rows[1][2], '—', 'une case vide d\'une colonne gardée reste un tiret');
+    });
+
     it('un gros plan reste borné : 400 lignes au plus par tableau, avec le total', function () {
       const phase2 = []; const projets = [];
       for (let i = 0; i < 450; i++) phase2.push({ table: 'Projets', kind: 'add', tmp: 'p' + i, fields: { Projet: 'Projet ' + i, Ligne_OPE: ['L'] }, entry: null });
