@@ -236,9 +236,12 @@
 .cp-ope-add small { font-weight:600; color:var(--text-faint,#98a2b3); }
 .cp-ope-max { margin:0; text-align:center; font-size:12px; color:var(--text-faint,#98a2b3); }
 
-/* Reversement par OPE (07/12/2026) : un bandeau d'une ligne sous « Installée chez » (à qui l'OPE est reversée, quelle part de son montant) et, dans l'onglet Convention, les OPE de chaque
-   partenaire. Trois états seulement : gris (information), orange (à affecter, dépasse l'OPE). Pas de couleur de plus. */
+/* Reversement par OPE (07/12/2026) : un bandeau d'une ligne sous « Installée chez » (à qui l'OPE est reversée, quelle part de son montant), le bloc des tranches de versement dessous et,
+   dans l'onglet Convention, les OPE de chaque partenaire. Code couleur du widget : gris = information, bleu = modifié ou proposé, orange = souci (à affecter, dépasse l'OPE, tranches qui
+   ne couvrent pas le montant, rien d'enregistré). Pas de couleur de plus. */
+.cp-rv-slot { display:flex; flex-direction:column; gap:6px; }
 .cp-rv-slot[hidden] { display:none; }
+.cp-rv[hidden] { display:none; } /* sans cette règle, display:flex du bandeau l'emporte sur l'attribut hidden : une barre orange vide apparaissait */
 .cp-rv { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; min-height:40px; padding:6px 12px; border:1px solid transparent; border-radius:8px; background:var(--surface-sunken,#eef1f6); font-size:13px; }
 .cp-rv-label { color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
 .cp-rv-label + .help-icon { margin-left:-8px; } /* l'icône « ? » colle à son libellé malgré l'espacement du bandeau */
@@ -260,6 +263,28 @@
 .cp-assign .cp-chip { display:inline-flex; align-items:center; gap:7px; }
 .cp-assign .cp-chip i { flex:none; width:9px; height:9px; border-radius:50%; background:var(--c,var(--accent,#2f6fed)); }
 .cp-assign .cp-chip.active i { background:#fff; }
+/* Tranches de versement d'une OPE : une ligne par tranche, montant proposé par la règle (bleu quand il est corrigé), date de versement (jj/mm/aaaa), état. */
+.cp-tr { border:1px solid var(--border,#e3e8ef); border-radius:8px; }
+.cp-tr[hidden] { display:none; }
+.cp-tr.is-issue { border-color:var(--warning-soft-border,#fbd9ab); background:var(--warning-soft,#fff4e5); }
+.cp-tr-row { display:grid; grid-template-columns:200px 120px minmax(0,1fr) 72px; align-items:center; gap:10px; padding:5px 12px; border-bottom:1px solid var(--border,#e3e8ef); font-size:13px; }
+.cp-tr-row:last-of-type { border-bottom:0; }
+.cp-tr.is-issue .cp-tr-row { border-bottom-color:var(--warning-soft-border,#fbd9ab); }
+.cp-tr-t { font-weight:700; }
+.cp-tr-t small { color:var(--text-muted,#626c7f); font-size:12px; font-weight:600; }
+.cp-tr-row input { box-sizing:border-box; width:100%; height:30px; padding:0 8px; border:1px solid var(--border-strong,#c3cad6); border-radius:7px; background:var(--surface,#fff); color:var(--text,#1b2430); font:inherit; font-size:13px; font-variant-numeric:tabular-nums; }
+.cp-tr-row input.cp-tr-amt { text-align:right; }
+.cp-tr-row input.is-modified { border-color:var(--accent-soft-border,#bcd0fb); background:var(--accent-soft,#eaf1ff); color:var(--accent-hover,#1f57c4); font-weight:700; }
+.cp-tr-d { display:flex; align-items:center; gap:8px; color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
+.cp-tr-d [data-dp-wrap] { display:inline-flex; align-items:center; gap:4px; }
+.cp-tr-d input[data-dp] { max-width:130px; }
+.cp-tr-st { text-align:right; color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
+.cp-tr-warn { padding:6px 12px; border-top:1px solid var(--warning-soft-border,#fbd9ab); color:var(--warning,#b45309); font-size:12px; font-weight:700; }
+.cp-assign-prop { margin-left:8px; color:var(--accent-hover,#1f57c4); font-weight:800; }
+.cp-assign-note { color:var(--text-muted,#626c7f); font-size:12px; font-weight:600; }
+.cp-ghost { height:32px; padding:0 12px; border:1px dashed var(--border-strong,#c3cad6); border-radius:999px; background:transparent; color:var(--text-muted,#626c7f); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.cp-ghost:hover, .cp-ghost:focus-visible { border-color:var(--accent,#2f6fed); color:var(--accent-hover,#1f57c4); outline:none; }
+.cp-assign .cp-chip .cp-chip-x { margin-left:2px; font-size:14px; line-height:1; }
 .cp-flash { animation:cp-flash 1.4s ease-out; }
 @keyframes cp-flash { 0%, 40% { box-shadow:0 0 0 3px var(--warning-soft-border,#fbd9ab); border-radius:8px; } 100% { box-shadow:0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .cp-flash { animation:none; } }
