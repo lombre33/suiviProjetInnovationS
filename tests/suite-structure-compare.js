@@ -1497,7 +1497,9 @@
         assertTrue(!!slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]'), 'les cellules du tableau d\'import');
         assertTrue(!!slotOf('projet beta').querySelector('#ih-write-open'), 'la barre d\'écriture de l\'import');
         assertEqual(slotOf('projet beta').querySelector('.ih-tally') !== null, true, 'le compteur est présent mais masqué par la mise en page');
-        assertIncludes(norm(slotOf('projet beta').querySelector('.ih-actions-bar .ih-note').textContent), 'Ce dossier reste à régler', 'la note parle de ce dossier, pas de tout l\'import');
+        // 07/12/2026 (Antoine : « ça laisse "rien à écrire" » sans dire pourquoi) : la note de la barre nomme la case de CE dossier qui reste à trancher, un bouton l'ouvre.
+        assertIncludes(norm(slotOf('projet beta').querySelector('.ih-actions-bar .ih-note').textContent), 'À trancher : Programme', 'la note parle de ce dossier, pas de tout l\'import, et nomme la case à régler');
+        assertEqual(slotOf('projet beta').querySelector('.ih-actions-bar [data-ih-todo]').getAttribute('data-ih-todo'), 'projet beta|prog', 'le bouton ouvre la case Programme de ce dossier');
         assertEqual(byId('view-import-historique').contains(root), false, 'la vue d\'import ne le contient plus');
         click(srow('projet epsilon'));
         await embedded('projet epsilon');
