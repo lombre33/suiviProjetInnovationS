@@ -3350,7 +3350,7 @@
     else if (button.hasAttribute('data-ih-clear-from-drawer')) { closeDrawers(); state.openBoxes.delete('envois'); state.clearing = true; state.tools = true; render(); }
     else if (button.id === 'ih-hist-undo') stepHistory('undo');
     else if (button.id === 'ih-hist-redo') stepHistory('redo');
-    else if (button.id === 'ih-write-open') { state.confirmWrite = true; const modal = $('ih-write-modal'); if (modal) { modal.hidden = false; const ack = $('ih-ack'); if (ack) ack.focus(); } }
+    else if (button.id === 'ih-write-open') openWriteConfirm();
     else if (button.hasAttribute('data-ih-write-cancel')) closeWriteModal();
     else if (button.id === 'ih-queue-clear') { state.clearing = true; render(); }
     else if (button.id === 'ih-queue-clear-cancel') { state.clearing = false; render(); }
@@ -3448,6 +3448,18 @@
   if (global.ImportCorrespondancesUI) global.ImportCorrespondancesUI.install({ state: () => state, recordChoices, recompute, render });
   // Pose des choix au brouillon depuis un autre écran (Contrôle de gestion, « correctifs proposés », 04/12/2026) : mêmes choix, même pile annulable (Ctrl+Z ici), même brouillon que si on les
   // faisait dans le tableau ; rien n'est écrit dans Grist. `change(stores)` modifie { decisions, edits, table } et rend faux si rien n'a pu se poser. Charge la page si elle ne l'est pas encore.
+  // Ouvre la fenêtre « Écrire dans Grist » (récapitulatif, case « J'ai relu », bouton) sans passer par la barre d'actions : le Contrôle de gestion l'ouvre tout de suite après un choix posé au brouillon (Antoine,
+  // 07/12/2026 : « propose-le moi directement, comme ça je relis et pouf ça part »). `{ ok:false, reason }` quand rien n'est prêt à être écrit (dossiers encore à régler, tout déjà à jour) : la raison est celle
+  // de l'infobulle du bouton « Écrire ». La fenêtre vit dans la page de l'import (ou dans la ligne d'import prêtée à un autre écran) : elle doit être affichée.
+  function openWriteConfirm() {
+    const open = $('ih-write-open'), modal = $('ih-write-modal');
+    if (state.phase !== 'ready' || !open || !modal) return { ok: false, reason: 'L\'import n\'est pas affiché.' };
+    if (state.writing) return { ok: false, reason: 'Une écriture est déjà en cours.' };
+    if (open.disabled) return { ok: false, reason: open.getAttribute('title') || 'Rien n\'est prêt à être écrit.' };
+    state.confirmWrite = true; modal.hidden = false;
+    const ack = $('ih-ack'); if (ack) ack.focus();
+    return { ok: true, reason: '' };
+  }
   async function applyChoices(label, change) {
     if (state.phase !== 'ready') await load();
     if (state.phase !== 'ready' || !state.table) return false;
@@ -3517,5 +3529,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
