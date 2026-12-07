@@ -9,7 +9,7 @@
 
   const S = () => window.StructureCompareLogic;
   const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
-  const proj = (id, name, extra) => Object.assign({ id, Acronyme: name.replace(/\s+/g, '').slice(0, 8).toUpperCase(), Projet: name, Programme: 1, Statut_operationnel_projet: 'en cours', Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31) }, extra);
+  const proj = (id, name, extra) => Object.assign({ id, Acronyme: name, Projet: name, Programme: 1, Statut_operationnel_projet: 'en cours', Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31) }, extra);
   const lg = (id, code, extra) => Object.assign({ id, N_OPE: code, installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 1000 }, extra); // 1000 = le montant par défaut de `exp` : un jeu cohérent n'a aucun écart de montant
   const exp = (id, projet, ope, financeur, extra) => Object.assign({
     id, Lot: '2026-11-30T09:00:00Z', Programme: 'FARE', Projet: projet, Financeur: financeur, N_OPE: ope, Ligne_budgetaire: 'CRB / SO',
@@ -81,8 +81,8 @@
       const model = S().compute(input());
       const alpha = nodeOf(model, 'Projet Alpha');
       assertEqual(alpha.status, 'found');
-      assertEqual(alpha.project.label, 'PROJETAL');
-      assertDeepEqual(alpha.family.map(item => item.label).sort(), ['PROJETAL', 'PROJETRE'], 'Alpha et sa réattribution');
+      assertEqual(alpha.project.label, 'Projet Alpha');
+      assertDeepEqual(alpha.family.map(item => item.label).sort(), ['Projet Alpha', 'Projet Reat'], 'Alpha et sa réattribution');
       assertEqual(opeOf(alpha, 'OPE-ALPHA-R').state, 'ok', 'OPE-ALPHA-R est portée par la ligne rattachée : elle est dans la famille');
       assertDeepEqual(alpha.extraOpes, [], 'aucune OPE en trop : l\'export cite celles de la famille');
     });
@@ -94,7 +94,7 @@
       assertEqual(opeOf(gamma, 'OPE-GAMMA2').state, 'absente');
       assertEqual(opeOf(gamma, 'OPE-FREE').state, 'a-relier');
       assertEqual(opeOf(gamma, 'OPE-RH').state, 'autre');
-      assertIncludes(opeOf(gamma, 'OPE-RH').detail, 'PROJETOR');
+      assertIncludes(opeOf(gamma, 'OPE-RH').detail, 'Projet Orphelin');
       assertTrue(gamma.flags.has('finMissing'));
       assertEqual(gamma.gaps, 3);
     });
@@ -128,7 +128,7 @@
       assertEqual(alpha.gristAtt, 8000, 'côté Grist : le projet et sa ligne rattachée (OPE-ALPHA 1000 + OPE-ALPHA-R 7000)');
       assertEqual(gamma.gristAtt, 3000, 'côté Grist : seulement les OPE que Grist porte pour ce projet (pas les OPE à relier ou d\'un autre projet)');
       assertDeepEqual(opeOf(gamma, 'OPE-FREE').grist.holders, [], 'OPE à relier : aucun projet ne la porte');
-      assertDeepEqual(opeOf(gamma, 'OPE-RH').grist.holders, ['PROJETOR'], 'OPE d\'un autre projet : le projet qui la porte');
+      assertDeepEqual(opeOf(gamma, 'OPE-RH').grist.holders, ['Projet Orphelin'], 'OPE d\'un autre projet : le projet qui la porte');
       assertEqual(opeOf(gamma, 'OPE-GAMMA2').grist, null, 'OPE absente de Grist : rien en face');
       assertEqual(opeOf(gamma, 'OPE-GAMMA').grist.linked, true);
       assertEqual(opeOf(gamma, 'OPE-FREE').grist.linked, false);
@@ -506,7 +506,7 @@
     });
 
     it('les lignes de Grist « à vérifier » comptent pour le projet et ses lignes rattachées, et pour les projets de Grist sans dossier d\'export', function () {
-      const extras = { projects: [{ id: 1, label: 'PROJETAL', pending: 2, lines: [] }, { id: 5, label: 'PROJETOR', pending: 1, lines: [] }], pending: 2, pendingLines: 3, lines: 3, removals: 0 };
+      const extras = { projects: [{ id: 1, label: 'Projet Alpha', pending: 2, lines: [] }, { id: 5, label: 'Projet Orphelin', pending: 1, lines: [] }], pending: 2, pendingLines: 3, lines: 3, removals: 0 };
       const model = withExtras(extras, () => S().compute(input()));
       assertEqual(nodeOf(model, 'Projet Alpha').imp.gristPending, 2, 'Alpha (projet 1)');
       assertTrue(nodeOf(model, 'Projet Alpha').flags.has('todo'), 'même sans case rouge, le dossier est à régler');
@@ -576,7 +576,7 @@
 
     it('à part : les projets de Grist avec une ligne OPE mais sans dossier d\'export, et les programmes de Grist sans projet dans l\'export ; un projet sans ligne OPE n\'est pas un projet d\'UB Invest', function () {
       const model = S().compute(input());
-      assertDeepEqual(model.extraProjects.map(item => item.label), ['PROJETOR']);
+      assertDeepEqual(model.extraProjects.map(item => item.label), ['Projet Orphelin']);
       assertDeepEqual(model.extraProjects[0].codes, ['OPE-ORPH', 'OPE-RH']);
       assertDeepEqual(model.extraProgrammes.map(item => item.label), ['ORPH'], 'programme dont le seul projet n\'est pas dans l\'export');
       assertTrue(!model.extraProjects.some(item => item.name === 'Projet Sans Export'), 'sans ligne OPE : pas UB Invest');
@@ -597,7 +597,7 @@
     describe('un écart de nom ou de montant ne donne jamais une coche verte', function () {
       // Un seul dossier retrouvé par son N° OPE : « Science et formation » (acronyme SEF), 4 397 € dans Grist.
       const single = (exportName, grist, exported, extra) => S().compute(input(Object.assign({
-        projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })],
+        projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1] })],
         lignes: [lg(1, 'OPE-SEF', { Montant_attribue: grist })],
         rows: [exp(1, exportName, 'OPE-SEF', 'InnovationS', { Montant_attribue: exported })]
       }, extra)));
@@ -611,20 +611,57 @@
         assertTrue(conforme(node), 'garde-fou : le cas sans écart reste « conforme » (écarts : ' + node.gaps + ')');
         assertTrue(!node.flags.has('valeurs'));
       });
-      it('le nom est celui du projet de Grist, écrit autrement (casse, accents, espaces) ou par son acronyme : pas un écart de nom', function () {
-        ['SCIENCE   ET  FORMATION', 'Sciénce et formàtion', 'SEF', 'sef'].forEach(name => {
+      it('l\'acronyme de Grist est le nom de l\'export, écrit autrement (casse, accents, espaces) : pas un écart ; sans acronyme, le titre en tient lieu comme à l\'écran', function () {
+        ['SCIENCE   ET  FORMATION', 'Sciénce et formàtion', '  science et   formation '].forEach(name => {
           const node = sole(single(name, 4397, 4397));
           assertEqual(node.nameGap, null, `« ${name} » : même nom`);
           assertTrue(conforme(node), `« ${name} » : conforme`);
         });
       });
-      it('le nom n\'est pas celui de Grist : écart de nom, jamais conforme, avec son filtre, son correctif et sa ligne dans le détail', function () {
+      it('l\'acronyme n\'est pas le nom de l\'export (« quand je dis nom, on parle de l\'acronyme ») : écart d\'acronyme, jamais conforme, même si le titre complet de Grist est celui de l\'export', function () {
         const node = sole(single('Science et formation Rencontre', 4397, 4397));
         assertEqual(node.status, 'found', 'le dossier est bien retrouvé (par son N° OPE) : c\'est ce qui donnait la coche');
-        assertDeepEqual(node.nameGap, { g: 'Science et formation', e: 'Science et formation Rencontre' });
+        assertDeepEqual(node.nameGap, { g: 'Science et formation', e: 'Science et formation Rencontre', identical: [] });
         assertTrue(!conforme(node) && node.gaps >= 1, 'pas conforme, au moins un écart');
-        assertTrue(node.flags.has('valeurs'), 'le filtre « Nom ou montant différent » le retient');
-        assertTrue(node.fixes.some(fix => fix.gap === 'nom' && fix.tone === 'choice'), 'le correctif : un choix dans l\'import');
+        assertTrue(node.flags.has('valeurs'), 'le filtre « Acronyme ou montant différent » le retient');
+        const fix = node.fixes.find(item => item.gap === 'nom');
+        assertTrue(!!fix && fix.tone === 'choice', 'le correctif : un choix dans l\'import');
+        assertDeepEqual(fix.acts.map(act => act.change), [{ type: 'edit', id: `${node.key}|acr`, value: 'Science et formation Rencontre' }], 'le bouton pose l\'acronyme de l\'export dans la case « Acronyme » de l\'import');
+        // Le titre complet de Grist est celui de l'export mais l'acronyme est un code : l'acronyme est ce qu'on compare.
+        const code = S().compute(input({ projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF')], rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS')] }));
+        assertTrue(!!sole(code).nameGap, 'acronyme « SEF » ≠ « Science et formation » : écart');
+        const none = S().compute(input({ projets: [proj(1, 'Science et formation', { Acronyme: '', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF')], rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS')] }));
+        assertEqual(sole(none).nameGap, null, 'sans acronyme, le titre tient lieu d\'acronyme');
+      });
+      // Antoine, 15:18 : trois lignes de Grist « 2025_SCIENCE DE LEDUCATION ET FORMATION_ » (4 397 chacune, coche verte) en face de _DIPLOMES (2 775), _PORTRAIT (669), _RENCONTRE (555). Ce ne sont pas des doublons : le même
+      // acronyme a été recopié. Chacun est « Acronyme identique, à distinguer », avec pour correctif l'acronyme de son dossier ; et les montants (une OPE partagée de 4 397 contre 3 999) ne sont pas conformes non plus.
+      const copied = () => S().compute(input({
+        projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE DE LEDUCATION ET FORMATION_', { Ligne_OPE: ['L', id] })),
+        lignes: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id, { Montant_attribue: 4397 })),
+        rows: [['_DIPLOMES', 2775], ['_PORTRAIT', 669], ['_RENCONTRE', 555]].map(([suffix, amount], index) => exp(index + 1, '2025_SCIENCE DE LEDUCATION ET FORMATION' + suffix, 'OPE-SCI' + (index + 1), 'InnovationS', { Montant_attribue: amount }))
+      }));
+      it('trois projets de Grist au même acronyme recopié en face de trois dossiers : « Acronyme identique, à distinguer » sur chacun, avec l\'acronyme de son dossier pour correctif, jamais une coche verte', function () {
+        const nodes = copied().programmes.flatMap(group => group.projects);
+        assertEqual(nodes.length, 3);
+        nodes.forEach(node => {
+          assertEqual(node.status, 'found', node.name + ' : retrouvé par son N° OPE');
+          assertTrue(!!node.nameGap && node.nameGap.identical.length === 2, `${node.name} : le même acronyme sert à deux autres projets de Grist`);
+          assertTrue(!conforme(node) && node.flags.has('valeurs'), `${node.name} : pas conforme, filtrable`);
+          const fix = node.fixes.find(item => item.gap === 'nom');
+          assertIncludes(fix.label, 'Distinguer');
+          assertEqual(fix.acts[0].change.value, node.name, 'l\'acronyme proposé est le titre de CE dossier');
+        });
+      });
+      it('le 4 397 de chaque ligne est le montant attribué de la ligne OPE de Grist de CE projet (lu sur sa propre ligne, ni le groupe ni une autre OPE) : 4 397 contre 2 775, 669 et 555, trois écarts de montant', function () {
+        const nodes = copied().programmes.flatMap(group => group.projects);
+        const expected = { _DIPLOMES: 2775, _PORTRAIT: 669, _RENCONTRE: 555 };
+        nodes.forEach(node => {
+          const suffix = Object.keys(expected).find(key => node.name.endsWith(key)), ope = node.opes[0];
+          assertEqual(ope.grist.att, 4397, `${suffix} : le montant de sa propre ligne OPE de Grist`);
+          assertEqual(node.gristAtt, 4397, `${suffix} : côté Dashboard, cette seule ligne (pas la somme du groupe : 13 191)`);
+          assertEqual(ope.att, expected[suffix], `${suffix} : la part d'UB Invest`);
+          assertDeepEqual(node.amountGaps.map(item => [item.g, item.e]), [[4397, expected[suffix]]], `${suffix} : écart de montant, jamais conforme`);
+        });
       });
       it('le montant n\'est pas celui d\'UB Invest (4 397 contre 555) : écart de montant sur l\'OPE, jamais conforme', function () {
         const model = single('Science et formation', 4397, 555), node = sole(model);
@@ -635,7 +672,7 @@
         assertTrue(node.flags.has('valeurs') && model.counts.byFilter.valeurs === 1, 'filtre et compteur');
         assertTrue(node.fixes.some(fix => fix.gap === 'montant' && fix.code === 'OPE-SEF'), 'le correctif nomme l\'OPE');
       });
-      it('nom ET montant différents (le cas d\'Antoine) : deux écarts, une seule pastille « Nom et montant » côté écran', function () {
+      it('acronyme ET montant différents (le cas d\'Antoine) : deux écarts, une seule pastille « Acronyme et montant » côté écran', function () {
         const node = sole(single('Science et formation Rencontre', 4397, 555));
         assertTrue(node.nameGap && node.amountGaps.length === 1, 'les deux écarts sont dits');
         assertEqual(node.gaps, 2);
@@ -643,7 +680,7 @@
       });
       it('le montant d\'une OPE se compare à la somme de ses lignes d\'export (deux financeurs) et se tolère à 0,50 € près', function () {
         const two = ((grist) => S().compute(input({
-          projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF', { Montant_attribue: grist, Bailleur: ['L', 1, 2] })],
+          projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF', { Montant_attribue: grist, Bailleur: ['L', 1, 2] })],
           rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS', { Montant_attribue: 1000 }), exp(2, 'Science et formation', 'OPE-SEF', 'IdEx', { Montant_attribue: 500 })]
         })));
         assertTrue(conforme(sole(two(1500))), '1000 + 500 = 1500 : conforme');
@@ -654,7 +691,7 @@
       // Antoine (07/12, 15:03) : « OPE-2024-0609 : 25 200 au Dashboard, 14 000 dans UB Invest, avec une coche verte ». La ligne OPE de Grist porte le TOTAL de l'OPE (l'import additionne toutes les lignes d'export de ce N° OPE,
       // tous dossiers et tous financeurs) ; un dossier ne voit que sa part. Deux dossiers citent la même OPE : 14 000 + 11 200 = 25 200.
       const sharedModel = (grist, otherPart) => S().compute(input({
-        projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] }), proj(2, 'Autre dossier', { Acronyme: 'AUT', Ligne_OPE: ['L', 1] })],
+        projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1] }), proj(2, 'Autre dossier', { Ligne_OPE: ['L', 1] })],
         lignes: [lg(1, 'OPE-PART', { Montant_attribue: grist })],
         rows: [exp(1, 'Science et formation', 'OPE-PART', 'InnovationS', { Montant_attribue: 14000 }), exp(2, 'Autre dossier', 'OPE-PART', 'InnovationS', { Montant_attribue: otherPart })]
       }));
@@ -673,7 +710,7 @@
         assertTrue(!conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier voit le même écart');
       });
       it('invariant : sur tous les jeux (nom × montant), la coche n\'existe que si le nom ET le montant concordent', function () {
-        const names = [['Science et formation', true], ['SCIENCE ET FORMATION', true], ['SEF', true], ['Science et formation Rencontre', false], ['Autre projet', false], ['Science', false]];
+        const names = [['Science et formation', true], ['SCIENCE ET FORMATION', true], ['SEF', false], ['Science et formation Rencontre', false], ['Autre projet', false], ['Science', false]];
         const amounts = [[4397, true], [4397.3, true], [4398, false], [555, false], [0, false], [43970, false]];
         const wrong = [];
         names.forEach(([name, sameName]) => amounts.forEach(([exported, sameAmount]) => {
@@ -697,7 +734,7 @@
       const near = nodeOf(model, 'Projet Alpha 2');
       assertEqual(near.status, 'probable');
       assertTrue(near.flags.has('confirm') && !near.flags.has('missing'));
-      assertEqual(near.project.label, 'PROJETAL', 'le projet proposé');
+      assertEqual(near.project.label, 'Projet Alpha', 'le projet proposé');
       assertEqual(model.counts.projects.probable, 1);
       // « C'est un nouveau projet » choisi dans l'import : le dossier est absent du Dashboard.
       const draft = JSON.stringify({ v: 1, edits: [], decisions: [['projet alpha 2', { mode: 'new' }]] });
@@ -746,7 +783,7 @@
       assertDeepEqual(names(S().filterTree(model, new Set(), 'gamma2')), ['Projet Gamma'], 'N° OPE (sans accents ni casse)');
       assertDeepEqual(names(S().filterTree(model, new Set(), 'idex')), ['Projet Alpha'], 'financeur');
       assertDeepEqual(names(S().filterTree(model, new Set(), 'sat')), ['Projet Beta'], 'programme de l\'export');
-      assertDeepEqual(names(S().filterTree(model, new Set(), 'PROJETBE')), ['Projet Beta'], 'projet de Grist');
+      assertDeepEqual(names(S().filterTree(model, new Set(), 'Projet Beta')), ['Projet Beta'], 'projet de Grist');
       const tree = S().filterTree(model, new Set(), 'epsilon');
       assertDeepEqual(tree.map(group => group.name), ['Programmation inconnue'], 'les programmes vides de résultat sont retirés');
     });
@@ -864,7 +901,7 @@
       mains.forEach(row => assertEqual(row.children.length, 7, 'chaque ligne de projet occupe les sept colonnes'));
       Array.from(table.querySelectorAll('tr.cg-prog')).forEach(row => assertEqual(Array.from(row.children).reduce((sum, cell) => sum + cell.colSpan, 0), 7, 'un programme aussi'));
       const gamma = table.querySelector('[data-cg-srow="projet gamma"]');
-      assertIncludes(norm(gamma.children[0].textContent), 'PROJETGA', 'à gauche : le projet de Grist');
+      assertIncludes(norm(gamma.children[0].textContent), 'Projet Gamma', 'à gauche : le projet de Grist');
       assertEqual(norm(gamma.children[3].textContent), 'Projet Gamma', 'à droite : le dossier de l\'export');
       assertEqual(norm(gamma.children[1].textContent).replace(/\s/g, ''), '1000', 'attribué côté Grist');
       assertEqual(norm(gamma.children[5].textContent).replace(/\s/g, ''), '4000', 'attribué côté UB Invest (quatre financements)');
@@ -898,7 +935,7 @@
       assertIncludes(ok.left, 'OPE-GAMMA'); assertIncludes(ok.left, 'bailleur : InnovationS'); assertIncludes(ok.right, 'InnovationS · CRB / SO'); assertEqual(ok.glyph, '✓');
       assertIncludes(absent.left, 'absente de Grist'); assertIncludes(absent.right, 'OPE-GAMMA2'); assertEqual(absent.glyph, '✕');
       assertIncludes(free.left, 'reliée à aucun projet'); assertIncludes(free.right, 'OPE-FREE'); assertEqual(free.glyph, '✕');
-      assertIncludes(other.left, 'portée par PROJETOR'); assertIncludes(other.right, 'OPE-RH'); assertEqual(other.glyph, '✕');
+      assertIncludes(other.left, 'portée par Projet Orphelin'); assertIncludes(other.right, 'OPE-RH'); assertEqual(other.glyph, '✕');
       click(stbl.querySelector('[data-cg-srow="projet gamma"]'));
       assertEqual(stbl.querySelectorAll('tr.cg-sd').length, 0, 'un second clic referme les deux côtés d\'un coup');
       assertEqual(group.querySelector('tr.cg-main').getAttribute('aria-expanded'), 'false');
@@ -1708,7 +1745,7 @@
         click(srow('projet beta'));
         await embedded('projet beta');
         const before = places(PROJETS());
-        assertEqual(before.left, 'PROJETBE', 'garde-fou : le point de départ est l\'acronyme de Beta');
+        assertEqual(before.left, 'Projet Beta', 'garde-fou : le point de départ est l\'acronyme de Beta');
         assertIncludes(before.importName, 'Projet Beta', 'garde-fou : la ligne d\'import montre le titre');
         window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
         try {
@@ -2109,7 +2146,7 @@
       assertIncludes(norm(opeRow.querySelector('.cg-rc').textContent), 'OPE-NEW', 'le financement d\'UB Invest est là, à droite');
       assertEqual(norm(opeRow.querySelector('.cg-lc').textContent), '—', 'rien en face, à gauche');
       const extra = norm(byId('cg-root').querySelector('#cg-h-extra').parentElement.textContent);
-      assertIncludes(extra, 'PROJETOR');
+      assertIncludes(extra, 'Projet Orphelin');
       assertIncludes(extra, 'OPE-ORPH, OPE-RH');
       assertIncludes(extra, 'ORPH');
       unloadPage();
@@ -2171,7 +2208,7 @@
   describe('Page Contrôle de gestion — vue « Structure » : jamais de coche verte sur un nom ou un montant différent', function () {
     const tables = (exportName, grist, exported) => ({
       Programmes: [{ id: 1, Programme: 'FARE' }], Structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], Grands_Programmes: [{ id: 1, Nom: 'InnovationS' }],
-      Projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })],
+      Projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1] })],
       Lignes_OPE: [lg(1, 'OPE-SEF', { Montant_attribue: grist, Attribue_2025: grist, totalCPConsomme: 0, Consomme_AE: 0 })],
       Import_Financements: [exp(1, exportName, 'OPE-SEF', 'InnovationS', { Montant_attribue: exported })]
     });
@@ -2195,7 +2232,7 @@
         unloadPage();
       });
     });
-    it('le cas d\'Antoine, nom ET montant différents : ≠ orange sur le projet et sur l\'OPE, pastille « Nom et montant », deux lignes dans le détail, puce « Nom ou montant différent » = 1', async function () {
+    it('le cas d\'Antoine, nom ET montant différents : ≠ orange sur le projet et sur l\'OPE, pastille « Acronyme et montant », deux lignes dans le détail, puce « Acronyme ou montant différent » = 1', async function () {
       await withLayout1100(async () => {
         await loadPage(tables('Science et formation Rencontre', 4397, 555));
         toStructureOpen();
@@ -2204,21 +2241,21 @@
         const got = glyphs();
         assertEqual(got.project, '≠', 'jamais ✓'); assertTrue(/is-warn/.test(got.projectTone) && !/is-ok/.test(got.projectTone), 'orange, pas vert : ' + got.projectTone);
         assertEqual(got.ope, '≠', 'la coche de l\'OPE non plus');
-        assertTrue(got.pills.includes('Nom et montant'), 'la pastille dit quoi : ' + got.pills.join(' | '));
+        assertTrue(got.pills.includes('Acronyme et montant'), 'la pastille dit quoi : ' + got.pills.join(' | '));
         const detail = norm(byId('cg-stbl').textContent);
-        assertIncludes(detail, 'Nom différent'); assertIncludes(detail, 'montant attribué');
+        assertIncludes(detail, 'Acronyme différent'); assertIncludes(detail, 'montant attribué');
         assertEqual(sChip('valeurs').querySelector('b').textContent, '1');
         click(sChip('valeurs'));
         assertDeepEqual(srows(), ['science et formation rencontre'], 'le filtre retient ce dossier');
         unloadPage();
       });
     });
-    it('un seul des deux écarts suffit : le nom seul, puis le montant seul, donnent chacun ≠ et la bonne pastille', async function () {
+    it('un seul des deux écarts suffit : l\'acronyme seul, puis le montant seul, donnent chacun ≠ et la bonne pastille', async function () {
       await withLayout1100(async () => {
         await loadPage(tables('Science et formation Rencontre', 4397, 4397));
         toStructureOpen(); click(srow('science et formation rencontre'));
         let got = glyphs();
-        assertEqual(got.project, '≠'); assertTrue(got.pills.includes('Nom différent'), got.pills.join(' | '));
+        assertEqual(got.project, '≠'); assertTrue(got.pills.includes('Acronyme différent'), got.pills.join(' | '));
         assertEqual(got.ope, '✓', 'le montant concorde : la coche de l\'OPE reste');
         unloadPage();
         await loadPage(tables('Science et formation', 4397, 555));
@@ -2226,6 +2263,34 @@
         got = glyphs();
         assertEqual(got.project, '≠'); assertTrue(got.pills.includes('Montant différent'), got.pills.join(' | '));
         assertEqual(got.ope, '≠');
+        unloadPage();
+      });
+    });
+
+    // Antoine (15:18) : trois lignes au même acronyme recopié en face de _DIPLOMES, _PORTRAIT, _RENCONTRE, toutes vertes. Elles sont maintenant en orange, « Acronyme identique », avec leur acronyme d'export proposé.
+    it('trois projets au même acronyme en face de trois dossiers : ≠ orange et « Acronyme identique » sur chaque ligne, le détail dit « à distinguer » et propose l\'acronyme du dossier', async function () {
+      await withLayout1100(async () => {
+        const names = ['_DIPLOMES', '_PORTRAIT', '_RENCONTRE'], amounts = [2775, 669, 555];
+        await loadPage({
+          Programmes: [{ id: 1, Programme: 'FARE' }], Structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], Grands_Programmes: [{ id: 1, Nom: 'InnovationS' }],
+          Projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE DE LEDUCATION ET FORMATION_', { Ligne_OPE: ['L', id] })),
+          Lignes_OPE: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id, { Montant_attribue: 4397, Attribue_2025: 4397, totalCPConsomme: 0, Consomme_AE: 0 })),
+          Import_Financements: names.map((suffix, index) => exp(index + 1, '2025_SCIENCE DE LEDUCATION ET FORMATION' + suffix, 'OPE-SCI' + (index + 1), 'InnovationS', { Montant_attribue: amounts[index] }))
+        });
+        toStructureOpen();
+        const rows = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main'));
+        assertEqual(rows.length, 3);
+        rows.forEach(row => {
+          const glyph = row.querySelector('td.cg-mid .cg-gl');
+          assertEqual(norm(glyph.textContent), '≠', 'jamais ✓ : ' + norm(row.textContent));
+          assertTrue(/is-warn/.test(glyph.className) && !/is-ok/.test(glyph.className), 'orange, pas vert');
+          assertTrue(Array.from(row.querySelectorAll('.cg-pill')).some(pill => /Acronyme (identique|et montant)/.test(norm(pill.textContent))), 'la pastille dit l\'acronyme : ' + norm(row.textContent));
+        });
+        click(rows[0]);
+        const detail = norm(byId('cg-stbl').textContent);
+        assertIncludes(detail, 'Acronyme identique, à distinguer');
+        assertIncludes(detail, 'Acronyme : « 2025_SCIENCE DE LEDUCATION ET FORMATION_DIPLOMES »', 'le bouton propose l\'acronyme du dossier');
+        assertEqual(sChip('valeurs').querySelector('b').textContent, '3', 'la puce compte les trois');
         unloadPage();
       });
     });

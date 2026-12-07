@@ -40,15 +40,16 @@
       const lignes = [{ id: 1, N_OPE: 'OPE-2023-0015', totalCPConsomme: 249748, Consomme_AE: 249748, Montant_attribue: 332000, Attribue_2022: 174000, Attribue_2023: 0, Attribue_2024: 18000, Attribue_2025: 66000, Attribue_2026: 74000 }];
       const projets = [p(1, 'TECHNICIEN', { Ligne_OPE: ['L', 1] })];
       const all = run(projets, lignes, { years: null });
-      assertEqual(all.kpi.att, 332000, 'le total de la ligne : 2022 compris (rangé dans « Sans année »)');
+      assertEqual(all.kpi.att, 332000, 'le total de la ligne : 2022 compris (2022 a sa propre puce)');
       assertEqual(all.kpi.cons, 249748);
       assertEqual(all.kpi.pct, '75 %');
       assertEqual(find(all, 'TECHNICIEN').att, 332000);
-      assertTrue(all.years.includes(L().NO_YEAR), 'la puce « Sans année » est proposée : elle porte l\'attribué hors 2023-2026');
+      assertTrue(all.years.includes(2022), 'la puce 2022 est proposée : l\'attribué 2022 est daté');
       assertEqual(run(projets, lignes, { years: [2026] }).kpi.att, 74000, 'une année choisie : l\'attribué de cette année');
+      assertEqual(run(projets, lignes, { years: [2022] }).kpi.att, 174000, '2022 : son attribué, il a bien une année');
       const rest = run(projets, lignes, { years: [L().NO_YEAR] });
-      assertEqual(rest.kpi.att, 174000, '« Sans année » : le reste de l\'attribué (2022)');
-      assertEqual(rest.kpi.cons, 249748, 'et le consommé cumulé de la ligne');
+      assertEqual(rest.kpi.att, 0, '« Sans année » ne garde plus rien d\'attribué : tout est daté');
+      assertEqual(rest.kpi.cons, 249748, '« Sans année » : le consommé cumulé de la ligne, qu\'UB Invest ne date pas');
       assertEqual(build(projets, lignes).projects[0].opes[0].budget, 332000, 'alertes : même total que le Dashboard');
     });
 
@@ -113,14 +114,15 @@
       assertDeepEqual(plain.projects[0].actions, ['Action 1']);
     });
 
-    it('par année : Attribue_2023…2026 de la ligne, pas les colonnes budget saisies ; le reste (2022, après 2026) est dans « Sans année » mais compte dans le total', function () {
+    it('par année : Attribue_2022…2030 de la ligne, pas les colonnes budget saisies ; seul le reste qu\'aucune année ne porte est dans « Sans année » et compte dans le total', function () {
       const lignes = [{ id: 1, N_OPE: 'OPE-1', totalCPConsomme: 0, Montant_attribue: 600000, Attribue_2022: 50000, Attribue_2024: 100000, Attribue_2026: 300000 }];
       const projets = [p(1, 'A', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 999, c2024_M10_Fonctionnement: 999 })];
       const data = build(projets, lignes);
       assertEqual(data.projects[0].att[2024], 100000);
       assertEqual(data.projects[0].att[2026], 300000);
       assertEqual(data.projects[0].att[2023], 0);
-      assertEqual(data.projects[0].att[L().NO_YEAR], 200000, '600 000 − (100 000 + 300 000) : 2022 et le reste, hors des années du tableau');
+      assertEqual(data.projects[0].att[2022], 50000, '2022 a sa propre année');
+      assertEqual(data.projects[0].att[L().NO_YEAR], 150000, '600 000 − (50 000 + 100 000 + 300 000) : le reste qu\'aucune année ne porte');
       assertEqual(data.projects[0].opes[0].budget, 600000, 'le total tous exercices vient de Montant_attribue');
       assertEqual(data.projects[0].opes[0].typed.budget, 1998, 'le saisi reste disponible pour le contrôle');
       assertEqual(data.projects[0].opes[0].attSource, 'ope');

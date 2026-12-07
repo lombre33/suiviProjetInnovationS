@@ -4,13 +4,13 @@
  * Maquette validée par Antoine le 10/11/2026 : deux graphiques à détail progressif en haut, un volet par programme (replié par
  * défaut) qui contient ses projets (attribué, consommé, statut modifiable), un volet « Dépenses » sous chaque projet (export FD02).
  *
- * Jeu de données (posé par load()), bilan 2023-2026 :
+ * Jeu de données (posé par load()), bilan 2022-2030 (puces d'année : 2027-2030 décochées par défaut) :
  *   Programmes 1 FARE, 2 CTO Innovation.
  *   Lignes OPE 1 « OPE 001 » (CP total 1 200), 2 « OPE002 » (0), 3 « ope003 » (CP total 400).
  *   Projets 10 ALPHA (FARE, en cours, OPE 1 ; attribué 2024 = 1 000 + 500, 2025 = 2 000) · 11 BETA (FARE, Brouillon, OPE 2 ; attribué 2026 = 3 000)
  *           12 GAMMA (CTO Innovation, sans statut, OPE 3 ; attribué 2023 = 800) · 13 DELTA (sans programme, sans montant, sans OPE).
  *   Dépenses (Depenses_OPE) : 2024 « OPE001 » CP 300 / AE 500 (ALPHA) · 2025 « OPE 001 » CP 200 / AE 200 (ALPHA) · 2024 « OPE003 » CP 100 / AE 100 (GAMMA)
- *           2024 « XXXX99 » CP 50 / AE 60 (aucun projet) · 2027 « OPE001 » CP 70 / AE 70 (hors 2023-2026).
+ *           2024 « XXXX99 » CP 50 / AE 60 (aucun projet) · 2031 « OPE001 » CP 70 / AE 70 (hors 2022-2030).
  *   Donc : ALPHA consomme 500 CP (300 en 2024 + 200 en 2025) et 630 CP « sans année » (1 200 − 500 − 70), GAMMA 100 CP + 300 « sans année ».
  */
 (function () {
@@ -43,7 +43,7 @@
     { id: 2, Exercice: 2025, Code_operation: 'OPE 001', Fournisseur: 'ZETA', Libelle_objet: 'Prestation', Num_EJ: '4500002', Etat: 'Validé', Date_creation: UTC(2025, 2, 3), AE_consomme: 200, CP_consomme: 200 },
     { id: 3, Exercice: 2024, Code_operation: 'OPE003', Fournisseur: 'OMEGA', Libelle_objet: 'Mission', Date_creation: UTC(2024, 9, 1), AE_consomme: 100, CP_consomme: 100 },
     { id: 4, Exercice: 2024, Code_operation: 'XXXX99', Fournisseur: 'ORPHELIN', Libelle_objet: 'Dépense sans projet', Date_creation: UTC(2024, 1, 1), AE_consomme: 60, CP_consomme: 50 },
-    { id: 5, Exercice: 2027, Code_operation: 'OPE001', Fournisseur: 'FUTUR', Libelle_objet: 'Hors bilan', Date_creation: UTC(2027, 1, 1), AE_consomme: 70, CP_consomme: 70 }
+    { id: 5, Exercice: 2031, Code_operation: 'OPE001', Fournisseur: 'FUTUR', Libelle_objet: 'Hors bilan', Date_creation: UTC(2031, 1, 1), AE_consomme: 70, CP_consomme: 70 }
   ];
 
   const columnar = (rows, columns) => {
@@ -164,7 +164,7 @@
       assertEqual(off.diffCP, 0);
     });
 
-    it('une dépense sans ligne OPE de projet va dans « Sans projet rattaché » ; un exercice hors 2023-2026 n\'est compté nulle part mais signalé', function () {
+    it('une dépense sans ligne OPE de projet va dans « Sans projet rattaché » ; un exercice hors 2022-2030 n\'est compté nulle part mais signalé', function () {
       const ds = dataset();
       assertDeepEqual(ds.orphans.map(e => e.fournisseur), ['ORPHELIN']);
       assertEqual(ds.outOfRange.count, 1);
@@ -205,10 +205,11 @@
 
   // ===========================================================================================================
   describe('Dashboard — calculs : filtres, totaux, graphiques', function () {
-    it('par défaut : toutes les années 2023-2026 + « Sans année », mesure CP, totaux de tous les projets', function () {
+    it('par défaut : une puce par année de 2022 à 2030 + « Sans année », cochées sauf les années à venir (2027-2030), mesure CP, totaux de tous les projets', function () {
       const m = L().compute(dataset(), {});
-      assertDeepEqual(m.years, [2023, 2024, 2025, 2026, 0]);
-      assertDeepEqual(m.selYears, [2023, 2024, 2025, 2026, 0]);
+      assertDeepEqual(m.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 0]);
+      assertDeepEqual(m.selYears, [2022, 2023, 2024, 2025, 2026, 0], 'les années à venir sont décochées par défaut');
+      assertDeepEqual(m.defaultYears, [2022, 2023, 2024, 2025, 2026, 0]);
       assertTrue(m.allYears);
       assertEqual(m.measure, 'CP');
       assertEqual(m.kpi.att, 7300, '1 500 + 2 000 + 3 000 + 800');
@@ -220,7 +221,7 @@
 
     it('mesure AE : consommé = Total AE, et plus de « Sans année » (pas de reliquat AE)', function () {
       const m = L().compute(dataset(), { measure: 'AE' });
-      assertDeepEqual(m.years, [2023, 2024, 2025, 2026]);
+      assertDeepEqual(m.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
       assertEqual(m.kpi.cons, 800, 'ALPHA 500+200, GAMMA 100');
       assertEqual(L().compute(dataset(), { measure: 'inconnue' }).measure, 'CP', 'une mesure inconnue retombe sur CP');
     });
@@ -241,6 +242,49 @@
       assertEqual(m.kpi.cons, 930);
       assertEqual(m.groups.find(g => g.programme === 'FARE').projects[0].undetailed, 630);
       assertEqual(L().compute(dataset(), { years: [2024] }).groups[1].projects[0].undetailed, 0, 'pas de reliquat quand « Sans année » n\'est pas choisie');
+    });
+
+    // 07/12/2026 (Antoine, captures à l'appui : « comment on peut être « sans année » ? et pourquoi, en la désactivant, je n'ai plus de consommé ? » ; « l'attribué 2022, il a une année ») : une puce par année du programme
+    // (2022 à 2030, les années à venir décochées par défaut) ; l'attribué 2022 est daté ; « Sans année » ne garde que ce qu'UB Invest ne date vraiment pas (consommé cumulé, attribué non réparti) et, décochée, DIT ce
+    // qu'elle met de côté (`hiddenNoYear`) au lieu d'afficher un 0 muet.
+    describe('années : une puce par année du programme, « Sans année » seulement pour ce qui n\'a aucune date, jamais un consommé perdu sans le dire', function () {
+      const ligne1 = extra => [Object.assign({ id: 1, N_OPE: 'OPE 001', totalCPConsomme: 1200, Montant_attribue: 10000, Attribue_2022: 4000, Attribue_2024: 5000 }, extra)].concat(LIGNES.slice(1));
+      it('l\'attribué 2022 a son année (il n\'est plus rangé « Sans année ») ; ce que les années ne répartissent pas reste « Sans année »', function () {
+        const alpha = project(dataset({ lignes: ligne1() }), 'ALPHA');
+        assertEqual(alpha.att[2022], 4000, 'attribué 2022 sur la ligne OPE : année 2022');
+        assertEqual(alpha.att[2024], 5000);
+        assertEqual(alpha.att[0], 1000, '10 000 attribués − 9 000 répartis par année : le reste n\'a aucune date');
+        assertEqual(project(dataset({ lignes: ligne1({ Attribue_2024: 6000 }) }), 'ALPHA').att[0], 0, 'tout est réparti par année : plus rien « sans année »');
+      });
+      it('une puce par année de 2022 à 2030 même sans donnée ; « Sans année » seulement s\'il reste un montant sans date', function () {
+        const full = L().compute(dataset({ lignes: ligne1() }), {});
+        assertDeepEqual(full.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 0]);
+        const none = L().compute(dataset({ lignes: ligne1({ Attribue_2024: 6000, totalCPConsomme: 0 }), depenses: [] }), {});
+        assertDeepEqual(none.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030], 'rien sans date : la puce « Sans année » disparaît');
+      });
+      it('les années à venir sont décochées : elles ne comptent dans aucun total tant qu\'on ne les coche pas, et se cochent une à une', function () {
+        const ds = dataset({ projets: PROJETS.concat([{ id: 14, Acronyme: 'FUTUR', Projet: 'Projet futur', Programme: 1, Statut_operationnel_projet: 'en cours', c2028_M10_Fonctionnement: 7000 }]) });
+        const byDefault = L().compute(ds, {}), withFuture = L().compute(ds, { years: byDefault.defaultYears.concat([2028]) });
+        assertEqual(withFuture.kpi.att - byDefault.kpi.att, 7000, '2028 cochée : son attribué s\'ajoute');
+        assertTrue(!byDefault.selYears.includes(2028) && withFuture.selYears.includes(2028));
+        assertTrue(withFuture.allYears, 'les années du bilan sont toutes là : les projets sans montant restent listés');
+      });
+      it('général : décocher une année datée ne retire jamais le consommé sans année ; décocher « Sans année » met de côté exactement ce que `hiddenNoYear` annonce (consommé et attribué, à l\'euro près)', function () {
+        [dataset(), dataset({ lignes: ligne1() })].forEach((ds, index) => {
+          const all = L().compute(ds, {}), dated = all.defaultYears.filter(year => year !== 0);
+          assertEqual(all.hiddenNoYear, null, 'cochée : rien de caché');
+          assertTrue(all.kpi.cons > 0, 'garde-fou : il y a du consommé');
+          const withoutNoYear = L().compute(ds, { years: dated });
+          assertTrue(!!withoutNoYear.hiddenNoYear, `jeu ${index} : décochée, la page le dit`);
+          assertEqual(withoutNoYear.hiddenNoYear.cons, all.kpi.cons - withoutNoYear.kpi.cons, `jeu ${index} : le consommé mis de côté = la baisse du total`);
+          assertEqual(withoutNoYear.hiddenNoYear.att, all.kpi.att - withoutNoYear.kpi.att, `jeu ${index} : l'attribué mis de côté = la baisse du total`);
+          dated.forEach(year => {
+            const m = L().compute(ds, { years: all.defaultYears.filter(other => other !== year) });
+            assertEqual(m.hiddenNoYear, null, `année ${year} décochée : « Sans année » reste comptée, rien de caché`);
+            assertEqual(m.kpi.cons, all.kpi.cons - L().compute(ds, { years: [year] }).kpi.cons, `année ${year} décochée : seul son consommé sort du total`);
+          });
+        });
+      });
     });
 
     it('filtres : programme, statut, recherche (accents et casse ignorés) ; les trois se combinent', function () {
@@ -277,7 +321,7 @@
       assertEqual(L().compute(ds, { years: [2024] }).orphans.expenses.length, 1);
     });
 
-    it('hors 2023-2026 : signalé avec son total dans la mesure choisie', function () {
+    it('hors 2022-2030 : signalé avec son total dans la mesure choisie', function () {
       const m = L().compute(dataset(), {});
       assertEqual(m.outOfRange.count, 1);
       assertEqual(L().compute(dataset({ depenses: DEPENSES.slice(0, 4) }), {}).outOfRange, null);
@@ -338,9 +382,13 @@
       assertDeepEqual(L().drillState(base, 'year', 2025).years, [2025]);
       assertDeepEqual(L().drillState(base, 'programme', 'FARE').programmes, ['FARE']);
       assertEqual(L().drillState(L().drillState(base, 'year', 2025), 'year', null).years, null);
-      assertDeepEqual(L().toggleYear({ years: null }, 2024, [2023, 2024, 2025, 2026]), [2023, 2025, 2026]);
-      assertEqual(L().toggleYear({ years: [2023, 2025, 2026] }, 2024, [2023, 2024, 2025, 2026]), null, 'toutes recochées : retour à « toutes »');
-      assertEqual(L().toggleYear({ years: [2024] }, 2024, [2023, 2024, 2025, 2026]), null, 'la dernière ne se décoche pas : retour à « toutes »');
+      const available = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030], defaults = [2022, 2023, 2024, 2025, 2026];
+      assertDeepEqual(L().toggleYear({ years: null }, 2024, available, defaults), [2022, 2023, 2025, 2026]);
+      assertEqual(L().toggleYear({ years: [2022, 2023, 2025, 2026] }, 2024, available, defaults), null, 'les années par défaut recochées : retour au choix par défaut');
+      assertEqual(L().toggleYear({ years: [2024] }, 2024, available, defaults), null, 'la dernière ne se décoche pas : retour au choix par défaut');
+      assertDeepEqual(L().toggleYear({ years: null }, 2028, available, defaults), [2022, 2023, 2024, 2025, 2026, 2028], 'cocher une année à venir l\'ajoute au choix par défaut');
+      assertEqual(L().toggleYear({ years: [2022, 2023, 2024, 2025, 2026, 2028] }, 2028, available, defaults), null, 'la décocher ramène au choix par défaut');
+      assertDeepEqual(L().toggleYear({ years: null }, 2024, [2023, 2024, 2025, 2026]), [2023, 2025, 2026], 'sans choix par défaut donné : toutes les années disponibles');
     });
 
     it('formats : montants en euros sans centimes, k€ / M€ pour les graphiques, pourcentages', function () {
@@ -427,7 +475,9 @@
   describe('Dashboard — page : ouverture, volets, dépenses', function () {
     it('à l\'ouverture : toutes les années actives, CP actif, volets replies, totaux affichés', async function () {
       await load();
-      assertDeepEqual(yearsOn(), ['2023', '2024', '2025', '2026', '0']);
+      assertDeepEqual(yearsOn(), ['2022', '2023', '2024', '2025', '2026', '0']);
+      assertDeepEqual(Array.from(view().querySelectorAll('[data-db-year]')).map(btn => btn.dataset.dbYear), ['2022', '2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030', '0'], 'une puce par année du programme, les années à venir comprises');
+      ['2027', '2028', '2029', '2030'].forEach(year => assertEqual(yearBtn(year).getAttribute('aria-pressed'), 'false', `${year} : décochée par défaut`));
       assertEqual(view().querySelector('[data-db-measure="CP"]').getAttribute('aria-pressed'), 'true');
       assertEqual(view().querySelector('[data-db-measure="AE"]').getAttribute('aria-pressed'), 'false');
       assertDeepEqual(volNames(), ['CTO Innovation', 'FARE', 'Sans programme']);
@@ -547,7 +597,7 @@
     it('les dépenses affichées suivent les années choisies', async function () {
       await load();
       click(yearBtn(2025));
-      click(yearBtn(2023)); click(yearBtn(2026)); click(yearBtn(0));
+      click(yearBtn(2022)); click(yearBtn(2023)); click(yearBtn(2026)); click(yearBtn(0));
       assertDeepEqual(yearsOn(), ['2024']);
       click(head('FARE'));
       assertEqual(prow('ALPHA').querySelector('.db-n').textContent, '1');
@@ -564,9 +614,9 @@
       unload();
     });
 
-    it('note de bas de page : exercice hors 2023-2026 non compté', async function () {
+    it('note de bas de page : exercice hors 2022-2030 non compté', async function () {
       await load();
-      assertIncludes(norm(list().querySelector('.db-foot').textContent), '1 dépense d\'un exercice hors 2023-2026');
+      assertIncludes(norm(list().querySelector('.db-foot').textContent), '1 dépense d\'un exercice hors 2022-2030');
       assertIncludes(norm(list().querySelector('.db-foot').textContent), '70 € CP');
       unload();
     });
@@ -620,11 +670,11 @@
     it('désactiver une année met les totaux et la liste à jour ; recocher toutes les années revient à « toutes »', async function () {
       await load();
       click(yearBtn(2023)); click(yearBtn(0));
-      assertDeepEqual(yearsOn(), ['2024', '2025', '2026']);
+      assertDeepEqual(yearsOn(), ['2022', '2024', '2025', '2026']);
       assertEqual(norm(kpi().att), '6 500 €', 'sans les 800 € de 2023');
       assertEqual(norm(kpi().cons), '600 €');
       click(yearBtn(2023)); click(yearBtn(0));
-      assertDeepEqual(yearsOn(), ['2023', '2024', '2025', '2026', '0']);
+      assertDeepEqual(yearsOn(), ['2022', '2023', '2024', '2025', '2026', '0']);
       assertEqual(P().state.years, null);
       unload();
     });
@@ -885,7 +935,7 @@
       await P().savePreferences();
       const update = prefsUpdates().slice(-1)[0];
       assertEqual(update.id, 1, 'la ligne partagée avec les autres pages');
-      assertEqual(update.fields.Dash_annees, '2024,2025,2026');
+      assertEqual(update.fields.Dash_annees, '2022,2024,2025,2026');
       assertEqual(update.fields.Dash_mesure, 'AE');
       assertEqual(update.fields.Dash_graphiques, '1', 'graphiques ouverts');
       assertEqual(update.fields.Dash_programmes, '["Plateau A, B","FARE"]', 'un libellé avec virgule est écrit en JSON, jamais coupé');

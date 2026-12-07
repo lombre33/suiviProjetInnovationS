@@ -39,7 +39,11 @@
 (function (global) {
   'use strict';
 
-  const YEARS = [2023, 2024, 2025, 2026];
+  // Années du Dashboard : une puce par année du programme, de 2022 (premier attribué d'UB Invest) à 2030 (fin du programme, Antoine 07/12/2026 : « prévoir dès à présent les années manquantes, décochées par défaut »).
+  // Les années à venir (2027-2030) sont affichées mais décochées tant que personne ne les coche ; « Sans année » ne s'affiche que s'il reste un montant sans date.
+  const YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
+  const FUTURE_YEARS = [2027, 2028, 2029, 2030];
+  const DEFAULT_YEARS = YEARS.filter(year => !FUTURE_YEARS.includes(year));
   const NO_YEAR = 0;
   const NO_YEAR_LABEL = 'Sans année';
   const NO_PROGRAMME = 'Sans programme';
@@ -148,7 +152,7 @@
   }
   // Montants de l'import UB Invest portés par une ligne OPE (30/11/2026) : `Montant_attribue` (attribué AE, toutes années) et `Attribue_2022…2026`,
   // `Bailleur` (ChoiceList notée par l'import). Colonnes créées par l'import : absentes tant qu'il n'a pas écrit, d'où `hasAttAE` / `attYears`.
-  const OPE_YEARS = [2022, 2023, 2024, 2025, 2026];
+  const OPE_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'import écrit une colonne Attribue_AAAA (le contrôle de gestion et le détail par financeur s'en tiennent là)
   // Bailleur d'une OPE d'après ses lignes `Lignes_OPE.Bailleur` (l'import le note là, 30/11/2026 : on ne lit plus `Projets.Bailleur` pour un projet importé) ;
   // '' tant qu'aucune ligne n'en porte (projet pas encore importé : repli sur Projets). Une OPE à plusieurs financeurs reste une seule ligne, aux montants
   // additionnés : si InnovationS en fait partie elle compte côté InnovationS (la part Idex ne peut pas être séparée), sinon c'est le premier financeur.
@@ -166,7 +170,7 @@
   }
   function lineInfo(line) {
     const attYears = {};
-    OPE_YEARS.forEach(year => { attYears[year] = num(line[`Attribue_${year}`]); });
+    YEARS.forEach(year => { attYears[year] = num(line[`Attribue_${year}`]); }); // une année sans colonne vaut 0
     const attAE = num(line.Montant_attribue);
     return {
       id: line.id, key: opeKey(line.N_OPE), code: text(line.N_OPE), libelle: text(line.N_OPE_LibelleOperation), CP: lineCP(line), AE: num(line.Consomme_AE),
@@ -397,7 +401,7 @@
         mine.forEach(line => seen.add(line.id));
         const att = {};
         YEARS.forEach(year => { att[year] = mine.reduce((sum, line) => sum + (line.attYears[year] || 0), 0); });
-        // Le reste de l'attribué de la ligne, hors 2023-2026 (2022 et avant, ou après 2026) : rangé dans « Sans année », comme le consommé cumulé de la ligne. Sans lui, un projet
+        // Le reste de l'attribué de la ligne que les années 2022-2030 ne portent pas : rangé dans « Sans année », comme le consommé cumulé de la ligne. Sans lui, un projet
         // qui a reçu 174 000 € en 2022 sur 332 000 € affichait 158 000 € attribués pour 249 748 € consommés : 158 % au lieu de 75 % (Antoine, 04/12/2026).
         att[NO_YEAR] = mine.reduce((sum, line) => sum + Math.max(0, line.attAE - YEARS.reduce((total, year) => total + (line.attYears[year] || 0), 0)), 0);
         entry.att = att;
@@ -582,9 +586,10 @@
     const measure = MEASURES.includes(state.measure) ? state.measure : 'CP';
     const hasNoYear = dataset.projects.some(project => project.cons[measure][NO_YEAR] > 0 || project.att[NO_YEAR] > 0);
     const availableYears = hasNoYear ? YEARS.concat([NO_YEAR]) : YEARS.slice();
+    const defaultYears = hasNoYear ? DEFAULT_YEARS.concat([NO_YEAR]) : DEFAULT_YEARS.slice(); // le choix quand personne n'a rien décoché : tout sauf les années à venir
     const picked = Array.isArray(state.years) ? state.years.filter(year => availableYears.includes(year)) : [];
-    const selYears = picked.length ? picked : availableYears;
-    const allYears = selYears.length === availableYears.length;
+    const selYears = picked.length ? picked : defaultYears;
+    const allYears = defaultYears.every(year => selYears.includes(year)); // toutes les années du bilan (les années à venir sont en plus) : un projet sans montant reste listé
     const query = fold(state.search);
 
     // Bailleurs comptés (OPE par OPE) : InnovationS par défaut, Idex à la demande ; jamais aucun (les deux décochés = InnovationS).
@@ -613,9 +618,12 @@
     const rows = [];
     const perProject = [];
     let hiddenByBailleur = 0;
+    // Ce que « Sans année » décoché met de côté (Antoine, 07/12/2026 : « en désactivant sans année je n'ai plus de consommé ») : jamais un 0 muet, on le dit.
+    const hiddenNoYear = { att: 0, cons: 0 };
     dataset.projects.filter(passes).forEach(project => {
       const view = viewOf(project);
       if (!view) { hiddenByBailleur += 1; return; }
+      if (!selYears.includes(NO_YEAR)) { hiddenNoYear.att += view.att[NO_YEAR] || 0; hiddenNoYear.cons += view.cons[measure][NO_YEAR] || 0; }
       const mine = selYears.map(year => ({ project, programme: project.programme, year, att: view.att[year] || 0, cons: view.cons[measure][year] || 0 }));
       const total = sumRows(mine);
       // Quand toutes les années sont choisies, un projet sans montant reste listé (statut à renseigner) ; sinon il disparaît.
@@ -778,7 +786,7 @@
     const noProjectFilter = !state.programmes.length && !state.statuts.length && !query;
 
     return {
-      measure, years: availableYears, selYears, allYears, rows,
+      measure, years: availableYears, defaultYears, selYears, allYears, hiddenNoYear: hiddenNoYear.att + hiddenNoYear.cons > 0 ? hiddenNoYear : null, rows,
       kpi: { att: total.att, cons: total.cons, pct: pctText(total.cons, total.att), pctN: pctN(total.cons, total.att), reste: Math.max(0, total.att - total.cons), over: total.dated > total.att },
       chartA: chart(['year', 'programme'], 'Années'), chartB: chart(['programme', 'year'], 'Programmes'),
       groups, axeGroups: dataset.axeAvailable ? axeGroups : [], groupBy: dataset.axeAvailable && state.groupBy !== 'programme' ? 'axe' : 'programme', axeAvailable: !!dataset.axeAvailable,
@@ -821,14 +829,15 @@
     return next;
   }
   // Bascule d'une année dans le bandeau : null (= toutes) quand les cases sont à nouveau toutes cochées ; jamais « aucune ».
-  function toggleYear(state, year, availableYears) {
-    const current = Array.isArray(state.years) && state.years.length ? state.years.filter(y => availableYears.includes(y)) : availableYears.slice();
-    const next = current.includes(year) ? current.filter(y => y !== year) : current.concat([year]).sort((a, b) => a - b);
-    return next.length === 0 || next.length === availableYears.length ? null : next;
+  function toggleYear(state, year, availableYears, defaultYears) {
+    const base = defaultYears || availableYears;
+    const current = Array.isArray(state.years) && state.years.length ? state.years.filter(y => availableYears.includes(y)) : base.slice();
+    const next = current.includes(year) ? current.filter(y => y !== year) : current.concat([year]).sort((a, b) => (a === NO_YEAR ? 1 : b === NO_YEAR ? -1 : a - b));
+    return next.length === 0 || (next.length === base.length && base.every(y => next.includes(y))) ? null : next;
   }
 
   global.DashboardLogic = {
-    YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
+    YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
     eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList

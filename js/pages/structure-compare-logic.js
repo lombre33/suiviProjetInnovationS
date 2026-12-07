@@ -38,7 +38,7 @@
     { key: 'missing', label: 'Projets absents du Dashboard', help: 'Dossiers de l\'export UB Invest sans projet correspondant dans Grist : l\'import les créerait.', tone: 'bad' },
     { key: 'confirm', label: 'Projets à confirmer', help: 'Rapprochement probable ou ambigu : le projet de Grist n\'est pas encore choisi avec certitude (à confirmer dans l\'import).', tone: 'warn' },
     { key: 'programme', label: 'Programme différent', help: 'Programme de l\'export inconnu de Grist, ou différent de celui du projet retrouvé.', tone: 'warn' },
-    { key: 'valeurs', label: 'Nom ou montant différent', help: 'Dossier retrouvé dans Grist (par son N° OPE), mais son nom n\'est pas celui de l\'export, ou le montant attribué d\'une de ses OPE n\'est pas celui d\'UB Invest : jamais un « conforme ».', tone: 'warn' },
+    { key: 'valeurs', label: 'Acronyme ou montant différent', help: 'Dossier retrouvé dans Grist (par son N° OPE), mais l\'acronyme du projet n\'est pas le nom de l\'export (ou le même acronyme sert à plusieurs projets), ou le montant attribué d\'une de ses OPE n\'est pas celui d\'UB Invest : jamais un « conforme ».', tone: 'warn' },
     { key: 'todo', label: 'À régler dans l\'import', help: 'Dossiers que la review de l\'import garde en « À régler » (case rouge ou orange, rapprochement à confirmer, ligne de Grist à vérifier) : à traiter dans l\'import avant « Écrire ».', tone: 'warn' },
     { key: 'finMissing', label: 'Financements manquants', help: 'N° OPE de l\'export absent de Lignes_OPE, relié à aucun projet de la famille ou à un autre projet, ou financeur non noté sur la ligne OPE.', tone: 'bad' },
     { key: 'finExtra', label: 'Financements en trop', help: 'N° OPE ou financeur noté dans Grist pour ce projet que l\'export UB Invest ne cite pas.', tone: 'warn' }
@@ -128,6 +128,7 @@
         // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
         imp: importOf(row),
         planned: row.decision && row.decision.action === 'create' && row.decision.confirmed ? ((draftChoices.get(row.key) || {}).mode === 'new' ? 'chosen' : 'default') : '',
+        acrEdited: !!(row.cells && row.cells.acr && row.cells.acr.edited), acrValue: row.cells && row.cells.acr && row.cells.acr.edited ? text(row.cells.acr.v) : '',
         progEdited: !!(row.cells && row.cells.prog && row.cells.prog.edited), progValue: row.cells && row.cells.prog && row.cells.prog.edited ? text(row.cells.prog.v) : '', progCell: row.key + '|prog'
       };
       // Programme : inconnu de Grist, ou différent de celui du projet retrouvé. Deux échelles (Antoine, 07/12/2026) : 1) le projet est-il dans le bon programme de Grist ? (`different`) ;
@@ -248,9 +249,10 @@
       node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) || !wanted.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
     });
 
-    // Nom et montants (Antoine, 07/12/2026 : « rien ne correspond, le nom n'est pas le même, le budget n'est pas le même, et ça apparaît vert ») : un dossier retrouvé par son N° OPE n'est « conforme » que si son NOM
-    // est celui de l'export (titre ou acronyme du projet de Grist, à la casse et aux accents près) ET si le montant attribué de chacune de ses OPE est celui d'UB Invest. Sinon c'est un écart (jamais un ✓).
-    // Une OPE absente, à relier, d'un autre projet ou en trop a déjà son propre écart : seuls les N° OPE reliés au projet (`ok`) sont comparés, le montant n'est donc jamais dit deux fois.
+    // Acronyme et montants (Antoine, 07/12/2026 : « rien ne correspond, le nom n'est pas le même, le budget n'est pas le même, et ça apparaît vert » ; 15:19 : « quand je dis nom, par abus de langage, on parle de
+    // l'acronyme ») : un dossier retrouvé par son N° OPE n'est « conforme » que si l'ACRONYME du projet de Grist est le nom de l'export (casse, accents et espaces près ; à défaut d'acronyme, le titre, comme à l'écran)
+    // ET si le montant attribué de chacune de ses OPE est celui d'UB Invest. Sinon c'est un écart (jamais un ✓). Une OPE absente, à relier, d'un autre projet ou en trop a déjà son propre écart : seuls les N° OPE reliés
+    // au projet (`ok`) sont comparés, le montant n'est donc jamais dit deux fois.
     // Le montant d'une ligne OPE de Grist est celui que l'import écrit (ImportHistoriqueLogic.aggregateOpe) : la SOMME de toutes les lignes d'export qui portent ce N° OPE, tous financeurs ET tous dossiers confondus.
     // Un dossier d'export ne voit que sa part : une OPE citée par plusieurs dossiers (« partagée ») a donc, chez chacun, moins que le total de Grist, sans que rien soit faux (Antoine, 07/12/2026 : « 25 200 d'un
     // côté, 14 000 de l'autre, avec une coche verte »). On compare donc le total de Grist au total d'UB Invest (ce dossier + les autres), et on dit toujours de quoi il se compose.
@@ -265,13 +267,24 @@
       node.nameGap = null; node.amountGaps = [];
       if (!node.project || node.status !== 'found') return;
       const raw = byId.get(Number(node.project.id)) || {}, exportName = IH.normalize(node.name);
-      if (exportName && raw.nName && exportName !== raw.nName && !(raw.nAcr && exportName === raw.nAcr)) node.nameGap = { g: node.project.name || node.project.label, e: node.name };
+      node.gristName = raw.nAcr || raw.nName || '';
+      if (exportName && node.gristName && exportName !== node.gristName) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
       node.opes.forEach(ope => {
         ope.amountGap = null;
         if (ope.state !== 'ok' || !ope.key || !ope.grist || Math.abs(ope.grist.att - ope.total) <= AMOUNT_TOLERANCE) return;
         ope.amountGap = { g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others };
         node.amountGaps.push({ code: ope.code, g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others, shared: ope.others.length > 0 });
       });
+    });
+
+    // Un même acronyme sur plusieurs projets de Grist (Antoine, 07/12/2026, trois lignes « 2025_SCIENCE DE LEDUCATION ET FORMATION_ » en face de trois dossiers _DIPLOMES, _PORTRAIT, _RENCONTRE) : ce ne sont pas des doublons,
+    // ils portent seulement le même acronyme recopié. Chacun est signalé « Acronyme identique, à distinguer » avec, pour correctif, l'acronyme de son propre dossier d'export.
+    const byAcronym = new Map();
+    nodes.forEach(node => { if (node.project && node.status === 'found' && node.gristName) { const list = byAcronym.get(node.gristName) || new Map(); list.set(Number(node.project.id), node.project.label); byAcronym.set(node.gristName, list); } });
+    nodes.forEach(node => {
+      if (!node.nameGap) return;
+      const group = byAcronym.get(node.gristName);
+      if (group && group.size > 1) node.nameGap.identical = Array.from(group.entries()).filter(([id]) => id !== Number(node.project.id)).map(([id, label]) => ({ id, label }));
     });
 
     // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
@@ -320,8 +333,13 @@
           ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
           : 'Même programme, seule l\'écriture diffère (majuscules, accents…). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; ne rien faire est possible : rien n\'est faux dans les données.', !!gap.keep);
       } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire` : '');
-      // Nom ou montant différent : le correctif est un choix dans l'import (la case « Projet » ou « Attribué » du dossier, orange tant que les deux valeurs diffèrent) ; rien n'est écrit sans « Écrire ».
-      if (node.nameGap) add('nom', 'choice', `Garder « ${node.nameGap.g} » ou prendre « ${node.nameGap.e} »`, 'Dans l\'import : la case « Projet » de ce dossier (le nom de Grist ou celui de l\'export), puis « Écrire ». Tant que les deux noms diffèrent, le dossier n\'est jamais « conforme ».');
+      // Acronyme ou montant différent : le correctif est un choix dans l'import (la case « Acronyme » ou « Attribué » du dossier, orange tant que les deux valeurs diffèrent) ; rien n'est écrit sans « Écrire ».
+      if (node.nameGap) {
+        const alike = node.nameGap.identical.length, take = IH.normalize(node.acrValue) === IH.normalize(node.name);
+        add('nom', 'choice', alike ? `Distinguer : « ${node.nameGap.e} » comme acronyme` : `Prendre « ${node.nameGap.e} » comme acronyme`,
+          `Dans l'import : la case « Acronyme » de ce dossier, puis « Écrire ». Tant que l'acronyme de Grist n'est pas le nom de l'export, le dossier n'est jamais « conforme ».${alike ? ` Le même acronyme sert à ${alike} autre${alike > 1 ? 's' : ''} projet${alike > 1 ? 's' : ''} de Grist : ce ne sont pas des doublons, il faut les distinguer.` : ''}`,
+          '', [{ act: 'acronyme', label: `Acronyme : « ${node.nameGap.e} »`, change: { type: 'edit', id: `${node.key}|acr`, value: node.name } }], node.acrEdited && take ? `Acronyme « ${node.nameGap.e} » à écrire` : '');
+      }
       node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
