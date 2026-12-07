@@ -1263,10 +1263,12 @@
   }
   // Choisit « renommer le programme `programmeId` comme l'export » pour la cellule `cellId` : le nom de l'export (UB Invest) devient celui du programme, et la cellule
   // reprend la valeur de l'export (désormais connue). `edits` est modifié. Faux quand la cellule n'existe pas ou n'a pas de valeur d'export.
-  function renameProgramme(table, edits, cellId, programmeId) {
+  // `to` : le nom de l'export tel qu'il est écrit (la cellule, elle, porte déjà le nom de Grist quand seules les majuscules ou les accents diffèrent).
+  function renameProgramme(table, edits, cellId, programmeId, to) {
     const cell = table.cellIndex.get(cellId);
-    if (!cell || cell.kind !== 'prog' || cell.e == null || cell.e === '') return false;
-    edits.set(renameKey(programmeId), cell.e);
+    const value = to != null && to !== '' ? to : (cell ? cell.e : null);
+    if (!cell || cell.kind !== 'prog' || value == null || value === '') return false;
+    edits.set(renameKey(programmeId), value);
     edits.delete(cellId);
     return true;
   }
