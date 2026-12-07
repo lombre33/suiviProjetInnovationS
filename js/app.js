@@ -338,9 +338,11 @@ window.openProject = viewProject;
 function showView(viewId) { document.querySelectorAll('.view').forEach(view => view.classList.add('hidden')); document.getElementById(viewId)?.classList.remove('hidden'); ensureViewRendered(viewId); }
 function showError(message) { const container = document.getElementById('error-container'), errorText = document.getElementById('error-text'); if (container && errorText) { errorText.textContent = message; container.classList.remove('hidden'); setTimeout(() => container.classList.add('hidden'), 5000); } else console.error(message); }
 let eventsWired = false;
-async function refreshAfterProjectSaved() {
+async function refreshAfterProjectSaved(event) {
   try {
     applyTables(await CoreGrist.loadAllTables());
+    // Une écriture de l'import change aussi l'export validé, le brouillon, les séances et les instances que lit le Dashboard (alertes, Contrôle de gestion) : relus avec les tables, avant le redessin.
+    if (event && event.detail && event.detail.source === 'import' && window.DashboardPage?.reloadImportData) await window.DashboardPage.reloadImportData();
     renderAllViews();
     window.CoreAccess?.flush();
     // Les tables de Grist viennent d'être relues : les pages qui comparent ce que Grist contient (Contrôle de gestion) se recalculent à cet instant, pas après un délai deviné.

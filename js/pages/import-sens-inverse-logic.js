@@ -55,6 +55,15 @@
       });
       return best;
     };
+    // Choix posés ailleurs que dans cette section (Contrôle de gestion, 07/12/2026 : « Retirer de ce projet » sur une OPE en trop que la review ne propose pas) : une OPE du projet dont la clé de
+    // brouillon porte un choix est suivie comme les autres, même sans indice (OPE citée par aucun dossier de l'export, ou par un seul, sans projet voisin).
+    const forced = new Map(); // id du projet → Set des lignes OPE choisies
+    edits.forEach((value, key) => {
+      const hit = /^gv\|(\d+)\|(\d+)$/.exec(String(key));
+      if (!hit || (value !== 'remove' && value !== 'keep')) return;
+      if (!forced.has(Number(hit[1]))) forced.set(Number(hit[1]), new Set());
+      forced.get(Number(hit[1])).add(Number(hit[2]));
+    });
     const projects = [];
     ctx.projects.forEach(project => {
       const slots = ctx.slotsByProject.get(project.id) || [], candidates = [];
@@ -65,20 +74,28 @@
         if (cited.some(({ row }) => isOwn(row, project))) return;
         candidates.push({ ligne, ligneId, key, slot, cited });
       }));
-      if (!candidates.length) return;
       const foreignEntries = unique(candidates.flatMap(item => item.cited.map(({ row }) => row.key)));
-      const lines = candidates.map(item => {
-        const near = item.cited.map(({ row }) => nearOther(row, project)).find(Boolean) || null;
-        return { item, near };
-      }).filter(({ near }) => foreignEntries.length >= 2 || near).map(({ item, near }) => {
+      const mine = forced.get(project.id) || new Set();
+      const lineOf = (item, near) => {
         const decision = edits.get(dropKey(project.id, item.ligneId));
         return {
           ligneId: item.ligneId, ope: text(item.ligne.N_OPE), type: text(item.ligne.Type_ligne_OPE), rank: item.slot.rank, column: item.slot.column,
-          exportNames: unique(item.cited.map(({ row }) => row.entry.name)), exportKeys: unique(item.cited.map(({ row }) => row.key)),
+          exportNames: unique((item.cited || []).map(({ row }) => row.entry.name)), exportKeys: unique((item.cited || []).map(({ row }) => row.key)),
           nearProject: near ? near.label : '', decision: decision === 'remove' || decision === 'keep' ? decision : null,
           blocked: ctx.isFormula && ctx.isFormula('Projets', item.slot.column) ? 'colonne en formule' : ''
         };
-      });
+      };
+      const lines = candidates.map(item => {
+        const near = item.cited.map(({ row }) => nearOther(row, project)).find(Boolean) || null;
+        return { item, near };
+      }).filter(({ near, item }) => foreignEntries.length >= 2 || near || mine.has(item.ligneId)).map(({ item, near }) => lineOf(item, near));
+      // Les OPE choisies à la main qui n'étaient pas des candidates (jamais citées par l'export, ou citées par un dossier du projet lui-même).
+      if (mine.size) slots.forEach(slot => slot.ids.forEach(ligneId => {
+        if (!mine.has(ligneId) || lines.some(line => line.ligneId === ligneId)) return;
+        const ligne = ctx.ligneById.get(ligneId), key = ligne ? h.opeKey(ligne.N_OPE) : '';
+        if (!ligne) return;
+        lines.push(lineOf({ ligne, ligneId, key, slot, cited: citedBy.get(key) || [] }, null));
+      }));
       if (!lines.length) return;
       const pending = lines.filter(line => !line.decision && !line.blocked).length, removals = lines.filter(line => line.decision === 'remove' && !line.blocked).length;
       const p = projectById.get(project.id) || {};
