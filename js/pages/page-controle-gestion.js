@@ -376,7 +376,7 @@
   }
   function sWhyRowHtml(node) {
     const why = [];
-    if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond à ce dossier.' });
+    if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond.' });
     else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
     if (node.programmeGap) why.push({ tone: 'warn', gap: 'programme', html: `<b>Programme</b> : ${esc(programmeWhyText(node))}` });
     node.opes.forEach(ope => {
@@ -384,12 +384,12 @@
       ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push({ tone: 'bad', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(line.note)}` }));
       if (ope.extraFinanceurs.length) why.push({ tone: 'warn', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : bailleur ${esc(ope.extraFinanceurs.join(', '))} noté dans Grist, absent de l'export.` });
     });
-    node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${esc(item.code)}</b> en trop : dans Grist (attribué ${esc(eur(item.att))}), absente de l'export pour ce dossier.` }));
+    node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${esc(item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans l'export.` }));
     const rows = pairFixes(why, node.fixes);
     const gaps = rows.length
       ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
         + rows.map(row => { const [mark, cls] = gapTone(row.tone); return `<div class="cg-gap" role="row"><span class="cg-cb ${cls}" aria-hidden="true">${mark}</span><p class="cg-gt" role="cell">${row.html}</p><div class="cg-gf" role="cell">${fixCellHtml(node, row.fix, node.fixes.indexOf(row.fix))}</div></div>`; }).join('') + '</div>'
-      : '<p class="cg-okmark cg-gnone">Aucun écart pour ce projet.</p>';
+      : `<p class="cg-gnone">${glyph('ok', 'Identique de chaque côté')}Aucun écart avec UB Invest</p>`;
     // « Dans l'import » : l'état du dossier dans la review (les mêmes cases rouges et orange que le tableau d'import) et ce qu'il reste à y faire.
     const imp = node.imp, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
     const impWhat = imp.status === 'todo' ? `${plural(imp.anomalies, 'point reste', 'points restent')} à trancher avant « Écrire »`
