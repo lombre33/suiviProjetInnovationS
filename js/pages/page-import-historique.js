@@ -1143,9 +1143,10 @@
         // celui de Grist comme UB Invest l'appelle. Rien n'est présélectionné : choisir la suggestion reste un geste, puis Valider.
         const programme = cell.kind === 'prog' && state.ctx.canRename ? state.ctx.programmeList.find(p => p.label === near) : null;
         const top = [[near, `${shownOf(near)} · suggestion`]], quicks = [{ value: near, title: shownOf(near), note: programme ? 'Suggestion : le libellé le plus proche dans Grist' : 'Suggestion : le libellé le plus proche' }];
-        if (programme && cell.e) {
-          top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(cell.e)} », comme UB Invest`]);
-          quicks.push({ value: `__rename:${programme.id}`, title: 'Renommer comme UB Invest', note: `Le programme de Grist « ${esc(near)} » devient « ${esc(cell.e)} » (annulable)` });
+        const exportName = row && row.entry ? String(row.entry.programme || '').trim() : ''; // le nom de la ligne d'export, jamais celui de Grist auquel `cell.e` est parfois ramené (point 19)
+        if (programme && exportName && exportName !== programme.label) {
+          top.push([`__rename:${programme.id}`, `Renommer « ${esc(near)} » en « ${esc(exportName)} »`]);
+          quicks.push({ value: `__rename:${programme.id}`, title: 'Renommer comme UB Invest', note: `Le programme de Grist « ${esc(near)} » devient « ${esc(exportName)} » (annulable)` });
         }
         control = quickPicks(quicks) + '<p class="ih-edit-sub">Ou une autre valeur de la liste</p>'
           + closedList(attrs, [{ group: programme ? 'Suggestion' : 'Suggestion (libellé proche)', items: top }, { group: 'Tous les autres', items: all.filter(([value]) => value !== near).concat([['__none', 'Ne pas renseigner']]) }], null, placeholder);
@@ -1599,7 +1600,9 @@
       // n'est plus une ligne (pour la case « Nom », c'est déjà « Dans l'export ») : il est dans le titre, sauf pour la case « Nom » dont il est la valeur. Grist et l'export qui disent la même chose : une seule ligne.
       const nameKey = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase();
       if (cell.kind !== 'name' && ![cell.g, cell.e].some(value => value != null && nameKey(shownValue(cell.kind, value)) === nameKey(row.entry.name))) subtitle = row.entry.name; // un acronyme qui est le nom du projet : déjà dit par la ligne
-      facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans l\'export', cell.e == null ? null : shownValue(cell.kind, cell.e))
+      // Programme : ce que dit l'export est le nom de SA ligne, pas le programme de Grist auquel une correspondance le ramène (point 19 : « Grist et export : Pré-maturation » cachait « Prematuration »).
+      const exportShown = cell.kind === 'prog' && row && row.entry && String(row.entry.programme || '').trim() ? String(row.entry.programme).trim() : (cell.e == null ? null : shownValue(cell.kind, cell.e));
+      facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans l\'export', exportShown)
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.add.join(', '))})</small>` : ''}`) : '');
@@ -1811,7 +1814,7 @@
     } else if (editor.tagName === 'SELECT' && !editor.value && !commentOnly) { editHint('Choisis une valeur dans la liste, ou Annule.'); return; }
     if (editor.hasAttribute('data-dp') && DateInput.iso(editor) === null) { editHint('Date incomplète : jj/mm/aaaa.'); return; }
     const renaming = editor.value.startsWith && editor.value.startsWith('__rename:') ? state.ctx.programmeById.get(Number(editor.value.slice(9))) : null;
-    const exportName = renaming ? (state.table.cellIndex.get(editor.getAttribute('data-ih-in')) || {}).e : '';
+    const exportName = renaming ? L.exportProgrammeOf(state.table, editor.getAttribute('data-ih-in')) : ''; // le nom de l'export (point 19), pas celui de Grist
     if (editor.getAttribute('data-ih-type') === 'status' && editor.value === 'child') {
       const parent = controls.find(control => control.getAttribute('data-ih-type') === 'parent');
       if (!parent || !parent.value) { editHint('Choisis le projet parent dans la liste.'); return; }
