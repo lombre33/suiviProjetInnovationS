@@ -41,7 +41,7 @@
 
   // Années du Dashboard : une puce par année du programme, de 2022 (premier attribué d'UB Invest) à 2030 (fin du programme, Antoine 07/12/2026 : « prévoir dès à présent les années manquantes, décochées par défaut »).
   // Les années à venir (2027-2030) sont affichées mais décochées tant que personne ne les coche ; « Sans année » ne s'affiche que s'il reste un montant sans date.
-  const YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
+  const YEARS = global.CoreYears ? global.CoreYears.list() : [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]; // la liste des années du programme est partagée (js/core/program-years.js)
   const FUTURE_YEARS = [2027, 2028, 2029, 2030];
   const DEFAULT_YEARS = YEARS.filter(year => !FUTURE_YEARS.includes(year));
   const NO_YEAR = 0;
