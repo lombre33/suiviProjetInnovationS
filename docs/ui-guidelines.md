@@ -1,0 +1,167 @@
+# Guide d'interface : lisible d'abord
+
+Ce guide est lu avant de livrer toute interface du widget (page, fenêtre, volet, tableau). Il vient d'un constat d'Antoine (07/12/2026) :
+les premières versions livrées sont trop souvent « brouillonnes et illisibles pour un humain ». Dans ce widget, **l'interface est la fonctionnalité** :
+un écart que personne ne comprend en cinq secondes n'est pas livré.
+
+Modèle à copier : la page **Instances** (`css/instances.css`). Mesure du 07/12 sur jeu fictif, 1280 px de large :
+
+| Écran | Tailles de police | Couleurs de texte | Pastilles à l'écran | Caractères à l'écran |
+|---|---|---|---|---|
+| **Instances (référence)** | **5** | **3** | 20 | **688** |
+| Dashboard, projets dépliés | 9 | 6 | 22 | 1 156 |
+| Contrôle de gestion, Montants | 9 | 7 | 49 | 2 190 |
+| Contrôle de gestion, Structure (dossiers dépliés) | 9 | 9 | 74 | 5 141 |
+| Import UB Invest (review) | 10 | 7 | 20 | 3 913 |
+
+Ce qui rend Instances lisible : un chiffre ou un état par tuile (20 px gras) avec un libellé de 11 px dessous ; une frise numérotée ; des cartes blanches
+qui se ressemblent toutes ; un seul bleu pour ce qui est actif ; presque aucune phrase.
+
+## 1. La règle d'or : trois temps, jamais plus
+
+Un écran se lit **de haut en bas en trois temps** :
+
+1. **Où est le problème ?** Une ligne de puces cliquables (un chiffre + 2 à 3 mots).
+2. **Lequel exactement ?** Un tableau : une ligne = une chose.
+3. **Que faire ?** Une action par ligne, à droite (jamais dans une phrase).
+
+Corollaires :
+- **Chaque information est dite une seule fois** sur l'écran. Si la ligne du tableau dit « 3 écarts », le détail ne le répète pas en badge, puis en puce, puis en phrase.
+- Le **détail d'une ligne est une liste** (sujet · constat · action), pas un paragraphe, et pas plusieurs blocs titrés (« Dans l'import », « Correctifs proposés »…).
+- **Un état par objet** : une ligne ne peut pas afficher à la fois un ✓ vert et « À régler ». Si deux états coexistent, ils ont deux colonnes différentes, nommées.
+
+## 2. Le budget de lisibilité (à ne pas dépasser, par écran)
+
+| Mesure | Plafond | Pourquoi |
+|---|---|---|
+| Tailles de police | **5** (voir §3) | Instances en a 5 ; les écrans à 9 ou 10 tailles ont une hiérarchie illisible. |
+| Couleurs de texte | **4** : texte, secondaire (gris), accent (bleu), + 1 couleur d'état dans la ligne | |
+| Pastilles par ligne de tableau | **2** (état + compteur) | Les lignes à 3 pastilles et un triangle ne se lisent pas. |
+| Libellé d'une pastille ou d'un bouton | **3 mots** | Une pastille n'est pas une phrase. |
+| Constat dans un tableau | **10 mots** | Au-delà : le texte long va dans une bulle « ? » ou un volet replié. |
+| Paragraphe visible sans clic | **2 lignes** | « Lecture : … » de 3 lignes en bas de page = bulle « ? ». |
+| Colonnes d'un tableau | **7** | |
+| Explications permanentes à l'écran | **0** | Légende, mode d'emploi, définitions : bulle « ? » (`HelpTooltip`). |
+
+## 3. Typographie (police Manrope, jetons de `style.css`)
+
+Cinq rôles, pas une taille de plus :
+
+| Rôle | Taille / graisse | Usage |
+|---|---|---|
+| Chiffre clé | 20 à 22 px / 800 | Le chiffre d'une tuile, un total. |
+| Titre | 16 px / 800 (titre de page 19 px) | Titre de page ou de section. |
+| Texte | 13 px / 500 à 700 | Le contenu : noms, valeurs, boutons (12,5 px accepté pour les boutons-puces). |
+| Secondaire | 12 px / 600, couleur `--text-muted` | Libellé sous un chiffre, précisions, dates. |
+| Étiquette | 11 px / 800, majuscules, `letter-spacing:.06em` | **En-têtes de colonnes uniquement.** |
+
+À proscrire : 10, 10,5, 11,5, 13,5, 14, 14,5 px. Un texte qui doit rester lisible n'est jamais en dessous de 11 px. Les nombres sont alignés à droite avec `font-variant-numeric: tabular-nums`.
+
+## 4. Espacement et formes
+
+- **Échelle d'espacement : 4 · 8 · 12 · 16 · 24 px.** Ni 5, ni 7, ni 10.
+- Écart entre cartes : 12 px. Marge intérieure d'une carte : 12 à 16 px. Hauteur minimale d'une ligne de tableau : 40 à 44 px ; en-tête de colonne : 34 px.
+- **Rayons** : pastilles et boutons-puces 999 px ; cartes 16 px ; sous-blocs 12 px ; champs 7 à 8 px.
+- **Une carte = une idée.** Si une carte contient un titre, un chiffre, des puces, une légende et deux lignes de précisions, c'est deux cartes (ou une carte et une bulle).
+- Aucun bloc qui occupe de la place sans rien dire (une carte presque vide à côté de deux cartes pleines : la retirer ou la fusionner).
+- **Économie de place verticale** (règle d'Antoine) : un nouveau sélecteur ou onglet va dans le bandeau existant, jamais sur une nouvelle ligne ; la hauteur des cartes ne grandit pas ; les bilans et journaux vont dans un volet replié ou une bulle.
+
+## 5. Couleurs d'état : un vocabulaire, partout
+
+| Sens | Jeton | Où |
+|---|---|---|
+| À corriger / bloquant | `--danger` (rouge) | Écart avéré, manquant, erreur. |
+| À confirmer / à régler | `--warning` (orange) | Rien n'est faux, mais une décision est attendue. |
+| Réglé / conforme | `--success` / `--success-text` (vert) | ✓, « prêt », « à jour ». |
+| Actif / action | `--accent` (bleu) | Sélection, bouton principal, lien. |
+| Neutre | gris (`--text-muted`, `--surface-sunken`) | Tout le reste. |
+
+Règles : **la couleur n'est jamais seule** (toujours un mot ou une icône en plus : daltonisme, impression). Pas de violet, jaune, rose « décoratifs » : une couleur de plus = un sens de plus à apprendre.
+Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ; ne pas éclaircir).
+
+### Glyphes : un signe = un sens
+
+| Signe | Sens unique |
+|---|---|
+| ✓ | conforme / réglé |
+| ≠ | valeurs différentes (Grist ≠ export) |
+| ✕ | manque / absent |
+| ? | à confirmer |
+| ▲ (triangle plein) | **à régler dans l'import** (et rien d'autre) |
+| ⏱ | mis de côté (« Plus tard ») |
+| ⚡ | réglé automatiquement à « Écrire » |
+
+Au 07/12, le même triangle orange désigne **deux choses différentes** sur le Dashboard : un souci d'accès à Grist (pastille de l'en-tête, répétée à droite du bandeau de filtres) et « à régler dans l'import » (ligne d'un projet). À ne pas multiplier. Avant d'inventer un signe, regarder ce tableau.
+
+## 6. Tableaux, listes, détails
+
+- Texte à gauche, nombres à droite, état à droite ; un en-tête court (1 à 2 mots) par colonne.
+- **Une ligne = un fait.** Pas de ligne qui mélange un nom, 2 statuts, 3 compteurs et un triangle.
+- **Compter plutôt qu'énumérer** : « 3 écarts » dans la ligne ; la liste au dépliage.
+- **Détail d'une ligne** : `[point d'état] [sujet en gras] [constat ≤ 10 mots] [action à droite]`.
+  - Valeurs qui diffèrent : `ancienne valeur (barrée, grise) → nouvelle valeur (grasse)`, jamais une phrase « Grist « 01/04 » ≠ export « 01/01 » ».
+  - Action : bouton bleu clair = un choix à faire ; texte vert avec ⚡ = réglé tout seul ; bouton gris = à faire à la main. **Un seul type de bouton par sorte d'action**, légende donnée une fois en haut de l'écran.
+- Les liens de navigation (« Ouvrir le projet », « Voir dans l'import ») sont dans l'en-tête du détail, jamais mêlés au texte.
+- État vide : une phrase et, si possible, une action. État chargé trop long : une ligne « Chargement… » qui ne décale rien.
+- Longues listes : champ de recherche. Filtres retenus par utilisateur sur toute nouvelle vue.
+
+## 7. Mots
+
+- Titres de 2 à 6 mots. Boutons : un verbe (« Écrire », « Rattacher »).
+- Le vocabulaire est celui d'Antoine : « Import UB Invest » = totaux par OPE ; « Import BO » = détail des dépenses. Pas de mot interne qui ne figure pas à l'écran ailleurs (« famille », « dossier » seulement s'ils sont définis dans une bulle).
+- Pas de phrase qui commence par « Aucun… » dans un état sain si un ✓ suffit.
+- Les explications de colonne Grist (champ Description) passent par `HelpTooltip` : « ? » sur chaque champ qui en a une.
+
+## 8. Interactions (rappels de l'audit du 10/11)
+
+- Actions destructives annulables (Ctrl+Z) ; confirmations en boutons colorés ; **jamais de bouton grisé sans explication** (la raison au survol ou dessous).
+- Tout se fait aussi au clavier : Tab, Entrée, Échap ; focus visible ; cibles ≥ 24 px.
+- Un seul bouton principal (bleu plein) par zone.
+
+## 9. Avant de dessiner : quelle maquette ?
+
+| Travail | Maquette demandée |
+|---|---|
+| Nouvelle page, refonte structurante | **Maquette interactive validée par Antoine avant le code** |
+| Un bloc d'une page existante (détail, fenêtre, volet) | Une image **avant / après** (capture + maquette HTML) |
+| Un correctif | Capture après |
+
+Ordre de travail : 1) écrire en une phrase **la question que l'écran pose à l'utilisateur** (« Quels projets d'UB Invest manquent au Dashboard, et que faire ? ») ; 2) lister les informations **dont il a besoin pour répondre** (le reste va en bulle ou disparaît) ; 3) dessiner en 3 temps (§1) ; 4) coder ; 5) relire avec la checklist.
+
+## 10. Checklist de relecture visuelle (à passer avant chaque livraison)
+
+Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget encastré), avec **au moins 8 lignes réalistes**, dépliées. Cocher :
+
+**Lecture**
+- [ ] **Test des 5 secondes** : quelqu'un qui n'a jamais vu l'écran dit, en 5 secondes, où est le problème et ce qu'on peut faire.
+- [ ] Les trois temps sont visibles (où / lequel / quoi faire).
+- [ ] Chaque information n'apparaît **qu'une fois** à l'écran.
+- [ ] Aucun paragraphe de plus de 2 lignes ; aucune phrase là où une valeur suffit.
+- [ ] Aucune ligne n'affiche deux états contradictoires.
+
+**Densité** (comptés sur la capture)
+- [ ] ≤ 5 tailles de police, ≤ 4 couleurs de texte.
+- [ ] ≤ 2 pastilles par ligne ; libellés de 3 mots maximum.
+- [ ] Aucune carte presque vide ; aucun bloc qui répète un autre.
+- [ ] La hauteur n'a pas grandi : rien de nouveau n'occupe une ligne de plus (bandeau, cartes).
+
+**Forme**
+- [ ] Espacements dans l'échelle 4 · 8 · 12 · 16 · 24 ; rayons dans la liste du §4 ; aucun style en dur qui existe déjà en jeton (`grep` avant d'écrire ; classes `in-*` : voir l'avertissement de la mémoire projet).
+- [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`).
+- [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule.
+- [ ] États **vide**, **chargement** et **erreur** vus.
+
+**Usage**
+- [ ] Un bouton principal par zone ; actions destructives annulables ; pas de bouton grisé sans raison.
+- [ ] Clavier : Tab, Entrée, Échap ; focus visible.
+- [ ] Bulles « ? » pour toute explication ; filtres retenus par utilisateur si la vue est nouvelle.
+- [ ] Un test de non-régression par comportement (le visuel, lui, se vérifie sur la capture).
+
+## 11. Mesurer soi-même
+
+Les scripts de mesure (captures + densité : tailles de police, couleurs, pastilles, caractères) sont dans le dossier partagé du projet, `ui-ux/outils/`, à copier hors du dépôt (comme `audit-ux/outils/`). Ils chargent le vrai `index.html` avec le simulateur de Grist des tests (`tests/mock-grist.js`) :
+`node shots.js` (captures) et `STEPS=./metrics.js node shots.js` (chiffres du §2). Mesure sur jeu fictif : les ordres de grandeur comptent, pas les unités.
+
+## Historique
+
+- 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (maquette avant / après dans le dossier partagé, `ui-ux/`).
