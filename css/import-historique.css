@@ -70,7 +70,7 @@
 
 .ih-grid { overflow:auto; max-height:calc(100vh - 250px); min-height:200px; border:1px solid var(--border); border-radius:12px; background:var(--surface); }
 table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1148px; table-layout:fixed; font-size:13px; }
-.ih-t th:nth-child(3) { width:116px; } .ih-t th:nth-child(4) { width:132px; } .ih-t th:nth-child(5), .ih-t th:nth-child(6) { width:94px; } .ih-t th:nth-child(7) { width:164px; }
+.ih-t th:nth-child(3) { width:116px; } .ih-t th:nth-child(4) { width:132px; } .ih-t th:nth-child(5), .ih-t th:nth-child(6) { width:134px; } /* « Début projet » et « Fin de l'OPE » : l'en-tête dit la date, il ne doit pas être coupé (07/12/2026) */ .ih-t th:nth-child(7) { width:164px; }
 .ih-t td:nth-child(3), .ih-t td:nth-child(5), .ih-t td:nth-child(6) { white-space:nowrap; }
 /* 01/12/2026 (Antoine : « on dirait que tu as cassé des trucs, ça ne ressemblait pas à ça avant ») : la colonne « Instance » (30/11) se partageait le reste de la largeur à parts égales avec « Lignes OPE · structure », qui perdait la moitié
    de sa place (chips hautes de 5 lignes). L'instance garde une largeur fixe, et le tableau ne descend plus sous la largeur qui laisse ~300 px aux lignes OPE (un défilement horizontal plutôt que des lignes plus hautes). */
@@ -141,6 +141,16 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-ctx tbody th small { display:block; color:var(--text-muted); font-size:12px; font-weight:600; }
 .ih-ctx-ope { display:block; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .ih-ctx-ope.is-hot { font-weight:800; color:var(--accent); }
+.ih-ctx-blank { display:block; white-space:nowrap; }
+.ih-ref { display:inline; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; font-weight:inherit; text-align:left; cursor:pointer; text-decoration:underline dotted var(--text-faint); text-underline-offset:3px; }
+.ih-ref:hover { color:var(--accent); text-decoration-style:solid; }
+.ih-ref:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
+button.ih-ctx-ope.ih-ref { display:block; }
+.ih-open-btn { position:absolute; right:5px; bottom:5px; width:20px; height:20px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text-faint); font:inherit; font-size:13px; font-weight:800; line-height:20px; text-align:center; cursor:pointer; }
+.ih-open-btn::before { content:'↗'; }
+.ih-open-btn:hover, .ih-open-btn:focus-visible { background:var(--accent-soft); color:var(--accent); }
+td.has-open { position:relative; }
+.ih-pn { overflow-wrap:anywhere; }
 /* Le souci / À faire d'une ligne « À confirmer » : deux phrases sur fond neutre (pas de rouge : le widget demande de trancher, l'export n'est pas en faute). */
 .ih-edit-ask { margin:0 0 12px; padding:9px 11px; border:1px solid var(--border); border-left:3px solid var(--ih-maybe); border-radius:8px; background:var(--surface-sunken); font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
 .ih-edit-ask p { margin:0; }
