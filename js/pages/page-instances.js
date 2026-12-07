@@ -325,7 +325,7 @@
     const guestsById = {}; s.guests.forEach(g => { guestsById[g.id] = g; });
     const nameOf = pid => personOf(m, pid).name;
     const conflicts = L.computeConflicts(schedAll, guestsById, nameOf);
-    return { seance: s, cfg, sched, schedAll, conflicts, guests: s.guests, relectures: s.relectures, validations: s.validations, endMin: (L.toMin(s.heure) || 0) + cfg.duree, personName: nameOf, projectIds, projectVp };
+    return { seance: s, cfg, sched, schedAll, conflicts, guests: s.guests, relectures: s.relectures, validations: s.validations, endMin: (L.toMin(s.heure) || 0) + L.seanceDuree(s, cfg), personName: nameOf, projectIds, projectVp };
   }
   function computeView() {
     const m = S.model, inst = currentInstance();
@@ -387,6 +387,15 @@
     if (canClear && value) out += '<button type="button" class="mi wide" ' + da('time-clear', { s: scope, id: id || '' }) + '>Effacer</button>';
     return out + '</div>';
   }
+  // Menu de l'heure de FIN d'une séance (07/12/2026) : une heure à la main (même lecture que l'heure de début), ou un quart d'heure après le début ; « Revenir à l'heure habituelle » quand la séance a
+  // sa propre durée. Écrit Suivi_Instance.Duree_min (fin − début) : la fin suit la séance quand on la déplace.
+  function endMenu(V) {
+    const s = V.s, endTxt = L.hhmm(V.endMin), custom = s.dureeSeance > 0;
+    const first = (Math.floor(V.startMin / 15) + 1) * 15, last = Math.max(first, Math.min(V.startMin + 8 * 60, 23 * 60 + 45));
+    const exact = '<div class="mform" style="grid-column:1/-1"><label class="flabel">Heure de fin exacte</label><input type="text" class="inp" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="hh:mm" value="' + esc(endTxt) + '" aria-label="Heure de fin exacte, par exemple 12:15" title="Tapez l\'heure : 12:15, 12h15 ou 1215" data-chg="seance-fin"></div>';
+    const reset = custom ? '<button type="button" class="mi wide" title="Retrouver la durée habituelle de l\'instance" ' + da('seance-fin-reset') + '>Habituelle · ' + L.hhmm(V.startMin + (Number(V.cfg.duree) || 0)) + '</button>' : '';
+    return timeMenu('fin', endTxt, 'fin', '', first, last, false, exact + reset); // « Habituelle » en haut : sous 32 quarts d'heure (menu défilant) on ne la verrait pas
+  }
   // Menu des séances : la prochaine et la dernière épinglées en haut, puis « à venir » (la plus proche d'abord) et « passées »
   // (la plus récente d'abord) — demande d'Antoine du 10/11/2026.
   function seanceMenu(V) {
@@ -436,13 +445,19 @@
     if (isOpen('seance')) h += seanceMenu(V);
     h += '</div>';
     // heure de début (+ date de la séance) ; heure et salle disparaissent quand le bandeau est replié
-    h += '<div class="rel bhide"><button type="button" class="tp" title="Date et heure de début" aria-label="Heure de début" ' + da('menu', { v: 'heure' }) + '>' + ic('clock', 's') + esc(s.heure) + '<span class="muted">→ ' + L.hhmm(V.endMin) + '</span></button>';
+    // début → fin dans UNE pastille (comme avant : la place du bandeau ne change pas) mais deux boutons : le début (date, heure) et la fin (07/12/2026)
+    h += '<div class="tpair bhide" role="group" aria-label="Horaire de la séance"><div class="rel"><button type="button" class="tp" title="Date et heure de début" aria-label="Heure de début" ' + da('menu', { v: 'heure' }) + '>' + ic('clock', 's') + esc(s.heure) + '</button>';
     if (isOpen('heure')) {
       // Une heure à la main (01/12/2026) : le quart d'heure le plus proche ne convient pas toujours (10 h 50, 9 h 10) ; l'heure par défaut de l'instance reste pré-remplie
       const exact = '<div class="mform" style="grid-column:1/-1"><label class="flabel">Heure exacte</label><input type="text" class="inp" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="hh:mm" value="' + esc(s.heure) + '" aria-label="Heure de début exacte, par exemple 10:50" title="Tapez l\'heure : 10:50, 10h50 ou 1050" data-chg="seance-heure"></div>';
       h += timeMenu('heure', s.heure, 'heure', '', 6 * 60, 20 * 60, false, '<div class="mform" style="grid-column:1/-1">' + DateInput.markup({ cls: 'dp', iso: s.date, aria: 'Date de la séance', attrs: 'data-chg="seance-date"' }) + '</div>' + exact);
     }
     h += '</div>';
+    // heure de fin : propre à la séance (bleu = modifiée) ou habituelle de l'instance ; se change comme l'heure de début (clic, puis grille ou heure exacte)
+    const endCustom = s.dureeSeance > 0;
+    h += '<span class="muted" aria-hidden="true">→</span><div class="rel"><button type="button" class="tp ' + (endCustom ? 'on' : '') + '" title="' + (endCustom ? 'Heure de fin propre à cette séance (cliquer pour la changer)' : 'Heure de fin (habituelle de l\'instance, cliquer pour la changer)') + '" aria-label="Heure de fin" ' + da('menu', { v: 'fin' }) + '>' + L.hhmm(V.endMin) + '</button>';
+    if (isOpen('fin')) h += endMenu(V);
+    h += '</div></div>';
     // heures de début proposées d'un clic (CTO : 9h00 ou 10h45) : écrites dans Suivi_Instance.Heure, comme le sélecteur d'heure
     // ci-dessus (qui reste pour une autre heure) ; mise en valeur seulement quand l'heure est enregistrée dans la séance
     if (inst.cfg.heuresChoix.length) {
@@ -1982,8 +1997,15 @@
     const val = v => String(v).replace(/["\\]/g, '\\$&'); // un libellé de programme peut contenir des guillemets
     return '[data-' + kind + '="' + d[kind] + '"]' + (d.id ? '[data-id="' + val(d.id) + '"]' : '') + (d.v ? '[data-v="' + val(d.v) + '"]' : '');
   }
+  // Un glissement est en cours (point de l'ordre du jour ou ligne du Récap) : tant que le navigateur envoie des « dragover » (au moins un toutes les 4 s), on ne redessine pas. Un rendu en plein
+  // glissement remplace la poignée tenue (le navigateur perd le glisser : plus de « dragend »), efface le repère de dépôt et les zones « tout en bas » / « en option » ; il se produisait quand un champ
+  // texte venait d'être modifié (le rendu repoussé de 150 ms tombait juste après la saisie) ou quand Grist renvoyait une mise à jour. Il est refait au lâcher (flushDragRender).
+  const dragLive = () => (S.drag != null || !!S.rcDrag) && Date.now() - (S.dragAt || 0) < 4000;
+  const flushDragRender = () => { if (S.dragPending) render(); };
   function render() {
     const root = rootEl(); if (!root) return;
+    if (dragLive()) { S.dragPending = true; return; }
+    S.dragPending = false;
     clearTimeout(renderTimer); renderTimer = null;
     ensureSkeleton(root);
     const main = root.querySelector('[data-region="main"]');
@@ -2506,6 +2528,15 @@
     return ops;
   }
   function cfgWrite(V, fields) { return write([upd('Instances', V.inst.id, fields)]); }
+  // Heure de fin d'une séance (07/12/2026) : écrite en durée, Suivi_Instance.Duree_min = fin − début (0 = la durée habituelle de l'instance, aussi quand on retombe dessus). Une fin qui n'est pas
+  // après le début n'est pas écrite (message, le menu reste ouvert) ; la même fin que celle affichée ne réécrit rien.
+  function writeEnd(V, time) {
+    const dur = L.durationUntil(V.startMin, time);
+    if (dur == null) { toast('La fin doit être après le début (' + L.hhmm(V.startMin) + ').', true); render(); return; }
+    S.ui.menu = null;
+    if (dur === L.seanceDuree(V.s, V.cfg)) { render(); return; }
+    return write([upd('Suivi_Instance', V.s.id, { Duree_min: dur === (Number(V.cfg.duree) || 0) ? 0 : dur })]);
+  }
   // Modèle de mail ou de courrier de l'instance : le nom choisi s'écrit comme l'identifiant de la ligne du modèle quand la colonne est une référence (30/11/2026), comme le nom quand elle
   // est encore du texte. Un nom qui n'est aucun modèle de Publipostage+ ne peut pas être retenu par une référence : message, et le champ retrouve sa valeur.
   function cfgModel(V, field, name) {
@@ -2569,7 +2600,9 @@
       else if (sc === 'g-de') write([upd('Instance_Invites', el.dataset.id, { Dispo_de: v })]);
       else if (sc === 'g-a') write([upd('Instance_Invites', el.dataset.id, { Dispo_a: v })]);
       else if (sc === 'cfg') cfgWrite(V, { Heure_debut: v });
+      else if (sc === 'fin') writeEnd(V, v);
     },
+    'seance-fin-reset': (el, V) => { S.ui.menu = null; write([upd('Suivi_Instance', V.s.id, { Duree_min: 0 })]); },
     'time-clear': (el, V) => { S.ui.menu = null; write([upd('Instance_Invites', el.dataset.id, el.dataset.s === 'g-de' ? { Dispo_de: '' } : { Dispo_a: '' })]); },
     'salle-pick': (el, V) => { S.ui.menu = null; write([upd('Suivi_Instance', V.s.id, { Salle: Number(el.dataset.id) })]); },
     'validate': (el, V) => validateStep(V),
@@ -2792,6 +2825,12 @@
       if (e == null) { toast('Renseignez d\'abord la date de la séance.', true); render(); return; }
       write([upd('Suivi_Instance', V.s.id, { Heure: e })]);
     },
+    // Heure de fin d'une séance tapée à la main (07/12/2026) : même lecture que l'heure de début ; écrite en durée (Suivi_Instance.Duree_min), voir writeEnd
+    'seance-fin': (el, V) => {
+      const t = L.parseClock(el.value);
+      if (!t) { toast('Heure non reconnue : tapez par exemple 12:15 ou 12h15.', true); render(); return; }
+      writeEnd(V, t);
+    },
     'cfg-mod': (el, V) => cfgModel(V, el.dataset.f, el.value.trim()),
     'rev-check': el => { S.ui.rev.checked[Number(el.dataset.id)] = el.checked; S.ui.rev.focusSel = '[data-chg="rev-check"][data-id="' + Number(el.dataset.id) + '"]'; render(); },
     'rev-all': (el, V) => { if (!V.rev) return; V.rev.drafts.forEach(i => { S.ui.rev.checked[i.id] = el.checked; }); S.ui.rev.focusSel = '[data-chg="rev-all"]'; render(); },
@@ -2919,7 +2958,7 @@
     const rc = e.target.closest && e.target.closest('[data-rcdrag]');
     if (rc) { rcDragStart(e, rc); return; }
     const grip = e.target.closest && e.target.closest('[data-drag]'); if (!grip) return;
-    S.drag = Number(grip.dataset.drag);
+    S.drag = Number(grip.dataset.drag); S.dragAt = Date.now();
     const V = currentView(), me = V && V.s ? pointOf(V, S.drag) : null;
     S.dragSubs = !!(me && !parentOf(V, me.id) && (me.subs || []).length); // un point qui porte des sous-points ne peut pas devenir sous-point (deux niveaux seulement)
     try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(S.drag)); const row = grip.closest('.in-pt'); if (row) e.dataTransfer.setDragImage(row, 20, 20); } catch (err) { /* navigateur sans dataTransfer */ }
@@ -2928,52 +2967,75 @@
   }
   const DROP_MARKS = ['in-dragging', 'in-drop', 'in-drop-after', 'in-dragon', 'in-drop-in', 'in-drop-no', 'in-rcdrop', 'in-rcdrop-no'];
   function clearDrag() { S.drag = null; S.dragSubs = false; S.rcDrag = null; rootEl().querySelectorAll('.' + DROP_MARKS.join(',.')).forEach(el => el.classList.remove.apply(el.classList, DROP_MARKS)); }
+  const clearDropMarks = () => rootEl().querySelectorAll('.in-drop,.in-drop-after,.in-drop-in,.in-drop-no').forEach(el => el.classList.remove('in-drop', 'in-drop-after', 'in-drop-in', 'in-drop-no'));
+  // Fin d'un glissement (dragend) : les repères partent, et le rendu repoussé pendant le glissement se fait enfin.
+  function endDrag() { clearDrag(); flushDragRender(); }
   // Dernier élément du bloc d'un point : le point, puis ses sous-points, ses lignes de notes et sa ligne d'ajout.
   const lastOfBlock = row => { let el = row; while (el.nextElementSibling && (el.nextElementSibling.classList.contains('in-sub') || el.nextElementSibling.classList.contains('in-subbar') || el.nextElementSibling.classList.contains('in-notebar'))) el = el.nextElementSibling; return el; };
   // Dernier élément d'un sous-point : lui, puis sa ligne de notes.
   const lastOfSub = row => { let el = row; while (el.nextElementSibling && el.nextElementSibling.classList.contains('in-notebar')) el = el.nextElementSibling; return el; };
-  // Position verticale du curseur dans la ligne (0 = haut, 1 = bas) ; 0 sans mise en page (tests, page masquée) : on retombe sur « avant ».
-  const rowFrac = (e, el) => { const r = el.getBoundingClientRect(), y = Number(e.clientY); return r.height > 0 && isFinite(y) ? (y - r.top) / r.height : 0; };
+  // Éléments de la liste qui reçoivent un dépôt, de haut en bas : lignes de points et de sous-points, intitulé « En option », zones du bas.
+  const DROP_SLOT = '.in-pt[data-pt], [data-dropopt], .in-dropend';
+  // Le pointeur n'est sur aucun de ces éléments : l'espace de 7 px entre deux cartes, la ligne « + Sous-point », une note, l'air autour de « En option », la marge de la liste (Antoine, 07/12/2026 :
+  // « le glisser-déposer marche une fois sur deux, rien ne bouge » : ces zones refusaient le dépôt, et le repère de la ligne d'avant restait affiché alors que rien ne se passerait ; or
+  // « entre deux cartes » est justement l'endroit que visent ceux qui veulent insérer un point). On prend l'élément le plus proche à la verticale (à égalité : le plus haut) ; le pointeur
+  // est ramené sur son bord, donc au-dessus d'une carte = « avant », en dessous = « après ». Hors de la liste (au-delà de 12 px, ou en dehors du volet de l'ordre du jour) : rien.
+  function nearestDropSlot(e) {
+    const root = rootEl(), list = root && root.querySelector('.in-pts'), y = Number(e.clientY);
+    if (!list || !isFinite(y) || !e.target || !e.target.nodeType) return null;
+    const panel = list.closest('.in-panel') || list.parentNode;
+    if (!panel.contains(e.target)) return null;
+    const box = list.getBoundingClientRect();
+    if (!(box.height > 0) || y < box.top - 12 || y > box.bottom + 12) return null;
+    let best = null, bestGap = Infinity, bestY = y;
+    Array.from(list.children).forEach(el => {
+      if (!el.matches(DROP_SLOT)) return;
+      const r = el.getBoundingClientRect(); if (!(r.height > 0)) return; // une zone du bas est invisible (hauteur nulle) hors glissement
+      const gap = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+      if (gap < bestGap) { best = el; bestGap = gap; bestY = Math.min(Math.max(y, r.top), r.bottom); }
+    });
+    return best ? { el: best, y: bestY } : null;
+  }
   // Où tomberait le point glissé : { kind, id, where, after, self, refuse, el } (el = l'élément à surligner ; self = sur lui-même, rien ne se passe).
   // Ligne d'un point (premier niveau) : tiers haut = avant, tiers bas = après (sous ses sous-points), CENTRE = devient son sous-point ; ligne d'un sous-point : moitié haute = avant, moitié basse = après
   // (le point glissé rejoint alors les sous-points de ce point). Un point qui porte des sous-points ne peut pas devenir sous-point : au centre, le dépôt est refusé (`refuse`) et le dit ; sur un sous-point
   // il se place après son point, comme avant. L'intitulé « En option » et la zone du bas mettent le point en option ; la zone « tout en bas » le met dernier des points chronométrés.
+  // Partout ailleurs dans le volet, le dépôt va à l'élément le plus proche (voir nearestDropSlot) : il n'y a plus de zone morte.
   function dropTarget(e) {
     const t = e.target; if (!t || !t.closest) return null;
-    const optEl = t.closest('[data-dropopt]');
-    if (optEl) return { kind: 'option', where: optEl.dataset.dropopt, after: optEl.dataset.dropopt === 'end', el: optEl };
-    const row = t.closest('.in-pt[data-pt]');
-    if (row) {
-      const id = Number(row.dataset.pt), f = rowFrac(e, row);
-      if (row.dataset.sub) {
-        const pid = Number(row.dataset.sub);
-        if (S.dragSubs) return { kind: 'after', id: pid, after: true, self: pid === S.drag, el: lastOfBlock(row.parentNode.querySelector('.in-pt[data-pt="' + pid + '"]') || row) };
-        const after = f > 0.5;
-        return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfSub(row) : row };
-      }
-      if (id !== S.drag && f >= 0.3 && f <= 0.7) return S.dragSubs ? { kind: 'in', id, refuse: 'subs', el: row } : { kind: 'in', id, el: row };
+    const list = rootEl().querySelector('.in-pts'); if (!list) return null;
+    let el = t.closest(DROP_SLOT), y = Number(e.clientY);
+    if (!el || !list.contains(el)) { const near = nearestDropSlot(e); if (!near) return null; el = near.el; y = near.y; }
+    if (el.matches('[data-dropopt]')) return { kind: 'option', where: el.dataset.dropopt, after: el.dataset.dropopt === 'end', el };
+    if (el.matches('.in-dropend')) return { kind: 'end', after: true, el };
+    const row = el, id = Number(row.dataset.pt);
+    const r = row.getBoundingClientRect(), f = r.height > 0 && isFinite(y) ? Math.min(1, Math.max(0, (y - r.top) / r.height)) : 0; // 0 sans mise en page (tests, page masquée) : on retombe sur « avant »
+    if (row.dataset.sub) {
+      const pid = Number(row.dataset.sub);
+      if (S.dragSubs) return { kind: 'after', id: pid, after: true, self: pid === S.drag, el: lastOfBlock(row.parentNode.querySelector('.in-pt[data-pt="' + pid + '"]') || row) };
       const after = f > 0.5;
-      return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfBlock(row) : row };
+      return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfSub(row) : row };
     }
-    const end = t.closest('.in-dropend');
-    if (end) return { kind: 'end', after: true, el: end };
-    const pts = t.closest('.in-pts');
-    if (pts && t === pts) { // le vide d'une marge de la liste : seulement sous la dernière ligne
-      const zone = pts.lastElementChild && pts.lastElementChild.classList.contains('in-dropend') ? pts.lastElementChild : null, last = zone && zone.previousElementSibling;
-      if (zone && last && e.clientY >= last.getBoundingClientRect().bottom) return zone.dataset.dropopt ? { kind: 'option', where: zone.dataset.dropopt, after: true, el: zone } : { kind: 'end', after: true, el: zone };
-    }
-    return null;
+    if (id !== S.drag && f >= 0.3 && f <= 0.7) return S.dragSubs ? { kind: 'in', id, refuse: 'subs', el: row } : { kind: 'in', id, el: row };
+    const after = f > 0.5;
+    return { kind: after ? 'after' : 'before', id, after, self: id === S.drag, el: after ? lastOfBlock(row) : row };
   }
   const SUBS_REFUSED = 'Un point qui a des sous-points ne peut pas devenir sous-point : déplacez ou supprimez d\'abord ses sous-points.';
+  // Ce que le dépôt demande au plan (logique pure : instances-logic.js).
+  const placementOf = to => (to.kind === 'option' ? { kind: 'option', where: to.where } : (to.kind === 'end' ? { kind: 'end' } : { kind: to.kind, id: to.id }));
   function onDragOver(e) {
     if (S.rcDrag) { rcDragOver(e); return; }
     if (S.drag == null) return;
-    const to = dropTarget(e); if (!to) return;
+    const to = dropTarget(e);
+    clearDropMarks(); // jamais de repère resté sur la ligne d'avant : ce qui est surligné est ce qui arrivera
+    if (!to) return; // hors de la liste : pas de dépôt (le curseur le montre)
     e.preventDefault();
-    rootEl().querySelectorAll('.in-drop,.in-drop-after,.in-drop-in,.in-drop-no').forEach(el => el.classList.remove('in-drop', 'in-drop-after', 'in-drop-in', 'in-drop-no'));
+    try { e.dataTransfer.dropEffect = 'move'; } catch (err) { /* navigateur sans dataTransfer */ }
     if (to.self) return;
-    if (to.refuse) { to.el.classList.add('in-drop-no'); to.el.setAttribute('data-hint', SUBS_REFUSED); }
-    else if (to.kind === 'in' || (to.kind === 'option' && to.where === 'start')) to.el.classList.add('in-drop-in');
+    if (to.refuse) { to.el.classList.add('in-drop-no'); to.el.setAttribute('data-hint', SUBS_REFUSED); return; }
+    const V = currentView(), pl = V && V.s ? L.planPlacement(V.s.points, S.drag, placementOf(to)) : null;
+    if (pl && pl.ok && pl.noop) return; // déjà à cette place : ni trait ni changement
+    if (to.kind === 'in' || (to.kind === 'option' && to.where === 'start')) to.el.classList.add('in-drop-in');
     else to.el.classList.add(to.after ? 'in-drop-after' : 'in-drop');
   }
   function onDrop(e) {
@@ -2982,12 +3044,13 @@
     const to = dropTarget(e); if (!to) return;
     e.preventDefault();
     const from = S.drag; clearDrag();
-    const V = currentView(); if (!V || !V.s || to.self) return;
-    if (to.refuse) { toast(SUBS_REFUSED, true); return; }
-    const spec = to.kind === 'option' ? { kind: 'option', where: to.where } : (to.kind === 'end' ? { kind: 'end' } : { kind: to.kind, id: to.id });
-    const pl = L.planPlacement(V.s.points, from, spec);
-    if (!pl.ok) { if (pl.reason === 'subs') toast(SUBS_REFUSED, true); return; }
-    applyPlan(V, pl);
+    try {
+      const V = currentView(); if (!V || !V.s || to.self) return;
+      if (to.refuse) { toast(SUBS_REFUSED, true); return; }
+      const pl = L.planPlacement(V.s.points, from, placementOf(to));
+      if (!pl.ok) { if (pl.reason === 'subs') toast(SUBS_REFUSED, true); return; }
+      applyPlan(V, pl);
+    } finally { flushDragRender(); }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -2998,7 +3061,7 @@
   // ---------------------------------------------------------------------------------------------
   const PAST_REFUSED = 'Séance passée : un point n\'y revient pas.';
   function rcDragStart(e, rc) {
-    S.rcDrag = { pointId: Number(rc.dataset.rcdrag), seanceId: Number(rc.dataset.rcs), over: 0 };
+    S.rcDrag = { pointId: Number(rc.dataset.rcdrag), seanceId: Number(rc.dataset.rcs), over: 0 }; S.dragAt = Date.now();
     try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(S.rcDrag.pointId)); e.dataTransfer.setDragImage(rc, 20, 16); } catch (err) { /* navigateur sans dataTransfer */ }
     rc.classList.add('in-dragging');
   }
@@ -3017,7 +3080,7 @@
     global.scrollBy(0, dy);
   }
   function rcDragOver(e) {
-    const to = rcDropTarget(e); rcEdgeScroll(e);
+    const to = rcDropTarget(e);
     if (!to || to.self) { if (S.rcDrag.over) { rcClearMarks(); S.rcDrag.over = 0; } return; } // hors d'une séance, ou sur la sienne : rien ne se passe ici
     e.preventDefault();
     if (S.rcDrag.over === to.id) return;
@@ -3030,10 +3093,20 @@
     const to = rcDropTarget(e); if (!to) return;
     e.preventDefault();
     const drag = S.rcDrag; clearDrag();
-    if (to.self) return;
-    if (to.past) { toast(PAST_REFUSED, true); return; }
-    const V = currentView(); if (!V || !V.m) return;
-    movePointTo(V, drag.pointId, to.id);
+    try {
+      if (to.self) return;
+      if (to.past) { toast(PAST_REFUSED, true); return; }
+      const V = currentView(); if (!V || !V.m) return;
+      movePointTo(V, drag.pointId, to.id);
+    } finally { flushDragRender(); }
+  }
+
+  // Pendant tout glissement de point (ordre du jour ou Récap), où que soit le pointeur dans la page (aussi sur l'en-tête, hors du volet) : le glissement est « vivant » (voir dragLive) et, près du haut
+  // ou du bas de la fenêtre, la page défile d'elle-même (une liste de 15 points dépasse l'écran : sans cela, la place visée restait hors de portée).
+  function onAnyDragOver(e) {
+    if (S.drag == null && !S.rcDrag) return;
+    S.dragAt = Date.now();
+    rcEdgeScroll(e);
   }
 
   let wired = false;
@@ -3054,8 +3127,9 @@
     root.addEventListener('dragstart', onDragStart);
     root.addEventListener('dragover', onDragOver);
     root.addEventListener('drop', onDrop);
-    root.addEventListener('dragend', clearDrag);
+    root.addEventListener('dragend', endDrag);
     root.addEventListener('dragover', onFileDragOver);
+    document.addEventListener('dragover', onAnyDragOver);
     root.addEventListener('dragleave', onFileDragLeave);
     root.addEventListener('drop', onFileDrop);
     let resizeTimer = null;
@@ -3073,7 +3147,7 @@
   global.InstancesPage = {
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
-      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false;
+      S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false; S.dragPending = false;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;

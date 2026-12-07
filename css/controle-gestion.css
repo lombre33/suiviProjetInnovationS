@@ -160,15 +160,13 @@
 .cg-split tr.cg-main td { font-size:13px; }
 .cg-split tr.cg-main td b { font-weight:700; }
 .cg-split .cg-proj { min-width:0; }
-.cg-split th.cg-mid, .cg-split td.cg-mid { padding:0; text-align:center; border-left:1px solid var(--border); border-right:1px solid var(--border); background:var(--surface-sunken); }
+.cg-split th.cg-mid, .cg-split td.cg-mid { padding:0; text-align:center; border-left:1px solid var(--border); border-right:1px solid var(--border); } /* aucun fond propre : la colonne du milieu prend la couleur de sa ligne (Antoine, 07/12/2026) */
 .cg-split tbody.cg-st { border-top:0; }
-.cg-split tr.cg-main:hover td.cg-mid, .cg-split tr.cg-main[aria-expanded="true"] td.cg-mid { background:var(--surface-sunken); }
 .cg-gl { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; font-size:12px; font-weight:800; line-height:1; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-muted); }
-.cg-gl.is-ok { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
+.cg-gl.is-ok { border-color:var(--success-soft-border); background:var(--success-soft); color:var(--success-text); } /* le ✓ vert : seule exception au code couleur (Antoine, 07/12/2026, « c'était mieux la coche verte ») */
 .cg-gl.is-warn { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
 .cg-gl.is-bad { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
 .cg-split tr.cg-sd > td { padding:7px 10px; background:var(--surface-sunken); border-bottom:1px solid var(--border); font-size:12.5px; }
-.cg-split tr.cg-sd td.cg-mid { background:var(--surface-sunken); }
 .cg-split tr.cg-sd td.is-sub b { font-weight:700; }
 .cg-split tr.cg-sw > td { padding:8px 12px 10px 34px; }
 .cg-split td.is-flag { color:var(--warning); }

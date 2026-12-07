@@ -155,6 +155,7 @@ async function main() {
   await loadScript('suite-signature.js');
   await loadScript('suite-instances.js');
   await loadScript('suite-instances-complements.js');
+  await loadScript('suite-instances-heure-fin.js');
   await loadScript('suite-instances-relecture.js');
   await loadScript('suite-instances-invitation.js');
   await loadScript('suite-instances-recap.js');
@@ -165,6 +166,7 @@ async function main() {
   await loadScript('suite-instances-programmes.js');
   await loadScript('suite-instances-cellule.js');
   await loadScript('suite-instances-options.js');
+  await loadScript('suite-instances-glisser-balayage.js');
   await loadScript('suite-instances-acces.js');
   await loadScript('suite-annuaire.js');
   await loadScript('suite-dashboard.js');
