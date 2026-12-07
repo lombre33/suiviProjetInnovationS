@@ -158,6 +158,7 @@ async function main() {
   await loadScript('suite-instances-complements.js');
   await loadScript('suite-instances-heure-fin.js');
   await loadScript('suite-instances-schema-gel.js');
+  await loadScript('suite-instances-cellule-general.js');
   await loadScript('suite-instances-relecture.js');
   await loadScript('suite-instances-invitation.js');
   await loadScript('suite-instances-recap.js');

@@ -50,6 +50,9 @@
   // Les colonnes ajoutées à Instances : les modèles en référence quand la table de Publipostage+ existe (`modelsTable`), en texte sinon.
   const instancesColumns = modelsTable => BASE_INSTANCES_COLUMNS.map(def => (modelsTable && MODEL_COLUMN_IDS.includes(def.id) ? modelRefColumn(def, modelsTable) : def));
   const INSTANCES_COLUMNS = instancesColumns('');
+  // Commentaire général de la cellule op sur la séance (07/12/2026, Antoine : « en haut un espace commentaire non lié à un projet »), en tête de l'étape « Cellule op ». Le texte sert
+  // aussi de bulle d'aide tant que la colonne n'existe pas (voir HelpTooltip.markup, avec texte de repli).
+  const GENERAL_COMMENT_HELP = "Commentaire de la cellule op sur toute la séance, sans lien avec un point de l'ordre du jour (saisi en haut de l'étape « Cellule op » de la page Instances). Interne : jamais envoyé aux invités.";
   const SEANCE_COLUMNS = [
     col('Mail_invitation_le', 'Date', { description: "Date d'envoi du mail d'invitation à la séance. Une date renseignée vaut validation de l'étape « Mail d'invitation »." }),
     col('CR_V0_le', 'Date', { description: "Date à laquelle la première version (V0) du compte rendu a été rédigée." }),
@@ -57,7 +60,8 @@
     col('CR_PDF', 'Attachments', { description: "Version PDF du compte rendu, exportée à la main depuis GFS une fois le texte bien relu. Alimente le bouton « Télécharger le CR » de la page Instances (c'est le dernier fichier de la cellule qui est proposé)." }),
     col('Mail_CR_le', 'Date', { description: "Date d'envoi du mail du compte rendu. Une date renseignée vaut validation de l'étape « Envoi du compte rendu »." }),
     // Heure de fin propre à la séance (07/12/2026, Antoine : « impossible de changer l'heure de fin ») : la fin n'était que début + durée habituelle de l'instance, sans moyen de la changer.
-    col('Duree_min', 'Int', { description: "Durée de cette séance, en minutes, quand elle n'est pas la durée habituelle de l'instance (colonne Duree_min de la table Instances). Vide : durée habituelle. L'heure de fin affichée par la page Instances = heure de début + cette durée ; on la change depuis la page (clic sur l'heure de fin), pas besoin d'écrire ici." })
+    col('Duree_min', 'Int', { description: "Durée de cette séance, en minutes, quand elle n'est pas la durée habituelle de l'instance (colonne Duree_min de la table Instances). Vide : durée habituelle. L'heure de fin affichée par la page Instances = heure de début + cette durée ; on la change depuis la page (clic sur l'heure de fin), pas besoin d'écrire ici." }),
+    col('Commentaire_cellule_op', 'Text', { description: GENERAL_COMMENT_HELP })
   ];
   // Dernière instance ouverte : une RÉFÉRENCE vers Instances (30/11/2026, règle d'Antoine : une colonne qui désigne une entité n'est jamais du texte). Les documents où elle
   // avait été créée en texte (l'identifiant en toutes lettres) la voient convertie en place par convertPrefs, sans perdre la valeur.
@@ -451,6 +455,7 @@
       const seance = {
         id: row.id, instId: inst.id, num: text(row.Numero).trim(), date, heure: hp ? hp.time : inst.cfg.heureDebut, heureSet: !!hp,
         dureeSeance: Number(row.Duree_min) > 0 ? Math.round(Number(row.Duree_min)) : 0, // durée propre à la séance (0 : la durée habituelle de l'instance, voir L.seanceDuree)
+        commentaireCellule: text(row.Commentaire_cellule_op), // commentaire général de la cellule op sur la séance, hors de tout point (étape « Cellule op »)
         salleId: refId(row.Salle), mailInvitationLe: L.gristDateToIso(row.Mail_invitation_le), mailCrLe: L.gristDateToIso(row.Mail_CR_le),
         v0: row.CR_V0_le ? { le: L.gristDateToIso(row.CR_V0_le), par: refId(row.CR_V0_par) } : null,
         crPdf: refList(row.CR_PDF),
@@ -465,7 +470,7 @@
 
   global.InstancesData = {
     PROG_TABLE, PROG_COL,
-    INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
+    INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, GENERAL_COMMENT_HELP, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
     ensureSchema, config, DEFAULT_AUTO_SCHEMA, fetchAll, unreadableTables, PAGE_TABLES, createStore, buildModel, refId, refList, toList, text
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.InstancesData;
