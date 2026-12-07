@@ -410,7 +410,7 @@
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
       `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${decs}${todo}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
-      `<span class="db-st"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
+      `<span class="db-st"></span><span class="db-lim"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');
   }
@@ -458,19 +458,38 @@
     }
     return html;
   }
+  // Une prolongation ou une réattribution porte le nom de sa mère : on l'appelle par sa nature (« Prolongation 2 »). Une ligne rattachée (poste, volet…) a son propre nom : on le garde, avec son type.
+  function kidLabel(kids, kid) {
+    const p = kid.project, noun = linkedNoun(p), same = kids.filter(other => linkedNoun(other.project) === noun);
+    return isDerivedLine(p) ? (same.length > 1 ? `${noun} ${same.indexOf(kid) + 1}` : noun) : p.acronyme;
+  }
+  // Date limite de financement (Antoine, 07/12/2026 : « sur le projet parent la date saisie à la main, sur chaque ligne de prolongation la nouvelle date, et quand on ne déplie pas, celle qui va le plus loin ») :
+  // colonne propre, distincte de la fin de l'OPE (lignes OPE, UB Invest). Un dossier replié montre la plus lointaine, déplié chaque ligne montre la sienne ; vide (« — ») quand rien n'est saisi (un projet
+  // importé n'en a pas : l'import n'écrit jamais cette date).
+  function limitCellHtml(entry, role) {
+    const project = entry.project, kids = entry.kids || [];
+    const folded = role === 'parent' && kids.length && !state.openKids.has(project.id);
+    const iso = folded ? entry.limitFar : project.limit;
+    if (!iso) return `<span class="db-lim is-none" title="Aucune date limite de financement saisie dans la fiche projet${folded ? ' (ni sur ses lignes rattachées)' : ''}. Les projets importés n'en ont pas : l'import ne l'écrit jamais. La fin de l'OPE est sur les lignes OPE.">—</span>`;
+    let title = `Date limite de financement : ${frDate(iso)}, saisie dans la fiche projet (distincte de la fin de l'OPE).`;
+    if (folded) {
+      const farKid = kids.find(kid => kid.project.id === entry.limitFarId);
+      title = `Date limite de financement la plus lointaine du dossier : ${frDate(iso)}, ${farKid ? `celle de « ${kidLabel(kids, farKid)} »` : 'celle du projet initial'}. Déplie les lignes rattachées pour voir la date de chacune.`;
+    }
+    return `<span class="db-lim${folded ? ' is-far' : ''}" title="${esc(title)}">${esc(frDate(iso))}</span>`;
+  }
   function kidRowsHtml(entry) {
     const kids = entry.kids || [];
     if (!kids.length || !state.openKids.has(entry.project.id)) return '';
     return kids.map((kid, index) => {
       const p = kid.project;
-      const noun = linkedNoun(p), same = kids.filter(other => linkedNoun(other.project) === noun), derived = isDerivedLine(p);
-      // Une prolongation ou une réattribution porte le nom de sa mère : on l'appelle par sa nature. Une ligne rattachée (poste, volet…) a son propre nom : on le garde, avec son type.
-      const label = derived ? (same.length > 1 ? `${noun} ${same.indexOf(kid) + 1}` : noun) : p.acronyme;
+      const noun = linkedNoun(p), derived = isDerivedLine(p);
+      const label = kidLabel(kids, kid);
       const when = p.decisionDate ? `le ${frDate(p.decisionDate)}` : '';
       const cons = kid.cons ? esc(L.eur(kid.cons)) : '—';
       return `<div class="db-row db-prow db-kid" data-project-id="${esc(p.id)}">` +
         `<span class="db-name db-pj"><span class="db-elb" aria-hidden="true">↳</span><span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(p.id)}" title="Ouvrir la fiche de cette ligne (${esc(lcFirst(noun))})">${esc(label)}</button>${todoMarkHtml(waitingTodo(p), label)}${derived ? '' : typeTagHtml(p, kid)}${p.decision ? `<span class="db-tag">${esc(p.decision)}</span>` : ''}</span>${when ? `<span class="db-cap">${esc(when)}</span>` : ''}</span></span>` +
-        `<span class="db-st">${staticPill(p.statut)}</span><span class="db-pr"></span>` +
+        `<span class="db-st">${staticPill(p.statut)}</span>${limitCellHtml(kid, 'kid')}<span class="db-pr"></span>` +
         `<span class="db-att"${kid.attShared ? ' title="Compris dans l\'attribué de l\'OPE du projet d\'origine (même ligne OPE)"' : ''}>${esc(L.eur(kid.att))}</span><span class="db-cons" title="${kid.cons ? '' : 'Même ligne OPE que le projet : le consommé est compté une seule fois, sur le projet d\'origine'}">${cons}</span></div>`;
     }).join('');
   }
@@ -488,7 +507,7 @@
       `<span class="db-who"><span class="db-acrline"><button type="button" class="db-acr" data-db-open-project="${esc(project.id)}" title="Ouvrir la fiche projet">${esc(project.acronyme)}</button>${typeTagHtml(project, entry)}${roleBadgesHtml(entry)}${idexBadgeHtml(entry)}${projectDecisionsHtml(entry)}${todoMarkHtml(waitingTodo(project), project.acronyme)}${alertChipHtml(project)}${gapBadgeHtml(project)}</span>` +
       `${project.titre ? `<span class="db-cap" title="${esc(project.titre)}">${esc(project.titre)}</span>` : ''}</span></span>` +
       `<span class="db-st"><span class="db-stwrap" style="${pillStyle(status)}"><i class="db-dot" style="background:${dot}"></i>${select}<svg class="db-stchev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></span><span class="db-saved" data-db-saved="${esc(project.id)}" hidden>${ICON_CHECK}Enregistré</span></span>` +
-      `<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
+      `${limitCellHtml(entry, 'parent')}<span class="db-pr">${progressHtml(entry.cons, entry.att, entry.pct, entry.over)}</span>` +
       `<span class="db-att" title="${esc(projectAttTitle(entry))}">${esc(L.eur(entry.att))}</span><span class="db-cons${entry.over ? ' is-over' : ''}"${entry.role === 'reattrib' && !entry.cons ? ' title="Même ligne OPE que le projet d\'origine : le consommé est compté sur celui-ci"' : ''}>${entry.role === 'reattrib' && !entry.cons ? '—' : esc(L.eur(entry.cons))}</span></div>` +
       kidRowsHtml(entry) + (open ? projectDetailHtml(entry) : '');
   }
@@ -508,7 +527,7 @@
     return `<div class="db-vol${open ? ' is-open' : ''}" data-db-programme="${esc(group.programme)}">` +
       `<button type="button" class="db-row db-vhead" data-db-vol="${esc(group.programme)}" aria-expanded="${open}">` +
       `<span class="db-name">${ICON_CHEVRON}<span class="db-pn">${esc(group.programme)}</span><span class="db-tag">${group.count} projet${group.count > 1 ? 's' : ''}</span></span>` +
-      `<span class="db-st db-dots">${dots}</span><span class="db-pr">${progressHtml(group.cons, group.att, group.pct, group.over)}</span>` +
+      `<span class="db-st db-dots">${dots}</span><span class="db-lim"></span><span class="db-pr">${progressHtml(group.cons, group.att, group.pct, group.over)}</span>` +
       `<span class="db-att"><b>${esc(L.eur(group.att))}</b></span><span class="db-cons${group.over ? ' is-over' : ''}"><b>${esc(L.eur(group.cons))}</b></span></button>` +
       (open ? `<div class="db-vbody">${group.projects.map(entry => projectRowHtml(entry, statuses, helpHtml)).join('')}</div>` : '') + '</div>';
   }
@@ -522,7 +541,7 @@
     return `<div class="db-vol${sub ? ' db-sub' : ''}${open ? ' is-open' : ''}" data-db-group="${esc(group.key)}">` +
       `<button type="button" class="db-row db-vhead" data-db-vol="${esc(group.key)}" aria-expanded="${open}">` +
       `<span class="db-name">${ICON_CHEVRON}<span class="db-pn">${esc(group.label)}</span><span class="db-tag">${group.count} projet${group.count > 1 ? 's' : ''}</span>${note}</span>` +
-      `<span class="db-st db-dots">${dots}</span><span class="db-pr">${progressHtml(group.cons, group.att, group.pct, group.over)}</span>` +
+      `<span class="db-st db-dots">${dots}</span><span class="db-lim"></span><span class="db-pr">${progressHtml(group.cons, group.att, group.pct, group.over)}</span>` +
       `<span class="db-att"><b>${esc(L.eur(group.att))}</b></span><span class="db-cons${group.over ? ' is-over' : ''}"><b>${esc(L.eur(group.cons))}</b></span></button>${body}</div>`;
   }
   function orphansHtml(m) {
@@ -531,7 +550,7 @@
     const open = state.orphansOpen;
     return `<div class="db-vol db-vol-orphans${open ? ' is-open' : ''}"><button type="button" class="db-row db-vhead" data-db-orphans aria-expanded="${open}">` +
       `<span class="db-name">${ICON_CHEVRON}<span class="db-pn">Sans projet rattaché</span><span class="db-tag" title="Dépenses dont le code opération ne correspond à aucune ligne OPE d'un projet">${o.expenses.length} dépense${o.expenses.length > 1 ? 's' : ''}</span></span>` +
-      `<span class="db-st"></span><span class="db-pr"></span><span class="db-att"></span><span class="db-cons"><b>${esc(L.eur(o[m.measure]))}</b></span></button>` +
+      `<span class="db-st"></span><span class="db-lim"></span><span class="db-pr"></span><span class="db-att"></span><span class="db-cons"><b>${esc(L.eur(o[m.measure]))}</b></span></button>` +
       (open ? `<div class="db-exp">${expensesHtml(o.expenses, 0)}</div>` : '') + '</div>';
   }
   // Pourquoi les dépenses manquent : la raison de Grist (règle d'accès, table absente…) en clair, le détail complet à l'infobulle.
@@ -560,7 +579,7 @@
   function totalHtml(m) {
     const k = m.kpi;
     return `<div class="db-row db-totalrow" title="${esc(`Reste à consommer : ${L.eur(k.reste)}`)}"><span class="db-name"><span class="db-pn">Total</span><span class="db-tag">${m.count} projet${m.count > 1 ? 's' : ''}</span></span>` +
-      `<span class="db-st"></span><span class="db-pr">${progressHtml(k.cons, k.att, k.pct, k.over)}</span>` +
+      `<span class="db-st"></span><span class="db-lim"></span><span class="db-pr">${progressHtml(k.cons, k.att, k.pct, k.over)}</span>` +
       `<span class="db-att"><b id="db-total-att">${esc(L.eur(k.att))}</b></span><span class="db-cons${k.over ? ' is-over' : ''}"><b id="db-total-cons">${esc(L.eur(k.cons))}</b></span></div>`;
   }
   function listHtml(m) {
@@ -569,7 +588,7 @@
     const groupSeg = m.axeAvailable ? seg('Regrouper par', 'data-db-groupby', '', m.groupBy, [['axe', 'Axe › Action › Projet', 'Un volet par axe InnovationS, puis par action (Programmes.Axe_InnovationS et Actions_InnovationS)'], ['programme', 'Programme › Projet', 'Un volet par programme']]) : '';
     const reatSeg = m.reattrib.available ? seg('Réattributions', 'data-db-reattrib', '', m.reattrib.group ? 'group' : 'flat', [['group', 'Réattributions sous leur projet', 'Une réattribution passe sous son projet, le total du projet est le projet initial plus ses réattributions'], ['flat', 'À plat', 'Une ligne par ligne de Projets, comme dans la table']]) : '';
     const first = groupSeg || reatSeg ? `<span class="db-lhs">${groupSeg}${reatSeg}</span>` : `<span class="db-lhs">${m.groupBy === 'axe' ? 'Axe · projet' : 'Programme · projet'}</span>`;
-    const head = `<div class="db-row db-colhead">${first}<span aria-hidden="true">Statut du projet${help}</span><span aria-hidden="true">Consommation</span><span class="db-r" aria-hidden="true">Attribué</span><span class="db-r" aria-hidden="true">Consommé</span></div>`;
+    const head = `<div class="db-row db-colhead">${first}<span aria-hidden="true">Statut du projet${help}</span><span class="db-lim-h" aria-hidden="true" title="Date limite de financement : saisie dans la fiche projet (jamais écrite par l'import). Replié, un dossier montre la plus lointaine de ses prolongations. Ne pas confondre avec la fin de l'OPE (UB Invest), sur les lignes OPE.">Date limite de financement</span><span aria-hidden="true">Consommation</span><span class="db-r" aria-hidden="true">Attribué</span><span class="db-r" aria-hidden="true">Consommé</span></div>`;
     const total = totalHtml(m);
     if (!m.groups.length && !m.orphans) return `${head}<div class="db-card db-empty"><span>Aucun projet ne correspond à ces filtres.</span><button type="button" class="btn btn-secondary" data-db-reset>Réinitialiser les filtres</button></div>${footnoteHtml(m)}`;
     const volets = m.groupBy === 'axe' ? m.axeGroups.map(group => groupVolHtml(group, m, m.options.statuses, help, false)) : m.groups.map(group => volHtml(group, m, m.options.statuses, help));

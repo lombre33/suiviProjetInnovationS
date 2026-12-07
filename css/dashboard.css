@@ -85,11 +85,16 @@
 
 /* Liste : un volet par programme, ses projets dessous */
 .db-list { display:flex; flex-direction:column; gap:8px; }
-.db-row { display:grid; grid-template-columns:minmax(0,1fr) 224px 160px 112px 112px; align-items:center; gap:6px 14px; width:100%; padding:8px 14px; }
+.db-row { display:grid; grid-template-columns:minmax(0,1fr) 200px 104px 128px 104px 104px; align-items:center; gap:6px 14px; width:100%; padding:8px 14px; }
 .db-totalrow { margin:0 0 2px; border:1px solid var(--accent-soft-border); border-radius:var(--radius-md); background:var(--accent-soft); box-shadow:var(--shadow-card); }
 .db-totalrow .db-pn { font-size:14px; }
 .db-colhead { padding-top:0; padding-bottom:0; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 .db-r, .db-att, .db-cons { text-align:right; font-variant-numeric:tabular-nums; }
+/* Date limite de financement (07/12/2026) : colonne propre entre le statut et la consommation ; dossier replié = la plus lointaine (pointillé), vide = « — ». Une ligne, jamais plus haute. */
+.db-lim { min-width:0; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--text); }
+.db-lim.is-none { color:var(--text-muted); font-weight:400; }
+.db-lim.is-far { cursor:help; text-decoration:underline dotted; text-underline-offset:3px; }
+.db-colhead .db-lim-h { line-height:13px; white-space:normal; }
 .db-vol { border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-card); overflow:hidden; }
 .db-vol.is-open { border-color:var(--accent-soft-border); }
 .db-vhead { min-height:50px; border:0; background:var(--surface); text-align:left; font:inherit; color:inherit; cursor:pointer; }
@@ -170,7 +175,7 @@
 .db-bailleur-note { margin:2px 2px 0; font-size:11.5px; color:var(--text-muted); }
 /* Détail par OPE puis par grande masse (26/11/2026). */
 .db-exp.db-exp-opes { padding:0; }
-.db-orow { grid-template-columns:minmax(0,1fr) 224px 160px 112px 112px; min-height:42px; padding:6px 14px 6px 40px; border-top:1px solid var(--surface-sunken); background:#fafbfd; }
+.db-orow { grid-template-columns:minmax(0,1fr) 200px 104px 128px 104px 104px; min-height:42px; padding:6px 14px 6px 40px; border-top:1px solid var(--surface-sunken); background:#fafbfd; }
 .db-orow:first-child { border-top:0; }
 .db-ope-toggle { display:inline-flex; align-items:center; flex:none; height:26px; padding:0 4px 0 0; border:0; border-radius:999px; background:transparent; font:inherit; color:var(--text-muted); cursor:pointer; }
 .db-ope-toggle:hover { background:var(--surface-sunken); color:var(--text); }
@@ -214,6 +219,9 @@
   .db-totalrow .db-st:empty { display:none; }
   .db-row { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
   .db-row > .db-name, .db-row > .db-st, .db-row > .db-pr { grid-column:1 / -1; }
+  .db-row > .db-lim { grid-column:1 / -1; }
+  .db-row > .db-lim:empty { display:none; }
+  .db-row > .db-lim:not(:empty)::before { content:"Date limite de financement : "; font-size:10.5px; font-weight:700; color:var(--text-muted); }
   .db-colhead { display:none; }
   .db-att, .db-cons { text-align:left; }
   .db-att::before { content:"Attribué"; display:block; font-size:10.5px; font-weight:700; color:var(--text-muted); }
