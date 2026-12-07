@@ -188,5 +188,28 @@
       document.querySelector('[data-ih-filter="all"]').click();
       assertIncludes(document.body.textContent, 'retirée de PROG27');
     });
+
+    it('la fenêtre « N° OPE déjà utilisé » donne un tableau de contexte : en lignes le projet de Grist et le projet de l\'export, en colonnes les OPE de Grist et ceux d\'UB Invest (07/12/2026)', async function () {
+      await setup();
+      const key = P().state.table.rows.find(row => row.entry.name === N24).key;
+      P().state.decisions.set(key, { mode: 'new' });
+      P().state.table = null;
+      await P().open();
+      const first = P().state.table.rows.find(item => item.entry.name === N24).lines[0];
+      document.querySelector(`[data-ih-cell="${first.id}"]`).click();
+      const panel = byId('ih-edit'), table = panel.querySelector('table.ih-ctx');
+      assertTrue(!!table, 'le tableau de contexte est dans la fenêtre');
+      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['', 'OPE Grist', 'OPE UB Invest']);
+      const rows = Array.from(table.querySelectorAll('tbody tr')).map(tr => ({ who: tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim(), cells: Array.from(tr.querySelectorAll('td')).map(td => Array.from(td.querySelectorAll('.ih-ctx-ope, .ih-faint')).map(el => el.textContent.trim())) }));
+      assertEqual(rows.length, 2, 'le projet de Grist qui porte l\'OPE, puis le projet de l\'export');
+      assertIncludes(rows[0].who, TARGET); assertIncludes(rows[0].who, 'Projet de Grist');
+      assertDeepEqual(rows[0].cells[0], ['sans N° OPE', 'OPE-2024-0425', 'OPE-2025-0024', 'OPE-2024-0747'], 'les OPE du projet de Grist, dans l\'ordre de ses colonnes');
+      assertDeepEqual(rows[0].cells[1], ['OPE-2025-0024'], 'ce que l\'export dit de ce projet de Grist : la seule ligne d\'export qui le porte (celle de 2025)');
+      assertIncludes(rows[1].who, N24); assertIncludes(rows[1].who, 'Projet de l\'export');
+      assertDeepEqual(rows[1].cells, [['—'], ['OPE-2024-0425', 'OPE-2024-0747']], 'ce que l\'export indique pour le projet B, et rien dans Grist (projet à créer)');
+      assertDeepEqual(Array.from(table.querySelectorAll('.is-hot')).map(el => el.textContent.trim()), ['OPE-2024-0425', 'OPE-2024-0425'], 'l\'OPE qui pose question est en gras des deux côtés');
+      assertFalse(Array.from(panel.querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'Projet de l\'export'), 'le projet de l\'export n\'est dit qu\'une fois, dans le tableau');
+      assertTrue(panel.querySelector('.ih-edit-problem').textContent.split(/\s+/).length <= 12, 'le constat tient en une courte phrase');
+    });
   });
 })();
