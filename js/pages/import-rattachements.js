@@ -14,7 +14,8 @@
   const esc = value => (global.CoreUtils ? global.CoreUtils.escapeHtml(value) : String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[ch])));
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const NATURE_LABEL = { reattribution: 'Réattribution (montant en plus)', prolongation: 'Prolongation (même montant, plus long)' };
-  const money = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('fr-FR');
+  const FR_NUMBER = new Intl.NumberFormat('fr-FR');
+  const money = n => FR_NUMBER.format(Math.round((Number(n) || 0) * 100) / 100);
   const short = (text, max = 30) => (String(text).length > max ? String(text).slice(0, max - 1).trimEnd() + '…' : String(text));
 
   function install(h) { hooks = h; }

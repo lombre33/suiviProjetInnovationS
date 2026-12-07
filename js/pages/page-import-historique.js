@@ -106,7 +106,8 @@
     Object.assign(state, freshState());
   }
 
-  const money = n => (Math.round((Number(n) || 0) * 100) / 100).toLocaleString('fr-FR');
+  const FR_NUMBER = new Intl.NumberFormat('fr-FR'); // un seul formateur (toLocaleString('fr-FR') en recrée un à chaque appel : coûteux sur des milliers de cellules)
+  const money = n => FR_NUMBER.format(Math.round((Number(n) || 0) * 100) / 100);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const dateFr = iso => String(iso).split('-').reverse().join('/');
   const shownValue = (kind, value) => ((kind === 'start' || kind === 'end') && value ? dateFr(value) : value);
@@ -541,7 +542,7 @@
 
   // Montant attribué (04/12/2026, Antoine : « le montant attribué total des projets dans le tableau de review, pour voir ce que représentent en montant les x projets à régler ») : la somme des lignes
   // d'UB Invest du projet (dernières versions), le même chiffre pour la colonne, les totaux des puces, du pied de page et de la liste affichée. Rien à écrire : c'est une lecture de l'export.
-  const euros = n => `${Math.round(Number(n) || 0).toLocaleString('fr-FR')} €`;
+  const euros = n => `${FR_NUMBER.format(Math.round(Number(n) || 0))} €`;
   const eurosShort = n => { const v = Number(n) || 0; return Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M€` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3).toLocaleString('fr-FR')} k€` : `${Math.round(v)} €`; };
   const amountOf = row => Number(row.entry.attribue) || 0;
   const sumAmount = rows => rows.reduce((total, row) => total + amountOf(row), 0);

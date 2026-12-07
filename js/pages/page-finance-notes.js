@@ -20,7 +20,6 @@
   'use strict';
 
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const HELP_FIN = 'Le plan d\'engagement ne suit que InnovationS : le financeur est fixé ici. Le choix de financeur du Dashboard n\'est pas modifié.';
   const TITLE_FIN = 'Fixé sur InnovationS pour le plan d\'engagement';
 
@@ -28,7 +27,7 @@
   const esc = value => CoreUtils.escapeHtml(value);
   const L = () => global.FinanceNotesLogic;
   const help = (table, column, fallback) => (global.HelpTooltip ? HelpTooltip.markup(table, column, fallback) : '');
-  const cachedPrefsRowId = () => { try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; } catch (err) { return null; } };
+  const cachedPrefsRowId = CoreUtils.getCachedPrefsRowId;
   const hhmm = date => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
   function createPage(cfg) {
@@ -216,7 +215,7 @@
           const result = await api.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
           CoreGrist.invalidateTable(PREFS_TABLE);
           prefsRowId = CoreUtils.extractAddedRecordId(result);
-          try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(prefsRowId)); } catch (err) { /* stockage bloqué */ }
+          CoreUtils.setCachedPrefsRowId(prefsRowId);
         }
         await api.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, { Plan_engagement_annee: year }]]);
         CoreGrist.invalidateTable(PREFS_TABLE);

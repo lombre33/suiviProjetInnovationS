@@ -469,7 +469,6 @@
   // pour toutes les pages). Signalé par Antoine le 19/09/2026 : ce choix
   // n'était pas du tout persisté sur cette page.
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   // Colonne minimale si CETTE page doit créer la table elle-même — cas qui ne
   // devrait jamais se produire en pratique (js/app.js charge toujours les
   // préférences Kanban en premier, qui créent la table complète), gardé pour
@@ -501,14 +500,7 @@
   const decodeIdxList = value => text(value).split(',').map(s => s.trim()).filter(Boolean).map(Number);
   const encodeColumnList = CoreUtils.encodeList; // libellés des filtres : une virgule dans un nom ne les coupe pas en deux
   const decodeColumnList = CoreUtils.decodeList;
-  function getCachedPrefsRowId() {
-    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
-    catch (err) { return null; }
-  }
-  function setCachedPrefsRowId(id) {
-    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
-    catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
-  }
+  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   // Filtres Programme ET Instance : multi-sélection (demande du 02/11/2026,
   // étendue aux instances le 03/11/2026 pour harmoniser les deux champs),

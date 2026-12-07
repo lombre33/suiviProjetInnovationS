@@ -28,7 +28,6 @@
   const ROOT_ID = 'ope-root';
   const COLUMN = 'Type_ligne_OPE';
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   const PREFS_COLUMNS = [{ id: 'Ope_filtre', type: 'Text' }, { id: 'Ope_recherche', type: 'Text' }, { id: 'Ope_programme_tri', type: 'Text' }, { id: 'Ope_programmes_masques', type: 'Text' }];
   const FILTERS = ['todo', 'RH', 'Projet', 'Reversement', 'all'];
@@ -429,7 +428,7 @@
 
   // --- Préférences par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche, Ope_programme_tri, Ope_programmes_masques) ------------------
   let prefsRowId = null;
-  const cachedPrefsRowId = () => { try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; } catch (err) { return null; } };
+  const cachedPrefsRowId = CoreUtils.getCachedPrefsRowId;
   const parseNames = raw => { try { const list = JSON.parse(raw || '[]'); return Array.isArray(list) ? list.filter(item => typeof item === 'string') : []; } catch (err) { return []; } };
   async function loadPreferences() {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
@@ -444,7 +443,7 @@
         const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
         CoreGrist.invalidateTable(PREFS_TABLE);
         prefsRowId = CoreUtils.extractAddedRecordId(result);
-        try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(prefsRowId)); } catch (err) { /* stockage bloqué : pas de persistance entre sessions */ }
+        CoreUtils.setCachedPrefsRowId(prefsRowId);
         return;
       }
       prefsRowId = row.id;

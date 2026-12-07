@@ -172,11 +172,25 @@
       .map(v => (typeof v === 'object' ? (v.id ?? v.rowId) : v)).map(Number).filter(n => Number.isFinite(n) && n > 0);
   }
 
+  // Noms des colonnes de montants d'un rang, par nature (« c2026_M10_Fonctionnement_2 »…), calculés une fois : read() est appelée par projet et par rang (300 projets × 4 rangs
+  // × 12 colonnes = 14 400 constructions de chaînes à l'ouverture de la page OPE, ≈ 140 ms avant cette mémorisation).
+  const amountColumnCache = new Map();
+  function amountColumnsOf(rank) {
+    let columns = amountColumnCache.get(rank);
+    if (!columns) {
+      columns = {};
+      NATURES.forEach(nature => { columns[nature.key] = YEARS.map(year => amountColumn(rank, year, nature)); });
+      amountColumnCache.set(rank, columns);
+    }
+    return columns;
+  }
+
   // Ce que Projets dit de l'OPE de ce rang : {rank, ligneIds, action, comment, amounts: {F: [4 années], I: […], P: […]}}.
   function read(project, rank) {
     const row = project || {};
     const amounts = {};
-    NATURES.forEach(nature => { amounts[nature.key] = YEARS.map(year => num(row[amountColumn(rank, year, nature)])); });
+    const columns = amountColumnsOf(rank);
+    NATURES.forEach(nature => { amounts[nature.key] = columns[nature.key].map(column => num(row[column])); });
     return {
       rank,
       ligneIds: refIds(row[ligneColumn(rank)]),

@@ -35,7 +35,7 @@ const LONG_TITLE = 'Plateforme mutualisée d\'ingénierie biomédicale et de val
 const LONG_ACRONYM = 'BIOMED-SUD-OUEST-VALOR-2026';
 const NASTY_TITLE = 'Projet <b>gras</b> & "guillemets" d\'Éloïse — 100 % « test » ; (parenthèses) [crochets] {accolades}';
 
-function build(base, profile) {
+function build(base, profile, options) {
   const F = JSON.parse(JSON.stringify(base));
   const rand = rng(20261207);
   const pick = list => list[Math.floor(rand() * list.length)];
@@ -77,7 +77,7 @@ function build(base, profile) {
   const MACRO = ['1) Information projet saisies', '2) Notification_relecture', '3) Prette pour CTO', '4) complète', '5) envoyée pour signature VP', '6) Signée', 'En cours', 'En retard'];
   const projets = [];
   const lignes = [];
-  const N = 36;
+  const N = (options && options.projects) || 36;   // 36 : le jeu des parcours ; 300 : l'échelle du vrai document (tests/perf/bench-finance.js)
   for (let i = 0; i < N; i++) {
     const id = i + 1;
     const long = i % 9 === 0;
@@ -125,7 +125,7 @@ function build(base, profile) {
     Date_debut: UTC(2024, 1, 1), Date_fin: UTC(2027, 12, 31), Montant_attribue: 100000, Part_du_projet: 1, Consomme_AE: 40000, Consomme_CP: 20000, Disponible_AE: 60000, Disponible_CP: 80000,
     Statuts: 'En cours', N_decision: '20240601_1', Structure: 'LAB1', Etablissement: 'UBX', Exporte_le: UTC(2026, 11, 30) }, extra);
   const rows = [];
-  projets.slice(0, 30).forEach((p, i) => rows.push(exp(rows.length + 1, p.Projet, lignes[i].N_OPE, 'InnovationS', { Programme: F.Programmes.Programme[(p.Programme || 1) - 1] || 'FARE', Montant_attribue: lignes[i].Montant_attribue + (i % 8 === 3 ? 5000 : 0), Attribue_2024: lignes[i].Attribue_2024, Attribue_2025: lignes[i].Attribue_2025, Attribue_2026: lignes[i].Attribue_2026 })));
+  projets.slice(0, Math.max(1, Math.round(N * 30 / 36))).forEach((p, i) => rows.push(exp(rows.length + 1, p.Projet, lignes[i].N_OPE, 'InnovationS', { Programme: F.Programmes.Programme[(p.Programme || 1) - 1] || 'FARE', Montant_attribue: lignes[i].Montant_attribue + (i % 8 === 3 ? 5000 : 0), Attribue_2024: lignes[i].Attribue_2024, Attribue_2025: lignes[i].Attribue_2025, Attribue_2026: lignes[i].Attribue_2026 })));
   rows.push(exp(rows.length + 1, projets[0].Projet, lignes[0].N_OPE, 'IdEx', { Montant_attribue: 40000 }));
   rows.push(exp(rows.length + 1, 'Projet Nouveau Epsilon', 'OPE-2026-NEW', 'InnovationS', { Programme: 'Programmation inconnue', Montant_attribue: 75000 }));
   rows.push(exp(rows.length + 1, projets[3].Projet, 'OPE-2024-0099', 'MESRI', { Montant_attribue: 60000 }));

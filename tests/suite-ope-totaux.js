@@ -807,4 +807,28 @@
       assertEqual(calls('UpdateRecord').filter(call => call.table === 'Projets').length, 1);
     });
   });
+
+  describe('Lecture des OPE d\'un projet — CoreOpes.read (colonnes de montants mémorisées par rang)', function () {
+    const O = () => window.CoreOpes;
+    it('read() rend, pour chaque rang, nature et année, la valeur de la colonne que nomme amountColumn (rien ne se croise entre rangs ni entre natures)', function () {
+      const project = { id: 1 };
+      O().ranks().forEach(rank => O().NATURES.forEach((nature, n) => O().YEARS.forEach((year, y) => { project[O().amountColumn(rank, year, nature)] = rank * 1000 + n * 100 + y * 10 + 1; })));
+      O().ranks().forEach(rank => {
+        const ope = O().read(project, rank);
+        assertEqual(ope.rank, rank);
+        O().NATURES.forEach((nature, n) => assertDeepEqual(ope.amounts[nature.key], O().YEARS.map((year, y) => rank * 1000 + n * 100 + y * 10 + 1), `rang ${rank}, ${nature.label}`));
+      });
+    });
+
+    it('colonne absente, vide ou texte : 0 ; un rang plus loin que le dernier ne lit que ses propres colonnes ; projet absent : tout à 0', function () {
+      const project = { id: 1, c2026_M10_Fonctionnement: '1200', c2027_M20_Investissement: 'abc', c2026_M10_Fonctionnement_3: 500, c2026_M10_Fonctionnement_2: null };
+      assertEqual(O().read(project, 1).amounts.F[0], 1200, 'un nombre écrit en texte est lu');
+      assertEqual(O().read(project, 1).amounts.I[1], 0, 'du texte vaut 0');
+      assertEqual(O().read(project, 2).amounts.F[0], 0);
+      assertEqual(O().read(project, 3).amounts.F[0], 500);
+      assertEqual(O().read(project, 1).amounts.F[0] + O().read(project, 3).amounts.F[0], 1700);
+      assertEqual(O().total(O().read(null, 1)), 0);
+      assertDeepEqual(O().read(undefined, 4).amounts.P, [0, 0, 0, 0]);
+    });
+  });
 })();

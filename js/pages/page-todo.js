@@ -387,7 +387,6 @@
   // "vous" via l'email déjà capturé par Email_utilisateur, mis en
   // correspondance avec Annuaire.Email. ---
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   // « C'est moi » : une RÉFÉRENCE vers la fiche de l'Annuaire (30/11/2026, règle d'Antoine : une colonne qui désigne une entité n'est jamais du texte). Un document où elle avait
   // été créée en texte (le numéro de la fiche en toutes lettres) la voit convertie en place au chargement, valeur gardée.
@@ -404,14 +403,7 @@
   let prefsRowId = null;
   const encodeIdxList = indices => indices.join(',');
   const decodeIdxList = value => text(value).split(',').map(s => s.trim()).filter(Boolean).map(Number);
-  function getCachedPrefsRowId() {
-    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
-    catch (err) { return null; }
-  }
-  function setCachedPrefsRowId(id) {
-    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
-    catch (err) { /* navigation privée / stockage bloqué : tant pis */ }
-  }
+  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   const emailsOf = value => text(value).split(/[;,\s]+/).map(normalized).filter(Boolean);
   // Email Grist d'abord (une fiche peut en porter plusieurs : « a@x ; b@y »), puis le choix

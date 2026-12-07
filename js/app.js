@@ -118,7 +118,6 @@ function applyTables(tables) { Object.entries(tables).forEach(([name, data]) => 
 // (fiche projet, Rédaction) ne le sont pas : après un rechargement, on retrouve la page d'où l'on y était entré (Administratif).
 const NAV_PREFS_TABLE = 'Preferences_Widget';
 const NAV_PREFS_COLUMNS = [{ id: 'Page_courante', type: 'Text', description: 'Dernière page ouverte dans le widget par cet utilisateur : il la retrouve au rechargement. Renseignée automatiquement par le widget.' }];
-const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId'; // même clé que les pages (page-projets.js…) : la ligne de l'utilisateur
 const LAST_VIEW_STORAGE_KEY = 'suiviProjetInnovationS:lastView';
 let navPrefsRowId = null;
 let rememberedView = null;
@@ -208,8 +207,7 @@ async function loadNavigationPreference() {
     if (CoreGrist.gristInstance) {
       await CoreGrist.ensureColumns(NAV_PREFS_TABLE, NAV_PREFS_COLUMNS); // aucun appel une fois la colonne connue
       const rows = await CoreGrist.getTable(NAV_PREFS_TABLE, { shared: true });
-      let cachedId = null;
-      try { cachedId = Number(localStorage.getItem(PREFS_ROWID_STORAGE_KEY)) || null; } catch (err) { /* stockage bloqué */ }
+      const cachedId = CoreUtils.getCachedPrefsRowId(); // même ligne que les pages (page-projets.js…)
       const row = cachedId ? CoreUtils.findById(rows, cachedId) : null;
       if (row) { navPrefsRowId = row.id; saved = String(row.Page_courante || '').trim(); }
     }

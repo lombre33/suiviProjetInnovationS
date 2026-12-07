@@ -292,6 +292,36 @@
       assertDeepEqual(R().targetsOf(13, tables([project()], assigned())), [], 'ligne sans rien d\'inscrit, portée par aucun projet');
     });
 
+    // Général (07/12/2026, passe de performance) : targetsOf ne calcule plus forProject que pour les projets dont une colonne Ligne_OPE[_2-4] nomme la ligne. Ce tri
+    // ne doit JAMAIS écarter un projet qui la porte : le résultat avec tous les projets doit être celui qu'on obtient avec les seuls porteurs (test exact d'avant).
+    it('le tri préalable des projets ne perd aucun porteur : mêmes porteurs et mêmes cibles que le calcul exact sur tous les projets (références sous toutes leurs formes, 4 rangs, 12 mondes tirés au hasard)', function () {
+      const prng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      let carriersSeen = 0;
+      for (let seed = 1; seed <= 12; seed++) {
+        const rnd = prng(seed), between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+        const shape = ids => { const kind = between(0, 4); if (!ids.length) return kind % 2 ? ['L'] : null; if (kind === 0) return ['L', ...ids]; if (kind === 1) return ids.length === 1 ? ids[0] : ['L', ...ids]; if (kind === 2) return ids.slice(); if (kind === 3) return ['L', ...ids.map(id => ({ id }))]; return ['L', ...ids.map(String)]; };
+        const projets = Array.from({ length: between(8, 40) }, (_, i) => {
+          const row = { id: i + 1, Acronyme: `P${i + 1}`, Convention_de_reversement: rnd() < 0.7, Partenaire_s_convention_reversement: ['L', 1, 2], Convention_montant_partenaire_1: 80000, Convention_montant_partenaire_2: 30000 };
+          for (let rank = 1; rank <= 4; rank++) {
+            const ids = rnd() < 0.5 ? [] : Array.from({ length: between(1, 2) }, () => between(11, 30));
+            const col = rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE', suffix = rank > 1 ? `_${rank}` : '';
+            row[col] = shape(ids);
+            if (ids.length) { row[`c2026_M10_Fonctionnement${suffix}`] = between(1, 90) * 1000; row[`c2026_M20_Investissement${suffix}`] = between(0, 30) * 1000; }
+          }
+          return row;
+        });
+        const lignes = Array.from({ length: 20 }, (_, i) => line(11 + i, Object.assign(rnd() < 0.3 ? { Reverse_a_partenaire: between(1, 2) } : {}, rnd() < 0.3 ? { Reverse_a: 5 } : {})));
+        for (let id = 11; id <= 30; id++) {
+          const all = tables(projets, lignes);
+          const carriers = projets.filter(p => { const state = R().forProject(p, all); return state && state.opes.some(ope => ope.ligneIds.includes(id)); });
+          carriersSeen += carriers.length;
+          assertDeepEqual(R().carriersOf(id, all).map(item => item.project.id), carriers.map(p => p.id), `graine ${seed}, ligne ${id} : mêmes porteurs que le calcul exact sur tous les projets`);
+          assertDeepEqual(R().targetsOf(id, all), R().targetsOf(id, tables(carriers, lignes)), `graine ${seed}, ligne ${id} : mêmes cibles avec les seuls porteurs`);
+        }
+      }
+      assertTrue(carriersSeen > 200, `les mondes tirés contiennent bien des porteurs (${carriersSeen}) : le test ne prouve pas rien`);
+    });
+
     it('une même ligne portée par deux projets : pas de % (il ne vaudrait pour aucun des deux)', function () {
       const other = project({ id: 2, Ligne_OPE: ['L', 12], Ligne_OPE_2: ['L', 11] });
       const found = R().targetsOf(11, tables([project(), other], assigned()));

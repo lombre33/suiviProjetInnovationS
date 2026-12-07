@@ -242,8 +242,20 @@
   const CHUNK = 100;                // actions Grist par appel
 
   const text = value => (value == null ? '' : String(value).trim());
+  const FR_NUMBER = new Intl.NumberFormat('fr-FR'); // un seul formateur : toLocaleString('fr-FR') en recrée un à chaque appel (≈ 4 µs × des milliers de cellules à l'ouverture de l'import)
   const toNumber = value => { if (value == null || value === '') return null; const n = Number(value); return Number.isFinite(n) ? n : null; };
-  const normalize = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Mémorisée : la même chaîne (nom de projet, de programme…) est normalisée des milliers de fois pendant la comparaison avec Grist (pure, donc sans risque).
+  const normalizeCache = new Map();
+  const normalize = value => {
+    const raw = text(value);
+    let out = normalizeCache.get(raw);
+    if (out === undefined) {
+      out = raw.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      if (normalizeCache.size > 20000) normalizeCache.clear();
+      normalizeCache.set(raw, out);
+    }
+    return out;
+  };
   // Même règle que le Dashboard (DashboardLogic.opeKey) : « OPE 001 », « ope001 » et « OPE001 » désignent la même ligne.
   const opeKey = value => text(value).toUpperCase().replace(/\s+/g, '');
   const near = (a, b, tolerance = MONEY_TOLERANCE) => Math.abs(a - b) <= tolerance;
@@ -314,7 +326,7 @@
   function checkLines(lines) {
     const issues = [];
     const add = (level, check, line, message) => issues.push({ level, check, key: line && line._key, ope: line ? text(line.N_OPE) : '', project: line ? text(line.Projet) : '', message });
-    const money = n => (Math.round(n * 100) / 100).toLocaleString('fr-FR');
+    const money = n => FR_NUMBER.format(Math.round(n * 100) / 100);
     lines.forEach(line => {
       if (!text(line.Projet)) { add('error', 'projet-vide', line, 'Ligne sans titre complet de projet'); return; }
       const attribue = toNumber(line.Montant_attribue);
