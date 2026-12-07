@@ -1,0 +1,195 @@
+/**
+ * Non-regression suite : sous-header du Dashboard (07/12/2026).
+ *
+ * Antoine : « l'accès au tableau d'import et au contrôle de gestion ne passe plus par raccourci, mais par un sous-header horizontal dans le
+ * Dashboard, comme Conventions / Notifications, et on garde l'en-tête tout le temps ». Une bande sous l'en-tête (Dashboard | Import UB Invest |
+ * Contrôle de gestion), visible seulement sur ces trois pages.
+ *  - js/core/subnav.js : la bande suit la page affichée, marque l'entrée en cours, ouvre l'import et le contrôle (comme Alt+Maj+I / Alt+Maj+G) ;
+ *  - js/pages/page-import-historique.js, page-controle-gestion.js : l'onglet Dashboard de l'en-tête reste allumé sur l'import et le contrôle (avant,
+ *    aucun onglet ne l'était) ; leur bouton de retour « ← Dashboard » disparaît (le sous-header fait le retour).
+ * Les raccourcis Alt+Maj+I et Alt+Maj+G restent (testés dans suite-import-historique.js et suite-controle-gestion.js).
+ */
+(function () {
+  'use strict';
+
+  const byId = id => document.getElementById(id);
+  const SN = () => window.SubNav;
+  const click = el => fireMouse(el, 'click');
+  const bar = () => byId('subnav');
+  const tab = name => document.querySelector(`#subnav [data-subnav="${name}"]`);
+  const tabs = () => Array.from(document.querySelectorAll('#subnav [data-subnav]'));
+  const activeNames = () => tabs().filter(button => button.classList.contains('is-active')).map(button => button.getAttribute('data-subnav'));
+  const activeIds = () => Array.from(document.querySelectorAll('.nav-btn.active')).map(btn => btn.id || btn.dataset.view);
+
+  // Une seule page visible, comme le fait showView : la bande se règle sur elle (appel direct, sans attendre l'observateur).
+  const showOnly = id => { document.querySelectorAll('.view').forEach(view => view.classList.toggle('hidden', view.id !== id)); return SN().sync(); };
+
+  // Remet les pages et la barre dans l'état de départ d'une suite.
+  function snapshot() {
+    const views = Array.from(document.querySelectorAll('.view')), classes = views.map(view => view.className);
+    const active = Array.from(document.querySelectorAll('.nav-btn')).map(btn => btn.classList.contains('active'));
+    SN().wire();
+    return () => {
+      views.forEach((view, i) => { view.className = classes[i]; });
+      document.querySelectorAll('.nav-btn').forEach((btn, i) => btn.classList.toggle('active', active[i]));
+      SN().sync();
+    };
+  }
+  // Remplace une méthode le temps d'un test.
+  async function withStub(object, name, stub, run) {
+    const original = object[name];
+    object[name] = stub;
+    try { await run(); } finally { object[name] = original; }
+  }
+  // Le squelette de test est caché (display:none) : on l'affiche le temps du test, avec la feuille de style du widget, pour mesurer la vraie mise en page.
+  async function visibly(fn) {
+    const host = byId('app-dom'), before = host.getAttribute('style');
+    const style = document.createElement('style');
+    style.textContent = await (await fetch('../style.css', { cache: 'no-store' })).text();
+    document.head.appendChild(style);
+    host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1200px';
+    try { await fn(); } finally {
+      if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
+      style.remove();
+    }
+  }
+
+  describe('Sous-header du Dashboard (js/core/subnav.js)', function () {
+    it('la bande a trois entrées dans l\'ordre Dashboard, Import UB Invest, Contrôle de gestion ; les raccourcis sont dits au survol', function () {
+      assertTrue(!!bar(), 'bande présente');
+      assertDeepEqual(tabs().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg']);
+      assertDeepEqual(tabs().map(button => button.textContent.trim()), ['Dashboard', 'Import UB Invest', 'Contrôle de gestion']);
+      assertIncludes(tab('import').title, 'Alt+Maj+I'); assertIncludes(tab('cg').title, 'Alt+Maj+G');
+      assertTrue(tabs().every(button => button.tagName === 'BUTTON'), 'de vrais boutons : Tab et Entrée marchent');
+      assertEqual(document.querySelectorAll('.nav-btn[data-view="view-import-historique"], .nav-btn[data-view="view-controle-gestion"]').length, 0, 'les deux pages ne sont pas des onglets de l\'en-tête');
+      assertEqual(document.querySelectorAll('.nav-caret, .nav-menu').length, 0, 'plus de menu ▾ : le sous-header le remplace');
+    });
+
+    it('la bande n\'apparaît que sur Dashboard, Import UB Invest et Contrôle de gestion, et marque l\'entrée de la page affichée (aria-current)', function () {
+      const restore = snapshot();
+      try {
+        const current = () => tabs().filter(button => button.getAttribute('aria-current') === 'page').map(button => button.getAttribute('data-subnav'));
+        showOnly('view-dashboard'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['dashboard']); assertDeepEqual(current(), ['dashboard']);
+        showOnly('view-import-historique'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['import']); assertDeepEqual(current(), ['import']);
+        showOnly('view-controle-gestion'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['cg']); assertDeepEqual(current(), ['cg']);
+        ['view-administratif', 'view-todo', 'view-annuaire', 'view-instances', 'view-installation-fonds'].forEach(id => {
+          showOnly(id);
+          assertEqual(bar().hidden, true, 'cachée sur ' + id);
+          assertDeepEqual(activeNames(), [], 'aucune entrée marquée sur ' + id);
+        });
+      } finally { restore(); }
+    });
+
+    it('elle suit la page toute seule, quel que soit le chemin d\'ouverture (raccourci, lien, onglet) : un observateur surveille les pages', async function () {
+      const restore = snapshot();
+      try {
+        showOnly('view-todo');
+        assertEqual(bar().hidden, true);
+        byId('view-controle-gestion').classList.remove('hidden'); byId('view-todo').classList.add('hidden'); // comme le fait showView, sans passer par la bande
+        await waitFor(() => !bar().hidden && activeNames().join() === 'cg', 'la bande suit l\'ouverture du contrôle');
+        byId('view-controle-gestion').classList.add('hidden'); byId('view-annuaire').classList.remove('hidden');
+        await waitFor(() => bar().hidden, 'la bande se cache hors de la famille Dashboard');
+      } finally { restore(); }
+    });
+
+    it('« Import UB Invest » ouvre la page d\'import et « Contrôle de gestion » le contrôle (comme Alt+Maj+I et Alt+Maj+G) ; sur la page déjà affichée, un clic ne relance rien', async function () {
+      const restore = snapshot();
+      try {
+        const opened = [];
+        await withStub(window.ImportHistoriquePage, 'open', () => { opened.push('import'); return Promise.resolve(); }, async () => {
+          await withStub(window.ControlGestionPage, 'open', () => { opened.push('cg'); return Promise.resolve(); }, async () => {
+            showOnly('view-dashboard');
+            click(tab('import')); assertDeepEqual(opened, ['import']);
+            click(tab('cg')); assertDeepEqual(opened, ['import', 'cg']);
+            showOnly('view-import-historique');
+            click(tab('import')); assertDeepEqual(opened, ['import', 'cg'], 'déjà sur l\'import : rien n\'est relancé');
+            showOnly('view-controle-gestion');
+            click(tab('cg')); assertDeepEqual(opened, ['import', 'cg'], 'déjà sur le contrôle : rien n\'est relancé');
+          });
+        });
+      } finally { restore(); }
+    });
+
+    it('« Dashboard » passe par l\'onglet Dashboard de l\'en-tête (même chemin que son clic : page retenue, rendu, nouvel onglet) ; sur le Dashboard, rien', function () {
+      const restore = snapshot();
+      try {
+        let clicks = 0;
+        const count = () => { clicks += 1; };
+        byId('btn-dashboard').addEventListener('click', count);
+        try {
+          showOnly('view-import-historique');
+          click(tab('dashboard'));
+          assertEqual(clicks, 1, 'l\'onglet Dashboard a reçu le clic');
+          showOnly('view-dashboard');
+          click(tab('dashboard'));
+          assertEqual(clicks, 1, 'déjà sur le Dashboard : rien');
+        } finally { byId('btn-dashboard').removeEventListener('click', count); }
+      } finally { restore(); }
+    });
+
+    it('wire() est sans danger si on la rappelle : un clic ouvre la page une seule fois', async function () {
+      const restore = snapshot();
+      try {
+        SN().wire(); SN().wire();
+        let opened = 0;
+        await withStub(window.ControlGestionPage, 'open', () => { opened += 1; return Promise.resolve(); }, async () => {
+          showOnly('view-dashboard');
+          click(tab('cg'));
+          assertEqual(opened, 1, 'un seul écouteur');
+        });
+      } finally { restore(); }
+    });
+
+    it('mise en page (feuille de style du widget) : cachée elle n\'occupe rien ; visible elle est fine (≤ 40 px), entrées assez hautes pour être cliquées, marges dans l\'échelle', async function () {
+      const restore = snapshot();
+      try {
+        await visibly(() => {
+          showOnly('view-todo');
+          assertEqual(getComputedStyle(bar()).display, 'none', 'cachée : display none (l\'attribut hidden n\'est pas battu par display:flex)');
+          showOnly('view-dashboard');
+          const box = bar().getBoundingClientRect();
+          assertTrue(box.height >= 32 && box.height <= 40, 'bande fine : ' + box.height + ' px');
+          tabs().forEach(button => assertTrue(button.getBoundingClientRect().height >= 24, 'entrée assez haute pour être cliquée'));
+          assertEqual(getComputedStyle(bar()).marginBottom, '12px', 'espace dessous : 12 px (échelle 4·8·12·16·24)');
+          const labels = tabs().map(button => getComputedStyle(button).fontSize);
+          assertEqual(new Set(labels).size, 1, 'une seule taille de texte dans la bande');
+          const active = tab('dashboard');
+          assertTrue(getComputedStyle(active).color !== getComputedStyle(tab('cg')).color, 'l\'entrée en cours se distingue (couleur) en plus du fond');
+        });
+      } finally { restore(); }
+    });
+  });
+
+  describe('Onglet Dashboard allumé et plus de boutons de retour redondants (import, contrôle de gestion)', function () {
+    it('ouvrir le contrôle de gestion allume l\'onglet Dashboard (et lui seul), la bande marque « Contrôle de gestion », et sa barre n\'a plus de « ← Dashboard » ni de titre visible', async function () {
+      const restore = snapshot();
+      try {
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects'));
+        await window.ControlGestionPage.open();
+        assertDeepEqual(activeIds(), ['btn-dashboard'], 'Dashboard seul est allumé');
+        assertEqual(byId('view-controle-gestion').classList.contains('hidden'), false);
+        await waitFor(() => !bar().hidden && activeNames().join() === 'cg', 'bande sur le contrôle');
+        assertEqual(byId('cg-root').querySelector('[data-cg-back]'), null, 'le sous-header fait le retour');
+        const title = byId('cg-root').querySelector('.cg-top h2');
+        assertTrue(!!title && title.classList.contains('visually-hidden') && title.textContent.trim() === 'Contrôle de gestion', 'le titre reste pour les lecteurs d\'écran, sans occuper la barre');
+        window.ControlGestionPage.back(); // la fonction de retour existe toujours (lien « ← Dashboard » éventuel d'un autre écran)
+        assertEqual(byId('view-dashboard').classList.contains('hidden'), false);
+        assertDeepEqual(activeIds(), ['btn-dashboard']);
+        window.ControlGestionPage.resetState();
+      } finally { restore(); }
+    });
+
+    it('ouvrir l\'import (Alt+Maj+I) allume l\'onglet Dashboard (et lui seul), la bande marque « Import UB Invest », et il n\'a plus de bouton de retour habituel', async function () {
+      const restore = snapshot();
+      try {
+        document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects'));
+        document.dispatchEvent(new KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyI', bubbles: true }));
+        await waitFor(() => !byId('view-import-historique').classList.contains('hidden'), 'page d\'import ouverte');
+        assertDeepEqual(activeIds(), ['btn-dashboard'], 'Dashboard seul est allumé');
+        await waitFor(() => !bar().hidden && activeNames().join() === 'import', 'bande sur l\'import');
+        await waitFor(() => !!byId('ih-root').querySelector('.ih-bar'), 'barre de l\'import');
+        assertEqual(byId('ih-back'), null, 'pas de « ← Dashboard » : le sous-header fait le retour');
+      } finally { restore(); }
+    });
+  });
+})();

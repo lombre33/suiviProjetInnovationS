@@ -805,7 +805,7 @@
         click(root.querySelector('.ih-dossier [data-ih-clear-filters]'));
         assertTrue(byId('ih-root').querySelectorAll('tr.ih-tr').length > 1, 'tout le tableau');
         assertEqual(page.state.dossier, null);
-        assertEqual(norm(byId('ih-back').textContent), '← Dashboard', 'sans dossier, le retour habituel');
+        assertEqual(byId('ih-back'), null, 'sans dossier, plus de bouton de retour : le sous-header du Dashboard fait le retour');
         await page.openOnDossier(['projet beta'], { label: 'Projet Beta', back: () => { back += 1; }, backLabel: 'Contrôle de gestion' });
         click(byId('ih-back'));
         assertEqual(back, 1, 'le retour rappelle le contrôle de gestion');

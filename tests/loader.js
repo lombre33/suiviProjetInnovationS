@@ -41,7 +41,7 @@ async function main() {
   await loadScript('../js/core/grist-api.js');
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
-  await loadScript('../js/core/nav-menu.js');
+  await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/xlsx-reader.js');
   await loadScript('../js/core/grist-bridge.js');
   await loadScript('../js/core/virtual-doc.js');
@@ -208,7 +208,7 @@ async function main() {
   await loadScript('suite-column-audit.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
-  await loadScript('suite-nav-menu.js');
+  await loadScript('suite-subnav.js');
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
