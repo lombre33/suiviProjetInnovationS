@@ -35,9 +35,10 @@
   function lineHtml(project, line) {
     const id = `${project.id}|${line.ligneId}`;
     const names = line.exportNames.map(name => `« ${esc(short(name))} »`).join(', ');
-    const why = line.nearProject
-      ? `l'export la donne à ${names}, qui ressemble au projet « ${esc(short(line.nearProject))} » de Grist`
-      : `l'export la donne à ${names}`;
+    const why = !line.exportNames.length ? 'l\'export ne la cite pour aucun projet (choix posé depuis le Contrôle de gestion)'
+      : (line.nearProject
+        ? `l'export la donne à ${names}, qui ressemble au projet « ${esc(short(line.nearProject))} » de Grist`
+        : `l'export la donne à ${names}`);
     const btn = (value, label, title) => `<button type="button" class="ih-sv-btn is-${value}${line.decision === value ? ' is-on' : ''}" data-ih-sv-do="${value}" data-ih-sv-id="${esc(id)}" aria-pressed="${line.decision === value}" title="${esc(title)}">${label}</button>`;
     const act = line.blocked
       ? `<span class="ih-sv-note" title="La colonne ${esc(line.column)} de Projets est une formule : l'OPE ne peut pas être retirée ici.">non retirable : colonne en formule</span>`

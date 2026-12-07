@@ -43,6 +43,13 @@
     projets: PROJETS().map(item => (item.id === 5 ? Object.assign({}, item, { Ligne_OPE_2: ['L', 11], Projet_Parent_le_cas_echeant_: 7 }) : item)),
     lignes: LIGNES().concat([lg(11, 'OPE-OTHER')]), rows: ROWS().concat([exp(40, 'Projet Gamma', 'OPE-OTHER', 'InnovationS')])
   });
+  // Un projet dont le programme s'écrit « KIC RawMaterials » dans Grist et « KIC Raw Materials » dans l'export (Antoine, 07/12/2026).
+  const KIC = extra => Object.assign({
+    programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }, { id: 4, Programme: 'KIC RawMaterials' }],
+    projets: PROJETS().concat([proj(8, 'Projet KIC', { Programme: 4, Ligne_OPE: ['L', 20] })]),
+    lignes: LIGNES().concat([lg(20, 'OPE-KIC')]),
+    rows: ROWS().concat([exp(50, 'Projet KIC', 'OPE-KIC', 'InnovationS', { Programme: 'KIC Raw Materials' })])
+  }, extra);
   describe('Contrôle de gestion — structure UB Invest : l\'arbre Programme > Projet > Financements (règles pures)', function () {
     it('l\'export est relu comme un arbre : un programme par libellé, ses projets, et pour chacun ses N° OPE avec leurs lignes (financeur, ligne budgétaire, attribué)', function () {
       const model = S().compute(input());
@@ -137,13 +144,13 @@
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
       assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
       assertDeepEqual(fixes('Projet Alpha'), [['financeur', 'auto', 'OPE-ALPHA']], 'financeur non noté : l\'import ajoute le bailleur');
-      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'manual', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop que l\'import ne propose pas à la review : à la main');
+      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop : deux boutons, que la review de l\'import la propose ou non');
       assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'auto'], ['programme', 'manual']], 'projet absent : l\'import le crée à « Écrire » ; programme inconnu sans proche : à créer dans Programmes');
       const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
       assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 1, manual: 3, done: 0 });
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 2, manual: 2, done: 0 });
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
@@ -217,13 +224,72 @@
       assertTrue(S().applyAct({ change: { type: 'rename', cell: 'projet epsilon|prog', programmeId: 3 } }, { decisions, edits, table: replayed.table }), 'renommer ORPH comme l\'export');
       assertEqual(edits.get('rename-programme|3'), 'Programmation inconnue');
       const renamed = S().compute(input({ draftJson: draftOf(decisions, edits) }));
-      assertEqual(nodeOf(renamed, 'Projet Epsilon').programmeGap, null, 'le programme de l\'export est maintenant connu');
+      const gap = nodeOf(renamed, 'Projet Epsilon').programmeGap;
+      assertDeepEqual([gap.kind, gap.planned, gap.g, gap.e], ['ecriture', true, 'ORPH', 'Programmation inconnue'], 'le renommage est prévu : le dossier le dit, un bouton l\'applique');
+      assertEqual(nodeOf(renamed, 'Projet Epsilon').fixes.find(item => item.gap === 'programme').acts[0].label, 'Appliquer le renommage');
+    });
+
+    // 07/12/2026 (Antoine, point 11 : « KIC Raw Materials » dans l'export, « KIC RawMaterials » dans Grist, dit de trois façons différentes) : un seul vocabulaire, un seul bouton (jeu d'essai KIC en tête de fichier).
+
+    it('« KIC Raw Materials » (export) / « KIC RawMaterials » (Grist), projet déjà dans ce programme : une écriture différente, un seul bouton « Renommer en « KIC Raw Materials » », le même sur la ligne du programme', function () {
+      const model = S().compute(input(KIC()));
+      const kic = nodeOf(model, 'Projet KIC');
+      assertDeepEqual([kic.programmeGap.kind, kic.programmeGap.e, kic.programmeGap.g, kic.programmeGap.programmeId], ['ecriture', 'KIC Raw Materials', 'KIC RawMaterials', 4]);
+      const view = S().programmeGapView(kic);
+      assertEqual(view.pill, 'Écriture différente');
+      assertIncludes(view.title, 'même programme, écrit autrement');
+      assertEqual(view.why, '« KIC RawMaterials » dans Grist, « KIC Raw Materials » dans UB Invest. Projet bien rattaché.', 'les deux échelles : le projet est au bon endroit, seul le nom diffère');
+      assertEqual(view.scale, 'Nom du programme');
+      const fix = kic.fixes.find(item => item.gap === 'programme');
+      assertEqual(fix.acts.length, 1);
+      assertEqual(fix.acts[0].label, 'Renommer en « KIC Raw Materials »');
+      const group = model.programmes.find(item => item.name === 'KIC Raw Materials');
+      assertTrue(group.known && group.mismatch && !!group.spelling, 'la ligne du programme porte le même constat (connu de Grist, écrit autrement)');
+      assertEqual(group.programmeFix.acts[0].label, fix.acts[0].label, 'le même bouton sur la ligne du programme et dans le détail');
+    });
+
+    it('même nom à une espace près, mais le projet est dans un AUTRE programme de Grist : « Programme inconnu » avec le même bouton « Renommer en … » (le renommage ne règle pas le projet, la phrase le dit)', function () {
+      const model = S().compute(input(KIC({ projets: PROJETS().concat([proj(8, 'Projet KIC', { Programme: 1, Ligne_OPE: ['L', 20] })]) })));
+      const kic = nodeOf(model, 'Projet KIC');
+      assertEqual(kic.programmeGap.kind, 'inconnu');
+      assertEqual(S().programmeGapView(kic).pill, 'Programme inconnu');
+      assertIncludes(S().programmeGapView(kic).why, 'proche : « KIC RawMaterials »');
+      assertEqual(kic.fixes.find(item => item.gap === 'programme').acts[0].label, 'Renommer en « KIC Raw Materials »', 'le même bouton que pour une écriture différente');
+    });
+
+    it('une correspondance retenue (colonne Noms_UB_Invest de Grist, ou choisie dans la cellule Programme de l\'import) n\'est pas un écart de nom : plus de pastille ni de bouton', function () {
+      const retained = S().compute(input(KIC({ programmes: KIC().programmes.map(item => (item.id === 4 ? Object.assign({}, item, { Noms_UB_Invest: 'KIC Raw Materials' }) : item)) })));
+      assertEqual(nodeOf(retained, 'Projet KIC').programmeGap, null, 'l\'export nomme ce programme autrement, c\'est voulu');
+      assertEqual(nodeOf(retained, 'Projet KIC').fixes.filter(item => item.gap === 'programme').length, 0);
+      const group = retained.programmes.find(item => item.name === 'KIC Raw Materials');
+      assertEqual(group.mismatch, false, 'et la ligne du programme n\'a plus de « ≠ »');
+      const chosen = S().compute(input(KIC({ draftJson: draftOf(new Map(), new Map([['projet kic|prog', 'KIC RawMaterials']])) })));
+      assertEqual(nodeOf(chosen, 'Projet KIC').programmeGap, null, 'la cellule Programme corrigée vers le programme de Grist vaut correspondance (écrite à « Écrire »)');
+    });
+
+    // Point 5 d'Antoine (07/12/2026 : « pourquoi « à la main » et pas un bouton ici ? ») : une OPE en trop se retire ou se confirme d'un bouton, annulable ; « à la main » seulement quand rien ne peut s'écrire.
+    it('une OPE que Grist porte en trop : « Retirer de ce projet » ou « Elle est bien ici », posés au brouillon (annulables) et dits posés ; plus de « à la main » sauf colonne en formule', function () {
+      const before = S().compute(input());
+      const fix = fixOf(before, 'Projet Beta', 'extra', 'OPE-BETA-X');
+      assertEqual(fix.tone, 'choice', 'un choix, plus « à la main »');
+      assertDeepEqual(fix.acts.map(act => act.label), ['Retirer de ce projet', 'Elle est bien ici']);
+      assertIncludes(fix.how, 'annulable');
+      const removed = place({}, 'Projet Beta', 'extra', 'remove', 'OPE-BETA-X');
+      assertIncludes(fixOf(removed, 'Projet Beta', 'extra', 'OPE-BETA-X').done, 'sera retirée de ce projet');
+      assertEqual(fixOf(removed, 'Projet Beta', 'extra', 'OPE-BETA-X').tone, 'done');
+      const kept = place({}, 'Projet Beta', 'extra', 'keep', 'OPE-BETA-X');
+      assertIncludes(fixOf(kept, 'Projet Beta', 'extra', 'OPE-BETA-X').done, 'confirmée dans ce projet');
+      const blocked = S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' }));
+      const manual = fixOf(blocked, 'Projet Beta', 'extra', 'OPE-BETA-X');
+      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0], 'la colonne de Projets est une formule : rien ne peut s\'écrire, le correctif le dit');
+      assertIncludes(manual.how, 'Ligne_OPE_2');
+      assertEqual(S().compute(input({ isFormula: () => false })).counts.fixes.manual, before.counts.fixes.manual, 'sans formule, rien ne passe « à la main » de plus');
     });
 
     // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
     const SPELLING_ROWS = () => ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
 
-    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; une fois posé, le dossier dit « renommage prévu »', function () {
+    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; le bouton l\'applique tout de suite ; posé au brouillon, un bouton « Appliquer le renommage » reste', function () {
       const model = S().compute(input({ rows: SPELLING_ROWS() }));
       const alpha = nodeOf(model, 'Projet Alpha');
       assertDeepEqual([alpha.programmeGap.kind, alpha.programmeGap.e, alpha.programmeGap.g, alpha.programmeGap.programmeId], ['ecriture', 'Fare', 'FARE', 1]);
@@ -245,7 +311,12 @@
       assertEqual(edits.get('rename-programme|1'), 'Fare', 'la casse de l\'export, pas celle de Grist');
       const renamed = S().compute(input({ rows: SPELLING_ROWS(), draftJson: draftOf(decisions, edits) }));
       const after = nodeOf(renamed, 'Projet Alpha'), gap = after.programmeGap;
-      if (gap) { assertTrue(gap.planned, 'renommage prévu'); assertEqual(after.fixes.find(item => item.gap === 'programme').tone, 'done'); assertIncludes(after.fixes.find(item => item.gap === 'programme').done, 'Renommage prévu'); }
+      if (gap) {
+        assertTrue(gap.planned, 'renommage prévu');
+        const planned = after.fixes.find(item => item.gap === 'programme');
+        assertIncludes(planned.label, 'Renommage prévu');
+        assertDeepEqual([planned.acts.length, planned.acts[0].label, planned.acts[0].applyOnly, planned.acts[0].immediate], [1, 'Appliquer le renommage', true, true], 'déjà au brouillon : un bouton l\'applique tout de suite');
+      }
     });
 
     it('jamais de « ≠ » sans explication : tout programme en écart a au moins un dossier avec son écart de programme, chacun avec un constat et un correctif', function () {
@@ -439,6 +510,18 @@
     Object.entries(tables).forEach(([name, rows]) => window.__mockSetTable(name, columnar(rows)));
     window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
     window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
+    // `options.schema` : le schéma de Grist est connu (les colonnes des tables du jeu d'essai), comme dans le vrai Grist ; sans lui, aucune colonne n'est « connue » et l'import n'écrit aucun champ.
+    const schemaType = (table, col) => {
+      if (table === 'Lignes_OPE') return col === 'Bailleur' ? 'RefList:Grands_Programmes' : (col === 'installe_chez' ? 'Ref:Structures' : 'Any');
+      if (table === 'Projets') return col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Any'));
+      return 'Any';
+    };
+    if (options && options.schema) {
+      const names = Object.keys(tables), cols = { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] };
+      names.forEach((name, index) => Object.keys(columnar(tables[name])).filter(col => col !== 'id').forEach(col => { cols.id.push(cols.id.length + 1); cols.parentId.push(index + 1); cols.colId.push(col); cols.type.push(schemaType(name, col)); cols.widgetOptions.push(''); cols.description.push(''); }));
+      window.__mockSetTable('_grist_Tables', { id: names.map((name, index) => index + 1), tableId: names });
+      window.__mockSetTable('_grist_Tables_column', cols);
+    }
     await window.CoreGrist.loadColumnDescriptions();
     const loaded = await window.CoreGrist.loadAllTables();
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
@@ -478,7 +561,7 @@
       assertEqual(sChip('finExtra').querySelector('b').textContent, '1');
       assertEqual(sChip('confirm').querySelector('b').textContent, '0');
       const groups = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog')).map(row => norm(row.querySelector('.cg-rc').textContent));
-      assertTrue(/^FARE · 2 projets/.test(groups[0]) && /^Programmation inconnue/.test(groups[1]) && /Inconnu de Grist/.test(groups[1]) && /^SAT/.test(groups[2]), groups.join(' | '));
+      assertTrue(/^FARE · 2 projets/.test(groups[0]) && /^Programmation inconnue/.test(groups[1]) && /Programme inconnu/.test(groups[1]) && /^SAT/.test(groups[2]), groups.join(' | '));
       unloadPage();
     });
 
@@ -525,7 +608,7 @@
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent du Dashboard'), true);
       const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
       assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
-      assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Inconnu de Grist');
+      assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Programme inconnu');
       assertEqual(progs[2][0], 'FARE'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
       unloadPage();
     });
@@ -588,7 +671,7 @@
       assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente de l\'export d\'UB Invest');
       assertEqual(rows.indexOf(extra), rows.length - 1, 'en dernier, sous les financements d\'UB Invest');
       const why = norm(rows[0].textContent);
-      assertIncludes(why, '« SAT » dans UB Invest, « FARE » dans Grist');
+      assertIncludes(why, '« FARE » dans Grist, « SAT » dans UB Invest');
       assertIncludes(why, 'OPE-BETA-X en trop');
       assertIncludes(why, 'IdEx');
       unloadPage();
@@ -598,7 +681,7 @@
       await loadPage();
       toStructureOpen();
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '1', '3'], 'automatiques, choix, à la main');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '2', '2'], 'automatiques, choix, à la main');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
       const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => [norm(row.querySelector('.cg-fx').textContent), norm(row.querySelector('.cg-flabel').textContent)]);
@@ -607,8 +690,10 @@
       assertEqual(Array.from(band.querySelectorAll('.cg-gap')).every(row => row.querySelector('.cg-gt b')), true, 'chaque correctif est en face de son écart');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
       const beta = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw');
-      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'À la main', 'À la main'], 'l\'OPE en trop que la review ne propose pas est à la main');
-      assertIncludes(beta.querySelectorAll('.cg-gap .cg-fx')[2].getAttribute('title'), 'L\'import ne la propose pas à la review');
+      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'À la main', 'Choix à faire'], 'l\'OPE en trop a ses boutons même quand la review de l\'import ne la propose pas (plus de « À la main » quand une action existe)');
+      const extra = Array.from(beta.querySelectorAll('.cg-gap')).find(row => /OPE-BETA-X/.test(row.textContent));
+      assertEqual(Array.from(extra.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)).join(' | '), 'Retirer de ce projet | Elle est bien ici');
+      assertIncludes(extra.querySelector('.cg-fx').getAttribute('title'), 'annulable avec le lot');
       unloadPage();
     });
 
@@ -726,7 +811,7 @@
       assertIncludes(band('projet alpha'), 'Prêt à écrire');
       assertIncludes(band('projet alpha'), '« Écrire » applique les changements à Grist');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet alpha"] .cg-imp .cg-pill').className.includes('is-d'), true, 'vert quand il ne reste que « Écrire »');
-      assertDeepEqual(pgRows().map(item => /à régler dans l'import/.test(item.textContent)), [false, true, true], 'FARE : aucun ; Programmation inconnue et SAT : un chacun');
+      assertDeepEqual(pgRows().map(item => /\d à régler/.test(norm(item.textContent))), [false, true, true], 'FARE : aucun ; Programmation inconnue et SAT : un chacun');
       unloadPage();
     });
 
@@ -762,8 +847,9 @@
       unloadPage();
     });
 
-    it('programme écrit autrement : la ligne du programme porte « ≠ », la pastille « Écriture différente » et le bouton « Renommer » ; le clic pose le renommage au brouillon et la ligne dit « Renommage prévu »', async function () {
-      await loadPage({ Import_Financements: ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row)) });
+    it('programme écrit autrement : la ligne du programme porte « ≠ », la pastille « Écriture différente » et le bouton « Renommer » ; le clic renomme tout de suite dans Grist (lot annulable), la comparaison se recalcule, rien d\'autre n\'est écrit', async function () {
+      const rows = ROWS().map(row => (row.Programme === 'FARE' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
+      await loadPage({ Import_Financements: rows });
       toStructure();
       const row = pgOf('Fare');
       assertTrue(!!row, 'le programme « Fare » de l\'export');
@@ -773,14 +859,145 @@
       const button = row.querySelector('button.cg-act');
       assertEqual(norm(button.textContent), 'Renommer en « Fare »');
       assertEqual(row.getAttribute('aria-expanded'), 'false', 'le programme reste replié');
-      assertEqual(norm(pgOf('FARE').querySelector('.cg-mid').textContent), '✓', 'le programme écrit comme Grist n\'est pas en écart');
       assertIncludes(norm(pgOf('SAT').querySelector('.cg-rc').textContent), 'Autre programme', 'un « ≠ » dû à l\'écart d\'un projet le dit aussi sur la ligne du programme');
       assertIncludes(pgOf('SAT').querySelector('.cg-pill.is-w').getAttribute('title'), 'Projet Beta : « FARE » dans Grist');
-      click(button);
-      await waitFor(() => /Renommage prévu/.test(pgOf('Fare') ? pgOf('Fare').textContent : '') || (pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓'), 'renommage posé au brouillon');
-      assertEqual(row.getAttribute('aria-expanded'), 'false', 'le clic sur le bouton ne déplie pas le programme');
-      assertTrue(window.ImportHistoriquePage.state.edits.get('rename-programme|1') === 'Fare', 'brouillon de l\'import : renommer FARE en Fare');
+      // Comme dans l'application : « project-created » relit les tables et les données d'import, puis le dit.
+      window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+      const writes = window.__TEST_CALLS__.length;
+      try {
+        click(button);
+        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après le renommage', 6000);
+      } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+      const dataWrites = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call)));
+      const updates = dataWrites.filter(call => !/Import_Journal|Import_Lots/.test(JSON.stringify(call)));
+      assertEqual(updates.length, 1, 'un seul changement écrit : le programme');
+      assertDeepEqual([updates[0].table, updates[0].id, updates[0].fields], ['Programmes', 1, { Programme: 'Fare' }]);
+      assertTrue(dataWrites.some(call => /Import_Journal/.test(JSON.stringify(call))) && dataWrites.some(call => call.table === 'Import_Lots'), 'le lot et son journal sont écrits : annulable');
+      const after = pgOf('Fare');
+      assertEqual(after.querySelector('button.cg-act'), null, 'plus de bouton');
+      assertEqual(after.querySelector('.cg-pill.is-w'), null, 'plus de pastille d\'écart');
+      assertEqual(window.ImportHistoriquePage.state.edits.has('rename-programme|1'), false, 'le renommage a quitté le brouillon : il est écrit');
       unloadPage();
+    });
+
+    it('un renommage déjà posé au brouillon (cellule Programme de l\'import) : le bouton « Appliquer le renommage » l\'écrit tout de suite, au lieu d\'attendre « Écrire »', async function () {
+      const rows = ROWS().map(row => (row.Programme === 'FARE' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
+      await loadPage({ Import_Financements: rows });
+      toStructure();
+      const page = window.ImportHistoriquePage;
+      await page.applyChoices('renommer FARE', stores => stores.edits.set('rename-programme|1', 'Fare') && true);
+      CG().render(); // dans l'application, la ligne d'import prêtée le fait elle-même (onChange)
+      await waitFor(() => { const row = pgOf('Fare'); return !!row && /Appliquer le renommage/.test(row.textContent); }, 'le bouton d\'application, sur la ligne du programme');
+      const button = pgOf('Fare').querySelector('button.cg-act');
+      assertEqual(norm(button.textContent), 'Appliquer le renommage');
+      window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+      try {
+        click(button);
+        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée', 6000);
+      } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+      assertEqual(pgOf('Fare').querySelector('button.cg-act'), null);
+      unloadPage();
+    });
+
+    const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
+    // Les tables du jeu d'essai de page : Alpha « Fare » (écriture), Beta (autre programme), Epsilon (inconnu), KIC (écriture à une espace près).
+    const kicTables = extra => {
+      const k = KIC();
+      return Object.assign({
+        Programmes: k.programmes, Projets: k.projets, Lignes_OPE: withAmounts().concat([Object.assign(lg(20, 'OPE-KIC'), { Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })]),
+        Import_Financements: k.rows.map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row))
+      }, extra || {});
+    };
+
+    it('un même écart de programme se dit pareil aux trois endroits : même pastille orange sur la ligne du programme et sur la ligne du projet, même phrase dans la bande, même bouton « Renommer en … »', async function () {
+      await loadPage(kicTables());
+      toStructureOpen();
+      const kinds = [['Projet Alpha', 'Écriture différente'], ['Projet KIC', 'Écriture différente'], ['Projet Beta', 'Autre programme'], ['Projet Epsilon', 'Programme inconnu']];
+      const sgrp = key => byId('cg-stbl').querySelector(`tbody[data-cg-sgrp="${key}"]`);
+      const programmeRowOf = key => { const group = sgrp(key); let row = group.previousElementSibling; while (row && !row.classList.contains('cg-pg')) row = row.previousElementSibling; return row.querySelector('tr.cg-prog'); };
+      const pillsOf = el => Array.from(el.querySelectorAll('.cg-pill.is-w')).map(item => norm(item.textContent));
+      const keys = { 'Projet Alpha': 'projet alpha', 'Projet KIC': 'projet kic', 'Projet Beta': 'projet beta', 'Projet Epsilon': 'projet epsilon' };
+      kinds.forEach(([name, pill]) => {
+        const key = keys[name], row = srow(key);
+        assertTrue(!!row, `${name} : sa ligne`);
+        assertTrue(pillsOf(row).includes(pill), `${name} : « ${pill} » sur la ligne du projet (${pillsOf(row).join(' | ')})`);
+        assertTrue(pillsOf(programmeRowOf(key)).includes(pill), `${name} : le même « ${pill} » sur la ligne du programme (${pillsOf(programmeRowOf(key)).join(' | ')})`);
+        assertEqual(row.querySelector('.cg-pill.is-w').className, programmeRowOf(key).querySelector('.cg-pill.is-w').className, `${name} : la même couleur`);
+      });
+      // La bande dit la même chose avec les mêmes mots, et le bouton est le même qu'à la ligne du programme.
+      ['projet kic', 'projet alpha'].forEach(key => { if (!srow(key).getAttribute('aria-expanded') || srow(key).getAttribute('aria-expanded') === 'false') click(srow(key)); });
+      const bandOf = key => norm(sgrp(key).querySelector('tr.cg-sw .cg-gaps').textContent);
+      assertIncludes(bandOf('projet kic'), 'Nom du programme : « KIC RawMaterials » dans Grist, « KIC Raw Materials » dans UB Invest. Projet bien rattaché.');
+      assertIncludes(bandOf('projet alpha'), 'Nom du programme : « FARE » dans Grist, « Fare » dans UB Invest.');
+      const bandButton = key => norm(sgrp(key).querySelector('tr.cg-sw [data-cg-fix]').textContent);
+      assertEqual(bandButton('projet kic'), 'Renommer en « KIC Raw Materials »');
+      assertEqual(norm(programmeRowOf('projet kic').querySelector('button.cg-act').textContent), bandButton('projet kic'), 'même bouton sur la ligne du programme et dans la bande');
+      assertEqual(norm(programmeRowOf('projet alpha').querySelector('button.cg-act').textContent), 'Renommer en « Fare »');
+      assertEqual(srow('projet kic').querySelector('.cg-pill.is-w').textContent.trim(), 'Écriture différente');
+      unloadPage();
+    });
+
+    // Les autres tests de cette suite n'ont aucun CSS : celui-ci injecte le CSS RÉEL et mesure (un test sans CSS ne mesurerait rien).
+    async function withLayout1100(fn) {
+      const styles = [];
+      for (const href of ['../style.css', '../css/dashboard.css', '../css/controle-gestion.css', '../css/import-historique.css', '../css/import-rattachements.css', '../css/import-sens-inverse.css']) {
+        const style = document.createElement('style');
+        style.textContent = await (await fetch(href, { cache: 'no-store' })).text();
+        document.head.appendChild(style); styles.push(style);
+      }
+      const host = document.getElementById('app-dom'), before = host.getAttribute('style');
+      host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1100px';
+      try { await fn(); } finally {
+        if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
+        styles.forEach(style => style.remove());
+      }
+    }
+    // Ce qui déborde : une cellule dont le contenu dépasse la largeur, un texte coupé (points de suspension compris), un tableau plus large que son cadre.
+    const overflowing = label => {
+      const out = [], frame = byId('cg-stbl'), table = frame.querySelector('table.cg-split');
+      table.querySelectorAll(':scope > tbody > tr > td, :scope > tbody > tr > th, :scope > thead th').forEach(cell => {
+        if (cell.scrollWidth > cell.clientWidth + 1) out.push(`${label} · cellule coupée (${cell.scrollWidth} > ${cell.clientWidth}) : ${norm(cell.textContent).slice(0, 60)}`);
+      });
+      table.querySelectorAll('.cg-act, .cg-pill, .cg-fdone, .cg-flabel, .cg-pgn').forEach(el => {
+        if (el.scrollWidth > el.clientWidth + 1) out.push(`${label} · texte coupé (${el.scrollWidth} > ${el.clientWidth}) : ${norm(el.textContent).slice(0, 60)}`);
+      });
+      if (table.getBoundingClientRect().width > frame.clientWidth + 1) out.push(`${label} · le tableau dépasse son cadre`);
+      return out;
+    };
+
+    // 07/12/2026 (Antoine : « wtf UI cassé ça dépasse, tu n'as pas fait de tests ??? ») : à 1100 px, aucun texte ne déborde de sa cellule ni ne se fait couper, dans tous les états de la ligne du programme et du projet.
+    it('mise en page à 1100 px (CSS réel) : aucun texte ne déborde de sa cellule ni n\'est coupé (ligne du programme, ligne du projet, bande) dans l\'état de base, programme à renommer, détails ouverts, renommage posé au brouillon', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructure();
+        const frame = byId('cg-stbl');
+        assertTrue(frame.clientWidth > 900 && frame.clientWidth <= 1100, `le tableau a bien sa largeur de 1100 px (${frame.clientWidth})`);
+        const kicButton = pgOf('KIC Raw Materials').querySelector('button.cg-act');
+        assertTrue(kicButton.getBoundingClientRect().width > 120, 'garde-fou : le bouton a une vraie taille (le CSS est bien chargé)');
+        const problems = [];
+        problems.push(...overflowing('programmes repliés'));
+        click(byId('cg-spall'));
+        problems.push(...overflowing('programmes dépliés'));
+        ['projet kic', 'projet alpha', 'projet beta', 'projet epsilon'].forEach(key => { click(srow(key)); problems.push(...overflowing(`détail de ${key}`)); });
+        // Renommage posé au brouillon : le bouton « Appliquer le renommage ».
+        await window.ImportHistoriquePage.applyChoices('renommer KIC RawMaterials', stores => stores.edits.set('rename-programme|4', 'KIC Raw Materials') && true);
+        CG().render();
+        await waitFor(() => /Appliquer le renommage/.test(byId('cg-stbl').textContent), 'renommage posé au brouillon');
+        problems.push(...overflowing('renommage posé'));
+        assertDeepEqual(problems, [], 'rien ne déborde à 1100 px');
+        unloadPage();
+      });
+    });
+
+    it('garde-fou du test de mise en page : un bouton qui dépasse sa cellule est bien repéré (le test ne passe pas à vide)', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructure();
+        const button = pgOf('KIC Raw Materials').querySelector('button.cg-act');
+        button.style.maxWidth = '80px'; button.style.overflow = 'hidden'; button.style.display = 'inline-block'; button.style.whiteSpace = 'nowrap';
+        assertTrue(overflowing('forcé').some(line => /texte coupé/.test(line) && /Renommer en/.test(line)), 'le bouton coupé est signalé');
+        unloadPage();
+      });
     });
 
     describe('la ligne d\'import du dossier, prêtée au détail', function () {
@@ -995,6 +1212,81 @@
           grist.loadAllTables = realLoad;
         }
         assertTrue(missing() < before, 'moins de financements manquants une fois l\'OPE créée : ' + before + ' → ' + missing());
+        unloadPage();
+      });
+
+      // Le cycle complet (Antoine, 07/12/2026 : « tant qu'à faire des tests un peu plus généralistes pour éviter les allers-retours ») : on écrit depuis le contrôle, l'application relit Grist, la comparaison se
+      // recalcule : plus aucun écart corrigé ne doit rester affiché, ni côté Dashboard ni côté UB Invest, ni sur la ligne du projet ni sur celle du programme.
+      const gapsOf = model => model.programmes.flatMap(group => group.projects.map(node => ({
+        name: node.name, status: node.status, programme: node.programmeGap ? node.programmeGap.kind : '', opes: node.opes.filter(ope => ope.state !== 'ok' && ope.state !== 'projet-absent' && ope.state !== 'sans-numero').map(ope => `${ope.code}:${ope.state}`),
+        extra: node.extraOpes.map(item => item.code), fixes: node.fixes.map(fix => `${fix.gap}:${fix.tone}`), amounts: node.project ? [node.gristAtt, node.ubAtt] : null, imp: node.imp.status
+      })));
+
+      it('cycle complet « Écrire depuis le contrôle → relecture → recalcul » : projet absent créé, montant, OPE manquantes créées et reliées, OPE en trop retirée, programme corrigé, projet créé sous un parent : plus aucun de ces écarts n\'est affiché, côtés Dashboard et UB Invest, lignes du projet et du programme', async function () {
+        // Epsilon : projet absent (programme connu) ; Eta : projet absent, créé comme prolongation d'Alpha (parent) ; Alpha : montant différent ; Gamma : OPE absente / à relier / partagée ; Beta : programme et OPE en trop.
+        const rows = ROWS().map(row => (row.Projet === 'Projet Epsilon' ? Object.assign({}, row, { Programme: 'FARE' }) : row)).concat([exp(60, 'Projet Eta', 'OPE-ETA', 'InnovationS', { Programme: 'FARE' })]);
+        await loadPage({ Import_Financements: rows }, { embed: true, schema: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme(); // Beta : programme « SAT » dans l'export, « FARE » dans Grist
+        await window.ImportHistoriquePage.applyChoices('retirer OPE-BETA-X et créer Eta sous Alpha', stores => {
+          stores.edits.set(window.ImportSensInverse.dropKey(2, 5), 'remove');
+          stores.decisions.set('projet eta', { mode: 'child', parentId: 1 });
+          return true;
+        });
+        const find = (list, name) => list.find(item => item.name === name);
+        await waitFor(() => { const eta = find(gapsOf(CG().state.sLast), 'Projet Eta'); return !!eta && eta.status === 'missing'; }, 'la comparaison prend en compte les choix posés');
+        const before = gapsOf(CG().state.sLast);
+        assertEqual(find(before, 'Projet Epsilon').status, 'missing', 'avant : Epsilon absent du Dashboard');
+        assertEqual(find(before, 'Projet Eta').status, 'missing', 'avant : Eta absent du Dashboard');
+        assertTrue(find(before, 'Projet Alpha').amounts[0] !== find(before, 'Projet Alpha').amounts[1], 'avant : le montant d\'Alpha diffère');
+        assertDeepEqual(find(before, 'Projet Gamma').opes, ['OPE-GAMMA2:absente', 'OPE-FREE:a-relier', 'OPE-RH:autre'], 'avant : trois OPE à régler chez Gamma');
+        assertDeepEqual([find(before, 'Projet Beta').programme, find(before, 'Projet Beta').extra], ['different', ['OPE-BETA-X']], 'avant : Beta en écart de programme, avec une OPE en trop');
+        assertTrue(sChip('missing').querySelector('b').textContent !== '0' && sChip('finMissing').querySelector('b').textContent !== '0', 'avant : des compteurs allumés');
+        // Comme dans l'application : « project-created » relit les tables et les données d'import, puis le dit.
+        // Stockage local bloqué (iframe de Grist, navigation privée) : le Dashboard ne connaît le brouillon que par la copie de Grist (Import_Brouillon), relue avec les tables. C'est le cas qui laissait « Frugal Lab »
+        // « absent du Dashboard » après son écriture : le brouillon d'avant (« créer ») était encore celui du contrôle.
+        const W = window.ImportWaitingLogic, realLocal = W.readLocalDraft;
+        await window.ImportHistoriquePage.flushDraft();
+        await window.DashboardPage.reloadImportData(); // le brouillon de Grist, tel qu'il est avant l'écriture
+        W.readLocalDraft = () => null;
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        let refreshed = 0; const count = () => { refreshed += 1; }; window.addEventListener('tables-refreshed', count);
+        try {
+          writeFromBar();
+          await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+          await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
+          await waitFor(() => !byId('cg-stbl').querySelector('.cg-pill.is-b') || !/Absent du Dashboard/.test(byId('cg-stbl').textContent), 'comparaison recalculée', 4000);
+        } finally { W.readLocalDraft = realLocal; window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); window.removeEventListener('tables-refreshed', count); }
+        const model = CG().state.sLast, after = gapsOf(model);
+        assertIncludes(norm(stripOf().textContent), '5 projets écrits');
+        after.forEach(item => {
+          assertEqual(item.status, 'found', `${item.name} : retrouvé dans le Dashboard`);
+          assertEqual(item.programme, '', `${item.name} : plus d'écart de programme`);
+          assertDeepEqual(item.opes, [], `${item.name} : plus d'OPE à créer, relier ou rattacher`);
+          assertDeepEqual(item.extra, [], `${item.name} : plus d'OPE en trop`);
+          assertEqual(item.imp, 'same', `${item.name} : à jour dans l'import`);
+          assertEqual(item.amounts[0], item.amounts[1], `${item.name} : le même attribué des deux côtés`);
+          assertDeepEqual(item.fixes.filter(fix => fix !== 'financeur:manual'), [], `${item.name} : aucun correctif encore proposé (seul le bailleur en trop, à la main, reste possible)`);
+        });
+        assertEqual(after.length, 5);
+        assertDeepEqual([model.counts.projects.missing, model.counts.projects.programmeGap, model.counts.financements.missing, model.counts.financements.extraOpes, model.counts.imp.todo], [0, 0, 0, 0, 0], 'les cartes sont recalculées');
+        assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.done, 0, 'plus de correctif auto, à choisir ou posé');
+        // Ce que l'écran montre : côté Dashboard (projet retrouvé, attribué) et côté UB Invest, ligne du projet comme ligne du programme.
+        const table = byId('cg-stbl');
+        assertEqual(table.querySelectorAll('[data-cg-fix]').length, 0, 'aucun bouton de correctif à l\'écran');
+        // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : l'import ajoute des bailleurs, jamais n'en retire, c'est le seul écart « à la main » (dit comme tel).
+        assertDeepEqual(Array.from(table.querySelectorAll('.cg-pill.is-w, .cg-pill.is-b')).map(item => [item.closest('tr').getAttribute('data-cg-srow'), norm(item.textContent)]), [['projet beta', '1 en trop']], 'aucune pastille d\'écart ni d\'absence, sauf le bailleur en trop de Beta');
+        assertEqual(table.querySelectorAll('.cg-todo').length, 0, 'aucun triangle « à régler dans l\'import »');
+        table.querySelectorAll('tr.cg-prog').forEach(row => assertEqual(norm(row.querySelector('.cg-mid').textContent), '✓', `programme ${row.getAttribute('data-cg-spg')} : ✓ des deux côtés`));
+        table.querySelectorAll('tr.cg-main').forEach(row => {
+          assertEqual(norm(row.querySelector('.cg-mid').textContent), row.getAttribute('data-cg-srow') === 'projet beta' ? '≠' : '✓', `${row.getAttribute('data-cg-srow')} : ✓ (Beta garde son bailleur en trop, à la main : ≠)`);
+          const cells = row.querySelectorAll('td');
+          assertEqual(norm(cells[1].textContent), norm(cells[5].textContent), `${row.getAttribute('data-cg-srow')} : même attribué de chaque côté`);
+        });
+        assertEqual(sChip('missing').querySelector('b').textContent, '0');
+        assertEqual(sChip('finMissing').querySelector('b').textContent, '0');
         unloadPage();
       });
 

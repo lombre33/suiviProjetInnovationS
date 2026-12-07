@@ -114,6 +114,17 @@
     state.opeDates = L.opeDatesSplit(active);
   }
 
+  // Relit les données d'import (export, envois, brouillon, structures, séances, instances, grands programmes) : après une écriture de l'import, l'application les relit avec les tables de Grist,
+  // sinon la comparaison rejoue l'import sur un brouillon et des envois d'avant l'écriture (un projet créé resterait « absent du Dashboard »). Au mieux : une table illisible = pas de détail.
+  async function reloadImportData() {
+    if (!global.CoreGrist || !CoreGrist.gristInstance) return false;
+    try {
+      state.grands = await CoreGrist.getTable('Grands_Programmes').catch(() => state.grands);
+      await loadImportData();
+      return true;
+    } catch (err) { console.warn('Données d\'import du Dashboard non relues :', err.message || err); return false; }
+  }
+
   async function loadExpenses(force) {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
     if (state.expensesState === 'loading') return;
@@ -1227,6 +1238,6 @@
 
   global.renderDashboard = render;
   global.loadDashboardUserPreferences = loadDashboardUserPreferences;
-  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, importInputs, openImportOn, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
+  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, importInputs, reloadImportData, openImportOn, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);
