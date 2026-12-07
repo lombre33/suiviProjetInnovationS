@@ -1,12 +1,14 @@
 /**
- * Non-regression suite : reversement par OPE (demande d'Antoine du 07/12/2026) — qui a quelle OPE, et quelle part de l'OPE est reversée.
+ * Non-regression suite : reversement par OPE (demande d'Antoine du 07/12/2026) — qui a quelle OPE, quelle part de l'OPE est reversée, et les tranches de versement.
  *
  * Antoine : « quand il y a une convention de reversement, indiquer sous « Installée chez » le % du montant qui sera reversé chez le partenaire et le ou les partenaires ;
- * avec plusieurs OPE, dans l'onglet Convention, ne faut-il pas dire qui a quelle OPE ? je ne crois pas qu'on stocke cette info à date ».
- * Vérifié le 07/12 : les partenaires, leurs montants et leurs signatures de `Projets` ne se reconnaissent que par la position ; seule `Lignes_OPE.Reverse_a` (une Structure,
- * écrite par l'import) nomme un partenaire. Stockage retenu : une colonne par OPE dans Projets (`Partenaire_s_reversement_OPE`, `_2`…), liste de références vers Établissements.
+ * avec plusieurs OPE, dire qui a quelle OPE ». Vérifié le 07/12 : les partenaires, leurs montants et leurs signatures de `Projets` ne se reconnaissent que par la position ;
+ * seule `Lignes_OPE.Reverse_a` (une Structure, écrite par l'import) nomme un destinataire. Retour d'Antoine (07/12, 14h) : le lien se range SUR LA LIGNE OPE
+ * (« une colonne reversé à, et plusieurs colonnes si plusieurs cas »), c'est un Établissement parmi les partenaires de la convention du projet, une OPE = un partenaire par défaut ;
+ * les tranches de versement (70 % puis 30 % au-delà de 20 000 €) ont aussi leurs colonnes dans la table des OPE (montant + date).
  *
- * Ce fichier couvre js/core/ope-reversement.js (noms de colonnes, définitions, calcul du % et du partage, lecture `targetsOf` pour la page OPE). Données fictives.
+ * Ce fichier couvre js/core/ope-reversement.js (colonnes de Lignes_OPE, lecture et écriture d'une ligne, tranches, calcul du % et du partage, lecture `targetsOf` pour la page OPE).
+ * Données fictives.
  */
 (function () {
   'use strict';
@@ -15,58 +17,153 @@
   const O = () => window.CoreOpes;
   const near = (actual, expected, msg) => assertTrue(Math.abs(actual - expected) < 1e-9, `${msg || ''} : ${actual} au lieu de ${expected}`);
 
-  // Une ligne de Projets : OPE 1 = 100 000 € dont 80 000 € de Fonctionnement ; OPE 2 = 60 000 € dont 45 000 € de Fonctionnement.
+  // Une ligne de Projets : OPE 1 = 100 000 € dont 80 000 € de Fonctionnement ; OPE 2 = 60 000 € dont 45 000 € de Fonctionnement. Les partenaires ne sont plus dans cette ligne.
   const project = extra => Object.assign({
     id: 1, Acronyme: 'TLN', Convention_de_reversement: true,
     Partenaire_s_convention_reversement: ['L', 1, 2], Convention_montant_partenaire_1: 80000, Convention_montant_partenaire_2: 30000,
     Ligne_OPE: ['L', 11], c2026_M10_Fonctionnement: 60000, c2027_M10_Fonctionnement: 20000, c2026_M20_Investissement: 20000,
     Ligne_OPE_2: ['L', 12], c2026_M10_Fonctionnement_2: 35000, c2027_M10_Fonctionnement_2: 10000, c2026_M20_Investissement_2: 5000, c2026_M30_Personnel_2: 10000
   }, extra);
+  const singleOpe = () => project({ Ligne_OPE_2: ['L'], c2026_M10_Fonctionnement_2: 0, c2027_M10_Fonctionnement_2: 0, c2026_M20_Investissement_2: 0, c2026_M30_Personnel_2: 0 });
+  const line = (id, extra) => Object.assign({ id, N_OPE: `OPE-${id}` }, extra);
 
-  describe('Reversement par OPE — colonnes créées par le widget (js/core/ope-reversement.js)', function () {
-    it('une colonne par OPE, suffixée comme les autres colonnes par OPE', function () {
-      assertEqual(R().column(1), 'Partenaire_s_reversement_OPE');
-      assertEqual(R().column(2), 'Partenaire_s_reversement_OPE_2');
-      assertEqual(R().column(4), 'Partenaire_s_reversement_OPE_4');
-      assertDeepEqual(R().columns(2), ['Partenaire_s_reversement_OPE', 'Partenaire_s_reversement_OPE_2']);
-      assertEqual(R().columns().length, O().MAX, 'autant de colonnes que d\'OPE possibles');
+  describe('Reversement par OPE — colonnes de la ligne OPE créées par le widget (js/core/ope-reversement.js)', function () {
+    it('une colonne par partenaire (deux au plus) et quatre colonnes de tranches, toutes dans Lignes_OPE et à part de l\'import UB Invest', function () {
+      assertDeepEqual(R().PARTNER_COLUMNS, ['Reverse_a_partenaire', 'Reverse_a_partenaire_2']);
+      assertDeepEqual(R().AMOUNT_COLUMNS, ['Reversement_tranche_1_montant', 'Reversement_tranche_2_montant']);
+      assertDeepEqual(R().DATE_COLUMNS, ['Reversement_tranche_1_date', 'Reversement_tranche_2_date']);
+      assertEqual(R().COLUMNS.length, 6);
+      assertEqual(R().LINE_TABLE, 'Lignes_OPE');
+      assertEqual(R().COLUMNS.filter(col => col === 'Reverse_a').length, 0, 'Reverse_a (la Structure écrite par l\'import) n\'est pas touchée');
+      const importOwned = ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Attribue_2026', 'Disponible_2026', 'Reverse_a'];
+      assertTrue(R().COLUMNS.every(col => !importOwned.includes(col)), 'aucune colonne que l\'import écrit');
+      assertEqual(R().column(1), 'Reverse_a_partenaire');
+      assertEqual(R().column(2), 'Reverse_a_partenaire_2');
     });
 
-    it('définition : liste de références vers Établissements (jamais du texte), colonne affichée Acronyme, bulle d\'aide', function () {
-      const def = R().columnDefinition(3);
-      assertEqual(def.id, 'Partenaire_s_reversement_OPE_3');
-      assertEqual(def.type, 'RefList:Etablissements');
-      assertEqual(def.isFormula, false, 'jamais une colonne calculée : le widget l\'écrit');
-      assertDeepEqual(def.display, { column: 'Acronyme' }, 'sans colonne affichée, Grist montrerait des numéros de ligne');
-      assertTrue(def.description.length > 20, 'une Description pour la bulle d\'aide');
-    });
-
-    it('la Description écrite par Antoine dans Grist pour l\'OPE 1 est reprise pour les OPE 2 à 4 ; à défaut, la bulle du widget', function () {
-      const describe = col => (col === 'Partenaire_s_reversement_OPE' ? 'Ma description' : '');
-      assertEqual(R().columnDefinition(2, describe).description, 'Ma description');
-      assertEqual(R().columnDefinition(2, () => '').description, R().HELP);
-      assertEqual(R().missingColumns(new Set(), 3, describe).map(def => def.description).join('|'), 'Ma description|Ma description|Ma description');
+    it('définitions : références vers Établissements (jamais du texte) affichées par leur Acronyme, montants Numeric, dates Date, toutes saisies (jamais calculées) avec leur bulle', function () {
+      const defs = R().columnDefinitions();
+      assertEqual(defs.length, 6);
+      defs.slice(0, 2).forEach(def => {
+        assertEqual(def.type, 'Ref:Etablissements', `${def.id} : une référence`);
+        assertDeepEqual(def.display, { column: 'Acronyme' }, `${def.id} : sans colonne affichée, Grist montrerait des numéros de ligne`);
+        assertEqual(def.description, R().HELP);
+      });
+      defs.slice(2, 4).forEach(def => assertEqual(def.type, 'Numeric', def.id));
+      defs.slice(4).forEach(def => assertEqual(def.type, 'Date', def.id));
+      defs.slice(2).forEach(def => assertEqual(def.description, R().HELP_TRANCHES));
+      assertTrue(defs.every(def => def.isFormula === false), 'le widget les écrit : jamais une colonne calculée');
       assertIncludes(R().HELP, 'onglet Convention');
       assertIncludes(R().HELP, 'total de l\'OPE');
+      assertIncludes(R().HELP_TRANCHES, '70 %');
+      assertIncludes(R().HELP_TRANCHES, '20 000');
     });
 
-    it('seules les colonnes manquantes sont à créer, jusqu\'à l\'OPE demandée', function () {
-      assertEqual(R().missingColumns(new Set(), 2).length, 2);
-      assertEqual(R().missingColumns(new Set(['Partenaire_s_reversement_OPE']), 2).map(def => def.id).join(), 'Partenaire_s_reversement_OPE_2');
-      assertEqual(R().missingColumns(new Set(R().columns()), 4).length, 0, 'rien à créer quand tout existe');
+    it('la Description qu\'Antoine a écrite dans Grist pour une colonne est reprise ; à défaut, la bulle du widget', function () {
+      const describe = col => (col === 'Reverse_a_partenaire' ? 'Ma description' : '');
+      const defs = R().columnDefinitions(describe);
+      assertEqual(defs[0].description, 'Ma description');
+      assertEqual(defs[1].description, R().HELP);
     });
 
-    it('lecture d\'une ligne de Projets : identifiants des établissements affectés à chaque OPE', function () {
-      const row = project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2, 1] });
-      assertDeepEqual(R().read(row, 1), [1]);
-      assertDeepEqual(R().read(row, 2), [2, 1]);
-      assertDeepEqual(R().read(row, 3), [], 'colonne absente = personne');
+    it('seules les colonnes manquantes sont à créer, et seulement celles qu\'on demande', function () {
+      assertEqual(R().missingColumns(new Set()).length, 6);
+      assertEqual(R().missingColumns(new Set(['Reverse_a_partenaire', 'Reversement_tranche_1_date'])).length, 4);
+      assertEqual(R().missingColumns(new Set(R().COLUMNS)).length, 0, 'rien à créer quand tout existe');
+      assertDeepEqual(R().missingColumns(new Set(), null, ['Reverse_a_partenaire']).map(def => def.id), ['Reverse_a_partenaire'], 'un seul partenaire : une seule colonne');
+    });
+  });
+
+  describe('Reversement par OPE — lire et écrire une ligne OPE', function () {
+    it('lecture : les établissements des deux colonnes, dans l\'ordre, sans doublon ni vide ; colonnes absentes = personne', function () {
+      assertDeepEqual(R().read(line(11, { Reverse_a_partenaire: 1 })), [1]);
+      assertDeepEqual(R().read(line(11, { Reverse_a_partenaire: 2, Reverse_a_partenaire_2: 1 })), [2, 1]);
+      assertDeepEqual(R().read(line(11, { Reverse_a_partenaire: 1, Reverse_a_partenaire_2: 1 })), [1], 'le même établissement deux fois : une seule');
+      assertDeepEqual(R().read(line(11, { Reverse_a_partenaire: 0, Reverse_a_partenaire_2: 2 })), [2]);
+      assertDeepEqual(R().read(line(11)), []);
+      assertDeepEqual(R().read(null), []);
+      assertDeepEqual(R().read(line(11, { Reverse_a_partenaire: { id: 1, Acronyme: 'UBX' } })), [1], 'une référence lue comme objet');
+    });
+
+    it('écriture : toujours les deux colonnes (celle qui n\'est plus utilisée est vidée), jamais plus de deux établissements', function () {
+      assertDeepEqual(R().partnerValues([1]), { Reverse_a_partenaire: 1, Reverse_a_partenaire_2: 0 });
+      assertDeepEqual(R().partnerValues([2, 1]), { Reverse_a_partenaire: 2, Reverse_a_partenaire_2: 1 });
+      assertDeepEqual(R().partnerValues([]), { Reverse_a_partenaire: 0, Reverse_a_partenaire_2: 0 }, 'plus de partenaire : les deux colonnes vidées');
+      assertDeepEqual(R().partnerValues([1, 1, 2, 3]), { Reverse_a_partenaire: 1, Reverse_a_partenaire_2: 2 });
+    });
+
+    it('tranches lues sur la ligne : montant (null = non stocké, la règle le propose) et date ISO ; toujours deux entrées', function () {
+      const seconds = Date.UTC(2027, 2, 15) / 1000;
+      assertDeepEqual(R().readTranches(line(11, { Reversement_tranche_1_montant: 56000, Reversement_tranche_1_date: seconds })),
+        [{ amount: 56000, date: '2027-03-15' }, { amount: null, date: '' }]);
+      assertDeepEqual(R().readTranches(line(11)), [{ amount: null, date: '' }, { amount: null, date: '' }]);
+      assertDeepEqual(R().readTranches(line(11, { Reversement_tranche_2_montant: 0 }))[1], { amount: 0, date: '' }, 'un 0 saisi est un montant');
+      assertDeepEqual(R().readTranches(line(11, { Reversement_tranche_1_montant: '', Reversement_tranche_1_date: 0 }))[0], { amount: null, date: '' });
+      assertDeepEqual(R().readTranches(null), [{ amount: null, date: '' }, { amount: null, date: '' }]);
+    });
+
+    it('tranches écrites : le montant n\'est gardé que s\'il est corrigé ou si la tranche est versée (date) ; sinon la colonne est vidée', function () {
+      const toSeconds = iso => Date.parse(`${iso}T00:00:00Z`) / 1000;
+      const rules = [56000, 24000];
+      assertDeepEqual(R().trancheValues([{ amount: null, date: '' }, { amount: null, date: '' }], rules, toSeconds),
+        { Reversement_tranche_1_montant: null, Reversement_tranche_1_date: null, Reversement_tranche_2_montant: null, Reversement_tranche_2_date: null }, 'rien de saisi : rien de stocké');
+      assertEqual(R().trancheValues([{ amount: 50000, date: '' }, { amount: null, date: '' }], rules, toSeconds).Reversement_tranche_1_montant, 50000, 'montant corrigé : stocké');
+      assertEqual(R().trancheValues([{ amount: 56000, date: '' }, { amount: null, date: '' }], rules, toSeconds).Reversement_tranche_1_montant, null, 'saisi à l\'identique de la règle : pas un montant corrigé');
+      const paid = R().trancheValues([{ amount: null, date: '2027-03-15' }, { amount: null, date: '' }], rules, toSeconds);
+      assertEqual(paid.Reversement_tranche_1_montant, 56000, 'tranche versée : le montant de la règle est figé');
+      assertEqual(paid.Reversement_tranche_1_date, toSeconds('2027-03-15'));
+      assertEqual(paid.Reversement_tranche_2_date, null);
+      assertEqual(R().trancheValues([{ amount: 8641.9694, date: '2027-03-15' }], [8641.969], toSeconds).Reversement_tranche_1_montant, 8641.97, 'arrondi au centime');
+    });
+  });
+
+  describe('Reversement par OPE — tranches de versement (70 % puis 30 % au-delà de 20 000 €)', function () {
+    it('la règle : une convention de plus de 20 000 € se verse en deux fois, sinon en une seule (20 000 € pile : une fois)', function () {
+      assertDeepEqual(R().sharesFor(20001), [0.7, 0.3]);
+      assertDeepEqual(R().sharesFor(110000), [0.7, 0.3]);
+      assertDeepEqual(R().sharesFor(20000), [1]);
+      assertDeepEqual(R().sharesFor(9000), [1]);
+      assertDeepEqual(R().sharesFor(0), [1]);
+      assertDeepEqual(R().sharesFor(null), [1]);
+    });
+
+    it('deux tranches proposées : 70 % et 30 % de ce que l\'OPE reverse ; montants non corrigés, non versés', function () {
+      const list = R().tranches(80000, 110000, [{ amount: null, date: '' }, { amount: null, date: '' }]);
+      assertEqual(list.length, 2);
+      near(list[0].amount, 56000, 'tranche 1'); near(list[1].amount, 24000, 'tranche 2');
+      assertTrue(list.every(tranche => !tranche.modified && !tranche.paid));
+      near(list[0].share, 0.7);
+      assertTrue(R().tranchesMatch(list, 80000), 'les tranches couvrent le montant reversé');
+    });
+
+    it('en dessous du seuil : un versement unique de 100 %', function () {
+      const list = R().tranches(9000, 9000, [{ amount: null, date: '' }, { amount: null, date: '' }]);
+      assertEqual(list.length, 1);
+      near(list[0].amount, 9000); near(list[0].share, 1);
+    });
+
+    it('montant corrigé : retenu, signalé « modified » ; date saisie : tranche versée ; l\'écart avec le montant reversé se voit', function () {
+      const list = R().tranches(80000, 110000, [{ amount: 50000, date: '2027-03-15' }, { amount: null, date: '' }]);
+      near(list[0].amount, 50000); assertTrue(list[0].modified); assertTrue(list[0].paid);
+      near(list[0].rule, 56000, 'la règle reste proposée');
+      assertFalse(R().tranchesMatch(list, 80000));
+      near(R().tranchesGap(list, 80000), 50000 + 24000 - 80000);
+      assertTrue(R().tranchesMatch(R().tranches(80000.4, 110000, []), 80000), 'à 1 € près : les arrondis du prorata ne sont pas un écart');
+    });
+
+    it('une tranche 2 gardée sur la ligne alors que la convention passe sous le seuil : elle reste visible (rien ne disparaît en silence)', function () {
+      const list = R().tranches(9000, 9000, [{ amount: null, date: '' }, { amount: 2700, date: '2027-06-01' }]);
+      assertEqual(list.length, 2);
+      near(list[1].share, 0); assertTrue(list[1].paid); near(list[1].amount, 2700);
+      assertFalse(R().tranchesMatch(list, 9000), '9 000 + 2 700 ≠ 9 000 : à régler');
     });
   });
 
   describe('Reversement par OPE — le calcul (compute / forProject)', function () {
+    const lines = () => [line(11, { Reverse_a_partenaire: 1 }), line(12, { Reverse_a_partenaire: 2 })];
+
     it('une seule OPE : tous les partenaires en relèvent, rien à affecter ; % = montants reversés ÷ total de l\'OPE', function () {
-      const state = R().forProject(project({ Ligne_OPE_2: ['L'], c2026_M10_Fonctionnement_2: 0, c2027_M10_Fonctionnement_2: 0, c2026_M20_Investissement_2: 0, c2026_M30_Personnel_2: 0 }));
+      const state = R().forProject(singleOpe(), { Lignes_OPE: [line(11)] });
       assertTrue(state.single);
       assertEqual(state.rows.length, 1);
       assertDeepEqual(state.rows[0].items.map(item => item.id), [1, 2]);
@@ -75,8 +172,8 @@
       assertDeepEqual(state.unassigned, []);
     });
 
-    it('deux OPE, un partenaire chacune : chaque OPE ne compte que son partenaire', function () {
-      const state = R().forProject(project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2] }));
+    it('deux OPE, un partenaire inscrit sur chaque ligne : chaque OPE ne compte que son partenaire', function () {
+      const state = R().forProject(project(), { Lignes_OPE: lines() });
       assertEqual(state.single, false);
       near(state.rows[0].amount, 80000, 'OPE 1 : partenaire 1');
       near(state.rows[0].percent, 0.8, 'OPE 1 : 80 % de 100 000');
@@ -85,21 +182,23 @@
       assertTrue(state.rows.every(row => row.items.every(item => !item.shared)), 'aucun partage');
     });
 
-    it('un partenaire sans OPE n\'est compté nulle part et se retrouve dans « à affecter » (jamais réparti au hasard)', function () {
-      const state = R().forProject(project({ Partenaire_s_reversement_OPE: ['L', 1] }));
+    it('un partenaire inscrit sur aucune ligne n\'est compté nulle part et se retrouve dans « à affecter » (jamais réparti au hasard)', function () {
+      const state = R().forProject(project(), { Lignes_OPE: [line(11, { Reverse_a_partenaire: 1 }), line(12)] });
       assertDeepEqual(state.unassigned, [2]);
       near(state.rows[1].amount, 0, 'OPE 2 : rien');
-      assertEqual(state.rows[1].items.length, 0);
-      const none = R().forProject(project());
+      const none = R().forProject(project(), { Lignes_OPE: [line(11), line(12)] });
       assertDeepEqual(none.unassigned, [1, 2], 'ancien projet à deux OPE : tout est à affecter');
     });
 
-    it('un partenaire affecté à plusieurs OPE : son montant est réparti au prorata de leur Fonctionnement (« ≈ »)', function () {
-      const state = R().forProject(project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 1, 2] }));
+    it('une OPE, deux partenaires : les deux colonnes de la ligne ; un partenaire sur deux OPE : le même établissement sur deux lignes, montant réparti au prorata du Fonctionnement (« ≈ »)', function () {
+      const two = R().forProject(project(), { Lignes_OPE: [line(11, { Reverse_a_partenaire: 1, Reverse_a_partenaire_2: 2 }), line(12)] });
+      assertDeepEqual(two.rows[0].items.map(item => item.id), [1, 2]);
+      near(two.rows[0].amount, 110000);
+      const state = R().forProject(project(), { Lignes_OPE: [line(11, { Reverse_a_partenaire: 1 }), line(12, { Reverse_a_partenaire: 1, Reverse_a_partenaire_2: 2 })] });
       // Fonctionnement : 80 000 (OPE 1) et 45 000 (OPE 2) ; le partenaire 1 (80 000 €) se partage 80/125 et 45/125.
       near(state.rows[0].items[0].amount, 80000 * 80 / 125, 'OPE 1');
       near(state.rows[1].items.find(item => item.id === 1).amount, 80000 * 45 / 125, 'OPE 2');
-      assertTrue(state.rows[0].items[0].shared && state.rows[1].items[0].shared, 'marqués « partagés »');
+      assertTrue(state.rows[0].items[0].shared && state.rows[1].items.find(item => item.id === 1).shared, 'marqués « partagés »');
       assertTrue(!state.rows[1].items.find(item => item.id === 2).shared, 'le partenaire 2 n\'est que sur l\'OPE 2');
       near(state.rows[0].amount + state.rows[1].amount, 110000, 'rien ne se perd : la somme reste celle de la convention');
     });
@@ -111,9 +210,18 @@
       near(state.rows[1].percent, 0.3);
     });
 
-    it('un partenaire sans montant (colonne vide) compte 0 ; au-delà de deux partenaires, pas de colonne de montant : 0', function () {
+    it('deux partenaires au plus : la convention ne porte que deux montants (un troisième établissement n\'est pas compté) ; un montant vide compte 0', function () {
       const row = project({ Partenaire_s_convention_reversement: ['L', 1, 2, 3], Convention_montant_partenaire_2: '' });
-      assertDeepEqual(R().partnersOf(row), [{ id: 1, amount: 80000 }, { id: 2, amount: 0 }, { id: 3, amount: 0 }]);
+      assertDeepEqual(R().partnersOf(row), [{ id: 1, amount: 80000 }, { id: 2, amount: 0 }]);
+      near(R().conventionTotal(project()), 110000, 'montant de la convention = somme des partenaires');
+    });
+
+    it('proposition par défaut : une OPE = un partenaire (partenaire i → OPE i), seulement avec autant de partenaires que d\'OPE (au moins deux)', function () {
+      assertDeepEqual(R().proposal([1, 2], [5, 6]), [{ rank: 1, partnerIds: [5] }, { rank: 2, partnerIds: [6] }]);
+      assertDeepEqual(R().proposal([1, 2], [5]), [], 'un seul partenaire pour deux OPE : rien à deviner');
+      assertDeepEqual(R().proposal([1, 2, 3], [5, 6]), [], 'moins de partenaires que d\'OPE : rien à deviner');
+      assertDeepEqual(R().proposal([1], [5]), [], 'une seule OPE : implicite, rien à proposer');
+      assertDeepEqual(R().proposal([], []), []);
     });
 
     it('sans convention (case décochée, vide ou « false ») : rien n\'est calculé, aucune affectation ne compte', function () {
@@ -124,74 +232,82 @@
     });
 
     it('le % s\'écrit en entier avec une espace insécable ; « < 1 % » plutôt que 0 ; « — » sans montant', function () {
-      assertEqual(R().formatPercent(0.8), '80 %');
-      assertEqual(R().formatPercent(0.504), '50 %');
-      assertEqual(R().formatPercent(0.004), '< 1 %');
-      assertEqual(R().formatPercent(0), '0 %');
+      assertEqual(R().formatPercent(0.8), '80 %');
+      assertEqual(R().formatPercent(0.504), '50 %');
+      assertEqual(R().formatPercent(0.004), '< 1 %');
+      assertEqual(R().formatPercent(0), '0 %');
       assertEqual(R().formatPercent(null), '—');
-      assertEqual(R().formatPercent(1.2), '120 %', 'un dépassement se voit tel quel');
+      assertEqual(R().formatPercent(1.2), '120 %', 'un dépassement se voit tel quel');
     });
   });
 
   describe('Reversement par OPE — ce que la page OPE lit (OpeReversement.targetsOf)', function () {
     const etabs = [{ id: 1, Acronyme: 'UBX', Nom_complet: 'Université de Bordeaux' }, { id: 2, Acronyme: '', Nom_complet: 'Sciences Po' }];
-    const lignes = [{ id: 11, N_OPE: 'OPE-A', Reverse_a: 5 }, { id: 12, N_OPE: 'OPE-B' }, { id: 13, N_OPE: 'OPE-C' }];
     const structures = [{ id: 5, Acronyme: 'LABRI', Nom_Complet: 'Laboratoire bordelais' }];
-    const tables = projets => ({ Projets: projets, Lignes_OPE: lignes, Etablissements: etabs, Structures: structures });
+    const tables = (projets, lignes) => ({ Projets: projets, Lignes_OPE: lignes, Etablissements: etabs, Structures: structures });
+    const assigned = () => [{ id: 11, N_OPE: 'OPE-A', Reverse_a: 5, Reverse_a_partenaire: 1 }, { id: 12, N_OPE: 'OPE-B', Reverse_a_partenaire: 2 }, { id: 13, N_OPE: 'OPE-C' }];
+    const bare = () => [{ id: 11, N_OPE: 'OPE-A', Reverse_a: 5 }, { id: 12, N_OPE: 'OPE-B' }, { id: 13, N_OPE: 'OPE-C' }];
 
-    it('affectation faite dans la modale : les établissements de l\'OPE, avec leur part du total de l\'OPE', function () {
-      const found = R().targetsOf(11, tables([project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2] })]));
+    it('établissement inscrit sur la ligne : lu sur la ligne elle-même, avec sa part du total de l\'OPE quand un seul projet la porte', function () {
+      const found = R().targetsOf(11, tables([project()], assigned()));
       assertEqual(found.length, 1);
       assertEqual(found[0].name, 'UBX');
       assertEqual(found[0].table, 'Etablissements');
       assertEqual(found[0].source, 'affecte');
       near(found[0].percent, 0.8, 'part de l\'OPE');
-      const second = R().targetsOf(12, tables([project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2] })]));
-      assertEqual(second[0].name, 'Sciences Po', 'sans acronyme : le nom complet');
+      assertEqual(R().targetsOf(12, tables([project()], assigned()))[0].name, 'Sciences Po', 'sans acronyme : le nom complet');
     });
 
-    it('projet à une seule OPE : tous les partenaires de la convention, source « convention »', function () {
-      const single = project({ Ligne_OPE_2: ['L'], c2026_M10_Fonctionnement_2: 0, c2027_M10_Fonctionnement_2: 0, c2026_M20_Investissement_2: 0, c2026_M30_Personnel_2: 0 });
-      const found = R().targetsOf(11, tables([single]));
+    it('sans projet ni convention le renseignant, l\'établissement de la ligne se lit quand même (sans %) : c\'est une donnée de la ligne', function () {
+      const found = R().targetsOf(11, tables([], assigned()));
+      assertEqual(found[0].name, 'UBX');
+      assertEqual(found[0].percent, undefined);
+      assertEqual(R().targetsOf(11, tables([project({ Convention_de_reversement: false })], assigned()))[0].name, 'UBX');
+    });
+
+    it('une ligne à deux établissements les rend dans l\'ordre des colonnes', function () {
+      const lignes = [{ id: 11, N_OPE: 'OPE-A', Reverse_a_partenaire: 2, Reverse_a_partenaire_2: 1 }];
+      assertDeepEqual(R().targetsOf(11, tables([], lignes)).map(item => item.name), ['Sciences Po', 'UBX']);
+    });
+
+    it('projet à une seule OPE sans rien d\'inscrit : tous les partenaires de la convention, source « convention »', function () {
+      const found = R().targetsOf(11, tables([singleOpe()], bare()));
       assertDeepEqual(found.map(item => item.name), ['UBX', 'Sciences Po']);
       assertTrue(found.every(item => item.source === 'convention'));
     });
 
-    it('plusieurs OPE sans affectation : rien d\'inventé ; la structure de l\'import (Reverse_a) sert de repli, marquée comme telle', function () {
-      const found = R().targetsOf(11, tables([project()]));
+    it('plusieurs OPE sans rien d\'inscrit : rien d\'inventé ; la structure de l\'import (Reverse_a) sert de repli, marquée comme telle', function () {
+      const found = R().targetsOf(11, tables([project()], bare()));
       assertEqual(found.length, 1);
       assertEqual(found[0].table, 'Structures');
       assertEqual(found[0].source, 'reverse_a');
       assertEqual(found[0].name, 'LABRI');
-      assertDeepEqual(R().targetsOf(12, tables([project()])), [], 'ni affectation ni Reverse_a : liste vide');
+      assertDeepEqual(R().targetsOf(12, tables([project()], bare())), [], 'ni établissement ni Reverse_a : liste vide');
     });
 
-    it('l\'affectation l\'emporte sur Reverse_a ; une convention décochée n\'affecte rien ; ligne inconnue ou sans projet : liste vide', function () {
-      const assigned = R().targetsOf(11, tables([project({ Partenaire_s_reversement_OPE: ['L', 2], Partenaire_s_reversement_OPE_2: ['L', 1] })]));
-      assertDeepEqual(assigned.map(item => item.name), ['Sciences Po']);
-      const off = R().targetsOf(12, tables([project({ Convention_de_reversement: false, Partenaire_s_reversement_OPE_2: ['L', 2] })]));
-      assertDeepEqual(off, []);
-      assertDeepEqual(R().targetsOf(999, tables([project()])), []);
-      assertDeepEqual(R().targetsOf(0, tables([project()])), []);
-      assertDeepEqual(R().targetsOf(13, tables([project()])), [], 'ligne portée par aucun projet');
+    it('l\'établissement inscrit l\'emporte sur Reverse_a ; ligne inconnue ou sans projet ni inscription : liste vide', function () {
+      assertDeepEqual(R().targetsOf(11, tables([project()], assigned())).map(item => item.name), ['UBX'], 'Reverse_a (LABRI) ne l\'emporte pas');
+      assertDeepEqual(R().targetsOf(999, tables([project()], assigned())), []);
+      assertDeepEqual(R().targetsOf(0, tables([project()], assigned())), []);
+      assertDeepEqual(R().targetsOf(13, tables([project()], assigned())), [], 'ligne sans rien d\'inscrit, portée par aucun projet');
     });
 
-    it('une même ligne portée par deux projets : établissements réunis sans doublon, pas de % (il ne vaudrait pour aucun des deux)', function () {
-      const other = project({ id: 2, Ligne_OPE: ['L', 12], Ligne_OPE_2: ['L', 11], Partenaire_s_reversement_OPE: ['L', 2], Partenaire_s_reversement_OPE_2: ['L', 1, 2] });
-      const found = R().targetsOf(11, tables([project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2] }), other]));
-      assertDeepEqual(found.map(item => item.name).sort(), ['Sciences Po', 'UBX'], 'UBX est cité par les deux projets : une seule fois');
+    it('une même ligne portée par deux projets : pas de % (il ne vaudrait pour aucun des deux)', function () {
+      const other = project({ id: 2, Ligne_OPE: ['L', 12], Ligne_OPE_2: ['L', 11] });
+      const found = R().targetsOf(11, tables([project(), other], assigned()));
+      assertDeepEqual(found.map(item => item.name), ['UBX']);
       assertTrue(found.every(item => item.percent === undefined), 'pas de % avec deux projets');
     });
 
     it('lit l\'état du widget quand aucune table n\'est donnée (CoreState)', function () {
       const saved = ['Projets', 'Lignes_OPE', 'Etablissements', 'Structures'].map(name => [name, window.CoreState.getTable(name)]);
       try {
-        window.CoreState.setTable('Projets', [project({ Partenaire_s_reversement_OPE: ['L', 1], Partenaire_s_reversement_OPE_2: ['L', 2] })]);
-        window.CoreState.setTable('Lignes_OPE', lignes);
+        window.CoreState.setTable('Projets', [project()]);
+        window.CoreState.setTable('Lignes_OPE', assigned());
         window.CoreState.setTable('Etablissements', etabs);
         window.CoreState.setTable('Structures', structures);
         assertEqual(R().targetsOf(12)[0].name, 'Sciences Po');
-        assertEqual(R().targetsOf({ id: 12, N_OPE: 'OPE-B' })[0].name, 'Sciences Po', 'accepte aussi la ligne elle-même');
+        assertEqual(R().targetsOf({ id: 12, N_OPE: 'OPE-B', Reverse_a_partenaire: 2 })[0].name, 'Sciences Po', 'accepte aussi la ligne elle-même');
       } finally {
         saved.forEach(([name, rows]) => window.CoreState.setTable(name, rows || []));
       }

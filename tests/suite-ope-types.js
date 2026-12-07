@@ -1458,13 +1458,14 @@
       unloadPage();
     });
 
-    it('Ctrl+Z dans un champ de saisie (la recherche) défait le texte, pas la suppression : la ligne reste supprimée', async function () {
+    it('Ctrl+Z dans un champ de saisie (la recherche) défait le texte, pas la suppression : la ligne reste supprimée et l\'historique garde l\'action', async function () {
       await loadColPage(); installDeletionMeta();
       click(root().querySelector('[data-opg-empty]'));
       click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7'));
       await waitPanel('confirmation');
       click(askPanel().querySelector('[data-opg-del-ok]'));
       await waitFor(() => root().querySelector('[data-opg-undo]'), 'bulle avec Annuler');
+      assertEqual(P().state().hist.length, 1, 'la suppression est annulable');
       const input = byId('opg-search');
       await shown(async () => {
         input.focus();
@@ -1472,10 +1473,32 @@
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
         await wait(60);
         assertTrue(!(await mockIds('Lignes_OPE')).includes(7), 'la ligne n\'est pas remise');
+        assertEqual(P().state().hist.length, 1, 'l\'action reste dans l\'historique : Ctrl+Z n\'a rien consommé');
         input.blur();
       });
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
-      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(7), 'ligne remise une fois le curseur sorti du champ');
+      unloadPage();
+    });
+
+    it('un « Annuler » demandé pendant une écriture est ignoré sans perdre l\'action : la suivante reste annulable', async function () {
+      await loadColPage(); installDeletionMeta();
+      const deleteOne = async id => {
+        click(root().querySelector('[data-opg-empty]'));
+        click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === String(id)));
+        await waitPanel('confirmation');
+        click(askPanel().querySelector('[data-opg-del-ok]'));
+        await untilAsync(async () => !(await mockIds('Lignes_OPE')).includes(id), `ligne ${id} supprimée`);
+        await waitFor(() => P().state().hist.length >= (id === 7 ? 1 : 2) && !P().state().busy, 'historique à jour');
+      };
+      await deleteOne(7);
+      await deleteOne(8);
+      assertEqual(P().state().hist.length, 2);
+      const first = P().undo(), second = P().undo(); // le second arrive pendant l'écriture du premier
+      await first; await second;
+      assertEqual(P().state().hist.length, 1, 'la ligne 7 reste annulable : la seconde demande ne l\'a pas jetée');
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(8), 'ligne 8 remise');
+      assertTrue(!(await mockIds('Lignes_OPE')).includes(7), 'la ligne 7 est encore supprimée');
+      await P().undo();
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(7), 'ligne 7 remise par l\'annulation suivante');
       unloadPage();
     });
 

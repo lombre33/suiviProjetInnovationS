@@ -167,6 +167,7 @@ async function main() {
   await loadScript('suite-instances-programmes.js');
   await loadScript('suite-instances-cellule.js');
   await loadScript('suite-instances-options.js');
+  await loadScript('suite-instances-glisser-balayage.js');
   await loadScript('suite-instances-acces.js');
   await loadScript('suite-undo.js');
   await loadScript('suite-instances-undo.js');

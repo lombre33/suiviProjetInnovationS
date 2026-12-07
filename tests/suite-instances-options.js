@@ -404,22 +404,26 @@
       });
     });
 
-    it('un point qui porte des sous-points ne devient pas sous-point : le centre d\'un autre point est refusé avec la raison (trait rouge, message), rien n\'est écrit ; ses tiers haut et bas marchent comme avant', async function () {
+    it('un point qui porte des sous-points ne devient pas sous-point : pas de « centre » sur les autres lignes, la moitié haute = avant, la basse = après (jamais de refus, jamais une ligne où rien ne bouge)', async function () {
       await withLayout(async () => {
         await setup({ rows: withSub });
         step('odj');
         const dt = new DataTransfer();
         dragStart(2, dt);
-        dragOver(point(1), 0.5, dt);
-        assertTrue(point(1).classList.contains('in-drop-no') && !point(1).classList.contains('in-drop-in'), 'refus');
-        assertTrue(getComputedStyle(point(1), '::after').content.indexOf('ne peut pas devenir sous-point') > 0, getComputedStyle(point(1), '::after').content);
-        dropOn(point(1), 0.5, dt);
-        assertEqual(writes().length, 0, 'rien d\'écrit');
-        assertTrue(toast().textContent.indexOf('ne peut pas devenir sous-point') > 0, toast().textContent);
-        assertEqual(marks(), 0);
-        dragStart(2, new DataTransfer());
+        dragOver(point(1), 0.45, dt);
+        assertTrue(point(1).classList.contains('in-drop') && !point(1).classList.contains('in-drop-in'), 'juste au-dessus du milieu : avant, pas « devient sous-point »');
+        dragOver(point(3), 0.55, dt);
+        assertTrue(point(3).classList.contains('in-drop-after') && !point(3).classList.contains('in-drop-in'), 'juste sous le milieu : après');
+        dragOver(point(1), 0.55, dt);
+        assertEqual(qa('.in-drop,.in-drop-after,.in-drop-in').length, 0, 'après le point 1 = où il est déjà : aucun trait');
+        assertEqual(qa('.in-drop-no').length, 0, 'plus aucun trait rouge');
         dragOver(point(3), 0.9, dt);
         assertTrue(point(3).classList.contains('in-drop-after'), 'tiers bas : après, comme avant');
+        dropOn(point(3), 0.9, dt);
+        assertEqual(writes().filter(w => 'Parent' in w[1]).length, 0, 'jamais de sous-point');
+        assertTrue(writes().length > 0, 'le point 2 passe après le point 3');
+        await waitFor(() => titles()[2] === 'INNOVX — jalon', 'point 2 en dernier');
+        assertEqual(marks(), 0);
       });
     });
 
