@@ -339,7 +339,10 @@
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
     if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents du Dashboard">${plural(missing, 'manquant', 'manquants')}</span>`);
     if (extra) badges.push(`<span class="cg-pill is-w" title="Dans le Dashboard, pas dans l'export d'UB Invest">${extra} en trop</span>`);
-    return badges.length ? `<div class="cg-cases">${badges.join('')}</div>` : '<span class="cg-okmark">OK</span>';
+    if (badges.length) return `<div class="cg-cases">${badges.join('')}</div>`;
+    // Conforme, mais avec une OPE partagée : le total de Grist (25 200) n'est pas la part de ce dossier (14 000) ; la pastille grise dit pourquoi les deux nombres de la ligne diffèrent.
+    const shared = node.opes.filter(ope => ope.state === 'ok' && ope.others.length);
+    return shared.length ? `<div class="cg-cases"><span class="cg-pill is-d" title="${esc(shared.map(sharedTitle).join('\n'))}">Partagée ×${Math.max(...shared.map(ope => ope.others.length + 1))}</span></div>` : '<span class="cg-okmark">OK</span>';
   }
   // Deux côtés alignés (Antoine, 04/12/2026 : « un côté Grist / Dashboard et l'autre côté UB Invest, les volets se déplient en même temps pour garder l'alignement ») : les mêmes sept colonnes pour
   // les en-têtes, les programmes, les projets et leurs financements (table à largeurs fixes), de sorte qu'une ligne du Dashboard et la ligne d'UB Invest qui lui correspond sont l'une en face de l'autre.
