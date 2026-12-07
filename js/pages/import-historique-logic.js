@@ -835,7 +835,7 @@
   }
 
   // Décision de l'utilisateur pour un projet de l'export : { mode: 'auto'|'project'|'new'|'skip'|'other', projectId, confirmed }.
-  // Un rapprochement sûr (N° OPE, N° décision) vaut accord ; « nouveau » aussi (le projet créé se voit en vert dans le tableau) ;
+  // Un rapprochement sûr (N° OPE, N° décision) vaut accord ; « nouveau » aussi (le projet créé se voit en bleu dans le tableau) ;
   // « à confirmer » et « à trancher » attendent un choix.
   function effectiveDecision(match, decision) {
     const d = decision || { mode: 'auto' };
@@ -1680,7 +1680,8 @@
         if (Object.keys(safe).length) {
           phase2.push({ table: 'Projets', kind: 'update', id: project.id, fields: safe, before, label: ctx.projects.find(p => p.id === project.id).label, entry: entry.key });
           // Un projet dont seule la description ou le commentaire change n'est pas « complété » : il a son propre compteur.
-          if (Object.keys(safe).some(col => !TEXT_IDS.has(col))) counts.projetsLies++;
+          // (point 17) ni l'instance rattachée (compteur et tableau « Instances rattachées »), ni les textes : « complété » = nom, acronyme, programme, statut, type, commentaires, OPE rangées.
+          if (Object.keys(safe).some(col => !TEXT_IDS.has(col) && col !== SEANCE_COLUMN)) counts.projetsLies++;
           if (texts) { counts.textesEcrits++; neededTexts = true; }
           changed = true;
         }
