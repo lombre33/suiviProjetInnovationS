@@ -63,7 +63,7 @@
       const s = ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(Number(ref)) : null;
       return s ? s.label : '#' + ref;
     };
-    const bailleurNames = value => refItems(value).map(id => { const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
+    const bailleurNames = value => refItems(value).map(id => { if (id && typeof id === 'object') { const add = addByTmp.get(id.tmp); return add ? text(add.fields[ctx.grands && ctx.grands.nameColumn ? ctx.grands.nameColumn : 'Nom']) || DASH : DASH; } const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
     const rowName = key => { const row = rowByKey.get(key); return row ? row.entry.name : DASH; };
     // Le projet d'une ligne OPE, avec son programme (celui de Grist, sinon celui de l'export pour un projet à créer).
     const rowCell = key => { const row = rowByKey.get(key), programme = row ? text(row.target ? row.target.programme : row.entry.programme) : ''; return row ? cellOf(row.entry.name, { sub: programme }) : DASH; };
@@ -222,7 +222,13 @@
         push(secSeances, [cellOf('Séance', { tone: 'add' }), inst, dateOf(op.fields.date)]);
       }
     });
-    const secCo = section('correspondances', 'Correspondances retenues', ['Nature', 'Nom dans l\'export', 'Élément de Grist', 'Écrit dans Grist'], 'Les noms que l\'export donne à un programme, une structure ou une instance : retenus pour les imports suivants.');
+    // Grands programmes ajoutés (07/12/2026, « Ajouter MESRI aux Grands programmes ») : le nom, et les lignes OPE écrites qui le citent comme bailleur.
+    const secGrands = section('grandsCrees', 'Grands programmes ajoutés', ['Création', 'Grand programme', 'Lignes OPE'], 'Les financeurs de l\'export que la table Grands programmes ne connaissait pas : ajoutés pour noter le bailleur des lignes OPE écrites.');
+    ops.filter(op => op.kind === 'add' && op.table === L().BAILLEUR_TABLE).forEach(op => {
+      const cites = ops.filter(o => o.table === 'Lignes_OPE' && Array.isArray(o.fields[L().BAILLEUR_COLUMN]) && o.fields[L().BAILLEUR_COLUMN].some(ref => ref && typeof ref === 'object' && ref.tmp === op.tmp)).length;
+      push(secGrands, [cellOf('Grand programme', { tone: 'add' }), text(op.fields[ctx.grands && ctx.grands.nameColumn ? ctx.grands.nameColumn : 'Nom']) || DASH, cites ? String(cites) : DASH]);
+    });
+    const secCo = section('correspondances', 'Correspondances retenues', ['Nature', 'Nom dans l\'export', 'Élément de Grist', 'Écrit dans Grist'], 'Les noms que l\'export donne à un programme, une structure, une instance ou un financeur : retenus pour les imports suivants.');
     const co = table.correspondances;
     (co ? co.list : []).filter(m => m.source === 'choix' || m.source === 'modifie' || m.source === 'oublie').forEach(m => {
       push(secCo, [m.kindLabel, cellOf('« ' + m.raw + ' »'), cellOf(m.targetLabel, { tone: m.source === 'oublie' ? 'del' : 'add' }), m.source === 'oublie' ? 'nom retiré de la colonne « Noms UB Invest »' : 'nom ajouté à la colonne « Noms UB Invest »']);

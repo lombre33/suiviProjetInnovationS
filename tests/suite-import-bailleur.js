@@ -224,13 +224,13 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'est de type RefList:Programmes');
     });
 
-    it('le bilan de l\'écriture dit le bailleur noté (compteur) et le financeur absent de Grands programmes, à ajouter dans la table', async function () {
+    it('le bilan de l\'écriture dit le bailleur noté (compteur) et le financeur absent de Grands programmes, avec comment le régler', async function () {
       await setup({ journal: [exportLine({ Financeur: 'IdEx' }), exportLine({ id: 2, Financeur: 'ANR', Ligne_budgetaire: 'CRB / SO 2' })], meta: metaOf(null) });
       await write();
       const pop = byId('ih-bilan-pop');
       assertTrue(Array.from(pop.querySelectorAll('.ih-kpi')).some(el => /1 bailleur noté/.test(el.textContent.replace(/\s+/g, ' '))), 'compteur « bailleur noté »');
       const notes = pop.querySelector('.ih-notes').textContent;
-      assertIncludes(notes, 'Financeur absent de Grands programmes'); assertIncludes(notes, '« ANR » (1 ligne OPE)'); assertIncludes(notes, 'il sera noté au prochain import');
+      assertIncludes(notes, 'Financeur absent de Grands programmes'); assertIncludes(notes, '« ANR » (1 ligne OPE)'); assertIncludes(notes, 'cherche son nom'); assertIncludes(notes, '« Ajouter » ou « Rattacher à… »');
       assertTrue(!!pop.querySelector('.ih-notes .is-warn'), 'signalé en orange');
     });
 
@@ -240,7 +240,7 @@
       const modal = byId('ih-write-modal'), text = modal.textContent.replace(/\s+/g, ' ');
       assertIncludes(text, 'Bailleur non noté pour ce financeur (l\'écriture n\'est pas bloquée)');
       assertIncludes(text, '« ANR » (1 ligne OPE, 1 projet écrit) n\'est pas dans la table Grands programmes');
-      assertIncludes(text, 'Les projets sont écrits quand même'); assertIncludes(text, 'ajoute le financeur dans Grands programmes, il sera noté au prochain import');
+      assertIncludes(text, 'Les projets sont écrits quand même'); assertIncludes(text, 'cherche « ANR » dans le tableau'); assertIncludes(text, 'Rattacher à…');
       assertFalse(!!modal.querySelector('.ih-warn-inline'), 'pas la couleur orange des cases à régler'); assertTrue(!!modal.querySelector('.ih-info-inline'));
       assertFalse(byId('ih-write-open').disabled, 'jamais bloquant');
     });

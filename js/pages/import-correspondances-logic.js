@@ -44,7 +44,9 @@
   const KINDS = [
     { kind: 'prog', table: 'Programmes', label: 'Programme', plural: 'Programmes', list: ctx => ctx.programmeList || [], own: item => [item.n], shown: item => item.label },
     { kind: 's', table: 'Structures', label: 'Structure', plural: 'Structures', list: ctx => ctx.structureList || [], own: item => item.own || item.names || [], shown: item => item.label },
-    { kind: 'inst', table: 'Instances', label: 'Instance', plural: 'Instances', list: ctx => (ctx.instance && ctx.instance.typeList) || [], own: item => [item.n], shown: item => item.name }
+    { kind: 'inst', table: 'Instances', label: 'Instance', plural: 'Instances', list: ctx => (ctx.instance && ctx.instance.typeList) || [], own: item => [item.n], shown: item => item.name },
+    // 07/12/2026 (Antoine : « c'est qui le truc de MESRI non noté ? ») : le financeur de l'export rattaché à un grand programme de Grist (« MESRI » = « PUI »), retenu dans Grands_Programmes.Noms_UB_Invest.
+    { kind: 'bail', table: 'Grands_Programmes', label: 'Financeur', plural: 'Financeurs', list: ctx => (ctx.grands && ctx.grands.list) || [], own: item => item.own || [item.n], shown: item => item.name }
   ];
   const kindOf = kind => KINDS.find(K => K.kind === kind) || null;
   const refId = value => (Array.isArray(value) ? 0 : Number(value) || 0);
@@ -55,6 +57,10 @@
     entries.forEach(entry => {
       if (kind === 'prog') { const raw = text(entry.programme); if (raw) out.push({ n: norm(raw), raw, entry, cell: `${entry.key}|prog` }); }
       else if (kind === 's') (entry.opes || []).forEach(ope => { const raw = text(ope.structure); if (raw) out.push({ n: norm(raw), raw, entry, cell: `${entry.key}|s|${ope.key}` }); });
+      else if (kind === 'bail') {
+        const seen = new Set();
+        (entry.opes || []).forEach(ope => (ope.bailleurs || []).forEach(name => { const raw = text(name), n = norm(raw); if (raw && !seen.has(n)) { seen.add(n); out.push({ n, raw, entry, cell: null }); } }));
+      }
       else if (L().instancePairs) {
         const seen = new Set();
         L().instancePairs(entry.lines).forEach(pair => { const raw = text(pair.name), n = norm(raw); if (raw && !seen.has(n)) { seen.add(n); out.push({ n, raw, entry, cell: null }); } });
@@ -73,6 +79,13 @@
       });
       if (K.kind === 'prog') { out.programmeList = items; out.programmeById = new Map(items.map(item => [item.id, item])); }
       else if (K.kind === 's') { out.structureList = items; out.structureById = new Map(items.map(item => [item.id, item])); }
+      else if (K.kind === 'bail') {
+        if (!ctx.grands) return;
+        const byId = new Map(items.map(item => [item.id, item])), byN = new Map();
+        Array.from(ctx.grands.byN).forEach(([n, item]) => byN.set(n, byId.get(item.id) || item));
+        items.forEach(item => (item.aliasN || []).forEach(n => { if (!byN.has(n)) byN.set(n, item); }));
+        out.grands = Object.assign({}, ctx.grands, { list: items, byId, byN });
+      }
       else out.instance = Object.assign({}, ctx.instance, { typeList: items, typeById: new Map(items.map(item => [item.id, item])) });
     });
     return out;
@@ -186,7 +199,7 @@
       });
     });
     list.filter(m => m.source === 'oublie').forEach(m => { const K = kindOf(m.kind), target = itemById(K, m.targetId); m.targetLabel = target ? K.shown(target) : '#' + m.targetId; m.kindLabel = K.label; m.used = occ[m.kind].filter(o => o.n === m.n).length; });
-    const order = { prog: 0, s: 1, inst: 2 };
+    const order = { prog: 0, s: 1, inst: 2, bail: 3 };
     list.sort((a, b) => order[a.kind] - order[b.kind] || a.raw.localeCompare(b.raw, 'fr'));
     const applied = list.filter(m => m.source !== 'oublie');
     return {
