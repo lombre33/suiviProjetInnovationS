@@ -40,12 +40,23 @@
   const tiles = modal => Array.from(modal.querySelectorAll('.ih-wm-kpis .ih-kpi')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
   // Le texte VISIBLE : ce qui n'est pas dans le détail replié.
   const visibleText = modal => { const copy = modal.cloneNode(true); copy.querySelectorAll('details').forEach(d => d.remove()); return copy.textContent.replace(/\s+/g, ' ').trim(); };
-  // Les chiffres d'une grosse écriture (la capture d'Antoine) : posés dans le plan, la fenêtre est redessinée.
+  // Les chiffres d'une grosse écriture (la capture d'Antoine) : de VRAIES opérations posées dans le plan (point 17, 07/12/2026 : les tuiles comptent les lignes de leurs tableaux, déduits des opérations,
+  // et non plus un compteur posé à côté), la fenêtre est redessinée sur un tableau neuf (le récap est calculé une fois par tableau).
   function bigWrite() {
-    const t = P().state.table;
-    t.ready = 115; t.todo = 81; t.plan.actionCount = 269;
-    Object.assign(t.plan.counts, { projetsCrees: 3, projetsLies: 112, opesCreees: 9, opesCompletees: 0, montantsEcrits: 111, bailleursEcrits: 9, instancesRattachees: 113, seancesCreees: 27, textesEcrits: 129, programmesRenommes: 2 });
+    const t = Object.assign({}, P().state.table);
+    t.ready = 115; t.todo = 81;
+    const phase0 = [], phase1 = [], phase2 = [];
+    const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+    many(3, i => phase2.push({ table: 'Projets', kind: 'add', tmp: 'p' + i, fields: { Projet: 'Nouveau projet ' + i, Ligne_OPE: ['L'] }, entry: null }));
+    many(112, i => phase2.push({ table: 'Projets', kind: 'update', id: 1000 + i, fields: { Statut_operationnel_projet: 'En cours' }, before: { Statut_operationnel_projet: 'À lancer' }, entry: null }));
+    many(9, i => phase2.push({ table: 'Lignes_OPE', kind: 'add', tmp: 'l' + i, fields: { N_OPE: 'OPE-N' + i, Bailleur: ['L', 1] }, entry: null }));
+    many(111, i => phase2.push({ table: 'Lignes_OPE', kind: 'update', id: 2000 + i, fields: { Montant_attribue: 100 + i }, before: { Montant_attribue: 90 + i }, entry: null }));
+    many(113, i => phase2.push({ table: 'Projets', kind: 'update', id: 3000 + i, fields: { Instance_ratachee: 7 }, before: { Instance_ratachee: 0 }, entry: null }));
+    many(129, i => phase2.push({ table: 'Projets', kind: 'update', id: 4000 + i, fields: { Description_UB_Invest: 'Description ' + i }, before: { Description_UB_Invest: '' }, entry: null }));
+    many(27, i => phase1.push({ table: 'Suivi_Instance', kind: 'add', tmp: 's' + i, fields: { Instance: 1, date: UTC(2026, 5, 1 + (i % 28)), Numero: '' }, label: 'Séance ' + i }));
+    t.plan = Object.assign({}, t.plan, { phase0, phase1, phase2, actionCount: 269 });
     t.renames = [{ from: 'Frais de gestion', to: 'Frais de gestion InnovationS' }, { from: 'Attractivité des carrières HRS4R', to: 'Attractivité des carrières' }];
+    P().state.table = t;
     P().state.confirmWrite = true; P().render();
   }
 
