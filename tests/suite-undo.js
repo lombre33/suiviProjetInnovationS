@@ -120,6 +120,16 @@
   // Partie 2 — la pile, branchée sur le faux Grist
   // ---------------------------------------------------------------------------------------------
   describe('Annuler partout — la pile', function () {
+    it('interrupteur : CoreUndo.config.enabled = false laisse docApi intact (aucune enveloppe, aucune lecture de plus)', async function () {
+      const fake = { fetchTable: async () => ({ id: [] }), applyUserActions: async () => ({ retValues: [] }) };
+      const f0 = fake.fetchTable, a0 = fake.applyUserActions;
+      U().config.enabled = false;
+      try {
+        assertFalse(U().install(fake), 'refusé');
+        assertTrue(fake.fetchTable === f0 && fake.applyUserActions === a0, 'docApi non touché');
+      } finally { U().config.enabled = true; }
+    });
+
     it('modifier une cellule : un pas « Projet « ALPHA » : statut macro » ; annuler remet l\'ancienne valeur, rétablir la nouvelle ; la réponse de Grist est rendue telle quelle', async function () {
       await install();
       const result = await write([['UpdateRecord', 'Projets', 1, { Statut_Macro: '3) Clos' }]]);
