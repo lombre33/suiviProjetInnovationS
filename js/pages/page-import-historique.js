@@ -416,6 +416,25 @@
     run.then(done, done);
     return run;
   }
+  // 07/12/2026 (Antoine : « j'ai renommé le projet par sa fiche, le nom n'est pas mis à jour partout : en haut c'est l'ancien, dans le tableau d'import le bon ») : l'import garde ses propres copies de Grist
+  // (projets, lignes OPE, programmes…), lues à l'ouverture. Quand l'application relit les tables après un enregistrement venu d'ailleurs (fiche projet, page OPE, doublons : `tables-refreshed`), il relit
+  // les siennes et rejoue sa comparaison, sans toucher à l'export ni au brouillon : la ligne prêtée au Contrôle de gestion montre le nom réel et actuel du projet, sans rechargement.
+  let refreshing = null;
+  function refreshFromGrist() {
+    if (state.phase !== 'ready' || loadingNow || state.writing) return Promise.resolve(false); // ouverte ou en train d'écrire : la lecture en cours (ou celle qui suit l'écriture) est déjà la bonne
+    if (refreshing) return refreshing;
+    const run = (async () => {
+      for (let waited = 0; state.editing && waited < 20; waited += 1) await new Promise(resolve => setTimeout(resolve, 300)); // une cellule en cours de saisie n'est pas redessinée sous les doigts
+      if (state.phase !== 'ready' || loadingNow || state.writing) return false;
+      try { await readGrist(); analyse(); render(); return true; }
+      catch (err) { console.warn('Import historique : relecture des tables de Grist impossible :', err); return false; }
+    })();
+    refreshing = run;
+    const done = () => { if (refreshing === run) refreshing = null; };
+    run.then(done, done);
+    return run;
+  }
+  global.addEventListener('tables-refreshed', event => { if (!(event && event.detail && event.detail.source === 'import')) refreshFromGrist(); }); // une écriture de l'import relit déjà ses tables elle-même
   async function loadNow() {
     state.phase = 'loading'; state.error = ''; state.editing = null; render();
     try {
@@ -3504,6 +3523,7 @@
     if (!host || !root || !key) return false;
     rootEl = root; wire();
     if (state.phase === 'loading' && loadingNow) await loadingNow;
+    if (refreshing) await refreshing; // les tables viennent d'être relues : la ligne prêtée se dessine sur les données à jour
     if (state.phase !== 'ready') await load();
     if (state.phase !== 'ready' || !state.table || !host.isConnected || (opts.stillWanted && !opts.stillWanted())) return false; // le conteneur peut avoir été redessiné pendant la lecture
     const row = state.table.rows.find(item => item.key === key);
@@ -3531,5 +3551,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
