@@ -234,6 +234,8 @@
       assertEqual(block(), null); assertEqual(document.querySelector('[data-ih-ra-toggle]').getAttribute('aria-expanded'), 'false');
       click(document.querySelector('[data-ih-ra-toggle]'));
       assertTrue(!!block());
+      // Point 20 (07/12/2026) : les lignes de Grist montrent le titre complet du projet ; l'en-tête du bloc le dit (jamais « Projet » ni « Nom »).
+      assertDeepEqual(Array.from(block().querySelectorAll('.ih-ra-cols span')).map(el => el.textContent.trim()).filter(Boolean), ['Titre complet', 'Type', 'Rattachement', 'OPE']);
     }));
 
     it('le statut du projet dit « Rattachement » (et le N° OPE du chef de file), la puce Rattachements le compte et le filtre', withClean(async function () {
@@ -382,6 +384,7 @@
       await setup(withOrphans());
       const box = () => document.querySelector('[data-ih-ra-orphans]');
       assertTrue(!!box()); assertIncludes(box().textContent, '2 lignes que l\'export ne cite pas');
+      assertDeepEqual(Array.from(box().querySelectorAll('.ih-ra-cols span')).map(el => el.textContent.trim()).filter(Boolean), ['Titre complet', 'Type', 'Rattacher à'], 'l\'en-tête de la liste dit que la première colonne est le titre complet');
       assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 2);
       assertEqual(chipCount('rat'), 2, 'la puce Rattachements compte les lignes « Sans dossier »');
       click(document.querySelector('[data-ih-ra-orph-toggle]'));

@@ -209,6 +209,7 @@ async function main() {
   await loadScript('suite-import-fenetres-sans-doublon.js');
   await loadScript('suite-import-choix-puis-ecrire.js');
   await loadScript('suite-import-appliquer-aux-autres.js');
+  await loadScript('suite-import-libelles-nom.js');
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');

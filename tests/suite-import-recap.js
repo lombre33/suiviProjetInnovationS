@@ -69,7 +69,7 @@
     it('un tableau par tuile : projets créés (parent, type, programme, OPE, instance), projets complétés champ par champ avec l\'avant et l\'après', function () {
       const { recap } = build();
       const created = recap.sections.projetsCrees;
-      assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance']);
+      assertDeepEqual(created.columns, ['Titre complet', 'Parent (titre complet)', 'Type', 'Programme', 'OPE', 'Instance']);
       const row = rowText(created.rows[0]);
       assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], 'OPE-B');
       const filled = recap.sections.projetsLies.rows.flatMap(linesOf);
@@ -164,14 +164,14 @@
 
     it('tableau des montants : une colonne où aucune ligne n\'écrit rien disparaît (pas de rangée de « — »), une colonne remplie reste', function () {
       const only = R().build(fake([{ table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: { Montant_attribue: 800 }, entry: null }]));
-      assertDeepEqual(only.sections.montants.columns, ['N° OPE', 'Projet', 'Attribué']);
+      assertDeepEqual(only.sections.montants.columns, ['N° OPE', 'Titre complet', 'Attribué']);
       assertDeepEqual(only.sections.montants.hidden, ['Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE']);
       assertEqual(only.sections.montants.rows[0].length, 3, 'les lignes suivent les colonnes');
       const both = R().build(fake([
         { table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: {}, entry: null },
         { table: 'Lignes_OPE', kind: 'update', id: 4, fields: { Consomme_AE: 120, Disponible_AE: 30 }, before: {}, entry: null }
       ]));
-      assertDeepEqual(both.sections.montants.columns, ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Disponible AE']);
+      assertDeepEqual(both.sections.montants.columns, ['N° OPE', 'Titre complet', 'Attribué', 'Consommé AE', 'Disponible AE']);
       assertEqual(both.sections.montants.rows[1][2], '—', 'une case vide d\'une colonne gardée reste un tiret');
     });
 
@@ -209,7 +209,7 @@
       assertIncludes(detail().querySelector('summary').textContent, 'projet par projet');
       const overview = detail().querySelector('[data-ih-rc="projets"]');
       assertTrue(!!overview, 'le récap par projet est dans le détail');
-      assertDeepEqual(Array.from(overview.querySelectorAll('th')).map(th => th.textContent), ['Projet', 'Projet parent', 'Programme', 'Sur le projet', 'OPE', 'Autres écritures']);
+      assertDeepEqual(Array.from(overview.querySelectorAll('th')).map(th => th.textContent), ['Titre complet', 'Parent (titre complet)', 'Programme', 'Sur le projet', 'OPE', 'Autres écritures']);
       const text = overview.textContent.replace(/\s+/g, ' ');
       assertIncludes(text, 'Projet B renouvelé'); assertIncludes(text, 'SPARK-Bordeaux'); assertIncludes(text, 'OPE-B'); assertIncludes(text, 'Complété');
       assertTrue(overview.querySelectorAll('tbody tr').length === 2, 'une ligne par projet écrit');
@@ -223,7 +223,7 @@
       assertTrue(detail().open, 'le clic ouvre le détail');
       const rc = detail().querySelector('[data-ih-rc="projetsLies"]');
       assertTrue(!!rc, 'le tableau des projets complétés');
-      assertDeepEqual(Array.from(rc.querySelectorAll('th')).map(th => th.textContent), ['Projet', 'Champ', 'Avant', 'Après']);
+      assertDeepEqual(Array.from(rc.querySelectorAll('th')).map(th => th.textContent), ['Titre complet', 'Champ', 'Avant', 'Après']);
       assertIncludes(rc.textContent, 'Programme'); assertIncludes(rc.textContent, 'FARE');
       assertEqual(tileOf('projetsLies').getAttribute('aria-pressed'), 'true'); assertTrue(tileOf('projetsLies').classList.contains('is-on'));
       assertFalse(modal().hidden, 'la fenêtre reste ouverte');

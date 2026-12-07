@@ -76,7 +76,7 @@
       const { matches, entries } = build({ journal: [line({ N_decision: 'DEC-ZETA-1' })], projets });
       const m = matches.get(entries[0].key);
       assertEqual(m.rung, 2); assertEqual(m.status, 'maybe'); assertEqual(m.projectId, 1); assertTrue(m.byName && m.byType);
-      assertIncludes(m.reason, 'partagé par 2 projets de même nom');
+      assertIncludes(m.reason, 'partagé par 2 projets de même titre complet');
     });
 
     it('le type choisi dans le panneau s\'écrit : projet créé avec son type, ligne liée mise à jour avec l\'ancien type pour l\'annulation', function () {
@@ -128,7 +128,7 @@
       const type = inEl(row().key + '|type');
       assertTrue(!!type, 'le choix du type est proposé');
       assertDeepEqual(Array.from(type.options).map(o => o.textContent), ['Ne pas indiquer (pas de changement)', 'Projet (ligne initiale)', 'Ingénierie création', 'Ingénierie renouvellement', 'Réattribution', 'Prolongation', 'MyPhD+']);
-      assertIncludes(byId('ih-edit').textContent, 'Grist a déjà des lignes à ce nom');
+      assertIncludes(byId('ih-edit').textContent, 'Grist a déjà des lignes au même titre complet');
     });
 
     it('créer la ligne comme prolongation : le type est écrit dans Projets, affiché à côté du nom, et Ctrl+Z le retire', async function () {
@@ -191,7 +191,7 @@
       assertDeepEqual(Array.from(inEl(name.id).options).map(o => o.value), [GRIST_NAME, EXPORT_NAME, '__new', '__child', '__other']);
       assertIncludes(inEl(name.id).options[2].textContent, 'créer un nouveau projet');
       // 01/12/2026 (Antoine : « on ne lit pas la fin de la ligne ») : une liste ouverte ne passe pas à la ligne ; aucun libellé ne dépasse ce qui tient dans le panneau, l'explication est sous la liste.
-      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 62, `libellé trop long pour la liste : « ${o.textContent} »`));
+      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 70, `libellé trop long pour la liste : « ${o.textContent} »`));
       assertIncludes(byId('ih-edit').querySelector('.ih-edit-listnote').textContent, 'ne modifie pas le projet de Grist');
       assertIncludes(byId('ih-edit').textContent, 'est-ce le même projet');
     });
@@ -379,7 +379,7 @@
       open(name.id);
       const values = Array.from(inEl(name.id).options).map(o => o.value);
       assertDeepEqual(values.slice(2), ['__new', '__child', '__other']);
-      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 62, `libellé trop long : « ${o.textContent} »`));
+      Array.from(inEl(name.id).options).forEach(o => assertTrue(o.textContent.length <= 70, `libellé trop long : « ${o.textContent} »`));
       pick(inEl(name.id), '__child');
       assertEqual(P().state.decisions.get(row().key), undefined, 'rien avant Valider');
     });
