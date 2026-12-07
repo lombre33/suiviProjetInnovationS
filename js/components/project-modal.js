@@ -755,13 +755,14 @@
       card.installe.classList.add('cp-readonly');
       card.installe.setAttribute('aria-readonly', 'true');
       const baseRefSync = card.ref.input._cpRefSync;
-      card.refresh = () => { refreshInstalleChez(card); refreshOpeHeader(el); };
+      card.refresh = () => { refreshInstalleChez(card); refreshOpeHeader(el); syncReversementLine(card); refreshReversement(m); };
       card.ref.input._cpRefSync = () => { baseRefSync(); card.refresh(); };
 
-      // Reversement (demande d'Antoine du 07/12/2026) : sous « Installée chez », une ligne dit à qui cette OPE est reversée et quelle part de son montant ; seulement quand la convention
-      // de reversement est cochée (js/core/ope-reversement.js ; le bandeau se recalcule dans refreshReversement). `card.partners` : établissements de la convention affectés à cette OPE,
-      // enregistrés dans la colonne Partenaire_s_reversement_OPE du rang.
-      card.partners = [];
+      // Reversement (demande d'Antoine du 07/12/2026) : sous « Installée chez », une ligne dit à qui cette OPE est reversée et quelle part de son montant, puis les tranches de versement ;
+      // seulement quand la convention de reversement est cochée (js/core/ope-reversement.js ; le bloc se recalcule dans refreshReversement). `card.partners` : établissements de la convention
+      // affectés à cette OPE et `card.tranches` : montant corrigé et date de chaque tranche, tous deux enregistrés SUR LA LIGNE OPE choisie (Lignes_OPE.Reverse_a_partenaire[_2],
+      // Reversement_tranche_*), jamais dans Projets.
+      resetReversementCard(card);
       card.reverse = document.createElement('div');
       card.reverse.className = 'cp-full cp-rv-slot';
       card.reverse.hidden = true;
@@ -924,7 +925,7 @@
       global.CoreOpes.NATURES.forEach(n => {
         amounts[n.key] = global.CoreOpes.YEARS.map(year => normaliseBudgetValue(card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`)?.value));
       });
-      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, open: card.open, partners: card.partners.slice() };
+      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, open: card.open, partners: card.partners.slice(), tranches: card.tranches.map(tranche => Object.assign({}, tranche)) };
     }
     function applyCardState(card, state) {
       card.ref.input.dataset.id = state.ligneIds[0] ? String(state.ligneIds[0]) : '';
@@ -934,6 +935,8 @@
       card.setBailleur(state.bailleur);
       card.comment.value = state.comment;
       card.partners = (state.partners || []).slice();
+      card.tranches = (state.tranches || []).map(tranche => Object.assign({}, tranche));
+      card._rvLineId = Number(card.ref.input.dataset.id) || 0; // la ligne est celle de l'état : rien à relire de Grist
       global.CoreOpes.NATURES.forEach(n => global.CoreOpes.YEARS.forEach((year, yi) => {
         const input = card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`);
         if (input) input.value = String(state.amounts[n.key][yi]);
@@ -1057,7 +1060,7 @@
     p2.oninput = () => { m._conventionPartner2Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
     // Sous chaque montant : les OPE du partenaire (reversement par OPE, 07/12/2026). Vide et caché avec une seule OPE ; rempli par refreshReversement.
     m._assignSlots = [p1Wrap, p2Wrap].map(wrap => { const slot = document.createElement('div'); slot.className = 'cp-assign'; slot.hidden = true; wrap.appendChild(slot); return slot; });
-    // Un partenaire retiré de la convention ne garde aucune OPE ; un partenaire ajouté est à affecter.
+    // Un partenaire retiré de la convention ne garde aucune OPE ; un partenaire ajouté est à affecter (ou proposé : une OPE = un partenaire).
     refs.Partenaire_s_convention_reversement.wrap.addEventListener('cp-ids-change', () => {
       refs._opes.forEach(card => { card.partners = card.partners.filter(id => refs.Partenaire_s_convention_reversement.ids.includes(id)); });
       refreshReversement(m);
@@ -1204,34 +1207,84 @@
   }
 
   // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
-  // Reversement par OPE (demande d'Antoine du 07/12/2026). Deux endroits, un seul état (`card.partners` de chaque carte OPE, enregistré dans Partenaire_s_reversement_OPE[_n]) :
-  //  - sous « Installée chez » de chaque OPE : à qui elle est reversée et quelle part de son montant (bandeau, seulement quand la convention est cochée) ;
-  //  - dans l'onglet Convention, sous chaque montant de partenaire : quelles OPE lui reviennent (seulement dès deux OPE ; avec une seule, c'est implicite).
-  // Le % n'est jamais saisi : js/core/ope-reversement.js le calcule (montant du partenaire ÷ total de l'OPE).
+  // Reversement par OPE (demande d'Antoine du 07/12/2026). Deux endroits, un seul état (`card.partners` et `card.tranches` de chaque carte OPE, inscrits SUR LA LIGNE OPE choisie :
+  // Lignes_OPE.Reverse_a_partenaire[_2] et Reversement_tranche_*, voir js/core/ope-reversement.js) :
+  //  - sous « Installée chez » de chaque OPE : à qui elle est reversée, quelle part de son montant (bandeau), puis ses tranches de versement (seulement convention cochée) ;
+  //  - dans l'onglet Convention, sous chaque montant de partenaire : quelle(s) OPE lui reviennent (dès deux OPE ; avec une seule, c'est implicite).
+  // Cas général par défaut : une OPE = un partenaire (le partenaire i reçoit l'OPE i, proposé tant que rien n'est affecté) ; une OPE à deux partenaires et un partenaire sur deux OPE
+  // passent par des manips dédiées (« Partager avec une autre OPE », « Une seule OPE »). Le % n'est jamais saisi : il se calcule (montant du partenaire ÷ total de l'OPE).
   const etablissementOf = id => rows('Etablissements').find(row => Number(row.id) === Number(id));
   const etablissementName = id => label(etablissementOf(id), ['Acronyme', 'Nom_complet']) || `#${id}`;
   const etablissementFull = id => label(etablissementOf(id), ['Nom_complet', 'Acronyme']) || `#${id}`;
+  const blankTranches = () => [{ amount: null, date: '' }, { amount: null, date: '' }];
+  const cardLineId = card => Number(card.ref.input.dataset.id) || 0;
+
+  // Une carte neuve (ou rouverte) ne sait rien : l'état vient de la ligne OPE choisie (syncReversementLine).
+  function resetReversementCard(card) { card.partners = []; card.tranches = blankTranches(); card._rvLineId = undefined; card._rvParts = null; }
+
+  // Quand la ligne OPE de la carte change (choix, croix, ouverture d'un projet), les tranches deviennent celles de la nouvelle ligne (une date de versement appartient à la ligne qui l'a reçue) ;
+  // les partenaires déjà affectés restent (c'est l'affectation de l'OPE), sinon ceux que la ligne porte.
+  function syncReversementLine(card) {
+    const RV = global.OpeReversement;
+    if (!RV) return;
+    const id = cardLineId(card);
+    if (card._rvLineId === id) return;
+    card._rvLineId = id;
+    const line = id ? rows('Lignes_OPE').find(row => Number(row.id) === id) : null;
+    card.tranches = RV.readTranches(line);
+    if (card._rvParts) card._rvParts.tr.dataset.shape = ''; // les champs de date se réécrivent depuis les tranches de la nouvelle ligne
+    if (!card.partners.length && line) card.partners = RV.read(line);
+  }
+
+  // Qui reçoit quelle OPE : l'affectation faite, sinon (rien d'affecté, rien touché, autant de partenaires que d'OPE) la proposition « partenaire i → OPE i » ; une seule OPE : tous ses partenaires.
+  function reversementAssignment(m) {
+    const refs = m._refs, RV = global.OpeReversement, cards = refs._opes;
+    const partnerIds = refs.Partenaire_s_convention_reversement.ids.slice(0, RV.MAX_PARTNERS);
+    const explicit = cards.map(card => card.partners.filter(id => partnerIds.includes(id)));
+    if (cards.length === 1) return { perCard: [partnerIds.slice()], explicit, proposed: false };
+    if (!(m._rv && m._rv.touched) && explicit.every(list => !list.length)) {
+      const pairing = RV.proposal(cards.map(card => card.rank), partnerIds);
+      if (pairing.length) return { perCard: pairing.map(item => item.partnerIds), explicit, proposed: true };
+    }
+    return { perCard: explicit, explicit, proposed: false };
+  }
+  // Première manip de l'utilisateur : la proposition (ou l'état implicite) devient l'affectation de chaque carte, puis plus rien n'est proposé.
+  function touchAssignment(m) {
+    const assignment = reversementAssignment(m);
+    m._refs._opes.forEach((card, index) => { card.partners = assignment.perCard[index].slice(); });
+    m._rv = m._rv || { touched: false, multi: {} };
+    m._rv.touched = true;
+    return m._refs._opes;
+  }
 
   function reversementInputs(m) {
     const refs = m._refs, RV = global.OpeReversement;
-    const partnerIds = refs.Partenaire_s_convention_reversement.ids.slice();
-    const amountOf = index => (index < 2 ? Number(m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`)?.value) || 0 : 0);
+    const partnerIds = refs.Partenaire_s_convention_reversement.ids.slice(0, RV.MAX_PARTNERS);
+    const amountOf = index => Number(m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`)?.value) || 0;
     const partners = partnerIds.map((id, index) => ({ id, amount: amountOf(index) }));
-    const cards = refs._opes.map(card => {
+    const assignment = reversementAssignment(m);
+    const cards = refs._opes.map((card, index) => {
       const values = nature => [...card.el.querySelectorAll(`[data-fin][data-nature="${nature}"]`)].reduce((sum, input) => sum + normaliseBudgetValue(input.value), 0);
       const fonct = values('F');
-      return { rank: card.rank, total: fonct + values('I') + values('P'), fonct, partnerIds: card.partners.filter(id => partnerIds.includes(id)) };
+      return { rank: card.rank, total: fonct + values('I') + values('P'), fonct, partnerIds: assignment.perCard[index] };
     });
-    return { on: !!m.querySelector('#cp-Convention_de_reversement')?.checked, partnerIds, partners, cards, state: RV.compute(cards, partners) };
+    return { on: !!m.querySelector('#cp-Convention_de_reversement')?.checked, partnerIds, partners, cards, assignment, conventionTotal: partners.reduce((sum, partner) => sum + partner.amount, 0), state: RV.compute(cards, partners) };
   }
+
+  const attachRvHelp = (labelEl, column, fallback) => { if (labelEl) global.HelpTooltip?.attach(labelEl, 'Lignes_OPE', column, fallback); };
+  const rvDateKey = (card, index) => `${card.rank}|${index}`;
 
   function reversementStrip(m, card, row, st) {
     const RV = global.OpeReversement;
     const slot = card.reverse;
-    slot.textContent = '';
-    slot.className = 'cp-full cp-rv-slot';
     slot.hidden = !st.on;
     if (!st.on) return;
+    // Le bandeau et l'avertissement sont réécrits à chaque calcul ; le bloc des tranches garde ses champs (une frappe en cours n'est jamais coupée).
+    if (!card._rvParts) {
+      slot.innerHTML = '<div class="cp-rv" data-rv></div><div class="cp-rv is-issue" data-rv-save hidden></div><div class="cp-tr" data-tr hidden></div>';
+      card._rvParts = { strip: slot.querySelector('[data-rv]'), save: slot.querySelector('[data-rv-save]'), tr: slot.querySelector('[data-tr]') };
+    }
+    const { strip, save, tr } = card._rvParts;
     const go = (what, word) => `<button type="button" class="cp-rv-go" data-rv-go="${what}">${esc(word)}</button>`;
     const lead = '<span class="cp-rv-label">Reversée à</span>';
     let html, issue = false;
@@ -1244,50 +1297,132 @@
       const chips = row.items.map(item => `<span class="cp-rv-chip" title="${esc(etablissementFull(item.id))}${item.shared ? ' · réparti au prorata entre plusieurs OPE' : ''}">${esc(etablissementName(item.id))} <small>${item.shared ? '≈ ' : ''}${esc(eur(item.amount))}</small></span>`).join('');
       html = `${lead}${chips}<span class="cp-rv-pct">${esc(RV.formatPercent(row.percent))}<small>${issue ? 'dépasse l’OPE' : 'reversé'}</small></span>`;
     }
-    slot.className = `cp-full cp-rv-slot cp-rv${issue ? ' is-issue' : ''}`;
-    slot.dataset.rv = String(card.rank);
-    slot.innerHTML = html;
-    withHelp(slot.querySelector('.cp-rv-label'), RV.column(1), RV.HELP); // la Description de la colonne de l'OPE 1 sert à toutes
-    slot.querySelectorAll('[data-rv-go]').forEach(button => { button.onclick = () => goToConvention(m, button.dataset.rvGo); });
+    strip.className = `cp-rv${issue ? ' is-issue' : ''}`;
+    strip.dataset.rv = String(card.rank);
+    strip.innerHTML = html;
+    attachRvHelp(strip.querySelector('.cp-rv-label'), RV.PARTNER_COLUMNS[0], RV.HELP); // la Description de la colonne `Reverse_a_partenaire` sert aux deux
+    strip.querySelectorAll('[data-rv-go]').forEach(button => { button.onclick = () => goToConvention(m, button.dataset.rvGo); });
+    // Un partenaire s'inscrit SUR la ligne OPE : sans ligne choisie rien n'est enregistré, et on le dit.
+    const lineless = !!row.items.length && !cardLineId(card);
+    save.hidden = !lineless;
+    if (lineless) {
+      save.innerHTML = `<span>Non enregistré : choisir d’abord la ligne OPE, le partenaire s’inscrit sur elle.</span>${go('line', 'Choisir')}`;
+      save.querySelector('[data-rv-go]').onclick = () => { card.ref.input.focus({ preventScroll: true }); flash(card.ref.input.closest('.cp-field') || card.ref.input); };
+    }
+    reversementTranches(m, card, row, st, tr, !lineless && !!row.items.length);
   }
+
+  // Les tranches de versement de l'OPE : une ligne par tranche (70 % puis 30 % au-delà de 20 000 € de convention, sinon un versement unique), montant proposé par la règle et
+  // corrigeable (bleu quand il l'est), date de versement jj/mm/aaaa (vide = à verser). Les champs sont posés une fois et seulement mis à jour ensuite.
+  function reversementTranches(m, card, row, st, block, show) {
+    const RV = global.OpeReversement;
+    block.hidden = !show;
+    if (!show) return;
+    const list = RV.tranches(row.amount, st.conventionTotal, card.tranches);
+    if (block.dataset.shape !== String(list.length)) {
+      block.dataset.shape = String(list.length);
+      block.innerHTML = list.map((tranche, index) => `<div class="cp-tr-row" data-tr-row="${index}"><span class="cp-tr-t" data-tr-label></span>` +
+        `<input type="number" min="0" step="any" inputmode="decimal" class="cp-tr-amt" data-tr-amt="${index}" aria-label="Montant de la tranche ${index + 1}, OPE ${card.rank}">` +
+        `<span class="cp-tr-d">Versée le ${global.DateInput.markup({ aria: `Date de versement de la tranche ${index + 1}, OPE ${card.rank}`, attrs: `data-tr-date="${index}"` })}</span>` +
+        '<span class="cp-tr-st" data-tr-status></span></div>').join('') + '<div class="cp-tr-warn" data-tr-warn hidden></div>';
+      list.forEach((tranche, index) => global.DateInput.setIso(block.querySelector(`[data-tr-date="${index}"]`), tranche.date));
+      const read = event => {
+        const target = event.target;
+        if (!target.matches) return;
+        if (target.matches('[data-tr-amt]')) card.tranches[Number(target.dataset.trAmt)].amount = target.value === '' ? null : Number(target.value);
+        else if (target.matches('[data-tr-date]')) { const iso = global.DateInput.iso(target); if (iso !== null) card.tranches[Number(target.dataset.trDate)].date = iso; }
+        else return;
+        reversementTranchesView(m, card);
+      };
+      block.oninput = read;
+      block.onchange = read;
+    }
+    reversementTranchesView(m, card);
+  }
+  // Remet à jour (sans réécrire les champs) les libellés, les montants non en cours de frappe, l'état de chaque tranche et l'avertissement.
+  function reversementTranchesView(m, card) {
+    const RV = global.OpeReversement, block = card._rvParts && card._rvParts.tr;
+    if (!block || block.hidden) return;
+    const st = reversementInputs(m), row = st.state.rows[m._refs._opes.indexOf(card)];
+    const list = RV.tranches(row.amount, st.conventionTotal, card.tranches);
+    list.forEach((tranche, index) => {
+      const line = block.querySelector(`[data-tr-row="${index}"]`);
+      if (!line) return;
+      line.querySelector('[data-tr-label]').innerHTML = tranche.share > 0 || list.length === 1
+        ? `${list.length > 1 ? `Tranche ${index + 1}` : 'Versement unique'} <small>· ${esc(RV.formatPercent(tranche.share || 1))}</small>` : `Tranche ${index + 1}`;
+      const amount = line.querySelector('[data-tr-amt]');
+      if (document.activeElement !== amount) amount.value = String(Math.round(tranche.amount * 100) / 100);
+      amount.classList.toggle('is-modified', tranche.modified);
+      line.querySelector('[data-tr-status]').textContent = tranche.paid ? 'versée' : 'à verser';
+    });
+    const ok = RV.tranchesMatch(list, row.amount);
+    block.classList.toggle('is-issue', !ok);
+    const warn = block.querySelector('[data-tr-warn]');
+    warn.hidden = ok;
+    warn.textContent = ok ? '' : `Les tranches font ${eur(list.reduce((sum, tranche) => sum + tranche.amount, 0))} au lieu de ${eur(row.amount)} reversés par cette OPE.`;
+  }
+
+  function flash(target) { if (!target) return; target.classList.remove('cp-flash'); void target.offsetWidth; target.classList.add('cp-flash'); }
   // « Affecter » / « Choisir » : l'onglet Convention, avec le champ concerné mis en évidence un instant.
   function goToConvention(m, what) {
     m._setActiveTab('conventions');
     const target = what === 'partners' ? m.querySelector('[data-ref-chips="Partenaire_s_convention_reversement"]') : m.querySelector('.cp-assign.is-issue');
     if (!target) return;
-    target.classList.remove('cp-flash'); void target.offsetWidth; target.classList.add('cp-flash');
+    flash(target);
     if (what === 'partners') { const input = m.querySelector('[data-ref="Partenaire_s_convention_reversement"]'); if (input) input.focus({ preventScroll: true }); }
     if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
   }
 
-  // Onglet Convention : le nom du partenaire dans le libellé de son montant (la position 1 / 2 ne le disait pas) et, dès deux OPE, les OPE qui lui reviennent.
+  // Onglet Convention : le nom du partenaire dans le libellé de son montant (la position 1 / 2 ne le disait pas) et, dès deux OPE, la ou les OPE qui lui reviennent : une seule par défaut
+  // (puces à choix unique), « + Partager avec une autre OPE » pour en avoir plusieurs (puces à bascule, montant réparti au prorata), « Une seule OPE » pour revenir au cas général.
   function reversementAssignments(m, st) {
-    const slots = m._assignSlots || [];
+    const slots = m._assignSlots || [], RV = global.OpeReversement;
+    const cards = m._refs._opes;
     slots.forEach((slot, index) => {
       const id = st.partnerIds[index];
       const labelEl = m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`)?.closest('.cp-field')?.querySelector('label');
       if (labelEl) labelEl.textContent = `Montant partenaire ${index + 1}${id ? ` · ${etablissementName(id)}` : ''}`;
       slot.textContent = '';
       slot.className = 'cp-assign';
-      const cards = m._refs._opes;
       slot.hidden = !id || cards.length < 2;
       if (slot.hidden) return;
-      const missing = st.state.unassigned.includes(id);
+      const hasPartner = cardIndex => st.assignment.perCard[cardIndex].includes(id);
+      const mine = cards.filter((card, cardIndex) => hasPartner(cardIndex));
+      const missing = !mine.length, multi = !!(m._rv && m._rv.multi[id]) || mine.length > 1;
+      const withOthers = st.partnerIds.filter(other => other !== id && cards.some((card, cardIndex) => hasPartner(cardIndex) && st.assignment.perCard[cardIndex].includes(other)));
+      const dot = on => `<i${on ? ' style="background:#fff"' : ''}></i>`;
+      const chips = cards.map((card, cardIndex) => {
+        const on = hasPartner(cardIndex), title = esc(cardLineId(card) ? card.ref.input.value : 'Ligne OPE à choisir');
+        return multi
+          ? `<button type="button" class="cp-chip${on ? ' active' : ''}" style="--c:var(--ope-${card.rank})" aria-pressed="${on}" data-assign-toggle="${card.rank}" title="${title}">${dot(on)}OPE ${card.rank}${on && mine.length > 1 ? '<span class="cp-chip-x" aria-hidden="true">×</span>' : ''}</button>`
+          : `<button type="button" class="cp-chip${on ? ' active' : ''}" style="--c:var(--ope-${card.rank})" role="radio" aria-checked="${on}" data-assign-pick="${card.rank}" title="${title}">${dot(on)}OPE ${card.rank}</button>`;
+      }).join('') + (multi ? '<button type="button" class="cp-ghost" data-assign-single>Une seule OPE</button>' : '<button type="button" class="cp-ghost" data-assign-share>+ Partager avec une autre OPE</button>');
+      const note = multi && mine.length > 1 ? '<span class="cp-assign-note">≈ réparti au prorata du Fonctionnement</span>'
+        : (withOthers.length ? `<span class="cp-assign-note">avec ${esc(withOthers.map(etablissementName).join(', '))}</span>` : '');
       slot.className = `cp-assign${missing ? ' is-issue' : ''}`;
       slot.dataset.assign = String(id);
-      slot.innerHTML = `<span class="cp-assign-label">OPE concernée(s)${missing ? '<b>À affecter</b>' : ''}</span><div class="cp-chip-row" role="group" aria-label="OPE de ${esc(etablissementName(id))}">` +
-        cards.map(card => {
-          const on = card.partners.includes(id), input = card.ref.input;
-          return `<button type="button" class="cp-chip${on ? ' active' : ''}" style="--c:var(--ope-${card.rank})" aria-pressed="${on}" data-assign-rank="${card.rank}" title="${esc(input.dataset.id ? input.value : 'Ligne OPE à choisir')}"><i></i>OPE ${card.rank}</button>`;
-        }).join('') + '</div>';
-      withHelp(slot.querySelector('.cp-assign-label'), global.OpeReversement.column(1), global.OpeReversement.HELP);
-      slot.querySelectorAll('[data-assign-rank]').forEach(button => {
-        button.onclick = () => {
-          const card = cards.find(c => c.rank === Number(button.dataset.assignRank));
-          card.partners = card.partners.includes(id) ? card.partners.filter(x => x !== id) : card.partners.concat(id);
-          refreshReversement(m);
-        };
+      slot.innerHTML = `<span class="cp-assign-label">OPE reversée${multi ? 's' : ''}${missing ? '<b>À affecter</b>' : (st.assignment.proposed ? '<span class="cp-assign-prop">Proposé : à enregistrer</span>' : '')}</span>` +
+        `<div class="cp-chip-row" role="${multi ? 'group' : 'radiogroup'}" aria-label="OPE de ${esc(etablissementName(id))}">${chips}${note}</div>`;
+      attachRvHelp(slot.querySelector('.cp-assign-label'), RV.PARTNER_COLUMNS[0], RV.HELP);
+      const act = (change, focus) => { touchAssignment(m); change(); refreshReversement(m); const next = m.querySelector(`.cp-assign[data-assign="${id}"] ${focus}`); if (next) next.focus({ preventScroll: true }); };
+      const cardOf = rank => cards.find(card => card.rank === Number(rank));
+      slot.querySelectorAll('[data-assign-pick]').forEach(button => {
+        button.onclick = () => act(() => { cards.forEach(card => { card.partners = card.partners.filter(x => x !== id); }); cardOf(button.dataset.assignPick).partners.push(id); }, `[data-assign-pick="${button.dataset.assignPick}"]`);
       });
+      slot.querySelectorAll('[data-assign-toggle]').forEach(button => {
+        button.onclick = () => act(() => {
+          const card = cardOf(button.dataset.assignToggle), count = cards.filter(other => other.partners.includes(id)).length;
+          if (card.partners.includes(id)) { if (count > 1) card.partners = card.partners.filter(x => x !== id); } else card.partners.push(id);
+        }, `[data-assign-toggle="${button.dataset.assignToggle}"]`);
+      });
+      const share = slot.querySelector('[data-assign-share]');
+      if (share) share.onclick = () => act(() => { m._rv.multi[id] = true; }, '[data-assign-single]');
+      const single = slot.querySelector('[data-assign-single]');
+      if (single) single.onclick = () => act(() => {
+        let kept = false;
+        cards.forEach(card => { if (!card.partners.includes(id)) return; if (kept) card.partners = card.partners.filter(x => x !== id); else kept = true; });
+        m._rv.multi[id] = false;
+      }, '[data-assign-share]');
     });
   }
 
@@ -1427,6 +1562,12 @@
     const bad = invalidDateFields(m).map(([, label]) => label);
     return bad.length ? `Date non valide (jj/mm/aaaa attendu) : ${bad.join(', ')}.` : '';
   }
+
+  // Date de versement d'une tranche (bloc des tranches d'une OPE, convention cochée) à moitié tapée : refusée de la même façon, pour ne pas effacer la date déjà enregistrée sur la ligne.
+  // Libellés (« tranche 1, OPE 2 ») des dates de versement à moitié tapées. En modification, la saisie fausse n'atteint jamais `card.tranches` (seule une date lisible la met à jour) :
+  // la date de la ligne OPE reste celle d'avant, le bandeau orange le dit.
+  const invalidTrancheLabels = m => [...m.querySelectorAll('[data-tr-date]')].filter(input => !input.closest('[hidden]') && global.DateInput.iso(input) === null)
+    .map(input => input.getAttribute('aria-label').replace(/^Date de versement de la /, ''));
 
   // Référence vers une fiche que cet utilisateur ne peut pas lire (règle d'accès Grist : ligne ou table cachée, « voir en tant que » un
   // autre utilisateur — demande d'Antoine du 24/11/2026) : l'ancien repli affichait le numéro de ligne brut (« 17 »), pris pour un vrai
@@ -1606,6 +1747,9 @@
     const refTables = { Porteur_1: 'Annuaire', Porteur_2: 'Annuaire', Porteur_3: 'Annuaire', VP_porteur_signataire_notif: 'Annuaire', Accompagnateur: 'Annuaire', Instance_ratachee: 'Suivi_Instance' };
     Object.keys(refTables).forEach(k => setRef(refs[k], valueOf(record, [k]), refTables[k], ['nom_et_Prenom', 'Prenom', 'NOM', 'Nom', 'name', 'Acronyme', 'Nom_complet']));
     refs._refreshEmailNotes();
+    // Reversement : l'état vient des lignes OPE choisies (Reverse_a_partenaire[_2], Reversement_tranche_*), relu à chaque ouverture ; rien n'est encore touché ni partagé.
+    m._rv = { touched: false, multi: {} };
+    refs._opes.forEach(resetReversementCard);
     setRef(refs.Ligne_OPE, valueOf(record, ['Ligne_OPE']), 'Lignes_OPE', ['N_OPE']);
     refs._refreshInstalleChez();
     refs._setOpeAction(text(valueOf(record, ['Action_Ligne_OPE_a_faire'])));
@@ -1622,9 +1766,6 @@
       card.setBailleur(ope.bailleur);
       card.comment.value = ope.comment;
     }
-    // Partenaires de la convention affectés à chaque OPE (colonnes Partenaire_s_reversement_OPE, _2…) : absentes = personne ; réinitialisés à chaque ouverture.
-    refs._opes.forEach(card => { card.partners = global.OpeReversement ? global.OpeReversement.read(record, card.rank) : []; });
-
     const conventionEnabled = valueOf(record, ['Convention_de_reversement']);
     const conventionCheck = m.querySelector('#cp-Convention_de_reversement');
     if (conventionCheck) conventionCheck.checked = Boolean(conventionEnabled === true || conventionEnabled === 1 || conventionEnabled === 'true');
@@ -1712,14 +1853,6 @@
         });
       }
     }
-    // Reversement par OPE (07/12/2026) : les partenaires de la convention affectés à chaque OPE (liste de références vers Établissements), seulement ceux qui sont encore dans la convention
-    // et jamais dans une colonne que Grist ne connaît pas (il refuserait tout l'enregistrement) ; une OPE retirée n'a plus de partenaire.
-    if (global.OpeReversement) {
-      const RV = global.OpeReversement, known = projectColumns(m._projectRecord), convention = refs.Partenaire_s_convention_reversement.ids;
-      // Convention décochée : les affectations déjà enregistrées restent telles quelles (comme la liste des partenaires), rien n'est écrit ni créé de plus.
-      if (m.querySelector('#cp-Convention_de_reversement').checked) refs._opes.slice(0, saved).forEach(card => { if (known.has(RV.column(card.rank))) fields[RV.column(card.rank)] = ['L', ...card.partners.filter(id => convention.includes(id))]; });
-      if (m.dataset.mode === 'edit') for (let rank = saved + 1; rank <= global.CoreOpes.MAX; rank += 1) if (known.has(RV.column(rank))) fields[RV.column(rank)] = ['L'];
-    }
     Object.assign(fields, refs._cofin.collect());
     return fields;
   }
@@ -1746,21 +1879,69 @@
     }
   }
 
-  // Colonnes Partenaire_s_reversement_OPE[_n] (liste de références vers Établissements, colonne affichée Acronyme, bulle d'aide) : créées par le widget au premier enregistrement qui affecte
-  // un partenaire à une OPE, jamais pour un projet sans affectation. Au mieux, comme le Bailleur : sans droit de structure l'enregistrement continue, l'affectation n'est simplement pas
-  // enregistrée (collectFields n'écrit que les colonnes connues) ; l'utilisateur en est prévenu une fois par session.
-  let reversementWarned = false;
-  async function ensureReversementColumns(m, refs, upTo) {
+  // Reversement par OPE : ce que la modale inscrit SUR chaque ligne OPE choisie (Lignes_OPE, pas Projets) : le ou les établissements reversés (`Reverse_a_partenaire[_2]`) et les tranches de
+  // versement (`Reversement_tranche_*`), seulement quand la convention est cochée. Rend [{ id, values }] : uniquement les lignes dont une valeur change (une ligne partagée avec un autre projet
+  // n'est jamais réécrite pour rien).
+  function reversementWrites(m, count) {
     const RV = global.OpeReversement;
-    if (!RV || !m.querySelector('#cp-Convention_de_reversement').checked || !refs._opes.slice(0, upTo).some(card => card.partners.length)) return;
-    const missing = RV.missingColumns(projectColumns(m._projectRecord), upTo, col => global.CoreGrist?.getColumnDescription?.('Projets', col) || '');
-    if (!missing.length || !global.CoreGrist || typeof global.CoreGrist.ensureColumns !== 'function') return;
+    if (!RV || !m.querySelector('#cp-Convention_de_reversement').checked) return [];
+    const st = reversementInputs(m), writes = [];
+    m._refs._opes.slice(0, count).forEach((card, index) => {
+      const id = cardLineId(card);
+      if (!id) return;
+      const row = st.state.rows[index];
+      const rules = RV.tranches(row.amount, st.conventionTotal, card.tranches).map(tranche => tranche.rule);
+      const values = Object.assign(RV.partnerValues(st.assignment.perCard[index]), RV.trancheValues(card.tranches, rules, iso => Math.floor(new Date(`${iso}T00:00:00Z`).getTime() / 1000)));
+      if (!reversementUnchanged(rows('Lignes_OPE').find(line => Number(line.id) === id), values)) writes.push({ id, values });
+    });
+    return writes;
+  }
+  // Les valeurs voulues sont-elles déjà celles de la ligne ? (vide = 0 = absent ; montants à 0,005 € près)
+  function reversementUnchanged(line, values) {
+    const RV = global.OpeReversement;
+    return Object.keys(values).every(column => {
+      const wanted = values[column] || null, raw = line ? line[column] : null;
+      const stored = RV.PARTNER_COLUMNS.includes(column) ? (global.CoreOpes.refIds(raw)[0] || null) : (raw == null || raw === '' || Number(raw) === 0 ? null : Number(raw));
+      return wanted === stored || (wanted != null && stored != null && Math.abs(wanted - stored) < 0.005);
+    });
+  }
+
+  // Colonnes de Lignes_OPE (Reverse_a_partenaire[_2], Reversement_tranche_*) : créées par le widget au premier enregistrement qui en écrit une valeur, jamais pour un projet sans
+  // reversement. Au mieux, comme le Bailleur : sans droit de structure l'enregistrement du projet n'est pas touché, le partenaire et les tranches ne sont simplement pas enregistrés ;
+  // l'utilisateur en est prévenu une fois par session. Écrit ensuite, ligne par ligne, ce que reversementWrites a retenu.
+  let reversementWarned = false;
+  async function saveReversement(m, count) {
+    const RV = global.OpeReversement;
+    const writes = reversementWrites(m, count);
+    if (!writes.length) return;
+    const known = new Set(global.CoreGrist?.knownColumns?.('Lignes_OPE') || []);
+    rows('Lignes_OPE').slice(0, 1).forEach(line => Object.keys(line).forEach(key => known.add(key)));
+    const wanted = new Set();
+    writes.forEach(write => Object.keys(write.values).forEach(column => { if (write.values[column]) wanted.add(column); }));
+    const missing = RV.missingColumns(known, column => global.CoreGrist?.getColumnDescription?.('Lignes_OPE', column) || '', Array.from(wanted));
     try {
-      await global.CoreGrist.ensureColumns('Projets', missing);
+      if (missing.length) {
+        if (!global.CoreGrist || typeof global.CoreGrist.ensureColumns !== 'function') throw new Error('Création de colonnes indisponible');
+        await global.CoreGrist.ensureColumns('Lignes_OPE', missing);
+        missing.forEach(def => known.add(def.id));
+      }
     } catch (error) {
-      if (reversementWarned) return;
-      reversementWarned = true;
-      if (global.CoreUtils && global.CoreUtils.toastFailure) global.CoreUtils.toastFailure(error, 'Colonnes « Partenaire(s) du reversement » non créées : les OPE des partenaires ne sont pas enregistrées', { what: 'création des colonnes Partenaire_s_reversement_OPE dans Projets', table: 'Projets' });
+      if (!reversementWarned) {
+        reversementWarned = true;
+        if (global.CoreUtils && global.CoreUtils.toastFailure) global.CoreUtils.toastFailure(error, 'Colonnes du reversement non créées dans les lignes OPE : le partenaire et les tranches ne sont pas enregistrés', { what: 'création des colonnes Reverse_a_partenaire et Reversement_tranche dans Lignes_OPE', table: 'Lignes_OPE' });
+      }
+      return;
+    }
+    for (const write of writes) {
+      const values = {};
+      Object.keys(write.values).forEach(column => { if (known.has(column)) values[column] = write.values[column]; });
+      if (!Object.keys(values).length) continue;
+      try {
+        await updateRecord('Lignes_OPE', write.id, values);
+      } catch (error) {
+        if (global.CoreUtils && global.CoreUtils.toastFailure) global.CoreUtils.toastFailure(error, 'Le projet est enregistré, mais pas le partenaire ni les tranches du reversement sur la ligne OPE', { what: `inscription du reversement sur la ligne OPE ${write.id}`, table: 'Lignes_OPE' });
+        return;
+      }
     }
   }
 
@@ -1861,15 +2042,16 @@
   }
 
   // TOUTES les validations de la modale passent par ici (règle d'Antoine, répétée : « bloquantes seulement à la création, en modification c'est juste en orange », 07/12/2026).
-  // Trois sortes : champs obligatoires (validateRequiredFields : Programme… Budget, email des porteurs, partenaire et montant de la convention), couverture de la convention par le
-  // Fonctionnement, dates à moitié tapées. Toute nouvelle validation s'ajoute ICI, jamais directement dans saveProject() : c'est ce qui garantit qu'en modification elle ne bloque pas
+  // Quatre sortes : champs obligatoires (validateRequiredFields : Programme… Budget, email des porteurs, partenaire et montant de la convention), couverture de la convention par le
+  // Fonctionnement, dates à moitié tapées, dates de versement des tranches à moitié tapées. Toute nouvelle validation s'ajoute ICI, jamais directement dans saveProject() : c'est ce qui garantit qu'en modification elle ne bloque pas
   // (tests/suite-project-modal-edition-jamais-bloquante.js déroule le pire cas et vérifie qu'aucune ne retient l'enregistrement).
   function collectIssues(m, refs) {
     return {
       missing: validateRequiredFields(m, refs),
       convention: conventionFonctionnementIssue(m),
       conventionSoft: conventionFonctionnementIssue(m, true),
-      dates: invalidDateFields(m)
+      dates: invalidDateFields(m),
+      tranches: invalidTrancheLabels(m)
     };
   }
 
@@ -1888,6 +2070,7 @@
     }
     if (issues.convention) return { text: issues.convention, tab: 'budget' };
     if (issues.dates.length) return { text: `Date non valide (jj/mm/aaaa attendu) : ${issues.dates.map(([, label]) => label).join(', ')}.`, tab: 'dates' };
+    if (issues.tranches.length) return { text: `Date de versement non valide (jj/mm/aaaa attendu) : ${issues.tranches.join(' ; ')}.`, tab: 'budget' };
     return null;
   }
 
@@ -1901,6 +2084,7 @@
     if (missing.length) lines.push(`Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.`);
     if (issues.conventionSoft) lines.push(issues.conventionSoft);
     if (issues.dates.length) lines.push(`Date non enregistrée (jj/mm/aaaa attendu) : ${issues.dates.map(([, label]) => label).join(', ')}.`);
+    if (issues.tranches.length) lines.push(`Date de versement non enregistrée (jj/mm/aaaa attendu) : ${issues.tranches.join(' ; ')}.`);
     return lines;
   }
 
@@ -1944,12 +2128,13 @@
       // plusieurs OPE ; au mieux (un refus ne bloque jamais l'enregistrement), une seule vérification par session.
       if (global.CoreOpeTotals) await global.CoreOpeTotals.adaptAndNotify(opeCount);
       await ensureBailleurColumn(m);
-      await ensureReversementColumns(m, refs, opeCount);
       const fields = collectFields(m, refs);
       // Date à moitié tapée en modification : le champ n'est pas écrit (la date de la fiche reste ; l'écrire à null l'effacerait), le bandeau orange l'a dit.
       if (mode === 'edit') issues.dates.forEach(([key]) => delete fields[key]);
       if (mode === 'edit') await updateRecord('Projets', record.id, fields);
       else await addRecord('Projets', fields);
+      // Le projet est enregistré : le partenaire et les tranches du reversement s'inscrivent ensuite sur les lignes OPE choisies (un refus ne défait jamais le projet).
+      await saveReversement(m, opeCount);
       m.classList.add('cp-hidden');
       global.dispatchEvent(new CustomEvent('project-created'));
     } catch (e) {
