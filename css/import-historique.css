@@ -366,15 +366,13 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
    - l'en-tête du widget tient sur une ligne tant que cette page est affichée (le nom du widget ne garde que sa pastille « S » sous 1300 px) ;
    - la barre tient sur une ligne : les précisions des onglets passent en infobulle sous 1400 px ;
    - le mode réduit (bouton ▴ de la barre, retenu dans ce navigateur) masque en plus l'en-tête, les puces et les compteurs. */
-body:has(#view-import-historique:not(.hidden)) .header { height:46px; gap:12px; margin-bottom:12px; }
+body:has(#view-import-historique:not(.hidden)) .header { height:46px; gap:12px; margin-bottom:0; } /* la bande du sous-header (Dashboard) suit l'en-tête et porte l'espace dessous */
 body:has(#view-import-historique:not(.hidden)) .header h1 { white-space:nowrap; font-size:14px; }
 body:has(#view-import-historique:not(.hidden)) .nav-btn { white-space:nowrap; padding:6px 11px; }
-body:has(#view-import-historique:not(.hidden)) .nav-split .nav-btn { padding-right:0; }
-body:has(#view-import-historique:not(.hidden)) .nav-caret { padding:0 8px 0 4px; }
 @media (max-width:1300px) { body:has(#view-import-historique:not(.hidden)) .header h1 { font-size:0; gap:0; } }
 @media (max-width:1400px) { .ih-tab .ih-muted { display:none; } }
 .ih-compact-btn { flex:none; padding:0 12px; font-size:13px; line-height:1; white-space:nowrap; }
-body:has(#view-import-historique.is-compact:not(.hidden)) .header { display:none; }
+body:has(#view-import-historique.is-compact:not(.hidden)) .header, body:has(#view-import-historique.is-compact:not(.hidden)) .subnav { display:none; }
 body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padding-top:12px; }
 #view-import-historique.is-compact .ih-strip > .ih-vol:not([data-ih-box="formulaire"]):not([data-ih-box="correspondances"]) { display:none; }
 #view-import-historique.is-compact .ih-strip > .ih-summary:not(.has-warn) { display:none; }

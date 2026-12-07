@@ -320,7 +320,8 @@
         assertEqual(byId('db-alerts').hidden, true, 'le tiroir se ferme');
       } finally { CG().open = original; }
       await CG().open();
-      click(byId('cg-root').querySelector('[data-cg-back]'));
+      assertEqual(byId('cg-root').querySelector('[data-cg-back]'), null, 'plus de bouton « ← Dashboard » : le sous-header (Dashboard | Import UB Invest | Contrôle de gestion) ramène au Dashboard');
+      CG().back(); // la fonction de retour reste disponible
       assertEqual(byId('view-dashboard').classList.contains('hidden'), false);
       assertEqual(byId('view-controle-gestion').classList.contains('hidden'), true);
       byId('view-dashboard').classList.add('hidden');

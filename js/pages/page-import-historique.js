@@ -768,11 +768,11 @@
   function tabsHtml() {
     return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}" title="${esc(name + ' : ' + hint)}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
   }
-  // « ← Dashboard » (l'import fait partie du Dashboard : menu ▾ de l'onglet, onglet allumé ; comme le contrôle de gestion, le retour mène au Dashboard). Ouvert depuis le Contrôle de gestion sur un dossier
-  // (07/12/2026), il revient au contrôle de gestion et dit quel dossier est affiché (« Tout afficher » rend le tableau entier).
+  // Pas de bouton de retour habituel : l'import fait partie du Dashboard et son sous-header (js/core/subnav.js) ramène au Dashboard ou au Contrôle de gestion.
+  // Seul cas : ouvert depuis le Contrôle de gestion sur un dossier (07/12/2026), il revient au contrôle de gestion et dit quel dossier est affiché (« Tout afficher » rend le tableau entier).
   const backHtml = () => (state.dossier && state.dossier.back
     ? `<button type="button" class="btn btn-secondary" id="ih-back" title="Retour à la comparaison de structure du Contrôle de gestion">← ${esc(state.dossier.backLabel || 'Retour')}</button><span class="ih-dossier">Dossier « ${esc(state.dossier.label)} » <button type="button" class="ih-link" data-ih-clear-filters>Tout afficher</button></span>`
-    : '<button type="button" class="btn btn-secondary" id="ih-back">← Dashboard</button>');
+    : '');
   const headerHtml = () => `<div class="project-filters ih-bar">${backHtml()}${tabsHtml()}${bilanPillHtml()}</div>`;
   const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml()}<strong class="ih-title">Imports financiers</strong></div>`;
 
@@ -3014,7 +3014,6 @@
     else if (button.id === 'ih-back') {
       const back = state.dossier && state.dossier.back;
       if (back) { state.dossier = null; back(); return; }
-      global.SuiviApp?.showView('view-dashboard'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard'));
     }
     else if (button.id === 'ih-reload') load();
     else if (button.id === 'ih-tools-btn') {

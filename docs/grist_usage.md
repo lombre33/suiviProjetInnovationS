@@ -1195,21 +1195,24 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   sans ancre trouvée (export non chargé, projet absent), l'import s'ouvre simplement. Seuls l'API exportée de la page d'import (`open`, `state`, `render`) et le DOM sont utilisés.
 - Pas dans cette version : export.
 
-## Menu ▾ de l'onglet Dashboard : accès à l'import et au contrôle de gestion (07/12/2026)
+## Sous-header du Dashboard : accès à l'import et au contrôle de gestion (07/12/2026)
 
-La page d'import UB Invest et le Contrôle de gestion s'ouvrent aussi depuis la barre du haut : une flèche ▾ à côté de l'onglet **Dashboard** ouvre un menu (Dashboard, Import UB Invest, Contrôle de gestion). Les raccourcis **Alt+Maj+I** et **Alt+Maj+G** restent.
-Choix d'Antoine sur maquette : un menu déroulant plutôt qu'un sous-header, parce que les barres du Dashboard et de l'import sont déjà pleines (le sous-header ajoutait une ligne, +46 px). Le menu flotte sous l'en-tête : aucune hauteur de plus.
-- Code : `js/core/nav-menu.js` (`window.NavMenu`, écouteurs sur le document, `wire()` appelée par `initializeApp`), balisage dans `index.html` (`.nav-split` : onglet `#btn-dashboard` + flèche `#btn-dashboard-menu` + menu `#nav-dashboard-menu`), styles `.nav-split`, `.nav-caret`, `.nav-menu*` dans `style.css`. Tests `tests/suite-nav-menu.js` et un cas dans `tests/suite-performance.js` (entrée du menu mise de côté pendant le chargement, comme les onglets).
-- L'onglet **Dashboard reste allumé** quand l'import ou le contrôle est ouvert (avant, aucun onglet ne l'était) ; l'entrée de la page affichée est marquée dans le menu. Le bouton de retour de l'import s'appelle « ← Dashboard » (comme celui du contrôle de gestion) et ramène au Dashboard (avant : « ← Retour » vers Projets, alors que l'onglet Dashboard est allumé).
-- Clavier : ↓/↑ sur la flèche ouvrent, ↑↓ Début Fin parcourent, Échap referme et rend le focus à la flèche, Tab sort du menu.
-- Le mode ▴ Réduire de l'import cache toujours l'en-tête (donc aussi le menu) : ▾ Afficher le ramène.
-- L'import et le contrôle ne sont pas des onglets de la barre (`.nav-btn[data-view]`) : ils ne sont pas retenus au rechargement et le clic molette / Ctrl+clic sur le menu n'ouvre pas de nouvel onglet (non demandé).
-- Largeur : la flèche ajoute ~9 px à la barre (elle remplace la marge de droite de l'onglet) ; mesuré, aucun changement de mise en page hors d'une fenêtre de ~10 px autour de 1200 px de large.
+La page d'import UB Invest et le Contrôle de gestion s'ouvrent depuis une **bande sous l'en-tête** : `Dashboard | Import UB Invest | Contrôle de gestion` (mêmes pastilles que Conventions / Notifications). L'en-tête principal reste affiché tout le temps. Les raccourcis **Alt+Maj+I** et **Alt+Maj+G** restent (dits au survol des entrées).
+Historique : Antoine a d'abord choisi un menu ▾ (livré `2d70146`), puis, le 07/12, **« Passer au sous-header »** : le menu est retiré (plus de `.nav-split`, flèche, `nav-menu.js`).
+- La bande n'apparaît que sur les trois pages de la famille Dashboard (Dashboard, import, contrôle) ; l'entrée de la page affichée est marquée (fond blanc, texte bleu, `aria-current="page"`). Ailleurs (Projets, Administratif, Annuaire…) elle est cachée et n'occupe rien.
+- Code : `js/core/subnav.js` (`window.SubNav` : `wire()` appelée par `initializeApp`, `sync()`, `go(clé)`) ; elle se règle toute seule sur la page affichée (observateur sur la classe des `.view`), quel que soit le chemin d'ouverture (raccourci, lien, onglet). Balisage `#subnav` dans `index.html` et dans le squelette `tests/index.html` ; styles `.subnav*` dans `style.css`. Tests `tests/suite-subnav.js` et un cas dans `tests/suite-performance.js` (bouton cliqué pendant le chargement : mis de côté puis rejoué, comme les onglets ; `[data-subnav]` est dans `LOCKED_CLICK_SELECTOR`).
+- « Dashboard » dans la bande passe par l'onglet Dashboard de l'en-tête (même chemin que son clic : page retenue, rendu, nouvel onglet) ; « Import UB Invest » et « Contrôle de gestion » appellent `ImportHistoriquePage.open()` / `ControlGestionPage.open()`. Sur la page déjà affichée, un clic ne relance rien.
+- L'onglet **Dashboard de l'en-tête reste allumé** sur l'import et le contrôle (avant, aucun onglet ne l'était).
+- **Boutons de retour retirés** (la bande fait le retour, une information n'est dite qu'une fois) : « ← Dashboard » du contrôle de gestion et « ← Dashboard » de l'import. Le titre « Contrôle de gestion » reste pour les lecteurs d'écran (masqué visuellement). Le bouton « ← Contrôle de gestion » de l'import ouvert depuis un dossier du contrôle (`openOnDossier`) reste : il ramène à ce dossier.
+- Hauteur (mesurée à 1100 px, vraie page, jeu de démonstration) : bande 37 px + 12 px dessous. Dashboard : le contenu commence 25 px plus bas qu'avant ; Contrôle de gestion : la barre du haut passe de 102 à 58 px (plus de retour ni de titre qui reviennent à la ligne), la page est donc 19 px **plus courte** qu'avant ; import : +37 px (l'import n'a pas d'autre gain), le mode ▴ Réduire rend toute la hauteur.
+- Largeur : la barre du haut est revenue à sa largeur d'avant le menu (839 px à 1400 px) ; aucune ligne de plus entre 1190 et 1240 px.
+- Le mode ▴ Réduire de l'import cache l'en-tête **et** la bande : ▾ Afficher les ramène.
+- L'import et le contrôle ne sont pas des onglets de la barre (`.nav-btn[data-view]`) : ils ne sont pas retenus au rechargement et le clic molette / Ctrl+clic sur la bande n'ouvre pas de nouvel onglet (non demandé).
 
 ## Page Contrôle de gestion (page cachée Alt+Maj+G, 04/12/2026)
 
 Page dédiée, **lecture seule**, qui repère les écarts entre Projets, `Lignes_OPE` (export UB Invest) et les dépenses. Ouverture : **Alt+Maj+G**, ou le lien « Ouvrir le contrôle de gestion » de l'onglet **Écarts** du
-tiroir d'alertes du Dashboard (`← Dashboard` ramène). Code : `js/pages/control-gestion-logic.js` (règles pures), `js/pages/page-controle-gestion.js`, `css/controle-gestion.css` ; tests `tests/suite-controle-gestion.js`.
+tiroir d'alertes du Dashboard (la bande du Dashboard ramène). Code : `js/pages/control-gestion-logic.js` (règles pures), `js/pages/page-controle-gestion.js`, `css/controle-gestion.css` ; tests `tests/suite-controle-gestion.js`.
 Elle lit ce que la page Dashboard a déjà chargé (jeu de données, `Depenses_OPE`, export UB Invest) : aucune table nouvelle, aucun appel réseau.
 
 - **Une unité = un N° OPE** (la première ligne de `Lignes_OPE` par N° ; les lignes sans N° OPE ou en double comptent dans la lecture du total, cas 8). Plusieurs lignes OPE d'un même rang de projet forment une
