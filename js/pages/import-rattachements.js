@@ -56,6 +56,8 @@
     return '';
   }
 
+  // Doublon de Projets (point 14, 07/12/2026) : la pastille orange et « Fusionner… » sur la ligne de Grist concernée (js/pages/duplicates-ui.js).
+  const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}` : '');
   function lineHtml(row, info, line) {
     const key = esc(row.key);
     const first = line.role === 'chief' ? `<input type="radio" checked disabled name="ih-ra-chief-${key}" aria-label="Chef de file : ${esc(line.name)}" title="Chef de file : la ligne qui porte le projet de l'export">`
@@ -77,6 +79,7 @@
         state$ = `<select class="ih-ra-select${line.choice ? '' : ' is-todo'}" data-ih-ra-nat="${key}|${line.id}" aria-label="Nature de la ligne « ${esc(line.name)} »"><option value="">À choisir…</option>${Object.keys(NATURE_LABEL).map(value => `<option value="${value}"${line.choice === value ? ' selected' : ''}>${NATURE_LABEL[value]}</option>`).join('')}</select>${hint}`;
       }
     }
+    state$ += dupHtml(line.id);
     const tag = line.typeTag ? `<small class="ih-typetag">${esc(line.typeTag)}</small>` : '';
     return `<div class="ih-ra-line ${cls}" data-ih-ra-line="${line.id}"><span class="ih-ra-first">${first}</span><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date].filter(Boolean).join(' · '))}</small></span>`
       + `<span class="ih-ra-type">${tag || '<span class="ih-faint">Projet</span>'}</span><span class="ih-ra-state">${state$}</span><span class="ih-ra-opes">${line.opes.length ? line.opes.map(ope => `<span class="ih-mono">${esc(ope)}</span>`).join('') : '<span class="ih-faint">aucune OPE</span>'}</span></div>`;
@@ -114,6 +117,7 @@
       const ss = info.dossiers.length >= 10 ? ' data-ss="closed"' : '';
       state$ = `<select class="ih-ra-select${line.pickId ? '' : ' is-todo'}"${ss} data-ih-ra-orphan="${line.id}" aria-label="Projet auquel rattacher « ${esc(line.name)} »"><option value=""${line.pickId ? '' : ' selected'} disabled hidden>${esc(placeholder)}</option>${options}<option value="none">Laisser sans dossier</option></select>${line.suggested ? '<span class="ih-ra-chip is-acc" title="Même nom que ce projet : proposé d\'office, à changer ou à refuser dans la liste.">proposé</span>' : ''}`;
     }
+    state$ += dupHtml(line.id);
     const tag = line.typeTag ? `<small class="ih-typetag">${esc(line.typeTag)}</small>` : '<span class="ih-faint">Projet</span>';
     return `<div class="ih-ra-line ih-ra-orph ${line.pickId ? 'is-pend' : (line.primary ? 'is-ask' : '')}" data-ih-ra-orph-line="${line.id}"><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date, 'aucune OPE'].filter(Boolean).join(' · '))}</small></span><span class="ih-ra-type">${tag}</span><span class="ih-ra-state">${state$}</span></div>`;
   }

@@ -196,8 +196,11 @@
         if (!nameGroups.has(name)) nameGroups.set(name, []);
         nameGroups.get(name).push(row.id);
       }));
+      // Deux lignes qui ont chacune un titre (Projet) et dont les titres diffèrent ne sont pas « de même nom » parce qu'elles partagent un acronyme : acronyme recopié, pas copie du projet.
+      const titlesAgree = (A, B) => { const ta = fold(A.Projet), tb = fold(B.Projet); return isGeneric(ta) || isGeneric(tb) || ta === tb; };
       const sameKind = (a, b) => {
         const A = info.get(a).row, B = info.get(b).row;
+        if (!titlesAgree(A, B)) return false;
         const typeA = isPlain(A.Type_projet) ? 'projet' : typeKey(A.Type_projet), typeB = isPlain(B.Type_projet) ? 'projet' : typeKey(B.Type_projet);
         const progA = refId(A.Programme), progB = refId(B.Programme);
         return typeA === typeB && (!progA || !progB || progA === progB) && rootOf.get(a) !== rootOf.get(b);
@@ -481,7 +484,7 @@
       const wanted = new Map(); // table -> colonnes
       (columns.id || []).forEach((id, index) => {
         const table = tableName.get(columns.parentId[index]);
-        if (!table || table === 'Projets' || columns.isFormula[index] || !/^Ref(List)?:Projets$/.test(String(columns.type[index] || ''))) return;
+        if (!table || table === 'Projets' || (columns.isFormula || [])[index] || !/^Ref(List)?:Projets$/.test(String(columns.type[index] || ''))) return;
         if (!wanted.has(table)) wanted.set(table, []);
         wanted.get(table).push(columns.colId[index]);
       });

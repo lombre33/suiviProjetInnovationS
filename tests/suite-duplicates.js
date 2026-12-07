@@ -112,6 +112,25 @@
       assertEqual(field(out, '__total').resultText, '14 000 €', 'les montants s\'additionnent');
     });
 
+    it('une copie sans OPE aux montants identiques se fond dans la ligne gardée (rien à reporter) ; des montants différents sont refusés avec la bonne raison', function () {
+      const rows = [
+        { id: 20, Acronyme: 'NANO', Programme: 1, Ligne_OPE: ['L', 10], c2026_M10_Fonctionnement: 14000 },
+        { id: 21, Acronyme: 'NANO', Programme: 1, c2026_M10_Fonctionnement: 14000 },
+        { id: 22, Acronyme: 'NANO', Programme: 1, Ligne_OPE: ['L', 10], Ligne_OPE_2: ['L', 20], Ligne_OPE_3: ['L', 30], Ligne_OPE_4: ['L', 40], c2026_M10_Fonctionnement: 14000 },
+        { id: 23, Acronyme: 'NANO', Programme: 1, c2026_M10_Fonctionnement: 9000 }
+      ];
+      const same = DL().compare(input(rows), [20, 21], 20, {});
+      assertTrue(same.ready, same.reason);
+      assertEqual(same.opesAfter.length, 1, 'une seule OPE, celle de la ligne gardée');
+      assertEqual(Object.keys(same.changes).join(','), '', 'rien n\'est écrit : le montant identique ne va pas au rang 2');
+      const full = DL().compare(input(rows), [22, 21], 22, {});
+      assertTrue(full.ready, 'quatre OPE déjà sur la ligne gardée, mais la copie sans OPE est identique : ' + full.reason);
+      const other = DL().compare(input(rows), [22, 23], 22, {});
+      assertFalse(other.ready);
+      assertFalse(other.reason.includes('plus de'), 'aucune OPE en trop : ' + other.reason);
+      assertTrue(other.reason.includes('#23') && other.reason.includes('sans OPE'), other.reason);
+    });
+
     it('plus de rang libre (4 OPE déjà) : la fusion est refusée, avec la raison, plutôt que d\'en perdre une', function () {
       const full = { id: 8, Acronyme: 'DELTA', Programme: 1, Ligne_OPE: ['L', 10], Ligne_OPE_2: ['L', 20], Ligne_OPE_3: ['L', 30], Ligne_OPE_4: ['L', 40] };
       const extra = { id: 9, Acronyme: 'DELTA', Programme: 1, Ligne_OPE: ['L', 50] };

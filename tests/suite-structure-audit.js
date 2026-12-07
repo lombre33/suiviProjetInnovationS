@@ -324,6 +324,26 @@
       assertEqual(found.examples[0].label, 'GAMMA');
     });
 
+    it('un acronyme recopié ne fait pas un doublon : deux lignes aux titres différents (NanoVectors, NLOptics, Nouvelles céramiques) ne sont pas « de même nom » ; mêmes titres et acronymes différents le sont', function () {
+      const copied = table([
+        { id: 1, Acronyme: 'NanoVectors', Projet: 'NanOVEctors_Lysoso', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 13000 },
+        { id: 2, Acronyme: 'NanoVectors', Projet: 'NLOptics', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 11] },
+        { id: 3, Acronyme: 'NanoVectors', Projet: 'Nouvelles céramiques', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 12], c2025_M10_Fonctionnement: 14000 }
+      ], DUP_COLS);
+      const out = dup({ projets: copied });
+      ['dup-sure', 'dup-shell', 'dup-same', 'dup-near'].forEach(key => assertEqual((item(out, key) || { count: 0 }).count, 0, `${key} : trois titres, trois projets`));
+      const sameTitle = table([
+        { id: 4, Acronyme: 'FL3', Projet: 'Poste technicien 1', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
+        { id: 5, Acronyme: 'FL5', Projet: 'Poste technicien 1', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] }
+      ], DUP_COLS);
+      assertEqual(item(dup({ projets: sameTitle }), 'dup-sure').count, 1, 'même titre, même OPE : doublon quasi sûr');
+      const noTitle = table([
+        { id: 6, Acronyme: 'ECO', Projet: '', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
+        { id: 7, Acronyme: 'ECO', Projet: 'Écologie', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] }
+      ], DUP_COLS);
+      assertEqual(item(dup({ projets: noTitle }), 'dup-sure').count, 1, 'un titre vide ne départage pas : l\'acronyme commun compte');
+    });
+
     it('nom contenu dans un autre sur la même OPE ; l\'OPE RH est dite', function () {
       const found = item(dup(), 'dup-near');
       assertEqual(found.count, 2, 'FABLAB COHABIT / … EMPLOI ETUDIANT et ZETA STUDIO / … TECHNICIEN');

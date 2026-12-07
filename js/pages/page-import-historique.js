@@ -1899,7 +1899,10 @@
     return parts.length ? 'Aucun projet dans cette catégorie, même sans les filtres d\'affichage.' : 'Aucun projet ne correspond à ce filtre.';
   }
 
+  // Doublons de Projets (point 14, 07/12/2026) : lecture en arrière-plan ; la pastille « Doublon » et « Fusionner… » se posent sur les lignes du bloc « Dans Grist » (import-rattachements.js).
+  const dupRefresh = () => { const view = $('view-import-historique'); if (state.phase === 'ready' && state.table && (state.embed || (view && !view.classList.contains('hidden')))) render(); };
   function tableHtml() {
+    if (global.DuplicatesUI) global.DuplicatesUI.warm('import', dupRefresh);
     const visible = sortedRows(state.table.rows.filter(rowMatches));
     const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
@@ -1909,7 +1912,7 @@
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1124 : 996) + LINES_WIDTH + extraWidth}px"` : '';
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}${global.DuplicatesUI ? global.DuplicatesUI.importSectionHtml() : ''}`}`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}${global.DuplicatesUI ? global.DuplicatesUI.recentHtml() : ''}`}`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -3269,7 +3272,6 @@
     if (global.ImportRecapUI && global.ImportRecapUI.onClick(event)) return; // tuiles et tableau récap de la fenêtre « Écrire » (07/12/2026)
     if (global.ImportCorrespondancesUI && global.ImportCorrespondancesUI.onClick(event)) return; // fenêtre « Correspondances » (04/12/2026)
     if (global.ImportSensInverseUI && global.ImportSensInverseUI.onClick(event)) return; // section « Dans Grist, à vérifier » (review dans les deux sens, 04/12/2026)
-    if (global.DuplicatesUI && global.DuplicatesUI.importOnClick(event)) return; // section « Doublons dans Grist » (point 14, 07/12/2026)
     const infoBtn = target.closest('[data-ih-info]');
     if (infoBtn) {
       const key = infoBtn.getAttribute('data-ih-info');
@@ -3482,7 +3484,6 @@
   // Les rattachements (bloc « Dans Grist » sous chaque projet) empruntent l'état, l'historique des choix et le rendu de la page.
   if (global.ImportRattachementsUI) global.ImportRattachementsUI.install({ state: () => state, recordChoices, recompute, render, setDecision });
   if (global.ImportSensInverseUI) global.ImportSensInverseUI.install({ state: () => state, recordChoices, recompute, render });
-  if (global.DuplicatesUI) global.DuplicatesUI.installImport({ render });
   if (global.ImportRecapUI) global.ImportRecapUI.install({ state: () => state, render });
   if (global.ImportCorrespondancesUI) global.ImportCorrespondancesUI.install({ state: () => state, recordChoices, recompute, render });
   // Pose des choix au brouillon depuis un autre écran (Contrôle de gestion, « correctifs proposés », 04/12/2026) : mêmes choix, même pile annulable (Ctrl+Z ici), même brouillon que si on les

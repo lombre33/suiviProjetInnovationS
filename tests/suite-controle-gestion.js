@@ -518,4 +518,41 @@
       unloadPage();
     });
   });
+  // Doublons de Projets (point 14, 07/12/2026) — Antoine : « pourquoi un onglet Doublons ? dans les outils existants » : une anomalie sur la ligne, « Fusionner… » sur place.
+  describe('Page Contrôle de gestion — doublons de Projets sur la ligne de l\'OPE', function () {
+    const schemaOf = rows => {
+      const cols = { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] };
+      Object.keys(columnar(rows)).filter(col => col !== 'id').forEach(col => { cols.id.push(cols.id.length + 1); cols.parentId.push(1); cols.colId.push(col); cols.type.push(col === 'Programme' ? 'Ref:Programmes' : (col === 'Ligne_OPE' ? 'RefList:Lignes_OPE' : (/^c20\d\d_/.test(col) ? 'Numeric' : 'Text'))); cols.widgetOptions.push(''); cols.description.push(''); });
+      window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
+      window.__mockSetTable('_grist_Tables_column', cols);
+    };
+    const withTwin = () => PROJETS().concat([proj(11, 'ALPHA', { Ligne_OPE: ['L', 1], c2024_M10_Fonctionnement: 150000, c2025_M30_Personnel: 150000 })]); // ALPHA existe deux fois, même OPE, mêmes montants
+    const rowOfOpe = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.querySelector('.cg-code').textContent.includes(code));
+
+    it('la barre n\'a pas d\'entrée « Doublons » ; la ligne de l\'OPE portée par deux fois le même projet a la pastille « Doublon », son détail dit avec qui, « Fusionner… » ouvre la fusion', async function () {
+      window.DuplicatesUI._reset();
+      schemaOf(withTwin());
+      await loadPage({ Projets: withTwin(), Notifications: [], Historique_Suppressions: [] });
+      schemaOf(withTwin()); // loadPage a remis un schéma vide : on remet celui du jeu d'essai avant la lecture des doublons
+      window.DuplicatesUI._reset();
+      try {
+        CG().refresh();
+        await waitFor(() => !!rowOfOpe('OPE-A') && !!rowOfOpe('OPE-A').querySelector('.dup-flag'), 'pastille « Doublon » sur la ligne OPE-A');
+        assertEqual(Array.from(byId('cg-root').querySelectorAll('.cg-top [data-cg-view]')).map(button => button.getAttribute('data-cg-view')).join(','), 'montants,structure', 'aucune entrée « Doublons » dans la barre');
+        assertEqual(norm(rowOfOpe('OPE-A').querySelector('.dup-flag').textContent), 'Doublon');
+        assertEqual(rowOfOpe('OPE-B').querySelector('.dup-flag'), null, 'une OPE sans doublon n\'a pas de pastille');
+        const row = rowOfOpe('OPE-A');
+        click(row);
+        const detail = row.nextElementSibling;
+        const text = norm(detail.textContent);
+        assertTrue(text.includes('Doublon') && text.includes('#11') && text.includes('#1'), text);
+        const merge = detail.querySelector('[data-dup-open]');
+        assertTrue(!!merge && norm(merge.textContent) === 'Fusionner…', 'bouton « Fusionner… » dans le détail');
+        click(merge);
+        await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
+        assertTrue(norm(document.querySelector('#dup-layer .dup-dlg h3').textContent).includes('Fusionner ALPHA'));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
+    });
+  });
 })();

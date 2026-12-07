@@ -41,6 +41,16 @@
   }
   function refresh() { state.model = buildModel(); render(); }
 
+  // --- Doublons de Projets (point 14, 07/12/2026) : une anomalie comme les autres, posée sur la ligne du projet, avec « Fusionner… » sur place (js/pages/duplicates-ui.js) ---
+  const DUP = () => global.DuplicatesUI || null;
+  const dupFirst = ids => { const D = DUP(); return D ? (ids || []).find(id => D.groupOfProject(id)) || 0 : 0; };
+  const dupIdsOfNode = node => [node.project && node.project.id].concat((node.family || []).map(member => member.id), (node.candidates || []).map(item => item.id)).map(Number).filter(Boolean);
+  const dupRecent = () => (DUP() ? DUP().recentHtml() : '');
+  function dupWarm() {
+    const D = DUP();
+    if (D) D.warm('cg', () => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) render(); });
+  }
+
   // --- Détail d'une ligne ------------------------------------------------------------------------------
   const SOURCES = {
     1: '<span class="cg-pill is-p">Projets</span><span class="cg-pill is-o">OPE</span>', 2: '<span class="cg-pill is-p">Projets</span><span class="cg-pill is-o">OPE</span>',
@@ -95,8 +105,10 @@
     return `<div class="cg-fin"><h3>Attribué par financeur</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th>Financeur</th><th>Attribué</th></tr></thead><tbody>${unit.financeurs.map(item => `<tr><td>${esc(item.name)}</td><td>${esc(plain(item.att))}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
   function detailHtml(unit) {
-    const why = unit.cases.length
-      ? `<ul class="cg-why">${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<li><span class="cg-cb is-${def.tone}">${n}</span><span><b>${esc(def.label)}</b>${SOURCES[n]}<br>${whyHtml(unit, n)}</span></li>`; }).join('')}</ul>`
+    const dupId = dupFirst(unit.projects.map(project => project.id));
+    const dupLi = dupId ? `<li><span class="cg-cb is-bad" aria-hidden="true">≡</span><span>${DUP().noteHtml(dupId)} ${DUP().mergeButtonHtml(dupId, 'cg-act')}</span></li>` : '';
+    const why = unit.cases.length || dupId
+      ? `<ul class="cg-why">${dupLi}${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<li><span class="cg-cb is-${def.tone}">${n}</span><span><b>${esc(def.label)}</b>${SOURCES[n]}<br>${whyHtml(unit, n)}</span></li>`; }).join('')}</ul>`
       : '<p class="cg-okmark">Aucun écart sur cette OPE.</p>';
     const links = unit.lineIds.map((id, index) => `<button type="button" class="cg-link" data-cg-ope-open="${esc(id)}">Ouvrir la ligne OPE ${esc(unit.codes[index] || '')}</button>`)
       .concat(unit.projects.slice(0, 4).map(project => `<button type="button" class="cg-link" data-cg-project="${esc(project.id)}">Ouvrir ${esc(project.label)}</button>`)).join('');
@@ -112,7 +124,8 @@
     const name = first ? `${esc(first.label)}${unit.projects.length > 1 ? ` <span class="cg-none">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none">Aucun projet</span>';
     const ecart = unit.ecart === null ? '<span class="cg-none">—</span>' : (Math.abs(unit.ecart) <= C.TOLERANCE ? '<span class="cg-ecart is-ok">0</span>' : `<span class="cg-ecart is-diff">${esc(signed(unit.ecart))}</span>`);
     const pos = unit.attO !== null && unit.hasConso ? unit.posAE : null;
-    const cases = unit.cases.length ? `<div class="cg-cases">${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<span class="cg-cb is-${def.tone}" title="${esc(def.label)}">${n}</span>`; }).join('')}</div>` : '<span class="cg-okmark">OK</span>';
+    const dupFlagHtml = DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '';
+    const cases = unit.cases.length || dupFlagHtml ? `<div class="cg-cases">${dupFlagHtml}${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<span class="cg-cb is-${def.tone}" title="${esc(def.label)}">${n}</span>`; }).join('')}</div>` : '<span class="cg-okmark">OK</span>';
     const sub = unit.libelle ? `<small>${esc(unit.libelle)}</small>` : '';
     return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-code"><span class="cg-chev" aria-hidden="true">›</span>${code}</td><td class="cg-proj">${name}${sub}</td>`
       + `<td class="is-r">${cell(unit.attP)}</td><td class="is-r">${cell(unit.attO)}</td><td class="is-r">${ecart}</td><td class="is-r">${cell(pos)}</td>`
@@ -248,15 +261,15 @@
   function topHtml() {
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
     const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
-    const structure = state.view === 'structure', doublons = state.view === 'doublons';
-    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard'], ['doublons', 'Doublons', 'Lignes de Projets en double : les fusionner ou les écarter']]
+    const structure = state.view === 'structure';
+    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
     return `<div class="project-filters cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
-      + (structure || doublons ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${doublons ? 'Projet…' : (structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…')}" autocomplete="off" value="${esc(doublons && global.DuplicatesUI ? global.DuplicatesUI.searchValue() : (structure ? state.sSearch : state.search))}"></label></div>`;
+      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
   }
   function footHtml() {
     return '<div class="cg-foot"><p><b>Lecture :</b> « Projets » = budget saisi dans les projets rattachés (OPE 1 à 4). « OPE » = lignes de l\'export UB Invest, tous financeurs de l\'OPE ; le financeur choisi en haut est le bailleur de l\'OPE, comme au Dashboard. '
@@ -309,6 +322,8 @@
   }
   function sBadgesHtml(node) {
     const badges = [];
+    const dupId = dupFirst(dupIdsOfNode(node));
+    if (dupId) badges.push(DUP().flagHtml(dupId, 'cg-pill is-w'));
     if (impOpen(node)) badges.push(`<button type="button" class="cg-todo" data-cg-simport="${esc(node.key)}" title="${esc(impTitle(node))}" aria-label="${esc(IMP_LABEL.todo)}">${ICON_TODO}</button>`);
     if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent du Dashboard</span>');
     else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
@@ -380,10 +395,12 @@
       if (ope.extraFinanceurs.length) why.push({ tone: 'warn', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : bailleur ${esc(ope.extraFinanceurs.join(', '))} noté dans Grist, absent de l'export.` });
     });
     node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${esc(item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans l'export.` }));
+    const dupId = dupFirst(dupIdsOfNode(node));
+    if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `<span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}` });
     const rows = pairFixes(why, node.fixes);
     const gaps = rows.length
       ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
-        + rows.map(row => { const [mark, cls] = gapTone(row.tone); return `<div class="cg-gap" role="row"><span class="cg-cb ${cls}" aria-hidden="true">${mark}</span><p class="cg-gt" role="cell">${row.html}</p><div class="cg-gf" role="cell">${fixCellHtml(node, row.fix, node.fixes.indexOf(row.fix))}</div></div>`; }).join('') + '</div>'
+        + rows.map(row => { const [mark, cls] = gapTone(row.tone); return `<div class="cg-gap" role="row"><span class="cg-cb ${cls}" aria-hidden="true">${mark}</span><p class="cg-gt" role="cell">${row.html}</p><div class="cg-gf" role="cell">${row.fixHtml || fixCellHtml(node, row.fix, node.fixes.indexOf(row.fix))}</div></div>`; }).join('') + '</div>'
       : `<p class="cg-gnone">${glyph('ok', 'Identique de chaque côté')}Aucun écart avec UB Invest</p>`;
     // « Dans l'import » : l'état du dossier dans la review (les mêmes cases rouges et orange que le tableau d'import) et ce qu'il reste à y faire.
     const imp = node.imp, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
@@ -455,6 +472,10 @@
   }
   // Ce que fait un bouton de correctif, dit vrai : écrit tout de suite (renommer, garder) ou posé au brouillon.
   const actTitle = act => (act.immediate ? 'Écrit tout de suite dans Grist, seul : lot annulable dans l\'import' : 'Pose ce choix au brouillon de l\'import : rien n\'est écrit dans Grist avant « Écrire » (Ctrl+Z l\'annule dans l\'import)');
+  function dupCountOf(group) {
+    const n = group.projects.filter(node => dupFirst(dupIdsOfNode(node))).length;
+    return n ? ` <span class="dup-count" title="Projets de ce programme présents deux fois dans Grist : la pastille « Doublon » du projet ouvre la fusion">${plural(n, 'doublon', 'doublons')}</span>` : '';
+  }
   function sTableHtml(model, tree) {
     const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:21%"><col style="width:8%"><col style="width:18.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
@@ -479,7 +500,7 @@
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       // Une seule ligne, jamais plus haute : le nom, ses pastilles et ses comptes se raccourcissent (points de suspension, le titre dit tout) AVANT que le bouton ne soit coupé.
       return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
-        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
+        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
@@ -487,7 +508,7 @@
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
-      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td>${item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '<span class="cg-none">—</span>'}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '';
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button>${DUP() && DUP().groupOfProject(item.id) ? ` ${DUP().mergeButtonHtml(item.id, 'cg-act')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
     const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
     return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
   }
@@ -639,8 +660,8 @@
     const m = state.model;
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
     if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
-    if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}`; drawStructureTable(); return; }
-    if (state.view === 'doublons') { root.innerHTML = `${topHtml()}<div id="dup-root" class="dup-root"></div>`; if (global.DuplicatesUI) global.DuplicatesUI.mount($('dup-root')); return; } // doublons de Projets : js/pages/duplicates-ui.js
+    dupWarm(); // doublons de Projets : lecture en arrière-plan, la page se redessine quand ils changent
+    if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}${dupRecent()}`; drawStructureTable(); return; }
     if (!m) { root.innerHTML = `${topHtml()}<p class="cg-state">Contrôle indisponible.</p>`; return; }
     if (!m.available) {
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
@@ -651,7 +672,7 @@
       + `<section aria-labelledby="cg-h-chain"><h3 class="cg-h" id="cg-h-chain">De l'attribué au payé${hidden}</h3>${chainHtml(m)}</section>`
       + `<section aria-labelledby="cg-h-cas"><h3 class="cg-h" id="cg-h-cas">Les cas à repérer<span>(un clic filtre le tableau)</span></h3>${casesHtml(m)}</section>`
       + `<section aria-labelledby="cg-h-tab"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-tab">Par N° OPE</h3><span class="cg-sum" id="cg-sum"></span><button type="button" class="cg-reset" id="cg-reset" data-cg-reset hidden>Tout afficher</button></div><div class="cg-tbl" id="cg-tbl"></div></section>`
-      + footHtml();
+      + footHtml() + dupRecent();
     renderTable();
   }
 
@@ -696,7 +717,7 @@
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
     const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
-    if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' || wanted === 'doublons' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
+    if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
@@ -728,7 +749,7 @@
     wired = root;
     root.addEventListener('click', onClick);
     root.addEventListener('input', event => {
-      if (event.target && event.target.id === 'cg-search') { if (state.view === 'doublons') { if (global.DuplicatesUI) global.DuplicatesUI.setSearch(event.target.value); } else if (state.view === 'structure') { state.sSearch = event.target.value; renderStructureTable(); } else { state.search = event.target.value; renderTable(); } }
+      if (event.target && event.target.id === 'cg-search') { if (state.view === 'structure') { state.sSearch = event.target.value; renderStructureTable(); } else { state.search = event.target.value; renderTable(); } }
       else if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) { event.target.classList.remove('is-bad'); event.target.removeAttribute('aria-invalid'); }
     });
     root.addEventListener('change', event => { if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) onUbChange(event.target); });
@@ -750,7 +771,6 @@
     clearTimeout(awaitingTables); awaitingTables = null;
     const view = $(VIEW_ID);
     if (!view || view.classList.contains('hidden')) return;
-    if (state.view === 'doublons') return; // la vue des doublons se relit seule (duplicates-ui.js)
     if (state.view === 'structure') refreshAfterImport();
     else if (state.model) refresh();
   });

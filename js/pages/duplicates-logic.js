@@ -157,7 +157,9 @@
     others.forEach(id => ranks.forEach(rank => {
       const block = blockOf(id, rank);
       if (block.empty) return;
-      const target = slots.find(slot => !slot.empty && (block.ope.length ? slot.ope.some(ope => block.ope.includes(ope)) : (!slot.ope.length && slot.rank === rank)));
+      // Un bloc sans OPE dont chaque valeur remplie existe déjà, identique, dans un bloc de la ligne gardée n'apporte rien : il s'y fond.
+      const alreadyThere = slot => !slot.empty && !block.ope.length && Object.keys(block.cells).every(base => base === 'Ligne_OPE' || cellEmpty(base, block.cells[base]) || same(block.cells[base], slot.cells[base]));
+      const target = slots.find(slot => !slot.empty && (block.ope.length ? slot.ope.some(ope => block.ope.includes(ope)) : (!slot.ope.length && slot.rank === rank))) || slots.find(alreadyThere);
       if (target) {
         Object.keys(block.cells).forEach(base => {
           const incoming = block.cells[base];
@@ -169,7 +171,7 @@
         return;
       }
       const free = slots.find(slot => slot.empty);
-      if (!free) { blockers.push(`plus de ${ranks.length} OPE sur la ligne gardée (la ligne #${id} en apporte une de plus)`); return; }
+      if (!free) { blockers.push(block.ope.length ? `plus de ${ranks.length} OPE sur la ligne gardée (la ligne #${id} en apporte une de plus)` : `la ligne #${id} a des montants sans OPE qui diffèrent de ceux de la ligne gardée`); return; }
       free.ope = block.ope.slice(); free.cells = Object.assign({}, block.cells); free.empty = false; free.moved = true;
       Object.keys(block.cells).forEach(base => { free.from[base] = id; });
     }));

@@ -64,12 +64,15 @@ compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas
 
 ## Structure de Projets et doublons (07/12/2026)
 
-Pas d'outil à part (décision d'Antoine, 07/12) : la mesure vit dans le **Contrôle de gestion** (case « Doublons ») et dans l'**Import** (projet de Grist en
-double). Le moteur est `js/core/structure-audit.js` (`StructureAudit.analyse`, pure, testée : `tests/suite-structure-audit.js` ; `measure()` lit le document,
+Pas d'outil à part, pas d'onglet « Doublons » (décision d'Antoine, 07/12, répétée à 13:43) : un doublon est une **anomalie posée sur la ligne** qui porte le projet, avec
+« Fusionner… » sur place (`js/pages/duplicates-ui.js`, fenêtre de fusion par-dessus la page) : pastille « Doublon » dans la colonne Cas et ligne « Doublon » du détail de la
+vue **Montants** du Contrôle de gestion, pastille + ligne « Écart | Correctif » + compte sur la ligne du programme dans la vue **Structure**, pastille + bouton sur les
+lignes du bloc « Dans Grist » (et « Sans dossier ») de l'**Import**. « Pas un doublon » est dans la fenêtre ; le pli **« Fusions récentes »** (en bas de ces pages, seulement
+quand une fusion ou un refus existe) permet d'annuler plus tard. Le moteur est `js/core/structure-audit.js` (`StructureAudit.analyse`, pure, testée : `tests/suite-structure-audit.js` ; `measure()` lit le document,
 **lecture seule**). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien ne relie, « à qualifier »,
 parent invalide, OPE portée par des lignes sans lien), **doublons** (même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ;
 lignes vides qui doublent un projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à
-garder, celle que le plus de références visent), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
+garder, celle que le plus de références visent ; **deux lignes qui ont chacune un titre « Projet » différent ne sont jamais « de même nom » parce qu'elles partagent un acronyme** : le contrôle affiche l'acronyme d'abord, un acronyme recopié sur trois projets n'en fait pas des copies), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
 (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas être lu est dit « non mesurable », jamais deviné.
 
 ## Suppressions et fusions : `Historique_Suppressions` (07/12/2026)
