@@ -249,7 +249,7 @@
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
     const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
     const structure = state.view === 'structure';
-    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure UB Invest', 'Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
+    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
     return `<div class="project-filters cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`

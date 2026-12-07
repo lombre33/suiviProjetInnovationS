@@ -510,6 +510,8 @@
               assertTrue(r.right <= next.left + 0.5 || cells[i + 1].children.length === 0 && !cells[i + 1].textContent.trim(), `la cellule ${i} (${cell.textContent.trim().slice(0, 24)}) mord sur la suivante : ${Math.round(r.right)} > ${Math.round(next.left)}`);
             }
           });
+          // Aucun contenu ne dépasse sa cellule (la grille ne coupe pas : le contenu déborderait sur la colonne voisine, surtout avec la police de repli de la CI, plus large).
+          cells.forEach((cell, i) => assertTrue(cell.scrollWidth <= cell.clientWidth + 1, `cellule ${i} (${cell.textContent.trim().slice(0, 24) || 'vide'}) déborde de sa colonne : ${cell.scrollWidth} > ${cell.clientWidth} px`));
           const seg = row.querySelector('.opg-seg');
           if (seg) assertTrue(seg.scrollWidth <= seg.clientWidth + 1, 'les trois types tiennent dans leur colonne');
         });

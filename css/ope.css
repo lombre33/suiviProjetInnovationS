@@ -1,5 +1,8 @@
 /* Page « OPE » (js/pages/page-ope.js) : le type de chaque ligne OPE. Guide d'interface : 5 tailles de police (11, 12, 12,5, 13, 16), pas de couleur décorative, un seul bouton principal. */
 .opg-band { gap:8px; margin-bottom:12px; }
+/* La recherche cède de la place aux puces et à « Valider » (police plus large : la barre reste sur une ligne) ; kanban.css lui impose 220 px de minimum. */
+.opg-band .filter-search { flex:1 1 160px; min-width:140px; max-width:260px; }
+.opg-band .filter-search input { width:100%; min-width:0; text-overflow:ellipsis; }
 .opg-chip { display:inline-flex; align-items:center; gap:8px; height:28px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
 .opg-chip b { font-weight:800; }
 .opg-chip .ope-ty { margin:0; }
@@ -17,7 +20,7 @@
 .opg-bulk:disabled { background:var(--surface-sunken); color:var(--text-muted); cursor:not-allowed; }
 .opg-chip:focus-visible, .opg-q:focus-visible, .opg-bulk:focus-visible, .opg-sg:focus-visible, .opg-ok:focus-visible, .opg-lk:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .opg-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow-card); }
-.opg-rg { display:grid; grid-template-columns:28px 148px minmax(0,1fr) 96px 84px 256px 96px 76px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
+.opg-rg { display:grid; grid-template-columns:28px 148px minmax(0,1fr) 96px 84px 272px 96px 76px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
 .opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
 .opg-rw { border-bottom:1px solid var(--surface-sunken); }
 .opg-rw:last-child { border-bottom:0; }
@@ -35,7 +38,7 @@
 .opg-dt small span { white-space:nowrap; }
 .opg-dt .opg-dim { font-size:13px; }
 .opg-seg { display:flex; gap:4px; }
-.opg-sg { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-sg { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 6px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
 .opg-sg .ope-ty { margin:0; width:14px; height:14px; color:inherit; }
 .opg-sg .ope-ty svg { width:14px; height:14px; }
 .opg-sg:hover { border-color:var(--text-faint); }
