@@ -145,6 +145,15 @@
     const sections = {}, order = [];
     const section = (id, title, columns, intro) => { sections[id] = { id, title, columns, rows: [], intro: intro || '', total: 0 }; order.push(id); return sections[id]; };
     const push = (sec, cells) => { sec.total++; if (sec.rows.length < MAX_ROWS) sec.rows.push(cells); };
+    // Une ligne par SUJET (point 17, 07/12/2026 : « la tuile annonce 1, le tableau dit 0 ») : un projet complété qui change trois champs reste UNE ligne de « Projets complétés » (le projet une seule fois, ses
+    // champs en dessous : `rest`), pour que le nombre de la tuile soit toujours le nombre de lignes du tableau.
+    const grouped = sec => {
+      const byKey = new Map();
+      return {
+        add(key, subject, line) { if (!byKey.has(key)) byKey.set(key, { subject, lines: [] }); byKey.get(key).lines.push(line); },
+        flush() { byKey.forEach(item => push(sec, { cells: [item.subject].concat(item.lines[0]), rest: item.lines.slice(1) })); }
+      };
+    };
 
     // Projets créés ----------------------------------------------------------------------------------------------------------------------------------------
     const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, les OPE rangées dedans et leur instance (son début).');
@@ -162,9 +171,10 @@
     const secTypes = section('types', 'Types de ligne écrits', ['Projet (ligne de Grist)', 'Avant', 'Après'], 'Le type de la ligne (réattribution, prolongation…).');
     const secTexts = section('textes', 'Textes UB Invest', ['Projet', 'Champ', 'Avant', 'Après'], 'La description et le commentaire de la partie finance, tels qu\'UB Invest les donne.');
     const secRemoved = section('retirees', 'OPE retirées d\'un projet de Grist', ['Projet de Grist', 'OPE retirée', 'Rang'], 'Les OPE déplacées : retirées du projet de Grist où elles étaient rangées (la ligne OPE n\'est pas supprimée).');
+    const filledRows = grouped(secFilled), textRows = grouped(secTexts);
     projectAdds.forEach(op => {
       if (op.fields[L().SEANCE_COLUMN]) push(secInst, [projectCell(op.fields.Projet, 0, { tone: 'add' }), cellOf('nouveau projet'), cellOf(seanceName(op.fields[L().SEANCE_COLUMN]), { tone: 'add' })]);
-      Object.keys(op.fields).filter(col => TEXT_IDS.has(col)).forEach(col => push(secTexts, [projectCell(op.fields.Projet, 0, { tone: 'add' }), textLabel(col), cellOf(DASH), cellOf(shortText(op.fields[col]) || DASH, { tone: 'add', title: text(op.fields[col]) })]));
+      Object.keys(op.fields).filter(col => TEXT_IDS.has(col)).forEach(col => textRows.add('add:' + (op.tmp || op.fields.Projet), projectCell(op.fields.Projet, 0, { tone: 'add' }), [textLabel(col), cellOf(DASH), cellOf(shortText(op.fields[col]) || DASH, { tone: 'add', title: text(op.fields[col]) })]));
     });
     projectUpdates.forEach(op => {
       const name = projectName(op.id), tag = projectSub(op.id), pick = changeSection(op);
@@ -174,17 +184,18 @@
         if (ch.ope) {
           const rank = (OPE_COLUMN.exec(ch.col)[1] || 1);
           ch.removed.forEach(ref => push(secRemoved, [nameCell(''), cellOf(opeName(ref), { tone: 'del', ope: true, type: typeOfLigne(ref) }), 'OPE ' + rank]));
-          if (ch.added.length) push(secFilled, [nameCell('mod'), 'OPE ' + rank, DASH, cellOf('+ ' + ch.added.map(opeName).join(', '), { tone: 'add' })]);
+          if (ch.added.length) filledRows.add(op.id, nameCell('mod'), ['OPE ' + rank, DASH, cellOf('+ ' + ch.added.map(opeName).join(', '), { tone: 'add' })]);
           return;
         }
         const was = show('Projets', ch.col, ch.before), now = show('Projets', ch.col, ch.after);
         if (sec === 'instances') push(secInst, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
         else if (sec === 'rattaches') push(secAttach, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
         else if (sec === 'types') push(secTypes, [nameCell('mod'), cellOf(was), cellOf(now, { tone: 'add' })]);
-        else if (sec === 'textes') push(secTexts, [nameCell('mod'), fieldLabel('Projets', ch.col), cellOf(was, { title: text(ch.before) }), cellOf(now, { tone: 'add', title: text(ch.after) })]);
-        else if (!sameShown(was, now)) push(secFilled, [nameCell('mod'), fieldLabel('Projets', ch.col), was, cellOf(now, { tone: 'add', title: ch.col.startsWith('Commentaire') || ch.col === 'comentaire_general_Suivi_projet' ? text(ch.after) : '' })]);
+        else if (sec === 'textes') textRows.add(op.id, nameCell('mod'), [fieldLabel('Projets', ch.col), cellOf(was, { title: text(ch.before) }), cellOf(now, { tone: 'add', title: text(ch.after) })]);
+        else if (!sameShown(was, now)) filledRows.add(op.id, nameCell('mod'), [fieldLabel('Projets', ch.col), was, cellOf(now, { tone: 'add', title: ch.col.startsWith('Commentaire') || ch.col === 'comentaire_general_Suivi_projet' ? text(ch.after) : '' })]);
       });
     });
+    filledRows.flush(); textRows.flush();
 
     // Lignes OPE ---------------------------------------------------------------------------------------------------------------------------------------------
     const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', 'Projet', 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
@@ -213,15 +224,18 @@
     });
 
     // Séances et instances créées, correspondances retenues, programmes renommés --------------------------------------------------------------------------
-    const secSeances = section('seances', 'Séances et instances créées', ['Création', 'Instance', 'Date'], 'Les séances d\'instance (et les instances) qui n\'existaient pas encore dans Grist.');
-    ops.filter(op => op.kind === 'add' && (op.table === 'Instances' || op.table === 'Suivi_Instance')).forEach(op => {
-      if (op.table === 'Instances') push(secSeances, [cellOf('Instance', { tone: 'add' }), text(op.fields.Instances) || DASH, DASH]);
-      else {
-        const inst = op.fields.Instance && typeof op.fields.Instance === 'object' ? (addByTmp.get(op.fields.Instance.tmp) ? text(addByTmp.get(op.fields.Instance.tmp).fields.Instances) : DASH)
-          : (ctx.instance && ctx.instance.typeById && ctx.instance.typeById.get(Number(op.fields.Instance)) ? ctx.instance.typeById.get(Number(op.fields.Instance)).name : DASH);
-        push(secSeances, [cellOf('Séance', { tone: 'add' }), inst, dateOf(op.fields.date)]);
-      }
+    // Une ligne par SÉANCE créée (point 17 : la tuile compte des séances) ; l'instance créée avec elle est dite dans la même ligne (colonne « Création »), jamais sur une ligne à part.
+    const secSeances = section('seances', 'Séances d\'instance créées', ['Instance', 'Date', 'Création'], 'Les séances d\'instance qui n\'existaient pas encore dans Grist (et l\'instance, quand elle est créée avec).');
+    const usedInstances = new Set();
+    ops.filter(op => op.kind === 'add' && op.table === 'Suivi_Instance').forEach(op => {
+      const isNew = !!(op.fields.Instance && typeof op.fields.Instance === 'object');
+      if (isNew) usedInstances.add(op.fields.Instance.tmp);
+      const inst = isNew ? (addByTmp.get(op.fields.Instance.tmp) ? text(addByTmp.get(op.fields.Instance.tmp).fields.Instances) : DASH)
+        : (ctx.instance && ctx.instance.typeById && ctx.instance.typeById.get(Number(op.fields.Instance)) ? ctx.instance.typeById.get(Number(op.fields.Instance)).name : DASH);
+      push(secSeances, [inst || DASH, dateOf(op.fields.date), cellOf(isNew ? 'Séance et instance' : 'Séance', { tone: 'add' })]);
     });
+    // Une instance créée sans séance n'arrive pas (la séance qui la cite la crée) ; si c'était le cas elle aurait quand même sa ligne : le tableau montre tout ce qui est écrit.
+    ops.filter(op => op.kind === 'add' && op.table === 'Instances' && !usedInstances.has(op.tmp)).forEach(op => push(secSeances, [text(op.fields.Instances) || DASH, DASH, cellOf('Instance', { tone: 'add' })]));
     // Grands programmes ajoutés (07/12/2026, « Ajouter MESRI aux Grands programmes ») : le nom, et les lignes OPE écrites qui le citent comme bailleur.
     const secGrands = section('grandsCrees', 'Grands programmes ajoutés', ['Création', 'Grand programme', 'Lignes OPE'], 'Les financeurs de l\'export que la table Grands programmes ne connaissait pas : ajoutés pour noter le bailleur des lignes OPE écrites.');
     ops.filter(op => op.kind === 'add' && op.table === L().BAILLEUR_TABLE).forEach(op => {

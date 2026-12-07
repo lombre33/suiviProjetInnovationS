@@ -1,7 +1,8 @@
 /* Page Contrôle de gestion (04/12/2026, maquette validée par Antoine). Classes préfixées « cg- » ; jetons de style.css. Page cachée : Alt+Maj+G, ou le lien de l'onglet Écarts des alertes.
    CODE COULEUR UNIQUE (Antoine, 07/12/2026) : ORANGE (--warning) = souci, BLEU (--accent) = modification, GRIS ou BLANC = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d'italique ; une couleur ne dit jamais
    l'état seule (un mot l'accompagne). Test : « Contrôle de gestion : code couleur » (suite-structure-compare.js). */
-#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); --cg-hover:#f7f9fc; /* survol d'une ligne : plus clair que le gris des lignes de programme (--surface-sunken), jamais le même (Antoine, 07/12/2026) */ }
+#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); --cg-hover:#f7f9fc; /* survol d'une ligne : plus clair que le gris des lignes de programme (--surface-sunken), jamais le même (Antoine, 07/12/2026) */
+  --cg-prog-bg:var(--surface-sunken); --cg-prog-open:#e4e9f1; --cg-prog-hover:#dbe1ea; --cg-rail:var(--text-muted); /* lignes de programme : gris plus appuyé quand elles sont dépliées, encore plus au survol ; filets en gris foncé (aucune couleur de plus) */ }
 .cg-root { display:flex; flex-direction:column; gap:16px; }
 
 /* Bandeau : retour, titre, financeur, recherche (une seule ligne) */
@@ -143,20 +144,28 @@
 /* Vue « Structure UB Invest » (04/12/2026) : l'arbre Programme > Projet > Financements de l'export, comparé au Dashboard. Mêmes cartes, mêmes lignes dépliantes que la vue Montants. */
 .cg-pill.is-w { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
 .cg-pill.is-b { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
-.cg-tbl tr.cg-prog td { padding:7px 10px; border-bottom:1px solid var(--border-strong); background:var(--surface-sunken); font-size:12.5px; }
-.cg-tbl tr.cg-prog b { font-size:13px; }
+/* Un programme se distingue d'un projet d'un coup d'œil (Antoine, 07/12/2026) : nom plus gros et plus gras, ligne un peu plus haute, filet gris foncé au-dessus ; déplié, un fond plus appuyé et un filet à gauche qui court le long de ses projets. */
+.cg-tbl tr.cg-prog td { padding:11px 10px; border-bottom:1px solid var(--border-strong); background:var(--cg-prog-bg); font-size:12.5px; box-shadow:inset 0 2px 0 var(--cg-rail); }
+.cg-tbl tr.cg-prog b { font-size:14px; font-weight:800; }
 .cg-tbl tr.cg-prog { cursor:pointer; }
+.cg-tbl tr.cg-prog[aria-expanded="true"] td { background:var(--cg-prog-open); border-bottom-color:var(--cg-rail); }
+.cg-tbl tr.cg-prog[aria-expanded="true"] td:first-child, .cg-tbl tbody.cg-st > tr > td:first-child:not(.cg-rc) { box-shadow:inset 4px 0 0 var(--cg-rail); } /* pas sur une ligne dont le côté Grist est déjà couvert par la cellule du dessus (rowspan) */
+.cg-tbl tr.cg-prog[aria-expanded="true"] td:first-child { box-shadow:inset 4px 0 0 var(--cg-rail), inset 0 2px 0 var(--cg-rail); }
 .cg-split tr.cg-prog > td.cg-pgc { overflow:hidden; }
 .cg-split .cg-pgl { display:flex; align-items:center; gap:8px; min-width:0; }
 /* Le nom du programme, son écart et ses compteurs passent à la ligne quand la place manque (police de repli plus large, bouton « Renommer en … » long) : jamais coupés d'une ellipse. */
 .cg-split .cg-pgn { flex:1 1 auto; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
 .cg-split .cg-pf { flex:0 0 auto; white-space:nowrap; }
-.cg-tbl tr.cg-prog:hover td { background:var(--border); }
+.cg-tbl tr.cg-prog:hover td, .cg-tbl tr.cg-prog[aria-expanded="true"]:hover td { background:var(--cg-prog-hover); }
 .cg-prog[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
 .cg-tbl td .cg-pill { vertical-align:1px; }
 /* Deux côtés alignés : Dashboard (Grist) à gauche, UB Invest (export) à droite, sept colonnes de largeur fixe pour que chaque ligne de gauche soit en face de sa ligne de droite. */
 .cg-tbl table.cg-split { table-layout:fixed; min-width:960px; }
 .cg-split > tbody > tr > td { overflow-wrap:anywhere; }
+/* Micro-indentation (Antoine, 07/12/2026 : « la navigation n'est pas super claire quand on a les yeux fatigués ») : le programme à 10 px, ses projets à 22 px, leurs détails à 34 px (la bande des écarts est déjà à 34 px), des deux côtés ;
+   seuls les noms se décalent, les colonnes de montants restent alignées. */
+.cg-split tr.cg-main > td.cg-proj { padding-left:22px; }
+.cg-split tr.cg-sd > td.cg-proj { padding-left:34px; }
 .cg-split tr.cg-main td { font-size:13px; }
 .cg-split tr.cg-main td b { font-weight:700; }
 .cg-split .cg-proj { min-width:0; }

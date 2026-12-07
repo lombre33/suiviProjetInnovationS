@@ -44,8 +44,10 @@ button,input,select,textarea { font:inherit; }
 .hist-btn:hover:not(:disabled) { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
 .hist-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .hist-btn:disabled { opacity:.4; cursor:default; }
+.hist #btn-undo, .hist #btn-redo { width:26px; height:26px; } /* ↶ ↷ : plus étroits que ‹ › pour que l'en-tête garde ses lignes (titre sur 1 ligne à 1280 px, comme avant) */
+.hist-sep { flex:none; width:1px; margin:6px 1px; background:var(--border-strong); } /* sépare « précédent / suivant » (pages) de « annuler / rétablir » (données) : js/core/undo.js */
 .nav { display:flex; gap:2px; background:var(--surface-sunken); border-radius:999px; padding:3px; }
-.nav-btn { background:transparent; border:none; color:var(--text-muted); padding:8px 15px; border-radius:999px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; }
+.nav-btn { background:transparent; border:none; color:var(--text-muted); padding:8px 12px; border-radius:999px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; }
 .nav-btn:hover { color:var(--text); }
 .nav-btn.active { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
 /* Sous-header du Dashboard (js/core/subnav.js, 07/12/2026) : une bande sous l'en-tête, seulement sur Dashboard, Import UB Invest et Contrôle de gestion. Le logo, l'onglet « Dashboard » et son reste ne bougent pas. */

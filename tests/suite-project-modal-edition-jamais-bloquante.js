@@ -163,6 +163,13 @@
       ['Date_limite_financement', 'Date_debut_Projet', 'Date_de_fin_Projet'].forEach(key => assertEqual(key in fields, false, `${key} : une date fausse n'est pas écrite (elle effacerait celle de la fiche)`));
     });
 
+    it('garde de structure : le message rouge #cp-project-error n\'est écrit, hors remise à zéro et échec d\'écriture Grist, que par le blocage unique de la création (collectIssues / blockingIssue)', async function () {
+      const source = await (await fetch('../js/components/project-modal.js', { cache: 'no-store' })).text();
+      const writes = (source.match(/#cp-project-error'\)\.textContent = (?!'')/g) || []).length;
+      assertEqual(writes, 1, 'une validation ajoutée directement dans saveProject() (ou ailleurs) écrirait en rouge sans passer par blockingIssue() : elle bloquerait aussi en modification. Ajoutez-la à collectIssues() et blockingIssue(), puis une ligne à FAULTS.');
+      assertTrue(/function blockingIssue\(m, issues\) \{\s*if \(\(m\.dataset\.mode \|\| 'create'\) !== 'create'\) return null;/.test(source), 'blockingIssue() ne répond rien hors création');
+    });
+
     it('à la CRÉATION, les mêmes fautes bloquent toujours (la règle ne s\'est pas relâchée partout)', async function () {
       await loadFixtureState();
       window.ProjectModal.open();
