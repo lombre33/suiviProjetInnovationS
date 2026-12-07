@@ -32,7 +32,7 @@
   ];
   const journal = (extra = []) => SPEC.map(([name, programme, start], i) => ({
     id: i + 1, Lot: '2026-11-30T09:00:00Z', Programme: programme, Projet: name, Financeur: 'InnovationS', N_OPE: 'OPE-' + (i + 1), Ligne_budgetaire: 'CRB / SO',
-    Date_debut: start, Date_fin: UTC(2028, 12, 31), Structure: 'LAB1', Montant_attribue: 1000 + i
+    Date_debut: start, Date_fin: start + 1000 * 86400, Structure: 'LAB1', Montant_attribue: 1000 + i
   })).concat(extra);
 
   async function setup(extra) {
@@ -84,12 +84,13 @@
       assertEqual(document.querySelector('[data-ih-colmenu="name"]').getAttribute('data-sort'), null);
     }));
 
-    it('trier par Début : l\'ordre des dates, pas celui des textes jj/mm/aaaa', withClean(async function () {
+    // 07/12/2026 : « Début (instance) » est la date de la séance rattachée (aucune ici) ; la fin d'OPE d'UB Invest (début de l'export + 1 000 jours) sert à vérifier le tri chronologique des dates.
+    it('trier par Fin OPE : l\'ordre des dates, pas celui des textes jj/mm/aaaa', withClean(async function () {
       await setup();
-      openMenu('start');
+      openMenu('end');
       assertIncludes(sortBtn('asc').textContent, 'Plus ancien d\'abord');
       click(sortBtn('asc'));
-      assertDeepEqual(names(), SPEC.slice().sort((a, b) => a[2] - b[2]).map(item => item[0]), 'Médiation (01/2023) en premier, Cartographie (01/2026) en dernier');
+      assertDeepEqual(names(), SPEC.slice().sort((a, b) => a[2] - b[2]).map(item => item[0]), 'Médiation (fin 2025) en premier, Cartographie (fin 2028) en dernier');
       click(sortBtn('desc'));
       assertEqual(names()[0], 'Cartographie');
     }));
