@@ -1435,6 +1435,14 @@
     const noOp = rows.filter(row => row.noOpWhy);
     noOp.forEach(row => { row.state = 'same'; });
     if (noOp.length) { table.mod -= noOp.length; table.same += noOp.length; table.okMod -= noOp.length; table.okSame += noOp.length; table.ready -= noOp.length; table.noOp = noOp.length; }
+    // Ce que « Écrire » écrit pour chaque ligne (point 21, 07/12/2026, Antoine : « J'ai une action ; je clique, je valide, je reviens à "Écrire 1 projet", sans retour ») : un projet « inchangé » dont seule la
+    // description, les montants ou un rattachement s'écrit n'est pas « déjà à jour ». `row.writes` (mots) dit quoi ; `table.toWrite` compte les projets que « Écrire » touche, le même nombre pour le bouton, la fenêtre,
+    // le pied de page et la barre d'un dossier ; `table.pendingSame` les range hors de « déjà à jour » (chaque projet reste compté une seule fois : todo + later + toWrite + okSame + skip = projets).
+    const byEntry = writtenByEntry(table.plan, table);
+    rows.forEach(row => { const item = byEntry.get(row.key); row.writes = item ? item.what : []; });
+    table.pendingSame = rows.filter(row => row.writes.length && row.state === 'same' && !row.anomalies).length;
+    table.okSame -= table.pendingSame;
+    table.toWrite = table.ready + table.pendingSame;
     return table;
   }
 
@@ -2122,13 +2130,40 @@
   }
 
   // Ce que le plan écrit, projet par projet (clé de l'export) : action sur le projet, lignes OPE créées / complétées, montants par N° OPE.
+  // Ce que « Écrire » écrit pour une ligne, en mots (point 21, 07/12/2026) : « Description UB Invest », « montants », « programme »… Une ligne sans rien dans cette liste n'est touchée par aucune action.
+  const PROJECT_FIELD_LABEL = { Projet: 'titre complet', Acronyme: 'acronyme', Programme: 'programme', Statut_operationnel_projet: 'statut', Type_projet: 'type', [SEANCE_COLUMN]: 'instance rattachée', [PARENT_COLUMN]: 'projet parent', [PROJECT_COMMENT_COLUMN]: 'commentaire du projet' };
+  function opLabels(op) {
+    if (op.table === 'Projets') {
+      if (op.kind === 'add') return ['nouveau projet'];
+      const labels = Object.keys(op.fields || {}).map(col => {
+        const text = TEXT_COLUMNS.find(item => item.id === col);
+        if (text) return text.label;
+        if (PROJECT_FIELD_LABEL[col]) return PROJECT_FIELD_LABEL[col];
+        if (slotRanks().some(rank => slotColumn(rank) === col)) return 'lignes OPE rangées';
+        if (slotRanks().some(rank => opeCommentColumn(rank) === col)) return 'commentaire de ligne OPE';
+        return col.replace(/_/g, ' ');
+      });
+      return labels.length ? labels : ['projet'];
+    }
+    if (op.table === 'Lignes_OPE') {
+      if (op.kind === 'add') return ['ligne OPE créée'];
+      const out = [], fields = Object.keys(op.fields || {});
+      if (amountOnly(op.fields).length) out.push('montants');
+      if (fields.includes(BAILLEUR_COLUMN)) out.push('bailleur');
+      if (fields.includes(REVERSE_COLUMN)) out.push('reversé à');
+      if (fields.some(col => !AMOUNT_IDS.has(col) && col !== BAILLEUR_COLUMN && col !== REVERSE_COLUMN)) out.push('ligne OPE');
+      return out.length ? out : ['ligne OPE'];
+    }
+    return [op.table];
+  }
   function writtenByEntry(plan, table) {
     const names = new Map(table.rows.map(row => [row.key, row.entry.name]));
     const byKey = new Map();
     plan.phase1.concat(plan.phase2).forEach(op => {
       if (!op.entry) return;
-      if (!byKey.has(op.entry)) byKey.set(op.entry, { key: op.entry, name: names.get(op.entry) || op.entry, projet: '', opesCreees: 0, opesCompletees: 0, montants: [] });
+      if (!byKey.has(op.entry)) byKey.set(op.entry, { key: op.entry, name: names.get(op.entry) || op.entry, projet: '', opesCreees: 0, opesCompletees: 0, montants: [], what: [] });
       const item = byKey.get(op.entry);
+      opLabels(op).forEach(label => { if (!item.what.includes(label)) item.what.push(label); });
       if (op.table === 'Projets') item.projet = op.kind === 'add' ? 'créé' : 'complété';
       else if (op.table === 'Lignes_OPE') {
         if (op.kind === 'add') item.opesCreees++; else item.opesCompletees++;
@@ -2157,10 +2192,14 @@
       const pending = row ? row.lines.map(line => ({ ope: line.ope, fields: amountFields(line.amounts, line.ligne) })).filter(x => x.fields && amountOnly(x.fields.fields).length) : [];
       const wanted = item.montants.length;
       montantsVerifies += Math.max(0, wanted - pending.length); montantsAbsents += Math.min(wanted, pending.length);
-      const fine = !!row && row.state === 'same' && !row.anomalies && !pending.length;
+      // Relu depuis Grist : « à jour » = plus rien à lui écrire (point 21 : une description écrite que Grist n'a pas gardée revenait « déjà à jour » alors que « Écrire » la proposait encore).
+      const left = row && row.writes ? row.writes : [];
+      const fine = !!row && row.state === 'same' && !row.anomalies && !pending.length && !left.length;
       if (fine) clean++;
       else {
-        const why = row && (row.state !== 'same' || row.anomalies) ? rowCause(row) : `montants de ${pending.map(x => x.ope).join(', ')} absents de Lignes_OPE après l'écriture`;
+        const why = row && (row.state !== 'same' || row.anomalies) ? rowCause(row)
+          : pending.length ? `montants de ${pending.map(x => x.ope).join(', ')} absents de Lignes_OPE après l'écriture`
+            : `écrit, mais Grist n'a pas gardé : ${left.join(', ')}`;
         problems.push({ kind: 'ecrit', name: item.name, cause: why });
       }
       items.push({ name: item.name, projet: item.projet, opesCreees: item.opesCreees, opesCompletees: item.opesCompletees, montants: item.montants, ok: fine });

@@ -104,7 +104,7 @@
       const found = W.causesOf ? W.causesOf(row) : { all: [], byOpe: new Map() }, state = row.state === 'skip' ? 'skip' : ((W.stateOf ? W.stateOf(row) : null) || 'same');
       const byOpe = {};
       found.byOpe.forEach((list, code) => { byOpe[code] = list; });
-      return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0 };
+      return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0, writes: row.state === 'skip' || row.anomalies ? [] : (row.writes || []) }; // writes : ce que « Écrire » écrit pour ce dossier (même « inchangé » : description, montants…)
     };
     // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
     const nodes = [], rootsMapped = new Map(); // id de la racine → { keys: Set des N° OPE cités par l'export, nodes }
