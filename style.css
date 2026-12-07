@@ -43,6 +43,23 @@ button,input,select,textarea { font:inherit; }
 .nav-btn { background:transparent; border:none; color:var(--text-muted); padding:8px 15px; border-radius:999px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; }
 .nav-btn:hover { color:var(--text); }
 .nav-btn.active { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
+/* Onglet Dashboard + flèche ▾ : menu Import UB Invest / Contrôle de gestion (js/core/nav-menu.js, 07/12/2026). Rien ne pousse la page : le menu flotte sous l'en-tête. */
+.nav-split { position:relative; display:flex; align-items:center; border-radius:999px; }
+.nav-split .nav-btn { padding-right:0; } /* la flèche prend la place de la marge de droite : la barre ne s'élargit que de ~9 px (à 16 px, elle passait sur 2 lignes entre 1195 et 1215 px de large) */
+.nav-split:has(.nav-btn.active) { background:var(--surface); box-shadow:var(--shadow-card); }
+.nav-split .nav-btn.active { background:transparent; box-shadow:none; }
+.nav-caret { appearance:none; border:0; background:transparent; display:inline-flex; align-items:center; justify-content:center; align-self:stretch; padding:0 10px 0 5px; border-radius:0 999px 999px 0; color:var(--text-muted); cursor:pointer; }
+.nav-caret:hover { color:var(--text); }
+.nav-split:has(.nav-btn.active) .nav-caret { color:var(--accent); }
+.nav-caret svg { transition:transform .12s ease; }
+.nav-caret[aria-expanded="true"] svg { transform:rotate(180deg); }
+.nav-menu { position:absolute; z-index:60; top:calc(100% + 8px); left:0; min-width:268px; display:flex; flex-direction:column; padding:6px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); }
+.nav-menu[hidden] { display:none; }
+.nav-menu-item { appearance:none; display:flex; align-items:center; justify-content:space-between; gap:18px; width:100%; height:38px; padding:0 12px; border:0; border-radius:8px; background:transparent; color:var(--text); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; white-space:nowrap; }
+.nav-menu-item:hover, .nav-menu-item:focus-visible { background:var(--surface-sunken); outline:none; }
+.nav-menu-item:focus-visible { box-shadow:inset 0 0 0 2px var(--accent); }
+.nav-menu-item.is-current { background:var(--accent-soft); color:var(--accent-hover); }
+.nav-menu-item kbd { font:inherit; font-size:11px; font-weight:600; color:var(--text-muted); }
 .view-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
 .view-header h2 { margin:0; font-size:19px; font-weight:800; color:var(--text); }
 

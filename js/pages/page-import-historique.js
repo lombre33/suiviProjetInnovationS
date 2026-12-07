@@ -2986,7 +2986,7 @@
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
     else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
-    else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); $('btn-projects')?.classList.add('active'); }
+    else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects')); }
     else if (button.id === 'ih-reload') load();
     else if (button.id === 'ih-tools-btn') {
       state.tools = !state.tools;
@@ -3095,7 +3095,7 @@
     wire(); ensureFileInput(); ensureDetailInput();
     if (global.SuiviApp && typeof global.SuiviApp.showView === 'function') global.SuiviApp.showView('view-import-historique');
     else { document.querySelectorAll('.view').forEach(view => view.classList.add('hidden')); $('view-import-historique')?.classList.remove('hidden'); }
-    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard')); // l'import fait partie du Dashboard (menu ▾ de l'onglet) : l'onglet reste allumé
     await load();
   }
 

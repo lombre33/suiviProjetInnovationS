@@ -774,6 +774,28 @@
       });
     });
 
+    it('en attendant, une entrée du menu sous Dashboard (import, contrôle de gestion) est mise de côté puis rejouée, comme les onglets (07/12/2026)', async function () {
+      await prepared(async () => {
+        const undelay = delayRest(120);
+        const page = window.ImportHistoriquePage, original = page.open;
+        let opened = 0;
+        page.open = () => { opened += 1; return Promise.resolve(); };
+        try {
+          const started = window.SuiviApp.initializeApp();
+          await waitUntil(() => cardCount('#projects-kanban .project-card') > 0, 'cartes du Kanban');
+          const item = document.querySelector('#nav-dashboard-menu [data-nav-menu="import"]');
+          const caretClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+          document.getElementById('btn-dashboard-menu').dispatchEvent(caretClick);
+          assertFalse(caretClick.defaultPrevented, 'la flèche n\'est pas bloquée : le menu peut s\'ouvrir pendant la lecture');
+          item.click();
+          assertEqual(opened, 0, 'l\'import ne s\'ouvre pas avec des tables encore absentes');
+          assertIncludes(document.getElementById('app-loading').textContent, 'votre clic', 'le message explique l\'attente');
+          await started;
+          assertEqual(opened, 1, 'le clic mis de côté est rejoué : l\'import s\'ouvre une fois tout lu');
+        } finally { page.open = original; undelay(); window.NavMenu.close(); }
+      });
+    });
+
     it('en cas d\'échec du démarrage, plus rien n\'est bloqué : les clics repassent', async function () {
       await prepared(async () => {
         const original = window.loadTodoUserPreferences;
