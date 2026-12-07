@@ -39,6 +39,11 @@ button,input,select,textarea { font:inherit; }
 .header { display:flex; justify-content:space-between; align-items:center; gap:24px; background:var(--surface); color:var(--text); padding:0 24px; height:62px; margin:-24px -24px 24px; border-bottom:1px solid var(--border); }
 .header h1 { display:flex; align-items:center; gap:10px; margin:0; font-size:15px; font-weight:800; color:var(--text); }
 .brand-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9px; background:var(--accent); color:#fff; font-size:13px; font-weight:800; flex:none; }
+.hist { display:flex; gap:2px; flex:none; margin:0 -12px 0 auto; padding:3px; border-radius:999px; background:var(--surface-sunken); } /* flèches précédent / suivant (js/core/nav-history.js) : collées à la barre, aucune ligne de plus */
+.hist-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; border-radius:999px; background:transparent; color:var(--text-muted); cursor:pointer; }
+.hist-btn:hover:not(:disabled) { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
+.hist-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.hist-btn:disabled { opacity:.4; cursor:default; }
 .nav { display:flex; gap:2px; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .nav-btn { background:transparent; border:none; color:var(--text-muted); padding:8px 15px; border-radius:999px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; }
 .nav-btn:hover { color:var(--text); }
