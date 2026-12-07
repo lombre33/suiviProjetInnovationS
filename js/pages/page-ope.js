@@ -410,8 +410,9 @@
     render();
   }
   async function undo() {
+    if (state.busy) return; // une écriture est en cours : l'action à annuler reste dans l'historique
     const last = state.hist.pop();
-    if (!last || state.busy) return;
+    if (!last) return;
     state.busy = true;
     try {
       if (last.kind === 'delete') {
