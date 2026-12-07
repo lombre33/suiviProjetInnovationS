@@ -84,7 +84,7 @@ function showLoadingIndicator(text) { const el = document.getElementById('app-lo
 // est mis de côté — ces écrans ont besoin de tables encore absentes — puis rejoué dès que tout est lu. Filtres et repli des
 // colonnes restent utilisables.
 const EARLY_TABLES = ['Projets', 'Annuaire', 'Programmes', 'Suivi_Instance'];
-const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion)
+const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], .hist-btn, #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion) ; .hist-btn : flèches précédent / suivant (elles rouvrent ces pages)
 let pendingClick = null;
 function loadingGuard(event) {
   if (dataComplete) return;
@@ -212,6 +212,7 @@ async function initializeApp() {
     window.CoreAccess?.mountUi(); // pastilles ⚠ du diagnostic d'accès : cachées tant que tout va bien (aucune ligne ajoutée)
     wireNewTabNav();
     window.SubNav?.wire(); // sous-header du Dashboard (import UB Invest, contrôle de gestion)
+    window.NavHistory?.wire(); // flèches précédent / suivant de l'en-tête
     // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
     const requestedView = window.NewTab ? window.NewTab.takeRequest() : '';
     const openedFromRequest = !!requestedView && openRequestedView(requestedView);
@@ -263,6 +264,7 @@ async function initializeApp() {
       if (!showedEarly) setupEventListeners();
       observeViewVisibility();
     }
+    window.NavHistory?.rebase(); // la page retenue du dernier passage est le point de départ de l'historique
     unlockDataComplete(); hideLoadingIndicator();
     mark('première page affichée'); window.PerfTrace?.logToConsole();
     window.CoreAccess?.flush(); // tables lues : les colonnes attendues, les références et les refus s'affichent (pastilles, infobulles)
