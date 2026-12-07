@@ -1,7 +1,7 @@
 /**
  * Non-regression suite : compléments de la modale projet (js/components/project-modal.js) sur les deux règles de la
  * convention de reversement livrées les 02 et 03/11/2026 — garde-fou « le Fonctionnement doit couvrir le montant
- * reversé » (bloquant) et rappel versement 70 % / 30 % au-delà de 20 000 € (non bloquant). suite-project-modal.js couvre
+ * reversé » (bloquant à la création seulement, orange en modification : suite-project-modal-edition-jamais-bloquante.js) et rappel versement 70 % / 30 % au-delà de 20 000 € (non bloquant). suite-project-modal.js couvre
  * les cas principaux ; ici les bornes et les cas limites : seuil strictement dépassé, remise à zéro en décochant, case
  * décochée, Fonctionnement cumulé sur plusieurs années, montants dans le message.
  */

@@ -248,10 +248,12 @@
   async function loadInstancesUserPreferences() {
     if (!global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
-      const prefsColumns = await D.prefsColumns();
-      await global.CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...prefsColumns]);
-      await global.CoreGrist.ensureColumns(PREFS_TABLE, prefsColumns);
-      await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
+      if (D.config.autoSchema) { // création suspendue (07/12/2026) : la page lit les préférences existantes, sans écrire de structure
+        const prefsColumns = await D.prefsColumns();
+        await global.CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...prefsColumns]);
+        await global.CoreGrist.ensureColumns(PREFS_TABLE, prefsColumns);
+        await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
+      }
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
       const cachedId = getCachedPrefsRowId();
       const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
@@ -2494,6 +2496,9 @@
   function writeEnd(V, time) {
     const dur = L.durationUntil(V.startMin, time);
     if (dur == null) { toast('La fin doit être après le début (' + L.hhmm(V.startMin) + ').', true); render(); return; }
+    // Création automatique des colonnes suspendue (07/12/2026) : sans la colonne, rien n'est écrit et on dit laquelle créer (Entier), plutôt qu'un refus de Grist.
+    const known = global.CoreGrist && global.CoreGrist.knownColumns ? global.CoreGrist.knownColumns('Suivi_Instance') : null;
+    if (known && !known.has('Duree_min')) { toast('Colonne « Duree_min » (type Entier) absente de la table Suivi_Instance : créez-la dans Grist pour enregistrer une heure de fin propre à la séance.', true); render(); return; }
     S.ui.menu = null;
     if (dur === L.seanceDuree(V.s, V.cfg)) { render(); return; }
     return write([upd('Suivi_Instance', V.s.id, { Duree_min: dur === (Number(V.cfg.duree) || 0) ? 0 : dur })]);
