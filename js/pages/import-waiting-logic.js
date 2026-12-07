@@ -107,7 +107,7 @@
       withAmounts: true, withTexts: true, withBailleur: true, grandsProgrammes: input.grandsProgrammes || [],
       seances: input.seances || [], instanceTypes: input.instanceTypes || [], withInstance: !!input.seances
     });
-    const matches = new Map(grouped.entries.map(entry => [entry.key, IH.matchEntry(entry, ctx)]));
+    const matches = IH.matchAll(grouped.entries, ctx);
     const draft = parseDraft(input.draftJson);
     const table = IH.buildTable({ entries: grouped.entries, matches, decisions: draft.decisions, edits: draft.edits, ctx, now: input.now || Date.now() });
     return { IH, ctx, versions, grouped, matches, draft, table };

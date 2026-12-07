@@ -717,6 +717,40 @@
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
   }
 
+  // Un projet de Grist ne se donne pas à deux dossiers de l'export sans qu'on le confirme (Antoine, 07/12/2026, point 14 : « un projet qui apparaît en triple » : le même projet de Grist, « NanoVectors », se
+  // retrouvait en face de trois dossiers d'UB Invest). Quand UN dossier retrouve le projet par son N° OPE (le lien le plus solide : la ligne OPE est dans ce projet) et que d'autres dossiers, de noms différents,
+  // ne le retrouvent que par un indice plus faible (N° de décision partagé, nom), ceux-là passent à « à confirmer » : « déjà retrouvé par … », avec le choix d'un autre projet ou d'une création. Rien n'est refusé :
+  // confirmer ce projet reste possible (un choix de la personne l'emporte, comme partout). Les dossiers retrouvés tous par N° OPE (un projet de Grist qui porte plusieurs OPE de l'export) ne sont pas touchés.
+  function matchAll(entries, ctx) {
+    const matches = new Map(entries.map(entry => [entry.key, matchEntry(entry, ctx)]));
+    const claims = new Map();
+    entries.forEach(entry => {
+      const match = matches.get(entry.key);
+      if (!match || match.projectId == null || (match.status !== 'sure' && match.status !== 'maybe')) return;
+      if (!claims.has(match.projectId)) claims.set(match.projectId, []);
+      claims.get(match.projectId).push({ entry, match });
+    });
+    claims.forEach((list, projectId) => {
+      if (list.length < 2) return;
+      const owners = list.filter(item => item.match.rung === 1 && item.match.status === 'sure');
+      if (owners.length !== 1) return;
+      const owner = owners[0], project = ctx.projects.find(p => p.id === projectId);
+      if (!project) return;
+      list.forEach(item => {
+        if (item === owner || item.match.rung < 2 || normalize(item.entry.name) === normalize(owner.entry.name)) return;
+        const name = normalize(item.entry.name);
+        const others = ctx.projects.filter(p => p.id !== projectId).map(p => Object.assign({ project: p }, nameScore(name, p))).filter(c => c.score >= MIN_CANDIDATE).sort((a, b) => b.score - a.score).slice(0, 2)
+          .map(c => candidateOf(c.project, Math.round(c.score * 100) / 100, c.why));
+        matches.set(item.entry.key, Object.assign({}, item.match, {
+          status: 'maybe', claimedBy: { key: owner.entry.key, name: owner.entry.name, reason: owner.match.reason },
+          candidates: [candidateOf(project, item.match.candidates && item.match.candidates[0] ? item.match.candidates[0].score : 1, 'déjà retrouvé par un autre dossier')].concat(others),
+          reason: `Déjà pris par « ${owner.entry.name} » : ${owner.match.reason}`
+        }));
+      });
+    });
+    return matches;
+  }
+
   // Un libellé de l'export (programme, structure) retrouvé dans une liste de Grist : `exact` quand l'égalité tient (sans accents ni
   // majuscules), sinon `suggestion` quand un libellé est très proche (à relire), sinon rien.
   // 30/11/2026 (Antoine : « la suggestion n'est pas en haut ») : « Nouveaux espaces d'apprentissage (ex Salles de créativité) » (export) et « … (NEA) » (Grist)
@@ -2074,7 +2108,7 @@
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
-    latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
+    latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport

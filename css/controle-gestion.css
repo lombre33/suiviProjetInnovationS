@@ -91,6 +91,8 @@
 .cg-tbl { overflow-x:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-card); }
 .cg-tbl > table { width:100%; min-width:1020px; border-collapse:collapse; } /* enfants directs : la ligne d'import prêtée au détail (.cg-embed) garde son propre tableau */
 .cg-tbl > table > thead > tr > th, .cg-tbl .cg-mini th { padding:8px 10px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:var(--text-faint); text-align:left; white-space:nowrap; }
+/* Un en-tête de colonne du tableau à deux côtés passe à la ligne plutôt que d'être coupé (colonnes de largeur fixe, police de repli plus large). */
+.cg-split > thead > tr > th { white-space:normal; overflow-wrap:anywhere; line-height:1.3; }
 .cg-tbl th.is-g { text-align:center; border-bottom:0; padding-bottom:2px; }
 .cg-tbl th.is-cmp { color:var(--accent-hover); background:var(--accent-soft); border-radius:8px 8px 0 0; }
 .cg-tbl th.is-one { color:var(--text-muted); background:var(--surface-sunken); border-radius:8px 8px 0 0; }
@@ -144,7 +146,8 @@
 .cg-tbl tr.cg-prog { cursor:pointer; }
 .cg-split tr.cg-prog > td.cg-pgc { overflow:hidden; }
 .cg-split .cg-pgl { display:flex; align-items:center; gap:8px; min-width:0; }
-.cg-split .cg-pgn { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* Le nom du programme, son écart et ses compteurs passent à la ligne quand la place manque (police de repli plus large, bouton « Renommer en … » long) : jamais coupés d'une ellipse. */
+.cg-split .cg-pgn { flex:1 1 auto; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
 .cg-split .cg-pf { flex:0 0 auto; white-space:nowrap; }
 .cg-tbl tr.cg-prog:hover td { background:var(--border); }
 .cg-prog[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }

@@ -320,7 +320,7 @@
     state.issues = L.checkLines(state.lines);
     const grouped = L.groupProjects(state.lines, state.issues);
     state.entries = grouped.entries; state.orphans = grouped.orphans;
-    state.matches = new Map(state.entries.map(entry => [entry.key, L.matchEntry(entry, state.ctx)]));
+    state.matches = L.matchAll(state.entries, state.ctx);
     state.totals = L.checkTotals(state.lines, state.entries, state.detail);
     recompute();
   }

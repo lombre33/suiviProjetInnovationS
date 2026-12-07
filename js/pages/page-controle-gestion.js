@@ -452,7 +452,7 @@
     renderStructureTable();
   }
   function sTableHtml(model, tree) {
-    const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:19%"><col style="width:8%"><col style="width:20.5%"></colgroup>'
+    const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:21%"><col style="width:8%"><col style="width:18.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
       + '<tr><th>Projet · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th>Projet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map(group => {

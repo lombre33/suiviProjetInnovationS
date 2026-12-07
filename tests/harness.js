@@ -15,11 +15,13 @@
   const suites = [];
   let currentSuite = null;
 
+  // Un `describe` dans un `describe` est une suite de plus ; à sa fermeture on revient à la suite parente, sinon les `it` qui suivent le bloc imbriqué lèvent
+  // « called outside describe() » et, avec eux, tout ce qui suit dans le fichier n'est jamais enregistré (7 tests de suite-structure-compare ne tournaient plus depuis f730463).
   global.describe = function (name, fn) {
+    const parent = currentSuite;
     currentSuite = { name, tests: [] };
     suites.push(currentSuite);
-    fn();
-    currentSuite = null;
+    try { fn(); } finally { currentSuite = parent; }
   };
 
   global.it = function (name, fn) {
