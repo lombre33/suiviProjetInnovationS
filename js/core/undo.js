@@ -551,7 +551,7 @@
     const k = String(event.key || '').toLowerCase();
     const direction = k === 'z' ? (event.shiftKey ? 'redo' : 'undo') : (k === 'y' && !event.shiftKey ? 'redo' : null);
     if (!direction) return;
-    if (typing(event.target) || modalOpen()) return;
+    if (typing(event.target) || typing(global.document.activeElement) || modalOpen()) return; // la touche part du champ qui a le curseur : un événement envoyé au document (tests, scripts) est jugé de même
     event.preventDefault();
     step(direction);
   }
