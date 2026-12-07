@@ -1967,6 +1967,93 @@
         unloadPage();
       });
 
+      // Point 21 (07/12/2026, Antoine : « J'ai une action ; je clique, je valide, je reviens à "Écrire 1 projet". Erreur silencieuse, aucun feedback. ») : le cycle « Écrire » depuis le contrôle, pour un dossier
+      // « inchangé » dont seule la description s'écrit : la bande et la barre disent « prêt » (jamais « à jour »), le retour de l'écriture se lit dans la ligne (succès, ou la raison exacte du refus de Grist),
+      // l'application relit Grist, et la bande, la barre et le bouton redisent l'état réel (rien de périmé comme « Écrire 1 projet »).
+      const deltaTables = () => ({
+        Import_Financements: ROWS().concat([exp(60, 'Projet Delta', 'OPE-DELTA', 'InnovationS', { Description_du_projet: 'Description nouvelle' })]),
+        Projets: PROJETS().concat([proj(9, 'Projet Delta', { Ligne_OPE: ['L', 30], Description_UB_Invest: 'Ancienne description' })]),
+        Lignes_OPE: withAmounts().concat([lg(30, 'OPE-DELTA', { Montant_attribue: 1000, Date_ouverture_OPE: UTC(2024, 1, 1) })])
+      });
+      const deltaBand = () => norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet delta"] .cg-impbar').textContent);
+      const deltaNote = () => norm(slotOf('projet delta').querySelector('.ih-actions-bar .ih-note').textContent);
+      const deltaStrip = () => { const slot = slotOf('projet delta'); return slot ? slot.querySelector('.ih-embed-result') : null; };
+      const deltaButton = () => norm(slotOf('projet delta').querySelector('#ih-write-open').textContent);
+      const openDelta = async () => {
+        window.ImportHistoriquePage.resetState(); // le retour d'une écriture d'un test précédent ne doit pas être lu comme celui-ci
+        await loadPage(deltaTables(), { embed: true, schema: true });
+        toStructureOpen();
+        click(srow('projet delta'));
+        click(byId('cg-stbl').querySelector('[data-cg-sembed="projet delta"]'));
+        await embedded('projet delta');
+      };
+      const writeDelta = () => {
+        click(slotOf('projet delta').querySelector('#ih-write-open'));
+        const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+        click(byId('ih-write'));
+      };
+      const descriptionOf = async () => (await window.CoreGrist.getTable('Projets')).find(item => item.id === 9).Description_UB_Invest;
+
+      it('cycle « Écrire depuis le contrôle → retour visible et état cohérent » : un dossier inchangé dont seule la description s\'écrit est dit prêt, l\'écriture dit ce qui s\'est passé, la bande et la barre redisent « à jour »', async function () {
+        await openDelta();
+        const page = window.ImportHistoriquePage, delta = page.state.table.rows.find(row => row.entry.name === 'Projet Delta');
+        assertEqual(delta.state, 'same', 'aucune case du tableau d\'import ne change');
+        assertIncludes(delta.writes.join('|'), 'Description UB Invest', '« Écrire » écrit sa description');
+        assertIncludes(deltaBand(), 'Prêt à écrire', 'la bande « Dans l\'import » : prêt, pas « à jour » : ' + deltaBand());
+        assertIncludes(deltaBand(), 'Description UB Invest'); assertFalse(deltaBand().includes('rien à écrire'), deltaBand());
+        assertIncludes(deltaNote(), 'Prêt'); assertFalse(deltaNote().includes('À jour'), deltaNote());
+        assertEqual(deltaButton(), `Écrire ${page.state.table.toWrite} projets…`, 'le bouton compte les projets que « Écrire » touche');
+        assertEqual(deltaStrip(), null, 'aucun retour tant que rien n\'est écrit');
+        // Comme dans l'application : « project-created » relit les tables, puis le dit.
+        let refreshed = 0;
+        const count = () => { refreshed += 1; };
+        window.addEventListener('tables-refreshed', count);
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        try {
+          writeDelta();
+          await waitFor(() => !!deltaStrip(), 'retour de l\'écriture');
+          await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
+          await embedded('projet delta');
+          await waitFor(() => !!deltaStrip() && /^À jour/.test(deltaNote()), 'ligne redessinée après la relecture');
+        } finally {
+          window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+          window.removeEventListener('tables-refreshed', count);
+        }
+        const line = norm(deltaStrip().textContent);
+        assertFalse(deltaStrip().classList.contains('is-error') || deltaStrip().classList.contains('is-warn'), 'vert : ' + line);
+        assertTrue(/✓ \d+ projets? écrits? dans Grist à \d{2}:\d{2}/.test(line), 'le retour reste lisible après la relecture de l\'application : ' + line);
+        assertIncludes(line, 'relu :');
+        assertEqual(await descriptionOf(), 'Description nouvelle', 'Grist a la description');
+        assertIncludes(deltaBand(), 'À jour dans l\'import'); assertIncludes(deltaBand(), 'rien à écrire');
+        assertEqual(deltaNote(), 'À jour : rien à écrire pour ce dossier.');
+        assertEqual(deltaButton(), 'Rien à écrire', 'plus d\'« Écrire N projets » périmé');
+        unloadPage();
+      });
+
+      it('cycle « Écrire depuis le contrôle → retour visible et état cohérent » : Grist refuse l\'écriture, la ligne dit la raison exacte (rouge), la bande et la barre restent « prêt », un nouvel essai passe', async function () {
+        await openDelta();
+        const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Description_UB_Invest non écrivable : c\'est une formule';
+        api.applyUserActions = function (actions, ...rest) {
+          if (actions.some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets' && action[3] && 'Description_UB_Invest' in action[3])) return Promise.reject(new Error(reason));
+          return original.call(api, actions, ...rest);
+        };
+        try {
+          writeDelta();
+          await waitFor(() => !!deltaStrip() && !!window.ImportHistoriquePage.state.bilan && !window.ImportHistoriquePage.state.writing, 'retour du refus');
+        } finally { api.applyUserActions = original; }
+        const line = norm(deltaStrip().textContent);
+        assertTrue(deltaStrip().classList.contains('is-error'), 'rouge : ' + line);
+        assertIncludes(line, '✕'); assertIncludes(line, 'colonne Description_UB_Invest non écrivable', 'la raison exacte : ' + line);
+        assertEqual(await descriptionOf(), 'Ancienne description', 'rien n\'a été écrit');
+        assertIncludes(deltaBand(), 'Prêt à écrire'); assertIncludes(deltaNote(), 'Prêt');
+        assertTrue(/^Écrire \d+ projets…$/.test(deltaButton()), 'il reste à écrire : ' + deltaButton());
+        writeDelta();
+        await waitFor(() => !!deltaStrip() && !deltaStrip().classList.contains('is-error') && !window.ImportHistoriquePage.state.writing, 'le nouvel essai passe');
+        assertTrue(/✓ \d+ projets? écrits?/.test(norm(deltaStrip().textContent)), norm(deltaStrip().textContent));
+        assertEqual(await descriptionOf(), 'Description nouvelle');
+        unloadPage();
+      });
+
       // Le cycle complet (Antoine, 07/12/2026 : « tant qu'à faire des tests un peu plus généralistes pour éviter les allers-retours ») : on écrit depuis le contrôle, l'application relit Grist, la comparaison se
       // recalcule : plus aucun écart corrigé ne doit rester affiché, ni côté Dashboard ni côté UB Invest, ni sur la ligne du projet ni sur celle du programme.
       const gapsOf = model => model.programmes.flatMap(group => group.projects.map(node => ({
