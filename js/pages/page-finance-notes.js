@@ -4,7 +4,7 @@
  * Demande d'Antoine (07/12/2026) : « un nouvel onglet Plan d'engagement dans Finance, un filtre par année, forcément InnovationS ; pour l'instant juste un champ
  * texte ; créer les tables et colonnes qui vont bien. Et un onglet RH, rien d'autre qu'un champ texte. » Chantier secondaire : rien ici ne touche aux autres pages.
  *
- *  - Plan d'engagement : une bande (années 2023-2029 + financeur) et une carte avec UN champ texte par année (table `Plan_engagement`, une ligne par année).
+ *  - Plan d'engagement : une bande (années 2022-2030 + financeur) et une carte avec UN champ texte par année (table `Plan_engagement`, une ligne par année).
  *    Le financeur est FIXÉ sur InnovationS : la bascule (la même que celle du Dashboard) est montrée, ses deux autres choix ne répondent pas, une bulle « ? » dit pourquoi.
  *    Le choix de financeur du Dashboard n'est ni lu ni modifié ici. L'année choisie est retenue par utilisateur (`Preferences_Widget.Plan_engagement_annee`).
  *  - RH : une carte avec UN champ texte (table `Suivi_RH`, une ligne).

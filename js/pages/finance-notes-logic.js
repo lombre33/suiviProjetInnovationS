@@ -11,7 +11,8 @@
 (function (global) {
   'use strict';
 
-  const YEARS = [2023, 2024, 2025, 2026, 2027, 2028, 2029];
+  // Les années du programme (2022 à 2030) : la liste partagée (js/core/program-years.js), la même que celle des puces du Dashboard.
+  const YEARS = global.CoreYears ? global.CoreYears.list() : [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
   const FINANCEUR = 'InnovationS';
   const SPECS = {
     plan: { table: 'Plan_engagement', columns: [{ id: 'Annee', type: 'Int' }, { id: 'Texte', type: 'Text' }] },
@@ -23,7 +24,7 @@
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : NaN; };
   const asYear = value => { const n = num(value); return Number.isInteger(n) && n >= 1900 && n <= 2200 ? n : null; };
 
-  // Les années proposées : 2023-2029 et toute autre année déjà écrite dans la table (jamais un texte caché derrière un bouton absent).
+  // Les années proposées : 2022-2030 et toute autre année déjà écrite dans la table (jamais un texte caché derrière un bouton absent).
   function yearsFor(rows) {
     const set = new Set(YEARS);
     (rows || []).forEach(row => { const year = asYear(row && row.Annee); if (year) set.add(year); });
