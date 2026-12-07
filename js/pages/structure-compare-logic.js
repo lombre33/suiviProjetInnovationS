@@ -68,6 +68,7 @@
     // Les noms que l'export donne à chaque programme, RETENUS (colonne Noms_UB_Invest de Grist, ou posés au brouillon). Une correspondance seulement déduite (« tous les projets retrouvés sont dans ce programme »)
     // n'est écrite nulle part : le nom diffère bel et bien dans Grist, c'est un écart à dire (Renommer / Garder), pas un nom retenu.
     const deducedAliases = new Set(((table.correspondances && table.correspondances.list) || []).filter(m => m.kind === 'prog' && m.source === 'deduit').map(m => `${m.targetId}|${m.n}`));
+    const aliasesOfProject = new Map(((table.ctx || ctx).projects || []).map(project => [project.id, project.aliasN || []])); // les noms que l'export donne à chaque projet, retenus (Garder)
     const aliasesOfProgramme = new Map(((table.ctx || ctx).programmeList || []).map(p => [p.id, (p.aliasN || []).filter(n => !deducedAliases.has(`${p.id}|${n}`))]));
 
     // --- Les projets de Grist, leurs familles et leurs lignes OPE ----------------------------------------------------------------------
@@ -270,7 +271,11 @@
       if (!node.project || node.status !== 'found') return;
       const raw = byId.get(Number(node.project.id)) || {}, exportName = IH.normalize(node.name);
       node.gristName = raw.nAcr || raw.nName || '';
-      if (exportName && node.gristName && exportName !== node.gristName) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
+      // Un acronyme volontairement différent, GARDÉ (Antoine, 07/12/2026 : « on garde, la ligne prend le nom Grist, sans alerte, et le nom UB Invest associé s'affiche en dessous ») : le nom de l'export est
+      // retenu dans Projets.Noms_UB_Invest. Ce n'est plus un écart ; `keptName` dit le nom d'UB Invest à montrer sous celui de Grist.
+      const kept = !!exportName && (aliasesOfProject.get(Number(node.project.id)) || []).includes(exportName);
+      node.keptName = kept && exportName !== node.gristName ? node.name : '';
+      if (exportName && node.gristName && exportName !== node.gristName && !kept) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
       node.opes.forEach(ope => {
         ope.amountGap = null;
         if (ope.state !== 'ok' || !ope.key || !ope.grist || Math.abs(ope.grist.att - ope.total) <= AMOUNT_TOLERANCE) return;
@@ -314,7 +319,8 @@
       // pas appliqué directement ? »). Déjà posé au brouillon (cellule Programme de l'import) : le bouton ne fait que l'appliquer.
       // Deux boutons quand le nom de l'export n'est pas déjà un nom de Grist à la casse près (`keepable`) : « Renommer en « export » » (tout de suite) ou « Garder « nom de Grist » » (la correspondance
       // « export = Grist » est retenue dans la colonne Noms_UB_Invest de Programmes, tout de suite aussi : les prochains imports ne reposent plus la question). « À la main » seulement sans aucun bouton possible.
-      const aliasKey = to => (global.ImportCorrespondances ? global.ImportCorrespondances.overrideKey('prog', IH.normalize(to)) : `alias|prog|${IH.normalize(to)}`);
+      const aliasKeyOf = (kind, to) => (global.ImportCorrespondances ? global.ImportCorrespondances.overrideKey(kind, IH.normalize(to)) : `alias|${kind}|${IH.normalize(to)}`);
+      const aliasKey = to => aliasKeyOf('prog', to);
       const renameFix = (from, to, programmeId, planned, how, keepable) => {
         const can = ctx.canRename !== false && !!programmeId;
         const act = { act: 'rename', immediate: true, now: 'rename', applyOnly: !!planned, label: planned ? 'Appliquer le renommage' : `Renommer en « ${to} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
@@ -340,7 +346,10 @@
         const alike = node.nameGap.identical.length, take = IH.normalize(node.acrValue) === IH.normalize(node.name);
         add('nom', 'choice', alike ? `Distinguer : « ${node.nameGap.e} » comme acronyme` : `Prendre « ${node.nameGap.e} » comme acronyme`,
           `Dans l'import : la case « Acronyme » de ce dossier, puis « Écrire ». Tant que l'acronyme de Grist n'est pas le nom de l'export, le dossier n'est jamais « conforme ».${alike ? ` Le même acronyme sert à ${alike} autre${alike > 1 ? 's' : ''} projet${alike > 1 ? 's' : ''} de Grist : ce ne sont pas des doublons, il faut les distinguer.` : ''}`,
-          '', [{ act: 'acronyme', label: `Acronyme : « ${node.nameGap.e} »`, change: { type: 'edit', id: `${node.key}|acr`, value: node.name } }], node.acrEdited && take ? `Acronyme « ${node.nameGap.e} » à écrire` : '');
+          '', [{ act: 'acronyme', label: `Acronyme : « ${node.nameGap.e} »`, change: { type: 'edit', id: `${node.key}|acr`, value: node.name } }]
+            // Deux gestes : prendre le nom de l'export comme acronyme, ou GARDER celui de Grist (la correspondance est retenue, plus d'alerte ; seulement quand l'acronyme est propre à ce projet).
+            .concat(!alike && !take ? [{ act: 'keep', immediate: true, now: 'keep', kind: 'proj', projectId: Number(node.project.id), exportName: node.name, label: `Garder « ${node.project.label} »`, change: { type: 'edit', id: aliasKeyOf('proj', node.name), value: String(node.project.id) } }] : []),
+          node.acrEdited && take ? `Acronyme « ${node.nameGap.e} » à écrire` : '');
       }
       node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
       const matched = node.status === 'found';

@@ -373,8 +373,10 @@
     const lines = node.opes.reduce((sum, ope) => sum + ope.lines.length, 0), codes = node.opes.filter(ope => ope.key).length;
     const pill = node.status === 'found' ? '' : `<span class="cg-pill ${ST_PILL[node.status]}">${esc(node.statusLabel)}</span> `;
     const more = node.family.length > 1 ? ` <span class="cg-none" title="${esc(node.family.slice(1).map(item => item.label).join(', '))}">+${node.family.length - 1} rattachée${node.family.length > 2 ? 's' : ''}</span>` : '';
+    // Un acronyme GARDÉ (« volontairement différent », Antoine 07/12/2026) : pas d'alerte, le nom de Grist reste, et le nom que l'export lui donne est dit en petit dessous, en gris.
+    const kept = node.keptName ? `<small class="cg-kept" title="Nom que l'export UB Invest donne à ce projet : correspondance retenue, ce n'est pas un écart. Elle se retire dans l'import, fenêtre « Correspondances ».">UB Invest : « ${esc(node.keptName)} »</small>` : '';
     const left = node.project
-      ? `${pill}<b>${projectRef(node.project)}</b>${more}`
+      ? `${pill}<b>${projectRef(node.project)}</b>${more}${kept}`
       : `${pill}${node.candidates.length ? `<small>${node.candidates.map(item => projectRef(item)).join(' · ')}</small>` : ''}`;
     // Le titre de l'export ouvre le projet de Grist qui lui correspond ; sans projet trouvé, le dossier dans l'import.
     const title = node.project ? refBtn(node.name, `data-cg-project="${esc(node.project.id)}"`, 'Ouvrir la fiche du projet de Grist') : refBtn(node.name, `data-cg-simport="${esc(node.key)}"`, 'Ce projet n\'est pas encore dans Grist : ouvre son dossier dans l\'import');
@@ -672,7 +674,7 @@
       if (!placed) outcome = { ok: false, message: 'Le renommage n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.' };
       else {
         clearTimeout(awaitingTables); awaitingTables = setTimeout(() => { awaitingTables = null; }, 8000); // pas de redessin sur d'anciennes données pendant la relecture
-        outcome = keep ? await page.keepProgrammeNow(act.programmeId, act.exportName) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : await page.renameProgrammeNow(act.change.programmeId)));
+        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : await page.renameProgrammeNow(act.change.programmeId)));
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }

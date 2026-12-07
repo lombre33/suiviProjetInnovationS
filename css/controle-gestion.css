@@ -111,6 +111,8 @@
 .cg-main[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
 .cg-proj { min-width:200px; }
 .cg-proj small { display:block; color:var(--text-muted); font-size:11.5px; }
+/* Acronyme gardé : le nom d'UB Invest associé, en gris sous le nom de Grist (jamais d'orange : ce n'est pas un écart). */
+.cg-proj small.cg-kept { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.3; }
 .cg-none { color:var(--text-faint); }
 .cg-ecart { font-weight:800; }
 .cg-ecart.is-diff { color:var(--warning); } .cg-ecart.is-ok { color:var(--text-muted); font-weight:700; }

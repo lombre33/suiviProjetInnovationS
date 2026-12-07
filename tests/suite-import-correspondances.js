@@ -247,6 +247,47 @@
     });
   });
 
+  // 07/12/2026 (Antoine : « un acronyme volontairement différent du nom d'UB Invest : on garde ») : le nom que l'export donne à un projet se retient dans Projets.Noms_UB_Invest, par « Garder » dans le contrôle de gestion.
+  describe('Import — correspondances retenues : projet (acronyme gardé)', function () {
+    const PROJETS = (alias) => [{ id: 11, Acronyme: 'Chargés de projets', Projet: 'Titre de Grist', Programme: 1, Noms_UB_Invest: alias == null ? '' : alias }];
+    const GARDER = new Map([['alias|proj|projet un', '11']]);
+
+    it('la clé « alias|proj|<nom> » écrit UNE mise à jour de Projets.Noms_UB_Invest (valeur d\'avant gardée pour annuler) et dit que la colonne est à créer', function () {
+      const { table } = build({ projets: PROJETS(''), edits: GARDER });
+      const ops = aliasOps(table).filter(op => op.table === 'Projets');
+      assertEqual(ops.length, 1);
+      assertDeepEqual([ops[0].kind, ops[0].id, ops[0].fields, ops[0].before], ['update', 11, { Noms_UB_Invest: 'Projet Un' }, { Noms_UB_Invest: '' }]);
+      assertTrue(table.plan.neededAliases.includes('Projets'), 'la colonne est créée avant d\'écrire');
+      const kept = table.correspondances.list.find(item => item.kind === 'proj');
+      assertDeepEqual([kept.n, kept.targetLabel, kept.kindLabel, kept.source, kept.pendingWrite], ['projet un', 'Chargés de projets', 'Projet', 'modifie', true]);
+    });
+
+    it('un nom déjà retenu dans Grist s\'ajoute aux autres sans rien réécrire ; il est reconnu sur le projet (aliasN) ; l\'oublier (fenêtre « Correspondances ») le retire', function () {
+      const kept = build({ projets: PROJETS('Projet Un ; Autre nom') });
+      assertDeepEqual(kept.table.ctx.projects[0].aliasN, ['projet un', 'autre nom']);
+      assertEqual(aliasOps(kept.table).length, 0, 'déjà dans la colonne : rien à écrire');
+      const forgotten = build({ projets: PROJETS('Projet Un ; Autre nom'), edits: new Map([['alias|proj|projet un', C().FORGET]]) });
+      assertDeepEqual(forgotten.table.ctx.projects[0].aliasN, ['autre nom'], 'un nom oublié disparaît des listes');
+      const op = aliasOps(forgotten.table).find(item => item.table === 'Projets');
+      assertDeepEqual(op.fields, { Noms_UB_Invest: 'Autre nom' });
+    });
+
+    it('l\'acronyme du projet n\'est jamais une correspondance (il est déjà son nom) ; le TITRE complet peut l\'être : UB Invest nomme les projets par leur titre, l\'acronyme court de Grist est voulu ; un projet inconnu non plus', function () {
+      const own = build({ projets: PROJETS(''), edits: new Map([['alias|proj|charges de projets', '11']]) });
+      assertEqual(aliasOps(own.table).filter(op => op.table === 'Projets').length, 0, 'l\'acronyme lui-même');
+      const title = build({ projets: PROJETS(''), edits: new Map([['alias|proj|titre de grist', '11']]) });
+      assertEqual(aliasOps(title.table).filter(op => op.table === 'Projets').length, 1, 'le titre complet de Grist, retenu face à un acronyme court');
+      const missing = build({ projets: PROJETS(''), edits: new Map([['alias|proj|projet un', '999']]) });
+      assertEqual(aliasOps(missing.table).filter(op => op.table === 'Projets').length, 0);
+    });
+
+    it('le nom retenu fait retrouver le projet par son nom d\'export, comme son acronyme', function () {
+      const { matches, entries } = build({ projets: PROJETS('Projet Un'), lignes: [] });
+      const one = entries.find(entry => entry.name === 'Projet Un'), match = matches.get(one.key);
+      assertEqual(match.projectId, 11, 'le projet qui porte ce nom d\'UB Invest : ' + JSON.stringify({ status: match.status, id: match.projectId }));
+    });
+  });
+
   describe('Import — correspondances retenues : la page', function () {
     const byId = id => document.getElementById(id);
     const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));

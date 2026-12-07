@@ -539,6 +539,8 @@
       return {
         id: Number(project.id), name, acronyme, label: acronyme || name || `Projet #${project.id}`,
         nName: normalize(name), nAcr: isGenericAcronym(acronyme) ? '' : normalize(acronyme),
+        // Les noms que l'export donne à ce projet, RETENUS (Antoine, 07/12/2026 : « Garder » un acronyme volontairement différent) : colonne Noms_UB_Invest de Projets.
+        ...aliasFields(project),
         type: text(project.Type_projet), typeTag: typeTag(project.Type_projet), derived: isDerivedType(project.Type_projet),
         parentId: isEmptyRef(project[PARENT_COLUMN]) || Array.isArray(project[PARENT_COLUMN]) ? 0 : Number(project[PARENT_COLUMN]) || 0, // « rattaché à » (04/12/2026) : le projet de Grist dont celui-ci est une ligne de plus
         decisionText: opeKey(`${text(project.numero_descisions_OLD)} ${text(project.prolongation_numeroDecisionInitial)}`)
@@ -600,6 +602,7 @@
   function nameScore(name, project) {
     let score = 0, why = '';
     if (project.nName) { const s = name === project.nName ? 1 : diceNames(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même titre complet' : 'titre complet proche'; } }
+    if (name && (project.aliasN || []).includes(name)) { score = 1; why = 'nom UB Invest retenu'; } // correspondance retenue : ce nom d'export EST ce projet
     if (project.nAcr) {
       const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
       const s = name === project.nAcr ? 1 : (whole ? 0.9 : diceNames(name, project.nAcr));
@@ -738,7 +741,7 @@
       if (list.length < 2) return;
       const project = ctx.projects.find(p => p.id === projectId);
       if (!project) return;
-      const ownName = item => { const n = normalize(item.entry.name); return !!n && (n === project.nName || (!!project.nAcr && n === project.nAcr)); };
+      const ownName = item => { const n = normalize(item.entry.name); return !!n && (n === project.nName || (!!project.nAcr && n === project.nAcr) || (project.aliasN || []).includes(n)); };
       const named = list.filter(ownName), byOpe = list.filter(item => item.match.rung === 1 && item.match.status === 'sure');
       let owner, downgrade;
       if (named.length) { owner = named[0]; downgrade = item => !ownName(item); }
