@@ -123,7 +123,13 @@
   // Tolérant (04/12/2026, demande d'Antoine : les chargées de programme n'avaient pas accès à la relecture des notifications) : un refus de Grist sur UNE table ou UNE colonne
   // (compte sans droit de structure, table cachée par une règle d'accès : elle n'est alors pas listée et la création est tentée puis refusée) ne bloque plus toute la page.
   // Chaque refus est rendu dans `issues` ({ table, step, err }) ; la page dit, étape par étape, ce qui manque (voir unreadableTables).
-  async function ensureSchema() {
+  // CRÉATION AUTOMATIQUE SUSPENDUE (07/12/2026, urgence : Grist a affiché « Error accessing document [MetaTableModel: tableData not yet loaded] » juste après la création de
+  // Suivi_Instance.Duree_min à l'ouverture d'Instances). Tant que la cause n'est pas comprise, ouvrir la page n'ajoute NI table NI colonne NI conversion (aucune écriture de structure) :
+  // la page lit ce qui existe et fonctionne sans les colonnes absentes. `ensureSchema({ force: true })` reste la porte d'entrée d'une création VOULUE (bouton, plus tard).
+  const DEFAULT_AUTO_SCHEMA = false;
+  const config = { autoSchema: DEFAULT_AUTO_SCHEMA };
+  async function ensureSchema(opts) {
+    if (!config.autoSchema && !(opts && opts.force)) return { models: { converted: [], blocked: [] }, issues: [], skipped: true };
     const api = global.CoreGrist, issues = [];
     const attempt = async (table, step, run, fallback) => { try { return await run(); } catch (err) { issues.push({ table, step, err }); return fallback; } };
     const hasProgrammes = await api.tableExists(PROG_TABLE);
@@ -460,7 +466,7 @@
   global.InstancesData = {
     PROG_TABLE, PROG_COL,
     INSTANCES_COLUMNS, instancesColumns, MODEL_COLUMN_IDS, MODELS_TABLES, SEANCE_COLUMNS, PREFS_COLUMNS, prefsColumns, convertPrefs, NEW_TABLES, READ_TABLES, modelWriteValue, matchModel, findModelsTable, convertModelColumns,
-    ensureSchema, fetchAll, unreadableTables, PAGE_TABLES, createStore, buildModel, refId, refList, toList, text
+    ensureSchema, config, DEFAULT_AUTO_SCHEMA, fetchAll, unreadableTables, PAGE_TABLES, createStore, buildModel, refId, refList, toList, text
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.InstancesData;
 })(typeof window !== 'undefined' ? window : globalThis);

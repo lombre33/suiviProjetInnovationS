@@ -14,6 +14,8 @@
   'use strict';
 
   const L = window.InstancesLogic;
+  // Création automatique des tables/colonnes suspendue en production (07/12/2026, voir instances-data.js) : les tests de la création l'activent ; suite-instances-schema-gel.js vérifie le gel.
+  window.InstancesData.config.autoSchema = true;
   const TODAY = '2026-11-09';
   const gd = iso => Math.floor(Date.parse(iso + 'T00:00:00Z') / 1000);
 
