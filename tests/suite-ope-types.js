@@ -489,7 +489,12 @@
   describe('Page OPE — mise en page à 1 100 px : rien ne déborde, rien ne se chevauche', function () {
     const LONG = 'Plateforme mutualisée d\'observation et de suivi de la santé des sols agricoles en zone méditerranéenne';
     it('le tableau tient dans sa carte, chaque cellule reste dans sa colonne (les trois types ne mordent pas sur le motif), la barre de filtres tient sur une ligne', async function () {
-      await loadPage({ Projets: LOGIC_PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Projet: LONG, Acronyme: LONG }) : item)) });
+      // Des N° OPE réels sans espace, de 22 à 40 caractères (cas d'Antoine, 07/12 : « OPE-2026-ProspectivepartenarialLabComUp » mordait sur le nom du projet).
+      const LONG_CODES = ['OPE-2026-24hInnovation', 'OPE-2026-ProspectivepartenarialLabComUp', 'OPE-2026-0123456789012345678901234567'];
+      await loadPage({
+        Projets: LOGIC_PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Projet: LONG, Acronyme: LONG }) : item)),
+        Lignes_OPE: PAGE_LIGNES().concat(LONG_CODES.map((code, i) => ligne(40 + i, code)))
+      });
       await atWidth1100(async () => {
         click(chip('all'));
         click(rowEl('OPE-POOL').querySelector('[data-opg-toggle]'));
