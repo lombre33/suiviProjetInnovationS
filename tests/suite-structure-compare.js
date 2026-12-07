@@ -900,6 +900,37 @@
         unloadPage();
       });
 
+      it('après une écriture réussie depuis la ligne, l\'application relit Grist et la comparaison se recalcule d\'elle-même (manquants, compteurs, bande) : plus besoin de recharger', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        const missing = () => Number(sChip('finMissing').querySelector('b').textContent);
+        const before = missing();
+        assertTrue(before > 0, 'des financements manquent avant l\'écriture (OPE-GAMMA2 est à créer)');
+        // Comme dans l'application : « project-created » relit les tables, puis le dit.
+        let refreshed = 0;
+        const count = () => { refreshed += 1; };
+        // Une relecture lente (plus d'1,5 s : tables nombreuses, réseau) : le recalcul attend la fin de la relecture au lieu de tomber sur les anciennes données.
+        const grist = window.CoreGrist, realLoad = grist.loadAllTables;
+        grist.loadAllTables = async function () { await new Promise(resolve => setTimeout(resolve, 1500)); return realLoad.apply(this, arguments); };
+        window.addEventListener('tables-refreshed', count);
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        try {
+          writeFromBar();
+          await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+          await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
+          await waitFor(() => missing() < before, 'comparaison recalculée sur les données relues', 3000);
+        } finally {
+          window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+          window.removeEventListener('tables-refreshed', count);
+          grist.loadAllTables = realLoad;
+        }
+        assertTrue(missing() < before, 'moins de financements manquants une fois l\'OPE créée : ' + before + ' → ' + missing());
+        unloadPage();
+      });
+
       it('le retour d\'une écriture ne suit pas sous un autre dossier ; une relecture en cours est attendue, pas doublée', async function () {
         await loadPage(undefined, { embed: true });
         toStructureOpen();
