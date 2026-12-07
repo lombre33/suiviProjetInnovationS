@@ -2918,23 +2918,31 @@
   // Retient TOUT DE SUITE une correspondance de programme « nom de l'export = programme de Grist » (Contrôle de gestion, 07/12/2026 : « Garder « SPARK-Bordeaux » ») : le choix est déjà au brouillon
   // (clé `alias|prog|<nom>`), seule la mise à jour de la colonne Noms_UB_Invest de ce programme est écrite (colonne créée au besoin), avec le journal et le lot annulable de « Écrire ».
   async function keepProgrammeNow(programmeId, exportName) {
-    const id = Number(programmeId), key = global.ImportCorrespondances.overrideKey('prog', L.normalize(exportName)), t = state.table;
-    const op = t && t.correspondances ? t.correspondances.ops.find(item => item.table === 'Programmes' && item.id === id) : null;
+    return keepNow({ table: 'Programmes', kind: 'prog', what: 'correspondance de programme', none: 'Aucune correspondance à retenir pour ce programme.' }, programmeId, exportName, id => ((state.table.ctx.programmeList.find(item => item.id === id) || {}).label || id));
+  }
+  // Retient TOUT DE SUITE le nom que l'export donne à un projet dont l'acronyme est volontairement différent (Contrôle de gestion, 07/12/2026, Antoine : « on garde : la ligne prend le nom Grist, sans alerte,
+  // et le nom UB Invest associé s'affiche en dessous »). Même chemin que pour un programme : la colonne Noms_UB_Invest de Projets (créée au besoin), journal et lot annulable.
+  async function keepProjectNow(projectId, exportName) {
+    return keepNow({ table: 'Projets', kind: 'proj', what: 'correspondance de projet', none: 'Aucune correspondance à retenir pour ce projet.' }, projectId, exportName, id => ((state.table.ctx.projects.find(item => item.id === id) || {}).label || id));
+  }
+  async function keepNow(nature, targetId, exportName, labelOf) {
+    const id = Number(targetId), key = global.ImportCorrespondances.overrideKey(nature.kind, L.normalize(exportName)), t = state.table;
+    const op = t && t.correspondances ? t.correspondances.ops.find(item => item.table === nature.table && item.id === id) : null;
     if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
-    if (!op) return { ok: false, message: 'Aucune correspondance à retenir pour ce programme.' };
+    if (!op) return { ok: false, message: nature.none };
     state.writing = true;
     let result = null, failure = '';
     try {
       await ensureJournal();
-      await ensureAliasColumns({ neededAliases: ['Programmes'] });
+      await ensureAliasColumns({ neededAliases: [nature.table] });
       result = await L.execute({ phase0: [], phase1: [op], phase2: [] }, io());
-      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'correspondance de programme', table: 'Programmes' });
-    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'correspondance de programme', table: 'Programmes' }); }
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: nature.what, table: nature.table });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: nature.what, table: nature.table }); }
     state.writing = false;
     if (failure) { state.result = { kind: 'error', message: 'Correspondance impossible : ' + failure }; render(); return { ok: false, message: failure }; }
     state.edits.delete(key); state.hist = histEmpty(); scheduleDraft(); await flushDraft();
-    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Programmes');
-    const message = `✓ Correspondance retenue : « ${exportName} » = « ${(t.ctx.programmeList.find(item => item.id === id) || {}).label || id} » (lot ${result.lot}, annulable dans l'import).`;
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable(nature.table);
+    const message = `✓ Correspondance retenue : « ${exportName} » = « ${labelOf(id)} » (lot ${result.lot}, annulable dans l'import).`;
     state.result = { kind: 'info', message };
     await load();
     notifyChanged();
@@ -3585,5 +3593,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

@@ -626,7 +626,8 @@
         assertTrue(node.flags.has('valeurs'), 'le filtre « Acronyme ou montant différent » le retient');
         const fix = node.fixes.find(item => item.gap === 'nom');
         assertTrue(!!fix && fix.tone === 'choice', 'le correctif : un choix dans l\'import');
-        assertDeepEqual(fix.acts.map(act => act.change), [{ type: 'edit', id: `${node.key}|acr`, value: 'Science et formation Rencontre' }], 'le bouton pose l\'acronyme de l\'export dans la case « Acronyme » de l\'import');
+        assertDeepEqual(fix.acts.map(act => act.change)[0], { type: 'edit', id: `${node.key}|acr`, value: 'Science et formation Rencontre' }, 'le bouton pose l\'acronyme de l\'export dans la case « Acronyme » de l\'import');
+        assertDeepEqual(fix.acts.map(act => act.label), ['Acronyme : « Science et formation Rencontre »', 'Garder « Science et formation »'], 'deux gestes : prendre le nom de l\'export, ou garder celui de Grist');
         // Le titre complet de Grist est celui de l'export mais l'acronyme est un code : l'acronyme est ce qu'on compare.
         const code = S().compute(input({ projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF')], rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS')] }));
         assertTrue(!!sole(code).nameGap, 'acronyme « SEF » ≠ « Science et formation » : écart');
@@ -2507,6 +2508,115 @@
         await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
+    });
+  });
+
+  // Antoine, 07/12/2026 16:17 : « un acronyme volontairement différent du nom d'UB Invest : on garde, ça prend le nom Grist, et en dessous le nom UB Invest associé, sans alerte ». Le nom de l'export est retenu dans
+  // Projets.Noms_UB_Invest (même mécanique que les programmes) ; la ligne garde le nom de Grist, le nom d'UB Invest est dit en petit dessous, en gris, et rien n'est « à régler ».
+  describe('Contrôle de gestion — structure : un acronyme volontairement différent se garde (correspondance retenue)', function () {
+    const GIST = 'Chargés de projets';
+    const KEPT_EXPORT = 'Projet Alpha, intitulé complet UB Invest';
+    // Alpha : acronyme de Grist « Chargés de projets », l'export le nomme autrement ; le dossier est retrouvé par son N° OPE.
+    const withAcronym = (alias, extra) => Object.assign({
+      projets: PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: GIST }, alias === undefined ? {} : { Noms_UB_Invest: alias }) : item)),
+      rows: ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: KEPT_EXPORT }) : row))
+    }, extra);
+    const alpha = extra => nodeOf(S().compute(input(extra)), KEPT_EXPORT);
+    const tablesOf = alias => { const data = withAcronym(alias); return { Projets: data.projets, Import_Financements: data.rows }; };
+
+    it('avant de garder : écart d\'acronyme, avec deux gestes « Acronyme : … » et « Garder « Chargés de projets » » (le second écrit tout de suite la correspondance du projet)', function () {
+      const node = alpha(withAcronym());
+      assertTrue(!!node.nameGap && node.keptName === '', 'un écart, rien de gardé');
+      const fix = node.fixes.find(item => item.gap === 'nom');
+      assertDeepEqual(fix.acts.map(act => act.label), [`Acronyme : « ${KEPT_EXPORT} »`, `Garder « ${GIST} »`]);
+      const keep = fix.acts[1];
+      assertDeepEqual([keep.immediate, keep.now, keep.kind, keep.projectId, keep.exportName], [true, 'keep', 'proj', 1, KEPT_EXPORT]);
+      assertDeepEqual([keep.change.type, keep.change.id, keep.change.value], ['edit', 'alias|proj|projet alpha intitule complet ub invest', '1']);
+    });
+
+    it('après « Garder » (nom d\'export dans Noms_UB_Invest, à la casse et aux accents près) : plus d\'écart, plus de pastille, plus de filtre « Acronyme ou montant différent » ; le nom d\'UB Invest est gardé pour l\'affichage', function () {
+      ['Projet Alpha, intitulé complet UB Invest', 'PROJET ALPHA,   INTITULÉ COMPLET ub invest', 'Autre nom ; Projet Alpha, intitulé complet UB Invest'].forEach(alias => {
+        const node = alpha(withAcronym(alias));
+        assertEqual(node.nameGap, null, `« ${alias} » : plus d'écart`);
+        assertEqual(node.keptName, KEPT_EXPORT, 'le nom d\'UB Invest associé');
+        const base = nodeOf(S().compute(input()), 'Projet Alpha'); // le même dossier quand l'acronyme est le nom de l'export : ses autres écarts (financeur noté…) ne dépendent pas du nom
+        assertTrue(node.gaps === base.gaps && !node.flags.has('valeurs') && !node.fixes.some(item => item.gap === 'nom'), `« ${alias} » : aucun écart de plus que le dossier au nom identique (${node.gaps} contre ${base.gaps}), sans correctif de nom`);
+      });
+    });
+
+    it('le cas type : UB Invest nomme le projet par son TITRE complet, l\'acronyme de Grist est court et voulu : « Garder » retient ce titre (égal au titre de Grist) et l\'écart disparaît', function () {
+      const title = 'Chargés de projets innovation';
+      const data = { projets: PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: 'Chargés de projets', Projet: title, Noms_UB_Invest: title }) : item)), rows: ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: title }) : row)) };
+      const node = nodeOf(S().compute(input(data)), title);
+      assertEqual(node.nameGap, null); assertEqual(node.keptName, title);
+      const open = nodeOf(S().compute(input(Object.assign({}, data, { projets: data.projets.map(item => (item.id === 1 ? Object.assign({}, item, { Noms_UB_Invest: '' }) : item)) }))), title);
+      assertTrue(!!open.nameGap, 'sans la correspondance, l\'acronyme court est un écart');
+      assertEqual(open.fixes.find(item => item.gap === 'nom').acts[1].act, 'keep', '« Garder » est proposé');
+    });
+
+    it('seul le projet qui porte la correspondance est concerné : un nom retenu sur un AUTRE projet ne masque pas l\'écart de celui-ci', function () {
+      const input2 = withAcronym(undefined, {});
+      input2.projets = input2.projets.map(item => (item.id === 3 ? Object.assign({}, item, { Noms_UB_Invest: KEPT_EXPORT }) : item));
+      const node = nodeOf(S().compute(input(input2)), KEPT_EXPORT);
+      assertTrue(!!node.nameGap, 'l\'alias du projet Gamma ne couvre pas Alpha');
+    });
+
+    it('acronyme identique sur plusieurs projets : pas de « Garder » (ce sont des copies à distinguer, pas un choix) ; un acronyme déjà égal au nom d\'UB Invest : rien à garder', function () {
+      const copies = S().compute(input({
+        projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE', { Ligne_OPE: ['L', id] })),
+        lignes: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id)),
+        rows: [['_A', 1], ['_B', 2], ['_C', 3]].map(([suffix, id]) => exp(id, '2025_SCIENCE' + suffix, 'OPE-SCI' + id, 'InnovationS'))
+      }));
+      copies.programmes.flatMap(group => group.projects).forEach(node => assertFalse(node.fixes.find(item => item.gap === 'nom').acts.some(act => act.act === 'keep'), node.name + ' : jamais de Garder sur une copie'));
+      const same = nodeOf(S().compute(input()), 'Projet Alpha');
+      assertEqual(same.nameGap, null); assertEqual(same.keptName, '', 'un nom identique n\'a rien à afficher en dessous');
+    });
+
+    it('la correspondance fait retrouver le dossier par son nom d\'export (sans N° OPE commun) : le projet qui porte ce nom d\'UB Invest est le candidat, jamais un « absent du Dashboard »', function () {
+      const only = S().compute(input({
+        projets: [proj(1, 'X', { Acronyme: GIST, Projet: 'Titre sans rapport', Noms_UB_Invest: 'Nom exact UB Invest', Programme: 1 })],
+        lignes: [], rows: [exp(1, 'Nom exact UB Invest', 'OPE-NOUVELLE', 'InnovationS')]
+      }));
+      const node = nodeOf(only, 'Nom exact UB Invest');
+      assertTrue(!!node.project && node.project.id === 1, 'retrouvé par le nom retenu : ' + node.status + ' / ' + (node.project ? node.project.id : 'aucun'));
+    });
+
+    describe('page', function () {
+      const CAPTION = () => { const row = byId('cg-stbl').querySelector(`[data-cg-srow="${KEPT_EXPORT.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()}"]`) || Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).find(item => /Chargés de projets/.test(item.textContent)); return row; };
+      const keepButtons = () => Array.from(byId('cg-root').querySelectorAll('[data-cg-fix]')).filter(button => /^Garder/.test(norm(button.textContent)));
+      it('le nom d\'UB Invest apparaît en petit, en gris, sous le nom de Grist d\'un acronyme gardé (jamais de pastille ni d\'orange) ; la ligne ne grandit pas pour les autres projets', async function () {
+        await loadPage(tablesOf(KEPT_EXPORT), { schema: true });
+        toStructureOpen();
+        const row = CAPTION(), small = row.querySelector('small.cg-kept');
+        assertTrue(!!small, 'le nom d\'UB Invest sous celui de Grist');
+        assertEqual(norm(small.textContent), `UB Invest : « ${KEPT_EXPORT} »`);
+        assertEqual(norm(row.querySelector('td.cg-lc b').textContent), GIST, 'la ligne prend le nom de Grist');
+        assertFalse(/Acronyme/.test(norm(row.textContent).replace(`UB Invest : « ${KEPT_EXPORT} »`, '')), 'aucune pastille « Acronyme différent » : ' + norm(row.textContent));
+        const color = getComputedStyle(small).color, muted = getComputedStyle(document.documentElement).getPropertyValue('--text-muted').trim();
+        assertTrue(!!color && !/^rgb\(180, 83, 9\)/.test(color), 'jamais orange : ' + color + ' (gris attendu ' + muted + ')');
+        const others = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).filter(item => item !== row).map(item => item.querySelector('small.cg-kept'));
+        assertTrue(others.every(item => !item), 'les autres lignes n\'ont pas de nom d\'UB Invest dessous');
+        unloadPage();
+      });
+      it('« Garder » écrit tout de suite Noms_UB_Invest dans Projets (une cellule, journal et lot annulable) puis la ligne montre le nom d\'UB Invest et n\'a plus d\'alerte', async function () {
+        await loadPage(tablesOf(), { schema: true });
+        toStructureOpen();
+        click(CAPTION());
+        assertTrue(keepButtons().length >= 1, 'le bouton « Garder » est dans le détail : ' + norm(byId('cg-root').textContent).slice(0, 200));
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        const writes = window.__TEST_CALLS__.length;
+        try {
+          click(keepButtons()[0]);
+          await waitFor(() => !!CAPTION() && !!CAPTION().querySelector('small.cg-kept'), 'ligne relue avec le nom d\'UB Invest', 8000);
+        } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+        const calls = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots|_grist_Tables_column/.test(JSON.stringify(call)));
+        assertEqual(calls.length, 1, 'un seul changement de données : ' + JSON.stringify(calls).slice(0, 500));
+        assertDeepEqual([calls[0].table, calls[0].id, calls[0].fields], ['Projets', 1, { Noms_UB_Invest: KEPT_EXPORT }]);
+        assertTrue(window.__TEST_CALLS__.slice(writes).some(call => /Import_Journal/.test(JSON.stringify(call))), 'le journal est écrit : annulable avec le lot');
+        assertEqual(keepButtons().length, 0, 'plus de bouton « Garder »');
+        assertEqual(window.ImportHistoriquePage.state.edits.has('alias|proj|projet alpha intitule complet ub invest'), false, 'la correspondance a quitté le brouillon : elle est écrite');
+        unloadPage();
+      });
     });
   });
 })();

@@ -8,7 +8,8 @@
  * séance ne la recevaient que par « Appliquer aussi ». Un nouveau projet, ou un nouvel import, reposait la question.
  *
  * Maintenant, une correspondance est une propriété de l'élément de Grist qu'elle désigne : une colonne `Noms_UB_Invest` (texte, noms séparés par « ; ») que l'outil crée lui-même sur
- *  - Programmes (le nom du programme dans l'export), Structures (le nom de la structure dans l'export), Instances (le nom de l'instance dans l'export).
+ *  - Programmes (le nom du programme dans l'export), Structures (le nom de la structure dans l'export), Instances (le nom de l'instance dans l'export), Grands programmes (le financeur) et Projets
+ *    (le nom que l'export donne à un projet dont l'acronyme est volontairement différent : « Garder » dans le contrôle de gestion).
  * Pas de table de plus, rien à ranger : la correspondance suit son élément (renommé, il garde ses noms) et se lit, se corrige ou s'efface dans Grist comme n'importe quelle cellule.
  *
  * D'où viennent les correspondances appliquées au tableau (`resolve`) :
@@ -46,7 +47,10 @@
     { kind: 's', table: 'Structures', label: 'Structure', plural: 'Structures', list: ctx => ctx.structureList || [], own: item => item.own || item.names || [], shown: item => item.label },
     { kind: 'inst', table: 'Instances', label: 'Instance', plural: 'Instances', list: ctx => (ctx.instance && ctx.instance.typeList) || [], own: item => [item.n], shown: item => item.name },
     // 07/12/2026 (Antoine : « c'est qui le truc de MESRI non noté ? ») : le financeur de l'export rattaché à un grand programme de Grist (« MESRI » = « PUI »), retenu dans Grands_Programmes.Noms_UB_Invest.
-    { kind: 'bail', table: 'Grands_Programmes', label: 'Financeur', plural: 'Financeurs', list: ctx => (ctx.grands && ctx.grands.list) || [], own: item => item.own || [item.n], shown: item => item.name }
+    { kind: 'bail', table: 'Grands_Programmes', label: 'Financeur', plural: 'Financeurs', list: ctx => (ctx.grands && ctx.grands.list) || [], own: item => item.own || [item.n], shown: item => item.name },
+    // 07/12/2026 (Antoine : « on garde, la ligne prend le nom Grist et le nom UB Invest associé s'affiche en dessous ») : l'acronyme d'un projet de Grist volontairement différent du nom que l'export lui
+    // donne. Retenu dans Projets.Noms_UB_Invest ; jamais appris d'une correction de cellule (aucune cellule du tableau d'import n'y correspond), seulement par « Garder » dans le contrôle de gestion.
+    { kind: 'proj', table: 'Projets', label: 'Projet', plural: 'Projets', list: ctx => ctx.projects || [], own: item => [item.nAcr].filter(Boolean), shown: item => item.label } // seul l'acronyme est « propre » : UB Invest nomme les projets par leur titre complet, un acronyme volontairement court en est le cas type
   ];
   const kindOf = kind => KINDS.find(K => K.kind === kind) || null;
   const refId = value => (Array.isArray(value) ? 0 : Number(value) || 0);
@@ -57,6 +61,7 @@
     entries.forEach(entry => {
       if (kind === 'prog') { const raw = text(entry.programme); if (raw) out.push({ n: norm(raw), raw, entry, cell: `${entry.key}|prog` }); }
       else if (kind === 's') (entry.opes || []).forEach(ope => { const raw = text(ope.structure); if (raw) out.push({ n: norm(raw), raw, entry, cell: `${entry.key}|s|${ope.key}` }); });
+      else if (kind === 'proj') { const raw = text(entry.name); if (raw) out.push({ n: norm(raw), raw, entry, cell: null }); }
       else if (kind === 'bail') {
         const seen = new Set();
         (entry.opes || []).forEach(ope => (ope.bailleurs || []).forEach(name => { const raw = text(name), n = norm(raw); if (raw && !seen.has(n)) { seen.add(n); out.push({ n, raw, entry, cell: null }); } }));
@@ -79,6 +84,7 @@
       });
       if (K.kind === 'prog') { out.programmeList = items; out.programmeById = new Map(items.map(item => [item.id, item])); }
       else if (K.kind === 's') { out.structureList = items; out.structureById = new Map(items.map(item => [item.id, item])); }
+      else if (K.kind === 'proj') { out.projects = items; }
       else if (K.kind === 'bail') {
         if (!ctx.grands) return;
         const byId = new Map(items.map(item => [item.id, item])), byN = new Map();
@@ -199,7 +205,7 @@
       });
     });
     list.filter(m => m.source === 'oublie').forEach(m => { const K = kindOf(m.kind), target = itemById(K, m.targetId); m.targetLabel = target ? K.shown(target) : '#' + m.targetId; m.kindLabel = K.label; m.used = occ[m.kind].filter(o => o.n === m.n).length; });
-    const order = { prog: 0, s: 1, inst: 2, bail: 3 };
+    const order = { prog: 0, s: 1, inst: 2, bail: 3, proj: 4 };
     list.sort((a, b) => order[a.kind] - order[b.kind] || a.raw.localeCompare(b.raw, 'fr'));
     const applied = list.filter(m => m.source !== 'oublie');
     return {
