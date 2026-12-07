@@ -18,4 +18,5 @@ L'essentiel :
 
 - Travailler sur `main` et pousser sans PR ; `git fetch` / `git pull` avant de pousser (d'autres fils travaillent en parallèle).
 - Répondre en français. Chaque correction de bug s'accompagne d'un test de non-régression.
+- Modale projet : les validations ne bloquent **qu'à la création** (règle d'Antoine, 07/12/2026 : « en modif c'est juste en orange ») ; en modification, jamais de blocage ni de rouge. Toute nouvelle validation s'ajoute dans `collectIssues()` / `blockingIssue()` de `project-modal.js`, avec une ligne dans `tests/suite-project-modal-edition-jamais-bloquante.js`.
 - Classes CSS `in-*` (`css/instances.css`) : `grep` le nom avant de l'utiliser, un homonyme écrase le composant en silence.

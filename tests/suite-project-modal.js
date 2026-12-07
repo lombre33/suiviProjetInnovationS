@@ -642,7 +642,7 @@
       assertEqual(window.__TEST_CALLS__.length, 1, 'le Fonctionnement couvre exactement la convention : l\'enregistrement doit passer');
     });
 
-    it('bloque aussi en édition, pas seulement à la création', async function () {
+    it('en édition, un Fonctionnement qui ne couvre pas la convention n\'empêche rien : bandeau orange, pas de message rouge, l\'enregistrement passe', async function () {
       const tables = await loadFixtureState();
       const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX'); // Convention_de_reversement déjà activée dans la fixture
       window.ProjectModal.open(record);
@@ -652,8 +652,23 @@
 
       await modalEl().querySelector('[data-cp-save]').onclick();
 
-      assertIncludes(modalEl().querySelector('#cp-project-error').textContent, 'Fonctionnement');
-      assertEqual(window.__TEST_CALLS__.length, 0, 'l\'édition doit aussi être bloquée, pas seulement la création');
+      assertEqual(modalEl().querySelector('#cp-project-error').textContent, '', 'aucun message rouge en modification (règle d\'Antoine du 07/12/2026)');
+      assertEqual(window.__TEST_CALLS__.length, 1, 'l\'édition n\'est jamais bloquée, seule la création l\'est');
+      assertEqual(window.__TEST_CALLS__[0].type, 'UpdateRecord');
+    });
+
+    it('en édition, le constat de la convention est dit en orange, sans « doit » ni « refusé »', async function () {
+      const tables = await loadFixtureState();
+      const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX');
+      window.ProjectModal.open(record);
+      const investissement = modalEl().querySelector('[data-fin="c2026_M20_Investissement"]');
+      setValue(investissement, '500');
+      fire(investissement, 'input');
+      await modalEl().querySelector('[data-cp-save]').onclick();
+      const warning = modalEl().querySelector('#cp-project-warning').textContent;
+      assertIncludes(warning, 'Le budget de Fonctionnement');
+      assertIncludes(warning, 'ne couvre pas l\'intégralité du montant de la convention de reversement');
+      assertTrue(!warning.includes('doit') && !warning.includes('refus'), 'un avertissement, pas une règle qui refuse : ' + warning);
     });
 
     it('la pop-up d\'explication apparaît quand l\'utilisateur coche la case, pas à l\'ouverture d\'un projet où elle l\'est déjà', async function () {
