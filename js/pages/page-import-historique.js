@@ -851,14 +851,14 @@
   // Contenu d'une colonne facultative pour un projet : { empty, html, write, status } — `write` quand la valeur sera écrite dans Grist (barre bleue à gauche de la case), `status` dit où elle en est.
   // Un projet écarté ou pas encore décidé n'écrit rien (`row.plain`).
   const FAINT = '<span class="ih-faint">—</span>';
-  const opeTag = (row, line) => (row.lines.length > 1 ? `<b class="ih-xo">${esc(line.ope)}</b> ` : '');
+  const opeTag = (row, line) => (row.lines.length > 1 ? `<b class="ih-xo">${opeIcon(line.ope)}${esc(line.ope)}</b> ` : '');
   let amountIndex = null; // « entrée|OPE » -> changements de montants du plan, recalculé à chaque rendu du tableau (seulement quand la colonne Montants est affichée)
   function xcContent(row, id) {
     const entry = row.entry, written = !row.plain;
     if (id === 'desc' || id === 'cmt') {
       const item = row.texts && row.texts[id === 'desc' ? 'desc' : 'comment'];
       const commented = entry.opes.filter(ope => ope.comment);
-      const body = id === 'desc' ? esc(entry.description || '') : commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-xo">${esc(ope.ope)}</b> ` : ''}${esc(ope.comment)}`).join('<br>');
+      const body = id === 'desc' ? esc(entry.description || '') : commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-xo">${opeIcon(ope.ope)}${esc(ope.ope)}</b> ` : ''}${esc(ope.comment)}`).join('<br>');
       if (!(id === 'desc' ? entry.description : commented.length)) return { empty: true, html: FAINT, write: false, status: id === 'desc' ? 'Aucune description dans UB Invest.' : 'Aucun commentaire dans UB Invest.' };
       const write = written && !!item && item.write;
       const status = !item || !written ? 'Lu dans UB Invest.' : item.write ? (item.g ? 'Remplacera le texte de Projets (l\'ancien reste au journal).' : 'Sera écrit dans Projets à l\'import.') : 'Déjà dans Projets, identique.';
@@ -1215,7 +1215,7 @@
     const commented = entry.opes.filter(ope => ope.comment);
     let html = '';
     if (entry.description) html += block('Description du projet', `<p>${esc(entry.description)}</p>`, texts.desc);
-    if (commented.length) html += block('Commentaire de la partie finance', commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-bubble-ope">${esc(ope.ope)}</b>` : ''}<p>${esc(ope.comment)}</p>`).join(''), texts.comment);
+    if (commented.length) html += block('Commentaire de la partie finance', commented.map(ope => `${entry.opes.length > 1 ? `<b class="ih-bubble-ope">${opeIcon(ope.ope)}${esc(ope.ope)}</b>` : ''}<p>${esc(ope.comment)}</p>`).join(''), texts.comment);
     else html += '<section><h4>Commentaire de la partie finance</h4><p class="ih-faint">Aucun commentaire dans UB Invest.</p></section>';
     if (!entry.description) html = '<section><h4>Description du projet</h4><p class="ih-faint">Aucune description dans UB Invest.</p></section>' + html;
     return `<div class="ih-bubble" id="ih-bubble" role="dialog" aria-label="Description et commentaire UB Invest"><div class="ih-bubble-head"><h3>${esc(entry.name)}</h3><button type="button" class="ih-drawer-x" data-ih-info-close aria-label="Fermer">✕</button></div>${html}<p class="ih-bubble-foot">Lus dans UB Invest. À « Écrire », ils vont dans les colonnes <i>Description UB Invest</i> et <i>Commentaire financement UB Invest</i> de Projets.</p></div>`;
@@ -1269,9 +1269,9 @@
   function opesFact(row, line) {
     const grist = (line.gristLines || []).filter(item => item), exp = row.entry.opes || [];
     if (exp.length < 2 && grist.length < 2) return '';
-    const bold = (text, on) => (on ? `<b>${esc(text)}</b>` : esc(text));
-    const inGrist = grist.length ? grist.map(item => bold(`OPE ${item.rank} · ${item.ope} · ${item.structure || '—'}`, item.id === line.existingId)).join('<br>') : '<span class="ih-faint">aucune ligne OPE</span>';
-    const inExport = exp.map(ope => bold(`${ope.ope} · ${ope.structure || '—'}`, ope.key === line.key)).join('<br>');
+    const bold = (html, on) => (on ? `<b>${html}</b>` : html);
+    const inGrist = grist.length ? grist.map(item => bold(`${esc(`OPE ${item.rank} · `)}${opeIconOf(item.ope, item.id)}${esc(`${item.ope} · ${item.structure || '—'}`)}`, item.id === line.existingId)).join('<br>') : '<span class="ih-faint">aucune ligne OPE</span>';
+    const inExport = exp.map(ope => bold(`${opeIcon(ope.ope)}${esc(`${ope.ope} · ${ope.structure || '—'}`)}`, ope.key === line.key)).join('<br>');
     return editFact('OPE du projet dans Grist', inGrist) + editFact('OPE du projet dans l\'export', inExport);
   }
   function statusEditorHtml(row) {
@@ -1481,9 +1481,12 @@
   // Références cliquables (07/12/2026, Antoine : « rendre les références cliquables en ouvrant leur modale au clic : OPE, projet ») : un N° OPE qui existe dans Grist ouvre la modale de sa ligne OPE, un projet
   // de Grist ouvre la modale du projet. Ce qui n'existe pas (encore) dans Grist reste du texte.
   const ligneIdOfOpe = ope => ((state.ctx.ligneIdsByKey.get(L.opeKey(ope)) || [])[0]) || 0;
+  // Icône du type d'OPE (RH / Projet / Reversement, js/core/ope-type.js, fil « Étiqueter les OPE par type ») à gauche de chaque N° OPE : rien quand l'OPE n'a pas de type ou n'est pas encore dans Grist.
+  const opeIconOf = (code, ligneId) => { const ligne = ligneId && state.ctx && state.ctx.ligneById ? state.ctx.ligneById.get(Number(ligneId)) : null; return window.OpeType && ligne ? window.OpeType.icon(ligne.Type_ligne_OPE) : ''; };
+  const opeIcon = code => opeIconOf(code, ((state.ctx && state.ctx.ligneIdsByKey && state.ctx.ligneIdsByKey.get(L.opeKey(code))) || [])[0]);
   const refOpe = (label, ligneId, cls) => (ligneId
-    ? `<button type="button" class="ih-ref ${cls || ''}" data-ih-open-ope="${ligneId}" title="Ouvrir la ligne OPE ${esc(label)}">${esc(label)}</button>`
-    : `<span class="${cls || ''}">${esc(label)}</span>`);
+    ? `<button type="button" class="ih-ref ${cls || ''}" data-ih-open-ope="${ligneId}" title="Ouvrir la ligne OPE ${esc(label)}">${opeIconOf(label, ligneId)}${esc(label)}</button>`
+    : `<span class="${cls || ''}">${opeIcon(label)}${esc(label)}</span>`);
   const refProject = (html, projectId, label) => (projectId
     ? `<button type="button" class="ih-ref" data-ih-open-project="${projectId}" title="Ouvrir le projet${label ? ' ' + esc(label) : ''}">${html}</button>` : html);
   function contextTableHtml(row, gristProjects, marked) {
@@ -1805,7 +1808,7 @@
       const notAccepted = dec.amount === 0 && L.decisionKind(dec) === 'ign' && dec.status ? ` · ${esc(dec.status)}` : '';
       return `<tr class="ih-tr ih-child${i === kids.length - 1 ? ' is-last' : ''}" data-ih-child="${esc(row.key)}"><td class="s1"><div class="ih-indent"></div></td>`
         + `<td colspan="${activeColumns().length + 1}"><div class="ih-kid">${select}<span class="ih-mono">${esc(dec.number || 'sans n°')}</span> <small>nouvelle décision${dec.date != null ? ' du ' + dayFr(dec.date) : ''}${notAccepted}</small></div></td>`
-        + `<td class="lines"><span class="ih-mono">${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td>${extraFill()}</tr>`;
+        + `<td class="lines"><span class="ih-mono">${opeIcon(line.ope)}${esc(line.ope)}</span> ${amount} <small>${kind === 'ign' ? 'ignorée' : 'signalée seulement'}</small></td>${extraFill()}</tr>`;
     }).join('');
   }
   const kidCount = () => state.table.rows.reduce((n, row) => n + childrenOf(row).filter(child => child.kind !== 'ign').length, 0);

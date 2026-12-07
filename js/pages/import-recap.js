@@ -31,10 +31,12 @@
   const isOn = counter => !!SECTION_OF[counter] && current() === SECTION_OF[counter];
   const tileAttrs = counter => (SECTION_OF[counter] ? ` data-ih-recap="${SECTION_OF[counter]}" aria-pressed="${isOn(counter)}"` : '');
 
+  // Icône du type d'OPE (RH / Projet / Reversement, js/core/ope-type.js) à gauche d'un N° OPE : rien quand l'OPE n'a pas de type (ou n'existe pas encore dans Grist).
+  const opeIcon = type => (global.OpeType && type ? global.OpeType.icon(type) : '');
   // Une cellule : texte, { t, sub, tone, title }, ou une pile de lignes (tableau de { t, sub, tone } ou de { n, tags, tone } pour les OPE).
   function item(c) {
-    if (c && typeof c === 'object' && 'n' in c) return `<span class="ih-rc-line is-${c.tone || 'plain'}"><span class="ih-mono">${esc(c.n)}</span>${c.tags && c.tags.length ? ` <small>${esc(c.tags.join(' · '))}</small>` : ''}</span>`;
-    if (c && typeof c === 'object') return `<span class="ih-rc-line is-${c.tone || 'plain'}"${c.title ? ` title="${esc(c.title)}"` : ''}>${esc(c.t)}${c.sub ? ` <small>${esc(c.sub)}</small>` : ''}</span>`;
+    if (c && typeof c === 'object' && 'n' in c) return `<span class="ih-rc-line is-${c.tone || 'plain'}">${opeIcon(c.type)}<span class="ih-mono">${esc(c.n)}</span>${c.tags && c.tags.length ? ` <small>${esc(c.tags.join(' · '))}</small>` : ''}</span>`;
+    if (c && typeof c === 'object') return `<span class="ih-rc-line is-${c.tone || 'plain'}"${c.title ? ` title="${esc(c.title)}"` : ''}>${c.ope ? opeIcon(c.type) : ''}${esc(c.t)}${c.sub ? ` <small>${esc(c.sub)}</small>` : ''}</span>`;
     return `<span class="ih-rc-line">${esc(c)}</span>`;
   }
   const cellHtml = c => (Array.isArray(c) ? c.map(item).join('') : item(c));
