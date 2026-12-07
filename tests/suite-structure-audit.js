@@ -224,6 +224,15 @@
       assertTrue(SA().reportLines(null)[0].includes('rien de mesuré'));
     });
 
+    it('aucune ligne du rapport ne dépasse la largeur du panneau, et la coupure ne perd rien', function () {
+      const names = Array.from({ length: 12 }, (_, i) => `Table_${i}.Colonne`);
+      const parts = SA()._wrap('  · Colonnes qui pointent vers Projets : ' + names.join(' · '));
+      assertTrue(parts.length > 1 && parts.every(part => part.length <= 92), parts.map(part => part.length).join(','));
+      names.forEach(name => assertTrue(parts.join('').includes(name), `${name} conservé`));
+      const real = SA().reportLines(run()).join('\n').split('\n');
+      assertEqual(real.filter(line => line.length > 92).length, 0, real.filter(line => line.length > 92).join(' | '));
+    });
+
     it('limite les exemples et dit combien d\'autres', function () {
       const rows = [];
       for (let i = 1; i <= 12; i += 1) rows.push({ id: i, Acronyme: `D${i}`, Type_projet: 'prolongation', Programme: 1 });
@@ -231,6 +240,138 @@
       const text = SA().reportLines(run({ projets, lignes: null })).join('\n');
       assertTrue(text.includes('Réattribution ou prolongation sans parent : 12 / 12'));
       assertTrue(text.includes('… et 4 autres'), 'huit exemples, puis le reste en nombre');
+    });
+  });
+
+  describe('Mesure de la structure — doublons (point 14, 07/12)', function () {
+    const DUP_COLS = PROJET_COLS.concat(['c2025_M10_Fonctionnement']);
+    // Un document d'import répété : ALPHA ×3 (même OPE + une ligne vide), BETA ×2 (mêmes montants), GAMMA ×2 (rien en commun), IOTA ×2 (vides),
+    // un projet de même nom mais autre Type (DELTA), un autre programme (ETA), deux noms contenus l'un dans l'autre (FABLAB COHABIT, ZETA STUDIO).
+    const DUPS = () => table([
+      { id: 1, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 5000, Instance_ratachee: 5 },
+      { id: 2, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
+      { id: 3, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1 },
+      { id: 4, Acronyme: 'BETA', Type_projet: 'Projet', Programme: 1, c2025_M10_Fonctionnement: 7000 },
+      { id: 5, Acronyme: 'BETA', Type_projet: 'Projet', Programme: 1, c2025_M10_Fonctionnement: 7000 },
+      { id: 6, Acronyme: 'GAMMA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 50], c2025_M10_Fonctionnement: 100 },
+      { id: 7, Acronyme: 'GAMMA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 51], c2025_M10_Fonctionnement: 200 },
+      { id: 8, Acronyme: 'DELTA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 60] },
+      { id: 9, Acronyme: 'DELTA', Type_projet: 'reattribution', Programme: 1, Projet_Parent_le_cas_echeant_: 8, Ligne_OPE: ['L', 60] },
+      { id: 10, Acronyme: 'FABLAB COHABIT', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 20] },
+      { id: 11, Acronyme: 'FABLAB COHABIT EMPLOI ETUDIANT', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 20] },
+      { id: 12, Acronyme: 'ZETA STUDIO', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 30] },
+      { id: 13, Acronyme: 'ZETA STUDIO TECHNICIEN', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 30] },
+      { id: 14, Acronyme: 'ETA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 40] },
+      { id: 15, Acronyme: 'ETA', Type_projet: 'Projet', Programme: 2, Ligne_OPE: ['L', 40] },
+      { id: 16, Acronyme: 'THETA', Type_projet: 'Projet', Programme: 1 },
+      { id: 17, Acronyme: 'THETA', Type_projet: 'prolongation', Programme: 1 },
+      { id: 18, Acronyme: 'IOTA', Type_projet: 'Projet', Programme: 1 },
+      { id: 19, Acronyme: 'IOTA', Type_projet: 'Projet', Programme: 1 }
+    ], DUP_COLS);
+    const DUP_LIGNES = () => ({ id: [10, 20, 30, 40, 50, 51, 60], N_OPE: ['OPE-1', 'OPE-2', 'OPE-RH', 'OPE-4', 'OPE-5', 'OPE-6', 'OPE-7'], Type_ligne_OPE: ['', '', 'RH', '', '', '', ''], Date_fin_OPE: [0, 0, 0, 0, 0, 0, 0], Bailleur: [['L'], ['L'], ['L'], ['L'], ['L'], ['L'], ['L']] });
+    // Notifications.Projet (Ref) : la ligne 2 d'ALPHA en porte 3, la ligne 1 une ; Instance_Points.Projets (RefList) vise BETA #4.
+    const INCOMING = () => [
+      { table: 'Notifications', column: 'Projet', values: [2, 2, 2, 1, 0] },
+      { table: 'Instance_Points', column: 'Projets', values: [['L', 4], ['L'], ['L', 8, 9]] }
+    ];
+    const dup = overrides => run(Object.assign({ projets: DUPS(), lignes: DUP_LIGNES(), incoming: INCOMING(), incomingFailed: [] }, overrides || {}));
+
+    it('doublons quasi sûrs : même nom, même Type, même OPE ou mêmes montants ; la ligne gardée est celle que le plus de références visent', function () {
+      const found = item(dup(), 'dup-sure');
+      assertEqual(found.count, 2, 'ALPHA (même OPE) et BETA (mêmes montants)');
+      assertEqual(found.of, 7, 'sept noms portés par plusieurs lignes');
+      assertEqual(found.clusters[0].ids[0], 2, 'ALPHA : la ligne 2 porte 3 notifications, la ligne 1 une seule');
+      assertEqual(found.clusters[0].ids.slice().sort().join(','), '1,2');
+      assertEqual(found.clusters[0].signals.join(','), 'même OPE');
+      assertEqual(found.clusters[1].signals.join(','), 'mêmes montants');
+      assertTrue(found.examples[0].note.startsWith('#2 garder · #1'), found.examples[0].note);
+      assertEqual(found.note, '4 lignes, dont 2 en trop');
+      assertEqual(found.level, 'warn');
+    });
+
+    it('une réattribution ou une prolongation de même nom n\'est pas un doublon ; un autre programme non plus', function () {
+      const result = dup();
+      const every = ['dup-sure', 'dup-shell', 'dup-same', 'dup-near'].flatMap(key => item(result, key).clusters.flatMap(cluster => cluster.ids));
+      [8, 9, 16, 17].forEach(id => assertFalse(every.includes(id), `la ligne ${id} (Type différent) n'est pas un doublon`));
+      [14, 15].forEach(id => assertFalse(every.includes(id), `la ligne ${id} (programmes différents) n'est pas un doublon`));
+    });
+
+    it('une ligne rattachée à la même racine n\'est jamais un doublon de son parent', function () {
+      const projets = DUPS();
+      projets.Projet_Parent_le_cas_echeant_[projets.id.indexOf(2)] = 1;
+      const found = item(dup({ projets }), 'dup-sure');
+      assertEqual(found.clusters.filter(cluster => cluster.ids.includes(1) && cluster.ids.includes(2)).length, 0, 'ALPHA 2 est rattachée à ALPHA 1');
+    });
+
+    it('lignes vides : sans OPE, montant, instance ni référence, face à une ligne fournie ou à d\'autres lignes vides', function () {
+      const found = item(dup(), 'dup-shell');
+      assertEqual(found.count, 2, 'ALPHA #3 face à la ligne gardée, et IOTA ×2');
+      const alpha = found.clusters.find(cluster => cluster.ids.includes(3));
+      assertEqual(alpha.ids[0], 2, 'la ligne gardée est la plus fournie du groupe');
+      assertEqual(alpha.ids.join(','), '2,3');
+      assertEqual(found.clusters.find(cluster => cluster.ids.includes(18)).ids.join(','), '18,19', 'deux lignes vides : la plus ancienne reste');
+      assertEqual(found.note, '4 lignes, dont 2 en trop');
+    });
+
+    it('une ligne qui porte une notification n\'est pas vide', function () {
+      const incoming = INCOMING(); incoming[0].values.push(3);
+      const found = item(dup({ incoming }), 'dup-shell');
+      assertFalse(found.clusters.some(cluster => cluster.ids.includes(3)), 'ALPHA #3 a maintenant une notification');
+      assertEqual(item(dup({ incoming }), 'dup-same').count, 1, 'et elle reste signalée comme ligne de même nom : GAMMA seul ; ALPHA est déjà un doublon');
+    });
+
+    it('même nom, même Type, rien en commun : à regarder', function () {
+      const found = item(dup(), 'dup-same');
+      assertEqual(found.count, 1);
+      assertEqual(found.examples[0].label, 'GAMMA');
+    });
+
+    it('nom contenu dans un autre sur la même OPE ; l\'OPE RH est dite', function () {
+      const found = item(dup(), 'dup-near');
+      assertEqual(found.count, 2, 'FABLAB COHABIT / … EMPLOI ETUDIANT et ZETA STUDIO / … TECHNICIEN');
+      const signals = found.clusters.map(cluster => cluster.signals.join(','));
+      assertTrue(signals.includes('même OPE') && signals.includes('même OPE (RH)'), signals.join(' | '));
+    });
+
+    it('les acronymes trop courts ne sont pas des noms contenus (« ALPHA » dans « ALPHA 2 » compte, « IA » non)', function () {
+      const projets = table([
+        { id: 1, Acronyme: 'IA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] },
+        { id: 2, Acronyme: 'IA EDU NUMERIQUE', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 10] }
+      ], DUP_COLS);
+      assertEqual(item(dup({ projets }), 'dup-near').count, 0);
+    });
+
+    it('lignes en trop et références à reporter : seulement ce qui est sur les lignes qui disparaîtraient', function () {
+      const result = dup();
+      assertEqual(item(result, 'dup-extra').count, 4, '2 doublons + 2 lignes vides');
+      assertEqual(item(result, 'dup-extra').level, 'info');
+      const refs = item(result, 'dup-refs');
+      assertEqual(refs.count, 1, 'une notification sur ALPHA #1 serait à reporter sur #2 ; #3 n\'en porte aucune');
+      assertTrue(refs.note.includes('Notifications 1'), refs.note);
+      const columns = item(result, 'dup-columns');
+      assertTrue(columns.note.includes('Notifications.Projet') && columns.note.includes('Instance_Points.Projets'), 'dit quelles colonnes ont été lues : ' + columns.note);
+    });
+
+    it('références illisibles ou métadonnées absentes : « non mesurable », jamais deviné', function () {
+      const noMeta = dup({ incoming: null });
+      assertEqual(item(noMeta, 'dup-shell').level, 'na');
+      assertEqual(item(noMeta, 'dup-refs').level, 'na');
+      assertEqual(item(noMeta, 'dup-sure').count, 2, 'les doublons par OPE et montants ne dépendent pas des références');
+      const failed = item(dup({ incomingFailed: ['Postes2'] }), 'dup-columns');
+      assertTrue(failed.note.includes('illisibles : Postes2'), failed.note);
+    });
+
+    it('sans table Lignes_OPE : les doublons par montants restent mesurés', function () {
+      const found = item(dup({ lignes: null }), 'dup-sure');
+      assertEqual(found.count, 2, 'l\'OPE partagée se lit dans Projets lui-même');
+    });
+
+    it('le rapport range les doublons dans leur famille, la ligne gardée en premier, sans numéro en double', function () {
+      const text = SA().reportLines(dup()).join('\n');
+      assertTrue(text.includes('DOUBLONS'), 'famille Doublons');
+      assertTrue(text.includes('⚠ Doublons quasi sûrs : 2 / 7 — 4 lignes, dont 2 en trop'), text);
+      assertTrue(text.includes('- ALPHA · Booster · #2 garder · #1 · même OPE\n'), 'une ligne par groupe, sans « (#2) » répété');
+      assertTrue(text.includes('· Références à reporter : 1'), 'une description, pas une alerte');
     });
   });
 
@@ -292,6 +433,48 @@
         let message = '';
         try { await SA().measure(); } catch (err) { message = err.message; }
         assertTrue(message.includes('Projets illisible'), message);
+      } finally { docApi.fetchTable = original; }
+    });
+
+    it('les colonnes de tout le document qui pointent vers Projets sont lues, les formules et la colonne « Projet parent » non', async function () {
+      await ensure();
+      installDocument();
+      const meta = META();
+      meta.tables.id.push(3); meta.tables.tableId.push('Instance_Points');
+      ['id', 'parentId', 'colId', 'type', 'isFormula', 'formula', 'visibleCol'].forEach(key => meta.columns[key] = meta.columns[key].slice());
+      [[31, 2, 'Projet', 'Ref:Projets', false], [32, 2, 'Projet_calcule', 'Ref:Projets', true], [33, 3, 'Projets', 'RefList:Projets', false]].forEach(([id, parentId, colId, type, isFormula]) => {
+        meta.columns.id.push(id); meta.columns.parentId.push(parentId); meta.columns.colId.push(colId); meta.columns.type.push(type); meta.columns.isFormula.push(isFormula); meta.columns.formula.push(''); meta.columns.visibleCol.push(0);
+      });
+      window.__mockSetTable('_grist_Tables', meta.tables);
+      window.__mockSetTable('_grist_Tables_column', meta.columns);
+      const reads = [], docApi = window.grist.docApi, original = docApi.fetchTable;
+      window.__mockSetTable('Notifications', { id: [1, 2, 3], Projet: [4, 4, 5], Projet_calcule: [4, 4, 4] });
+      window.__mockSetTable('Instance_Points', { id: [1], Projets: [['L', 4, 5]] });
+      docApi.fetchTable = function (name, ...rest) { reads.push(name); return original.call(docApi, name, ...rest); };
+      try {
+        const result = await SA().measure();
+        assertTrue(reads.includes('Notifications') && reads.includes('Instance_Points'), 'tables qui pointent vers Projets : ' + reads.join(', '));
+        assertEqual(reads.filter(name => name === 'Projets').length, 1, 'Projets n\'est lu qu\'une fois');
+        const columns = item(result, 'dup-columns');
+        assertTrue(columns.note.includes('Notifications.Projet') && columns.note.includes('Instance_Points.Projets'), columns.note);
+        assertFalse(columns.note.includes('Projet_calcule'), 'une colonne formule n\'est pas reportable');
+        assertEqual(result.unavailable.incoming, false);
+      } finally { docApi.fetchTable = original; }
+    });
+
+    it('une table qui pointe vers Projets mais illisible est dite, le reste de la mesure continue', async function () {
+      await ensure();
+      installDocument();
+      const meta = META();
+      ['id', 'parentId', 'colId', 'type', 'isFormula', 'formula', 'visibleCol'].forEach(key => meta.columns[key] = meta.columns[key].slice());
+      meta.columns.id.push(31); meta.columns.parentId.push(2); meta.columns.colId.push('Projet'); meta.columns.type.push('Ref:Projets'); meta.columns.isFormula.push(false); meta.columns.formula.push(''); meta.columns.visibleCol.push(0);
+      window.__mockSetTable('_grist_Tables_column', meta.columns);
+      const docApi = window.grist.docApi, original = docApi.fetchTable;
+      docApi.fetchTable = function (name, ...rest) { if (name === 'Notifications') return Promise.reject(new Error('Blocked by table read access rules')); return original.call(docApi, name, ...rest); };
+      try {
+        const result = await SA().measure();
+        assertTrue(item(result, 'dup-columns').note.includes('illisibles : Notifications'), item(result, 'dup-columns').note);
+        assertEqual(item(result, 'homonyms-unlinked').count, 1, 'les autres mesures continuent');
       } finally { docApi.fetchTable = original; }
     });
 

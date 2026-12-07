@@ -66,8 +66,10 @@ compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas
 
 Même bouton **Mesurer Projets**, onglet **Structure** (`js/core/structure-audit.js`, chargé au clic, jamais au démarrage). **Lecture seule** : lit
 `Projets`, `Lignes_OPE`, `Programmes`, `Grands_Programmes` et les métadonnées ; rien n'est écrit, le rapport ne cite que des acronymes de projets
-(ni personne, ni adresse). Cinq familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien
-ne relie, « à qualifier », parent invalide, OPE portée par des lignes sans lien), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin
+(ni personne, ni adresse). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien
+ne relie, « à qualifier », parent invalide, OPE portée par des lignes sans lien), **doublons** (point 14, 07/12 : même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ; lignes vides qui doublent un
+projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à garder (celle que le plus
+de références visent) et les références à reporter : le widget lit pour cela toutes les colonnes du document qui pointent vers Projets), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin
 d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas
 être lu est dit « non mesurable », jamais deviné. « Copier » reprend la structure dans le rapport complet une fois mesurée. Les règles sont dans
 `StructureAudit.analyse` (pure, testée : `tests/suite-structure-audit.js`).

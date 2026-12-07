@@ -9,6 +9,9 @@
  *    plusieurs lignes que rien ne relie ;
  *  - DÉCISION D'ORIGINE : date saisie ≠ date de l'instance du parent, ligne dérivée sans date d'origine, date d'origine sans parent ;
  *  - DATES : début saisi ≠ date de l'instance, ligne sans instance, fin saisie, date limite ≠ fin d'OPE ;
+ *  - DOUBLONS (point 14, 07/12) : lignes de Projets de même nom ET de même Type qui partagent une OPE ou les mêmes montants, lignes vides qui
+ *    doublent un projet, même nom et même Type sans rien en commun, noms contenus l'un dans l'autre sur la même OPE ; avec, pour chaque groupe, la
+ *    ligne à garder (celle que le plus de références visent) et les références (notifications, points d'ODJ…) à reporter si on les fusionnait ;
  *  - BAILLEUR : choix saisi dans Projets ≠ bailleur noté sur les lignes OPE ;
  *  - COLONNES : type et colonne affichée de « Projet parent », types des colonnes de co-financement, valeur par défaut de la notification
  *    (le nom du projet comme clé), formules « doublon par nom ».
@@ -26,6 +29,7 @@
   const EXAMPLES = 8;
   const LIMIT_GAP_DAYS = 31; // date limite de financement et fin d'OPE : un écart plus court n'en est pas un
   const DAY = 86400;
+  const MAX_REF_TABLES = 12; // tables lues pour compter les références vers Projets (le document en compte une dizaine)
 
   const text = value => (value == null || value === 0 || value === false ? '' : String(value)); // un 0 dans une colonne Texte = case vide (valeur par défaut d'une colonne de type différent)
   const fold = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -157,6 +161,145 @@
       }));
     }
 
+    // ---- Doublons ----------------------------------------------------------------------------------------------------
+    // Une réattribution ou une prolongation de même nom n'est PAS un doublon (le Type compte, js/core/project-type.js) : un doublon est une paire de
+    // lignes de même nom ET de même Type, que « Projet parent » ne relie pas, qui se recoupent (même OPE, mêmes montants) ou dont l'une est vide.
+    const F6 = 'Doublons';
+    {
+      const incoming = Array.isArray(input.incoming) ? input.incoming : null;
+      const refsOf = new Map(), refTables = new Map(); // id de projet -> nombre de références entrantes ; id -> { table: nombre }
+      (incoming || []).forEach(ref => (ref.values || []).forEach(value => listIds(value).forEach(id => {
+        refsOf.set(id, (refsOf.get(id) || 0) + 1);
+        if (!refTables.has(id)) refTables.set(id, new Map());
+        refTables.get(id).set(ref.table, (refTables.get(id).get(ref.table) || 0) + 1);
+      })));
+      const ligneKind = new Map((lignes || []).map(row => [row.id, text(row.Type_ligne_OPE)]));
+      const opesOf = row => unique(SLOTS.flatMap(slot => listIds(row[`Ligne_OPE${slot}`])));
+      // Colonnes de montants de Projets : types numériques d'après les métadonnées (sinon toute colonne dont le nom dit « montant » ou une année de budget).
+      const metaCols = input.meta && input.meta.columns, metaTables = input.meta && input.meta.tables;
+      const projetsTableId = metaTables ? (metaTables.id || []).filter((id, index) => metaTables.tableId[index] === 'Projets')[0] : 0;
+      const numericTypes = new Set(['Numeric', 'Int', 'Currency']);
+      const metaType = new Map(); // colonne de Projets -> son type d'après les métadonnées (une colonne absente des métadonnées n'est pas exclue)
+      if (metaCols && projetsTableId) (metaCols.id || []).forEach((id, index) => { if (metaCols.parentId[index] === projetsTableId) metaType.set(metaCols.colId[index], metaCols.isFormula[index] ? 'formula' : text(metaCols.type[index]).split('(')[0]); });
+      const AMOUNT_NAME = /^c20\d\d_|montant|^part_/i;
+      const amountCols = projets.length ? Object.keys(projets[0]).filter(col => col !== 'id' && AMOUNT_NAME.test(col) && (!metaType.has(col) || numericTypes.has(metaType.get(col)))) : [];
+      const amountKey = row => amountCols.map(col => [col, row[col]]).filter(([, value]) => typeof value === 'number' && value !== 0).map(([col, value]) => `${col}=${value}`).join('|');
+      const info = new Map(projets.map(row => {
+        const opes = opesOf(row), amounts = amountKey(row), refs = refsOf.get(row.id) || 0, instance = refId(row.Instance_ratachee);
+        return [row.id, { row, opes, amounts, refs, instance, empty: !opes.length && !amounts && !instance && !refs }];
+      }));
+      const richness = id => { const item = info.get(id); return item.refs * 1000 + item.opes.length * 100 + (item.amounts ? 10 : 0) + (item.instance ? 1 : 0); };
+      const order = ids => ids.slice().sort((a, b) => richness(b) - richness(a) || a - b); // la plus fournie d'abord, à égalité la plus ancienne
+
+      const nameGroups = new Map();
+      projets.forEach(row => unique([fold(row.Acronyme), fold(row.Projet)]).filter(name => !isGeneric(name)).forEach(name => {
+        if (!nameGroups.has(name)) nameGroups.set(name, []);
+        nameGroups.get(name).push(row.id);
+      }));
+      const sameKind = (a, b) => {
+        const A = info.get(a).row, B = info.get(b).row;
+        const typeA = isPlain(A.Type_projet) ? 'projet' : typeKey(A.Type_projet), typeB = isPlain(B.Type_projet) ? 'projet' : typeKey(B.Type_projet);
+        const progA = refId(A.Programme), progB = refId(B.Programme);
+        return typeA === typeB && (!progA || !progB || progA === progB) && rootOf.get(a) !== rootOf.get(b);
+      };
+      const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+      const dsu = new Map(projets.map(row => [row.id, row.id]));
+      const dfind = id => { while (dsu.get(id) !== id) { dsu.set(id, dsu.get(dsu.get(id))); id = dsu.get(id); } return id; };
+      const eligible = new Set(), pairSignals = new Map(); // paires de même nom, même Type, non reliées ; signaux d'une paire qui se recoupe
+      nameGroups.forEach(ids => { for (let i = 0; i < ids.length; i += 1) for (let j = i + 1; j < ids.length; j += 1) {
+        const a = ids[i], b = ids[j];
+        if (!sameKind(a, b)) continue;
+        eligible.add(pairKey(a, b));
+        const A = info.get(a), B = info.get(b), found = [];
+        if (A.opes.some(id => B.opes.includes(id))) found.push('même OPE');
+        if (A.amounts && A.amounts === B.amounts) found.push('mêmes montants');
+        if (found.length) { pairSignals.set(pairKey(a, b), found); dsu.set(dfind(b), dfind(a)); }
+      } });
+      const clusters = new Map(); // racine -> ids
+      projets.forEach(row => { const root = dfind(row.id); if (!clusters.has(root)) clusters.set(root, []); clusters.get(root).push(row.id); });
+      const strong = Array.from(clusters.values()).filter(ids => ids.length > 1).map(ids => {
+        const found = new Set();
+        pairSignals.forEach((list, key) => { const [a, b] = key.split('|').map(Number); if (ids.includes(a) && ids.includes(b)) list.forEach(item => found.add(item)); });
+        return { ids: order(ids), signals: Array.from(found) };
+      });
+      const strongIds = new Set(strong.flatMap(cluster => cluster.ids));
+
+      // Lignes vides : même nom, même Type, sans OPE, montant, instance ni référence, face à une ligne fournie (ou à d'autres lignes vides).
+      const shells = [], shellIds = new Set();
+      nameGroups.forEach(ids => {
+        const empties = ids.filter(id => !strongIds.has(id) && !shellIds.has(id) && info.get(id).empty && ids.some(other => other !== id && eligible.has(pairKey(id, other))));
+        if (!empties.length) return;
+        const partners = unique(empties.flatMap(id => ids.filter(other => other !== id && !empties.includes(other) && eligible.has(pairKey(id, other)))));
+        const group = unique(empties.concat(order(partners).slice(0, 1)));
+        if (group.length < 2) return;
+        empties.forEach(id => shellIds.add(id));
+        shells.push({ ids: order(group), signals: ['lignes vides'] });
+      });
+      const claimed = new Set([...strongIds, ...shellIds]);
+      // Même nom, même Type, rien en commun : à regarder (poste en plus, ou vrai doublon saisi autrement).
+      const sames = [], sameSeen = new Set();
+      nameGroups.forEach(ids => {
+        const left = ids.filter(id => !claimed.has(id));
+        const cluster = new Set();
+        for (let i = 0; i < left.length; i += 1) for (let j = i + 1; j < left.length; j += 1) if (eligible.has(pairKey(left[i], left[j]))) { cluster.add(left[i]); cluster.add(left[j]); }
+        if (!cluster.size) return;
+        const key = Array.from(cluster).sort((a, b) => a - b).join(',');
+        if (sameSeen.has(key)) return;
+        sameSeen.add(key);
+        sames.push({ ids: order(Array.from(cluster)), signals: [] });
+      });
+      // Noms contenus l'un dans l'autre sur la même OPE (« Fab Lab Coh@bit » / « Fab Lab Coh@bit Emploi Etudiant ») : deux lignes de même OPE que rien ne relie.
+      const near = [], nearSeen = new Set();
+      const contained = (shorter, longer) => shorter.length >= 6 && shorter !== longer && (longer.startsWith(`${shorter} `) || longer.endsWith(` ${shorter}`) || longer.includes(` ${shorter} `));
+      const namesOf = row => unique([fold(row.Acronyme), fold(row.Projet)]).filter(name => !isGeneric(name));
+      const onOpe = new Map();
+      projets.forEach(row => info.get(row.id).opes.forEach(id => { if (!onOpe.has(id)) onOpe.set(id, []); onOpe.get(id).push(row.id); }));
+      onOpe.forEach((ids, opeId) => { for (let i = 0; i < ids.length; i += 1) for (let j = i + 1; j < ids.length; j += 1) {
+        const a = ids[i], b = ids[j];
+        if (rootOf.get(a) === rootOf.get(b) || (dfind(a) === dfind(b))) continue;
+        const A = info.get(a).row, B = info.get(b).row;
+        const hit = namesOf(A).some(na => namesOf(B).some(nb => contained(na, nb) || contained(nb, na)));
+        if (!hit) continue;
+        const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+        if (nearSeen.has(key)) continue;
+        nearSeen.add(key);
+        near.push({ ids: order([a, b]), signals: [`même OPE${ligneKind.get(opeId) === 'RH' ? ' (RH)' : ''}`] });
+      } });
+
+      // Doublons et lignes vides : « #2 garder · #1 #3 » (la ligne que le plus de références visent d'abord) ; les cas douteux listent seulement les lignes.
+      const clusterExample = merge => cluster => {
+        const first = info.get(cluster.ids[0]).row;
+        const lines = merge ? `#${cluster.ids[0]} garder · ${cluster.ids.slice(1).map(id => `#${id}`).join(' ')}` : cluster.ids.map(id => `#${id}`).join(' · ');
+        return Object.assign(example(first, `${lines}${cluster.signals.length ? ' · ' + cluster.signals.join(' · ') : ''}`), { noId: true });
+      };
+      const mark = (list, merge) => ({ examples: list.slice(0, EXAMPLES).map(clusterExample(!!merge)), clusters: list.map(cluster => ({ ids: cluster.ids, signals: cluster.signals })) });
+      const groupsTotal = Array.from(nameGroups.values()).filter(ids => ids.length > 1).length;
+      const rowsIn = list => list.reduce((sum, cluster) => sum + cluster.ids.length, 0);
+      add(check(F6, 'dup-sure', 'Doublons quasi sûrs', 'Même nom, même Type, que « Projet parent » ne relie pas, et la même ligne OPE ou les mêmes montants : le même projet saisi plusieurs fois (l\'import répété, une création à la main). La première ligne est celle que le plus de références visent.', strong.length, groupsTotal, Object.assign({ note: strong.length ? `${plural(rowsIn(strong), 'ligne', 'lignes')}, dont ${plural(rowsIn(strong) - strong.length, 'en trop', 'en trop')}` : '' }, mark(strong, true))));
+      add(incoming
+        ? check(F6, 'dup-shell', 'Lignes vides qui doublent un projet', 'Même nom et même Type qu\'une autre ligne, sans OPE, sans montant, sans instance et sans aucune notification ni point d\'ODJ : le reste d\'un import ou d\'une création abandonnée.', shells.length, groupsTotal, Object.assign({ note: shells.length ? `${plural(rowsIn(shells), 'ligne', 'lignes')}, dont ${plural(rowsIn(shells) - shells.length, 'en trop', 'en trop')}` : '' }, mark(shells, true)))
+        : unmeasured(F6, 'dup-shell', 'Lignes vides qui doublent un projet', 'références vers Projets non lues (métadonnées illisibles)'));
+      add(check(F6, 'dup-same', 'Même nom et même Type, rien en commun', 'Deux lignes de même nom et de même Type, ni la même OPE ni les mêmes montants : un poste en plus, ou un doublon saisi autrement. À ouvrir pour trancher.', sames.length, groupsTotal, mark(sames)));
+      add(check(F6, 'dup-near', 'Nom contenu dans un autre, même OPE', 'Deux lignes de même OPE dont l\'un des noms contient l\'autre (« Fab Lab Coh@bit » et « Fab Lab Coh@bit Emploi Etudiant ») : un seul projet mal découpé, ou deux projets qui partagent une OPE.', near.length, onOpe.size ? Array.from(onOpe.values()).filter(ids => ids.length > 1).length : 0, mark(near)));
+      const extra = rowsIn(strong) - strong.length + rowsIn(shells) - shells.length;
+      add(check(F6, 'dup-extra', 'Lignes en trop si tout est fusionné', 'Lignes de Projets qui disparaîtraient en fusionnant les doublons quasi sûrs et les lignes vides.', extra, total, { level: 'info' }));
+      if (!incoming) {
+        add(unmeasured(F6, 'dup-refs', 'Références à reporter', 'références vers Projets non lues (métadonnées illisibles)'));
+      } else {
+        const moved = new Map();
+        let movedTotal = 0;
+        strong.concat(shells).forEach(cluster => cluster.ids.slice(1).forEach(id => { (refTables.get(id) || new Map()).forEach((count, table) => { moved.set(table, (moved.get(table) || 0) + count); movedTotal += count; }); }));
+        const failed = Array.isArray(input.incomingFailed) ? input.incomingFailed : [];
+        const where = unique(incoming.map(ref => `${ref.table}.${ref.column}`));
+        add(check(F6, 'dup-refs', 'Références à reporter', 'Notifications, points d\'ODJ, postes… qui visent une ligne de trop et devraient être reportés sur la ligne gardée.', movedTotal, incoming.reduce((sum, ref) => sum + (ref.values || []).filter(value => listIds(value).length).length, 0), {
+          level: 'info', note: movedTotal ? Array.from(moved).map(([table, count]) => `${table} ${count}`).join(' · ') : ''
+        }));
+        add(check(F6, 'dup-columns', 'Colonnes qui pointent vers Projets', 'Colonnes de tout le document (hors formules et hors « Projet parent ») qu\'une fusion devrait reporter.', where.length, 0, {
+          level: 'info', plain: true, note: `${where.join(' · ') || 'aucune'}${failed.length ? ` — illisibles : ${failed.join(', ')}` : ''}`
+        }));
+      }
+    }
+
     // ---- Décision d'origine ------------------------------------------------------------------------------------------
     const F2 = 'Décision d\'origine';
     const hasOriginDate = hasColumn('prolongation_DateCTOInitial'), hasInstanceDate = hasColumn('Instance_ratache_date');
@@ -270,7 +413,7 @@
     }
 
     const counts = { warn: out.filter(item => item.level === 'warn').length, ok: out.filter(item => item.level === 'ok').length, na: out.filter(item => item.level === 'na').length, info: out.filter(item => item.level === 'info').length };
-    return { total, lignes: lignes ? lignes.length : null, checks: out, counts, unavailable: { lignes: !lignes, programmes: !programmes, grands: !grands, meta: !(target && columns) }, at: input.at || null };
+    return { total, lignes: lignes ? lignes.length : null, checks: out, counts, unavailable: { lignes: !lignes, programmes: !programmes, grands: !grands, meta: !(target && columns), incoming: !Array.isArray(input.incoming) }, at: input.at || null };
   }
 
   const GLYPH = { warn: '⚠', ok: '✓', info: '·', na: '—' };
@@ -294,10 +437,25 @@
       if (item.level === 'na') { out.push(`  ${GLYPH.na} ${item.label} : non mesurable (${item.note})`); return; }
       const ratio = item.of ? `${item.count} / ${item.of}` : `${item.count}`;
       out.push(`  ${GLYPH[item.level]} ${item.label}${item.plain ? '' : ' : ' + ratio}${item.note ? (item.plain ? ' : ' : ' — ') + item.note : ''}`); // « plain » : une description (type d'une colonne), pas un compte
-      item.examples.forEach(ex => out.push(`      - ${ex.label}${ex.type && ex.type !== 'Projet' ? ' · ' + ex.type : ''}${ex.programme ? ' · ' + ex.programme : ''}${ex.note ? ' · ' + ex.note : ''}${ex.id ? ' (#' + ex.id + ')' : ''}`));
+      item.examples.forEach(ex => out.push(`      - ${ex.label}${ex.type && ex.type !== 'Projet' ? ' · ' + ex.type : ''}${ex.programme ? ' · ' + ex.programme : ''}${ex.note ? ' · ' + ex.note : ''}${ex.id && !ex.noId ? ' (#' + ex.id + ')' : ''}`));
       if (item.count > item.examples.length && item.examples.length) out.push(`      … et ${item.count - item.examples.length} autres`);
     });
-    return out;
+    return out.reduce((lines, line) => lines.concat(wrap(line)), []);
+  }
+
+  // Une ligne du rapport ne dépasse pas la largeur du panneau (le champ ne passe pas à la ligne) : coupée à un séparateur, la suite en retrait.
+  function wrap(line, width) {
+    const limit = width || 88, lines = [];
+    let rest = line;
+    while (rest.length > limit) {
+      let cut = -1;
+      [' — ', ' · ', ' ('].forEach(sep => { const at = rest.lastIndexOf(sep, limit); if (at > 24 && at > cut) cut = at; });
+      if (cut < 0) break;
+      lines.push(rest.slice(0, cut));
+      rest = '      ' + rest.slice(cut + 1);
+    }
+    lines.push(rest);
+    return lines;
   }
 
   // ------------------------------------------------------------------------------------------------------------------
@@ -315,12 +473,32 @@
     const names = ['Projets', 'Lignes_OPE', 'Programmes', 'Grands_Programmes', '_grist_Tables', '_grist_Tables_column'];
     const [projets, lignes, programmes, grands, tables, columns] = await Promise.all(names.map(name => readRaw(docApi, name)));
     if (!projets) throw new Error('table Projets illisible');
-    last = analyse({ projets, lignes, programmes, grands, meta: tables && columns ? { tables, columns } : null, at: Date.now() });
+    const meta = tables && columns ? { tables, columns } : null;
+    // Les colonnes de tout le document qui pointent vers Projets (hors formules et hors « Projet parent ») : ce qu'une fusion devrait reporter.
+    let incoming = null; const incomingFailed = [];
+    if (meta) {
+      const tableName = new Map((tables.id || []).map((id, index) => [id, tables.tableId[index]]));
+      const wanted = new Map(); // table -> colonnes
+      (columns.id || []).forEach((id, index) => {
+        const table = tableName.get(columns.parentId[index]);
+        if (!table || table === 'Projets' || columns.isFormula[index] || !/^Ref(List)?:Projets$/.test(String(columns.type[index] || ''))) return;
+        if (!wanted.has(table)) wanted.set(table, []);
+        wanted.get(table).push(columns.colId[index]);
+      });
+      const names = Array.from(wanted.keys()).filter(name => !/^_grist_/.test(name)).slice(0, MAX_REF_TABLES);
+      const reads = await Promise.all(names.map(name => readRaw(docApi, name)));
+      incoming = [];
+      names.forEach((name, index) => {
+        if (!reads[index]) { incomingFailed.push(name); return; }
+        wanted.get(name).forEach(column => { if (reads[index][column]) incoming.push({ table: name, column, values: reads[index][column] }); });
+      });
+    }
+    last = analyse({ projets, lignes, programmes, grands, meta, incoming, incomingFailed, at: Date.now() });
     return last;
   }
 
   global.StructureAudit = {
-    analyse, measure, isEmptyValue,
+    analyse, measure, isEmptyValue, _wrap: wrap,
     last: () => last,
     reportLines: result => reportLines(result === undefined ? last : result),
     _reset() { last = null; }
