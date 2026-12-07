@@ -609,6 +609,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-embed .ih-embed-result.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
 .ih-embed .ih-embed-result.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
 .ih-embed .ih-er-msg { min-width:0; }
+.ih-embed .ih-er-why { display:block; margin-top:2px; font-weight:400; }
 .ih-embed .ih-er-acts { display:flex; align-items:center; gap:8px; flex:none; }
 .ih-embed .ih-embed-result .ih-toast-x { color:inherit; }
 .ih-embed .ih-embed-result .ih-toast-x:hover { background:rgba(0,0,0,.08); }

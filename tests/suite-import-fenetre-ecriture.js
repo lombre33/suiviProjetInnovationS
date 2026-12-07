@@ -44,7 +44,7 @@
   // et non plus un compteur posé à côté), la fenêtre est redessinée sur un tableau neuf (le récap est calculé une fois par tableau).
   function bigWrite() {
     const t = Object.assign({}, P().state.table);
-    t.ready = 115; t.todo = 81;
+    t.ready = 115; t.toWrite = 115; t.todo = 81; // toWrite : les projets que « Écrire » touche (point 21), le nombre que disent le bouton et la fenêtre
     const phase0 = [], phase1 = [], phase2 = [];
     const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
     many(3, i => phase2.push({ table: 'Projets', kind: 'add', tmp: 'p' + i, fields: { Projet: 'Nouveau projet ' + i, Ligne_OPE: ['L'] }, entry: null }));
