@@ -405,6 +405,7 @@
         // qui a reçu 174 000 € en 2022 sur 332 000 € affichait 158 000 € attribués pour 249 748 € consommés : 158 % au lieu de 75 % (Antoine, 04/12/2026).
         att[NO_YEAR] = mine.reduce((sum, line) => sum + Math.max(0, line.attAE - YEARS.reduce((total, year) => total + (line.attYears[year] || 0), 0)), 0);
         entry.att = att;
+        entry.ownLines = mine; // les lignes dont cette OPE compte l'attribué (le rapprochement avec UB Invest les relit une à une)
         entry.budget = mine.reduce((sum, line) => sum + line.attAE, 0);
         entry.attMasse = null;
         entry.attSource = 'ope';
@@ -561,6 +562,76 @@
     });
     orphans.sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.year - a.year || a.id - b.id);
     return { projects, orphans, outOfRange, withAE, axeAvailable, hasReattributions: projects.some(isChild), hasOpeAmounts: lignes.some(line => Object.prototype.hasOwnProperty.call(line, 'Montant_attribue')) };
+  }
+
+  // --- Rapprochement du total attribué avec UB Invest (Antoine, 07/12/2026 : « le total attribué du Dashboard est supérieur au total affiché sur UB Invest, une idée de pourquoi ? ») ---------------------
+  // Le Dashboard additionne, OPE par OPE, la ligne OPE de Grist (`Montant_attribue` : le TOTAL du N° OPE, tous financeurs et tous dossiers) ou, sans ligne chiffrée, le montant saisi dans Projets ; UB Invest
+  // additionne les lignes de l'export du ou des financeurs choisis. La différence se décompose, à l'euro près, en causes qui ne se recouvrent jamais :
+  //   cofin       : OPE co-financée, la ligne porte le total de l'OPE (UB Invest + un autre financeur) et UB Invest ne compte que la part du financeur choisi ;
+  //   ecart       : montant de la ligne OPE ≠ celui de l'export (l'import n'a pas encore écrit, ou la ligne a été modifiée) ;
+  //   saisi       : montant tapé dans Projets (pas de ligne OPE chiffrée) : UB Invest ne le connaît pas ;
+  //   hors-export : ligne OPE de Grist dont le N° OPE n'est pas dans l'export ;
+  //   annees      : somme des « Attribué AAAA » d'une ligne au-dessus de son montant total ;
+  //   export-seul : OPE de l'export qu'aucun projet du Dashboard ne porte (écart négatif).
+  // Périmètre : toutes les années, sans filtre de programme, de statut ni de recherche ; seul le choix du financeur (InnovationS / Idex / les deux) compte. Quand l'export n'est pas chargé : null.
+  // dataset : buildDataset ; split : financeurSplit(lignes d'export) ; state : { innovations, idex }. Résultat : { perimeter, dashboard, ub, ubAll, gap, total, exact, causes: [{ kind, amount, items: [{ code, key, projects: [{ id, label }], grist, ub, amount, ligneId }] }] }.
+  const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul'];
+  function reconcileAttribue(dataset, split, rawState) {
+    if (!(split instanceof Map) || !split.size || !dataset || !Array.isArray(dataset.projects)) return null;
+    const state = Object.assign(defaultState(), rawState || {});
+    const includeIdx = !!state.idex, includeInn = state.innovations !== false || !includeIdx;
+    const counted = ope => (bailleurClass(ope.bailleur) === 'inn' ? includeInn : includeIdx);
+    const inPerimeter = item => (item.inn ? includeInn : includeIdx);
+    const allYears = YEARS.concat([NO_YEAR]);
+    const round = value => Math.round(value * 100) / 100;
+    // Ce que Grist compte, par N° OPE normalisé ('' : un montant saisi sans N° OPE). Une ligne OPE n'est comptée que par le projet qui la porte (`ownLines`).
+    const byKey = new Map();
+    const slot = (key, code) => { const item = byKey.get(key) || { key, code, ope: 0, typed: 0, projects: [], ligneId: 0 }; if (!item.code && code) item.code = code; byKey.set(key, item); return item; };
+    const parts = [];
+    dataset.projects.forEach(project => project.opes.filter(counted).forEach(entry => {
+      const addProject = item => { if (!item.projects.some(own => own.id === project.id)) item.projects.push({ id: project.id, label: project.acronyme }); };
+      if (entry.attSource === 'ope') {
+        (entry.ownLines || []).forEach(line => {
+          const item = slot(line.key, line.code);
+          item.ope += line.attAE; item.ligneId = item.ligneId || line.id; addProject(item);
+          const years = YEARS.reduce((sum, year) => sum + (line.attYears[year] || 0), 0);
+          if (years - line.attAE > 0.5) parts.push({ kind: 'annees', key: line.key, code: line.code, projects: [{ id: project.id, label: project.acronyme }], grist: years, ub: line.attAE, amount: years - line.attAE, ligneId: line.id });
+        });
+      } else {
+        const first = entry.lines.find(line => line.key);
+        const item = slot(first ? first.key : '', first ? first.code : '');
+        item.typed += allYears.reduce((sum, year) => sum + ((entry.att || {})[year] || 0), 0);
+        if (first) item.ligneId = item.ligneId || first.id;
+        addProject(item);
+      }
+    }));
+    const ubOf = key => { const group = split.get(key) || []; return { all: group.reduce((sum, item) => sum + item.att, 0), mine: group.filter(inPerimeter).reduce((sum, item) => sum + item.att, 0), known: split.has(key) }; };
+    const push = (item, kind, amount, grist, ub) => { if (Math.abs(amount) > 0.5) parts.push({ kind, key: item.key, code: item.code, projects: item.projects.slice(), grist, ub, amount, ligneId: item.ligneId }); };
+    byKey.forEach(item => {
+      const ub = item.key ? ubOf(item.key) : { all: 0, mine: 0, known: false };
+      if (item.ope > 0 || !item.typed) { // une ligne OPE lue (même à 0), ou rien de saisi
+        if (!ub.known) push(item, 'hors-export', item.ope, item.ope, 0);
+        else if (Math.abs(item.ope - ub.all) <= 0.5 && ub.all - ub.mine > 0.5) push(item, 'cofin', item.ope - ub.mine, item.ope, ub.mine);
+        else push(item, 'ecart', item.ope - ub.mine, item.ope, ub.mine);
+        if (item.typed) push(item, 'saisi', item.typed, item.typed, 0);
+      } else if (item.typed) push(item, 'saisi', item.typed - (ub.known ? ub.mine : 0), item.typed, ub.known ? ub.mine : 0);
+    });
+    // Ce qu'UB Invest a et que le Dashboard ne lit sur aucun projet.
+    split.forEach((group, key) => {
+      if (byKey.has(key)) return;
+      const ub = ubOf(key);
+      if (ub.mine > 0.5) parts.push({ kind: 'export-seul', key, code: key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });
+    });
+    let dashboard = 0, ubTotal = 0, ubAll = 0;
+    byKey.forEach(item => { dashboard += item.ope + item.typed; });
+    parts.filter(part => part.kind === 'annees').forEach(part => { dashboard += part.amount; });
+    split.forEach((group, key) => { const ub = ubOf(key); ubTotal += ub.mine; ubAll += ub.all; });
+    const causes = RECON_KINDS.map(kind => {
+      const items = parts.filter(part => part.kind === kind).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount) || String(a.code).localeCompare(String(b.code), 'fr'));
+      return { kind, amount: round(items.reduce((sum, part) => sum + part.amount, 0)), items: items.map(part => Object.assign({}, part, { amount: round(part.amount), grist: round(part.grist), ub: round(part.ub) })) };
+    }).filter(cause => cause.items.length);
+    const gap = round(dashboard - ubTotal), total = round(causes.reduce((sum, cause) => sum + cause.amount, 0));
+    return { perimeter: includeIdx ? (includeInn ? 'both' : 'idex') : 'inn', dashboard: round(dashboard), ub: round(ubTotal), ubAll: round(ubAll), gap, total, exact: Math.abs(gap - total) <= 0.5, causes };
   }
 
   // --- Filtres et calcul --------------------------------------------------------------------------
@@ -838,7 +909,7 @@
 
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
-    NO_AXE, NO_ACTION, buildDataset, compute, defaultState, drillState, toggleYear, statusColors, yearLabel,
+    NO_AXE, NO_ACTION, buildDataset, compute, reconcileAttribue, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
     eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
