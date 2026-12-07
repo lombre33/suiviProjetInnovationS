@@ -28,9 +28,12 @@
     return table[key];
   }
 
-  function addRecord(tableName, fields) {
+  // Comme Grist : `rowId` explicite (AddRecord, table, 12, {…}) recrée la ligne sous son identifiant d'origine (annulation d'une suppression) ; refusé si une ligne le porte déjà.
+  function addRecord(tableName, fields, rowId) {
     const table = store[tableName] || (store[tableName] = { id: [] });
-    const newId = (table.id.length ? Math.max(...table.id) : 0) + 1;
+    const explicit = Number.isInteger(rowId) && rowId > 0;
+    if (explicit && table.id.includes(rowId)) throw new Error(`Mock Grist: record ${rowId} already exists in ${tableName}`);
+    const newId = explicit ? rowId : (table.id.length ? Math.max(...table.id) : 0) + 1;
     table.id.push(newId);
     // Every existing column must grow by one slot (null unless provided).
     Object.keys(table).forEach(key => {
@@ -161,10 +164,11 @@
       applyUserActions: async function (actions) {
         const retValues = actions.map(function (action) {
           const type = action[0];
-          if (type === 'AddRecord') return addRecord(action[1], action[3]);
+          if (type === 'AddRecord') return addRecord(action[1], action[3], action[2]);
           if (type === 'UpdateRecord') return updateRecord(action[1], action[2], action[3]);
           if (type === 'BulkUpdateRecord') return bulkUpdateRecord(action[1], action[2], action[3]);
           if (type === 'RemoveRecord') return removeRecord(action[1], action[2]);
+          if (type === 'BulkRemoveRecord') { (action[2] || []).forEach(id => removeRecord(action[1], id)); return null; }
           if (type === 'AddTable') return addTable(action[1], action[2]);
           if (type === 'AddColumn') return addColumn(action[1], action[2], action[3]);
           if (type === 'ModifyColumn') return modifyColumn(action[1], action[2], action[3]);

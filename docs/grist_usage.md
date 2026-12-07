@@ -53,7 +53,7 @@ d'Alt+Maj+D (Tester les accès, règles lues, références non lisibles, identit
 
 ## Mesure des colonnes de Projets (24/11/2026)
 
-Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer Projets** (même bouton que pour la structure ci-dessous ; `js/core/column-audit.js`, chargé seulement à ce clic, jamais au
+Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer les colonnes de Projets** (`js/core/column-audit.js`, chargé seulement à ce clic, jamais au
 démarrage). **Lecture seule** : sept lectures de métadonnées (`_grist_Tables`, `_grist_Tables_column`, vues, sections, champs, règles d'accès), la table
 `Projets` et les modèles Publipostage+ ; rien n'est écrit, aucune valeur de projet n'est gardée. Pour chaque colonne : combien de projets la remplissent,
 quelles colonnes du document la citent dans une formule (et si ce « miroir » est lui-même repris par un modèle, une vue ou une autre formule), quels
@@ -62,17 +62,28 @@ se range en A (jamais remplie, rien ne la cite), B (remplie, rien ne la cite : d
 (jamais remplie mais citée). Un compte qui n'est pas propriétaire ne lit pas les règles d'accès : le rapport le dit. Une mention dans un commentaire de formule
 compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas écarter). Le widget ne supprime jamais rien.
 
-## Mesure de la structure de Projets (07/12/2026)
+## Structure de Projets et doublons (07/12/2026)
 
-Même bouton **Mesurer Projets**, onglet **Structure** (`js/core/structure-audit.js`, chargé au clic, jamais au démarrage). **Lecture seule** : lit
-`Projets`, `Lignes_OPE`, `Programmes`, `Grands_Programmes` et les métadonnées ; rien n'est écrit, le rapport ne cite que des acronymes de projets
-(ni personne, ni adresse). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien
-ne relie, « à qualifier », parent invalide, OPE portée par des lignes sans lien), **doublons** (point 14, 07/12 : même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ; lignes vides qui doublent un
-projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à garder (celle que le plus
-de références visent) et les références à reporter : le widget lit pour cela toutes les colonnes du document qui pointent vers Projets), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin
-d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas
-être lu est dit « non mesurable », jamais deviné. « Copier » reprend la structure dans le rapport complet une fois mesurée. Les règles sont dans
-`StructureAudit.analyse` (pure, testée : `tests/suite-structure-audit.js`).
+Pas d'outil à part (décision d'Antoine, 07/12) : la mesure vit dans le **Contrôle de gestion** (case « Doublons ») et dans l'**Import** (projet de Grist en
+double). Le moteur est `js/core/structure-audit.js` (`StructureAudit.analyse`, pure, testée : `tests/suite-structure-audit.js` ; `measure()` lit le document,
+**lecture seule**). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien ne relie, « à qualifier »,
+parent invalide, OPE portée par des lignes sans lien), **doublons** (même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ;
+lignes vides qui doublent un projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à
+garder, celle que le plus de références visent), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
+(type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas être lu est dit « non mesurable », jamais deviné.
+
+## Suppressions et fusions : `Historique_Suppressions` (07/12/2026)
+
+Une ligne que le widget supprime vraiment de Grist (doublon de Projets fusionné, ligne OPE supprimée) disparaît tout de suite de sa table (aucune colonne
+« archivée ») ; **une seule table commune** la garde pour pouvoir annuler : `Historique_Suppressions`, créée par le widget (`js/core/deletion-history.js`,
+`DeletionHistory`). Une ligne = une suppression ou une fusion : `Horodatage`, `Table_source` (`Projets` | `Lignes_OPE`), `Motif` (`fusion` | `suppression`),
+`Libelle`, `Statut` (`Faite` | `Annulée`), `Auteur`, `Annule_le`, et trois JSON : `Lignes` (copie des colonnes de données de chaque ligne supprimée, avec son
+identifiant d'origine), `References` (valeur avant/après de chaque colonne `Ref` / `RefList` d'une autre ligne qui pointait dessus : reportée sur la ligne gardée pour
+une fusion, retirée de la liste pour une suppression) et `Modifs` (champs repris sur la ligne gardée). Toute l'écriture est UN `applyUserActions` (tout ou rien).
+`prepare` lit la structure du document et TOUTES les colonnes (hors formules) qui pointent vers la table ; **si l'une de ces tables est illisible avec les droits de la
+personne, le plan est refusé avec la raison** (une référence non reportée deviendrait vide en silence). L'annulation recrée les lignes sous leur identifiant
+(`AddRecord` à identifiant explicite), remet les références et les champs, mais n'écrase pas une valeur modifiée depuis (elle est signalée) ; elle est refusée si une
+ligne porte déjà l'identifiant. Le journal de l'import (`Import_Journal`) n'est pas réutilisé : son annulation ne connaît que ajout / modification.
 
 ## Bulles d'aide (descriptions de colonnes)
 
