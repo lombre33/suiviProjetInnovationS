@@ -1579,6 +1579,15 @@ repartait toujours sur le Kanban. Code : `js/app.js` (section « Dernière page 
   Conventions (`Admin_onglet_actif`, auto-créée, seul l'onglet est écrit au clic ; avant ce jour il n'était pas retenu) ;
   To Do : onglet et vue (`Todo_onglet_actif`, `Todo_vue`) ; Installation des fonds : lieux actifs et zones dépliées (`Install_lieux`, `Install_plus`) ; Instances :
   instance, séance, étape (ODJ, Invités, CR…) et vue (`Inst_*`). Non retenu : l'affichage tableau / cartes d'Administratif.
+- **Sous-pages du Dashboard** (07/12/2026, point 10 d'Antoine : « quand on refresh on revient sur le bon sous-menu, pas toujours sur Dashboard ») :
+  l'import UB Invest et le contrôle de gestion, qui ne sont pas des onglets de la barre, sont retenus de la même façon (même colonne, même copie
+  locale). Valeur : `view-import-historique`, `view-controle-gestion:montants` ou `view-controle-gestion:structure` (le contrôle porte sa vue ;
+  une vue inconnue = la vue par défaut, une page inconnue = Kanban). Au rechargement, le **Dashboard s'affiche d'abord** (leurs données ne sont
+  pas lues, comme pour toute page), puis la sous-page s'ouvre (`open()`) **une fois toutes les tables lues** (`openPendingSubPage`, js/app.js).
+  Un clic sur la barre, le sous-header ou une flèche pendant la lecture est un choix de la personne : la sous-page n'est alors plus rouverte.
+  La vue Montants / Structure est retenue en regardant le clic sur `[data-cg-view]` (aucune modification de la page). Non retenu : l'onglet
+  UB Invest / BO de l'import, les dossiers ouverts, la ligne ouverte « sur un dossier » de l'import. Tests : `tests/suite-navigation.js`
+  (« Sous-pages du Dashboard retrouvées au rechargement »).
 - Limite connue : comme les autres préférences, la ligne est propre à un navigateur (id de ligne en cache) ; vider les
   données du site fait repartir sur le Kanban.
 
