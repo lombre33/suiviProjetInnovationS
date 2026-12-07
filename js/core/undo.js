@@ -417,8 +417,10 @@
   }
 
   // --- Branchement sur docApi ----------------------------------------------------------------------------------------------------------------------
+  // Interrupteur : `CoreUndo.config.enabled = false` (avant l'ouverture du document) laisse docApi intact, sans aucune enveloppe.
+  const config = { enabled: true };
   function install(docApi) {
-    if (!docApi || typeof docApi !== 'object' || docApi.__undoInstalled) return false;
+    if (!config.enabled || !docApi || typeof docApi !== 'object' || docApi.__undoInstalled) return false;
     const origFetch = docApi.fetchTable, origApply = docApi.applyUserActions;
     if (typeof origFetch !== 'function' || typeof origApply !== 'function') return false;
     // `doc` : l'objet docApi tel que le voit le reste du widget (couches d'annotation d'accès comprises) ; les relectures et les écritures d'annulation passent par lui.
@@ -588,7 +590,7 @@
   }
 
   const CoreUndo = {
-    install, wire, mountUi, undo, redo, offer,
+    install, wire, mountUi, undo, redo, offer, config,
     canUndo: () => done.length > 0, canRedo: () => undone.length > 0,
     onChange(fn) { changeListeners.add(fn); return () => changeListeners.delete(fn); },
     onApplied(fn) { appliedListeners.add(fn); return () => appliedListeners.delete(fn); },
