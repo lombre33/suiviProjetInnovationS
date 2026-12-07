@@ -61,25 +61,16 @@
     return (err && err.message) || String(err || 'erreur inconnue');
   }
 
-  function toRecords(columnarTable) {
-    if (!columnarTable || !columnarTable.id) return [];
-    const ids = columnarTable.id;
-    const records = [];
-    for (let i = 0; i < ids.length; i++) {
-      const rec = { id: ids[i] };
-      for (const col of Object.keys(columnarTable)) {
-        if (col === 'id') continue;
-        rec[col] = columnarTable[col][i];
-      }
-      records.push(rec);
-    }
-    return records;
+  // Numéro de la ligne de préférences de la personne (Preferences_Widget), retenu dans le navigateur : une seule clé pour toutes les pages (Kanban, To Do,
+  // Administratif, Installation, Dashboard, Annuaire, Instances), donc une seule ligne par personne.
+  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
+  function getCachedPrefsRowId() {
+    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
+    catch (err) { return null; }
   }
-
-  function findLabelForRef(tableName, id, displayField) {
-    if (!id) return '';
-    const rec = toRecords(global.CoreState.getTable(tableName)).find(r => r.id === id);
-    return rec ? (rec[displayField] ?? '') : '';
+  function setCachedPrefsRowId(id) {
+    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
+    catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
   }
 
   function gristDateToInput(value) {
@@ -87,12 +78,6 @@
     const date = new Date(Number(value) * 1000);
     if (Number.isNaN(date.getTime())) return '';
     return date.toISOString().slice(0, 10);
-  }
-
-  function inputDateToGrist(id) {
-    const value = document.getElementById(id)?.value;
-    if (!value) return null;
-    return Math.floor(new Date(`${value}T00:00:00Z`).getTime() / 1000);
   }
 
   // Libellé d'une ligne OPE (table Lignes_OPE) : son numéro ; tant qu'elle n'en a pas (ligne dont on sait seulement
@@ -261,5 +246,5 @@
   // toutes les pages : chacune avait la sienne (« Sans acronyme » ici, le titre là, l'identifiant ailleurs).
   const trimmed = value => (value == null ? '' : String(value)).trim();
   function projectName(project, fallback) { const p = project || {}; return trimmed(p.Acronyme) || trimmed(p.Projet) || (fallback === undefined ? '' : fallback); }
-  global.CoreUtils = { trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, toRecords, findLabelForRef, gristDateToInput, inputDateToGrist, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  global.CoreUtils = { trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
 })(window);

@@ -195,7 +195,6 @@
   // Préférences (table partagée Preferences_Widget, cf. page-administratif.js —
   // même ligne, mêmes clés de cache, colonnes propres à cette page).
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   // Install_repliees / Install_masquees / Install_vue (anciennes colonnes des volets, jusqu'au 12/11/2026) ne sont plus lues.
   const INSTALL_PREFS_COLUMNS = [
@@ -208,14 +207,7 @@
   let prefsRowId = null;
   const encodeList = CoreUtils.encodeList; // zones dépliées, lieux, et libellés des filtres (qui peuvent contenir une virgule)
   const decodeList = CoreUtils.decodeList;
-  function getCachedPrefsRowId() {
-    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
-    catch (err) { return null; }
-  }
-  function setCachedPrefsRowId(id) {
-    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
-    catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
-  }
+  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   function multiComboValues(id) {
     return decodeList(document.getElementById(id)?.dataset.selectedValues);

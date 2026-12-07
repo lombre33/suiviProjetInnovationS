@@ -17,7 +17,6 @@
 
   const L = global.DashboardLogic;
   const PREFS_TABLE = 'Preferences_Widget';
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   const PREFS_COLUMNS = [
     { id: 'Dash_annees', type: 'Text' }, { id: 'Dash_programmes', type: 'Text' }, { id: 'Dash_statuts', type: 'Text' },
@@ -1187,8 +1186,7 @@
 
   // --- Préférences (Preferences_Widget) -----------------------------------------------------------------
   let prefsRowId = null;
-  function getCachedPrefsRowId() { try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; } catch (err) { return null; } }
-  function setCachedPrefsRowId(id) { try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); } catch (err) { /* stockage bloqué */ } }
+  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   function applyStoredPreferences(row) {
     const years = decodeList(row.Dash_annees).map(Number).filter(year => L.YEARS.includes(year) || year === L.NO_YEAR);
     state.years = years.length ? years : null;

@@ -154,4 +154,47 @@
       assertEqual(byProject.get('99'), undefined);
     });
   });
+
+  describe('Outils communs — ligne de préférences retenue dans le navigateur (une seule clé pour toutes les pages)', function () {
+    const KEY = 'suiviProjetInnovationS:prefsRowId';
+    const keep = () => localStorage.getItem(KEY);
+    const restore = value => { if (value == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, value); };
+
+    it('écrire puis lire : le numéro revient (nombre), sous la clé unique que lisent toutes les pages et le démarrage', function () {
+      const before = keep();
+      try {
+        U().setCachedPrefsRowId(42);
+        assertEqual(localStorage.getItem(KEY), '42');
+        assertEqual(U().getCachedPrefsRowId(), 42);
+      } finally { restore(before); }
+    });
+
+    it('rien d\'enregistré (ou valeur vide) : null, jamais 0 ni NaN', function () {
+      const before = keep();
+      try {
+        localStorage.removeItem(KEY);
+        assertEqual(U().getCachedPrefsRowId(), null);
+        localStorage.setItem(KEY, '');
+        assertEqual(U().getCachedPrefsRowId(), null);
+      } finally { restore(before); }
+    });
+
+    it('stockage refusé (navigation privée) : ni lecture ni écriture ne lèvent d\'erreur', function () {
+      const original = Storage.prototype.getItem, originalSet = Storage.prototype.setItem;
+      Storage.prototype.getItem = function () { throw new Error('bloqué'); };
+      Storage.prototype.setItem = function () { throw new Error('bloqué'); };
+      try {
+        assertEqual(U().getCachedPrefsRowId(), null);
+        U().setCachedPrefsRowId(7);
+      } finally { Storage.prototype.getItem = original; Storage.prototype.setItem = originalSet; }
+    });
+
+    it('aucune page ne garde sa propre copie de la clé : un seul endroit à changer (js/core/utils.js)', async function () {
+      const files = ['js/app.js', 'js/pages/page-todo.js', 'js/pages/page-instances.js', 'js/pages/page-installation.js', 'js/pages/page-administratif.js', 'js/pages/page-dashboard.js', 'js/pages/page-annuaire.js', 'js/pages/page-projets.js', 'js/pages/page-ope.js', 'js/pages/page-finance-notes.js'];
+      for (const file of files) {
+        const source = await (await fetch('../' + file)).text();
+        assertTrue(!source.includes(KEY), `${file} recopie la clé « ${KEY} » : utiliser CoreUtils.getCachedPrefsRowId / setCachedPrefsRowId`);
+      }
+    });
+  });
 })();

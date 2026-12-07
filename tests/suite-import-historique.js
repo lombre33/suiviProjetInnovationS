@@ -152,6 +152,19 @@
     });
   });
 
+  describe('Import historique — normalize (mémorisée) rend toujours la même chose que la règle d\'origine', function () {
+    const reference = value => (value == null ? '' : String(value).trim()).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    it('accents, majuscules, ponctuation, espaces multiples, nombres, null / undefined : même résultat, au premier appel comme depuis la mémoire', function () {
+      const samples = ['Éole — santé', '  Zéphyr  &  Océan ', "L'eau, sols & forêts", 'ÅNGSTRÖM', 'PRJ-02 / bis', 'Projet 2027', '', '   ', null, undefined, 42, 'œuvre', 'Naïveté', '\u00a0insécable\u00a0'];
+      for (let pass = 0; pass < 3; pass++) samples.forEach(sample => assertEqual(L().normalize(sample), reference(sample), `passe ${pass} : « ${sample} »`));
+    });
+
+    it('plus de 20 000 chaînes différentes : la mémoire se vide sans rien changer aux résultats', function () {
+      for (let i = 0; i < 20500; i++) { const value = `Projet Éloïse ${i}`; if (L().normalize(value) !== reference(value)) throw new Error('écart sur ' + value); }
+      assertEqual(L().normalize('Projet Éloïse 3'), 'projet eloise 3');
+    });
+  });
+
   describe('Import historique — contrôles de cohérence de l\'export', function () {
     const lines = () => L().latestVersions(JOURNAL).lines;
     it('les deux lignes du tableur de test passent les 7 contrôles', function () {

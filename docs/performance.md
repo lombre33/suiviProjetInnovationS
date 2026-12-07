@@ -221,3 +221,24 @@ diagnostic qui dira dans quel cas on est dans le vrai Grist.
 - Animations de la modale projet (fondu de 0,15 s à l'ouverture, 0,22 s à chaque changement d'onglet, flou d'arrière-plan) :
   conservées, ce sont des choix de présentation ; ~0,2 s perçu à chaque ouverture / changement d'onglet.
 - Si le nombre de projets dépasse largement le millier : virtualiser les listes de cartes.
+
+## Pages Finance — passe du 07/12/2026
+
+Le banc d'origine (`tests/perf/bench.js`) ne couvre ni le Dashboard, ni l'import UB Invest, ni le contrôle de gestion, ni la page OPE. Nouveau banc :
+`node tests/perf/bench-finance.js [--projects=300] [--runs=3]` (mock de Grist, 300 projets, ~340 lignes OPE, un export de même taille ; temps entre le clic et
+« l'écran ne bouge plus » pendant 120 ms, temps de blocage du fil principal, nombre de nœuds). Non lancé par la CI (les temps dépendent de la machine) :
+à relancer avant et après une modification de ces pages. Profil CPU : `Profiler` de Chromium via Playwright (CDP), voir l'historique de la passe.
+
+| Page (300 projets) | Avant | Après | Cause |
+|---|---|---|---|
+| OPE | 360 ms (fil bloqué 250) | **130 ms** (50) | `OpeReversement.targetsOf` relisait TOUS les projets pour CHAQUE ligne OPE (≈ 34 000 `forProject`) : un tri préalable (« une colonne Ligne_OPE nomme la ligne ») n'en garde que les porteurs ; noms des colonnes de montants mémorisés par rang (`CoreOpes.read`) |
+| Import UB Invest | 640 ms (600) | **≈ 420 ms** (380) | `toLocaleString('fr-FR')` recrée un formateur à chaque appel (des milliers de cellules) → un `Intl.NumberFormat` partagé ; `normalize` (accents, casse) mémorisée |
+| Contrôle de gestion (montants) | 290 ms (200) | **≈ 190 ms** (70) | même `normalize` mémorisée |
+| Dashboard | 20 ms | 20 ms | rien à gagner |
+| Plan d'engagement, RH | 130 / 20 ms | idem | (le temps du plan est l'aller-retour Grist simulé) |
+
+Reste de l'import (≈ 400 ms) : `renderBody` construit ~13 000 nœuds DOM (une ligne par ligne d'export × ~50 nœuds) ; la piste suivante serait de ne rendre que les lignes
+visibles (virtualisation) si Antoine trouve l'ouverture lente avec plusieurs centaines de lignes d'export. Non fait : c'est la page la plus riche et déjà validée.
+
+Garde-fous : `tests/suite-ope-reversement.js` (le tri ne perd aucun porteur : mêmes porteurs et cibles que le calcul exact sur 12 mondes tirés au hasard, références sous toutes
+leurs formes), `tests/suite-ope-totaux.js` (`read` rend les bonnes colonnes), `tests/suite-import-historique.js` (`normalize` mémorisée = règle d'origine, dont le vidage de la mémoire).

@@ -194,6 +194,15 @@
   }
 
   // ---- Lecture pour les autres pages ---------------------------------------------------------------------------------------------------------------------------------------
+  // Les projets (avec leur état de reversement) qui portent la ligne OPE `id`. Condition NÉCESSAIRE d'abord (une des colonnes Ligne_OPE[_2-4] du projet nomme la ligne) : forProject, qui relit
+  // chaque OPE du projet et cherche chaque ligne, ne tourne que pour les projets qui la portent (sinon 300 projets × chaque ligne de la page OPE = des dizaines de milliers de calculs,
+  // ≈ 140 ms). Le test exact reste celui d'avant ; tests/suite-ope-reversement.js vérifie que ce tri ne perd aucun porteur.
+  function carriersOf(id, tables) {
+    const O = opes(), ligneColumns = O.ranks().map(rank => O.ligneColumn(rank));
+    const mayCarry = project => ligneColumns.some(column => { const value = project[column]; return value === id || (Array.isArray(value) ? value.some(item => Number(item) === id || (item && typeof item === 'object' && Number(item.id ?? item.rowId) === id)) : (value && typeof value === 'object' && Number(value.id ?? value.rowId) === id)); });
+    return tableOf(tables, 'Projets').filter(project => project && mayCarry(project)).map(project => ({ project, state: forProject(project, tables) })).filter(item => item.state && item.state.opes.some(ope => ope.ligneIds.includes(id)));
+  }
+
   // Les établissements (ou, à défaut, la structure) vers lesquels la ligne OPE est reversée : [{ id, table, name, source, percent? }], [] quand rien ne le dit.
   //  1. source « affecte » : les Établissements inscrits sur la ligne elle-même (`Reverse_a_partenaire`, `_2`), posés depuis la modale projet ;
   //  2. source « convention » : un projet à une seule OPE qui a une convention ; tous les partenaires de sa convention en relèvent ;
@@ -206,7 +215,7 @@
     const line = (ligne && typeof ligne === 'object' && Object.prototype.hasOwnProperty.call(ligne, 'N_OPE')) ? ligne : tableOf(tables, LINE_TABLE).find(row => Number(row.id) === id);
     const etabs = new Map(tableOf(tables, PARTNER_TABLE).map(row => [Number(row.id), row]));
     const nameOf = partner => labelOf(etabs.get(partner), ['Acronyme', 'Nom_complet']) || `#${partner}`;
-    const carriers = tableOf(tables, 'Projets').map(project => ({ project, state: forProject(project, tables) })).filter(item => item.state && item.state.opes.some(ope => ope.ligneIds.includes(id)));
+    const carriers = carriersOf(id, tables);
     // La part de l'OPE reversée à `partner` (montant et total), seulement quand un seul projet porte la ligne.
     const shareOf = partner => {
       if (carriers.length !== 1) return null;
@@ -238,6 +247,6 @@
   global.OpeReversement = {
     PARTNER_TABLE, LINE_TABLE, PARTNER_COLUMNS, AMOUNT_COLUMNS, DATE_COLUMNS, COLUMNS, MAX_PARTNERS, THRESHOLD, SHARES, HELP, HELP_TRANCHES,
     column, columnDefinitions, missingColumns, read, partnerValues, readTranches, trancheValues, sharesFor, tranches, tranchesGap, tranchesMatch,
-    isOn, partnersOf, conventionTotal, proposal, compute, forProject, formatPercent, targetsOf
+    isOn, partnersOf, conventionTotal, proposal, compute, forProject, formatPercent, carriersOf, targetsOf
   };
 }(window));

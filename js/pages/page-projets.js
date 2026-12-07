@@ -45,18 +45,10 @@
   // Filtre Bailleur (demande du 26/11/2026) : colonne ajoutée après coup, donc créée au mieux (ensureBailleurPref) et jamais écrite tant que Grist ne la connaît pas.
   const BAILLEUR_PREF = { id: 'Filtre_bailleur', type: 'Text', description: 'Filtre Bailleur du Kanban retenu pour cet utilisateur (vide : tous les bailleurs). Écrit par le widget.' };
   let bailleurPrefKnown = false;
-  const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   let prefsRowId = null;
   const encodeColumnList = CoreUtils.encodeList; // colonnes repliées / masquées, et libellés des filtres (qui peuvent contenir une virgule)
   const decodeColumnList = CoreUtils.decodeList;
-  function getCachedPrefsRowId() {
-    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
-    catch (err) { return null; }
-  }
-  function setCachedPrefsRowId(id) {
-    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
-    catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
-  }
+  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   const ICON_CHEVRON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
   const ICON_EYE_OFF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a20.3 20.3 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a20.3 20.3 0 0 1-3.22 4.44M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
   // Icône "œil ouvert" — symétrique de ICON_EYE_OFF (même eye-off sans la barre),
