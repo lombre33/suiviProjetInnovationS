@@ -136,6 +136,9 @@
 .cg-pill.is-b { background:var(--danger-soft); color:var(--danger); border-color:var(--danger-soft-border); }
 .cg-tbl tr.cg-prog td { padding:7px 10px; border-bottom:1px solid var(--border-strong); background:var(--surface-sunken); font-size:12.5px; }
 .cg-tbl tr.cg-prog b { font-size:13px; }
+.cg-tbl tr.cg-prog { cursor:pointer; }
+.cg-tbl tr.cg-prog:hover td { background:var(--border); }
+.cg-prog[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
 .cg-tbl td .cg-pill { vertical-align:1px; }
 /* Deux côtés alignés : Dashboard (Grist) à gauche, UB Invest (export) à droite, sept colonnes de largeur fixe pour que chaque ligne de gauche soit en face de sa ligne de droite. */
 .cg-tbl table.cg-split { table-layout:fixed; min-width:1120px; }
@@ -159,6 +162,11 @@
 .cg-miss { color:var(--danger); font-weight:700; font-size:12px; }
 .cg-miss.is-soft { color:var(--warning); }
 small.cg-miss { display:block; }
+.cg-imp { margin-top:10px; }
+.cg-imp h4 { margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
+.cg-imp p { margin:0 0 6px; }
+.cg-todo { display:inline-flex; align-items:center; flex:none; padding:0; border:0; background:none; color:var(--warning); line-height:0; cursor:pointer; }
+.cg-todo:hover, .cg-todo:focus-visible { color:var(--danger); }
 .cg-fixes { margin-top:10px; }
 .cg-fixes h4 { margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-fx { flex:none; min-width:86px; text-align:center; padding:1px 8px; border-radius:999px; border:1px solid var(--border-strong); font-size:11px; font-weight:800; line-height:18px; white-space:nowrap; }

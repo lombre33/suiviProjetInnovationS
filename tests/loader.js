@@ -82,6 +82,7 @@ async function main() {
   await loadScript('../js/pages/import-rattachements-logic.js');
   await loadScript('../js/pages/import-sens-inverse-logic.js');
   await loadScript('../js/pages/import-correspondances-logic.js');
+  await loadScript('../js/pages/import-recap-logic.js');
   await loadScript('../js/pages/page-controle-gestion.js');
   await loadScript('../js/pages/import-historique-logic.js');
   await loadScript('../js/pages/import-waiting-logic.js');
@@ -92,6 +93,7 @@ async function main() {
   await loadScript('../js/pages/import-rattachements.js');
   await loadScript('../js/pages/import-sens-inverse.js');
   await loadScript('../js/pages/import-correspondances.js');
+  await loadScript('../js/pages/import-recap.js');
   await loadScript('../js/pages/page-import-historique.js');
   window.__SUIVI_SKIP_AUTOINIT__ = true;
   await loadScript('../js/app.js');
@@ -195,6 +197,7 @@ async function main() {
   await loadScript('suite-import-deplacer-ope.js');
   await loadScript('suite-import-sens-inverse.js');
   await loadScript('suite-import-correspondances.js');
+  await loadScript('suite-import-recap.js');
   await loadScript('suite-import-rattachements.js');
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
