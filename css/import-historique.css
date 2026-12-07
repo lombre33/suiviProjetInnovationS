@@ -179,6 +179,13 @@ td.has-open { position:relative; }
 .ih-edit-body [data-dp-wrap] { display:block; }
 .ih-edit-create { display:flex; flex-direction:column; align-items:flex-start; gap:6px; margin:0 0 12px; }
 .ih-edit-create .ih-muted { font-size:12px; line-height:1.4; }
+/* Financeur absent de Grands programmes (07/12/2026) : la phrase (orange : un souci) puis deux gestes côte à côte ; une fois choisi, une ligne bleue (modification) avec « Annuler ». */
+.ih-edit-bail { margin:0 0 12px; }
+.ih-edit-bail .ih-edit-problem { margin:0 0 8px; }
+.ih-edit-bail .ih-edit-create { flex-direction:row; flex-wrap:wrap; align-items:center; gap:8px; margin:0; }
+.ih-edit-bail .ih-edit-create .btn { height:36px; padding:0 14px; border:1.5px solid var(--border); border-radius:8px; background:var(--surface); }
+.ih-edit-bail .ih-edit-create select { min-width:170px; max-width:100%; height:36px; padding:0 10px; border:1.5px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:14px; font-weight:600; cursor:pointer; }
+p.ih-edit-bail { margin:0 0 10px; }
 .ih-edit-other { margin-top:12px; }
 /* Champ de recherche des longues listes (30/11/2026, composant SearchSelect) : un champ au-dessus du <select>, qui filtre ses options ; liste « closed » = une ligne qui s'ouvre au clic. */
 .ih-ss { position:relative; }

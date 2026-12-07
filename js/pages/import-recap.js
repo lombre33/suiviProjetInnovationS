@@ -14,7 +14,7 @@
   // Compteur du plan -> tableau qui le détaille.
   const SECTION_OF = {
     projetsCrees: 'projetsCrees', projetsLies: 'projetsLies', opesCreees: 'opesCreees', opesCompletees: 'opesCompletees', montantsEcrits: 'montants', bailleursEcrits: 'bailleurs', reversesEcrits: 'reverses',
-    rattaches: 'rattaches', typesQualifies: 'types', instancesRattachees: 'instances', seancesCreees: 'seances', textesEcrits: 'textes', opesRetirees: 'retirees', correspondances: 'correspondances', programmesRenommes: 'renommes'
+    rattaches: 'rattaches', typesQualifies: 'types', instancesRattachees: 'instances', seancesCreees: 'seances', textesEcrits: 'textes', opesRetirees: 'retirees', correspondances: 'correspondances', grandsCrees: 'grandsCrees', programmesRenommes: 'renommes'
   };
 
   function install(h) { hooks = h; }
