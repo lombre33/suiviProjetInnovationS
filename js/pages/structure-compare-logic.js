@@ -114,6 +114,9 @@
         if (!found.exact && renamedTo.has(node.programme)) node.programmeGap = null; // « renommer comme l'export » déjà posé : le programme sera connu à « Écrire »
         else if (!found.exact) node.programmeGap = { kind: 'inconnu', e: node.programme, g: node.project ? node.project.programme : '', suggestion: found.suggestion ? found.suggestion.label : '', suggestionId: found.suggestion ? found.suggestion.id : 0 };
         else if (node.project && node.project.programme && found.item.label !== node.project.programme) node.programmeGap = { kind: 'different', e: found.item.label, g: node.project.programme, suggestion: '' };
+        // Même programme, écrit autrement (07/12/2026, Antoine : « « boosters » / « Boosters » : un écart, mais aucune explication, aucun bouton ») : l'import le rapproche déjà (majuscules, accents et
+        // ponctuation ne comptent pas), mais le nom de Grist n'est pas celui de l'export. Un écart se dit toujours : constat + correctif (renommer le programme de Grist comme l'export).
+        else if (found.exact && found.item.label !== node.programme) node.programmeGap = { kind: 'ecriture', e: node.programme, g: found.item.label, programmeId: found.item.id, planned: renamedTo.has(node.programme) };
         node.programmeKnown = !!found.exact;
       } else node.programmeKnown = true;
       // Financements : une entrée par N° OPE de l'export, ses lignes (financeur × ligne budgétaire) dedans.
@@ -198,6 +201,10 @@
       if (gap && gap.kind === 'inconnu') {
         if (gap.suggestion) add('programme', 'choice', `Renommer « ${gap.suggestion} » comme l'export (« ${gap.e} »)`, 'Dans l\'import : cellule Programme du projet, « renommer le programme comme l\'export ».', '', gap.suggestionId ? [{ act: 'rename', label: `Renommer « ${gap.suggestion} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(gap.suggestionId) } }] : [], node.progEdited ? 'Programme à renommer à « Écrire »' : '');
         else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : à créer dans Programmes, puis relancer l\'import.');
+      } else if (gap && gap.kind === 'ecriture') {
+        add('programme', 'choice', `Renommer « ${gap.g} » en « ${gap.e} » (comme l'export)`, 'Même programme, seule l\'écriture diffère (majuscules, accents…). Dans l\'import : cellule Programme, « renommer le programme comme l\'export » ; ou ne rien faire : rien n\'est faux dans les données.', '',
+          [{ act: 'rename', label: `Renommer en « ${gap.e} »`, change: { type: 'rename', cell: node.progCell, programmeId: gap.programmeId, to: gap.e } }],
+          gap.planned ? `Renommage prévu : « ${gap.g} » deviendra « ${gap.e} » à « Écrire »` : '');
       } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire à « Écrire »` : '');
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
@@ -265,8 +272,21 @@
     const programmes = Array.from(byProgramme, ([name, list]) => {
       list.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
       const gap = list.find(node => node.programmeGap && node.programmeGap.kind === 'inconnu');
+      const spelling = list.find(node => node.programmeGap && node.programmeGap.kind === 'ecriture');
+      // Un seul renommage règle tout le programme : le correctif du premier dossier concerné se montre sur la ligne du programme.
+      let programmeFix = null;
+      list.some(node => {
+        if (!node.programmeGap || !['inconnu', 'ecriture'].includes(node.programmeGap.kind)) return false;
+        const index = node.fixes.findIndex(fix => fix.gap === 'programme');
+        const fix = index < 0 ? null : node.fixes[index];
+        if (fix && (fix.acts.length || fix.done)) { programmeFix = { key: node.key, index, tone: fix.tone, label: fix.label, how: fix.how, acts: fix.acts, done: fix.done }; return true; }
+        return false;
+      });
       return {
         name, projects: list, known: !gap, suggestion: gap ? gap.programmeGap.suggestion : '',
+        // Le « ≠ » de la ligne du programme n'existe que s'il y a un écart à dire : un nom inconnu de Grist, ou au moins un dossier avec son écart de programme.
+        mismatch: !!gap || list.some(node => node.programmeGap),
+        spelling: spelling ? { e: spelling.programmeGap.e, g: spelling.programmeGap.g, planned: !!spelling.programmeGap.planned } : null, programmeFix,
         gristProgrammes: unique(list.map(node => (node.project ? node.project.programme : '')).filter(Boolean)),
         counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, todo: list.filter(node => node.flags.has('todo')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
       };
@@ -276,7 +296,7 @@
     const allOpes = nodes.flatMap(node => node.opes.filter(ope => ope.key).map(ope => ({ node, ope })));
     const finLines = allOpes.flatMap(item => item.ope.lines.map(line => ({ node: item.node, ope: item.ope, line })));
     const counts = {
-      programmes: { ub: programmes.filter(item => item.name).length, unknown: programmes.filter(item => item.name && !item.known).length, extra: extraProgrammes.length },
+      programmes: { ub: programmes.filter(item => item.name).length, unknown: programmes.filter(item => item.name && !item.known).length, spelling: programmes.filter(item => item.spelling).length, extra: extraProgrammes.length },
       projects: {
         ub: nodes.length, found: nodes.filter(node => node.status === 'found').length, probable: nodes.filter(node => node.status === 'probable').length,
         ambiguous: nodes.filter(node => node.status === 'ambiguous' || node.status === 'blocked').length, missing: nodes.filter(node => node.status === 'missing').length,
@@ -316,7 +336,7 @@
       IH.applyChoice(table, edits, change.cell, cell.e);
       return true;
     }
-    if (change.type === 'rename') return !!(table && IH.renameProgramme(table, edits, change.cell, change.programmeId));
+    if (change.type === 'rename') return !!(table && IH.renameProgramme(table, edits, change.cell, change.programmeId, change.to));
     return false;
   }
 

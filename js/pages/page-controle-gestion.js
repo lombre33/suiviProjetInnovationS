@@ -328,7 +328,9 @@
   function programmeWhyText(node) {
     const gap = node.programmeGap;
     if (!gap) return '';
-    return gap.kind === 'inconnu' ? `« ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.` : `« ${gap.e} » dans UB Invest, « ${gap.g} » dans Grist.`;
+    if (gap.kind === 'inconnu') return `« ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.`;
+    if (gap.kind === 'ecriture') return `même programme, écrit autrement : « ${gap.e} » dans UB Invest, « ${gap.g} » dans Grist.`;
+    return `« ${gap.e} » dans UB Invest, « ${gap.g} » dans Grist.`;
   }
   // Deux côtés alignés (Antoine, 04/12/2026 : « un côté Grist / Dashboard et l'autre côté UB Invest, les volets se déplient en même temps pour garder l'alignement ») : les mêmes sept colonnes pour
   // les en-têtes, les programmes, les projets et leurs financements (table à largeurs fixes), de sorte qu'une ligne du Dashboard et la ligne d'UB Invest qui lui correspond sont l'une en face de l'autre.
@@ -465,12 +467,21 @@
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
       + '<tr><th>Projet · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th>Projet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map(group => {
-      const gap = group.name && !group.known ? ` <span class="cg-pill is-w" title="Libellé de l'export absent de la table Programmes de Grist">Inconnu de Grist${group.suggestion ? ` · proche : ${esc(group.suggestion)}` : ''}</span>` : '';
+      // Le « ≠ » du programme dit toujours pourquoi : nom inconnu de Grist, ou même programme écrit autrement (avec son bouton « Renommer »), ou l'écart d'un projet (dans son détail).
+      const elsewhere = group.projects.filter(node => node.programmeGap && node.programmeGap.kind === 'different');
+      const gap = (group.name && !group.known ? ` <span class="cg-pill is-w" title="Libellé de l'export absent de la table Programmes de Grist">Inconnu de Grist${group.suggestion ? ` · proche : ${esc(group.suggestion)}` : ''}</span>` : '')
+        + (elsewhere.length ? ` <span class="cg-pill is-w" title="${esc(elsewhere.map(node => `${node.name} : « ${node.programmeGap.g} » dans Grist, « ${node.programmeGap.e} » dans l'export`).join(' · '))}">Autre programme</span>` : '')
+        + (group.spelling ? ` <span class="cg-pill is-w" title="${esc(`« ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export : c'est le même programme, écrit autrement (majuscules, accents…). Le Dashboard et l'import les rapprochent déjà ; rien n'est faux dans les données.`)}">Écriture différente</span>` : '');
       const gristName = group.gristProgrammes.length ? esc(group.gristProgrammes.join(', ')) : '<span class="cg-none">—</span>';
-      const same = group.name && group.known && group.gristProgrammes.length === 1 && group.gristProgrammes[0] === group.name;
+      const same = !!group.name && !group.mismatch && group.gristProgrammes.length >= 1;
+      const glyphKind = !group.name ? 'mute' : (group.mismatch ? 'diff' : (same ? 'ok' : 'mute'));
+      const glyphHint = !group.name ? 'Pas de programme dans l\'export' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
+      const pf = group.programmeFix;
+      const fixCell = !pf ? '' : (pf.done ? `<span class="cg-fdone">${esc(pf.done)}</span>`
+        : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" title="Pose ce choix au brouillon de l'import : rien n'est écrit dans Grist avant « Écrire » (Ctrl+Z l'annule dans l'import)">${esc(act.label)}</button>`).join(''));
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
-      return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(same ? 'ok' : (group.name && group.known && !group.gristProgrammes.length ? 'mute' : 'diff'), same ? 'Même programme de chaque côté' : '')}</td>`
-        + `<td colspan="4" class="cg-rc"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${group.counts.todo ? ` <span class="cg-pill is-b" title="Projets de ce programme que la review de l'import garde en « À régler »">${group.counts.todo} à régler dans l'import</span>` : ''}</td></tr></tbody>`
+      return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
+        + `<td colspan="${fixCell ? 3 : 4}" class="cg-rc"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${group.counts.todo ? ` <span class="cg-pill is-b" title="Projets de ce programme que la review de l'import garde en « À régler »">${group.counts.todo} à régler dans l'import</span>` : ''}</td>${fixCell ? `<td class="cg-rc cg-pf">${fixCell}</td>` : ''}</tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
@@ -684,9 +695,14 @@
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') { event.preventDefault(); open(); }
   });
 
-  // Après une écriture ou un enregistrement de projet (les tables de Grist sont relues par l'application), la comparaison se recalcule si elle est à l'écran.
-  global.addEventListener('project-created', () => {
-    setTimeout(() => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) refreshAfterImport(); }, 900);
+  // Après une écriture ou un enregistrement de projet, l'application relit les tables de Grist puis le dit (`tables-refreshed`) : la comparaison (projets, programmes, manquants, alertes) se recalcule
+  // à ce moment-là, sur les données relues (07/12/2026, Antoine : « que ça refresh bien les infos du projet et du programme, pour des alertes cohérentes en temps réel »). Un délai fixe aurait
+  // recalculé sur les anciennes données quand la relecture est lente.
+  global.addEventListener('tables-refreshed', () => {
+    const view = $(VIEW_ID);
+    if (!view || view.classList.contains('hidden')) return;
+    if (state.view === 'structure') refreshAfterImport();
+    else if (state.model) refresh();
   });
 
   global.ControlGestionPage = { open, load, render, refresh, state, resetState, back };

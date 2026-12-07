@@ -92,11 +92,12 @@
     });
 
     it('début et fin qui diffèrent : une seule note, une phrase par date', function () {
-      const projets = [projet({ Date_de_fin_Projet: UTC(2027, 6, 30) })];
-      const { row } = build({ projets, edits: keepBoth(build({ projets }).row.key) });
+      // 07/12/2026 : la fin est celle de l'OPE (`Lignes_OPE.Date_fin_OPE` de Grist, face à la fin d'UB Invest), plus la fin opérationnelle du projet ; UB Invest fait foi, donc « import repris ».
+      const lignes = [ligne({ Date_fin_OPE: UTC(2027, 6, 30) })];
+      const { row } = build({ lignes, edits: keepBoth(build({ lignes }).row.key) });
       const note = row.lines[0].comment.note;
       assertIncludes(note, START_NOTE);
-      assertIncludes(note, 'Fin : Grist 30/06/2027, import 31/12/2027 → Grist gardé.');
+      assertIncludes(note, 'Fin de l\'OPE : Grist 30/06/2027, import 31/12/2027 → import repris.');
       assertEqual(note.split('[01/12/2026]').length, 2, 'un seul horodatage');
     });
 
@@ -105,8 +106,8 @@
       const same = build({ projets: [already] });
       assertEqual(same.row.lines[0].comment.note, ''); assertFalse(same.row.lines[0].comment.write);
       assertEqual(same.row.state, 'same', 'second import identique : rien à écrire');
-      const more = build({ projets: [Object.assign({}, already, { Date_de_fin_Projet: UTC(2027, 6, 30) })] });
-      assertIncludes(more.row.lines[0].comment.note, 'Fin : Grist 30/06/2027');
+      const more = build({ projets: [already], lignes: [ligne({ Date_fin_OPE: UTC(2027, 6, 30) })] });
+      assertIncludes(more.row.lines[0].comment.note, 'Fin de l\'OPE : Grist 30/06/2027');
       assertFalse(more.row.lines[0].comment.note.includes('Début :'), 'le début est déjà noté');
       assertTrue(more.row.lines[0].comment.final.startsWith('[28/11/2026]'), 'et l\'ancienne note reste');
     });

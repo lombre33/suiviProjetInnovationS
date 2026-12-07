@@ -10,7 +10,7 @@
 .ih-sv-proj { margin:0 0 8px; padding:6px 8px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
 .ih-sv-proj:last-child { margin-bottom:0; }
 .ih-sv-ph { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:0 0 4px; font-size:13px; }
-.ih-sv-nm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ih-sv-nm { min-width:0; overflow-wrap:anywhere; }
 .ih-sv-all { appearance:none; margin:0 0 0 auto; padding:2px 10px; border:1px solid var(--border-strong, var(--border)); border-radius:7px; background:var(--surface); color:var(--text); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .ih-sv-all:hover { border-color:var(--accent); color:var(--accent); }
 .ih-sv-line { display:grid; grid-template-columns:150px 52px minmax(0,1fr) auto; align-items:center; gap:8px; padding:4px 0; border-top:1px dashed var(--border); font-size:12.5px; }

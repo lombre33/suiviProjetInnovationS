@@ -20,7 +20,7 @@
   const DASH = '—';
 
   const PROJECT_LABELS = {
-    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début', Date_de_fin_Projet: 'Fin', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
+    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début projet', Date_de_fin_Projet: 'Fin projet', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
     comentaire_general_Suivi_projet: 'Commentaire général'
   };
   const HIDDEN_PROJECT = new Set(['remplissage_automatique_Notifications']);
@@ -45,6 +45,8 @@
     // --- Noms lisibles ----------------------------------------------------------------------------------------------------------------------------------
     const projectName = id => { const p = ctx.projects.find(item => item.id === Number(id)); return p ? (p.name || p.label) : '#' + id; };
     const projectTag = id => { const p = ctx.projects.find(item => item.id === Number(id)); return p ? p.typeTag || '' : ''; };
+    // Un projet cité dans un tableau SANS colonne « Programme » : son programme suit son nom (07/12/2026, Antoine : « indiquer en plus des projets leur programme à chaque fois que l'on mentionne un projet »).
+    const projectSub = id => { const p = ctx.projects.find(item => item.id === Number(id)); return p ? [p.programme, p.typeTag].filter(Boolean).join(' · ') : ''; };
     const refProject = ref => (ref && typeof ref === 'object' ? (addByTmp.get(ref.tmp) ? text(addByTmp.get(ref.tmp).fields.Projet) : DASH) : (Number(ref) ? projectName(ref) : DASH));
     const programmeName = id => { const p = ctx.programmeById.get(Number(id)); return Number(id) ? (p ? p.label : '#' + id) : DASH; };
     const structureName = id => { const s = ctx.structureById.get(Number(id)); return Number(id) ? (s ? s.label : '#' + id) : DASH; };
@@ -61,6 +63,8 @@
     };
     const bailleurNames = value => refItems(value).map(id => { const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
     const rowName = key => { const row = rowByKey.get(key); return row ? row.entry.name : DASH; };
+    // Le projet d'une ligne OPE, avec son programme (celui de Grist, sinon celui de l'export pour un projet à créer).
+    const rowCell = key => { const row = rowByKey.get(key), programme = row ? text(row.target ? row.target.programme : row.entry.programme) : ''; return row ? cellOf(row.entry.name, { sub: programme }) : DASH; };
     const typeLabel = value => (L().typeTag(value) || (text(value) ? text(value) : 'Projet'));
     const amountLabel = id => { const col = L().AMOUNT_COLUMNS.find(item => item.id === id); return col ? col.label : id; };
     const TEXT_IDS = new Set(L().TEXT_COLUMNS.map(col => col.id));
@@ -107,7 +111,7 @@
     const opeAdds = ops.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add');
     const opeUpdates = ops.filter(op => op.table === 'Lignes_OPE' && op.kind === 'update');
     const targetIdOf = key => { const row = rowByKey.get(key); return row && row.target ? Number(row.target.id) : 0; };
-    const projectCell = (name, id, extra) => cellOf(text(name) || DASH, Object.assign({ sub: id ? projectTag(id) : '' }, extra || {}));
+    const projectCell = (name, id, extra) => cellOf(text(name) || DASH, Object.assign({ sub: id ? projectSub(id) : '' }, extra || {}));
 
     // Les changements champ par champ d'une mise à jour de Projets : { col, before, after, added[], removed[] } (les listes d'OPE sont comparées en ajoutées / retirées).
     function projectChanges(op) {
@@ -140,12 +144,12 @@
     const push = (sec, cells) => { sec.total++; if (sec.rows.length < MAX_ROWS) sec.rows.push(cells); };
 
     // Projets créés ----------------------------------------------------------------------------------------------------------------------------------------
-    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'Début', 'Fin', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, leurs dates, les OPE rangées dedans.');
+    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'Début projet', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, leur début, les OPE rangées dedans.');
     projectAdds.forEach(op => {
       const f = op.fields, opeList = [];
       Object.keys(f).filter(col => OPE_COLUMN.test(col)).sort().forEach(col => refItems(f[col]).forEach(ref => opeList.push(opeName(ref))));
       push(secCreated, [projectCell(f.Projet, 0, { tone: 'add' }), f[L().PARENT_COLUMN] ? refProject(f[L().PARENT_COLUMN]) : DASH, f.Type_projet ? typeLabel(f.Type_projet) : DASH, show('Projets', 'Programme', f.Programme), show('Projets', 'Date_debut_Projet', f.Date_debut_Projet),
-        show('Projets', 'Date_de_fin_Projet', f.Date_de_fin_Projet), opeList.length ? opeList.join(', ') : DASH, f[L().SEANCE_COLUMN] ? seanceName(f[L().SEANCE_COLUMN]) : DASH]);
+        opeList.length ? opeList.join(', ') : DASH, f[L().SEANCE_COLUMN] ? seanceName(f[L().SEANCE_COLUMN]) : DASH]);
     });
 
     // Projets complétés / OPE retirées / instances / rattachements / types / textes (champ par champ : avant -> après) --------------------------------------------
@@ -160,7 +164,7 @@
       Object.keys(op.fields).filter(col => TEXT_IDS.has(col)).forEach(col => push(secTexts, [projectCell(op.fields.Projet, 0, { tone: 'add' }), textLabel(col), cellOf(DASH), cellOf(shortText(op.fields[col]) || DASH, { tone: 'add', title: text(op.fields[col]) })]));
     });
     projectUpdates.forEach(op => {
-      const name = projectName(op.id), tag = projectTag(op.id), pick = changeSection(op);
+      const name = projectName(op.id), tag = projectSub(op.id), pick = changeSection(op);
       const nameCell = (tone) => cellOf(name, { sub: tag, tone });
       projectChanges(op).forEach(ch => {
         const sec = pick(ch.col, ch);
@@ -193,12 +197,12 @@
     });
     opeAdds.forEach(op => {
       const f = op.fields, key = op.entry;
-      push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
-      if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key)].concat(amountCells(op, false)));
-      if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
+      push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
+      if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key)].concat(amountCells(op, false)));
+      if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
     });
     opeUpdates.forEach(op => {
-      const ligne = ctx.ligneById.get(Number(op.id)), n = ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, project = rowName(op.entry), f = op.fields, b = op.before || {};
+      const ligne = ctx.ligneById.get(Number(op.id)), n = ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, project = rowCell(op.entry), f = op.fields, b = op.before || {};
       if ('installe_chez' in f) push(secOpeFill, [cellOf(n, { tone: 'mod' }), project, cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' })]);
       if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod' }), project].concat(amountCells(op, true)));
       if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod' }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
