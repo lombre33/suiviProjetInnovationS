@@ -26,7 +26,8 @@
     { view: 'view-annuaire', attr: 'data-annu-tab' },
     { view: 'view-annuaire', attr: 'data-annu-view' },
     { view: 'view-import-historique', attr: 'data-ih-tab' },
-    { view: 'view-controle-gestion', attr: 'data-cg-view' }
+    { view: 'view-controle-gestion', attr: 'data-cg-view' },
+    { view: 'view-plan-engagement', attr: 'data-fnp-year' }
   ];
   // Lignes qui se déplient pour montrer un dossier (aria-expanded).
   const OPEN_ROWS = [
@@ -34,7 +35,7 @@
     { view: 'view-controle-gestion', attr: 'data-cg-srow' }
   ];
   const controlSelector = () => [...TAB_GROUPS, ...OPEN_ROWS].map(item => `[${item.attr}]`).join(',');
-  const PAGE_NAMES = { 'view-import-historique': 'Import UB Invest', 'view-controle-gestion': 'Contrôle de gestion', 'view-ope': 'OPE', 'view-project': 'Projet' };
+  const PAGE_NAMES = { 'view-import-historique': 'Import UB Invest', 'view-controle-gestion': 'Contrôle de gestion', 'view-ope': 'OPE', 'view-plan-engagement': 'Plan d\'engagement', 'view-rh': 'RH', 'view-project': 'Projet' };
 
   const $ = id => document.getElementById(id);
   const clean = text => String(text || '').replace(/\s+/g, ' ').trim();
@@ -112,8 +113,9 @@
   // Ouvre la page : même chemin que la personne (onglet de la barre) ; l'import et le contrôle, comme le sous-header et leurs raccourcis.
   async function openView(view) {
     if (visibleView() === view) return;
-    if (view === 'view-import-historique' || view === 'view-controle-gestion' || view === 'view-ope') {
-      const page = view === 'view-import-historique' ? global.ImportHistoriquePage : (view === 'view-ope' ? global.OpePage : global.ControlGestionPage);
+    const SUB_PAGE = { 'view-import-historique': () => global.ImportHistoriquePage, 'view-controle-gestion': () => global.ControlGestionPage, 'view-ope': () => global.OpePage, 'view-plan-engagement': () => global.PlanEngagementPage, 'view-rh': () => global.RhPage };
+    if (SUB_PAGE[view]) {
+      const page = SUB_PAGE[view]();
       if (page && typeof page.open === 'function') await page.open();
       return;
     }
