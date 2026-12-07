@@ -41,6 +41,7 @@ async function main() {
   await loadScript('../js/core/access-diagnostic.js');
   await loadScript('../js/core/access-expectations.js');
   await loadScript('../js/core/perf-trace.js');
+  await loadScript('../js/core/undo.js');
   await loadScript('../js/core/state.js');
   await loadScript('../js/core/grist-api.js');
   await loadScript('../js/core/attachments.js');
@@ -166,6 +167,8 @@ async function main() {
   await loadScript('suite-instances-cellule.js');
   await loadScript('suite-instances-options.js');
   await loadScript('suite-instances-acces.js');
+  await loadScript('suite-undo.js');
+  await loadScript('suite-instances-undo.js');
   await loadScript('suite-annuaire.js');
   await loadScript('suite-dashboard.js');
   await loadScript('suite-alerts.js');

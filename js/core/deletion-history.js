@@ -77,7 +77,8 @@
     let ensured = false;
     return {
       read: async name => { await grist.ready(); return grist.gristInstance.docApi.fetchTable(name); },
-      write: async actions => { await grist.ready(); return grist.gristInstance.docApi.applyUserActions(actions); },
+      // { undo: false } : cette suppression a SON annulation (l'historique ci-dessous, avec ses références) ; elle ne passe pas par la pile Ctrl+Z commune (js/core/undo.js).
+      write: async actions => { await grist.ready(); return grist.gristInstance.docApi.applyUserActions(actions, { undo: false }); },
       ensure: async () => {
         if (ensured) return;
         await grist.ready();

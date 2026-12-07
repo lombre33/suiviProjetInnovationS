@@ -152,7 +152,8 @@
   // items : [{ id, to }] ; une seule écriture groupée. La colonne est créée au premier besoin (comme dans la fiche de la ligne OPE).
   async function write(items) {
     await CoreGrist.ensureColumns('Lignes_OPE', [CoreOpes.lineTypeColumn()]);
-    await api().docApi.applyUserActions([['BulkUpdateRecord', 'Lignes_OPE', items.map(item => item.id), { [COLUMN]: items.map(item => item.to) }]]);
+    // { undo: false } : la validation a sa propre annulation (bulle « Annuler », Ctrl+Z sur cette page) ; elle ne passe pas par la pile commune (js/core/undo.js).
+    await api().docApi.applyUserActions([['BulkUpdateRecord', 'Lignes_OPE', items.map(item => item.id), { [COLUMN]: items.map(item => item.to) }]], { undo: false });
     const next = new Map(items.map(item => [Number(item.id), item.to]));
     CoreState.setTable('Lignes_OPE', table('Lignes_OPE').map(row => (next.has(Number(row.id)) ? { ...row, [COLUMN]: next.get(Number(row.id)) } : row)));
     recompute();

@@ -148,11 +148,12 @@
       failed: err => { if (global.CoreUtils) global.CoreUtils.toastFailure(err, 'Enregistrement impossible', { what: 'modification dans la page Instances', page: 'Instances' }); reloadFromGrist(); }
     });
   }
-  // Écrit des opérations ; `defer` : repousse le rendu (champs texte, pour ne pas perdre le clic qui a fait perdre le focus).
+  // Écrit des opérations ; `defer` : repousse le rendu (champs texte, pour ne pas perdre le clic qui a fait perdre le focus) ; `label` : le nom du geste dans la pile Ctrl+Z
+  // (js/core/undo.js : tout ce que la page écrit est annulable ; sans libellé, il se déduit des lignes écrites). Les messages d'action passent par `offer`.
   function write(ops, opts) {
     ensureStore();
     S.defer = !!(opts && opts.defer);
-    const promise = S.store.commit(ops).catch(() => []);
+    const promise = S.store.commit(ops, opts && opts.label ? { label: opts.label } : null).catch(() => []);
     S.defer = false;
     return promise;
   }
@@ -775,17 +776,16 @@
       + '<div class="rel"><button type="button" class="addb ' + (open ? 'on' : '') + '" title="Lier à un autre point (suite d\'un point d\'une autre séance)" aria-label="Lier à un autre point" ' + da('menu', { v: 'suite:' + p.id }) + '>' + ic('link', 'xs') + '</button>'
       + (open ? suiteMenu(V, p) : '') + '</div></div>';
   }
-  // Annulation d'un clic : le message en bas de l'écran remet l'ancienne valeur de Lie_a (celle d'avant le clic).
-  function suiteToast(msg, ownerId, before) {
-    if (!global.CoreUtils) return;
-    global.CoreUtils.showToast(msg + ' — cliquez ici pour annuler', false, { duration: 8000, title: 'Annuler ce changement', onClick: () => { write([upd('Instance_Points', ownerId, { Lie_a: before })]); } });
+  // Le message du bas propose d'annuler (Ctrl+Z, ou un clic) : l'annulation est celle de la pile commune (js/core/undo.js), qui relit Grist et refuse si le lien a changé depuis.
+  function offer(msg, options) {
+    if (global.CoreUndo) global.CoreUndo.offer(msg, options); else if (global.CoreUtils) global.CoreUtils.showToast(msg);
   }
   function suitePick(V, srcId, candId) {
     const r = IL.toggle(V.m, srcId, candId); if (!r) return;
     const cand = r.cand, what = '« ' + IL.titleOf(cand) + ' » (' + IL.label(V.m, cand) + ')', candIsEarlier = cand.id === r.earlier.id;
     if (r.action !== 'unlink') S.ui.menu = null; // lier ferme la fenêtre ; délier la laisse ouverte (on en retire souvent plusieurs)
-    write([upd('Instance_Points', r.owner, { Lie_a: r.lieA })]);
-    suiteToast(r.action === 'unlink' ? 'Lien retiré avec ' + what : (r.action === 'replace' ? 'Lien remplacé : ' : 'Lié : ') + (candIsEarlier ? what + ' → ce point' : 'ce point → ' + what), r.owner, r.before);
+    const msg = r.action === 'unlink' ? 'Lien retiré avec ' + what : (r.action === 'replace' ? 'Lien remplacé : ' : 'Lié : ') + (candIsEarlier ? what + ' → ce point' : 'ce point → ' + what);
+    write([upd('Instance_Points', r.owner, { Lie_a: r.lieA })], { label: L.cut(msg, 90) }).then(() => offer(msg, { duration: 8000 }));
   }
   // La fenêtre s'ouvre vers la droite du bouton « + » ; si elle dépasse de l'écran de ce côté, elle s'ouvre vers la gauche (celui des deux côtés qui dépasse le moins).
   function fitSuiteMenu(main) {
@@ -837,26 +837,21 @@
     if (S.moving) return;
     const pl = IM.plan(V.m, pointId, toSeanceId); if (!pl) return;
     S.moving = true; S.ui.menu = null;
+    const what = '« ' + L.cut(IL.titleOf(IL.entryOf(V.m, pointId)), 50) + ' »', dest = pl.toInst.nom + (pl.to.num ? ' n°' + pl.to.num : '') + ' (' + IL.dateShort(pl.to.date) + ')';
+    const label = 'Point ' + what + ' déplacé vers ' + dest;
     try {
       // 1. Les invités du point qui ne sont pas encore dans la séance d'arrivée y sont ajoutés (« ajouté sur un point ») : il leur faut un numéro avant d'écrire le point.
       let created = [];
       if (pl.create.length) {
-        created = await write(pl.create.map(c => guestAdd(pl.to.id, c.personId, C.origine.point)));
+        created = await write(pl.create.map(c => guestAdd(pl.to.id, c.personId, C.origine.point)), { label });
         if (created.length !== pl.create.length || created.some(x => !x)) { toast('Déplacement impossible : les invités du point n\'ont pas pu être ajoutés à la séance choisie.', true); return; }
       }
       const inv = gid => { const t = pl.guestMap[gid]; return t && typeof t === 'object' ? created[t.create] : t; };
       const VF = { s: pl.from }; // séance de départ : celle du plan (depuis le Récap, aucune séance n'est ouverte : V.s est vide)
       const rest = pl.from.points.filter(q => pl.ids.indexOf(q.id) < 0).map(q => q.id);
       const reorder = pointsOrderOps(VF, rest);
-      // Ce qu'il faut pour annuler : l'état d'avant (séance, rang, invités, liens, invités retirés de la séance de départ, invités ajoutés à celle d'arrivée).
-      const snap = {
-        fromId: pl.from.id, toId: pl.to.id, created,
-        points: pl.moved.map(q => ({ id: q.id, ordre: q.ordre, invites: q.invites.slice(), parent: q.parent })),
-        orders: reorder.map(o => ({ id: o.id, ordre: pointOf(VF, o.id).ordre })),
-        links: pl.links.ops.map(o => ({ id: o.id, lieA: o.before })),
-        deleted: pl.orphans.map(g => ({ id: g.id, fields: Object.assign({}, guestAdd(pl.from.id, g.personneId, C.origine.point).fields, { Reponse: C.reponse[g.reponse] || C.reponse.attente, Dispo_de: g.dispoDe, Dispo_a: g.dispoA, Commentaire: g.commentaire, Appel: g.appel ? C.appel[g.appel] : '' }) }))
-      };
-      // 2. Un seul paquet pour tout le reste : un Ctrl+Z de Grist le défait d'un coup.
+      // 2. Un seul paquet pour tout le reste. Avec l'ajout des invités ci-dessus, c'est UN geste dans la pile Ctrl+Z (js/core/undo.js) : annuler remet le point, ses sous-points, les rangs,
+      // les liens et les invités comme avant (les invités retirés de la séance de départ reviennent sous leur numéro, ceux créés à l'arrivée repartent).
       const ops = [];
       pl.moved.forEach(q => {
         const f = { Seance: pl.to.id };
@@ -868,39 +863,10 @@
       pl.orphans.forEach(g => ops.push(delOp('Instance_Invites', g.id)));
       reorder.forEach(o => ops.push(o));
       delete S.ui.subs[pl.ids[0]]; delete S.ui.notes[pl.ids[0]];
-      await write(ops);
-      const what = '« ' + L.cut(IL.titleOf(IL.entryOf(V.m, pointId)), 50) + ' »', dest = pl.toInst.nom + (pl.to.num ? ' n°' + pl.to.num : '') + ' (' + IL.dateShort(pl.to.date) + ')';
+      await write(ops, { label });
       const extra = (pl.links.dropped ? ' · ' + plural(pl.links.dropped, 'lien retiré', 'liens retirés') : '') + (pl.links.flipped ? ' · ' + plural(pl.links.flipped, 'lien inversé', 'liens inversés') : '');
-      if (global.CoreUtils) global.CoreUtils.showToast('Déplacé : ' + what + ' → ' + dest + extra + ' — cliquez ici pour annuler', false, { duration: 9000, title: 'Annuler ce déplacement', onClick: () => undoMove(snap) });
+      offer('Déplacé : ' + what + ' → ' + dest + extra, { duration: 9000 });
     } finally { S.moving = false; }
-  }
-  // Annuler un déplacement : le point et ses sous-points reviennent à leur place (séance, rang, invités), les liens retrouvent leur valeur, les invités retirés de la séance de départ
-  // sont recréés, ceux ajoutés à la séance d'arrivée par le déplacement partent s'ils ne servent plus (jamais écrits, plus sur aucun point).
-  async function undoMove(snap) {
-    try {
-      const idMap = {};
-      if (snap.deleted.length) {
-        const ids = await write(snap.deleted.map(g => addOp('Instance_Invites', g.fields)));
-        snap.deleted.forEach((g, i) => { if (ids[i]) idMap[g.id] = ids[i]; });
-      }
-      const ops = [];
-      snap.points.forEach(q => {
-        const f = { Seance: snap.fromId };
-        if (!q.parent) f.Ordre = q.ordre;
-        if (q.invites.length) f.Invites = D.toList(q.invites.map(g => idMap[g] || g));
-        ops.push(upd('Instance_Points', q.id, f));
-      });
-      snap.orders.forEach(o => ops.push(upd('Instance_Points', o.id, { Ordre: o.ordre })));
-      snap.links.forEach(o => ops.push(upd('Instance_Points', o.id, { Lie_a: o.lieA })));
-      const movedIds = snap.points.map(q => q.id);
-      snap.created.forEach(gid => {
-        const row = (S.raw.Instance_Invites || []).find(r => r.id === gid);
-        if (!row || row.Ecrit_le || row.Passage_envoye_le) return;
-        if (!(S.raw.Instance_Points || []).some(r => movedIds.indexOf(r.id) < 0 && D.refList(r.Invites).indexOf(gid) >= 0)) ops.push(delOp('Instance_Invites', gid));
-      });
-      await write(ops);
-      toast('Déplacement annulé : le point est revenu dans sa séance.');
-    } catch (err) { toast('Annulation impossible : ' + (err && err.message ? err.message : err), true); }
   }
 
   // Étiquette de personne : le nom court quand la place le permet, les initiales quand la ligne est étroite (voir css/instances.css,
@@ -2347,15 +2313,8 @@
     const timed = sibs.filter(q => !q.option).map(q => q.id), opts = sibs.filter(q => q.option).map(q => q.id);
     write(pointsOrderOps(V, sub ? ids : (me.option ? timed.concat(ids) : ids.concat(opts))));
   }
-  // Une planification (L.planPlacement / L.planOption) devient une écriture groupée ; le message du bas annule d'un clic (les valeurs d'avant sont relues AVANT l'écriture) et dit ce qui a changé.
+  // Une planification (L.planPlacement / L.planOption) devient une écriture groupée ; le message du bas dit ce qui a changé et propose d'annuler (pile commune Ctrl+Z, js/core/undo.js).
   const planOps = pl => pl.updates.map(u => upd('Instance_Points', u.id, u.fields));
-  function planUndoOps(V, pl) {
-    return pl.updates.map(u => {
-      const q = pointOf(V, u.id) || {}, f = {};
-      Object.keys(u.fields).forEach(k => { f[k] = k === 'Ordre' ? (q.ordre || 0) : (k === 'Parent' ? (q.parent || 0) : (k === 'En_option' ? !!q.option : (k === 'Duree_min' ? (q.duree || 0) : u.fields[k]))); });
-      return upd('Instance_Points', u.id, f);
-    });
-  }
   function planMessage(V, pl) {
     const nm = t => '« ' + L.cut(String(t || '').trim() || 'Sans titre', 40) + ' »';
     const par = pl.nested ? pointOf(V, pl.parentId) : null;
@@ -2369,10 +2328,10 @@
   }
   async function applyPlan(V, pl) {
     if (!pl || !pl.ok || pl.noop) return;
-    const undo = planUndoOps(V, pl), msg = planMessage(V, pl);
+    const msg = planMessage(V, pl);
     if (pl.nested) S.ui.subs[pl.parentId] = true; // le sous-point doit se voir arriver
-    await write(planOps(pl));
-    if (msg && global.CoreUtils) global.CoreUtils.showToast(msg + ' — cliquez ici pour annuler', false, { duration: 9000, title: 'Annuler ce changement', onClick: () => { write(undo); } });
+    await write(planOps(pl), { label: msg ? L.cut(msg, 90) : 'Point déplacé' });
+    if (msg) offer(msg, { duration: 9000 });
   }
   // Mettre un point en option, ou lui redonner un horaire (bouton de la ligne).
   function toggleOption(V, id) {
@@ -2409,7 +2368,9 @@
   function deletePoint(V, p) {
     const ids = [p.id].concat((p.subs || []).map(q => q.id));
     delete S.ui.subs[p.id];
-    write(ids.map(id => delOp('Instance_Points', id)).concat(IL.followersOf(V.m, ids).map(id => upd('Instance_Points', id, { Lie_a: 0 }))).concat(orphanGuestOps(V, ids)));
+    const what = '« ' + L.cut(String(p.titre || '').trim() || 'Sans titre', 50) + ' »' + (ids.length > 1 ? ' et ses ' + plural(ids.length - 1, 'sous-point', 'sous-points') : '');
+    write(ids.map(id => delOp('Instance_Points', id)).concat(IL.followersOf(V.m, ids).map(id => upd('Instance_Points', id, { Lie_a: 0 }))).concat(orphanGuestOps(V, ids)), { label: 'Point ' + what + ' supprimé' })
+      .then(() => offer('Point ' + what + ' supprimé', { duration: 8000 }));
   }
   // Invités « ajoutés sur un point » devenus orphelins (aucun point, jamais écrits) : retirés de la liste.
   const orphanGuestOps = (V, removedPointIds) => V.s.guests.filter(g => g.origine === 'point' && !g.ecritLe && !g.passageLe
@@ -2554,9 +2515,9 @@
     'suite-go': el => recapOpenSeance(el.dataset.inst, el.dataset.id, el.dataset.pt, el.dataset.sub),
     'suite-del': (el, V) => {
       const owner = IL.entryOf(V.m, Number(el.dataset.v)); if (!owner || !owner.p.lieA) return;
-      const before = owner.p.lieA, other = owner.id === Number(el.dataset.id) ? IL.entryOf(V.m, before) : owner; // « avec » l'AUTRE point que celui dont on a cliqué la puce
-      write([upd('Instance_Points', owner.id, { Lie_a: 0 })]);
-      suiteToast('Lien retiré' + (other ? ' avec « ' + IL.titleOf(other) + ' » (' + IL.label(V.m, other) + ')' : ''), owner.id, before);
+      const other = owner.id === Number(el.dataset.id) ? IL.entryOf(V.m, owner.p.lieA) : owner; // « avec » l'AUTRE point que celui dont on a cliqué la puce
+      const msg = 'Lien retiré' + (other ? ' avec « ' + IL.titleOf(other) + ' » (' + IL.label(V.m, other) + ')' : '');
+      write([upd('Instance_Points', owner.id, { Lie_a: 0 })], { label: L.cut(msg, 90) }).then(() => offer(msg, { duration: 8000 }));
     },
     'pt-move-to': (el, V) => movePointTo(V, Number(el.dataset.id), Number(el.dataset.v)),
     'suite-portee': el => { S.prefs.suitePortee = IL.cleanPortee(el.dataset.v); render(); savePrefs(); },
@@ -3064,6 +3025,10 @@
     // ouvre la page (js/app.js : data-view) et lance son chargement.
     const btn = document.getElementById('btn-instances');
     if (btn) btn.addEventListener('click', () => { ensureLoaded(); });
+    // Ctrl+Z / Ctrl+Y (js/core/undo.js) écrivent dans Grist sans passer par la page : on relit ses tables pour que l'écran montre l'état annulé.
+    if (global.CoreUndo && global.CoreUndo.onApplied) global.CoreUndo.onApplied(({ tables }) => {
+      if (S.loaded && tables.some(t => /^(Instance_|Export_VP$|Instances$|Suivi_Instance$)/.test(t))) return reloadFromGrist();
+    });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 

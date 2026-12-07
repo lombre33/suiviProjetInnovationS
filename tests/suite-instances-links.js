@@ -322,7 +322,8 @@
       await waitFor(() => chipsOn(2).length === 1, 'puce sur le point d\'où l\'on est parti');
       assertDeepEqual(chipsOn(2), ['→ Comité n°22'], 'repris dans');
       assertEqual(q('.in-pt[data-pt="2"] .in-tag.in-suite').title.indexOf('Repris dans « INNOVX — financement » · Comité innovation n°22'), 0);
-      assertTrue(toast().textContent.indexOf('Lié : ce point → « INNOVX — financement » (Comité n°22)') === 0 && toast().textContent.indexOf('cliquez ici pour annuler') > 0, toast().textContent);
+      await waitFor(() => toast().textContent.indexOf('Lié : ce point → « INNOVX — financement » (Comité n°22)') === 0, 'message d\'action');
+      assertTrue(toast().textContent.indexOf('cliquez ici pour annuler') > 0, toast().textContent);
       assertFalse(toast().classList.contains('hidden'));
       // l'autre point, dans l'ordre du jour du Comité : « fait suite à » (on y va par la puce)
       fireMouse(q('.in-pt[data-pt="2"] .in-sgo'), 'click');
@@ -336,9 +337,10 @@
       openMenu(2);
       click('suite-pick', { id: 2, v: 20 });
       await waitFor(() => chipsOn(2).length === 1, 'lien posé');
+      await waitFor(() => toast().textContent.indexOf('Lié : ') === 0, 'message d\'action');
       fireMouse(toast(), 'click');
       await waitFor(() => lieAWrites().length === 2, 'annulation écrite');
-      assertEqual(lieAWrites()[1].id, 20); assertEqual(lieAWrites()[1].fields.Lie_a, 0, 'retour à « aucun lien »');
+      assertEqual(lieAWrites()[1].id, 20); assertTrue(!lieAWrites()[1].fields.Lie_a, 'retour à « aucun lien » (la valeur d\'avant : vide)');
       await waitFor(() => chipsOn(2).length === 0, 'puce disparue');
     });
 
@@ -349,7 +351,7 @@
       click('suite-del', { id: 2, v: 20 });
       await waitFor(() => lieAWrites().length === 1, 'lien retiré');
       assertEqual(lieAWrites()[0].id, 20); assertEqual(lieAWrites()[0].fields.Lie_a, 0);
-      assertTrue(toast().textContent.indexOf('Lien retiré avec « INNOVX — financement » (Comité n°22)') === 0, toast().textContent);
+      await waitFor(() => toast().textContent.indexOf('Lien retiré avec « INNOVX — financement » (Comité n°22)') === 0, 'message d\'action');
       fireMouse(toast(), 'click');
       await waitFor(() => lieAWrites().length === 2 && lieAWrites()[1].fields.Lie_a === 2, 'annulation : l\'ancien lien est réécrit');
       await waitFor(() => chipsOn(2).length === 1, 'puce revenue');
@@ -370,7 +372,7 @@
       click('suite-pick', { id: 2, v: 20 });
       await waitFor(() => lieAWrites().length === 1 && lieAWrites()[0].fields.Lie_a === 0, 'lien retiré');
       assertTrue(!!q('.in-suitem'), 'on en retire souvent plusieurs : la fenêtre reste ouverte');
-      assertTrue(toast().textContent.indexOf('Lien retiré avec « INNOVX — financement »') === 0);
+      await waitFor(() => toast().textContent.indexOf('Lien retiré avec « INNOVX — financement »') === 0, 'message d\'action');
       await waitFor(() => q('[data-act="suite-pick"][data-id="2"][data-v="20"] .in-sta').textContent === 'Lier', 'redevenu liable');
       // le n°23 (25/01/2027) est plus récent : c'est lui qui porte le lien
       click('suite-pick', { id: 2, v: 22 });
@@ -385,7 +387,7 @@
       click('suite-pick', { id: 2, v: 22 });
       await waitFor(() => lieAWrites().length === 1, 'écrit');
       assertEqual(lieAWrites()[0].id, 22); assertEqual(lieAWrites()[0].fields.Lie_a, 2, 'le point 22 faisait suite au 20 : il fait suite au 2');
-      assertTrue(toast().textContent.indexOf('Lien remplacé : ce point → « INNOVX — avenant » (Comité n°23)') === 0, toast().textContent);
+      await waitFor(() => toast().textContent.indexOf('Lien remplacé : ce point → « INNOVX — avenant » (Comité n°23)') === 0, 'message d\'action');
       fireMouse(toast(), 'click');
       await waitFor(() => lieAWrites().length === 2 && lieAWrites()[1].fields.Lie_a === 20, 'annulation : le précédent lien est restauré');
     });

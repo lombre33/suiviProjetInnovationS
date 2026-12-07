@@ -245,7 +245,8 @@
       await waitFor(() => qa('.in-pt').length === 2, 'le point n\'est plus dans cet ordre du jour');
       assertDeepEqual(qa('.in-pt .in-ptitle').map(e => e.value), ['Approbation du compte rendu', 'Notifications prêtes']);
       assertFalse(!!q('.in-suitem'));
-      assertTrue(toast().textContent.indexOf('Déplacé : « INNOVX — jalon » → Comité innovation n°22 (lun. 30/11)') === 0 && toast().textContent.indexOf('cliquez ici pour annuler') > 0, toast().textContent);
+      await waitFor(() => toast().textContent.indexOf('Déplacé : « INNOVX — jalon » → Comité innovation n°22 (lun. 30/11)') === 0, 'message d\'action');
+      assertTrue(toast().textContent.indexOf('cliquez ici pour annuler') > 0, toast().textContent);
       assertFalse(toast().classList.contains('hidden'));
     });
 
@@ -287,47 +288,61 @@
       pickDest(2, 3);
       await waitFor(() => ptWrites(20).length > 0, 'lien retiré');
       assertDeepEqual(ptWrites(20)[0].fields, { Lie_a: 0 }, 'les deux points seraient dans la même séance');
-      assertTrue(toast().textContent.indexOf('1 lien retiré') > 0, toast().textContent);
+      await waitFor(() => toast().textContent.indexOf('1 lien retiré') > 0, 'message d\'action');
     });
 
-    it('annuler d\'un clic : le point et son sous-point reviennent (séance, rang, invités), le lien retrouve sa valeur, l\'invité créé à l\'arrivée est retiré', async function () {
+    it('annuler d\'un clic (ou Ctrl+Z) : le point et son sous-point reviennent (séance, rang, invités), le lien retrouve sa valeur, l\'invité créé à l\'arrivée est retiré, Chloé revient sous son numéro', async function () {
       await setup({ rows: d => moveRows(d, x => { x.Instance_Points.find(p => p.id === 20).Lie_a = 2; x.Instance_Invites.find(g => g.id === 3).Passage_envoye_le = null; }) });
       click('step', { v: 'odj' });
       click('sub-toggle', { id: 2 });
       openMove(2);
       pickDest(2, 3);
       await waitFor(() => qa('.in-pt').length === 2 && ptWrites(20).length === 1, 'déplacé');
+      await waitFor(() => toast().textContent.indexOf('Déplacé : ') === 0, 'message d\'action');
       const newGuest = calls('AddRecord', 'Instance_Invites')[0].id;
       const gone = calls('RemoveRecord', 'Instance_Invites').map(c => c.id);
       assertDeepEqual(gone, [3], 'Chloé est retirée de la séance de départ (orpheline)');
+      assertEqual(window.CoreUndo.state().undo.length, 1, 'tout le déplacement est UN seul pas de la pile Ctrl+Z (invité ajouté, point, rangs, liens, invité retiré)');
       fireMouse(toast(), 'click');
       await waitFor(() => qa('.in-pt').length === 3, 'point revenu');
-      // l'invité retiré est recréé (nouveau numéro) et le point le retrouve
-      const re = calls('AddRecord', 'Instance_Invites').filter(c => c.id !== newGuest);
-      assertEqual(re.length, 1, 'Chloé recréée dans la séance de départ');
+      // l'invité retiré est recréé SOUS SON NUMÉRO (le point le retrouve), avec ce qu'il avait
+      const re = calls('AddRecord', 'Instance_Invites').filter(c => c.id === 3);
+      assertEqual(re.length, 1, 'Chloé recréée dans la séance de départ, sous son numéro');
       assertEqual(re[0].fields.Seance, 2); assertEqual(re[0].fields.Personne, 3); assertEqual(re[0].fields.Commentaire, 'Part tôt', 'avec ce qu\'elle avait (commentaire, disponibilités)'); assertEqual(re[0].fields.Dispo_de, '09:30');
       const back = ptWrites(2).slice(-1)[0].fields;
-      assertDeepEqual(back, { Seance: 2, Ordre: 2, Invites: ['L', 1, re[0].id] }, 'séance, rang et invités d\'avant');
+      assertDeepEqual(back, { Seance: 2, Invites: ['L', 1, 3] }, 'séance et invités d\'avant (le rang 2 n\'a pas changé : rien à réécrire)');
       assertDeepEqual(ptWrites(23).slice(-1)[0].fields, { Seance: 2 });
       assertDeepEqual(ptWrites(3).slice(-1)[0].fields, { Ordre: 3 }, 'les rangs des points restants aussi');
       assertDeepEqual(ptWrites(20).slice(-1)[0].fields, { Lie_a: 2 }, 'le lien retrouve sa valeur');
       assertTrue(calls('RemoveRecord', 'Instance_Invites').some(c => c.id === newGuest), 'l\'invité ajouté à l\'arrivée par le déplacement est retiré');
       assertEqual(qa('.in-pt').map(e => e.dataset.pt).join(','), '1,2,3', 'à sa place dans l\'ordre du jour');
-      assertTrue(toast().textContent.indexOf('Déplacement annulé') === 0, toast().textContent);
+      assertTrue(toast().textContent.indexOf('Annulé : Point « INNOVX — jalon » déplacé vers Comité innovation n°22') === 0, toast().textContent);
+      // Ctrl+Y : le point repart
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true }));
+      await waitFor(() => qa('.in-pt').length === 2, 'point reparti');
     });
 
-    it('un invité de l\'arrivée créé par le déplacement qui sert désormais à un autre point n\'est pas retiré à l\'annulation', async function () {
+    it('Ctrl+Z défait le déplacement même sans cliquer sur le message ; une modification faite ensuite s\'annule d\'abord (le message ne saute pas par-dessus)', async function () {
       await setup({ rows: moveRows });
       click('step', { v: 'odj' });
       openMove(2);
       pickDest(2, 3);
       await waitFor(() => ptWrites(2).length > 0, 'déplacé');
+      await waitFor(() => toast().textContent.indexOf('Déplacé : ') === 0, 'message d\'action');
       const newGuest = calls('AddRecord', 'Instance_Invites')[0].id;
-      // entre-temps, un autre point du Comité n°22 invite aussi cette personne
-      window.InstancesPage.state.raw.Instance_Points.find(r => r.id === 20).Invites = ['L', newGuest];
+      // entre-temps, un autre geste : le Comité n°22 invite aussi cette personne sur un autre point (dans Grist, pas seulement à l'écran)
+      window.CoreUndo._gesture();
+      await window.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Instance_Points', 20, { Invites: ['L', newGuest] }]]);
       fireMouse(toast(), 'click');
+      await wait(60);
+      assertEqual(window.CoreUndo.state().undo.length, 2, 'le clic sur l\'ancien message ne défait pas le déplacement par-dessus le geste suivant');
+      assertFalse(calls('RemoveRecord', 'Instance_Invites').some(c => c.id === newGuest), 'l\'invité reste : un autre point s\'en sert');
+      // Ctrl+Z défait le geste le plus récent (l'invitation), puis le suivant le déplacement
+      await window.CoreUndo.undo();
+      assertTrue('Invites' in ptWrites(20).slice(-1)[0].fields, 'l\'invitation est défaite en premier');
+      await window.CoreUndo.undo();
       await waitFor(() => qa('.in-pt').length === 3, 'revenu');
-      assertFalse(calls('RemoveRecord', 'Instance_Invites').some(c => c.id === newGuest), 'toujours utile : on le garde');
+      assertTrue(calls('RemoveRecord', 'Instance_Invites').some(c => c.id === newGuest), 'une fois l\'autre point libéré, l\'invité du déplacement est retiré');
     });
   });
 
