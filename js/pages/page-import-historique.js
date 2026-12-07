@@ -2508,7 +2508,7 @@
     addJournal: rows => CoreGrist.gristInstance.docApi.applyUserActions(rows.map(row => ['AddRecord', L.JOURNAL_TABLE, null, row])),
     now: () => new Date()
   });
-  function notifyChanged() { try { global.dispatchEvent(new Event('project-created')); } catch (err) { /* aucun écouteur */ } notifyEmbed(); }
+  function notifyChanged() { try { global.dispatchEvent(new CustomEvent('project-created', { detail: { source: 'import' } })); } catch (err) { /* aucun écouteur */ } notifyEmbed(); }
 
   // Écriture réussie : les lots du tableau passent en « Valide » (photo du contrôle, lien vers le lot du journal annulable).
   async function validateLots(table, result) {
@@ -2794,6 +2794,32 @@
     await load();
     await makeBilan(t, plan);
     notifyChanged();
+  }
+
+  // Renomme TOUT DE SUITE un programme de Grist (Contrôle de gestion, 07/12/2026, Antoine : « pourquoi ce n'est pas appliqué directement ? ») : le renommage choisi (déjà au brouillon) est écrit seul, avec le
+  // journal et le lot annulable de « Écrire », sans les autres projets. Rend { ok, message, lot }.
+  async function renameProgrammeNow(programmeId) {
+    const id = Number(programmeId), t = state.table, wanted = t && (t.renames || []).find(item => item.id === id);
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!wanted) return { ok: false, message: 'Aucun renommage à appliquer pour ce programme.' };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const op = { table: 'Programmes', kind: 'update', id: wanted.id, fields: { Programme: wanted.to }, before: { Programme: wanted.from }, label: `Programme « ${wanted.from} » renommé « ${wanted.to} »` };
+      result = await L.execute({ phase0: [], phase1: [op], phase2: [] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'renommage du programme', table: 'Programmes' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'renommage du programme', table: 'Programmes' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Renommage impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    // Écrit : le renommage quitte le brouillon (le tableau relu voit déjà le nouveau nom) et n'est plus annulable avec Ctrl+Z, seulement avec le lot.
+    state.edits.delete(L.renameKey(id)); state.hist = histEmpty(); scheduleDraft(); await flushDraft();
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Programmes');
+    const message = `✓ Programme renommé : « ${wanted.from} » devient « ${wanted.to} » (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
   }
 
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
@@ -3360,5 +3386,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
