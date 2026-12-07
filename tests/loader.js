@@ -192,6 +192,7 @@ async function main() {
   await loadScript('suite-import-couleurs.js');
   await loadScript('suite-import-type-ope-icone.js');
   await loadScript('suite-import-bailleur-resolution.js');
+  await loadScript('suite-import-fenetres-sans-doublon.js');
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');
