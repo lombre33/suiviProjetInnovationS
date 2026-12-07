@@ -120,11 +120,15 @@ Au 07/12, le même triangle orange désigne **deux choses différentes** sur le 
 
 ## 9. Avant de dessiner : quelle maquette ?
 
+**Toute maquette proposée à Antoine est interactive** (consigne du 07/12 : « propose-moi des maquettes interactives »). Une image ou un « avant / après » statique ne compte pas : il doit pouvoir cliquer, déplier, filtrer, survoler, avec des données fictives réalistes, à 1100 px de large.
+
 | Travail | Maquette demandée |
 |---|---|
-| Nouvelle page, refonte structurante | **Maquette interactive validée par Antoine avant le code** |
-| Un bloc d'une page existante (détail, fenêtre, volet) | Une image **avant / après** (capture + maquette HTML) |
-| Un correctif | Capture après |
+| Nouvelle page, refonte structurante | **Maquette interactive validée par Antoine avant le code** (Artifact « Design » ou page HTML cliquable) |
+| Un bloc d'une page existante (détail, fenêtre, volet) | **Mini-maquette interactive** du seul bloc (états replié / déplié, survol, action) |
+| Micro-modification, correctif | Pas de maquette : capture à 1100 px après |
+
+**Ne pas refondre ce qui est déjà accepté.** Quand Antoine a validé une version livrée (live), on ne propose pas une autre version à la place : seulement des micro-modifications, une capture à l'appui.
 
 Ordre de travail : 1) écrire en une phrase **la question que l'écran pose à l'utilisateur** (« Quels projets d'UB Invest manquent au Dashboard, et que faire ? ») ; 2) lister les informations **dont il a besoin pour répondre** (le reste va en bulle ou disparaît) ; 3) dessiner en 3 temps (§1) ; 4) coder ; 5) relire avec la checklist.
 
@@ -164,4 +168,4 @@ Les scripts de mesure (captures + densité : tailles de police, couleurs, pastil
 
 ## Historique
 
-- 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (maquette avant / après dans le dossier partagé, `ui-ux/`).
+- 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (la version livrée par le fil Dashboard, `a6fbe2f`, a été retenue par Antoine). Même jour : maquettes **interactives** uniquement ; pas de refonte d'une version live validée.

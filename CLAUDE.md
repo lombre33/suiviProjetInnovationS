@@ -12,7 +12,7 @@ L'essentiel :
 - Chaque information n'est dite **qu'une fois** à l'écran ; le détail d'une ligne est une liste (sujet · constat · action), jamais un paragraphe.
 - Budget par écran : ≤ 5 tailles de police, ≤ 4 couleurs de texte, ≤ 2 pastilles par ligne, pastille ou bouton ≤ 3 mots, aucun paragraphe de plus de 2 lignes (le long va dans une bulle « ? »).
 - Modèle à imiter : la page Instances (`css/instances.css`). Capture à 1100 px, dépliée, jointe à chaque livraison d'interface.
-- Nouvelle page ou refonte : maquette validée par Antoine avant le code ; un bloc d'une page existante : image avant / après.
+- **Toute maquette proposée à Antoine est interactive** (cliquable, données fictives, 1100 px), jamais une image statique. Nouvelle page ou refonte : maquette interactive validée avant le code ; un bloc d'une page existante : mini-maquette interactive ; micro-modification : pas de maquette, une capture. Une version live déjà validée par Antoine n'est pas refaite : micro-modifications seulement.
 
 ## Conventions du dépôt
 
