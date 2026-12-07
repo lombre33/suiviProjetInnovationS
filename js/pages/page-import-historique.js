@@ -764,7 +764,7 @@
   function tabsHtml() {
     return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}" title="${esc(name + ' : ' + hint)}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
   }
-  const backHtml = '<button type="button" class="btn btn-secondary" id="ih-back">← Retour</button>';
+  const backHtml = '<button type="button" class="btn btn-secondary" id="ih-back">← Dashboard</button>'; // l'import fait partie du Dashboard (menu ▾ de l'onglet, onglet allumé) : comme le contrôle de gestion, le retour mène au Dashboard
   const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}${bilanPillHtml()}</div>`;
   const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml}<strong class="ih-title">Imports financiers</strong></div>`;
 
@@ -2989,7 +2989,7 @@
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
     else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
-    else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-projects'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects')); }
+    else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-dashboard'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard')); }
     else if (button.id === 'ih-reload') load();
     else if (button.id === 'ih-tools-btn') {
       state.tools = !state.tools;
