@@ -87,7 +87,7 @@
   // « Valider N cochées » ne touche que ce qui est à l'écran : une ligne cochée mais cachée par le filtre ou la recherche n'est jamais écrite à l'insu de l'utilisateur.
   function bulkHtml() {
     const n = proposalIds().length;
-    return `<button type="button" class="opg-bulk" data-opg-bulk${n ? '' : ' disabled'} title="${n ? '' : 'Aucune OPE cochée à l\'écran : cochez-en une dont le type est deviné'}">${n ? `Valider ${plural(n, 'cochée', 'cochées')}` : 'Valider les cochées'}</button>`;
+    return `<button type="button" class="opg-bulk" data-opg-bulk${n ? '' : ' disabled'} title="${n ? `Écrit seulement le type de ${plural(n, 'ligne cochée', 'lignes cochées')}. Rien n'est écrit dans l'import ni dans les projets ; l'import lira ensuite ce type.` : 'Aucune OPE cochée à l\'écran : cochez-en une dont le type est deviné'}">${n ? `Valider ${plural(n, 'cochée', 'cochées')}` : 'Valider les cochées'}</button>`;
   }
   function proposalIds() {
     return visibleRows().filter(row => isChecked(row)).map(row => row.id);

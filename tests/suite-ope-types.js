@@ -603,6 +603,7 @@
   describe('Page OPE — écriture : valider, choisir à la main, annuler', function () {
     it('« Valider N cochées » écrit tous les types sûrs d\'un seul envoi groupé, après avoir créé la colonne ; ce qui est incertain n\'est pas écrit', async function () {
       await loadPage({ Lignes_OPE: NO_TYPE_COLUMN() });
+      assertTrue(/^Écrit seulement le type de 9 lignes cochées\./.test(bulk().title) && /Rien n'est écrit dans l'import/.test(bulk().title), 'la bulle du bouton dit ce qu\'il écrit : ' + bulk().title);
       const sent = await recording(async () => { click(bulk()); await waitFor(() => typeWrites().length >= 9, 'types écrits'); });
       assertDeepEqual(sent.map(actions => actions.join('+')), ['AddColumn', 'BulkUpdateRecord'], 'la colonne est créée, puis une seule écriture groupée');
       const calls = window.__TEST_CALLS__.map(call => call.type);
@@ -616,6 +617,8 @@
       assertTrue(!stored(idOf('OPE-ARB')), 'à arbitrer : pas écrit');
       assertTrue(!stored(idOf('OPE-DEUX')), '2 projets : pas écrit');
       assertEqual(stored(idOf('OPE-POOL')), 'RH', 'la table du widget est à jour sans relecture');
+      assertTrue(window.__TEST_CALLS__.length > 0 && window.__TEST_CALLS__.every(call => call.table === 'Lignes_OPE'), 'rien d\'autre n\'est écrit que Lignes_OPE : ni l\'import, ni les projets, ni les rapprochements : ' + JSON.stringify(Array.from(new Set(window.__TEST_CALLS__.map(call => call.table)))));
+      assertTrue(window.__TEST_CALLS__.filter(call => call.type !== 'AddColumn').every(call => Object.keys(call.fields || {}).every(key => key === 'Type_ligne_OPE')), 'la seule colonne de données écrite est Type_ligne_OPE');
       unloadPage();
     });
 
