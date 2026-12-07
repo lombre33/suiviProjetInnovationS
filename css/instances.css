@@ -218,11 +218,9 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-pts>.in-dropend.in-drop-after{border-color:var(--accent);background:var(--accent-s);color:var(--accent-h);box-shadow:none}
 /* Glisser un point sur un autre = en faire un sous-point, et points « en option » (03/12/2026). Rien ne grandit : le centre d'une ligne s'entoure (étiquette posée à cheval sur son bord haut, comme la pastille de
    programme), l'intitulé « En option » n'existe que lorsqu'un point l'est, et les zones de dépôt du bas ne prennent de la place que pendant un glissement. */
-.in-pt.in-drop-in,.in-pt.in-drop-no,.in-grph.in-drop-in{outline:2px solid var(--accent);outline-offset:-2px}
+.in-pt.in-drop-in,.in-grph.in-drop-in{outline:2px solid var(--accent);outline-offset:-2px}
 .in-pt.in-drop-in,.in-grph.in-drop-in{background:var(--accent-s)}
-.in-pt.in-drop-in::after,.in-pt.in-drop-no::after{content:"Devient sous-point de ce point";position:absolute;right:46px;top:-10px;z-index:3;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;line-height:19px;pointer-events:none}
-.in-pt.in-drop-no{outline-color:#b3261e}
-.in-pt.in-drop-no::after{content:attr(data-hint);background:#b3261e}
+.in-pt.in-drop-in::after{content:"Devient sous-point de ce point";position:absolute;right:46px;top:-10px;z-index:3;max-width:80%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:800;line-height:19px;pointer-events:none}
 .in-pts.in-dragon>.in-dropopt::before{content:"Déposer ici pour mettre en option (sans horaire)"}
 .in-pts>.in-dropopt.in-drop-after{border-color:var(--accent);background:var(--accent-s);color:var(--accent-h);box-shadow:none}
 .in-pt.in-opt{border-top-style:dashed;border-right-style:dashed;border-bottom-style:dashed;background:var(--surface)}

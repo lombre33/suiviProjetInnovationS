@@ -619,8 +619,9 @@ s'entoure et une étiquette « Devient sous-point de ce point » se pose sur son
 s'ouvre ensuite sur son nouveau sous-point). **Sur une ligne de sous-point :** moitié haute / basse = avant /
 après ce sous-point, parmi les sous-points de son point (un sous-point glissé d'un point à l'autre change donc
 de parent). **Un sous-point glissé entre deux points devient un point** (Parent remis à zéro, 15 min s'il n'avait
-pas de durée). Deux niveaux seulement : un point qui porte des sous-points ne devient pas sous-point (centre
-d'un autre point : trait rouge et message, rien n'est écrit ; sur un sous-point, il se place après son point).
+pas de durée). Deux niveaux seulement : un point qui porte des sous-points ne devient pas sous-point, donc **il n'y a pas de « centre »
+pour lui** (07/12/2026, choix d'Antoine à la place du trait rouge de refus : la moitié haute d'une ligne = avant, la basse = après ;
+sur un sous-point, il se place après son point). Le plan (`L.planPlacement`) refuse toujours `reason: 'subs'` en filet de sécurité.
 La durée d'un point qui reçoit ou perd des sous-points suit la règle des sous-points (il prend leur total
 quand tous en ont une) ; le message du bas le dit (« … dure maintenant 25 min (avant : 10 min) ») et **annule
 d'un clic** (valeurs d'avant relues avant l'écriture). Tout part en une seule écriture groupée.
