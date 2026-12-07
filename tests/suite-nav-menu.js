@@ -6,7 +6,7 @@
  * du Dashboard et de l'import).
  *  - js/core/nav-menu.js : la flèche ouvre trois entrées (Dashboard, Import UB Invest, Contrôle de gestion), clavier et souris, entrée en cours marquée ;
  *  - js/pages/page-import-historique.js, page-controle-gestion.js : l'onglet Dashboard reste allumé quand une de ces pages est ouverte (avant, aucun onglet
- *    ne l'était) ; « ← Retour » de l'import n'allume plus deux onglets à la fois.
+ *    ne l'était) ; le bouton de retour de l'import (« ← Dashboard », comme celui du contrôle) ramène au Dashboard, onglet allumé.
  * Les raccourcis Alt+Maj+I et Alt+Maj+G restent (testés dans suite-import-historique.js et suite-controle-gestion.js).
  */
 (function () {
@@ -200,7 +200,7 @@
       } finally { restore(); }
     });
 
-    it('ouvrir l\'import (Alt+Maj+I) allume l\'onglet Dashboard et lui seul ; « ← Retour » allume Projets seul (plus deux onglets allumés)', async function () {
+    it('ouvrir l\'import (Alt+Maj+I) allume l\'onglet Dashboard et lui seul ; « ← Dashboard » ramène au Dashboard, toujours seul allumé', async function () {
       const restore = snapshot();
       try {
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects'));
@@ -208,8 +208,11 @@
         await waitFor(() => !byId('view-import-historique').classList.contains('hidden'), 'page d\'import ouverte');
         assertDeepEqual(activeIds(), ['btn-dashboard'], 'Dashboard seul est allumé');
         await waitFor(() => !!byId('ih-back'), 'bouton retour');
+        assertEqual(byId('ih-back').textContent.trim(), '← Dashboard', 'le bouton dit où il mène, comme celui du contrôle de gestion');
         click(byId('ih-back'));
-        assertDeepEqual(activeIds(), ['btn-projects'], 'un seul onglet allumé après « ← Retour » : Projets');
+        assertEqual(byId('view-dashboard').classList.contains('hidden'), false, 'le Dashboard est affiché');
+        assertEqual(byId('view-import-historique').classList.contains('hidden'), true, 'l\'import est refermé');
+        assertDeepEqual(activeIds(), ['btn-dashboard'], 'un seul onglet allumé : Dashboard');
       } finally { restore(); }
     });
   });
