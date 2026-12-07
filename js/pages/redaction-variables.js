@@ -20,6 +20,8 @@
   // Colonnes de Projets que la modale projet écrit : les clés de collectFields() (js/components/project-modal.js), budget compris.
   // À tenir à jour avec la modale : un test relit ce que la vraie modale enregistre et échoue si la liste ne suit plus.
   const OPE_EXTRA_COLUMNS = global.CoreOpes ? [2, 3, 4].flatMap(rank => global.CoreOpes.columnsOf(rank)) : [];
+  // Reversement par OPE (07/12/2026) : les partenaires de la convention affectés à chaque OPE (colonnes créées par le widget, js/core/ope-reversement.js), écrites par un projet qui les porte.
+  const OPE_REVERSEMENT_COLUMNS = global.OpeReversement ? global.OpeReversement.columns() : [];
   const MODAL_FIELDS = Object.freeze([
     'Programme', 'Projet', 'Acronyme', 'Type_projet', 'Statut_operationnel_projet', 'comentaire_general_Suivi_projet',
     'Porteur_1', 'Porteur_2', 'Porteur_3', 'VP_porteur_signataire_notif', 'Accompagnateur', 'Instance_ratachee',
@@ -31,7 +33,8 @@
     'Details_depense_s_Fonctionnement', 'Details_depense_s_Investissement', 'Details_depense_s_Personnel',
     'Part_Idex', 'Part_recette_RNA_PREMAT_MAT', 'Commentaire_budget',
     // OPE 2 à 4 (colonnes créées par le widget, js/core/project-opes.js) : écrites seulement par un projet qui les porte ou les a portées.
-    ...OPE_EXTRA_COLUMNS
+    ...OPE_EXTRA_COLUMNS,
+    ...OPE_REVERSEMENT_COLUMNS
   ]);
 
   const text = value => (value == null ? '' : String(value));
@@ -101,5 +104,5 @@
 
   const countOutside = result => (result ? result.outside.reduce((sum, group) => sum + group.columns.length, 0) : 0);
 
-  global.RedactionVariables = { MODAL_FIELDS, OPE_EXTRA_COLUMNS, fromTemplateRow, analyse, countOutside };
+  global.RedactionVariables = { MODAL_FIELDS, OPE_EXTRA_COLUMNS, OPE_REVERSEMENT_COLUMNS, fromTemplateRow, analyse, countOutside };
 }(window));

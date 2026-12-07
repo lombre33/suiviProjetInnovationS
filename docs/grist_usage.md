@@ -253,6 +253,38 @@ L'export ne publie pas la liste des valeurs des colonnes `Choice` ; les listes p
 par l'interface (`TYPE_OPTIONS`, `OPE_OPTIONS`, statuts opérationnels) sont donc
 maintenues dans `project-modal.js` et ne sont pas validées contre Grist.
 
+#### Reversement par OPE : qui reçoit quoi (07/12/2026)
+
+Demande d'Antoine : « quand il y a une convention de reversement, indiquer sous « Installée chez » le % du montant reversé au partenaire et le ou les partenaires ;
+avec plusieurs OPE, ne faut-il pas dire qui a quelle OPE ? je ne crois pas qu'on stocke cette info ». **Vérifié : non.** Dans `Projets`, les partenaires de la convention
+(`Partenaire_s_convention_reversement`, liste d'`Etablissements`), leurs montants (`Convention_montant_partenaire_1/2`) et leurs statuts de signature
+(`convention_statut_partenaire_1/2`) ne se reconnaissent que **par la position** (partenaire 1, partenaire 2), sans lien avec les OPE. Seule `Lignes_OPE.Reverse_a` nomme un
+partenaire sur une ligne, mais c'est une **Structure** (pas un Établissement), écrite par l'import seulement (voir « Reversé à » ci-dessous), et la modale projet ne la lit pas.
+
+**Stockage (aucune table, des colonnes)** : une colonne par OPE dans `Projets`, `Partenaire_s_reversement_OPE` (OPE 1), `_2`, `_3`, `_4` : **ReferenceList → `Etablissements`**
+(écrite `['L', id, …]`, jamais du texte), colonne affichée `Acronyme`, Description pour la bulle « ? » (reprise de celle de l'OPE 1 si Antoine l'a réécrite dans Grist). Elles
+contiennent les partenaires **de la convention du projet** dont le montant est reversé depuis cette OPE. **Créées par le widget** (`ensureReversementColumns`, `CoreGrist.ensureColumns`)
+au premier enregistrement qui affecte un partenaire, jamais pour un projet à une seule OPE, sans convention cochée ou sans affectation ; au mieux (sans droit de structure l'enregistrement
+continue, l'affectation n'est pas écrite, message une fois par session). Un partenaire sorti de la convention n'est plus écrit ; retirer une OPE vide sa colonne et les suivantes remontent
+d'un rang. **Convention décochée : les affectations déjà enregistrées restent telles quelles** (comme la liste des partenaires), rien n'est écrit ni créé. Les colonnes sont dans
+`RedactionVariables.MODAL_FIELDS` (`OPE_REVERSEMENT_COLUMNS`).
+
+**Le % n'est jamais saisi ni stocké** (`js/core/ope-reversement.js`, `OpeReversement.compute`) : il se calcule, partenaire par partenaire, **montant du partenaire ÷ total de l'OPE**
+(toutes natures, toutes années ; « — » sans montant, « < 1 % » plutôt que 0). Une seule OPE : tous les partenaires de la convention en relèvent, rien à affecter. Plusieurs OPE :
+un partenaire relève des OPE où il est affecté ; **un partenaire affecté à plusieurs OPE voit son montant réparti au prorata de leur Fonctionnement** (à parts égales si ce Fonctionnement
+est nul), signalé par « ≈ » ; un partenaire sans OPE est « à affecter » (orange, il n'est compté nulle part). Un % supérieur à 100 % est orange (« dépasse l'OPE »).
+Seuls les deux premiers partenaires ont un montant (`Convention_montant_partenaire_1/2`) : un troisième compte pour 0.
+
+**Où c'est dans la modale** : sous « Installée chez » de chaque carte OPE, un bandeau d'une ligne (« Reversée à » · partenaires avec leur montant · % reversé), seulement quand « Convention de
+reversement » est cochée ; « Aucun partenaire » + **Choisir** et « Partenaire à affecter » + **Affecter** (orange) ouvrent l'onglet Convention sur le champ à régler (il clignote un instant).
+Dans l'onglet **Convention**, le libellé de chaque montant nomme son partenaire (« Montant partenaire 1 · UBX ») et, **dès deux OPE**, une rangée de puces « OPE concernée(s) » (une puce par OPE,
+à la couleur de la carte) dit quelles OPE lui reviennent. Une OPE laissée vide n'est pas enregistrée (comme avant) : l'affecter à un partenaire ne la fait pas enregistrer.
+
+**Lecture par les autres pages** (page OPE du fil « Étiqueter les OPE par type », colonne « Reversé à ») : **une seule fonction, `OpeReversement.targetsOf(ligne[, tables])`**, qui ignore le stockage et
+rend `[{ id, table: 'Etablissements'|'Structures', name, source: 'affecte'|'convention'|'reverse_a', percent? }]` (`[]` si rien). Ordre des sources : 1) l'affectation de la modale, réunie sur les projets
+qui portent la ligne ; 2) à défaut, les partenaires de la convention d'un projet à une seule OPE ; 3) à défaut, `Lignes_OPE.Reverse_a` (une Structure). `percent` n'est donné que pour un seul projet.
+Tests : `tests/suite-ope-reversement.js` (calcul, lecture), `tests/suite-project-modal-reversement.js` (bandeau, affectation, enregistrement, colonnes, mise en page à 1 100 px).
+
 ### Colonnes lues seulement
 
 | Colonne | Type | Usage |
