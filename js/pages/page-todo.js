@@ -255,7 +255,7 @@
   function card(task, tabKey) {
     const project = task.project;
     const identity = `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(text(project.Acronyme || project.Projet))}${typeTag(project)}</span>` +
+      `<span class="project-acronym">${escape(CoreUtils.projectName(project))}${typeTag(project)}</span>` +
       `<span class="admin-card-caption">${escape(text(project.Projet))}</span></button>`;
     const who = task.taggedIds.length
       ? `<span class="todo-tag-pill"><span class="legend-dot legend-dot-tag"></span>${escape(personNames(task.taggedIds))}</span>`

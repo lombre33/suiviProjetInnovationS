@@ -205,6 +205,63 @@
       assertEqual(o1.Montant_attribue, 1000); assertEqual(o1.totalCPConsomme, 300);
     });
 
+    // Aller-retour GÉNÉRAL (07/12/2026, passe de tests « exhaustive » demandée par Antoine) : des lots tirés au hasard (graine fixée, donc rejouables) — nombre de projets,
+    // d'OPE par projet, OPE RH partagée, N° de décision partagé, montants, noms accentués — doivent tous revenir « déjà à jour » après « Écrire », sans doublon dans
+    // Projets ni dans Lignes_OPE, avec les montants de l'export, et une seconde lecture ne doit plus rien proposer d'écrire.
+    const prng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const WORDS = ['Alpha', 'Bêta', 'Gamma', 'Delta', 'Éole', 'Zéphyr', 'Océan', 'Ångström', 'Nova', 'Orphée', 'Sérénité', 'Hélios', 'Quartz', 'Ibis'];
+    const THEMES = ['santé', 'matériaux', 'données', 'climat', 'énergie — stockage', "l'eau", 'sols & forêts', 'robotique'];
+    function randomLot(seed) {
+      const rnd = prng(seed), pick = list => list[Math.floor(rnd() * list.length)], between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+      nextId = 1;
+      const rows = [], names = new Set();
+      const count = between(2, 8);
+      for (let p = 1; p <= count; p++) {
+        let name; do { name = `${pick(WORDS)} ${pick(THEMES)}`; } while (names.has(name)); names.add(name);
+        const kind = rnd();
+        const opes = kind < 0.12 ? [] : Array.from({ length: between(1, 5) }, (_, j) => `O-${seed}-${p}-${j + 1}`);
+        if (kind < 0.12 || rnd() < 0.3) opes.push('RH-1');
+        const decision = rnd() < 0.25 ? `DEC-S${seed}-${between(1, 2)}` : null;
+        opes.forEach(ope => {
+          const attribue = between(0, 500) * 1000, consomme = Math.min(attribue, between(0, 400) * 1000);
+          rows.push(exportLine(name, ope, Object.assign({ Montant_attribue: attribue, Consomme_CP: consomme }, decision ? { N_decision: decision } : {})));
+        });
+      }
+      return rows;
+    }
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].forEach(seed => {
+      it(`lot tiré au hasard (graine ${seed}) : tout revient « déjà à jour », rien en double dans Projets ni Lignes_OPE, montants de l'export retrouvés, relecture sans rien à écrire`, async function () {
+        const rows = randomLot(seed);
+        const names = Array.from(new Set(rows.map(r => r.Projet)));
+        const lot = `graine ${seed} : ${names.length} projets, ${rows.length} lignes`;
+        await setup(rows);
+        assertEqual(P().state.table.projects, names.length, `${lot} : un projet par nom d'export`);
+        assertEqual(P().state.table.todo, 0, `${lot} : rien à régler avant l'écriture : ` + P().state.table.rows.filter(r => r.anomalies).map(r => r.entry.name + ' => ' + L().rowCause(r)).join(' | '));
+        const before = await grist('Projets');
+        await writeAll();
+        const t = P().state.table;
+        assertEqual(t.todo, 0, `${lot} : aucun « à régler » après la relecture : ` + t.rows.filter(r => r.anomalies).map(r => r.entry.name + ' => ' + L().rowCause(r)).join(' | '));
+        assertEqual(t.okSame, names.length, `${lot} : tous les projets écrits reviennent « déjà à jour »`);
+        assertEqual(t.plan.actionCount, 0, `${lot} : plus rien à écrire`);
+        assertEqual(P().state.bilan.problems.length, 0, `${lot} : le bilan ne signale aucun problème`);
+        const projets = await grist('Projets');
+        assertEqual(projets.length, before.length + names.length, `${lot} : un projet créé par nom, pas un de plus`);
+        names.forEach(name => assertEqual(projets.filter(p => p.Projet === name).length, 1, `${lot} : « ${name} » une seule fois`));
+        const lignes = await grist('Lignes_OPE');
+        const opes = Array.from(new Set(rows.map(r => r.N_OPE)));
+        opes.forEach(ope => assertEqual(lignes.filter(l => l.N_OPE === ope).length, 1, `${lot} : N° OPE « ${ope} » sur une seule ligne de Lignes_OPE`));
+        rows.filter(r => r.N_OPE !== 'RH-1' && !rows.some(o => o !== r && o.N_OPE === r.N_OPE)).forEach(r => {
+          const ligne = lignes.find(l => l.N_OPE === r.N_OPE);
+          assertEqual(ligne.Montant_attribue, r.Montant_attribue, `${lot} : montant attribué de ${r.N_OPE}`);
+          assertEqual(ligne.totalCPConsomme, r.Consomme_CP, `${lot} : consommé de ${r.N_OPE}`);
+        });
+        // Seconde lecture : un rechargement complet ne ressuscite rien et ne crée rien.
+        P().resetState(); await P().open();
+        assertEqual(P().state.table.plan.actionCount, 0, `${lot} : relecture à froid, plus rien à écrire`);
+        assertEqual((await grist('Projets')).length, projets.length, `${lot} : la relecture n'ajoute aucun projet`);
+      });
+    });
+
     it('« ligne fille » : le projet est écrit une seule fois ; le choix est oublié, la relecture ne le recrée pas', async function () {
       nextId = 1;
       await setup([exportLine('Projet fille', 'O-F1')]);

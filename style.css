@@ -140,6 +140,8 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 .type-tag.is-derived, .in-type-tag.in-is-derived { background:var(--warning-soft); color:var(--warning); }
 .type-tag.is-initial, .in-type-tag.in-is-initial { background:transparent; box-shadow:inset 0 0 0 1px var(--border-strong); }
 .type-tag.is-check, .in-type-tag.in-is-check { background:var(--danger-soft); color:var(--danger); }
+/* Pages Finance : un seul vocabulaire de couleur (orange = souci, jamais de rouge) : « À qualifier » y est orange, comme les autres soucis. */
+#view-dashboard .type-tag.is-check, #view-controle-gestion .type-tag.is-check, #view-ope .type-tag.is-check, #view-import-historique .type-tag.is-check { background:var(--warning-soft); color:var(--warning); }
 /* La page Instances préfixe ses classes par « in- » au rendu (withPrefix) : mêmes règles pour .in-type-tag. */
 
 @media (max-width:700px) {

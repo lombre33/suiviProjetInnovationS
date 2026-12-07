@@ -256,5 +256,10 @@
     return debounced;
   }
 
-  global.CoreUtils = { debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, toRecords, findLabelForRef, gristDateToInput, inputDateToGrist, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  // Nom d'un projet à l'écran (règle d'Antoine, 07/12 : « le nom d'un projet affiché = l'ACRONYME partout ; le titre complet s'ouvre dans la modale ») : l'acronyme, à défaut le titre
+  // complet, à défaut `fallback`. Les blancs de bord sont retirés : un acronyme fait d'espaces n'est pas un acronyme (la carte affichait un bouton sans nom). Une seule règle pour
+  // toutes les pages : chacune avait la sienne (« Sans acronyme » ici, le titre là, l'identifiant ailleurs).
+  const trimmed = value => (value == null ? '' : String(value)).trim();
+  function projectName(project, fallback) { const p = project || {}; return trimmed(p.Acronyme) || trimmed(p.Projet) || (fallback === undefined ? '' : fallback); }
+  global.CoreUtils = { trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, toRecords, findLabelForRef, gristDateToInput, inputDateToGrist, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
 })(window);

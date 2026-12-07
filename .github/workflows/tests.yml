@@ -24,3 +24,22 @@ jobs:
 
       - name: Lancer tests/index.html en headless
         run: npm test
+
+  parcours:
+    name: Parcours du vrai widget (clics, données réalistes, hostiles, vides)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Installer les dépendances de test (Playwright)
+        run: npm ci
+
+      - name: Installer Chromium pour Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Ouvrir chaque page à 1100 px et cliquer chaque bouton (tests/run-parcours.js)
+        run: npm run parcours

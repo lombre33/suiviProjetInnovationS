@@ -221,7 +221,7 @@
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
   // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : colonne Type_projet, demande d'Antoine du 30/11/2026). Nom dans les messages :
   // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
-  function projectName(project) { const name = project.Acronyme || project.Projet || project.id; return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
+  function projectName(project) { const name = CoreUtils.projectName(project, project.id); return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
   function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search, undefined, { title: false })); } // recherche sur l'acronyme (et le type), pas sur le titre du projet
   function getNotifications() { return (window.CoreState && CoreState.getTable('Notifications')) || []; }
@@ -1168,7 +1168,7 @@
     const cto = ctoRef(project);
     return `<div class="admin-card" data-project-id="${escape(project.id)}">` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(project.Acronyme || 'Sans acronyme')}${typeTag(project)}</span>` +
+      `<span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>` +
       `<span class="admin-card-caption"${holderTip}>${escape(holder)}</span></button>` +
       `<div class="admin-card-badges">${startDateChip(project, 'notif', isLast)}${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}` +
       `${cto ? `<span class="admin-cto-badge">${escape(cto)}</span>` : ''}</div>` +
@@ -1442,7 +1442,7 @@
     return `<div class="admin-card admin-card-conv" data-project-id="${escape(project.id)}">` +
       `<span class="admin-drag-handle" draggable="true" data-drag-project="${escape(project.id)}" title="Glisser vers une autre étape">${ICON_GRIP}</span>` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
-      `<span class="project-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}${typeTag(project)}</span>${startDateChip(project, 'conv', isLast)}</button>` +
+      `<span class="project-acronym">${escape(CoreUtils.projectName(project, 'Sans acronyme'))}${typeTag(project)}</span>${startDateChip(project, 'conv', isLast)}</button>` +
       `<div class="admin-partners">${partners.map(p => partnerCell(project, p)).join('')}</div>` +
       `<div class="admin-notes"><div class="admin-notes-line">${commentBlock(project)}${lastActionBlock(project, headed)}</div>` +
       `<div class="admin-notes-line admin-notes-next">${nextStepBlock(project, headed)}${tagsCell(project)}</div></div>` +

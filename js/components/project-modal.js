@@ -2017,7 +2017,7 @@
       const pool = (global.CoreState && global.CoreState.getTable('Projets') || []).filter(row => !self || String(row.id) !== String(self.id));
       const others = PT.homonyms(probe, pool);
       if (!others.length) return;
-      const kinds = others.map(other => `« ${text(other.Acronyme || other.Projet)} » (${PT.label(other.Type_projet) || 'Projet'})`);
+      const kinds = others.map(other => `« ${CoreUtils.projectName(other)} » (${PT.label(other.Type_projet) || 'Projet'})`);
       const intro = document.createElement('p');
       const plain = PT.isPlain(probe.Type_projet);
       intro.textContent = `${others.length > 1 ? 'Des lignes portent' : 'Une ligne porte'} déjà ce nom : ${kinds.join(', ')}. ` +

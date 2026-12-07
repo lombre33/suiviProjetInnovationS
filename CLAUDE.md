@@ -14,6 +14,14 @@ L'essentiel :
 - Modèle à imiter : la page Instances (`css/instances.css`). Capture à 1100 px, dépliée, jointe à chaque livraison d'interface.
 - **Toute maquette proposée à Antoine est interactive** (cliquable, données fictives, 1100 px), jamais une image statique. Nouvelle page ou refonte : maquette interactive validée avant le code ; un bloc d'une page existante : mini-maquette interactive ; micro-modification : pas de maquette, une capture. Une version live déjà validée par Antoine n'est pas refaite : micro-modifications seulement.
 
+## Tester AVANT de pousser (règle d'Antoine, 07/12/2026 : « on TESTE avant de pousser »)
+
+- Avant tout push sur `main` : `node tests/run-headless.js` complet vert **et** `node tests/run-parcours.js` sans problème (voir `README.md`), le tout avec les polices de la CI (`FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf`, vérifier `fc-match Inter` → DejaVu).
+- **Toute nouvelle fonctionnalité ou correction ajoute ses tests aux fichiers `tests/suite-*.js`** (à rejouer plus tard, pour garantir l'exhaustivité) : un test **général** (la règle, pas seulement le cas signalé), vérifié par mutation (il échoue sur l'ancien code). Une nouvelle suite s'ajoute dans `tests/loader.js`.
+- Un cas réel d'Antoine se reproduit d'abord, chaque interaction se clique (y compris revenir en arrière : Échap, Ctrl+Z), une capture à 1100 px avec des données longues est relue avant de livrer.
+- Tout ce que le widget écrit seul (démarrage, migration) passe par `applyUserActions(…, { undo: false })` : jamais sur la pile Ctrl+Z.
+- Le nom d'un projet à l'écran passe par `CoreUtils.projectName(project)` (acronyme, sinon titre), jamais par un `Acronyme || Projet` recopié.
+
 ## Conventions du dépôt
 
 - Travailler sur `main` et pousser sans PR ; `git fetch` / `git pull` avant de pousser (d'autres fils travaillent en parallèle).

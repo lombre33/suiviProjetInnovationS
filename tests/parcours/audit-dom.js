@@ -1,0 +1,156 @@
+/* Contrôles génériques de l'écran, injectés dans le VRAI index.html par tests/run-parcours.js (aucune dépendance, aucun test de page en particulier).
+ * Un contrôle = une règle de la maison que n'importe quel écran doit respecter, vérifiée sur ce qui est réellement affiché :
+ *   texte      : jamais « undefined », « NaN », « [object Object] », « Invalid Date », « null », ni une référence Grist brute (L,3) à l'écran ;
+ *   injection  : un titre contenant du HTML s'affiche tel quel, il ne fabrique jamais d'élément ;
+ *   masque     : un élément `hidden` n'est jamais affiché (une classe `display:` qui écrase l'attribut) ;
+ *   deborde    : rien ne dépasse de la fenêtre à droite ou à gauche (sauf dans une zone qui défile) ;
+ *   coupe      : un texte coupé par un `overflow:hidden` porte un title qui le redit (règle « rien de coupé sans title ») ;
+ *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
+ *   nom        : un bouton, lien ou champ a un nom accessible ;
+ *   id         : aucun identifiant en double dans la page ;
+ *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris) ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : la coche ✓ verte du contrôle de gestion).
+ */
+(function () {
+  'use strict';
+  const BAD_TEXT = /\bundefined\b|\bNaN\b|\[object Object\]|Invalid Date|\bInfinity\b|\bnull\b|(^|[\s(])L,\d+|\['L'/;
+  const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'OPTION']);
+
+  function visible(el) {
+    if (!el || !el.getClientRects || el.getClientRects().length === 0) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none';
+  }
+  function describe(el) {
+    if (!el || !el.tagName) return '?';
+    const cls = (el.getAttribute('class') || '').trim().split(/\s+/).filter(Boolean).slice(0, 3).join('.');
+    const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (cls ? '.' + cls : '') + (text ? ` « ${text} »` : '');
+  }
+  function hasTitleAbove(el) {
+    for (let n = el; n && n !== document.body; n = n.parentElement) if (n.getAttribute && (n.getAttribute('title') || n.getAttribute('aria-label'))) return true;
+    return false;
+  }
+  function accessibleName(el) {
+    const direct = (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
+    if (direct) return direct;
+    const by = el.getAttribute('aria-labelledby');
+    if (by) { const text = by.split(/\s+/).map(id => (document.getElementById(id) || {}).textContent || '').join(' ').trim(); if (text) return text; }
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) {
+      if (el.id) { const label = document.querySelector(`label[for="${CSS.escape(el.id)}"]`); if (label && label.textContent.trim()) return label.textContent.trim(); }
+      const wrap = el.closest('label'); if (wrap && wrap.textContent.trim()) return wrap.textContent.trim();
+      return (el.getAttribute('placeholder') || '').trim() || (['button', 'submit'].includes(el.type) ? (el.value || '').trim() : '');
+    }
+    return (el.textContent || '').trim() || (el.querySelector('img[alt]') ? el.querySelector('img[alt]').alt.trim() : '');
+  }
+  // Une zone qui défile ou coupe : le plus proche ancêtre dont l'overflow horizontal n'est pas « visible ».
+  function clipper(el) {
+    for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+      const ox = getComputedStyle(n).overflowX;
+      if (ox !== 'visible') return { node: n, mode: ox };
+    }
+    return null;
+  }
+
+  window.__auditDom = function (options) {
+    const opts = Object.assign({ allowedColors: null, allowedSelector: null }, options || {});
+    const problems = [];
+    // `where` sert à regrouper : sans le texte de l'élément (une même classe en défaut cent fois = un seul problème) ; `sample` garde un exemple lisible.
+    const add = (kind, el, detail) => problems.push({ kind, where: describe(el).replace(/ « .*$/, ''), sample: describe(el), detail: (detail || '').replace(/« [^»]{0,80} »/g, '« … »') });
+    const W = window.innerWidth;
+
+    // --- texte visible, injection ---
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode, el = node.parentElement;
+      if (!el || SKIP_TAGS.has(el.tagName) || !visible(el)) continue;
+      const text = node.textContent;
+      if (!text.trim()) continue;
+      const hit = text.match(BAD_TEXT);
+      if (hit) add('texte', el, `« ${hit[0].trim()} » dans « ${text.trim().slice(0, 60)} »`);
+    }
+    document.querySelectorAll('b').forEach(el => { if (['gras', 'X'].includes(el.textContent) && visible(el)) add('injection', el, 'du HTML saisi dans un titre est devenu un élément'); });
+
+    // --- attribut hidden ignoré ---
+    document.querySelectorAll('[hidden]').forEach(el => { if (getComputedStyle(el).display !== 'none') add('masque', el, 'hidden mais affiché (display ' + getComputedStyle(el).display + ')'); });
+
+    // --- débordements ---
+    const scroller = document.scrollingElement || document.documentElement;
+    if (scroller.scrollWidth > W + 1) add('deborde', document.body, `la page défile horizontalement (${scroller.scrollWidth} px pour ${W})`);
+    const all = document.body.querySelectorAll('*');
+    for (const el of all) {
+      if (SKIP_TAGS.has(el.tagName) || el.tagName === 'svg' || el.closest('svg') || !visible(el)) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      if (rect.right > W + 1 || rect.left < -1) {
+        const c = clipper(el);
+        if (!c) add('deborde', el, `dépasse de la fenêtre (${Math.round(rect.left)} → ${Math.round(rect.right)} pour ${W})`);
+        else if (/hidden|clip/.test(c.mode) && c.node.getBoundingClientRect().right <= W + 1) add('coupe', el, `coupé par ${describe(c.node).replace(/ « .*$/, '')} (${Math.round(rect.left)} → ${Math.round(rect.right)} px pour ${W})`);
+      }
+      const cs = getComputedStyle(el);
+      if (!/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && /hidden|clip/.test(cs.overflowX) && el.clientWidth > 8 && el.scrollWidth > el.clientWidth + 1 && !/sr-only|visually-hidden/.test(el.className)) {
+        // Un texte coupé doit se retrouver en entier au survol.
+        if (!hasTitleAbove(el)) add('coupe', el, `texte coupé sans title (${el.scrollWidth} px dans ${el.clientWidth})`);
+      }
+    }
+
+    // --- boutons grisés, noms accessibles ---
+    document.querySelectorAll('button:disabled, input:disabled, select:disabled').forEach(el => { if (visible(el) && !hasTitleAbove(el) && !el.closest('[data-why]')) add('grise', el, 'grisé sans title ni aria-label'); });
+    document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea').forEach(el => {
+      if (!visible(el) || accessibleName(el)) return;
+      add('nom', el, 'aucun nom accessible (ni texte, ni title, ni aria-label, ni label)');
+    });
+
+    // --- identifiants en double ---
+    const seen = new Map();
+    document.querySelectorAll('[id]').forEach(el => { seen.set(el.id, (seen.get(el.id) || 0) + 1); });
+    seen.forEach((count, id) => { if (count > 1) add('id', document.getElementById(id), `id « ${id} » présent ${count} fois`); });
+
+    // --- polices trop petites, couleurs de texte ---
+    const colorBy = new Map(), colorEl = new Map();
+    const w2 = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (w2.nextNode()) {
+      const node = w2.currentNode, el = node.parentElement;
+      if (!el || SKIP_TAGS.has(el.tagName) || !node.textContent.trim() || !visible(el)) continue;
+      if (opts.allowedSelector && el.closest(opts.allowedSelector)) continue;   // exceptions voulues par Antoine (ex. la coche ✓ verte du contrôle de gestion)
+      const cs = getComputedStyle(el);
+      colorBy.set(cs.color, (colorBy.get(cs.color) || 0) + node.textContent.trim().length);
+      if (!colorEl.has(cs.color)) colorEl.set(cs.color, el);
+    }
+    if (opts.allowedColors) {
+      colorBy.forEach((chars, color) => {
+        const m = color.match(/\d+(\.\d+)?/g); if (!m) return;
+        const [r, g, b] = m.map(Number);
+        const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+        const hue = d === 0 ? 0 : (max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60;
+        const strong = d / (max || 1) > 0.45 && max > 60;
+        const green = strong && hue >= 80 && hue <= 170, red = strong && (hue < 14 || hue > 340);
+        if ((green || red) && !opts.allowedColors.includes(color)) add('couleur', colorEl.get(color), `texte ${green ? 'vert' : 'rouge'} ${color}`);
+      });
+    }
+    return problems;
+  };
+
+  // Éléments à cliquer : tout ce qui se clique (boutons, onglets, résumés, lignes de tableau marquées), marqués d'un numéro pour que Playwright les retrouve.
+  window.__markClickables = function (scopeSelector) {
+    const inScope = el => !scopeSelector || !!el.closest(scopeSelector) || !!el.closest('.cp-modal, [role=dialog], .in-modal, .ih-modal, .popover, .help-popover');
+    document.querySelectorAll('[data-pc]').forEach(el => el.removeAttribute('data-pc'));
+    const base = Array.from(document.querySelectorAll('button, summary, [role=button], [role=tab], [role=menuitem], [role=option], a[href^="#"], label.chip, input[type=checkbox], input[type=radio]'));
+    const pointer = Array.from(document.body.querySelectorAll('*')).filter(el => !base.includes(el) && getComputedStyle(el).cursor === 'pointer' && !el.closest('button, summary, [role=button], a')
+      && !(el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer'));
+    const list = base.concat(pointer).filter(el => inScope(el) && visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true' && el.type !== 'file');
+    const out = [];
+    const bySignature = new Map();
+    list.forEach(el => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      const text = (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      const signature = el.tagName + '|' + (el.getAttribute('class') || '') + '|' + (el.getAttribute('data-act') || el.getAttribute('data-action') || '') + '|' + text.replace(/\d+/g, '#');
+      const n = bySignature.get(signature) || 0;
+      if (n >= 2) return;                      // deux exemplaires de chaque sorte de bouton suffisent
+      bySignature.set(signature, n + 1);
+      el.setAttribute('data-pc', String(out.length));
+      out.push({ n: out.length, label: describe(el) });
+    });
+    return out;
+  };
+})();

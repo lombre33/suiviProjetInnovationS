@@ -48,6 +48,7 @@ async function main() {
   await loadScript('../js/core/safe-schema.js');
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
+  await loadScript('../js/core/escape-close.js');
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
   await loadScript('../js/core/xlsx-reader.js');
@@ -255,6 +256,9 @@ async function main() {
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
+  await loadScript('suite-echap-ferme.js');
+  await loadScript('suite-nom-projet.js');
+  await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
   await loadScript('suite-csp.js'); // toujours la dernière : elle vérifie qu'aucune autre suite n'a été bloquée par la CSP
