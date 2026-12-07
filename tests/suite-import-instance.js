@@ -500,13 +500,14 @@
       assertEqual(count('todo'), '1');
     });
 
-    it('03/12/2026 (Antoine : « dans la modale, rajouter la date de l\'instance rattachée, ça m\'aidera à arbitrer ») : la fenêtre d\'arbitrage du début et de la fin montre l\'instance rattachée et sa date', async function () {
+    it('03/12/2026 (Antoine : « dans la modale, rajouter la date de l\'instance rattachée, ça m\'aidera à arbitrer ») : la fenêtre d\'arbitrage du début montre l\'instance rattachée et sa date', async function () {
       const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
       await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1) })], projets: [projet({ Instance_ratachee: 1 })] });
       click(document.querySelector('[data-ih-cell$="|start"]'));
       assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('CTO Innovation #3') && f.includes('05/03/2026')), facts().join(' | '));
-      click(document.querySelector('[data-ih-cell$="|end"]'));
-      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('05/03/2026')), 'aussi pour la fin');
+      assertTrue(facts().some(f => f.startsWith('Début projet (Grist)')) && facts().some(f => f.startsWith('OPE créée (UB Invest)')), 'chaque date dit de quelle date il s\'agit : ' + facts().join(' | '));
+      assertEqual(document.querySelector('[data-ih-cell$="|end"]'), null, '07/12/2026 : la fin de l\'OPE est une information, pas une case à arbitrer (UB Invest fait foi)');
+      assertIncludes(document.querySelector('td.c-info').title, 'Fin de l\'OPE (UB Invest)');
       click(document.querySelector('[data-ih-cell$="|acr"]'));
       assertFalse(facts().some(f => f.startsWith('Instance')), 'les autres colonnes n\'ont pas cette ligne (la fenêtre ne grandit pas pour rien)');
     });

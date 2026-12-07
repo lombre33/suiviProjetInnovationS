@@ -59,7 +59,7 @@
       const b = recap.overview.rows.map(rowText).find(cells => cells[0].includes('Projet B renouvelé')), a = recap.overview.rows.map(rowText).find(cells => cells[0].startsWith('Projet A'));
       assertEqual(b[1], 'Projet A', 'le parent du projet créé');
       assertEqual(b[2], 'SPARK-Bordeaux'); assertIncludes(b[3], 'Créé'); assertIncludes(b[4], 'OPE-B'); assertIncludes(b[4], 'créée'); assertIncludes(b[4], 'montants');
-      assertIncludes(a[3], 'Complété'); assertIncludes(a[3], 'Programme'); assertIncludes(a[3], 'Début');
+      assertIncludes(a[3], 'Complété'); assertIncludes(a[3], 'Programme'); assertIncludes(a[3], 'Début projet');
       assertEqual(a[2], 'FARE');
       assertIncludes(a[4], 'OPE-A'); assertIncludes(a[4], 'structure'); assertIncludes(a[4], 'bailleur'); assertIncludes(a[4], 'montants');
     });
@@ -67,12 +67,12 @@
     it('un tableau par tuile : projets créés (parent, type, programme, dates, OPE), projets complétés champ par champ avec l\'avant et l\'après', function () {
       const { recap } = build();
       const created = recap.sections.projetsCrees;
-      assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'Début', 'Fin', 'OPE', 'Instance']);
+      assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'Début projet', 'OPE', 'Instance']);
       const row = rowText(created.rows[0]);
-      assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], '01/01/2025'); assertEqual(row[6], 'OPE-B');
+      assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], '01/01/2025'); assertEqual(row[5], 'OPE-B');
       const filled = recap.sections.projetsLies.rows.map(rowText);
       assertTrue(filled.some(cells => cells[0].startsWith('Projet A') && cells[1] === 'Programme' && cells[2] === '—' && cells[3] === 'FARE'), 'programme posé : ' + JSON.stringify(filled));
-      assertTrue(filled.some(cells => cells[1] === 'Début' && cells[3] === '01/01/2025'));
+      assertTrue(filled.some(cells => cells[1] === 'Début projet' && cells[3] === '01/01/2025'));
     });
 
     it('lignes OPE : créées (projet, structure, bailleur, attribué), complétées (structure), montants (après, avant en petit), bailleurs (après, avant)', function () {
@@ -130,7 +130,7 @@
     it('une OPE retirée d\'un projet de Grist : le projet, l\'OPE, le rang (la ligne OPE n\'est pas supprimée)', function () {
       const recap = R().build(fake([{ table: 'Projets', kind: 'update', id: 20, fields: { Ligne_OPE: ['L', 3], Ligne_OPE_2: ['L'] }, before: { Ligne_OPE: ['L', 3], Ligne_OPE_2: ['L', 4] }, entry: null, moved: true }]));
       const rows = recap.sections.retirees.rows.map(rowText);
-      assertDeepEqual(rows, [['Projet X', 'OPE-Y', 'OPE 2']]);
+      assertDeepEqual(rows, [['Projet X FARE', 'OPE-Y', 'OPE 2']]); // 07/12/2026 : le programme du projet suit son nom
       assertFalse(recap.order.includes('projetsLies'), 'rien d\'autre n\'est « complété » sur ce projet');
       assertIncludes(rowText(recap.overview.rows[0]).join(' '), 'OPE-Y'); assertIncludes(rowText(recap.overview.rows[0]).join(' '), 'retirée du projet');
     });
@@ -141,15 +141,15 @@
         { table: 'Projets', kind: 'update', id: 21, fields: { Instance_ratachee: { tmp: 'seance:1' } }, before: { Instance_ratachee: 0 }, entry: null }
       ], [{ table: 'Suivi_Instance', kind: 'add', tmp: 'seance:1', fields: { Instance: 1, date: UTC(2026, 6, 1), Numero: '' }, label: 'Séance CTO du 2026-06-01' }]));
       const inst = recap.sections.instances.rows.map(rowText);
-      assertDeepEqual(inst[0], ['Projet X', '—', 'CTO#2 - 2026-03-05']); assertEqual(inst[1][2], 'Séance CTO du 2026-06-01');
+      assertDeepEqual(inst[0], ['Projet X FARE', '—', 'CTO#2 - 2026-03-05']); assertEqual(inst[1][2], 'Séance CTO du 2026-06-01');
       const texts = recap.sections.textes.rows.map(rowText);
-      assertDeepEqual(texts[0], ['Projet X', 'Description UB Invest', 'Ancienne', 'Nouvelle description du projet X']);
+      assertDeepEqual(texts[0], ['Projet X FARE', 'Description UB Invest', 'Ancienne', 'Nouvelle description du projet X']);
       assertDeepEqual(rowText(recap.sections.seances.rows[0]), ['Séance', 'CTO', '01/06/2026']);
     });
 
     it('rattachement et type d\'une ligne de Grist : « rattachée à », avec le type avant / après ; une ligne sans ligne d\'export va en fin de récap par projet', function () {
       const recap = R().build(fake([{ table: 'Projets', kind: 'update', id: 21, fields: { Projet_Parent_le_cas_echeant_: 20, Type_projet: 'prolongation' }, before: { Projet_Parent_le_cas_echeant_: 0, Type_projet: 'reattribution' }, entry: null }]));
-      assertDeepEqual(recap.sections.rattaches.rows.map(rowText)[0].slice(0, 3), ['Projet Y Réattribution'.replace(' Réattribution', ' Réattribution'), '—', 'Projet X']);
+      assertDeepEqual(recap.sections.rattaches.rows.map(rowText)[0].slice(0, 3), ['Projet Y SPARK-Bordeaux · Réattribution', '—', 'Projet X']);
       assertDeepEqual(recap.sections.types.rows.map(rowText)[0].slice(1), ['Réattribution', 'Prolongation']);
       const loose = recap.overview.rows.map(rowText)[0];
       assertIncludes(loose[0], 'Projet Y'); assertIncludes(loose[5], 'Rattaché à Projet X');

@@ -124,7 +124,7 @@
       assertIncludes(statusCell().textContent, 'ligne initiale', 'la ligne initiale est la piste');
       statusCell().click();
       const status = inEl(row().key + '|status');
-      assertDeepEqual(Array.from(status.options).slice(0, 2).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Zeta (ZETA)', '→ Projet Zeta (ZETA-PRO) · Prolongation']);
+      assertDeepEqual(Array.from(status.options).slice(0, 2).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Zeta (ZETA) · FARE', '→ Projet Zeta (ZETA-PRO) · FARE · Prolongation']);
       const type = inEl(row().key + '|type');
       assertTrue(!!type, 'le choix du type est proposé');
       assertDeepEqual(Array.from(type.options).map(o => o.textContent), ['Ne pas indiquer (pas de changement)', 'Projet (ligne initiale)', 'Ingénierie création', 'Ingénierie renouvellement', 'Réattribution', 'Prolongation', 'MyPhD+']);

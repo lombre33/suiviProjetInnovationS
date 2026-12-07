@@ -50,7 +50,7 @@
     const left = project.lines.filter(line => !line.decision && !line.blocked);
     const all = left.length > 1 ? `<button type="button" class="ih-sv-all" data-ih-sv-all="${project.id}" title="Retire de ce projet toutes les OPE sans choix de la liste (annulable avec Ctrl+Z)">Tout retirer</button>` : '';
     const status = project.pending ? `<span class="ih-sv-chip is-todo">${plural(project.pending, 'OPE à régler', 'OPE à régler')}</span>` : '<span class="ih-sv-chip is-ok">✓ réglé</span>';
-    return `<div class="ih-sv-proj" data-ih-sv-proj="${project.id}"><div class="ih-sv-ph"><b class="ih-sv-nm" title="${esc(project.name || project.label)}">${esc(short(project.name || project.label, 60))}</b>${project.typeTag ? `<small class="ih-typetag">${esc(project.typeTag)}</small>` : ''}${status}${all}</div>${project.lines.map(line => lineHtml(project, line)).join('')}</div>`;
+    return `<div class="ih-sv-proj" data-ih-sv-proj="${project.id}"><div class="ih-sv-ph"><b class="ih-sv-nm" title="${esc([project.name || project.label, project.programmeLabel ? 'Programme ' + project.programmeLabel : '', project.typeTag].filter(Boolean).join(' · '))}"><button type="button" class="ih-ref" data-ih-open-project="${project.id}">${esc(project.name || project.label)}</button></b>${project.programmeLabel ? `<small class="ih-typetag" title="Programme">${esc(project.programmeLabel)}</small>` : ''}${project.typeTag ? `<small class="ih-typetag">${esc(project.typeTag)}</small>` : ''}${status}${all}</div>${project.lines.map(line => lineHtml(project, line)).join('')}</div>`;
   }
 
   function sectionHtml() {

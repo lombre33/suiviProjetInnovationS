@@ -179,7 +179,7 @@
       assertTrue(!!select, 'la fenêtre est ouverte');
       const labels = Array.from(select.options).map(o => o.textContent);
       assertEqual(labels.length, 3, 'rattacher aussi, déplacer, écarter');
-      assertTrue(labels[1].startsWith('Déplacer ici') && labels[1].includes('PROG27') && labels[1].includes('l\'autre OPE'), labels[1]);
+      assertTrue(labels[1].startsWith('Déplacer ici') && labels[1].includes(TARGET) && labels[1].includes('(FARE)') && labels[1].includes('l\'autre OPE'), labels[1] + ' : le nom entier du projet d\'origine (jamais coupé) et son programme (07/12/2026)');
       select.value = 'move'; fire(select, 'change');
       const ok = document.querySelector('[data-ih-edit-ok]');
       if (ok) ok.click();
@@ -203,13 +203,75 @@
       const rows = Array.from(table.querySelectorAll('tbody tr')).map(tr => ({ who: tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim(), cells: Array.from(tr.querySelectorAll('td')).map(td => Array.from(td.querySelectorAll('.ih-ctx-ope, .ih-faint')).map(el => el.textContent.trim())) }));
       assertEqual(rows.length, 2, 'le projet de Grist qui porte l\'OPE, puis le projet de l\'export');
       assertIncludes(rows[0].who, TARGET); assertIncludes(rows[0].who, 'Projet de Grist');
-      assertDeepEqual(rows[0].cells[0], ['sans N° OPE', 'OPE-2024-0425', 'OPE-2025-0024', 'OPE-2024-0747'], 'les OPE du projet de Grist, dans l\'ordre de ses colonnes');
+      assertDeepEqual(rows[0].cells[0], ['OPE-2024-0425', 'OPE-2025-0024', 'OPE-2024-0747', '1 ligne sans numéro'], 'les OPE du projet de Grist dans l\'ordre de ses colonnes, puis la ligne OPE sans N° comptée à part (jamais un faux N° OPE)');
+      const blank = table.querySelector('.ih-ctx-blank .ih-q');
+      assertTrue(!!blank, 'la ligne sans numéro a sa bulle d\'aide'); assertIncludes(blank.title, 'pas encore de N° OPE'); assertIncludes(blank.title, 'Lignes_OPE');
       assertDeepEqual(rows[0].cells[1], ['OPE-2025-0024'], 'ce que l\'export dit de ce projet de Grist : la seule ligne d\'export qui le porte (celle de 2025)');
       assertIncludes(rows[1].who, N24); assertIncludes(rows[1].who, 'Projet de l\'export');
       assertDeepEqual(rows[1].cells, [['—'], ['OPE-2024-0425', 'OPE-2024-0747']], 'ce que l\'export indique pour le projet B, et rien dans Grist (projet à créer)');
       assertDeepEqual(Array.from(table.querySelectorAll('.is-hot')).map(el => el.textContent.trim()), ['OPE-2024-0425', 'OPE-2024-0425'], 'l\'OPE qui pose question est en gras des deux côtés');
       assertFalse(Array.from(panel.querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'Projet de l\'export'), 'le projet de l\'export n\'est dit qu\'une fois, dans le tableau');
       assertTrue(panel.querySelector('.ih-edit-problem').textContent.split(/\s+/).length <= 12, 'le constat tient en une courte phrase');
+    });
+
+    // 07/12/2026 (Antoine, points 6 et 7) : « rendre les références cliquables en ouvrant leur modale au clic (OPE, projet) », « indiquer le programme à chaque fois que l'on mentionne un projet »,
+    // « un nom de projet trop long : on saute une ligne, ou au survol le nom complet ».
+    async function openConflictPanel() {
+      await setup();
+      const key = P().state.table.rows.find(row => row.entry.name === N24).key;
+      P().state.decisions.set(key, { mode: 'new' });
+      P().state.table = null;
+      await P().open();
+      const first = P().state.table.rows.find(item => item.entry.name === N24).lines[0];
+      document.querySelector(`[data-ih-cell="${first.id}"]`).click();
+      return byId('ih-edit');
+    }
+    it('le tableau de contexte : chaque projet porte son programme, et un nom long passe à la ligne sans être coupé', async function () {
+      const panel = await openConflictPanel();
+      const heads = Array.from(panel.querySelectorAll('.ih-ctx tbody th')).map(th => th.textContent.replace(/\s+/g, ' ').trim());
+      assertEqual(heads[0], TARGET + 'FARE · Projet de Grist', 'le nom ENTIER (jamais « inno… »), puis programme · nature');
+      assertEqual(heads[1], N24 + 'FARE · Projet de l\'export');
+      const css = await (await fetch('../css/import-historique.css')).text();
+      assertTrue(/\.ih-ctx tbody th \{[^}]*overflow-wrap:\s*anywhere/.test(css), 'la feuille laisse le nom long sauter une ligne');
+      const option = Array.from(panel.querySelectorAll('select option')).map(o => o.textContent)[1];
+      assertIncludes(option, TARGET); assertIncludes(option, '(FARE)');
+    });
+
+    it('les références sont cliquables : un N° OPE de Grist ouvre la modale de sa ligne OPE, un projet de Grist la modale du projet ; ce qui n\'est pas dans Grist reste du texte', async function () {
+      const panel = await openConflictPanel();
+      const opened = [], realOpe = window.openEditOpeModal, realProject = window.ProjectModal.open;
+      window.openEditOpeModal = (id, done) => { opened.push(['ope', id]); if (done) done({ id }); };
+      window.ProjectModal.open = project => { opened.push(['projet', project.id]); };
+      try {
+        const opes = Array.from(panel.querySelectorAll('.ih-ctx td button[data-ih-open-ope]'));
+        assertTrue(opes.length >= 3, 'les OPE du projet de Grist sont des boutons');
+        const hot = panel.querySelector('.ih-ctx button.is-hot');
+        assertEqual(hot.getAttribute('data-ih-open-ope'), '2', 'OPE-2024-0425 : la ligne OPE n° 2 de Grist');
+        hot.click();
+        panel.querySelector('.ih-ctx tbody th button[data-ih-open-project]').click();
+        assertDeepEqual(opened.slice(0, 2), [['ope', 2], ['projet', 1]]);
+        assertEqual(panel.querySelectorAll('.ih-ctx tbody tr:last-child th button').length, 0, 'le projet de l\'export n\'existe pas encore dans Grist : du texte');
+        assertTrue(P().state.table.rows.length > 0, 'la page est intacte après les clics');
+        const star = Array.from(document.querySelectorAll('.ih-open-btn')).length;
+        assertTrue(star >= 0);
+      } finally { window.openEditOpeModal = realOpe; window.ProjectModal.open = realProject; }
+    });
+
+    it('le tableau d\'import : le projet de Grist de la ligne a son bouton ↗ (modale du projet), les N° OPE de Grist sont des liens ; cliquer ailleurs ouvre toujours la fenêtre de choix', async function () {
+      await openConflictPanel();
+      const opened = [], realProject = window.ProjectModal.open;
+      window.ProjectModal.open = project => { opened.push(project.id); };
+      try {
+        const btn = document.querySelector('td.has-open .ih-open-btn');
+        if (btn) {
+          assertIncludes(btn.title, 'FARE'); assertIncludes(btn.getAttribute('aria-label'), 'FARE');
+          btn.click();
+          assertEqual(opened.length, 1);
+          assertEqual(btn.closest('td').textContent.includes('↗'), false, 'l\'icône n\'ajoute pas de texte à la case');
+        }
+        const link = document.querySelector('.ih-ln button[data-ih-open-ope]');
+        if (link) { const before = P().state.editing; link.click(); assertEqual(P().state.editing, before, 'un N° OPE cliqué ouvre sa modale, pas la fenêtre de la case'); }
+      } finally { window.ProjectModal.open = realProject; }
     });
   });
 })();

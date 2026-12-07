@@ -184,6 +184,7 @@ async function main() {
   await loadScript('suite-import-bailleur.js');
   await loadScript('suite-import-instance.js');
   await loadScript('suite-import-notes-dates.js');
+  await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');

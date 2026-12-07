@@ -554,6 +554,9 @@
       const own = unique([s.Acronyme, s.Nom_Complet, s.Nom_Complet_clean].map(normalize).filter(Boolean)), alias = aliasFields(s);
       return Object.assign({ id: Number(s.id), label: text(s.Acronyme) || text(s.Nom_Complet), full: text(s.Nom_Complet), own, names: unique(own.concat(alias.aliasN)) }, alias);
     }).filter(s => s.label);
+    // Le programme de chaque projet (07/12/2026, Antoine : « indiquer en plus des projets leur programme à chaque fois que l'on mentionne un projet ») : lu une fois ici, repris partout où un projet est nommé.
+    const programmeLabels = new Map(programmeList.map(item => [item.id, item.label]));
+    projects.forEach(item => { const ref = projectById.get(item.id).Programme; item.programme = !isEmptyRef(ref) && !Array.isArray(ref) ? (programmeLabels.get(Number(ref)) || '') : ''; });
     return {
       withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
@@ -567,7 +570,7 @@
 
   // OPE partagée : portée par plusieurs projets dans l'export, ou déclarée « RH » dans Grist (Lignes_OPE.Type_ligne_OPE).
   const isSharedOpe = (ope, ctx) => !!ope.shared || (ctx.ligneIdsByKey.get(ope.key) || []).some(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
-  const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', score, why });
+  const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: project.programme || '', score, why });
   // Ce que ImportRattachements (rattachements des lignes de Grist à leur projet d'UB Invest) emprunte à ce fichier ; une fonction, pour que les constantes définies plus bas existent à l'appel.
   const rattachHelpers = () => ({ normalize, nameScore, MIN_SIMILARITY, isSharedOpe, programmeLabelOf, isoOfUnix, isEmptyRef });
 
@@ -815,7 +818,7 @@
   // 01/12/2026 (Antoine : « quand des dates ne matchent pas, peu importe le choix (garder Grist ou l'import), un commentaire s'ajoute dans la colonne commentaire Ligne OPE, avec le choix fait et les
   // deux valeurs ; si la colonne a déjà du texte, ajoute après, n'efface pas ») : une phrase par date qui diffère. Elle est ajoutée UNE fois (déjà dans le commentaire = pas redite).
   const frDateOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text(iso)); return m ? `${m[3]}/${m[2]}/${m[1]}` : text(iso); };
-  const DATE_NOTE_KINDS = [['start', 'Début'], ['end', 'Fin']];
+  const DATE_NOTE_KINDS = [['start', 'Début'], ['end', 'Fin de l\'OPE']];
   function dateNoteParts(row) {
     return DATE_NOTE_KINDS.map(([kind, label]) => {
       const c = row.cells[kind];
@@ -862,7 +865,7 @@
     const row = { key, entry, match, decision, target, state: 'same', reason: '', cells: {}, lines: [], anomalies: 0, plain: skip || (unresolved && !target) };
     // Type de la ligne (30/11/2026, Antoine : « en cas de doute sur un même nom, me proposer d'indiquer si prolongation / réattribution ») : les lignes de Grist qui portent déjà
     // le nom de ce projet (`sameName`), et le type choisi dans le panneau (edits `<projet>|type`), écrit dans Projets.Type_projet (nouveau projet, ou ligne de Grist liée).
-    row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag, derived: p.derived }));
+    row.sameName = ctx.projects.filter(p => p.nName && p.nName === normalize(entry.name)).map(p => ({ id: p.id, label: p.label, name: p.name, type: p.typeTag, programme: p.programme || '', derived: p.derived }));
     if (skip) row.reason = decision.reason === 'blocked' ? match.reason : 'Mis de côté';
     // Rattachements (04/12/2026) : les lignes de Grist du projet (chef de file, déjà rattachées, à rattacher, à qualifier). Seulement pour un projet relié et confirmé ; rien d'écrit sans case cochée.
     // Calculé avant les lignes OPE : une ligne de Grist de la même famille, ou qui porte la même OPE sans appartenir à un autre dossier (à rattacher, décochée comprise), n'est pas « un autre projet » qui la réclame (voir `owners`).
@@ -903,7 +906,18 @@
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
     if (entry.programme && ctx.programmeList.some(p => (p.aliasN || []).includes(normalize(entry.programme)) && p.n !== normalize(entry.programme))) row.cells.prog.via = text(entry.programme); // l'export dit « SPARK », Grist « SPARK-Bordeaux » : correspondance retenue
     cell('start', isoOfUnix(entry.dateDebut), null);
-    cell('end', isoOfUnix(entry.dateFin), value => { const start = row.cells.start.v; return start && value < start ? { err: 'Fin avant le début' } : null; });
+    // Fin de l'OPE (07/12/2026, Antoine : « 1. Date_de_fin_Projet : on s'en fiche, on ne la prend pas en compte. 2. La fin de l'OPE, via UB Invest. 3. Date_limite_financement : normalement la fin de l'OPE, pas
+    // toujours (renouvellement) ; saisie dans la fiche projet, jamais touchée depuis UB Invest. L'import ne doit toucher QUE la fin de l'OPE »). La case compare donc la fin de l'OPE d'UB Invest à celle de Grist
+    // (`Lignes_OPE.Date_fin_OPE`, la plus tardive des OPE du projet) : une information, pas un choix (UB Invest fait foi, la ligne OPE reçoit sa date avec les montants). `limit` : la date limite de financement
+    // de la fiche projet, donnée à voir seulement.
+    {
+      const opeEnds = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []).flatMap(slot => slot.ids).map(id => ctx.ligneById.get(id)).filter(l => l && !isEmptyDate(l.Date_fin_OPE)).map(l => Number(l.Date_fin_OPE)) : [];
+      const gEnd = opeEnds.length ? isoOfUnix(Math.max(...opeEnds)) : null, eEnd = isoOfUnix(entry.dateFin) || null;
+      // Une fin d'OPE avant le début reste signalée (donnée incohérente) ; elle se règle par le début, la fin d'UB Invest n'étant pas modifiable ici.
+      const reversed = !!(eEnd && row.cells.start.v && eEnd < row.cells.start.v);
+      row.cells.end = { id: key + '|end', kind: 'end', g: gEnd, e: eEnd, v: eEnd || gEnd, state: reversed ? 'bad' : (eEnd || gEnd ? 'same' : 'empty'), err: reversed ? 'Fin avant le début' : '', hint: '', raw: reversed ? frDateOfIso(eEnd) : null, alt: null, edited: false,
+        info: true, differs: !!(gEnd && eEnd && gEnd !== eEnd), limit: shownProject && !isEmptyDate(shownProject.Date_limite_financement) ? isoOfUnix(shownProject.Date_limite_financement) : null };
+    }
     const statusChoices = ctx.statusChoices || [];
     // Le statut proposé vient de la liste de choix de Grist ; s'il n'y est pas du tout, ce n'est pas une anomalie : l'écriture l'y ajoutera.
     const proposal = isNewHere ? proposeStatus(unixOfIso(row.cells.end.v), nowSeconds, statusChoices) : null;
@@ -975,7 +989,7 @@
       // Trois réponses à « N° OPE déjà utilisé » (04/12/2026, Antoine : « retirer une OPE d'un projet ») : `keep` la rattacher aussi à ce projet (elle reste dans l'autre), `move` la DÉPLACER ici (elle est
       // retirée de l'autre projet, valeur d'avant gardée pour l'annulation du lot), `skip` écarter ce projet (décision du projet, pas de la ligne).
       const conflictValue = edits.get(conflictId);
-      const conflict = owners.length ? { id: conflictId, owner: ownerProject ? ownerProject.label : '#' + owners[0], ownerIds: owners.slice(), resolved: conflictValue === 'keep' || conflictValue === 'move', move: conflictValue === 'move' } : null;
+      const conflict = owners.length ? { id: conflictId, owner: ownerProject ? ownerProject.label : '#' + owners[0], ownerName: ownerProject ? ownerProject.name || ownerProject.label : '', ownerProgramme: ownerProject ? ownerProject.programme || '' : '', ownerIds: owners.slice(), resolved: conflictValue === 'keep' || conflictValue === 'move', move: conflictValue === 'move' } : null;
       const inProject = !!existingId && current.includes(existingId);
       const needsLink = !inProject && !(conflict && !conflict.resolved);
       let state = structure.state;
@@ -1361,9 +1375,12 @@
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
   const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
+  // Dates de fin (07/12/2026, Antoine) : l'import ne touche QUE la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, lue dans UB Invest). `Date_de_fin_Projet` (fin opérationnelle) ne compte pas, et
+  // `Date_limite_financement` est saisie dans la fiche projet (elle diffère de la fin de l'OPE, notamment en cas de renouvellement) : aucune des deux n'est écrite, jamais, quoi qu'on choisisse.
+  const NEVER_WRITTEN = { Projets: ['Date_de_fin_Projet', 'Date_limite_financement'] };
   function writable(ctx, table, fields) {
-    const out = {};
-    Object.keys(fields).forEach(col => { if ((isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
+    const out = {}, never = NEVER_WRITTEN[table] || [];
+    Object.keys(fields).forEach(col => { if (!never.includes(col) && (isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
     return out;
   }
 
@@ -1504,7 +1521,7 @@
       const c = row.cells;
       if (row.state === 'add') {
         const fields = { Projet: c.name.v, Acronyme: c.acr.v || defaultAcronyme(entry.name), Programme: c.prog.v ? programmeId(c.prog.v) : 0,
-          Date_debut_Projet: unixOfIso(c.start.v), Date_de_fin_Projet: unixOfIso(c.end.v) };
+          Date_debut_Projet: unixOfIso(c.start.v) };
         // Chaque N° OPE du projet dans son rang : Ligne_OPE (OPE 1), Ligne_OPE_2, _3, _4. Le rang 1 est toujours écrit (liste vide au besoin).
         fields.Ligne_OPE = ['L'];
         row.lines.forEach((line, i) => { neededRank = Math.max(neededRank, line.rank); if (!fields[line.column]) fields[line.column] = ['L']; fields[line.column].push(refs[i]); });
@@ -1528,7 +1545,6 @@
         if (c.acr.state === 'fill') put('Acronyme', c.acr.v, project.Acronyme == null ? '' : project.Acronyme);
         if (c.prog.state === 'fill') put('Programme', programmeId(c.prog.v), isEmptyRef(project.Programme) ? 0 : project.Programme);
         if (c.start.state === 'fill') put('Date_debut_Projet', unixOfIso(c.start.v), isEmptyDate(project.Date_debut_Projet) ? null : project.Date_debut_Projet);
-        if (c.end.state === 'fill') put('Date_de_fin_Projet', unixOfIso(c.end.v), isEmptyDate(project.Date_de_fin_Projet) ? null : project.Date_de_fin_Projet);
         if (c.stat.state === 'fill') put('Statut_operationnel_projet', c.stat.v, project.Statut_operationnel_projet == null ? '' : project.Statut_operationnel_projet);
         if (row.type.write) put('Type_projet', row.type.edit, project.Type_projet == null ? '' : project.Type_projet);
         // Commentaires saisis dans le panneau : l'ancienne valeur est gardée pour l'annulation du lot.
@@ -1898,7 +1914,7 @@
   // retrouvés dans Lignes_OPE) ; sinon la cause est dite. Les projets devenus « à régler » sans avoir été écrits (et qui ne l'étaient pas avant) sont listés à part.
   // Pur et sérialisable (JSON) : la page le garde dans le navigateur pour le montrer encore après un rechargement.
   // ---------------------------------------------------------------------------------------------------------------
-  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin', stat: 'statut' };
+  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin de l\'OPE', stat: 'statut' };
   const amountOnly = fields => Object.keys(fields || {}).filter(col => AMOUNT_IDS.has(col) && !AMOUNT_META.includes(col));
   const amountLabel = col => (AMOUNT_COLUMNS.find(item => item.id === col) || { label: col }).label;
 
@@ -1980,7 +1996,7 @@
     ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

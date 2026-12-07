@@ -131,7 +131,7 @@
     it('les autres soucis sont nommés comme dans le tableau : structure inconnue, dates, rapprochement à trancher ou à confirmer, N° OPE d\'un autre projet', function () {
       const causesOf = (rows, id) => { const info = compute(rows).byProject.get(id); return info ? info.causes : null; };
       assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Structure: 'ZZZ' })], 30), ['structure de OPE-ALPHA « ZZZ » : Structure inconnue dans Grist']);
-      assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_fin: UTC(2023, 1, 1) })], 30), ['fin « 01/01/2023 » : Fin avant le début']);
+      assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_fin: UTC(2023, 1, 1) })], 30), ['fin de l\'OPE « 01/01/2023 » : Fin avant le début']);
       assertDeepEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_debut: UTC(2025, 3, 1) })], 30), ['début : Grist « 01/01/2024 » ≠ export « 01/03/2025 »']);
       const near = causesOf([exp(1, 'Projet Alpha 2', 'OPE-NEUF')], 30);
       assertEqual(near.length, 1);

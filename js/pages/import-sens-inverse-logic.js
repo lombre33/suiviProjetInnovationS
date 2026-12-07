@@ -82,7 +82,7 @@
       if (!lines.length) return;
       const pending = lines.filter(line => !line.decision && !line.blocked).length, removals = lines.filter(line => line.decision === 'remove' && !line.blocked).length;
       const p = projectById.get(project.id) || {};
-      projects.push({ id: project.id, label: project.label, name: project.name, typeTag: project.typeTag || '', programme: p.Programme, lines, pending, removals });
+      projects.push({ id: project.id, label: project.label, name: project.name, typeTag: project.typeTag || '', programme: p.Programme, programmeLabel: project.programme || '', lines, pending, removals });
     });
     projects.sort((a, b) => b.pending - a.pending || a.label.localeCompare(b.label, 'fr'));
     return {
