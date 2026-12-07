@@ -1487,7 +1487,7 @@
       assertEqual(select.value, '__rename:2', 'cliquer un raccourci choisit la valeur dans la liste');
       assertEqual(quick[1].getAttribute('aria-pressed'), 'true'); assertEqual(quick[0].getAttribute('aria-pressed'), 'false');
       assertEqual(P().state.hist.past.length, 0, 'rien n\'est appliqué avant Valider');
-      assertIncludes(select.querySelector('option[value="__rename:2"]').textContent, 'Renommer « CTO Innovation » en « CTO Innovations », comme UB Invest');
+      assertIncludes(select.querySelector('option[value="__rename:2"]').textContent, 'Renommer « CTO Innovation » en « CTO Innovations »');
       pickIn('projet un|prog', '__rename:2'); okEdit();
       assertEqual(document.querySelectorAll('.ih-t td.c-bad').length, 0, 'les deux projets sont réglés d\'un coup : le programme porte le nom d\'UB Invest');
       assertIncludes(document.querySelector('.ih-actions-bar .ih-note').textContent, 'sera renommé');

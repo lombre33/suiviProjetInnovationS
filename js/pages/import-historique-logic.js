@@ -819,8 +819,14 @@
     return !!project && !!project.Convention_de_reversement;
   };
 
+  // Cases dont la valeur se choisit DANS UNE LISTE de Grist (programme, structure ; pas le statut, qui peut être ajouté à la liste) : une correction gardée au brouillon qui n'est plus dans la liste (le programme a été renommé ou retiré depuis, l'export
+  // a changé de graphie) alors que la valeur de l'export, elle, est valide, est PÉRIMÉE. Point 19 (07/12/2026, Antoine : « je clique sur Valider et pouf, projet suivant juste en dessous, encore ça ») :
+  // 62 lignes gardaient « Prematuration » au brouillon alors que l'export et Grist disaient déjà « Pré-maturation » : elles restaient orange sans qu'aucun choix ne les règle. Une correction périmée est
+  // ignorée (la case se lit comme sans correction : l'export et Grist, tels qu'ils sont) ; elle reste au brouillon, sans effet.
+  const LIST_KINDS = new Set(['prog', 's']);
   function evalCell({ id, kind, g, e, neu, edits, check, same }) {
-    const edited = edits.has(id), cur = edited ? edits.get(id) : e, base = neu ? null : (g == null || g === '' ? null : g);
+    const staleEdit = edits.has(id) && LIST_KINDS.has(kind) && check && e != null && e !== '' && !check(e) && edits.get(id) != null && edits.get(id) !== '' && !!check(edits.get(id));
+    const edited = edits.has(id) && !staleEdit, cur = edited ? edits.get(id) : e, base = neu ? null : (g == null || g === '' ? null : g);
     const cell = { id, kind, g: base, e: e == null ? null : e, v: null, state: 'empty', err: '', hint: '', raw: cur == null || cur === '' ? null : cur, alt: null, edited };
     if (cur == null || cur === '') { cell.v = base; cell.state = base == null ? 'empty' : 'same'; return cell; }
     cell.v = cur;
@@ -1347,12 +1353,23 @@
   }
   // Choisit « renommer le programme `programmeId` comme l'export » pour la cellule `cellId` : le nom de l'export (UB Invest) devient celui du programme, et la cellule
   // reprend la valeur de l'export (désormais connue). `edits` est modifié. Faux quand la cellule n'existe pas ou n'a pas de valeur d'export.
-  // `to` : le nom de l'export tel qu'il est écrit (la cellule, elle, porte déjà le nom de Grist quand seules les majuscules ou les accents diffèrent).
+  // `to` : le nom de l'export tel qu'il est écrit. Point 19 (07/12/2026, Antoine : « je clique sur Valider et pouf, projet suivant juste en dessous, encore ça ») : la cellule, elle, peut porter le nom de GRIST
+  // (`e` est ramené au programme de Grist quand une correspondance le relie : « Prematuration » -> « Pré-maturation ») ; renommer « Pré-maturation » en « Pré-maturation » ne faisait rien, et ne réglait que la
+  // cellule ouverte. Le nom à écrire est donc TOUJOURS celui de la ligne de l'export (`entry.programme`), et le renommage règle d'un coup toutes les lignes qui disent ce nom d'export : leurs corrections
+  // d'avant (une valeur périmée gardée au brouillon) sont retirées, elles suivent le programme renommé.
+  const exportProgrammeOf = (table, cellId) => {
+    const row = table.rows.find(item => item.cells && item.cells.prog && item.cells.prog.id === cellId);
+    return row && row.entry ? text(row.entry.programme) : '';
+  };
   function renameProgramme(table, edits, cellId, programmeId, to) {
     const cell = table.cellIndex.get(cellId);
-    const value = to != null && to !== '' ? to : (cell ? cell.e : null);
+    const value = to != null && to !== '' ? to : (exportProgrammeOf(table, cellId) || (cell ? cell.e : null));
     if (!cell || cell.kind !== 'prog' || value == null || value === '') return false;
+    const programme = table.ctx && table.ctx.programmeById ? table.ctx.programmeById.get(Number(programmeId)) : null;
+    if (programme && programme.label === value) return false; // le programme porte déjà ce nom : rien à renommer
     edits.set(renameKey(programmeId), value);
+    const wanted = normalize(value);
+    table.rows.forEach(row => { if (row.cells && row.cells.prog && normalize(row.entry.programme) === wanted) edits.delete(row.cells.prog.id); });
     edits.delete(cellId);
     return true;
   }
@@ -2160,7 +2177,7 @@
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
-    isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
+    isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
