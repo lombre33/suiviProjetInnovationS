@@ -170,4 +170,80 @@
       assertEqual((await CoreGrist.getTable('Programmes')).find(p => p.id === 2).Programme, 'Fare 2027', 'le programme est renommé');
     });
   });
+
+  // Point 18 (07/12/2026), Antoine, fenêtre « Quel projet de Grist ? » : « il faut à la fois rattacher "Prospective Partenariale" au projet "Cartographie et caractérisation du portefeuille brevet de l'UB" ET changer son
+  // nom pour prendre celui de l'import : en une étape ? en deux, on est sûr que ça me le proposera après ? » puis, après essai : « deux étapes, ça a fonctionné, c'est peut-être bien ainsi, sauf si la proposition en une
+  // étape ne complexifie pas l'UI ». Décision : deux étapes, SANS variante « … et prendre le nom de l'import » sous chaque projet (la liste doublerait). Ce test garde le chemin : le rattachement fait passer
+  // le nom en orange avec « Prendre l'export » proposé, puis « Écrire » écrit le rattachement ET le nouveau nom (bleu dans le récap), et la relecture revient « déjà à jour ».
+  describe('Import — rattacher à un projet de Grist puis prendre le nom de l\'import (deux étapes)', function () {
+    const NAME_GRIST = 'Cartographie et caractérisation du portefeuille brevet de l\'UB';
+    async function setupProspective() {
+      window.__mockSetTable('Import_Financements', columnar([exportLine(1, { Programme: 'Ingénierie InnovationS', Projet: 'Prospective Partenariale', N_OPE: 'OPE-2026-0676', N_decision: '20260921_4', Structure: 'DIESE' })]));
+      window.__mockSetTable('Projets', columnar([
+        { id: 10, Acronyme: 'CARTO', Projet: NAME_GRIST, Programme: 1, Ligne_OPE: ['L', 1], Statut_operationnel_projet: 'En cours', numero_descisions_OLD: '20260921_4' },
+        { id: 11, Acronyme: 'PME', Projet: 'PME/ETI', Programme: 1, Ligne_OPE: ['L', 2], Statut_operationnel_projet: 'En cours', numero_descisions_OLD: '20260921_4' }
+      ]));
+      window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: 'OPE-2026-ProspectivePartenarial', installe_chez: 1, Type_ligne_OPE: 'Projet' }, { id: 2, N_OPE: 'OPE-2026-0675', installe_chez: 1, Type_ligne_OPE: 'Projet' }]));
+      window.__mockSetTable('Programmes', columnar([{ id: 1, Programme: 'Ingénierie InnovationS' }]));
+      window.__mockSetTable('Structures', columnar([{ id: 1, Acronyme: 'DIESE', Nom_Complet: 'DIESE' }]));
+      window.__mockSetTable('Grands_Programmes', columnar([{ id: 1, Nom: 'InnovationS' }]));
+      window.__mockSetTable('Instances', columnar([])); window.__mockSetTable('Suivi_Instance', columnar([])); window.__mockSetTable('Import_Lots', columnar([]));
+      P().resetState();
+      await P().open();
+    }
+    const rowP = () => rowOf('Prospective Partenariale');
+    const optionsOf = select => Array.from(select.options).map(option => norm(option.textContent));
+
+    it('« Quel projet de Grist ? » : rattacher à un candidat, puis le nom passe en orange et propose « Prendre l\'export » ; « Écrire » écrit le rattachement et le nom ; la fenêtre ne propose pas de variante en une étape', async function () {
+      await setupProspective();
+      let row = rowP();
+      assertEqual(row.state, 'tbd', 'le N° décision est cité par deux projets de Grist : à trancher'); assertEqual(row.match.status, 'conflict');
+      assertDeepEqual(row.match.candidates.map(c => c.id).sort(), [10, 11]);
+      // Étape 0 : la fenêtre offre les deux candidats et les choix habituels, rien de plus (pas de « … et prendre le nom de l'import » sous chaque projet : la liste doublerait).
+      document.querySelector(`[data-ih-cell="${row.key}|status"]`).click();
+      const options = optionsOf(byId('ih-edit').querySelector('[data-ih-type="status"]'));
+      assertEqual(options.filter(text => text.startsWith('→')).length, 2, 'un choix par projet candidat : ' + options.join(' | '));
+      assertFalse(options.some(text => /nom de l.import|renomm/i.test(text)), 'pas de variante « et prendre le nom de l\'import » : ' + options.join(' | '));
+      assertDeepEqual(options.slice(2), ['Créer un nouveau projet', 'Créer une ligne fille (prolongation, réattribution)…', 'Autre projet…', 'Écarter ce projet', 'Retirer de la file d\'attente…'], 'puis les choix habituels, rien de plus');
+      P().state.editing = null; P().render();
+
+      // Étape 1 : rattacher au projet de Grist « Cartographie… ».
+      await P().applyChoices('projet : ' + NAME_GRIST, st => { st.decisions.set(row.key, { mode: 'project', projectId: 10, confirmed: true }); return true; });
+      row = rowP();
+      assertEqual(row.target && row.target.id, 10, 'rattachée au projet choisi');
+      assertEqual(row.cells.name.state, 'conf', 'le nom de Grist et celui de l\'import diffèrent : la case Nom est orange (la proposition vient maintenant)');
+      assertEqual(row.cells.name.alt, 'Prospective Partenariale', 'et propose le nom de l\'import');
+      assertEqual(byId('ih-write-open').textContent.trim(), 'Rien à écrire', 'tant que le nom n\'est pas tranché, le projet n\'est pas écrit');
+      // Étape 2 : la fenêtre de la case Nom propose « Garder Grist » / « Prendre l'export ».
+      document.querySelector(`[data-ih-cell="${row.cells.name.id}"]`).click();
+      const nameWindow = norm(byId('ih-edit').textContent);
+      assertIncludes(nameWindow, 'Prendre l\'export : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder Grist');
+      P().state.editing = null; P().render();
+      await P().applyChoices('nom : prendre l\'import', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.alt); return true; });
+      row = rowP();
+      assertEqual(row.cells.name.state, 'fill', 'le nom est un choix fait : bleu (modification)'); assertEqual(row.anomalies, 0);
+      assertEqual(byId('ih-write-open').textContent.trim(), 'Écrire 1 projet…');
+      // Le récap d'écriture : le nom change, en bleu (« Nom », l'ancien nom, le nouveau).
+      click(byId('ih-write-open'));
+      click(document.querySelector('#ih-write-modal [data-ih-recap="projetsLies"]'));
+      const rc = document.querySelector('#ih-write-modal [data-ih-rc="projetsLies"]');
+      assertTrue(!!rc, 'le tableau « Projets complétés »');
+      const rcText = norm(rc.textContent);
+      assertIncludes(rcText, 'Nom'); assertIncludes(rcText, NAME_GRIST); assertIncludes(rcText, 'Prospective Partenariale');
+      assertTrue(Array.from(rc.querySelectorAll('.ih-rc-line.is-add')).some(el => norm(el.textContent).includes('Prospective Partenariale')), 'le nouveau nom est en bleu (ajout / modification)');
+      click(document.querySelector('#ih-write-modal [data-ih-write-cancel]'));
+      // « Écrire » : le rattachement (la ligne OPE entre dans le projet) ET le nouveau nom.
+      await writeAll();
+      const projets = await CoreGrist.getTable('Projets'), lignes = await CoreGrist.getTable('Lignes_OPE');
+      const carto = projets.find(p => p.id === 10), newLigne = lignes.find(l => l.N_OPE === 'OPE-2026-0676');
+      assertEqual(carto.Projet, 'Prospective Partenariale', 'le nom de l\'import est écrit');
+      assertTrue(!!newLigne, 'la ligne OPE de l\'export est créée');
+      const ids = Object.keys(carto).filter(col => /^Ligne_OPE(_\d+)?$/.test(col)).flatMap(col => (Array.isArray(carto[col]) ? carto[col].filter(v => typeof v === 'number') : []));
+      assertTrue(newLigne && ids.includes(newLigne.id), 'et rangée dans le projet (rattachée) : ' + JSON.stringify(ids));
+      assertEqual(projets.find(p => p.id === 11).Projet, 'PME/ETI', 'l\'autre candidat n\'est pas touché');
+      const b = P().state.bilan;
+      assertEqual(b.problems.length, 0, 'aucun « à vérifier » : ' + JSON.stringify(b.problems)); assertEqual(b.clean, b.written, 'relu : tout est à jour');
+      assertEqual(rowP().state, 'same'); assertEqual(P().state.table.plan.actionCount, 0, 'plus rien à écrire');
+    });
+  });
 })();
