@@ -922,16 +922,18 @@
       click(stbl.querySelector('[data-cg-srow="projet gamma"]'));
       const group = stbl.querySelector('tbody[data-cg-sgrp="projet gamma"]');
       assertEqual(group.querySelector('tr.cg-main').getAttribute('aria-expanded'), 'true');
-      const rows = Array.from(group.querySelectorAll('tr.cg-sd'));
-      assertEqual(rows.length, 5, 'la bande « ce qui diffère » puis un financement d\'UB Invest par ligne');
+      const all = Array.from(group.querySelectorAll('tr.cg-sd')), rows = all.filter(row => !row.classList.contains('cg-sw'));
+      assertEqual(all.length, 5, 'un financement d\'UB Invest par ligne, puis le bandeau (Antoine, 07/12/2026 : les OPE juste sous le projet)');
+      assertTrue(all[all.length - 1].classList.contains('cg-sw'), 'le bandeau est la dernière ligne, sous les OPE');
       assertEqual(stbl.querySelectorAll('tr.cg-sd').length, 5, 'les autres projets restent repliés');
-      const why = norm(rows[0].textContent);
+      const band = all[all.length - 1];
+      const why = norm(band.textContent);
       assertIncludes(why, 'OPE-GAMMA2 : absente de Grist');
       assertIncludes(why, 'OPE-FREE : à relier au projet');
       assertIncludes(why, 'OPE-RH : portée par un autre projet');
-      assertTrue(!!rows[0].querySelector('[data-cg-project]') && !!rows[0].querySelector('[data-cg-simport]'), 'ouvrir le projet, voir le dossier dans l\'import');
+      assertTrue(!!group.querySelector('tr.cg-main [data-cg-project]') && !!band.querySelector('.cg-impgo[data-cg-simport]'), 'le projet s\'ouvre par son acronyme, le dossier par le bouton du bandeau');
       const side = row => ({ left: norm(Array.from(row.querySelectorAll('.cg-lc')).map(cell => cell.textContent).join(' ')), right: norm(Array.from(row.querySelectorAll('.cg-rc')).map(cell => cell.textContent).join(' ')), glyph: norm((row.querySelector('.cg-mid') || {}).textContent || '') });
-      const [ok, absent, free, other] = rows.slice(1).map(side);
+      const [ok, absent, free, other] = rows.map(side);
       assertIncludes(ok.left, 'OPE-GAMMA'); assertIncludes(ok.left, 'bailleur : InnovationS'); assertIncludes(ok.right, 'InnovationS · CRB / SO'); assertEqual(ok.glyph, '✓');
       assertIncludes(absent.left, 'absente de Grist'); assertIncludes(absent.right, 'OPE-GAMMA2'); assertEqual(absent.glyph, '✕');
       assertIncludes(free.left, 'reliée à aucun projet'); assertIncludes(free.right, 'OPE-FREE'); assertEqual(free.glyph, '✕');
@@ -946,7 +948,7 @@
       await loadPage();
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet alpha"]'));
-      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet alpha"] tr.cg-sd')).slice(1);
+      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet alpha"] tr.cg-sd:not(.cg-sw)'));
       assertEqual(rows.length, 3, 'OPE-ALPHA : deux financeurs ; OPE-ALPHA-R : un');
       const first = rows[0].querySelector('td.cg-lc');
       assertEqual(first.rowSpan, 2, 'le côté Dashboard couvre les deux financeurs');
@@ -965,14 +967,15 @@
       await loadPage();
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
-      const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet beta"] tr.cg-sd'));
+      const all = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet beta"] tr.cg-sd')), rows = all.filter(row => !row.classList.contains('cg-sw'));
       const extra = rows.find(row => row.classList.contains('is-extra'));
       assertTrue(!!extra, 'une ligne « seulement dans le Dashboard »');
       assertIncludes(norm(extra.querySelector('.cg-lc').textContent), 'OPE-BETA-X');
       assertEqual(norm(extra.querySelector('.cg-mid').textContent), '+');
       assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente de l\'export d\'UB Invest');
       assertEqual(rows.indexOf(extra), rows.length - 1, 'en dernier, sous les financements d\'UB Invest');
-      const why = norm(rows[0].textContent);
+      assertTrue(all[all.length - 1].classList.contains('cg-sw'), 'puis le bandeau');
+      const why = norm(all[all.length - 1].textContent);
       assertIncludes(why, '« FARE » dans Grist, « SAT » dans UB Invest');
       assertIncludes(why, 'OPE-BETA-X en trop');
       assertIncludes(why, 'IdEx');
@@ -2216,9 +2219,98 @@
       assertIncludes(norm(row.children[6].textContent), 'OK');
       click(row);
       const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] tr.cg-sd'));
-      assertIncludes(norm(rows[0].textContent), 'Aucun écart avec UB Invest');
-      assertEqual(norm(rows[1].querySelector('.cg-mid').textContent), '✓');
+      assertEqual(rows.length, 2, 'la ligne OPE, puis le bandeau d\'une seule ligne');
+      assertIncludes(norm(rows[1].textContent), 'Aucun écart', 'le bandeau dit « Aucun écart »');
+      assertIncludes(norm(rows[1].textContent), 'Dans l\'import', 'et l\'état de l\'import, sur la même ligne');
+      assertEqual(norm(rows[0].querySelector('.cg-mid').textContent), '✓');
       unloadPage();
+    });
+
+    // Règle permanente d'Antoine (07/12/2026 : « OPE non clicable ? sans déconner ») : toute OPE et tout projet affiché ouvre sa modale, des deux côtés (Grist et UB Invest), dans toute la page.
+    // On lit TOUS les textes affichés : un N° OPE ou le nom d'un projet qui n'est pas dans un bouton (ou un lien) fait échouer le test. Seuls les libellés d'action (« Relier OPE-FREE au projet »)
+    // ne sont pas des références : ils disent quoi faire, et le N° OPE est cliquable juste à côté.
+    describe('chaque OPE et chaque projet affiché est cliquable sur la page', function () {
+      const CODE = /\bOPE-[A-Z0-9]+(?:-[A-Z0-9]+)*\b/;
+      const LABELS = () => PROJETS().map(row => row.Acronyme).concat(['Projet Epsilon']);
+      const unclickable = root => {
+        const bad = [], walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = norm(node.nodeValue), el = node.parentElement;
+          if (!text || !el || el.closest('button, a, [data-cg-ope-open], [data-cg-project], [data-cg-simport], .cg-flabel, .cg-fdone, thead, .cg-legend')) continue;
+          const labelHit = LABELS().find(label => new RegExp(`(^|[^\\w])${label}($|[^\\w])`).test(text));
+          if (CODE.test(text) || labelHit) bad.push(`« ${text} » (${el.className || el.tagName})`);
+        }
+        return bad;
+      };
+      it('vue Structure, tous les projets dépliés : lignes, deux côtés, bandeau, phrases du détail, tableau « seulement dans le Dashboard »', async function () {
+        await loadPage();
+        toStructureOpen();
+        Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => click(row));
+        assertTrue(byId('cg-stbl').querySelectorAll('tr.cg-sd').length >= 8, 'garde-fou : les détails sont ouverts');
+        assertTrue(byId('cg-stbl').querySelectorAll('.cg-ref').length >= 20, 'garde-fou : des références sont à l\'écran (' + byId('cg-stbl').querySelectorAll('.cg-ref').length + ')');
+        assertDeepEqual(unclickable(byId('cg-stbl')), [], 'rien d\'affiché n\'est un texte mort');
+        assertDeepEqual(unclickable(byId('cg-root').querySelector('#cg-h-extra').parentElement), [], 'le tableau du bas aussi');
+        unloadPage();
+      });
+
+      it('vue Montants, lignes dépliées', async function () {
+        await loadPage();
+        click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
+        Array.from(byId('cg-root').querySelectorAll('tr.cg-main[data-cg-row]')).slice(0, 6).forEach(row => click(row));
+        assertTrue(byId('cg-root').querySelectorAll('tr.cg-main[data-cg-row] .cg-ref').length >= 6, 'garde-fou : des références dans les lignes');
+        assertDeepEqual(unclickable(byId('cg-root').querySelector('.cg-tbl table')), [], 'N° OPE et projets cliquables dans le tableau');
+        unloadPage();
+      });
+
+      it('un clic sur une référence ouvre sa modale (OPE : la ligne OPE de Grist ; projet : sa fiche ; absent de Grist : son dossier dans l\'import) sans déplier ni replier la ligne', async function () {
+        await loadPage();
+        toStructureOpen();
+        const modalOpe = window.openEditOpeModal, modalProject = window.ProjectModal && window.ProjectModal.open, openedOpe = [], openedProject = [];
+        window.openEditOpeModal = id => openedOpe.push(id);
+        if (window.ProjectModal) window.ProjectModal.open = row => openedProject.push(row.Acronyme);
+        try {
+          const project = byId('cg-stbl').querySelector('tr.cg-main[data-cg-srow="projet gamma"]');
+          click(project.querySelector('td.cg-lc .cg-ref'));
+          assertDeepEqual(openedProject, ['Projet Gamma'], 'l\'acronyme du projet ouvre sa fiche');
+          assertEqual(project.getAttribute('aria-expanded'), 'false', 'sans déplier la ligne');
+          click(project.querySelector('td.cg-rc .cg-ref'));
+          assertDeepEqual(openedProject, ['Projet Gamma', 'Projet Gamma'], 'le titre de l\'export ouvre le projet de Grist qui lui correspond');
+          click(project);
+          const group = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"]');
+          click(group.querySelector('tr.cg-sd td.cg-lc .cg-ref'));
+          assertEqual(openedOpe.length, 1, 'le N° OPE du côté Grist ouvre sa ligne OPE');
+          assertEqual(typeof openedOpe[0], 'number');
+          click(group.querySelector('tr.cg-sd td.cg-rc .cg-ref'));
+          assertEqual(openedOpe.length, 2, 'celui du côté UB Invest aussi');
+          assertEqual(project.getAttribute('aria-expanded'), 'true', 'la ligne reste dépliée');
+          // Une OPE que Grist ne connaît pas encore : son dossier dans l'import (il n'y a pas de ligne OPE à ouvrir).
+          const absent = Array.from(group.querySelectorAll('tr.cg-sd:not(.cg-sw)')).find(row => /OPE-GAMMA2/.test(row.textContent)).querySelector('td.cg-rc .cg-ref');
+          assertEqual(absent.getAttribute('data-cg-simport'), 'projet gamma', 'OPE absente de Grist : le dossier dans l\'import');
+        } finally { window.openEditOpeModal = modalOpe; if (window.ProjectModal) window.ProjectModal.open = modalProject; }
+        unloadPage();
+      });
+
+      it('le bandeau du projet déplié tient sur UNE ligne et vient après les OPE (Antoine, 07/12/2026)', async function () {
+        await withLayout1100(async () => {
+          await loadPage({ Import_Financements: [exp(1, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] });
+          toStructureOpen();
+          click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
+          const group = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"]');
+          const rows = Array.from(group.children);
+          assertEqual(rows[0].className.includes('cg-main'), true);
+          assertEqual(rows[1].className.includes('cg-sw'), false, 'la ligne qui suit le projet est une OPE, pas le bandeau');
+          const band = rows[rows.length - 1];
+          assertTrue(band.classList.contains('cg-sw'), 'le bandeau est en dernier');
+          assertEqual(band.querySelectorAll('section').length, 1, 'un seul bandeau (pas de carte « Aucun écart » à part)');
+          const bar = band.querySelector('.cg-impbar'), kids = Array.from(bar.children).filter(el => el.getBoundingClientRect().width > 0);
+          const centers = kids.map(el => el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2);
+          assertTrue(Math.max(...centers) - Math.min(...centers) <= 4, 'tout le bandeau est sur la même ligne (écart de centres : ' + (Math.max(...centers) - Math.min(...centers)).toFixed(1) + ' px sur ' + kids.length + ' éléments)');
+          assertTrue(bar.getBoundingClientRect().height <= 60, 'une ligne de ' + Math.round(bar.getBoundingClientRect().height) + ' px');
+          const probe = document.createElement('i'); probe.style.background = 'var(--surface)'; document.body.appendChild(probe);
+          assertEqual(getComputedStyle(band.querySelector('section')).backgroundColor, getComputedStyle(probe).backgroundColor, 'fond blanc (celui des cartes)'); probe.remove();
+          unloadPage();
+        });
+      });
     });
 
     it('un projet absent du Dashboard le dit sans inventer de projet ; en bas de page, ce que Grist porte sans dossier d\'export', async function () {
@@ -2227,9 +2319,9 @@
       const row = byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]');
       assertIncludes(norm(row.textContent), 'Absent du Dashboard');
       click(row);
-      assertIncludes(norm(byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"]').textContent), 'Projet absent du Dashboard');
+      assertIncludes(norm(byId('cg-stbl').querySelector('tr.cg-sw[data-cg-sd="projet epsilon"]').textContent), 'Projet absent du Dashboard');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet epsilon"]').querySelector('[data-cg-project]'), null, 'pas de projet à ouvrir');
-      const opeRow = byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet epsilon"] tr.cg-sd')[1];
+      const opeRow = byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet epsilon"] tr.cg-sd')[0];
       assertIncludes(norm(opeRow.querySelector('.cg-rc').textContent), 'OPE-NEW', 'le financement d\'UB Invest est là, à droite');
       assertEqual(norm(opeRow.querySelector('.cg-lc').textContent), '—', 'rien en face, à gauche');
       const extra = norm(byId('cg-root').querySelector('#cg-h-extra').parentElement.textContent);
@@ -2246,7 +2338,7 @@
       const page = window.ImportHistoriquePage, original = page.openOnDossier, calls = [];
       page.openOnDossier = (keys, options) => { calls.push([keys, options]); return Promise.resolve(true); };
       try {
-        const button = byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"] [data-cg-simport]');
+        const button = byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"] .cg-impgo');
         assertEqual(norm(button.textContent), 'Ouvrir dans l\'import');
         click(button);
         await wait(30);

@@ -259,7 +259,7 @@
       it('une puce par année de 2022 à 2030 même sans donnée ; « Sans année » seulement s\'il reste un montant sans date', function () {
         const full = L().compute(dataset({ lignes: ligne1() }), {});
         assertDeepEqual(full.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, 0]);
-        const none = L().compute(dataset({ lignes: ligne1({ Attribue_2024: 6000, totalCPConsomme: 0 }), depenses: [] }), {});
+        const none = L().compute(dataset({ lignes: ligne1({ Attribue_2024: 6000 }).map(line => Object.assign({}, line, { totalCPConsomme: 0 })), depenses: [] }), {}); // aucune ligne n'a de consommé cumulé
         assertDeepEqual(none.years, [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030], 'rien sans date : la puce « Sans année » disparaît');
       });
       it('les années à venir sont décochées : elles ne comptent dans aucun total tant qu\'on ne les coche pas, et se cochent une à une', function () {

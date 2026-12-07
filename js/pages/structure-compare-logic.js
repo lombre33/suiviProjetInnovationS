@@ -98,6 +98,8 @@
       return slot && ctx.isFormula && ctx.isFormula('Projets', slot.column) ? slot.column : '';
     };
     const labelsOfHolders = (ids, exclude) => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []).filter(id => !exclude || !exclude.has(id)).map(id => labelOf(byId.get(id))).filter(Boolean));
+    // Les mêmes projets avec leur identifiant : la page en fait des références cliquables (règle d'Antoine, 07/12/2026 : tout projet affiché ouvre sa fiche).
+    const refsOfHolders = ids => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || [])).map(id => ({ id, label: labelOf(byId.get(id)) })).filter(item => item.label);
 
     // todo = au moins une case rouge ou orange · later = mis de côté (⏱) · ready = prêt à écrire · same = Grist est à jour · skip = écarté.
     const importOf = row => {
@@ -197,7 +199,7 @@
         const extraBailleurIds = state === 'ok' && bailleur ? bailleur.gIds.filter(id => !bailleur.eIds.includes(id)) : []; // les bailleurs de Grist que l'export ne cite pas pour cette OPE (de quoi les retirer)
         // Le côté Dashboard de ce financement : la ligne OPE de Grist qui porte ce N° OPE (montant, bailleur noté, projet qui la porte), même quand elle n'est pas reliée à ce projet.
         const ligne = ids.length ? ctx.ligneById.get(ids[0]) : null;
-        const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), linked: state === 'ok' } : null;
+        const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), holderRefs: refsOfHolders(ids), linked: state === 'ok' } : null;
         node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, extraBailleurIds, bailleurIds: bailleur ? bailleur.gIds.slice() : [], shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
       });
       // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
@@ -403,9 +405,10 @@
       if (rootsMapped.has(project.id)) return;
       const codes = unique(familyOf(project.id).flatMap(id => codesOf(id)).map(item => item.code));
       if (!codes.length) return; // un projet sans ligne OPE n'est pas un projet d'UB Invest
+      const lines = codes.map(code => ({ code, ligneId: (familyOf(project.id).flatMap(id => codesOf(id)).find(item => item.code === code) || {}).ligneId }));
       const att = familyOf(project.id).reduce((sum, id) => sum + codesOf(id).reduce((s, item) => s + item.att, 0), 0);
       const family = new Set(familyOf(project.id)), review = table.extras && table.extras.projects ? table.extras.projects.filter(item => family.has(item.id)) : [];
-      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, att, gristPending: review.reduce((sum, item) => sum + (item.pending || 0), 0) });
+      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, lines, att, gristPending: review.reduce((sum, item) => sum + (item.pending || 0), 0) });
     });
     extraProjects.sort((a, b) => a.programme.localeCompare(b.programme, 'fr') || a.label.localeCompare(b.label, 'fr'));
     const exportProgrammeIds = new Set();

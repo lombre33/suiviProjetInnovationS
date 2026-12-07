@@ -132,6 +132,10 @@
 .cg-links { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px; }
 .cg-swin .cg-links { margin-top:0; padding:0 2px; }
 .cg-link { padding:0; border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; text-decoration:underline; cursor:pointer; }
+/* Une référence : le N° OPE ou l'acronyme du projet est lui-même le bouton qui ouvre sa modale (règle permanente d'Antoine, 07/12/2026) ; il garde le style du texte qu'il remplace, souligné au survol. */
+.cg-ref { display:inline; max-width:100%; padding:0; border:0; border-radius:3px; background:none; font:inherit; font-weight:inherit; color:inherit; text-align:left; cursor:pointer; }
+.cg-ref:hover { color:var(--accent-hover); text-decoration:underline; }
+.cg-ref:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .cg-sc { overflow-x:auto; }
 .cg-tbl table.cg-mini, .cg-mini { width:100%; min-width:0; border-collapse:collapse; background:var(--surface); border:1px solid var(--border); font-size:12px; }
 .cg-mini th { padding:5px 6px; font-size:10px; letter-spacing:.03em; text-align:right; }
@@ -187,6 +191,10 @@
 .cg-split .cg-proj { min-width:0; }
 .cg-split th.cg-mid, .cg-split td.cg-mid { padding:0; text-align:center; } /* aucun fond propre : la colonne du milieu prend la couleur de sa ligne (Antoine, 07/12/2026) ; plus de filets de chaque côté (version fluide) */
 .cg-split tbody.cg-st { border-top:0; }
+/* Le trait qui sépare Grist d'UB Invest (Antoine, 07/12/2026 : « remets au moins la ligne verticale qui sépare Grist et UB Invest ») : un filet de 1 px derrière les coches du milieu, d'un bout à l'autre du tableau. */
+.cg-split th.cg-mid, .cg-split td.cg-mid { position:relative; }
+.cg-split th.cg-mid::before, .cg-split td.cg-mid::before { content:''; position:absolute; top:0; bottom:0; left:50%; border-left:1px solid var(--border-strong); }
+.cg-split td.cg-mid .cg-gl { position:relative; }
 .cg-gl { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; font-size:12px; font-weight:800; line-height:1; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-muted); }
 .cg-gl.is-ok { border-color:var(--success-soft-border); background:var(--success-soft); color:var(--success-text); } /* le ✓ vert : seule exception au code couleur (Antoine, 07/12/2026, « c'était mieux la coche verte ») */
 .cg-gl.is-warn { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
@@ -211,7 +219,6 @@ small.cg-miss { display:block; }
 .cg-gap:last-child { border-bottom:0; }
 .cg-gt { margin:0; font-size:13px; line-height:20px; }
 .cg-gf { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-height:22px; }
-.cg-gnone { display:flex; align-items:center; gap:12px; min-height:40px; margin:0; font-size:13px; color:var(--text-muted); }
 .cg-flabel { font-size:13px; font-weight:600; }
 .cg-fdone { font-size:13px; font-weight:700; color:var(--accent-hover); }
 .cg-fx { flex:none; box-sizing:border-box; width:112px; text-align:center; padding:0 8px; border-radius:999px; border:1px solid var(--border-strong); font-size:11px; font-weight:800; line-height:20px; white-space:nowrap; }
@@ -227,6 +234,13 @@ small.cg-miss { display:block; }
 .cg-impbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-height:40px; padding:8px 0; }
 .cg-impbar h4 { margin:0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }
+/* Le bandeau du bas d'un projet déplié (Antoine, 07/12/2026) : UNE ligne sur fond blanc, « Aucun écart » (ou, avec des écarts, leur tableau juste au-dessus), « Dans l'import » + son état, les boutons à droite. */
+.cg-band { padding:0 16px; }
+.cg-band .cg-impbar { flex-wrap:nowrap; gap:4px 12px; }
+.cg-band .cg-how { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cg-band .cg-impacts { flex:none; flex-wrap:nowrap; }
+.cg-bstate { display:inline-flex; align-items:center; gap:8px; flex:none; font-size:13px; color:var(--text-muted); white-space:nowrap; }
+.cg-bsep { flex:none; align-self:stretch; width:1px; margin:8px 4px; background:var(--border); }
 .cg-act.is-main { background:var(--accent); border-color:var(--accent); color:#fff; }
 .cg-act.is-main:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
 .cg-embed { margin:0 -16px; padding:8px; border-top:1px solid var(--border); background:var(--surface-sunken); border-radius:0 0 12px 12px; }
