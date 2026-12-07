@@ -829,6 +829,18 @@
       assertTrue(lineUpdates().every(call => call.id !== 2), 'la ligne de l\'OPE retirée n\'est pas réécrite');
     });
 
+    it('au chargement et à l\'ouverture de la modale, aucune colonne n\'est créée ni écrite : seul un enregistrement depuis la modale, avec une valeur à inscrire, en crée', async function () {
+      await projectEleven();
+      await loadFixtureState();
+      window.ProjectModal.open(projectRecord(11));
+      pickLine(1, 1);
+      pick(0, 2);
+      setTranche(1, 0, { amount: 1 });
+      assertEqual(calls('AddColumn').filter(call => call.table === 'Lignes_OPE').length, 0, 'ouvrir et manipuler la modale ne crée rien dans Lignes_OPE');
+      assertEqual(lineUpdates().length, 0);
+      assertEqual(calls('AddColumn').filter(call => RV().COLUMNS.includes(call.colId)).length, 0);
+    });
+
     it('un projet ancien sans ces colonnes s\'ouvre et s\'enregistre sans erreur, sans écrire une colonne que Grist ne connaît pas', async function () {
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
