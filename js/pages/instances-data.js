@@ -55,7 +55,9 @@
     col('CR_V0_le', 'Date', { description: "Date à laquelle la première version (V0) du compte rendu a été rédigée." }),
     col('CR_V0_par', 'Ref:Annuaire', { description: "Personne qui a coché « V0 rédigée »." }),
     col('CR_PDF', 'Attachments', { description: "Version PDF du compte rendu, exportée à la main depuis GFS une fois le texte bien relu. Alimente le bouton « Télécharger le CR » de la page Instances (c'est le dernier fichier de la cellule qui est proposé)." }),
-    col('Mail_CR_le', 'Date', { description: "Date d'envoi du mail du compte rendu. Une date renseignée vaut validation de l'étape « Envoi du compte rendu »." })
+    col('Mail_CR_le', 'Date', { description: "Date d'envoi du mail du compte rendu. Une date renseignée vaut validation de l'étape « Envoi du compte rendu »." }),
+    // Heure de fin propre à la séance (07/12/2026, Antoine : « impossible de changer l'heure de fin ») : la fin n'était que début + durée habituelle de l'instance, sans moyen de la changer.
+    col('Duree_min', 'Int', { description: "Durée de cette séance, en minutes, quand elle n'est pas la durée habituelle de l'instance (colonne Duree_min de la table Instances). Vide : durée habituelle. L'heure de fin affichée par la page Instances = heure de début + cette durée ; on la change depuis la page (clic sur l'heure de fin), pas besoin d'écrire ici." })
   ];
   // Dernière instance ouverte : une RÉFÉRENCE vers Instances (30/11/2026, règle d'Antoine : une colonne qui désigne une entité n'est jamais du texte). Les documents où elle
   // avait été créée en texte (l'identifiant en toutes lettres) la voient convertie en place par convertPrefs, sans perdre la valeur.
@@ -443,6 +445,7 @@
       });
       const seance = {
         id: row.id, instId: inst.id, num: text(row.Numero).trim(), date, heure: hp ? hp.time : inst.cfg.heureDebut, heureSet: !!hp,
+        dureeSeance: Number(row.Duree_min) > 0 ? Math.round(Number(row.Duree_min)) : 0, // durée propre à la séance (0 : la durée habituelle de l'instance, voir L.seanceDuree)
         salleId: refId(row.Salle), mailInvitationLe: L.gristDateToIso(row.Mail_invitation_le), mailCrLe: L.gristDateToIso(row.Mail_CR_le),
         v0: row.CR_V0_le ? { le: L.gristDateToIso(row.CR_V0_le), par: refId(row.CR_V0_par) } : null,
         crPdf: refList(row.CR_PDF),
