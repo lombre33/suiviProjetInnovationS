@@ -416,14 +416,16 @@
         + rows.map(row => { const [mark, cls] = gapTone(row.tone); return `<div class="cg-gap" role="row"><span class="cg-cb ${cls}" aria-hidden="true">${mark}</span><p class="cg-gt" role="cell">${row.html}</p><div class="cg-gf" role="cell">${row.fixHtml || fixCellHtml(node, row.fix, node.fixes.indexOf(row.fix))}</div></div>`; }).join('') + '</div>'
       : `<p class="cg-gnone">${glyph('ok', 'Identique de chaque côté')}Aucun écart avec UB Invest</p>`;
     // « Dans l'import » : l'état du dossier dans la review (les mêmes cases rouges et orange que le tableau d'import) et ce qu'il reste à y faire.
-    const imp = node.imp, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
+    // Point 21 (07/12/2026) : un dossier « inchangé » dont la description, les montants ou un rattachement s'écrivent n'est pas « à jour » : la bande dit ce que « Écrire » en fait (comme la barre de la ligne d'import).
+    const imp = node.imp, pend = imp.status === 'same' && imp.writes && imp.writes.length > 0, impStatus = pend ? 'ready' : imp.status, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
     const impWhat = imp.status === 'todo' ? `${plural(imp.anomalies, 'point reste', 'points restent')} à trancher avant « Écrire »`
       : imp.status === 'later' ? 'mis de côté avec ⏱ : ni à régler, ni écrit'
-        : imp.status === 'ready' ? (imp.creates ? '« Écrire » crée le projet et ses lignes OPE' : '« Écrire » applique les changements à Grist')
-          : imp.status === 'skip' ? 'ce dossier est écarté : l\'import ne l\'écrira pas' : 'Grist est à jour pour ce dossier, rien à écrire';
+        : pend ? `« Écrire » écrit : ${imp.writes.join(', ')}`
+          : imp.status === 'ready' ? (imp.creates ? '« Écrire » crée le projet et ses lignes OPE' : '« Écrire » applique les changements à Grist')
+            : imp.status === 'skip' ? 'ce dossier est écarté : l\'import ne l\'écrira pas' : 'Grist est à jour pour ce dossier, rien à écrire';
     const impGrist = imp.gristPending ? ` · ${plural(imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}` : '';
     const embedOn = state.sEmbed === node.key;
-    const impBlock = `<div class="cg-imp"><div class="cg-impbar"><h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[imp.status])}</span><span class="cg-how">${esc(impWhat + impGrist)}</span>`
+    const impBlock = `<div class="cg-imp"><div class="cg-impbar"><h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span><span class="cg-how">${esc(impWhat + impGrist)}</span>`
       + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
       + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;

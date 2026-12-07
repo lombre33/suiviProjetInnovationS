@@ -416,7 +416,7 @@
   // « quand on refresh on revient sur le bon sous-menu, pas toujours sur Dashboard »). Retenues comme les pages de la barre ; le contrôle porte sa
   // vue (Montants / Structure). Au démarrage le Dashboard s'affiche d'abord (leurs données ne sont pas lues), la sous-page s'ouvre une fois tout lu.
   describe('Sous-pages du Dashboard retrouvées au rechargement (import UB Invest, contrôle de gestion)', function () {
-    const SUB_VIEWS = ['view-import-historique', 'view-controle-gestion', 'view-ope'];
+    const SUB_VIEWS = ['view-import-historique', 'view-controle-gestion', 'view-ope', 'view-plan-engagement', 'view-rh'];
     const shownNow = () => VIEWS.concat(SUB_VIEWS).filter(id => byId(id) && !isHidden(id));
     async function withStub(object, name, stub, run) {
       const original = object[name];
@@ -537,6 +537,30 @@
           assertEqual(pageWrites().length, writes, 'rouvrir ne réécrit rien dans Grist');
         });
       } finally { done(); }
+    });
+
+    it('même chose pour Plan d\'engagement et RH (5e et 6e entrées) : retenues comme une page, rouvertes au rechargement par leur open() après le Dashboard', async function () {
+      for (const [view, getPage] of [['view-plan-engagement', () => window.PlanEngagementPage], ['view-rh', () => window.RhPage]]) {
+        const restore = prepare(), done = cleanup(restore);
+        try {
+          const calls = [];
+          await withStub(getPage(), 'open', opener(getPage(), view, calls), async () => {
+            await app().initializeApp();
+            app().showView(view); await wait(0);
+            assertEqual(readMirror().view, view, view + ' est retenue');
+            await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
+            assertEqual(await gristPage(), view);
+            calls.length = 0;
+            await reload();
+            await app().initializeApp();
+            assertEqual(calls.length, 1, view + ' est rouverte une seule fois');
+            assertDeepEqual(calls[0].shown, ['view-dashboard'], 'en attendant, le Dashboard');
+            assertEqual(calls[0].complete, true, 'après la lecture de toutes les tables');
+            assertDeepEqual(shownNow(), [view]);
+            assertDeepEqual(activeNav(), ['view-dashboard'], 'l\'onglet Finance reste allumé');
+          });
+        } finally { done(); }
+      }
     });
 
     it('valeurs inattendues : vue inconnue = vue par défaut, page inconnue ou écrite par une autre version = Kanban, rien ne casse', async function () {
