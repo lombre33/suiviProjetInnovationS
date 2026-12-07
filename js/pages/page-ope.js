@@ -210,7 +210,7 @@
   }
   // D'où la ligne est retirée : les projets qui la portent (rang de l'OPE dans le projet), les autres tables en un mot.
   function refsText(references) {
-    const projets = new Map(table('Projets').map(row => [Number(row.id), text(row.Acronyme || row.Projet) || `#${row.id}`]));
+    const projets = new Map(table('Projets').map(row => [Number(row.id), CoreUtils.projectName(row) || `#${row.id}`]));
     return references.map(ref => {
       if (ref.table !== 'Projets') return `${ref.table} (ligne #${ref.row})`;
       const rank = /_(\d+)$/.exec(ref.column);

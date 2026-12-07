@@ -92,7 +92,7 @@
   function setCrumb(project) {
     const crumb = byId('redaction-project');
     // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : js/core/project-type.js) : le fil d'ariane dit laquelle est ouverte.
-    const name = project.Acronyme || project.Projet || 'Sans acronyme';
+    const name = CoreUtils.projectName(project, 'Sans acronyme');
     if (crumb) crumb.textContent = window.CoreProjectType && project.id != null ? window.CoreProjectType.withType(name, project) : name;
   }
 

@@ -11,7 +11,10 @@
 /* Bandeau : une seule ligne */
 .ih-bar { flex-wrap:wrap; }
 .ih-bar .ih-title { font-size:14px; font-weight:800; white-space:nowrap; }
-.ih-bar .ih-dossier { display:inline-flex; align-items:center; gap:8px; max-width:420px; padding:4px 10px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12.5px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.ih-bar .ih-dossier { display:inline-flex; align-items:center; gap:8px; max-width:420px; padding:4px 10px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12.5px; font-weight:700; white-space:nowrap; }
+/* Le nom du dossier se tronque (titre de 150 caractères : le texte entier au survol), jamais le lien « Tout afficher », qui doit rester cliquable. */
+.ih-bar .ih-dossier .ih-dossier-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.ih-bar .ih-dossier .ih-link { flex:none; }
 .ih-bar .filter-search { flex:2 1 220px; min-width:160px; max-width:380px; }
 .ih-bar .filter-search input { min-width:0; width:100%; text-overflow:ellipsis; padding-left:34px; background:var(--surface) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/></svg>") no-repeat 11px center; }
 .ih-bar .filter-search input:focus { border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
@@ -299,7 +302,7 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-bar { margin-bottom:0; }
 .ih-chip.is-zero:not(.is-on) { display:none; }
 .ih-tools { position:relative; }
-.ih-menu { position:absolute; right:0; top:calc(100% + 6px); z-index:120; min-width:320px; display:flex; flex-direction:column; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:0 8px 28px rgba(20,28,46,.18); }
+.ih-menu { position:absolute; left:0; top:calc(100% + 6px); z-index:120; min-width:320px; display:flex; flex-direction:column; padding:6px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:0 8px 28px rgba(20,28,46,.18); }
 .ih-menu[hidden] { display:none; }
 .ih-item { appearance:none; border:0; background:transparent; display:flex; justify-content:space-between; align-items:baseline; gap:14px; padding:8px 10px; border-radius:8px; font:inherit; font-size:13px; font-weight:600; color:var(--text); text-align:left; cursor:pointer; }
 .ih-item:hover { background:var(--surface-sunken); }
@@ -391,6 +394,10 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-hbtn:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
 .ih-hbtn:disabled { opacity:.38; cursor:default; }
 .ih-actions-bar .ih-note.is-flash { color:var(--text); font-weight:700; }
+/* Le message d'un geste (« « Titre du projet » est mis de côté… ») peut citer un titre de 150 caractères : il se tronque (ellipse, le texte entier au survol) au lieu de sortir de la fenêtre et de renvoyer « Écrire » à la ligne. */
+/* Pas de `max-width:min(100%, …)` ici : un pourcentage « circulaire » est ignoré au calcul de la taille naturelle de .ih-right, qui prenait alors la largeur du texte entier (1 608 px) alors que la note, elle, était bien tronquée à 520 px. */
+.ih-actions-bar .ih-right { min-width:0; max-width:100%; }
+.ih-actions-bar .ih-right .ih-note.is-flash { flex:0 1 auto; min-width:0; max-width:520px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* Zone au-dessus du tableau plus basse (30/11/2026, Antoine : « ça prend 1/3 de l'écran avant d'accéder au tableau ») :
    - l'en-tête du widget tient sur une ligne tant que cette page est affichée (le nom du widget ne garde que sa pastille « S » sous 1300 px) ;

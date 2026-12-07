@@ -808,15 +808,19 @@
     const msg = r.action === 'unlink' ? 'Lien retiré avec ' + what : (r.action === 'replace' ? 'Lien remplacé : ' : 'Lié : ') + (candIsEarlier ? what + ' → ce point' : 'ce point → ' + what);
     write([upd('Instance_Points', r.owner, { Lie_a: r.lieA })], { label: L.cut(msg, 90) }).then(() => offer(msg, { duration: 8000 }));
   }
-  // La fenêtre s'ouvre vers la droite du bouton « + » ; si elle dépasse de l'écran de ce côté, elle s'ouvre vers la gauche (celui des deux côtés qui dépasse le moins).
-  function fitSuiteMenu(main) {
-    const menu = main && main.querySelector('.in-menu.in-suitem'); if (!menu) return;
-    menu.classList.remove('in-right');
-    const vw = document.documentElement.clientWidth || window.innerWidth || 0, r = menu.getBoundingClientRect();
-    if (!vw || !r.width || r.right <= vw - 8) return;
-    menu.classList.add('in-right');
-    const r2 = menu.getBoundingClientRect();
-    if (8 - r2.left > r.right - (vw - 8)) menu.classList.remove('in-right');
+  // Tout menu ouvert reste dans la fenêtre (parcours du 07/12 à 1100 px : le menu « lieu » d'une séance sortait de 61 px à droite). Un menu est aligné à gauche de son bouton, ou à droite
+  // (`in-right`) : on bascule de l'un à l'autre quand le côté choisi dépasse, et on garde celui qui dépasse le moins si les deux dépassent.
+  function fitMenus(main) {
+    if (!main) return;
+    const vw = document.documentElement.clientWidth || window.innerWidth || 0; if (!vw) return;
+    const edge = 8;
+    main.querySelectorAll('.in-menu').forEach(menu => {
+      const r = menu.getBoundingClientRect(); if (!r.width) return;
+      const over = rect => Math.max(0, rect.right - (vw - edge)) + Math.max(0, edge - rect.left);
+      if (!over(r)) return;
+      menu.classList.toggle('in-right');
+      if (over(menu.getBoundingClientRect()) >= over(r)) menu.classList.toggle('in-right');
+    });
   }
   // Seul le corps de la fenêtre se redessine à chaque lettre tapée (le champ garde le focus et le curseur).
   function suiteRepaint() {
@@ -1998,7 +2002,7 @@
     // Case ou bouton de la relecture des notifications : le rendu les recrée (aussi quand le mail finit de se lire), le focus clavier revient dessus.
     const back = S.ui.rev.focusSel || reviewFocusSel(active); S.ui.rev.focusSel = '';
     main.innerHTML = buildMain();
-    fitSuiteMenu(main);
+    fitMenus(main);
     const focus = main.querySelector('[data-autofocus]');
     if (focus && active && !main.contains(active)) focus.focus();
     const again = back && main.querySelector(back); if (again) again.focus();
@@ -3109,6 +3113,13 @@
     root.addEventListener('change', onChange);
     root.addEventListener('input', onInput);
     root.addEventListener('keydown', onKey);
+    // Échap referme un menu, un réglage ou le plein cadre même quand le focus n'est plus dans la page : le clic qui l'a ouvert a refait l'écran, le bouton cliqué n'existe plus
+    // et le focus est retombé sur <body> (constaté par le parcours du vrai index.html).
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || root.contains(e.target) || e.defaultPrevented) return;
+      const shown = document.getElementById('view-instances');
+      if (shown && !shown.classList.contains('hidden')) onKey(e);
+    });
     root.addEventListener('mouseover', onLinkEnter);
     root.addEventListener('mouseout', onLinkLeave);
     root.addEventListener('focusin', onLinkEnter);

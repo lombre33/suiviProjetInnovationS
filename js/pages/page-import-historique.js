@@ -278,11 +278,11 @@
     clearTimeout(state.flashTimer);
     const note = document.querySelector('#ih-root .ih-actions-bar .ih-note');
     if (!note) { state.result = { kind: 'info', message: text }; render(); return; }
-    state.flash = text; note.textContent = text; note.classList.add('is-flash');
+    state.flash = text; note.textContent = text; note.title = text; note.classList.add('is-flash');
     state.flashTimer = setTimeout(() => {
       state.flash = '';
       const el = document.querySelector('#ih-root .ih-actions-bar .ih-note');
-      if (el) { el.textContent = footNote(); el.classList.remove('is-flash'); }
+      if (el) { el.textContent = footNote(); el.removeAttribute('title'); el.classList.remove('is-flash'); }
     }, FLASH_MS);
   }
   function stepHistory(direction) {
@@ -810,7 +810,7 @@
   // Pas de bouton de retour habituel : l'import fait partie du Dashboard et son sous-header (js/core/subnav.js) ramène au Dashboard ou au Contrôle de gestion.
   // Seul cas : ouvert depuis le Contrôle de gestion sur un dossier (07/12/2026), il revient au contrôle de gestion et dit quel dossier est affiché (« Tout afficher » rend le tableau entier).
   const backHtml = () => (state.dossier && state.dossier.back
-    ? `<button type="button" class="btn btn-secondary" id="ih-back" title="Retour à la comparaison de structure du Contrôle de gestion">← ${esc(state.dossier.backLabel || 'Retour')}</button><span class="ih-dossier">Dossier « ${esc(state.dossier.label)} » <button type="button" class="ih-link" data-ih-clear-filters>Tout afficher</button></span>`
+    ? `<button type="button" class="btn btn-secondary" id="ih-back" title="Retour à la comparaison de structure du Contrôle de gestion">← ${esc(state.dossier.backLabel || 'Retour')}</button><span class="ih-dossier"><span class="ih-dossier-name" title="Dossier « ${esc(state.dossier.label)} »">Dossier « ${esc(state.dossier.label)} »</span><button type="button" class="ih-link" data-ih-clear-filters>Tout afficher</button></span>`
     : '');
   const headerHtml = () => `<div class="project-filters ih-bar">${backHtml()}${tabsHtml()}${bilanPillHtml()}</div>`;
   const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml()}<strong class="ih-title">Imports financiers</strong></div>`;
@@ -2049,7 +2049,7 @@
     const toWrite = t.toWrite != null ? t.toWrite : t.ready;
     const label = toWrite ? `Écrire ${plural(toWrite, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
-      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}">${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal ih-wm" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3>
         <p class="ih-wm-head"><b>${plural(toWrite, 'projet prêt', 'projets prêts')}</b> · ${plural(plan.actionCount, 'action', 'actions')} dans Grist</p>
         ${tiles ? `<div class="ih-kpis ih-wm-kpis">${tiles}</div>` : ''}${lines ? `<ul class="ih-wm-lines">${lines}</ul>` : ''}
@@ -3444,6 +3444,7 @@
     else if (button.hasAttribute('data-ih-undo-cancel')) { state.undo = null; render(); }
   }
 
+  const pageShown = () => { const view = $('view-import-historique'); return !!view && !view.classList.contains('hidden'); };
   function onKeydown(event) {
     if (event.key === 'Escape' && state.colsMenu) { closeCols(); return; }
     if (event.key === 'Escape' && state.colMenu) { event.preventDefault(); closeColMenu(); return; }
@@ -3497,6 +3498,7 @@
   document.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyI') { event.preventDefault(); open(); }
     else if (event.key === 'Escape' && state.bilanPop && !state.editing && !state.confirmWrite && !state.info) { event.preventDefault(); closeBilanPop(); } // la bulle du bilan se ferme d'Échap même sans focus dans la page
+    else if (event.key === 'Escape' && !event.defaultPrevented && pageShown() && !($('ih-root') && $('ih-root').contains(event.target))) onKeydown(event); // menus (Colonnes, Outils, colonne) et fenêtres : le focus retombe sur <body> quand un clic refait l'écran
     else onHistoryKey(event);
   });
 

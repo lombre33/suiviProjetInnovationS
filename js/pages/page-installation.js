@@ -124,7 +124,7 @@
   function projectById(id) { return CoreUtils.findById(getProjects(), id); }
   // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : colonne Type_projet, demande d'Antoine du 30/11/2026). Nom dans les messages :
   // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
-  function projectName(project) { const name = project.Acronyme || project.Projet || project.id; return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
+  function projectName(project) { const name = CoreUtils.projectName(project, project.id); return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
   function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search, undefined, { title: false })); } // recherche sur l'acronyme (et le type), pas sur le titre du projet
 
@@ -343,7 +343,7 @@
     return `<div class="install-card is-${lieu}${alert ? ' is-alert' : ''}" data-project-id="${escape(project.id)}" data-lieu="${lieu}">` +
       `<span class="install-drag-handle" draggable="true" data-drag-project="${escape(project.id)}" title="Glisser vers une autre étape">${ICON_GRIP}</span>` +
       cardTop(project) +
-      `<button type="button" class="install-card-identity" data-open-project="${escape(project.id)}"><span class="install-acronym">${escape(project.Acronyme || project.Projet || 'Sans acronyme')}${typeTag(project)}</span></button>` +
+      `<button type="button" class="install-card-identity" data-open-project="${escape(project.id)}"><span class="install-acronym">${escape(CoreUtils.projectName(project, 'Sans acronyme'))}${typeTag(project)}</span></button>` +
       `<div class="install-badges">` +
       (ope.id != null
         ? `<button type="button" class="${opeClasses}" data-open-ope="${escape(ope.id)}" title="${escape(ope.title ? 'Ouvrir la ligne OPE — ' + ope.title : 'Ouvrir la ligne OPE')}">${OpeType.iconFor({ id: ope.id })}${escape(ope.label)}</button>`
@@ -534,7 +534,8 @@
     if (!stale.length) return;
     const nextOf = project => JALONS[LEGACY_JALON_INDEX[text(project[LEGACY_COLUMN])]];
     try {
-      await CoreGrist.gristInstance.docApi.applyUserActions(stale.map(project => ['UpdateRecord', 'Projets', Number(project.id), { [JALON_COLUMN.id]: nextOf(project) }]));
+      // Une reprise faite par le widget tout seul, à l'ouverture, n'est pas un geste de la personne : hors de la pile Ctrl+Z (sinon un premier Ctrl+Z la « défait » sans que personne ne l'ait faite).
+      await CoreGrist.gristInstance.docApi.applyUserActions(stale.map(project => ['UpdateRecord', 'Projets', Number(project.id), { [JALON_COLUMN.id]: nextOf(project) }]), { undo: false });
       stale.forEach(project => { project[JALON_COLUMN.id] = nextOf(project); });
     } catch (err) {
       console.warn("Reprise des anciens statuts d'installation a échoué :", err.message);

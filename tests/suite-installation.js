@@ -679,6 +679,18 @@
       assertEqual(jalonWrites().length, before, 'plus rien à reprendre au chargement suivant');
     });
 
+    it('la reprise des anciens statuts est faite par le widget tout seul : elle n\'entre PAS dans la pile Ctrl+Z (un premier Ctrl+Z ne « défait » pas ce que personne n\'a fait)', async function () {
+      await loadFixtureState();
+      window.CoreUndo._reset();
+      await window.loadInstallationUserPreferences();
+      assertTrue(jalonWrites().length > 0, 'la reprise a bien écrit (sinon le test ne prouve rien)');
+      assertEqual(window.CoreUndo.canUndo(), false, 'rien à annuler : la pile reste vide après une reprise automatique');
+      assertEqual(window.CoreUndo.canRedo(), false);
+      // et un geste de la personne, lui, est bien annulable (la pile fonctionne)
+      await window.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Projets', 10, { [JALON]: J[3] }]]);
+      assertEqual(window.CoreUndo.canUndo(), true, 'une écriture de la personne entre dans la pile');
+    });
+
     it('chaque ancienne étape trouve son jalon : En attente DR/ouverture → 1, Ouverture demandée → 2, Installé → 3, Reliquat → 5, Clôturer → 6', async function () {
       await loadFixtureState();
       const expected = {

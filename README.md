@@ -100,6 +100,17 @@ npm test                     # = node tests/run-headless.js
 node tests/run-headless.js --only=texte   # ne rejoue que les tests dont le titre contient « texte »
 ```
 
+```bash
+npm run parcours             # = node tests/run-parcours.js : ouvre le VRAI index.html à 1100 px, page par page
+node tests/run-parcours.js --profile=hostile --page=Import --verbose   # un profil (realiste | hostile | vide), une page, le détail
+```
+
+Le **parcours** (`tests/run-parcours.js`, ≈ 5 min) complète la suite : pour chaque page il charge un jeu de données qui ressemble au vrai document
+(`tests/parcours/data.js` : noms de 150 caractères, références cassées, cellules en erreur, document vide…), applique les contrôles génériques de
+`tests/parcours/audit-dom.js` (texte « undefined/NaN », débordement, texte coupé sans `title`, bouton grisé sans explication, couleur hors code orange/bleu/gris,
+id en double…), puis clique chaque bouton, onglet et ligne cliquable à la souris, referme tout à Échap, annule tout à Ctrl+Z et compare les tables.
+Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
+
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
 à chaque push sur `main` (`.github/workflows/`). Chaque correction de bug s'accompagne d'un test de non-régression.
 
