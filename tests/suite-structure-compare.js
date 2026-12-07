@@ -1324,6 +1324,32 @@
     };
 
     // 07/12/2026 (Antoine : « elle reste de la même couleur que le reste de la ligne ») : la colonne du milieu (✓ / ✕ / ≠) n'a AUCUN fond propre ; elle prend celui de sa ligne (blanc sur une ligne blanche, gris sur la ligne de programme, gris sur un détail).
+    // 07/12/2026 (Antoine : « la couleur d'une ligne en survol est la même que celle des lignes de programme, c'est confusant ») : le survol (et la ligne dépliée) est une teinte plus claire que le gris des lignes de programme et des détails,
+    // jamais la même, et pas blanc non plus (on le voit). Le survol ne se simule pas : on lit la règle de la feuille et on mesure la couleur qu'elle donne.
+    it('survol d\'une ligne de projet : une teinte plus claire que le gris des lignes de programme et des détails, distincte du blanc', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructureOpen();
+        click(srow('projet kic'));
+        const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, '');
+        const hoverRule = sheet.split('}').map(rule => rule.split('{')).find(([selector]) => /tr\.cg-main:hover/.test(selector));
+        assertTrue(!!hoverRule, 'garde-fou : la feuille a une règle de survol des lignes de projet');
+        const probe = document.createElement('div');
+        probe.setAttribute('style', 'background:' + (/background:\s*([^;]+)/.exec(hoverRule[1]) || [0, 'transparent'])[1].trim());
+        byId('view-controle-gestion').appendChild(probe);
+        const rgb = css => (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number);
+        const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const hover = rgb(getComputedStyle(probe).backgroundColor);
+        probe.remove();
+        const programme = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-prog td')).backgroundColor);
+        const detail = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-sd td')).backgroundColor);
+        assertTrue(light(hover) > light(programme) + 2, 'le survol est plus clair que la ligne de programme : ' + hover + ' / ' + programme);
+        assertTrue(light(hover) > light(detail) + 2, 'et que les lignes de détail : ' + hover + ' / ' + detail);
+        assertTrue(light(hover) < 253, 'mais on le distingue du blanc : ' + hover);
+        unloadPage();
+      });
+    });
+
     it('colonne du milieu de la vue Structure : aucun fond propre, même couleur que le reste de sa ligne (ligne de programme, de projet repliée ou dépliée, détails) ; le ✓ « conforme » est vert', async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
