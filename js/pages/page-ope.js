@@ -4,12 +4,22 @@
  * Demande d'Antoine (07/12/2026, point 6.2, maquette interactive validée) : « il faut qu'on tag les OPE RH / projet / reversement, avec une icône à côté de leur nom, et un outil qui m'aide à
  * remplir la colonne ; juste me rajouter 2 colonnes date début / fin ». 4e entrée du sous-header du Dashboard (Dashboard | Import UB Invest | Contrôle de gestion | OPE).
  *
- * Trois temps (guide d'interface, docs/ui-guidelines.md) : la ligne de puces dit OÙ est le travail (À typer, RH, Projet, Reversement, Toutes) ; le tableau dit LEQUEL (une ligne = une OPE) ;
- * la dernière colonne dit QUOI FAIRE (« Valider » le type deviné, ou un clic sur le type voulu). Les cas sûrs sont cochés d'avance, « Valider N cochées » les écrit d'un coup,
- * tout s'annule (bouton « Annuler » de la bulle, ou Ctrl+Z). Rien n'est écrit sans validation.
+ * Trois temps (guide d'interface, docs/ui-guidelines.md) : la barre dit OÙ est le travail (À typer, RH, Projet, Reversement, Toutes, Lignes vides, Financeur) ; le tableau dit LEQUEL (une ligne =
+ * une OPE) ; la dernière colonne dit QUOI FAIRE (« Valider » le type deviné, un clic sur le type voulu, la poubelle). Les cas sûrs sont cochés d'avance, « Valider N cochées » (barre du bas) les
+ * écrit d'un coup, tout s'annule (bouton « Annuler » de la bulle, ou Ctrl+Z). Rien n'est écrit sans validation.
  *
  * Écriture : la colonne `Lignes_OPE.Type_ligne_OPE` (CoreOpes.lineTypeColumn, créée par le widget au premier besoin), une seule écriture groupée par validation. Règles de déduction et
- * dates : js/pages/ope-types-logic.js. Filtre et recherche retenus par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche).
+ * dates : js/pages/ope-types-logic.js. Filtres, recherche et tri retenus par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche, Ope_programme_tri, Ope_programmes_masques).
+ *
+ * Maquette validée par Antoine (07/12/2026 13:04, « prends de la largeur, et du scroll [horizontal] si besoin ») :
+ *  - Programme : colonne triable (clic sur l'en-tête) et filtrable (entonnoir), le ou les programmes des projets qui portent la ligne ;
+ *  - Financeur : la même bascule que le Dashboard et le contrôle de gestion (InnovationS / Idex / Les deux, `DashboardPage.bailleurMode()` / `setBailleurs()`, retenue avec eux) dans la barre ;
+ *  - « Reversé à » : sous « Pourquoi », les établissements d'une ligne de reversement, lus UNIQUEMENT par `OpeReversement.targetsOf` (une Structure ouvre sa fiche, un établissement n'en a pas) ;
+ *  - « % consommé » : règle du Dashboard (`DashboardLogic.pctText`, jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), un clic montre CP / AE / disponible ;
+ *  - suppression d'une ligne OPE (vraie suppression, tout passe par `DeletionHistory` : historique commun, « Annuler » / Ctrl+Z la remet avec ses références) : poubelle sur chaque ligne,
+ *    confirmation en bouton rouge qui dit d'où la ligne est retirée, refus expliqué quand la ligne porte des montants, des dépenses ou figure dans l'import ; filtre « Lignes vides » pour
+ *    retrouver et supprimer d'un coup les lignes que la fenêtre de création de projet crée par défaut ;
+ *  - le tableau défile de côté plutôt que d'écraser ses colonnes.
  */
 (function (global) {
   'use strict';
@@ -20,10 +30,13 @@
   const PREFS_TABLE = 'Preferences_Widget';
   const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
-  const PREFS_COLUMNS = [{ id: 'Ope_filtre', type: 'Text' }, { id: 'Ope_recherche', type: 'Text' }];
+  const PREFS_COLUMNS = [{ id: 'Ope_filtre', type: 'Text' }, { id: 'Ope_recherche', type: 'Text' }, { id: 'Ope_programme_tri', type: 'Text' }, { id: 'Ope_programmes_masques', type: 'Text' }];
   const FILTERS = ['todo', 'RH', 'Projet', 'Reversement', 'all'];
   const FILTER_LABELS = { todo: 'À typer', RH: 'RH', Projet: 'Projet', Reversement: 'Reversement', all: 'Toutes' };
-  const HELP = [['Reversement', '« Reversé à » rempli, ou convention cochée'], ['RH', 'Ingénierie, ou 3 projets et plus. Dépenses ou libellé de personnel : à confirmer'], ['Projet', 'Un seul projet, sans indice de personnel'], ['À choisir', '2 projets, ou des signaux qui se contredisent']];
+  const FIN_LABELS = [['inn', 'InnovationS'], ['idex', 'Idex'], ['both', 'Les deux']];
+  const HELP = [['Reversement', '« Reversé à » rempli, ou convention cochée'], ['RH', 'Ingénierie, ou 3 projets et plus. Dépenses ou libellé de personnel : à confirmer'], ['Projet', 'Un seul projet, sans indice de personnel'], ['À choisir', '2 projets, ou des signaux qui se contredisent'], ['Reversé à', 'Les établissements de la ligne ; un clic sur une structure ouvre sa fiche']];
+  const NO_PROGRAMME = 'Sans programme';
+  const PATH = { bin: 'M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14', trash: 'M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14 M10 11v6 M14 11v6', funnel: 'M3 5h18l-7 8v6l-4 2v-8z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6' };
 
   const $ = id => document.getElementById(id);
   const esc = value => CoreUtils.escapeHtml(value);
@@ -32,28 +45,70 @@
   const table = name => (global.CoreState && CoreState.getTable(name)) || [];
   const frDate = iso => String(iso || '').split('-').reverse().join('/');
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const eur = value => (global.DashboardLogic ? DashboardLogic.eur(value) : `${Math.round(Number(value) || 0)} €`);
+  const icon = (path, size, style) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style ? ` style="${style}"` : ''}><path d="${path}"></path></svg>`;
   const freshState = () => ({
-    status: 'idle', error: '', model: null, exportDates: null, depenses: [], filter: '', search: '',
+    status: 'idle', error: '', model: null, exportDates: null, exportKeys: null, depenses: [], grands: [], filter: '', search: '',
+    progSort: '', progOff: [], // tri du Programme ('', 'asc', 'desc') et programmes masqués par l'entonnoir ('' = lignes sans programme)
+    emptyMode: false, // le filtre « Lignes vides » (les lignes sans N° OPE ni usage), à part des types
     sel: new Map(), // cases cochées ou décochées à la main : id → booléen (sans entrée : coché quand le type deviné est sûr)
-    open: 0, help: false, toast: '', canUndo: false, hist: [], busy: false
+    delSel: new Set(), // lignes vides cochées pour la suppression
+    open: 0, amt: 0, ask: null, // ligne dont les projets / les montants / la suppression sont dépliés
+    help: false, progPop: false, popAt: null, toast: '', canUndo: false, hist: [], busy: false
   });
   let state = freshState();
   let toastTimer = null;
+  let targetsCache = new Map();
 
   // --- Modèle ------------------------------------------------------------------------------------------------------
   function recompute() {
     const L = global.OpeTypesLogic;
-    state.model = L.compute({ lignes: table('Lignes_OPE'), projets: table('Projets'), structures: table('Structures'), depenses: state.depenses, exportDates: state.exportDates });
+    state.model = L.compute({
+      lignes: table('Lignes_OPE'), projets: table('Projets'), structures: table('Structures'), depenses: state.depenses, exportDates: state.exportDates,
+      programmes: table('Programmes'), grandsProgrammes: state.grands, exportKeys: state.exportKeys
+    });
+    targetsCache = new Map();
     if (!state.filter) state.filter = state.model.counts.todo ? 'todo' : 'all';
   }
   const rowOf = id => (state.model ? state.model.rows.find(row => row.id === Number(id)) : null) || null;
   const proposed = row => (!row.type && row.guess ? row.guess : '');
-  const isChecked = row => !!proposed(row) && (state.sel.has(row.id) ? state.sel.get(row.id) : row.sure);
-  const matches = (row, q) => !q || fold([row.code, row.where].concat(row.projects.map(p => p.name)).join(' ')).includes(q);
+  const isChecked = row => (state.emptyMode ? state.delSel.has(row.id) : !!proposed(row) && (state.sel.has(row.id) ? state.sel.get(row.id) : row.sure));
+  // Le financeur choisi est celui du Dashboard (même bascule, retenue avec lui) ; une ligne sans bailleur noté est InnovationS (règle du Dashboard).
+  const finMode = () => (global.DashboardPage && DashboardPage.bailleurMode ? DashboardPage.bailleurMode() : 'inn');
+  const finOk = row => { const mode = finMode(); return mode === 'both' || row.financeur === (mode === 'idex' ? 'idx' : 'inn'); };
+  const liveRows = () => (state.model ? state.model.rows.filter(finOk) : []);
+  const programmesOf = row => (row.programmes.length ? row.programmes : ['']);
+  const progOk = row => !state.progOff.length || programmesOf(row).some(name => !state.progOff.includes(name));
+  // Les établissements du reversement : une seule source, OpeReversement.targetsOf (jamais les colonnes des projets lues ici). Mémorisé jusqu'au prochain recalcul.
+  function targetsFor(row) {
+    if (!global.OpeReversement) return [];
+    if (!targetsCache.has(row.id)) {
+      let found = [];
+      try { found = OpeReversement.targetsOf(row.id) || []; } catch (err) { found = []; }
+      targetsCache.set(row.id, found);
+    }
+    return targetsCache.get(row.id);
+  }
+  const showsTargets = row => row.type === 'Reversement' || (!row.type && row.guess === 'Reversement');
+  const matches = (row, q) => !q || fold([row.code, row.where].concat(row.projects.map(p => p.name), row.programmes, showsTargets(row) ? targetsFor(row).map(item => item.name) : []).join(' ')).includes(q);
   const visibleRows = () => {
     if (!state.model) return [];
     const q = fold(state.search);
-    return state.model.rows.filter(row => (state.filter === 'all' ? true : state.filter === 'todo' ? !row.type : row.type === state.filter) && matches(row, q));
+    let rows = liveRows().filter(row => progOk(row) && matches(row, q) && (state.emptyMode ? row.empty : (state.filter === 'all' ? true : state.filter === 'todo' ? !row.type : row.type === state.filter)));
+    if (state.progSort) {
+      const key = row => row.programmes.map(fold).join(', '), sign = state.progSort === 'desc' ? -1 : 1;
+      rows = rows.slice().sort((a, b) => {
+        const ka = key(a), kb = key(b);
+        if (!ka !== !kb) return ka ? -1 : 1; // les lignes sans programme à la fin, quel que soit le sens
+        return (ka === kb ? 0 : ka.localeCompare(kb, 'fr') * sign) || (a.type ? 1 : 0) - (b.type ? 1 : 0) || a.id - b.id;
+      });
+    }
+    return rows;
+  };
+  const programmeNames = () => {
+    const names = new Set();
+    (state.model ? state.model.rows : []).forEach(row => programmesOf(row).forEach(name => names.add(name)));
+    return Array.from(names).sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b, 'fr')));
   };
   // La date d'une colonne : la date, puis (en dessous, en gris) d'où elle vient quand ce n'est pas la règle.
   function startCell(row) {
@@ -71,77 +126,175 @@
       ? `<span title="Fin de l'OPE, écrite sur la ligne OPE par l'import UB Invest">${esc(frDate(iso))}</span>`
       : `<span class="opg-dim" title="Fin de l'OPE lue dans le dernier export UB Invest, pas encore écrite sur la ligne OPE">${esc(frDate(iso))}</span><small>UB Invest</small>`;
   }
+  // Pourquoi une ligne ne se supprime pas d'ici : ses montants, ses dépenses, sa présence dans l'import (un fait par morceau, séparés par « · »).
+  function usesText(row) {
+    return row.uses.map(use => {
+      if (use.kind === 'attribue') return `${eur(use.amount)} attribués`;
+      if (use.kind === 'consomme') return use.cp > 0 ? `${eur(use.cp)} consommés (CP)` : `${eur(use.ae)} consommés (AE)`;
+      if (use.kind === 'depenses') return plural(use.count, 'dépense détaillée', 'dépenses détaillées');
+      return 'dans l\'import UB Invest';
+    }).join(' · ');
+  }
 
   // --- Dessin ------------------------------------------------------------------------------------------------------
   const SEG_ICON = type => (global.OpeType ? global.OpeType.icon(type) : '');
-  function bandHtml() {
-    const counts = state.model ? state.model.counts : { all: 0, todo: 0, RH: 0, Projet: 0, Reversement: 0 };
-    const chips = FILTERS.map(key => {
-      const on = state.filter === key, warn = key === 'todo' && counts.todo > 0 && !on;
-      return `<button type="button" class="opg-chip${on ? ' is-on' : ''}${warn ? ' is-warn' : ''}" data-opg-filter="${key}" aria-pressed="${on}">${FILTERS.indexOf(key) > 0 && key !== 'all' ? SEG_ICON(key) : ''}${esc(FILTER_LABELS[key])} <b>${counts[key]}</b></button>`;
-    }).join('');
-    const bulk = bulkHtml();
-    const help = `<span class="opg-helpwrap"><button type="button" class="opg-q" data-opg-help aria-label="Comment les types sont devinés" aria-expanded="${state.help}">?</button>${state.help ? `<div class="opg-pop" role="note">${HELP.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div>` : ''}</span>`;
-    return `<div class="project-filters opg-band" role="search" aria-label="Filtres des OPE"><label class="filter-search"><span class="visually-hidden">Recherche</span><input id="opg-search" type="search" placeholder="N° OPE, projet…" autocomplete="off" value="${esc(state.search)}"></label>${chips}<span class="opg-sp"></span>${help}${bulk}</div>`;
+  const TYPE_PATH = type => ((global.OpeType && OpeType.META[type]) || {}).path || '';
+  function tabsHtml(items, attr, on, label, title) {
+    return `<div class="opg-tabs${attr === 'data-opg-fin' ? ' opg-fin' : ''}" role="group" aria-label="${esc(label)}"${title ? ` title="${esc(title)}"` : ''}>${items.map(([key, name, count, warn]) => {
+      const pressed = on === key;
+      return `<button type="button" class="opg-tab${pressed ? ' is-on' : ''}${warn ? ' is-warn' : ''}" ${attr}="${esc(key)}" aria-pressed="${pressed}">${esc(name)}${count == null ? '' : ` <b>${count}</b>`}</button>`;
+    }).join('')}</div>`;
   }
-  // « Valider N cochées » ne touche que ce qui est à l'écran : une ligne cochée mais cachée par le filtre ou la recherche n'est jamais écrite à l'insu de l'utilisateur.
-  function bulkHtml() {
+  function bandHtml() {
+    const live = liveRows(), counts = global.OpeTypesLogic.countsOf(live), emptyCount = live.filter(row => row.empty).length;
+    const types = tabsHtml(FILTERS.map(key => [key, FILTER_LABELS[key], counts[key], key === 'todo' && counts.todo > 0]), 'data-opg-filter', state.emptyMode ? '' : state.filter, 'Type');
+    const empty = emptyCount || state.emptyMode
+      ? `<button type="button" class="opg-chip${state.emptyMode ? ' is-on' : ''}" data-opg-empty aria-pressed="${state.emptyMode}" title="Les lignes sans N° OPE ni montant, comme celles que crée la fenêtre de création de projet">${icon(PATH.bin, 14)}Lignes vides <b>${emptyCount}</b></button>` : '';
+    const fin = tabsHtml(FIN_LABELS.map(([key, name]) => [key, name]), 'data-opg-fin', finMode(), 'Financeur', 'Financeur : le même choix que le Dashboard et le contrôle de gestion');
+    return `<div class="project-filters opg-band" role="search" aria-label="Filtres des OPE"><label class="filter-search"><span class="visually-hidden">Recherche</span><input id="opg-search" type="search" placeholder="N° OPE, projet…" autocomplete="off" value="${esc(state.search)}"></label>${types}${empty}<span class="opg-sp"></span>${fin}</div>`;
+  }
+  // Une barre du bas (comme « Écrire » dans l'import) : « Valider N cochées » pour les types, « Supprimer N lignes vides » dans le filtre des lignes vides ; rien tant qu'il n'y a rien à faire.
+  function barHtml() {
+    if (state.emptyMode) {
+      const n = deletionIds().length;
+      return `<div class="opg-bar" role="region" aria-label="Actions sur les lignes cochées"><span class="opg-bt">${n ? 'Supprime ces lignes OPE et les retire des projets qui les portent ; « Annuler » les remet.' : 'Cochez les lignes vides à supprimer, ou utilisez la poubelle d\'une ligne.'}</span>${n ? `<button type="button" class="opg-btn is-danger" data-opg-bulkdel>Supprimer ${plural(n, 'ligne vide', 'lignes vides')}</button>` : ''}</div>`;
+    }
     const n = proposalIds().length;
-    return `<button type="button" class="opg-bulk" data-opg-bulk${n ? '' : ' disabled'} title="${n ? `Écrit seulement le type de ${plural(n, 'ligne cochée', 'lignes cochées')}. Rien n'est écrit dans l'import ni dans les projets ; l'import lira ensuite ce type.` : 'Aucune OPE cochée à l\'écran : cochez-en une dont le type est deviné'}">${n ? `Valider ${plural(n, 'cochée', 'cochées')}` : 'Valider les cochées'}</button>`;
+    // « Valider N cochées » ne touche que ce qui est à l'écran : une ligne cochée mais cachée par le filtre ou la recherche n'est jamais écrite à l'insu de l'utilisateur.
+    return n ? `<div class="opg-bar" role="region" aria-label="Actions sur les lignes cochées"><span class="opg-bt">Écrit seulement le type : rien n'est modifié dans l'import ni dans les projets.</span><button type="button" class="opg-bulk" data-opg-bulk>Valider ${plural(n, 'cochée', 'cochées')}</button></div>` : '';
   }
   function proposalIds() {
-    return visibleRows().filter(row => isChecked(row)).map(row => row.id);
+    return state.emptyMode ? [] : visibleRows().filter(row => isChecked(row)).map(row => row.id);
   }
+  const deletionIds = () => (state.emptyMode ? visibleRows().filter(row => row.empty && state.delSel.has(row.id)).map(row => row.id) : []);
+  // Les trois types : des pictogrammes seuls (le nom au survol et pour les lecteurs d'écran), le type est aussi devant le N° OPE.
   function segHtml(row) {
     const want = proposed(row);
     return `<span class="opg-seg" role="group" aria-label="Type de ${esc(row.code || 'la ligne')}">${['RH', 'Projet', 'Reversement'].map(type => {
       const on = row.type === type, prop = want === type;
-      return `<button type="button" class="opg-sg${on ? ' is-on' : (prop ? ' is-prop' : '')}" data-opg-type="${row.id}|${type}" aria-pressed="${on}"${prop ? ' title="Type deviné : « Valider » l\'écrit"' : ''}>${SEG_ICON(type)}${type}</button>`;
+      const label = prop ? `${type} (deviné : « Valider » l'écrit)` : type;
+      return `<button type="button" class="opg-sg${on ? ' is-on' : (prop ? ' is-prop' : '')}" data-opg-type="${row.id}|${type}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}">${icon(TYPE_PATH(type), 14)}</button>`;
     }).join('')}</span>`;
+  }
+  // % consommé : règle du Dashboard (jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), une fine barre ; un clic montre les montants.
+  function pctCell(row) {
+    const D = global.DashboardLogic;
+    if (!(row.att > 0)) {
+      if (!(row.cp > 0)) return '<span class="opg-pc is-none" title="Aucun montant attribué"><span>—</span></span>';
+      return `<button type="button" class="opg-pc is-over" data-opg-amt="${row.id}" aria-expanded="${state.amt === row.id}" title="Du consommé sans montant attribué : voir les montants"><span>—</span></button>`;
+    }
+    const over = D.exceeds(row.cp, row.att), width = Math.min(100, Math.max(row.cp > 0 ? 3 : 0, Math.round((row.cp / row.att) * 100)));
+    return `<button type="button" class="opg-pc${over ? ' is-over' : ''}" data-opg-amt="${row.id}" aria-expanded="${state.amt === row.id}" title="Voir les montants"><span>${esc(D.pctText(row.cp, row.att))}</span><span class="opg-tk"><i style="width:${width}%"></i></span></button>`;
+  }
+  function amountsPanel(row) {
+    const D = global.DashboardLogic, over = D.exceeds(row.cp, row.att);
+    const cp = row.att > 0 ? `${eur(row.cp)} consommés sur ${eur(row.att)} attribués (${D.pctText(row.cp, row.att)})${over ? ' : le consommé dépasse l\'attribué' : ''}` : `${eur(row.cp)} consommés, aucun montant attribué`;
+    const ae = `${eur(row.ae)} consommés${row.att > 0 ? ` (${D.pctText(row.ae, row.att)})` : ''}`;
+    return `<div class="opg-pn${over ? ' is-warn' : ' is-grey'}" role="region" aria-label="Montants de ${esc(row.code || 'la ligne')}"><ul><li><span>CP</span><span>${esc(cp)}</span></li><li><span>AE</span><span>${esc(ae)}</span></li><li><span>Dispo</span><span>${esc(`${eur(Math.max(0, row.att - row.ae))} disponibles en AE`)}</span></li></ul><button type="button" class="opg-btn" data-opg-amt-close>Fermer</button></div>`;
+  }
+  // Un nom d'établissement : une structure s'ouvre, un établissement n'a pas de fiche (le nom seul).
+  function targetHtml(item) {
+    const hint = `${item.name}${item.percent != null && global.OpeReversement ? ` · ${OpeReversement.formatPercent(item.percent)} du montant de l'OPE` : ''}`;
+    return item.table === 'Structures'
+      ? `<button type="button" class="opg-lk opg-sm" data-opg-structure="${item.id}" title="${esc(`Ouvrir la fiche de ${item.name}`)}">${esc(item.name)}</button>`
+      : `<span class="opg-tg" title="${esc(hint)}">${esc(item.name)}</span>`;
+  }
+  function whyCell(row) {
+    const parts = [];
+    if (row.why) parts.push(`<span class="opg-why">${row.unsure ? '<i class="opg-dot" aria-hidden="true"></i>' : ''}${esc(row.why)}</span>`);
+    if (showsTargets(row)) {
+      const found = targetsFor(row);
+      parts.push(found.length ? `<span class="opg-rv">${found.map(targetHtml).join('')}</span>` : '<span class="opg-dim" title="Aucun établissement renseigné (fenêtre du projet, onglet Convention)">—</span>');
+    }
+    return `<span class="opg-wy">${parts.join('')}</span>`;
+  }
+  // D'où la ligne est retirée : les projets qui la portent (rang de l'OPE dans le projet), les autres tables en un mot.
+  function refsText(references) {
+    const projets = new Map(table('Projets').map(row => [Number(row.id), text(row.Acronyme || row.Projet) || `#${row.id}`]));
+    return references.map(ref => {
+      if (ref.table !== 'Projets') return `${ref.table} (ligne #${ref.row})`;
+      const rank = /_(\d+)$/.exec(ref.column);
+      return `${projets.get(Number(ref.row)) || `projet #${ref.row}`} : OPE ${rank ? rank[1] : 1}`;
+    });
+  }
+  // Le panneau sous la ligne qui se supprime : refus (orange) quand la ligne sert, confirmation (rouge) sinon, avec d'où elle est retirée.
+  function askPanel(row) {
+    const ask = state.ask;
+    if (!ask || ask.id !== row.id) return '';
+    const label = esc(row.code || 'N° à venir');
+    if (row.uses.length || ask.refused) {
+      const why = row.uses.length ? esc(usesText(row)) : esc(ask.refused);
+      const todo = row.uses.length ? 'Retirez-la du projet depuis sa fiche, ou laissez-la : une ligne qui porte des montants ne se supprime pas d\'ici.' : 'Donnez-vous accès à cette table dans Grist, puis recommencez.';
+      return `<div class="opg-pn is-warn" role="alert"><ul><li><span>Ligne</span><span><b>${label}</b> ne peut pas être supprimée ici</span></li><li><span>Pourquoi</span><span>${why}</span></li><li><span>À faire</span><span>${esc(todo)}</span></li></ul><button type="button" class="opg-btn" data-opg-del-no>Compris</button></div>`;
+    }
+    if (!ask.plan) return `<div class="opg-pn is-grey" role="status"><ul><li><span>Ligne</span><span><b>${label}</b> · lecture des projets qui la portent…</span></li></ul></div>`;
+    const refs = refsText(JSON.parse(ask.plan.entry.References || '[]'));
+    const what = row.empty ? 'ligne vide, sans N° OPE ni montant' : 'aucun montant, aucune dépense, absente de l\'import';
+    return `<div class="opg-pn is-danger" role="alertdialog" aria-label="Supprimer ${label}"><ul><li><span>Ligne</span><span><b>${label}</b> · ${esc(what)}</span></li><li><span>Retirée de</span><span>${esc(refs.length ? refs.join(', ') : 'aucun projet')}</span></li><li><span>Ensuite</span><span>Gardée dans l'historique des suppressions : « Annuler » (Ctrl+Z) la remet, avec ses références.</span></li></ul><button type="button" class="opg-btn is-danger" data-opg-del-ok>Supprimer la ligne</button><button type="button" class="opg-btn" data-opg-del-no>Garder</button></div>`;
   }
   function rowHtml(row) {
     const want = proposed(row), open = state.open === row.id, n = row.projects.length;
-    const icon = row.type ? SEG_ICON(row.type) : '<span class="ope-ty opg-unt" role="img" aria-label="OPE sans type" title="Type à choisir"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01"></path></svg></span>';
-    const code = `<span class="opg-code">${icon}<button type="button" class="opg-lk" data-opg-ope-open="${row.id}" title="${esc(`Ouvrir la ligne OPE${row.where ? ` · installée chez ${row.where}` : ''}`)}">${esc(row.code || 'N° à venir')}</button></span>`;
+    const typeIcon = row.type ? SEG_ICON(row.type) : '<span class="ope-ty opg-unt" role="img" aria-label="OPE sans type" title="Type à choisir"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01"></path></svg></span>';
+    const code = `<span class="opg-code">${typeIcon}<button type="button" class="opg-lk" data-opg-ope-open="${row.id}" title="${esc(`Ouvrir la ligne OPE${row.where ? ` · installée chez ${row.where}` : ''}`)}">${esc(row.code || 'N° à venir')}</button></span>`;
     let projects;
     // Le nombre dit des PROJETS (un projet et ses prolongations ou réattributions n'en font qu'un, comme dans « Pourquoi ») ; un projet à plusieurs lignes montre son nom.
     const lead = (row.projects.find(item => !item.derived) || row.projects[0] || {}).name;
     const label = row.families > 1 ? plural(row.families, 'projet', 'projets') : lead;
     if (!n) projects = '<span class="opg-dim">Aucun projet</span>';
     else if (n === 1) projects = `<button type="button" class="opg-lk opg-nm" data-opg-project="${row.projects[0].id}" title="${esc(row.projects[0].name)}">${esc(row.projects[0].name)}</button>`;
-    else projects = `<button type="button" class="opg-lk" data-opg-toggle="${row.id}" aria-expanded="${open}">${esc(label)}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${open ? ' style="transform:rotate(180deg)"' : ''}><path d="M6 9l6 6 6-6"></path></svg></button>`;
-    const why = row.why ? `<span class="opg-why">${row.unsure ? '<i class="opg-dot" aria-hidden="true"></i>' : ''}${esc(row.why)}</span>` : '';
+    else projects = `<button type="button" class="opg-lk" data-opg-toggle="${row.id}" aria-expanded="${open}">${esc(label)}${icon(PATH.down, 14, open ? 'transform:rotate(180deg)' : '')}</button>`;
+    const programme = `<span class="opg-pg">${row.programmes.length ? row.programmes.map(name => `<span class="opg-nm" title="${esc(name)}">${esc(name)}</span>`).join('') : '<span class="opg-dim">—</span>'}</span>`;
     const detail = open && n > 1 ? `<div class="opg-det">${row.projects.map(p => `<div><button type="button" class="opg-lk" data-opg-project="${p.id}">${esc(p.name)}</button><span class="opg-dim">${esc(p.kind)}</span></div>`).join('')}</div>` : '';
-    return `<div class="opg-rw" data-opg-row="${row.id}"><div class="opg-rg">`
-      + `<input type="checkbox" data-opg-check="${row.id}"${isChecked(row) ? ' checked' : ''}${want ? '' : ' disabled'} aria-label="Cocher ${esc(row.code || 'la ligne')}">`
-      + `${code}<span class="opg-pj">${projects}</span><span class="opg-dt">${startCell(row)}</span><span class="opg-dt">${endCell(row)}</span>${segHtml(row)}${why || '<span></span>'}`
-      + `<span>${want ? `<button type="button" class="opg-ok" data-opg-ok="${row.id}">Valider</button>` : ''}</span></div>${detail}</div>`;
+    const check = `<input type="checkbox" data-opg-check="${row.id}"${isChecked(row) ? ' checked' : ''}${state.emptyMode || want ? '' : ' disabled'} aria-label="Cocher ${esc(row.code || 'la ligne')}">`;
+    const trash = `<button type="button" class="opg-tr${row.empty ? ' is-show' : ''}" data-opg-del="${row.id}" aria-label="Supprimer ${esc(row.code || 'la ligne')}" title="Supprimer cette ligne OPE">${icon(PATH.trash, 14)}</button>`;
+    const act = `<span class="opg-act">${want ? `<button type="button" class="opg-ok" data-opg-ok="${row.id}">Valider</button>` : ''}${trash}</span>`;
+    return `<div class="opg-rw" data-opg-row="${row.id}"><div class="opg-rg">${check}${code}<span class="opg-pj">${projects}</span>${programme}`
+      + `<span class="opg-dt">${startCell(row)}</span><span class="opg-dt">${endCell(row)}</span>${pctCell(row)}${segHtml(row)}${whyCell(row)}${act}</div>${detail}`
+      + `${state.amt === row.id && (row.att > 0 || row.cp > 0) ? amountsPanel(row) : ''}${askPanel(row)}</div>`;
   }
   function tableHtml() {
     const rows = visibleRows();
-    const sure = visibleRows().filter(row => proposed(row) && row.sure);
-    const all = sure.length > 0 && sure.every(row => isChecked(row));
-    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${sure.length ? '' : ' disabled'} aria-label="Cocher les types sûrs"><span>N° OPE</span><span>Projets</span><span>Début<br>(instance)</span><span>Fin<br>OPE</span><span>Type</span><span>Pourquoi</span><span></span></div>`;
-    const body = rows.length ? rows.map(rowHtml).join('') : `<div class="opg-empty">${state.model && state.model.rows.length ? 'Aucune OPE ne correspond à ce filtre.' : 'Aucune ligne OPE dans ce document.'}</div>`;
+    const checkable = state.emptyMode ? rows : rows.filter(row => proposed(row) && row.sure);
+    const all = checkable.length > 0 && checkable.every(row => isChecked(row));
+    const sorted = state.progSort;
+    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${checkable.length ? '' : ' disabled'} aria-label="${state.emptyMode ? 'Cocher les lignes vides' : 'Cocher les types sûrs'}"><span>N° OPE</span><span>Projets</span>`
+      + `<span class="opg-hc"><button type="button" class="opg-hb" data-opg-sort aria-label="Trier par programme" title="Trier par programme">Programme${icon(PATH.up, 10, `opacity:${sorted ? 1 : .35}${sorted === 'desc' ? ';transform:rotate(180deg)' : ''}`)}</button>`
+      + `<button type="button" class="opg-hb${state.progOff.length ? ' is-on' : ''}" data-opg-prog-pop aria-label="Filtrer par programme" aria-expanded="${state.progPop}" title="Filtrer par programme">${icon(PATH.funnel, 12)}</button></span>`
+      + `<span>Début<br>(instance)</span><span>Fin<br>OPE</span><span>%<br>consommé</span><span>Type</span>`
+      + `<span class="opg-hc opg-helpwrap"><span>Pourquoi /<br>Reversé à</span><button type="button" class="opg-q" data-opg-help aria-label="Comment les types sont devinés" aria-expanded="${state.help}">?</button></span><span></span></div>`;
+    const body = rows.length ? rows.map(rowHtml).join('') : `<div class="opg-empty">${state.model && state.model.rows.length ? 'Aucune OPE ne correspond à ces filtres.' : 'Aucune ligne OPE dans ce document.'}</div>`;
     return `<div class="opg-card">${head}${body}</div>`;
   }
-  function toastHtml() {
-    return state.toast ? `<div class="opg-toast" role="status"><span>${esc(state.toast)}</span>${state.canUndo ? '<button type="button" data-opg-undo>Annuler</button>' : ''}</div>` : '';
+  // Les deux petites fenêtres de l'en-tête (aide, filtre des programmes) sont posées par rapport à l'écran : la carte du tableau défile de côté et les couperait.
+  function popHtml() {
+    const at = state.popAt || { top: 120, left: 24, right: 24 };
+    if (state.help) return `<div class="opg-pop" role="note" style="top:${at.top}px;right:${at.right}px">${HELP.map(([k, v]) => `<div><b>${esc(k)}</b>${esc(v)}</div>`).join('')}</div>`;
+    if (!state.progPop) return '';
+    const names = programmeNames();
+    return `<div class="opg-pgpop" role="group" aria-label="Programmes" style="top:${at.top}px;left:${at.left}px">${names.map(name => `<label><input type="checkbox" data-opg-prog="${esc(name)}"${state.progOff.includes(name) ? '' : ' checked'}>${esc(name || NO_PROGRAMME)}</label>`).join('')}${state.progOff.length ? '<button type="button" class="opg-lk" data-opg-prog-all>Tout afficher</button>' : ''}</div>`;
   }
-  // La frappe dans la recherche ne redessine que le tableau : le champ garde son focus et son curseur.
+  function toastHtml() {
+    return state.toast ? `<div class="opg-toast${barHtml() ? ' has-bar' : ''}" role="status"><span>${esc(state.toast)}</span>${state.canUndo ? '<button type="button" data-opg-undo>Annuler</button>' : ''}</div>` : '';
+  }
+  // La frappe dans la recherche ne redessine que le tableau et la barre du bas : le champ garde son focus et son curseur.
   function renderTable() {
     const card = document.querySelector(`#${ROOT_ID} .opg-card`);
     if (!card) { render(); return; }
     card.outerHTML = tableHtml();
-    const button = document.querySelector(`#${ROOT_ID} [data-opg-bulk]`);
-    if (button) button.outerHTML = bulkHtml(); // le compteur suit ce qui reste à l'écran
+    syncBar();
+  }
+  function syncBar() {
+    const bar = document.querySelector(`#${ROOT_ID} .opg-bar`), html = barHtml();
+    if (bar && html) bar.outerHTML = html;
+    else if (bar) bar.remove();
+    else if (html) document.querySelector(`#${ROOT_ID} .opg-card`).insertAdjacentHTML('afterend', html);
   }
   function render() {
     const root = $(ROOT_ID);
     if (!root) return;
     if (state.status === 'loading' && !state.model) { root.innerHTML = '<p class="opg-state" role="status">Lecture des lignes OPE…</p>'; return; }
     if (state.status === 'error') { root.innerHTML = `<p class="opg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
-    root.innerHTML = bandHtml() + tableHtml() + toastHtml();
+    root.innerHTML = bandHtml() + tableHtml() + barHtml() + popHtml() + toastHtml();
   }
 
   // --- Écriture ----------------------------------------------------------------------------------------------------
@@ -161,8 +314,9 @@
   function say(message, canUndo) {
     state.toast = message; state.canUndo = !!canUndo;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { state.toast = ''; state.canUndo = false; render(); }, 6000);
+    toastTimer = setTimeout(() => { state.toast = ''; state.canUndo = false; render(); }, 7000);
   }
+  const failure = (err, what) => (CoreUtils.failureReason ? CoreUtils.failureReason(err, { what }) : '') || (err && err.message) || String(err);
   // changes : [{ id, to }] ; garde de quoi annuler (le type d'avant de chaque ligne).
   async function apply(changes, message) {
     const todo = changes.filter(item => { const row = rowOf(item.id); return row && row.type !== item.to; });
@@ -172,10 +326,85 @@
     try {
       await write(todo);
       todo.forEach(item => state.sel.delete(item.id));
-      state.hist.push(before);
+      state.hist.push({ kind: 'types', before });
       say(message, true);
     } catch (err) {
-      say(`Écriture impossible : ${CoreUtils.failureReason ? CoreUtils.failureReason(err, { what: 'le type des lignes OPE' }) : (err && err.message) || err}`, false);
+      say(`Écriture impossible : ${failure(err, 'le type des lignes OPE')}`, false);
+    }
+    state.busy = false;
+    render();
+  }
+
+  // --- Suppression -------------------------------------------------------------------------------------------------
+  // Les autres pages relisent les tables de Grist quand on le leur dit (comme après l'enregistrement d'un projet) ; ici la page se met à jour tout de suite, sans attendre cette relecture.
+  const notify = () => { try { global.dispatchEvent(new CustomEvent('project-created', { detail: { source: 'ope' } })); } catch (err) { /* aucun écouteur */ } };
+  function dropLocally(ids, references) {
+    const gone = new Set(ids.map(Number)), byTable = new Map();
+    references.forEach(ref => { if (!byTable.has(ref.table)) byTable.set(ref.table, new Map()); byTable.get(ref.table).set(`${ref.row}|${ref.column}`, ref.apres); });
+    CoreState.setTable('Lignes_OPE', table('Lignes_OPE').filter(row => !gone.has(Number(row.id))));
+    byTable.forEach((changes, name) => {
+      CoreState.setTable(name, table(name).map(row => {
+        const patch = {};
+        changes.forEach((value, key) => { const [id, column] = key.split('|'); if (Number(id) === Number(row.id)) patch[column] = value; });
+        return Object.keys(patch).length ? { ...row, ...patch } : row;
+      }));
+    });
+  }
+  function restoreLocally(entry, skipped) {
+    const lost = new Set((skipped || []).map(item => `${item.table}|${item.row}|${item.column}`));
+    CoreState.setTable('Lignes_OPE', table('Lignes_OPE').concat(entry.deleted.map(item => ({ id: item.id, ...item.fields }))));
+    const byTable = new Map();
+    entry.references.forEach(ref => { if (lost.has(`${ref.table}|${ref.row}|${ref.column}`)) return; if (!byTable.has(ref.table)) byTable.set(ref.table, []); byTable.get(ref.table).push(ref); });
+    byTable.forEach((list, name) => CoreState.setTable(name, table(name).map(row => {
+      const patch = {};
+      list.forEach(ref => { if (Number(ref.row) === Number(row.id)) patch[ref.column] = ref.avant; });
+      return Object.keys(patch).length ? { ...row, ...patch } : row;
+    })));
+  }
+  // Prépare la suppression (lecture des références de tout le document) : { ok, reason?, entry, counts }.
+  async function planDeletion(ids, label) {
+    const prep = await DeletionHistory.prepare(null, { table: 'Lignes_OPE', ids });
+    return DeletionHistory.plan(Object.assign({}, prep, { label, motif: 'suppression' }));
+  }
+  async function askDelete(id) {
+    const row = rowOf(id);
+    if (!row) return;
+    if (state.ask && state.ask.id === row.id) { state.ask = null; render(); return; }
+    state.ask = { id: row.id, plan: null, refused: '' }; state.amt = 0;
+    render();
+    if (row.uses.length) return; // refus déjà expliqué : rien à lire
+    try {
+      const plan = await planDeletion([row.id], row.code || 'N° à venir');
+      if (!state.ask || state.ask.id !== row.id) return;
+      if (plan.ok) state.ask.plan = plan; else state.ask.refused = plan.reason || 'suppression refusée';
+    } catch (err) {
+      if (!state.ask || state.ask.id !== row.id) return;
+      state.ask.refused = failure(err, 'la lecture des références');
+    }
+    render();
+  }
+  // ids : les lignes à supprimer ; `plan` : le plan déjà lu (une seule ligne, panneau de confirmation) ou lu ici (lot).
+  async function deleteLines(ids, plan) {
+    if (state.busy || !ids.length) return;
+    const rows = ids.map(rowOf).filter(Boolean);
+    if (rows.some(row => row.uses.length)) { say('Une ligne cochée porte des montants : elle ne se supprime pas d\'ici.', false); render(); return; }
+    state.busy = true;
+    try {
+      const built = plan || await planDeletion(ids, rows.length === 1 ? (rows[0].code || 'N° à venir') : `${rows.length} lignes OPE vides`);
+      if (!built.ok) throw new Error(built.reason);
+      const references = JSON.parse(built.entry.References || '[]');
+      const done = await DeletionHistory.apply(null, built);
+      dropLocally(ids, references);
+      ids.forEach(id => { state.sel.delete(id); state.delSel.delete(id); });
+      state.hist.push({ kind: 'delete', entryId: done.entryId });
+      state.ask = null; state.amt = 0;
+      const projects = new Set(references.filter(ref => ref.table === 'Projets').map(ref => ref.row)).size;
+      recompute();
+      if (state.emptyMode && !liveRows().some(row => row.empty)) state.emptyMode = false; // plus aucune ligne vide : retour aux types
+      say(`${rows.length === 1 ? `${rows[0].code || 'N° à venir'} supprimée` : plural(ids.length, 'ligne supprimée', 'lignes supprimées')}${projects ? ` · retirée de ${plural(projects, 'projet', 'projets')}` : ''} (gardée dans l'historique)`, true);
+      notify();
+    } catch (err) {
+      say(`Suppression impossible : ${failure(err, 'la suppression de la ligne OPE')}`, false);
     }
     state.busy = false;
     render();
@@ -184,15 +413,23 @@
     const last = state.hist.pop();
     if (!last || state.busy) return;
     state.busy = true;
-    try { await write(last); say('Annulé', false); }
-    catch (err) { state.hist.push(last); say(`Annulation impossible : ${(err && err.message) || err}`, false); }
+    try {
+      if (last.kind === 'delete') {
+        const out = await DeletionHistory.undo(null, last.entryId);
+        const skipped = out.counts && out.counts.skipped ? out.counts.skipped : [];
+        restoreLocally(out.entry, skipped);
+        recompute(); notify();
+        say(`Annulé : ${plural(out.entry.deleted.length, 'ligne remise', 'lignes remises')}${skipped.length ? ` · ${plural(skipped.length, 'référence modifiée depuis n\'a pas été touchée', 'références modifiées depuis n\'ont pas été touchées')}` : ''}`, false);
+      } else { await write(last.before); say('Annulé', false); }
+    } catch (err) { state.hist.push(last); say(`Annulation impossible : ${failure(err, 'l\'annulation')}`, false); }
     state.busy = false;
     render();
   }
 
-  // --- Préférences par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche) ---------------------------------
+  // --- Préférences par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche, Ope_programme_tri, Ope_programmes_masques) ------------------
   let prefsRowId = null;
   const cachedPrefsRowId = () => { try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; } catch (err) { return null; } };
+  const parseNames = raw => { try { const list = JSON.parse(raw || '[]'); return Array.isArray(list) ? list.filter(item => typeof item === 'string') : []; } catch (err) { return []; } };
   async function loadPreferences() {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
     try {
@@ -212,33 +449,43 @@
       prefsRowId = row.id;
       if (FILTERS.includes(text(row.Ope_filtre))) state.filter = text(row.Ope_filtre);
       state.search = text(row.Ope_recherche);
+      state.progSort = ['asc', 'desc'].includes(text(row.Ope_programme_tri)) ? text(row.Ope_programme_tri) : '';
+      state.progOff = parseNames(row.Ope_programmes_masques);
     } catch (err) { console.warn('Chargement des préférences OPE a échoué :', err.message); }
   }
   async function savePreferences() {
     saveSoon.cancel();
     if (!prefsRowId || !global.CoreGrist || !CoreGrist.gristInstance) return;
-    try { await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, { Ope_filtre: state.filter, Ope_recherche: state.search }]]); }
+    try { await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, { Ope_filtre: state.filter, Ope_recherche: state.search, Ope_programme_tri: state.progSort, Ope_programmes_masques: JSON.stringify(state.progOff) }]]); }
     catch (err) { console.warn('Enregistrement des préférences OPE a échoué :', err.message); }
   }
   const saveSoon = CoreUtils.debounce(() => savePreferences(), 600);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveSoon.flush(); });
 
   // --- Données et ouverture ----------------------------------------------------------------------------------------
-  // Les dates « Début / Fin » de l'export UB Invest (complément : ouverture et fin de l'OPE quand la ligne ne les porte pas encore) : lecture seule, au mieux.
+  // L'export UB Invest : les dates « Début / Fin » (complément : ouverture et fin de l'OPE quand la ligne ne les porte pas encore) et les N° OPE qu'il contient (une ligne qui y figure ne se
+  // supprime pas d'ici). Lecture seule, au mieux.
   async function loadExportDates() {
-    state.exportDates = null;
+    state.exportDates = null; state.exportKeys = null;
     try {
       ['Import_Financements', 'Import_Lots'].forEach(name => CoreGrist.invalidateTable && CoreGrist.invalidateTable(name));
       const rows = (await CoreGrist.getTable('Import_Financements').catch(() => [])) || [];
       if (!rows.length) return;
       const lots = (await CoreGrist.getTable('Import_Lots').catch(() => [])) || [];
-      state.exportDates = DashboardLogic.opeDatesSplit(DashboardLogic.exportLines(rows, lots));
+      const lines = DashboardLogic.exportLines(rows, lots);
+      state.exportKeys = new Set(lines.map(line => DashboardLogic.opeKey(line.N_OPE)).filter(Boolean));
+      state.exportDates = DashboardLogic.opeDatesSplit(lines);
     } catch (err) { state.exportDates = null; }
   }
-  // Les dépenses détaillées (Depenses_OPE, import BO) : seulement pour repérer les OPE de personnel (M30). Lecture seule, au mieux : illisible ou vide = pas d'indice.
+  // Les dépenses détaillées (Depenses_OPE, import BO) : repérer les OPE de personnel (M30) et refuser de supprimer une ligne qui en porte. Lecture seule, au mieux : illisible ou vide = pas d'indice.
   async function loadDepenses() {
     state.depenses = [];
     try { state.depenses = (await CoreGrist.getTable('Depenses_OPE').catch(() => [])) || []; } catch (err) { state.depenses = []; }
+  }
+  // Les grands programmes (Grands_Programmes) : le nom du bailleur d'une ligne OPE (`Lignes_OPE.Bailleur` est une liste de références) ; comme le Dashboard, illisible = pas de bailleur noté (InnovationS).
+  async function loadGrands() {
+    state.grands = [];
+    try { state.grands = (await CoreGrist.getTable('Grands_Programmes').catch(() => [])) || []; } catch (err) { state.grands = []; }
   }
   async function load() {
     state.status = 'loading'; render();
@@ -246,6 +493,7 @@
       await loadPreferences();
       await loadExportDates();
       await loadDepenses();
+      await loadGrands();
       recompute();
       state.status = 'ready';
     } catch (err) { state.status = 'error'; state.error = err.message || String(err); }
@@ -258,23 +506,42 @@
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard')); // l'OPE fait partie de la famille Dashboard (sous-header)
     await load();
   }
-  function resetState() { clearTimeout(toastTimer); state = freshState(); prefsRowId = null; }
+  function resetState() { clearTimeout(toastTimer); state = freshState(); prefsRowId = null; targetsCache = new Map(); }
 
   // --- Événements --------------------------------------------------------------------------------------------------
+  const closePops = () => { const was = state.help || state.progPop; state.help = false; state.progPop = false; return was; };
+  function openPop(kind, target) {
+    const rect = target.getBoundingClientRect(), width = global.innerWidth || 1100;
+    state.popAt = { top: Math.round(rect.bottom + 6), left: Math.max(8, Math.min(Math.round(rect.left), width - 232)), right: Math.max(8, Math.round(width - rect.right)) };
+    state.help = kind === 'help'; state.progPop = kind === 'prog';
+  }
   function onClick(event) {
     const hit = selector => (event.target.closest ? event.target.closest(selector) : null);
-    if (state.help && !hit('.opg-helpwrap')) { state.help = false; render(); }
+    // Un clic ailleurs referme les petites fenêtres (sauf sur leurs boutons d'ouverture : ils posent la leur par rapport à l'élément cliqué, qu'un redessin préalable détacherait de la page).
+    if (!hit('[data-opg-prog-pop], [data-opg-help]') && ((state.help && !hit('.opg-pop')) || (state.progPop && !hit('.opg-pgpop')))) { closePops(); render(); }
     let target;
-    if ((target = hit('[data-opg-filter]'))) { state.filter = target.getAttribute('data-opg-filter'); saveSoon(); render(); }
-    else if (hit('[data-opg-help]')) { state.help = !state.help; render(); }
+    if ((target = hit('[data-opg-filter]'))) { state.filter = target.getAttribute('data-opg-filter'); state.emptyMode = false; state.ask = null; saveSoon(); render(); }
+    else if (hit('[data-opg-empty]')) { state.emptyMode = !state.emptyMode; state.ask = null; render(); }
+    else if ((target = hit('[data-opg-fin]'))) { if (global.DashboardPage && DashboardPage.setBailleurs) DashboardPage.setBailleurs(target.getAttribute('data-opg-fin')); render(); }
+    else if (hit('[data-opg-sort]')) { state.progSort = state.progSort === '' ? 'asc' : state.progSort === 'asc' ? 'desc' : ''; saveSoon(); render(); }
+    else if ((target = hit('[data-opg-prog-pop]'))) { if (state.progPop) closePops(); else openPop('prog', target); render(); }
+    else if (hit('[data-opg-prog-all]')) { state.progOff = []; saveSoon(); render(); }
+    else if ((target = hit('[data-opg-help]'))) { if (state.help) closePops(); else openPop('help', target); render(); }
     else if (hit('[data-opg-bulk]')) {
       const ids = proposalIds();
       apply(ids.map(id => ({ id, to: rowOf(id).guess })), `${plural(ids.length, 'OPE typée', 'OPE typées')}`);
     }
+    else if (hit('[data-opg-bulkdel]')) deleteLines(deletionIds(), null);
     else if ((target = hit('[data-opg-ok]'))) { const row = rowOf(target.getAttribute('data-opg-ok')); if (row) apply([{ id: row.id, to: row.guess }], `${row.code || 'OPE'} typée ${row.guess}`); }
     else if ((target = hit('[data-opg-type]'))) { const [id, type] = target.getAttribute('data-opg-type').split('|'), row = rowOf(id); if (row) apply([{ id: row.id, to: type }], `${row.code || 'OPE'} typée ${type}`); }
     else if ((target = hit('[data-opg-toggle]'))) { const id = Number(target.getAttribute('data-opg-toggle')); state.open = state.open === id ? 0 : id; render(); }
+    else if ((target = hit('[data-opg-amt]'))) { const id = Number(target.getAttribute('data-opg-amt')); state.amt = state.amt === id ? 0 : id; state.ask = null; render(); }
+    else if (hit('[data-opg-amt-close]')) { state.amt = 0; render(); }
+    else if ((target = hit('[data-opg-del]'))) askDelete(Number(target.getAttribute('data-opg-del')));
+    else if (hit('[data-opg-del-ok]')) { if (state.ask && state.ask.plan) deleteLines([state.ask.id], state.ask.plan); }
+    else if (hit('[data-opg-del-no]')) { state.ask = null; render(); }
     else if (hit('[data-opg-undo]')) undo();
+    else if ((target = hit('[data-opg-structure]'))) { if (typeof global.openEditStructureModal === 'function') global.openEditStructureModal(Number(target.getAttribute('data-opg-structure')), () => { recompute(); render(); }); }
     else if ((target = hit('[data-opg-ope-open]'))) { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.getAttribute('data-opg-ope-open')), () => { recompute(); render(); }); }
     else if ((target = hit('[data-opg-project]'))) {
       const project = table('Projets').find(item => String(item.id) === target.getAttribute('data-opg-project'));
@@ -283,10 +550,19 @@
   }
   function onChange(event) {
     const box = event.target;
-    if (box.hasAttribute && box.hasAttribute('data-opg-check')) { state.sel.set(Number(box.getAttribute('data-opg-check')), box.checked); render(); }
-    else if (box.hasAttribute && box.hasAttribute('data-opg-head')) {
-      visibleRows().filter(row => proposed(row) && row.sure).forEach(row => state.sel.set(row.id, box.checked));
+    if (!box.hasAttribute) return;
+    if (box.hasAttribute('data-opg-check')) {
+      const id = Number(box.getAttribute('data-opg-check'));
+      if (state.emptyMode) { if (box.checked) state.delSel.add(id); else state.delSel.delete(id); } else state.sel.set(id, box.checked);
       render();
+    } else if (box.hasAttribute('data-opg-head')) {
+      if (state.emptyMode) visibleRows().forEach(row => { if (box.checked) state.delSel.add(row.id); else state.delSel.delete(row.id); });
+      else visibleRows().filter(row => proposed(row) && row.sure).forEach(row => state.sel.set(row.id, box.checked));
+      render();
+    } else if (box.hasAttribute('data-opg-prog')) {
+      const name = box.getAttribute('data-opg-prog');
+      state.progOff = box.checked ? state.progOff.filter(item => item !== name) : state.progOff.concat(name);
+      saveSoon(); render();
     }
   }
   let wired = null;
@@ -297,9 +573,9 @@
     root.addEventListener('click', onClick);
     root.addEventListener('change', onChange);
     root.addEventListener('input', event => { if (event.target && event.target.id === 'opg-search') { state.search = event.target.value; saveSoon(); renderTable(); } });
-    root.addEventListener('keydown', event => { if (event.key === 'Escape' && state.help) { state.help = false; render(); } });
+    root.addEventListener('keydown', event => { if (event.key === 'Escape' && (state.help || state.progPop || state.ask)) { closePops(); state.ask = null; render(); } });
   }
-  // Ctrl+Z / Cmd+Z annule la dernière validation (hors champ de saisie) tant que la page est affichée.
+  // Ctrl+Z / Cmd+Z annule la dernière action (validation ou suppression, hors champ de saisie) tant que la page est affichée.
   document.addEventListener('keydown', event => {
     const view = $(VIEW_ID);
     if (!view || view.classList.contains('hidden') || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || String(event.key).toLowerCase() !== 'z') return;
@@ -308,10 +584,12 @@
     if (document.querySelector('.cp-modal:not(.cp-hidden)')) return;
     if (state.hist.length) { event.preventDefault(); undo(); }
   });
+  // Les petites fenêtres posées par rapport à l'écran se ferment quand la page défile.
+  document.addEventListener('scroll', () => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden') && closePops()) render(); }, true);
   // Un projet ou une ligne OPE enregistré ailleurs : les tables sont relues par l'application, la page se recalcule si elle est à l'écran.
-  global.addEventListener('project-created', () => {
-    setTimeout(() => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden') && state.status === 'ready') { recompute(); render(); } }, 900);
-  });
+  const refreshIfShown = () => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden') && state.status === 'ready' && !state.busy) { recompute(); render(); } };
+  global.addEventListener('project-created', () => setTimeout(refreshIfShown, 900));
+  global.addEventListener('tables-refreshed', refreshIfShown);
 
   global.OpePage = { open, load, render, state: () => state, resetState, undo };
 })(window);
