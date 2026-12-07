@@ -138,6 +138,32 @@
       } finally { unload(); }
     });
 
+    // 07/12/2026 (Antoine, 14:38 : « partout où l'on parle de nom, il faut bien préciser, comme pour les dates, si on travaille sur l'acronyme ou le nom complet ») : l'en-tête de la colonne des projets dit « Acronyme · titre complet »
+    // (l'acronyme en gras, le titre complet en dessous), dans les deux présentations de l'en-tête (avec ou sans les boutons « Regrouper par ») ; chaque nom dit son sens dans son infobulle.
+    it('l\'en-tête de la colonne des projets dit « Acronyme » (avec les boutons de regroupement, où la place manque) ou « Acronyme · titre complet » (sans) ; les infobulles disent lequel des deux nomme quoi ; l\'en-tête ne grandit pas', async function () {
+      await loadPage(CHAIN());
+      try {
+        const label = () => list().querySelector('.db-colhead .db-lhn');
+        assertTrue(!!label(), 'l\'en-tête nomme la colonne : ' + norm(list().querySelector('.db-colhead').textContent));
+        assertTrue(!!list().querySelector('.db-colhead .db-seg'), 'garde-fou : cette présentation a des boutons de regroupement');
+        assertEqual(norm(label().textContent), 'Acronyme');
+        assertIncludes(label().getAttribute('title'), 'titre complet', 'l\'infobulle dit où est le titre complet');
+        const row = rowOf('ALPHA');
+        assertIncludes(row.querySelector('.db-acr').getAttribute('title'), 'Acronyme : ALPHA');
+        assertIncludes(row.querySelector('.db-cap').getAttribute('title'), 'Titre complet : ALPHA complet');
+        assertEqual(norm(row.querySelector('.db-cap').textContent), 'ALPHA complet', 'le titre complet est celui de la colonne Projet');
+        assertFalse(/^Projet\b/.test(norm(list().querySelector('.db-colhead .db-lhs').textContent)), 'plus d\'en-tête « Projet » tout court');
+      } finally { unload(); }
+      // Sans prolongation ni axe : pas de bouton, la place est là.
+      await loadPage([project(1, 'ALPHA', { Ligne_OPE: ['L', 1], Type_projet: 'Projet' }), project(2, 'BETA', { Ligne_OPE: ['L', 2], Type_projet: 'Projet' })]);
+      try {
+        const head = list().querySelector('.db-colhead .db-lhs');
+        assertFalse(!!head.querySelector('.db-seg'), 'garde-fou : sans bouton de regroupement');
+        assertEqual(norm(head.textContent), 'Programme · Acronyme · titre complet');
+        assertFalse(/^Projet\b/.test(norm(head.textContent)), 'plus d\'en-tête « Projet » tout court');
+      } finally { unload(); }
+    });
+
     it('replié, le dossier montre la date la plus lointaine (celle de sa dernière prolongation) ; déplié, le parent montre la sienne et chaque prolongation la sienne', async function () {
       await loadPage(CHAIN());
       try {

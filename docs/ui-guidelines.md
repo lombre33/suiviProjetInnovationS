@@ -134,6 +134,7 @@ Au 07/12, le même triangle orange désigne **deux choses différentes** sur le 
 - Le vocabulaire est celui d'Antoine : « Import UB Invest » = totaux par OPE ; « Import BO » = détail des dépenses. Pas de mot interne qui ne figure pas à l'écran ailleurs (« famille », « dossier » seulement s'ils sont définis dans une bulle).
 - Pas de phrase qui commence par « Aucun… » dans un état sain si un ✓ suffit.
 - Les explications de colonne Grist (champ Description) passent par `HelpTooltip` : « ? » sur chaque champ qui en a une.
+- **Un nom de projet dit lequel (Antoine, 07/12/2026 : « comme pour les dates »)** : toute colonne, tout champ de recherche, tout lien qui montre le nom d'un projet se nomme « Acronyme » ou « Titre complet », jamais « Projet » tout court. L'acronyme est le défaut partout ; le titre complet se lit dans la fiche ou la ligne grise sous l'acronyme, et côté export UB Invest.
 
 ## 8. Interactions (rappels de l'audit du 10/11)
 
