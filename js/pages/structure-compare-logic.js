@@ -55,6 +55,14 @@
     const { IH, ctx, table, versions } = replayed, draftChoices = (replayed.draft && replayed.draft.decisions) || new Map();
     const renamedTo = new Set((table.renames || []).map(item => item.to)); // programmes de Grist que le brouillon renomme comme l'export
     const compactOf = label => IH.normalize(label).replace(/\s+/g, ''); // sans espaces : « KIC Raw Materials » = « KIC RawMaterials »
+    // Deux noms de programme se ressemblent (casse, espaces, ou l'un contenu dans l'autre en mots entiers : « SPARK » / « SPARK-Bordeaux », « Bordeaux SPARK », « SPARK Bordeaux 2030 »). C'est la seule
+    // porte d'un alignement de programmes (Antoine, 07/12/2026 : « Labcom'UP » et « Attractivité des carrières » n'ont aucun rapport, un projet rapproché ne les relie pas).
+    const wordsOf = label => IH.normalize(label).split(' ').filter(Boolean);
+    const namesRelated = (a, b) => {
+      if (compactOf(a) === compactOf(b)) return !!compactOf(a);
+      const wa = wordsOf(a), wb = wordsOf(b), small = wa.length <= wb.length ? wa : wb, big = wa.length <= wb.length ? wb : wa;
+      return small.length > 0 && small.join('').length >= 4 && small.every(word => big.includes(word));
+    };
     // Les noms que l'export donne à chaque programme, RETENUS (colonne Noms_UB_Invest de Grist, ou posés au brouillon). Une correspondance seulement déduite (« tous les projets retrouvés sont dans ce programme »)
     // n'est écrite nulle part : le nom diffère bel et bien dans Grist, c'est un écart à dire (Renommer / Garder), pas un nom retenu.
     const deducedAliases = new Set(((table.correspondances && table.correspondances.list) || []).filter(m => m.kind === 'prog' && m.source === 'deduit').map(m => `${m.targetId}|${m.n}`));
@@ -128,8 +136,11 @@
         // Une correspondance retenue (colonne Noms_UB_Invest, ou posée au brouillon) dit que l'export nomme ce programme autrement : c'est voulu, pas un écart de nom.
         const alias = !found.exact ? ctx.programmeList.find(p => p.n !== n && (aliasesOfProgramme.get(p.id) || []).includes(n)) || null : null;
         const projectProgramme = node.project ? node.project.programme : '';
-        if (!found.exact && renamedProgramme) node.programmeGap = { kind: 'ecriture', e: node.programme, g: renamedProgramme.from, programmeId: renamedProgramme.id, planned: true }; // « renommer comme l'export » posé au brouillon : à écrire
-        else if (alias) { if (projectProgramme && alias.label !== projectProgramme) node.programmeGap = { kind: 'different', e: alias.label, g: projectProgramme, suggestion: '' }; }
+        // Le programme de Grist qui porte CE NOM d'export (exact, écrit autrement, correspondance retenue, nom proche confirmé) : c'est lui, et lui seul, que la ligne du programme montre à gauche. Le programme
+        // d'un projet rapproché, lui, se dit sur la ligne du projet (« Autre programme »), jamais en le mêlant au nom du programme.
+        node.programmeNamed = found.exact ? found.item.label : '';
+        if (!found.exact && renamedProgramme) { node.programmeNamed = renamedProgramme.from; node.programmeGap = { kind: 'ecriture', e: node.programme, g: renamedProgramme.from, programmeId: renamedProgramme.id, planned: true }; } // « renommer comme l'export » posé au brouillon : à écrire
+        else if (alias) { node.programmeNamed = alias.label; if (projectProgramme && alias.label !== projectProgramme) node.programmeGap = { kind: 'different', e: alias.label, g: projectProgramme, suggestion: '' }; }
         else if (!found.exact) {
           const near = found.suggestion;
           // Le même nom à une espace près (« KIC Raw Materials » / « KIC RawMaterials ») : c'est le même programme, écrit autrement, quand le projet y est déjà.
@@ -138,7 +149,10 @@
           // est dans ce programme : le contrôle a déjà aligné les deux noms, c'est le même cas qu'une écriture différente (suffixe, préfixe, nom proche) : renommer, ou garder le nom de Grist (correspondance retenue).
           // « Inconnu » est réservé à un programme que rien n'aligne.
           const projectProgrammeId = node.status === 'found' && node.project ? programmeIdOfProject(node.project.id) : 0;
-          const aligned = !sameProgramme && projectProgramme && projectProgrammeId && (!near || near.label === projectProgramme);
+          // Jamais par le projet seul (07/12/2026, Antoine : « Labcom'UP » et « Attractivité des carrières » vus comme fusionnés, aucun rapport) : le NOM doit déjà être proche (suffixe, préfixe, nom voisin)
+          // et le projet retrouvé confirme que c'est ce programme ; un projet rapproché à tort ne rapproche jamais deux programmes.
+          const aligned = !sameProgramme && projectProgramme && projectProgrammeId && ((near && near.label === projectProgramme) || namesRelated(node.programme, projectProgramme));
+          node.programmeNamed = sameProgramme ? near.label : (aligned ? projectProgramme : '');
           node.programmeGap = sameProgramme
             ? { kind: 'ecriture', e: node.programme, g: near.label, programmeId: near.id, planned: false, keep: true }
             : (aligned ? { kind: 'ecriture', e: node.programme, g: projectProgramme, programmeId: projectProgrammeId, planned: false, keep: true, alignedBy: 'projet' }
@@ -149,7 +163,7 @@
         // ponctuation ne comptent pas), mais le nom de Grist n'est pas celui de l'export. Un écart se dit toujours : constat + correctif (renommer le programme de Grist comme l'export).
         else if (found.exact && found.item.label !== node.programme) node.programmeGap = { kind: 'ecriture', e: node.programme, g: found.item.label, programmeId: found.item.id, planned: !!renamedProgramme };
         node.programmeKnown = !!found.exact || !!alias;
-      } else node.programmeKnown = true;
+      } else { node.programmeKnown = true; node.programmeNamed = ''; }
       // Financements : une entrée par N° OPE de l'export, ses lignes (financeur × ligne budgétaire) dedans.
       entry.opes.forEach((ope, index) => {
         const line = row.lines.find(item => item.key === ope.key) || row.lines[index] || null;
@@ -211,10 +225,14 @@
       const tally = new Map();
       list.forEach(node => tally.set(node.programmeGap.programmeId, (tally.get(node.programmeGap.programmeId) || 0) + 1));
       const winner = Array.from(tally).sort((a, b) => (b[1] - a[1]) || (a[0] - b[0]))[0][0], win = list.find(node => node.programmeGap.programmeId === winner).programmeGap;
-      list.forEach(node => { if (node.programmeGap.programmeId !== winner) node.programmeGap = { kind: 'different', e: win.g, g: node.programmeGap.g, suggestion: '' }; });
+      list.forEach(node => { node.programmeNamed = win.g; if (node.programmeGap.programmeId !== winner) node.programmeGap = { kind: 'different', e: win.g, g: node.programmeGap.g, suggestion: '' }; });
       nodes.forEach(node => {
         const gap = node.programmeGap;
-        if (gap && gap.kind === 'inconnu' && IH.normalize(node.programme) === k && (!gap.suggestion || gap.suggestion === win.g)) node.programmeGap = { kind: 'ecriture', e: node.programme, g: win.g, programmeId: win.programmeId, planned: false, keep: true, alignedBy: 'groupe' };
+        if (gap && gap.kind === 'inconnu' && IH.normalize(node.programme) === k && (!gap.suggestion || gap.suggestion === win.g)) {
+          // Le programme du groupe est celui de l'export ; un dossier retrouvé dans un AUTRE programme de Grist (sans rapport de nom) n'est pas « écrit autrement » : son projet est à mettre dans le bon programme.
+          node.programmeNamed = win.g;
+          node.programmeGap = gap.g && gap.g !== win.g ? { kind: 'different', e: win.g, g: gap.g, suggestion: '' } : { kind: 'ecriture', e: node.programme, g: win.g, programmeId: win.programmeId, planned: false, keep: true, alignedBy: 'groupe' };
+        }
       });
     });
 
@@ -241,7 +259,7 @@
       if (node.status === 'missing') {
         // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
         if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée.');
-        else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', 'Créer le projet', { mode: 'new' })], node.planned === 'chosen' ? 'Création prévue : le projet sera créé à « Écrire »' : '');
+        else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', 'Créer le projet', { mode: 'new' })], node.planned === 'chosen' ? 'Création prévue : le projet sera créé' : '');
       }
       else if (node.status === 'probable' && node.claimedBy) add('projet', 'choice', `« ${name} » est déjà pris par « ${node.claimedBy} » : le garder, en choisir un autre ou créer`, 'Dans l\'import : « Autre projet… » ou « Nouveau projet ». Rien n\'est repris en silence : un projet de Grist retrouvé par un dossier ne va à un autre qu\'après confirmation.', '',
         [decide('create', 'Créer le projet', { mode: 'new' })].concat(node.candidates.slice(0, 3).map(item => decide(Number(item.id) === Number(node.project.id) ? 'confirm' : 'pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true }))));
@@ -273,7 +291,7 @@
         renameFix(gap.g, gap.e, gap.programmeId, gap.planned, gap.keep
           ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
           : 'Même programme, seule l\'écriture diffère (majuscules, accents…). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; ne rien faire est possible : rien n\'est faux dans les données.', !!gap.keep);
-      } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire à « Écrire »` : '');
+      } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire` : '');
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
         const wait = matched ? '' : ' (une fois le projet rapproché)';
@@ -283,7 +301,7 @@
         else if (ope.state === 'autre') {
           const owner = ope.grist && ope.grist.holders.length ? ope.grist.holders.join(', ') : 'l\'autre projet';
           const acts = ope.conflict ? [{ act: 'move', label: 'Déplacer ici', change: { type: 'edit', id: ope.conflict.id, value: 'move' } }, { act: 'keep', label: 'Garder aux deux', change: { type: 'edit', id: ope.conflict.id, value: 'keep' } }] : [];
-          add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${owner}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code, acts, ope.conflict && ope.conflict.resolved ? (ope.conflict.move ? `${ope.code} sera déplacée ici à « Écrire »` : `${ope.code} gardée aux deux projets`) : '');
+          add('ope', 'choice', `Déplacer ${ope.code} ici, ou la laisser chez ${owner}`, 'Dans l\'import : « Déplacer ici » (retire l\'OPE de l\'autre projet) ou la garder aux deux.', ope.code, acts, ope.conflict && ope.conflict.resolved ? (ope.conflict.move ? `${ope.code} sera déplacée ici` : `${ope.code} gardée aux deux projets`) : '');
         }
         ope.lines.filter(line => line.state === 'financeur').forEach(line => add('financeur', 'auto', `Noter ${line.financeur} comme bailleur de ${ope.code}`, `« Écrire » dans l'import l'ajoute au bailleur de la ligne OPE${wait}.`, ope.code));
         if (ope.extraFinanceurs.length) {
@@ -300,7 +318,7 @@
         // Deux boutons, que la review de l'import propose déjà l'OPE ou non (07/12/2026, Antoine : « pourquoi à la main et pas un bouton ici ? ») : le choix se pose au brouillon, « Écrire » retire l'OPE de
         // ce projet (valeur d'avant gardée, annulable avec le lot ; la ligne OPE n'est pas supprimée). Seule une colonne en formule empêche le retrait : seul cas « à la main ».
         const acts = item.blocked ? [] : [{ act: 'remove', label: 'Retirer de ce projet', change: { type: 'edit', id: key, value: 'remove' } }, { act: 'keep', label: 'Elle est bien ici', change: { type: 'edit', id: key, value: 'keep' } }];
-        const done = item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet à « Écrire »` : `${item.code} confirmée dans ce projet`) : '';
+        const done = item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet` : `${item.code} confirmée dans ce projet`) : '';
         add('extra', item.blocked ? 'manual' : 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`,
           item.blocked ? `La colonne ${item.blocked} de Projets est une formule : le retrait ne peut pas s'écrire, à faire à la main dans Grist.` : 'Le choix se pose au brouillon de l\'import : « Écrire » retire l\'OPE de ce projet (annulable avec le lot) ; la ligne OPE n\'est pas supprimée.',
           item.code, acts, done);
@@ -367,7 +385,7 @@
         // Le « ≠ » de la ligne du programme n'existe que s'il y a un écart à dire : un nom inconnu de Grist, ou au moins un dossier avec son écart de programme.
         mismatch: !!gap || list.some(node => node.programmeGap),
         spelling: spelling ? { e: spelling.programmeGap.e, g: spelling.programmeGap.g, planned: !!spelling.programmeGap.planned } : null, programmeFix,
-        gristProgrammes: unique(list.map(node => (node.project ? node.project.programme : '')).filter(Boolean)),
+        gristProgrammes: unique(list.map(node => node.programmeNamed || '').filter(Boolean)),
         counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, todo: list.filter(node => node.flags.has('todo')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
       };
     }).sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name, 'fr'));

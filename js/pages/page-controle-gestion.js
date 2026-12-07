@@ -358,12 +358,14 @@
     fixes.forEach((fix, i) => { if (!used.has(i)) rows.push({ tone: 'warn', html: `<b>${esc(fix.label)}</b>`, gap: fix.gap, code: fix.code, fix }); });
     return rows;
   }
+  const writeButton = key => `<button type="button" class="cg-act is-main" data-cg-write="${esc(key)}" title="Ouvre le récapitulatif « Écrire dans Grist » : tu relis, tu valides, ça part">Écrire maintenant</button>`;
   function fixCellHtml(node, fix, index) {
     if (!fix) return '';
     const [word, help] = FIX_TONE[fix.tone];
     const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join('');
     // Avec des boutons, ce sont eux le correctif ; sans bouton, le libellé dit quoi faire ; posé au brouillon, on dit ce qui est prévu.
-    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
+    // Posé au brouillon : « Écrire maintenant » juste à côté (Antoine, 07/12/2026 : « me laisse pas dans une impasse ») ; il rouvre la fenêtre de confirmation de l'import.
+    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>${writeButton(node.key)}` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
     return `<span class="cg-fx is-${fix.tone}" title="${esc(`${help}. ${fix.how}`)}">${esc(word)}</span>${what}`;
   }
   function sWhyRowHtml(node) {
@@ -472,7 +474,7 @@
       const glyphKind = !group.name ? 'mute' : (group.mismatch ? 'diff' : (same ? 'ok' : 'mute'));
       const glyphHint = !group.name ? 'Pas de programme dans l\'export' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
       const pf = group.programmeFix;
-      const fixCell = !pf ? '' : (pf.done ? `<span class="cg-fdone cg-pfd" title="${esc(pf.done)}">✓ Posé, à écrire</span>`
+      const fixCell = !pf ? '' : (pf.done ? `<span class="cg-fdone cg-pfd" title="${esc(pf.done)}">✓ Posé</span>${writeButton(pf.key)}`
         : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join(''));
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       // Une seule ligne, jamais plus haute : le nom, ses pastilles et ses comptes se raccourcissent (points de suspension, le titre dit tout) AVANT que le bouton ne soit coupé.
@@ -495,15 +497,16 @@
   function parkImport() { mountToken += 1; const page = IH(); if (page && page.releaseEmbed) page.releaseEmbed(); } // une ligne encore en cours de lecture n'est plus attendue
   function mountImport() {
     const key = state.sEmbed, page = IH(), root = $('cg-root');
-    if (!key || state.view !== 'structure' || !page || !page.embedRow || !root) return;
+    if (!key || state.view !== 'structure' || !page || !page.embedRow || !root) return Promise.resolve(false);
     const slot = Array.from(root.querySelectorAll('[data-cg-embed]')).find(el => el.getAttribute('data-cg-embed') === key);
-    if (!slot) return;
+    if (!slot) return Promise.resolve(false);
     const token = mountToken += 1, wait = slot.querySelector('.cg-embed-wait'), node = findNode(structureModel(), key);
     const fail = text => { if (wait && wait.isConnected) wait.textContent = text; };
-    page.embedRow(slot, key, { label: node ? node.name : key, onChange: refreshAfterImport, stillWanted: () => token === mountToken && slot.isConnected }).then(ok => {
-      if (token !== mountToken) return;
+    return page.embedRow(slot, key, { label: node ? node.name : key, onChange: refreshAfterImport, stillWanted: () => token === mountToken && slot.isConnected }).then(ok => {
+      if (token !== mountToken) return false;
       if (ok) { if (wait) wait.remove(); } else fail('Ce dossier n\'est pas (ou plus) dans le tableau de l\'import.');
-    }).catch(err => { console.warn('Structure UB Invest : ligne d\'import non affichée :', err); fail('Le tableau d\'import n\'a pas pu s\'afficher ici : ouvre le dossier dans l\'import.'); });
+      return !!ok;
+    }).catch(err => { console.warn('Structure UB Invest : ligne d\'import non affichée :', err); fail('Le tableau d\'import n\'a pas pu s\'afficher ici : ouvre le dossier dans l\'import.'); return false; });
   }
   // Un choix ou une écriture dans la ligne d'import : la comparaison est recalculée (cartes, tableau, bande), la ligne d'import revient à sa place.
   function refreshAfterImport() {
@@ -566,7 +569,33 @@
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
     if (!placed) { button.disabled = false; button.textContent = 'Non posé : à faire dans l\'import'; button.title = 'Le choix n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.'; return; }
     state.structure = null;
-    render();
+    // Le choix est au brouillon : la fenêtre « Écrire » s'ouvre tout de suite (Antoine, 07/12/2026 : « propose-le moi directement, je relis et pouf ça part »). « Retour » le laisse au brouillon,
+    // et le correctif porte « Écrire maintenant ».
+    await askWrite(node, true);
+  }
+  // Ouvre la fenêtre « Écrire dans Grist » de l'import pour ce dossier. Elle vit dans la ligne d'import du dossier : programme et dossier dépliés, ligne d'import affichée, puis la fenêtre. Si l'écran filtré
+  // cache le dossier, la fenêtre s'ouvre dans l'import lui-même (même fenêtre, même brouillon).
+  async function askWrite(node, redraw) {
+    const page = IH();
+    if (!page || !page.openWriteConfirm || !node) return { ok: false, reason: 'L\'import n\'est pas disponible ici.' };
+    const hostOf = () => Array.from(($('cg-root') || document).querySelectorAll('[data-cg-embed]')).find(el => el.getAttribute('data-cg-embed') === node.key);
+    let shown = !redraw && state.sEmbed === node.key && !!hostOf() && !!hostOf().querySelector('#ih-root');
+    if (!shown) {
+      setPgOpen(node.programme || '', true); state.sOpen.add(node.key); state.sEmbed = node.key;
+      parkImport(); renderPage();
+      shown = await mountImport();
+    }
+    if (!shown) { await page.openOnDossier([node.key], { label: node.name, back: () => open(), backLabel: 'Contrôle de gestion' }); }
+    return page.openWriteConfirm();
+  }
+  async function writeNow(button) {
+    const key = button.getAttribute('data-cg-write'), node = findNode(structureModel(), key);
+    button.disabled = true;
+    const outcome = await askWrite(node);
+    const again = Array.from($('cg-root') ? $('cg-root').querySelectorAll('[data-cg-write]') : []).find(el => el.getAttribute('data-cg-write') === key);
+    if (!again) return;
+    again.disabled = false;
+    if (!outcome.ok) { again.textContent = 'À régler d\'abord'; again.title = outcome.reason; }
   }
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).
   let awaitingTables = null;
@@ -664,7 +693,7 @@
   }
   function onClick(event) {
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-spg],[data-cg-spall]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
@@ -674,6 +703,7 @@
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);
+    else if (target.hasAttribute('data-cg-write')) writeNow(target);
     else if (target.hasAttribute('data-cg-srow')) toggleStructureRow(target);
     else if (target.hasAttribute('data-cg-ub-toggle')) setUbOpen(!state.ubOpen, true);
     else if (target.hasAttribute('data-cg-ub-close')) setUbOpen(false, true);
