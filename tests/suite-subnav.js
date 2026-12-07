@@ -59,6 +59,8 @@
       assertTrue(!!bar(), 'bande présente');
       assertDeepEqual(tabs().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg', 'ope']);
       assertDeepEqual(tabs().map(button => button.textContent.trim()), ['Dashboard', 'Import UB Invest', 'Contrôle de gestion', 'OPE']);
+      assertEqual(byId('btn-dashboard').textContent.trim(), 'Finance', 'l\'onglet principal s\'appelle Finance ; « Dashboard » est une page de Finance, à l\'entrée de la bande');
+      assertIncludes(document.querySelector('#subnav .subnav-tabs').getAttribute('aria-label'), 'Finance');
       assertIncludes(tab('import').title, 'Alt+Maj+I'); assertIncludes(tab('cg').title, 'Alt+Maj+G');
       assertTrue(tabs().every(button => button.tagName === 'BUTTON'), 'de vrais boutons : Tab et Entrée marchent');
       assertEqual(document.querySelectorAll('.nav-btn[data-view="view-import-historique"], .nav-btn[data-view="view-controle-gestion"]').length, 0, 'les deux pages ne sont pas des onglets de l\'en-tête');

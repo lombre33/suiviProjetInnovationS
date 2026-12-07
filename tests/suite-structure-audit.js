@@ -1,5 +1,5 @@
 /**
- * Non-regression suite: mesure de la structure de Projets (js/core/structure-audit.js, onglet « Structure » du panneau Alt+Maj+D) — demande d'Antoine
+ * Non-regression suite: mesure de la structure de Projets (js/core/structure-audit.js, moteur de lecture seule) — demande d'Antoine
  * du 07/12/2026 (point 13) : savoir, dans son vrai document, ce qui n'est pas encore proprement stocké dans la table Projets (parent non rempli,
  * homonymes que rien ne relie, dates et bailleurs qui se contredisent…), sans jamais rien écrire ni afficher une personne.
  */
@@ -7,8 +7,6 @@
   'use strict';
 
   const SA = () => window.StructureAudit;
-  const PT = () => window.PerfTrace;
-  const panelText = () => { const el = document.querySelector('.perf-panel textarea'); return el ? el.value : null; };
   async function ensure() {
     if (window.StructureAudit) return;
     await new Promise((resolve, reject) => {
@@ -375,7 +373,7 @@
     });
   });
 
-  describe('Mesure de la structure — lecture du document et panneau Alt+Maj+D', function () {
+  describe('Mesure de la structure — lecture du document', function () {
     function installDocument() {
       const meta = META();
       window.__mockSetTable('_grist_Tables', meta.tables);
@@ -385,31 +383,6 @@
       window.__mockSetTable('Programmes', PROGRAMMES());
       window.__mockSetTable('Grands_Programmes', GRANDS());
     }
-
-    it('le bouton « Mesurer Projets » charge le module à la demande, mesure, ouvre l\'onglet Structure et n\'écrit rien', async function () {
-      await ensure();
-      installDocument();
-      window.StructureAudit = undefined; window.ColumnAudit = undefined; // le widget ne les charge jamais au démarrage : c'est le bouton qui va les chercher
-      PT().structureAuditUrl = '../js/core/structure-audit.js';
-      PT().columnAuditUrl = '../js/core/column-audit.js';
-      try {
-        window.__TEST_CALLS__.length = 0;
-        PT().open({ tab: 'structure' });
-        assertTrue(panelText().includes('Mesurer Projets'), 'invite à lancer la mesure avant toute lecture');
-        const button = document.querySelector('[data-perf-columns]');
-        assertEqual(button.textContent, 'Mesurer Projets');
-        button.click();
-        try { await waitFor(() => /Structure de Projets — mesure/.test(panelText() || ''), 'rapport affiché'); }
-        catch (err) { throw new Error(`${err.message} — état : « ${(document.querySelector('.perf-panel-status') || {}).textContent} »`); }
-        const text = panelText();
-        assertTrue(text.includes('16 lignes de Projets lues'), text.slice(0, 300));
-        assertTrue(text.includes('Lignes de même nom que rien ne relie : 1 / 2'), 'mesure faite sur le document lu');
-        assertTrue(!!window.StructureAudit && !!window.ColumnAudit, 'les deux modules sont chargés par le bouton');
-        assertTrue(document.querySelector('[data-perf-tab="structure"]').classList.contains('is-on'), 'l\'onglet Structure est ouvert à la fin de la mesure');
-        const writes = window.__TEST_CALLS__.filter(call => /Update|Add|Remove|Rename|Modify|BulkAdd/.test(JSON.stringify(call)));
-        assertEqual(writes.length, 0, 'lecture seule : aucune action d\'écriture');
-      } finally { PT().close(); }
-    });
 
     it('une table illisible n\'empêche pas la mesure : Lignes_OPE absente = mesures « non mesurables »', async function () {
       await ensure();
@@ -476,16 +449,6 @@
         assertTrue(item(result, 'dup-columns').note.includes('illisibles : Notifications'), item(result, 'dup-columns').note);
         assertEqual(item(result, 'homonyms-unlinked').count, 1, 'les autres mesures continuent');
       } finally { docApi.fetchTable = original; }
-    });
-
-    it('« Copier » reprend la structure dans le rapport complet une fois mesurée', async function () {
-      await ensure();
-      installDocument();
-      await SA().measure();
-      assertTrue(PT().report().includes('Structure de Projets — mesure'));
-      assertTrue(PT().report('structure').includes('LIEN ENTRE LIGNES'));
-      SA()._reset();
-      assertFalse(PT().report().includes('Structure de Projets — mesure'), 'rien tant que rien n\'est mesuré');
     });
   });
 })();

@@ -26,6 +26,8 @@
 .opg-rw:last-child { border-bottom:0; }
 .opg-rw:hover { background:#f9fafc; }
 .opg-code { display:inline-flex; align-items:center; min-width:0; }
+/* Un N° OPE long sans espace (« OPE-2026-ProspectivepartenarialLabComUp ») se coupe dans le mot au lieu de déborder sur la colonne du projet. */
+.opg-code .opg-lk { min-width:0; overflow-wrap:anywhere; }
 .opg-code .ope-ty { margin-right:4px; }
 .opg-unt { color:var(--text-faint); }
 .opg-lk { appearance:none; padding:0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }

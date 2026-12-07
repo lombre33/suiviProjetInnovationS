@@ -10,7 +10,7 @@ C'est du HTML, du CSS et du JavaScript sans framework ni étape de compilation :
 
 | Page | À quoi elle sert |
 |---|---|
-| **Dashboard** | Montants des financements, consommé (CP / AE) par année, programme et bailleur ; alertes d'échéance, contrôle de gestion par OPE. |
+| **Finance** | Quatre pages, choisies dans la bande sous l'en-tête : **Dashboard** (montants des financements, consommé (CP / AE) par année, programme et bailleur ; alertes d'échéance), **Import UB Invest**, **Contrôle de gestion** (écarts par OPE, structure d'UB Invest comparée au Dashboard) et **OPE**. |
 | **Projets** | Tableau Kanban des projets par statut, fiche projet en 5 onglets (général, porteurs, dates et OPE, budget, conventions). |
 | **Administratif** | Notifications et conventions de chaque projet, démarches, rédaction de la notification (Publipostage+ imbriqué). |
 | **Installation des fonds** | Lignes OPE par projet, installation des fonds par lieu (DIESE / autre). |

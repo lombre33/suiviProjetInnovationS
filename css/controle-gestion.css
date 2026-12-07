@@ -1,5 +1,7 @@
-/* Page Contrôle de gestion (04/12/2026, maquette validée par Antoine). Classes préfixées « cg- » ; jetons de style.css. Page cachée : Alt+Maj+G, ou le lien de l'onglet Écarts des alertes. */
-#view-controle-gestion { --cg-proj:#6d4fc2; --cg-proj-soft:#efe9fb; --cg-proj-edge:#d6c9f3; }
+/* Page Contrôle de gestion (04/12/2026, maquette validée par Antoine). Classes préfixées « cg- » ; jetons de style.css. Page cachée : Alt+Maj+G, ou le lien de l'onglet Écarts des alertes.
+   CODE COULEUR UNIQUE (Antoine, 07/12/2026) : ORANGE (--warning) = souci, BLEU (--accent) = modification, GRIS ou BLANC = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d'italique ; une couleur ne dit jamais
+   l'état seule (un mot l'accompagne). Test : « Contrôle de gestion : code couleur » (suite-structure-compare.js). */
+#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); }
 .cg-root { display:flex; flex-direction:column; gap:16px; }
 
 /* Bandeau : retour, titre, financeur, recherche (une seule ligne) */
@@ -41,14 +43,14 @@
 .cg-pill { display:inline-flex; align-items:center; align-self:flex-start; height:19px; padding:0 8px; border-radius:999px; border:1px solid transparent; font-size:10.5px; font-weight:700; white-space:nowrap; }
 .cg-pill.is-p { background:var(--cg-proj-soft); color:var(--cg-proj); border-color:var(--cg-proj-edge); }
 .cg-pill.is-o { background:var(--accent-soft); color:var(--accent-hover); border-color:var(--accent-soft-border); }
-.cg-pill.is-d { background:var(--success-soft); color:var(--success-text); border-color:var(--success-soft-border); }
+.cg-pill.is-d { background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border-strong); }
 
 /* Totaux d'UB Invest saisis : bouton dans l'en-tête du groupe « Attribué » (sans ajouter de ligne), bulle posée par-dessus la page */
 .cg-grp-h { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
 .cg-grp-h > b { min-width:0; }
 .cg-grp-h .cg-ubbtn { flex:none; appearance:none; height:19px; margin:-3px 0; padding:0 9px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--surface); font:inherit; font-size:11px; font-weight:700; color:var(--accent-hover); cursor:pointer; white-space:nowrap; }
 .cg-ubbtn:hover, .cg-ubbtn[aria-expanded="true"] { border-color:var(--accent); }
-.cg-ubbtn.is-ok { color:var(--success-text); border-color:var(--success-soft-border); background:var(--success-soft); }
+.cg-ubbtn.is-ok { color:var(--text-muted); border-color:var(--border-strong); background:var(--surface-sunken); }
 .cg-ubbtn.is-diff { color:var(--warning); border-color:var(--warning-soft-border); background:var(--warning-soft); }
 .cg-ub { position:absolute; z-index:20; top:calc(100% + 6px); left:0; width:min(700px, 100%); box-sizing:border-box; padding:12px 14px 10px; border:1px solid var(--border-strong); border-radius:12px; background:var(--surface); box-shadow:0 10px 30px rgba(15,27,51,.18); }
 .cg-ub-h { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin-bottom:8px; }
@@ -60,7 +62,7 @@
 .cg-ubin { box-sizing:border-box; width:100%; min-width:120px; height:28px; padding:0 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; text-align:right; font-variant-numeric:tabular-nums; }
 .cg-ubin:focus { outline:2px solid var(--accent); outline-offset:1px; }
 .cg-ubin:disabled { background:var(--surface-sunken); color:var(--text-muted); }
-.cg-ubin.is-bad { border-color:var(--danger); background:var(--danger-soft); }
+.cg-ubin.is-bad { border-color:var(--warning); background:var(--warning-soft); }
 
 /* Compteurs par cas */
 .cg-fam { display:grid; grid-template-columns:3fr 4fr 3fr; gap:10px; }
@@ -74,12 +76,12 @@
 .cg-cnt[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-hover); }
 .cg-num { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--surface); border:1px solid var(--border-strong); font-size:11px; font-weight:800; }
 .cg-cnt b { font-weight:800; font-variant-numeric:tabular-nums; }
-.cg-cnt.is-bad b { color:var(--danger); } .cg-cnt.is-warn b { color:var(--warning); } .cg-cnt.is-info b { color:var(--text-muted); } .cg-cnt.is-zero b { color:var(--success-text); }
+.cg-cnt.is-bad b { color:var(--warning); } .cg-cnt.is-warn b { color:var(--warning); } .cg-cnt.is-info b { color:var(--text-muted); } .cg-cnt.is-zero b { color:var(--text-muted); }
 .cg-bar { display:flex; height:22px; overflow:hidden; border:1px solid var(--border-strong); border-radius:7px; }
 .cg-bar span { display:block; min-width:3px; }
-.cg-bar .is-s1 { background:var(--accent); } .cg-bar .is-s2 { background:var(--cg-proj); opacity:.8; } .cg-bar .is-s3 { background:var(--text-faint); opacity:.7; }
+.cg-bar .is-s1 { background:var(--accent); } .cg-bar .is-s2 { background:var(--text-muted); opacity:.8; } .cg-bar .is-s3 { background:var(--border-strong); }
 .cg-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11.5px; color:var(--text-muted); }
-.cg-legend i { display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:3px; }
+.cg-legend i { font-style:normal; display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:3px; }
 .cg-legend b { color:var(--text); font-variant-numeric:tabular-nums; }
 
 /* Tableau par N° OPE */
@@ -108,12 +110,12 @@
 .cg-proj small { display:block; color:var(--text-muted); font-size:11.5px; }
 .cg-none { color:var(--text-faint); }
 .cg-ecart { font-weight:800; }
-.cg-ecart.is-diff { color:var(--warning); } .cg-ecart.is-ok { color:var(--success-text); font-weight:700; }
+.cg-ecart.is-diff { color:var(--warning); } .cg-ecart.is-ok { color:var(--text-muted); font-weight:700; }
 .cg-cases { display:flex; flex-wrap:wrap; gap:4px; }
 .cg-cb { display:inline-grid; place-items:center; width:22px; height:22px; border:1px solid var(--warning-soft-border); border-radius:50%; background:var(--warning-soft); color:var(--warning); font-size:11px; font-weight:800; }
-.cg-cb.is-bad { border-color:var(--danger-soft-border); background:var(--danger-soft); color:var(--danger); }
+.cg-cb.is-bad { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
 .cg-cb.is-info { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
-.cg-okmark { font-size:12px; font-weight:700; color:var(--success-text); }
+.cg-okmark { font-size:12px; font-weight:700; color:var(--text-muted); }
 .cg-tbl tr.cg-det td { padding:0 10px 12px 34px; background:var(--surface-sunken); }
 .cg-tbl tr.cg-det[hidden] { display:none; }
 .cg-dgrid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.35fr); gap:14px; padding-top:4px; }
@@ -140,7 +142,7 @@
 
 /* Vue « Structure UB Invest » (04/12/2026) : l'arbre Programme > Projet > Financements de l'export, comparé au Dashboard. Mêmes cartes, mêmes lignes dépliantes que la vue Montants. */
 .cg-pill.is-w { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
-.cg-pill.is-b { background:var(--danger-soft); color:var(--danger); border-color:var(--danger-soft-border); }
+.cg-pill.is-b { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
 .cg-tbl tr.cg-prog td { padding:7px 10px; border-bottom:1px solid var(--border-strong); background:var(--surface-sunken); font-size:12.5px; }
 .cg-tbl tr.cg-prog b { font-size:13px; }
 .cg-tbl tr.cg-prog { cursor:pointer; }
@@ -162,16 +164,15 @@
 .cg-split tbody.cg-st { border-top:0; }
 .cg-split tr.cg-main:hover td.cg-mid, .cg-split tr.cg-main[aria-expanded="true"] td.cg-mid { background:var(--surface-sunken); }
 .cg-gl { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; font-size:12px; font-weight:800; line-height:1; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-muted); }
-.cg-gl.is-ok { border-color:var(--success-soft-border); background:var(--success-soft); color:var(--success-text); }
+.cg-gl.is-ok { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
 .cg-gl.is-warn { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
-.cg-gl.is-bad { border-color:var(--danger-soft-border); background:var(--danger-soft); color:var(--danger); }
+.cg-gl.is-bad { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
 .cg-split tr.cg-sd > td { padding:7px 10px; background:var(--surface-sunken); border-bottom:1px solid var(--border); font-size:12.5px; }
 .cg-split tr.cg-sd td.cg-mid { background:var(--surface-sunken); }
 .cg-split tr.cg-sd td.is-sub b { font-weight:700; }
 .cg-split tr.cg-sw > td { padding:8px 12px 10px 34px; }
-.cg-split tr.cg-sd.is-extra td.cg-lc { font-style:italic; }
-.cg-split td.is-flag { color:var(--danger); }
-.cg-miss { color:var(--danger); font-weight:700; font-size:12px; }
+.cg-split td.is-flag { color:var(--warning); }
+.cg-miss { color:var(--warning); font-weight:700; font-size:12px; }
 .cg-miss.is-soft { color:var(--warning); }
 small.cg-miss { display:block; }
 /* La bande d'un projet déplié : deux cartes blanches (écarts + correctifs, puis « Dans l'import »), sur le fond du détail. Une grille à trois colonnes (pastille, écart, correctif) : tout s'aligne d'une ligne à l'autre.
@@ -189,7 +190,7 @@ small.cg-miss { display:block; }
 .cg-flabel { font-size:13px; font-weight:600; }
 .cg-fdone { font-size:13px; font-weight:700; color:var(--accent-hover); }
 .cg-fx { flex:none; box-sizing:border-box; width:112px; text-align:center; padding:0 8px; border-radius:999px; border:1px solid var(--border-strong); font-size:11px; font-weight:800; line-height:20px; white-space:nowrap; }
-.cg-fx.is-auto { background:var(--success-soft); color:var(--success-text); border-color:var(--success-soft-border); }
+.cg-fx.is-auto { background:var(--accent-soft); color:var(--accent-hover); border-color:var(--accent-soft-border); }
 .cg-fx.is-choice { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
 .cg-fx.is-manual { background:var(--surface); color:var(--text-muted); }
 .cg-fx.is-done { background:var(--accent-soft); color:var(--accent-hover); border-color:var(--accent); }
@@ -205,6 +206,6 @@ small.cg-miss { display:block; }
 .cg-embed { margin:0 -16px; padding:8px; border-top:1px solid var(--border); background:var(--surface-sunken); border-radius:0 0 12px 12px; }
 .cg-embed-wait { margin:0; font-size:12px; color:var(--text-muted); }
 .cg-todo { display:inline-flex; align-items:center; flex:none; padding:0; border:0; background:none; color:var(--warning); line-height:0; cursor:pointer; }
-.cg-todo:hover, .cg-todo:focus-visible { color:var(--danger); }
+.cg-todo:hover, .cg-todo:focus-visible { color:var(--warning); filter:brightness(.8); }
 .cg-tbl table.cg-extra { min-width:640px; font-size:13px; }
 .cg-tbl table.cg-extra td.is-r { white-space:nowrap; }
