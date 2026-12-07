@@ -792,6 +792,28 @@
         unloadPage();
       });
 
+      it('« Ouvrir dans l\'import » : l\'import s\'ouvre sur ce dossier seul, « ← Contrôle de gestion » y ramène, « Tout afficher » rend tout le tableau', async function () {
+        await loadPage();
+        const page = window.ImportHistoriquePage;
+        let back = 0;
+        const ok = await page.openOnDossier(['projet beta'], { label: 'Projet Beta', back: () => { back += 1; }, backLabel: 'Contrôle de gestion' });
+        assertEqual(ok, true);
+        const root = byId('ih-root');
+        assertDeepEqual(Array.from(root.querySelectorAll('tr.ih-tr')).map(tr => tr.getAttribute('data-ih-entry')), ['projet beta'], 'une seule ligne');
+        assertEqual(norm(byId('ih-back').textContent), '← Contrôle de gestion');
+        assertIncludes(norm(root.querySelector('.ih-dossier').textContent), 'Dossier « Projet Beta »');
+        click(root.querySelector('.ih-dossier [data-ih-clear-filters]'));
+        assertTrue(byId('ih-root').querySelectorAll('tr.ih-tr').length > 1, 'tout le tableau');
+        assertEqual(page.state.dossier, null);
+        assertEqual(norm(byId('ih-back').textContent), '← Dashboard', 'sans dossier, le retour habituel');
+        await page.openOnDossier(['projet beta'], { label: 'Projet Beta', back: () => { back += 1; }, backLabel: 'Contrôle de gestion' });
+        click(byId('ih-back'));
+        assertEqual(back, 1, 'le retour rappelle le contrôle de gestion');
+        assertEqual(page.state.dossier, null);
+        assertEqual(await page.openOnDossier(['dossier inconnu'], { label: 'x' }), false, 'dossier absent du tableau : rien n\'est filtré');
+        unloadPage();
+      });
+
       it('ouvrir l\'import (menu, Alt+Maj+I, « Ouvrir dans l\'import ») rend la ligne à sa vue et affiche de nouveau tout le tableau', async function () {
         await loadPage(undefined, { embed: true });
         toStructureOpen();
@@ -815,7 +837,7 @@
       assertIncludes(norm(row.children[6].textContent), 'OK');
       click(row);
       const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] tr.cg-sd'));
-      assertIncludes(norm(rows[0].textContent), 'Aucun écart pour ce projet');
+      assertIncludes(norm(rows[0].textContent), 'Aucun écart avec UB Invest');
       assertEqual(norm(rows[1].querySelector('.cg-mid').textContent), '✓');
       unloadPage();
     });
