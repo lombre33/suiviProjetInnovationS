@@ -554,5 +554,32 @@
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
     });
+
+    it('« Pas un doublon » dans le détail de la ligne : la pastille disparaît du contrôle sans ouvrir la fenêtre, le choix est retenu (historique, « écarté ») et se défait avec Ctrl+Z', async function () {
+      window.DuplicatesUI._reset();
+      schemaOf(withTwin());
+      await loadPage({ Projets: withTwin(), Notifications: [], Historique_Suppressions: [] });
+      schemaOf(withTwin());
+      window.DuplicatesUI._reset();
+      try {
+        CG().refresh();
+        await waitFor(() => !!rowOfOpe('OPE-A') && !!rowOfOpe('OPE-A').querySelector('.dup-flag'), 'pastille « Doublon » sur la ligne OPE-A');
+        byId('view-controle-gestion').classList.remove('hidden'); // la page est à l'écran : c'est elle qui se redessine quand les doublons changent
+        const row = rowOfOpe('OPE-A');
+        click(row);
+        const dismiss = row.nextElementSibling.querySelector('[data-dup-dismiss]');
+        assertTrue(!!dismiss && norm(dismiss.textContent) === 'Pas un doublon', 'le bouton est dans le détail, à côté de « Fusionner… »');
+        click(dismiss);
+        await waitFor(() => !!rowOfOpe('OPE-A') && !rowOfOpe('OPE-A').querySelector('.dup-flag'), 'la pastille disparaît');
+        assertEqual(document.querySelector('#dup-layer .dup-dlg'), null, 'aucune fenêtre');
+        const history = await window.grist.docApi.fetchTable('Historique_Suppressions');
+        assertEqual(history.Motif.join(','), 'écarté');
+        assertEqual(JSON.parse(history.Modifs[0]).ids.slice().sort((a, b) => a - b).join(','), '1,11', 'pour ce groupe de lignes');
+        assertFalse(!!(rowOfOpe('OPE-A').nextElementSibling && rowOfOpe('OPE-A').nextElementSibling.querySelector('[data-dup-open]')), 'plus de « Fusionner… »');
+        if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+        await waitFor(() => !!rowOfOpe('OPE-A') && !!rowOfOpe('OPE-A').querySelector('.dup-flag'), 'Ctrl+Z ramène la pastille');
+      } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
+    });
   });
 })();

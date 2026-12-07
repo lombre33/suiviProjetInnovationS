@@ -72,7 +72,7 @@ quand une fusion ou un refus existe) permet d'annuler plus tard. Le moteur est `
 **lecture seule**). Six familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien ne relie, « à qualifier »,
 parent invalide, OPE portée par des lignes sans lien), **doublons** (même nom ET même Type que « Projet parent » ne relie pas, avec la même OPE ou les mêmes montants ;
 lignes vides qui doublent un projet ; même nom et même Type sans rien en commun ; noms contenus l'un dans l'autre sur la même OPE — avec, pour chaque groupe, la ligne à
-garder, celle que le plus de références visent ; **deux lignes qui ont chacune un titre « Projet » différent ne sont jamais « de même nom » parce qu'elles partagent un acronyme** : le contrôle affiche l'acronyme d'abord, un acronyme recopié sur trois projets n'en fait pas des copies), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
+garder, celle que le plus de références visent ; **un même acronyme sur plusieurs lignes est un signal, même si les titres, les OPE et les montants diffèrent** (les trois « NanoVectors » d'Antoine, 07/12 14:53, un vrai doublon, étaient écartés par une règle trop prudente : jamais de faux négatif, « Pas un doublon » écarte les faux positifs), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes
 (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas être lu est dit « non mesurable », jamais deviné.
 
 ## Suppressions et fusions : `Historique_Suppressions` (07/12/2026)

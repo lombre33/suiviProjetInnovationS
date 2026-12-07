@@ -77,7 +77,7 @@
     if (value === true) return 'Oui';
     if (typeof value === 'number' && /^(Numeric|Currency|Int)/.test(type || '')) return /^c\d{4}_|montant/i.test(colId || '') ? money(value) : String(value).replace('.', ',');
     const text = String(Array.isArray(value) ? value.filter(item => item !== 'L').join(', ') : value).replace(/\s+/g, ' ').trim();
-    return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+    return text.length > 600 ? `${text.slice(0, 599)}…` : text; // jamais coupé à l'écran (le texte passe à la ligne) ; seul un texte de plusieurs paragraphes est abrégé
   }
 
   /**
@@ -238,7 +238,7 @@
       entry.shown = entry.vals.map(item => (entry.key === '__ope' ? (item.v.length ? item.v.map(opeCode).join(', ') : '—') : entry.type === 'Total' ? (item.v ? money(item.v) : '—') : display(entry.type, item.v, ctx, entry.key)));
       entry.resultText = entry.state === 'conflict' ? 'À choisir' : (entry.key === '__ope' ? opesAfter.map(opeCode).join(', ') : entry.type === 'Total' ? money(entry.result) : display(entry.type, entry.result, ctx, entry.key));
     });
-    const reason = blockers[0] || (conflicts ? `Choisis la valeur à garder pour ${plural(conflicts, 'champ', 'champs')} (cases orange)` : '');
+    const reason = blockers[0] || (conflicts ? `${plural(conflicts, 'champ', 'champs')} à choisir (cases orange)` : '');
     return { keepId, others, header, fields, refs, same: sameLabels, conflicts, blockers, changes, ready: !reason, reason, opesAfter };
   }
 
