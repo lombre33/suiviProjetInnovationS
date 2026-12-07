@@ -44,6 +44,7 @@ async function main() {
   await loadScript('../js/core/undo.js');
   await loadScript('../js/core/state.js');
   await loadScript('../js/core/grist-api.js');
+  await loadScript('../js/core/safe-schema.js');
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/subnav.js');
@@ -94,6 +95,8 @@ async function main() {
   await loadScript('../js/pages/duplicates-ui.js');
   await loadScript('../js/pages/ope-types-logic.js');
   await loadScript('../js/pages/page-ope.js');
+  await loadScript('../js/pages/finance-notes-logic.js');
+  await loadScript('../js/pages/page-finance-notes.js');
   await loadScript('../js/pages/import-historique-logic.js');
   await loadScript('../js/pages/import-waiting-logic.js');
   await loadScript('../js/pages/structure-compare-logic.js');
@@ -240,6 +243,8 @@ async function main() {
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-ope-types.js');
+  await loadScript('suite-safe-schema.js');
+  await loadScript('suite-plan-engagement-rh.js');
   await loadScript('suite-ope-reversement.js');
   await loadScript('suite-project-modal-reversement.js');
   await loadScript('suite-nav-history.js');

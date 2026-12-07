@@ -128,7 +128,7 @@ function isRestorableView(viewId) {
 // Sous-pages du Dashboard (sous-header : import UB Invest, contrôle de gestion, OPE) : retenues comme les pages de la barre, à la même place
 // (Page_courante). Le contrôle porte aussi sa vue (« view-controle-gestion:structure »). Elles ne sont pas des onglets de la barre : au
 // rechargement le Dashboard s'affiche d'abord (leurs données ne sont pas lues), la sous-page s'ouvre une fois toutes les tables lues.
-const SUB_PAGES = { 'view-import-historique': () => window.ImportHistoriquePage, 'view-controle-gestion': () => window.ControlGestionPage, 'view-ope': () => window.OpePage };
+const SUB_PAGES = { 'view-import-historique': () => window.ImportHistoriquePage, 'view-controle-gestion': () => window.ControlGestionPage, 'view-ope': () => window.OpePage, 'view-plan-engagement': () => window.PlanEngagementPage, 'view-rh': () => window.RhPage };
 const SUB_VIEWS = { 'view-controle-gestion': ['montants', 'structure'] };
 // « view-xxx » ou « view-controle-gestion:vue » → la forme retenue, ou '' si ce n'est pas une page connue (valeur d'une autre version, illisible…).
 function normalizeLocation(raw) {

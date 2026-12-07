@@ -208,6 +208,28 @@
       } finally { restore(); }
     });
 
+    it('Plan d\'engagement et RH (5e et 6e entrées) ont leur nom dans les flèches, se rouvrent par leur open() ; Plan d\'engagement revient sur l\'année choisie', async function () {
+      const restore = snapshot();
+      const years = addTabs('view-plan-engagement', 'data-fnp-year', [['2025', '2025'], ['2026', '2026']], '2026');
+      try {
+        const opened = [];
+        await withStub(window.PlanEngagementPage, 'open', () => { opened.push('plan'); showOnly('view-plan-engagement'); return Promise.resolve(); }, async () => {
+          await withStub(window.RhPage, 'open', () => { opened.push('rh'); showOnly('view-rh'); return Promise.resolve(); }, async () => {
+            await goTo('view-dashboard'); await goTo('view-plan-engagement');
+            click(years.querySelector('[data-fnp-year="2025"]')); await settle();
+            await goTo('view-rh'); await goTo('view-installation-fonds');
+            const stack = NH().state().stack;
+            assertEqual(stack.find(item => item.view === 'view-plan-engagement').label.indexOf('Plan d\'engagement'), 0, 'la destination est nommée « Plan d\'engagement »');
+            assertEqual(stack.find(item => item.view === 'view-rh').label, 'RH', 'et « RH »');
+            await NH().back(); assertEqual(visibleView(), 'view-rh'); assertDeepEqual(opened, ['rh']);
+            await NH().back();
+            assertEqual(visibleView(), 'view-plan-engagement'); assertDeepEqual(opened, ['rh', 'plan']);
+            assertEqual(years.querySelector('[data-fnp-year="2025"]').getAttribute('aria-selected'), 'true', 'l\'année 2025 revient avec la page');
+          });
+        });
+      } finally { years.remove(); restore(); }
+    });
+
     it('le dossier ouvert d\'une page est retenu dans l\'entrée de la page, sans en ajouter à chaque ouverture ; il revient avec la page', async function () {
       const restore = snapshot();
       const rows = addRows('view-instances', 'data-test-row', ['OPE-1', 'OPE-2', 'OPE-3']);

@@ -3,7 +3,7 @@
  * horizontal comme Conventions / Notifications »).
  *
  * Une bande sous l'en-tête, visible seulement sur les pages de la famille Dashboard : Dashboard | Import UB Invest | Contrôle de
- * gestion | OPE (types des lignes OPE, 07/12/2026). L'en-tête reste toujours là (l'onglet « Finance » — ex-« Dashboard » — y reste allumé sur toutes ces pages). Les raccourcis Alt+Maj+I et
+ * gestion | OPE (types des lignes OPE, 07/12/2026) | Plan d'engagement | RH (champs texte, 07/12/2026). L'en-tête reste toujours là (l'onglet « Finance » — ex-« Dashboard » — y reste allumé sur toutes ces pages). Les raccourcis Alt+Maj+I et
  * Alt+Maj+G restent. Les deux pages cachées (ImportHistoriquePage, ControlGestionPage) restent des pages à part : le sous-header ne
  * fait que les ouvrir, comme leurs raccourcis.
  *
@@ -16,8 +16,10 @@
 
   const ROOT_ID = 'subnav';
   // Page affichée -> entrée du sous-header ; hors de cette liste, la bande est cachée.
-  const KEY_OF_VIEW = { 'view-dashboard': 'dashboard', 'view-import-historique': 'import', 'view-controle-gestion': 'cg', 'view-ope': 'ope' };
-  const VIEW_OF_KEY = { dashboard: 'view-dashboard', import: 'view-import-historique', cg: 'view-controle-gestion', ope: 'view-ope' };
+  const KEY_OF_VIEW = { 'view-dashboard': 'dashboard', 'view-import-historique': 'import', 'view-controle-gestion': 'cg', 'view-ope': 'ope', 'view-plan-engagement': 'plan', 'view-rh': 'rh' };
+  const VIEW_OF_KEY = { dashboard: 'view-dashboard', import: 'view-import-historique', cg: 'view-controle-gestion', ope: 'view-ope', plan: 'view-plan-engagement', rh: 'view-rh' };
+  // La page que chaque entrée ouvre (lue au clic : une page absente est signalée, jamais une erreur).
+  const PAGE_OF_KEY = { import: () => global.ImportHistoriquePage, cg: () => global.ControlGestionPage, ope: () => global.OpePage, plan: () => global.PlanEngagementPage, rh: () => global.RhPage };
   // Pages qui portent les entrées dans leur propre barre de filtres (un seul bandeau, demande d'Antoine du 07/12) : la bande est alors cachée.
   const INLINE = { cg: true };
 
@@ -46,6 +48,9 @@
     if (!nav) return '';
     const copy = nav.cloneNode(true);
     copy.querySelectorAll('[data-subnav]').forEach(button => {
+      // Dans la barre du contrôle de gestion la place manque (1 100 px) : une entrée qui porte `data-short` y prend son nom court, le nom entier reste au survol.
+      const short = button.getAttribute('data-short');
+      if (short) { if (!button.title) button.title = button.textContent.trim(); button.textContent = short; }
       const here = button.getAttribute('data-subnav') === active;
       button.classList.toggle('is-active', here);
       if (here) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
@@ -58,7 +63,7 @@
   function go(key) {
     if (!VIEW_OF_KEY[key] || visibleView() === VIEW_OF_KEY[key]) return false;
     if (key === 'dashboard') { const tab = $('btn-dashboard'); if (tab) tab.click(); return !!tab; }
-    const page = key === 'import' ? global.ImportHistoriquePage : (key === 'ope' ? global.OpePage : global.ControlGestionPage);
+    const page = PAGE_OF_KEY[key] ? PAGE_OF_KEY[key]() : null;
     if (!page || typeof page.open !== 'function') { console.warn('Sous-header du Dashboard : page indisponible :', key); return false; }
     Promise.resolve(page.open()).catch(err => console.warn('Sous-header du Dashboard : ouverture impossible :', err && err.message));
     return true;
