@@ -46,6 +46,18 @@
   };
   const setConvention = on => { const box = field('Convention_de_reversement'); box.checked = on; fire(box, 'change'); document.getElementById('cp-convention-7030-notice')?.classList.add('cp-hidden'); };
   const addOpe = () => modalEl().querySelector('[data-ope-add]').click();
+  // Reversement par OPE : une ligne OPE choisie + un partenaire + un montant reversé (> 20 000 € : deux tranches), puis la date de versement de la tranche 2 à moitié tapée.
+  const halfTypedTrancheDate = () => {
+    pickRef('Ligne_OPE', 'OPE-2026-001', 'OPE-2026-001');
+    setFin('c2026_M10_Fonctionnement', 100000);
+    setConvention(true);
+    pickRef('Partenaire_s_convention_reversement', 'UBX', 'UBX');
+    const amount = field('Convention_montant_partenaire_1');
+    setValue(amount, '90000'); fire(amount, 'input');
+    const date = modalEl().querySelector('[data-tr-date="1"]');
+    assertTrue(!!date, 'le bloc des tranches est affiché');
+    date.value = '19/11'; fire(date, 'input'); date.dispatchEvent(new Event('focusout', { bubbles: true }));
+  };
 
   // Annuaire : Alice et Bob ont un email ; Claire n'en a pas.
   async function loadFixtureState() {
@@ -101,6 +113,7 @@
       setConvention(true);
       ['1', '2'].forEach(n => { const input = field('Convention_montant_partenaire_' + n); setValue(input, '0'); fire(input, 'input'); });
     }, 'Montant de convention'],
+    ['Date de versement d\'une tranche à moitié tapée', halfTypedTrancheDate, 'Date de versement non enregistrée'],
     ['Convention non couverte par le Fonctionnement', () => { setFin('c2026_M10_Fonctionnement', 100); setFin('c2026_M20_Investissement', 5000); setConvention(true); }, 'ne couvre pas'],
     ['Convention non couverte, plusieurs OPE', () => { addOpe(); setFin('c2026_M10_Fonctionnement_2', 10); setFin('c2026_M20_Investissement', 5000); setConvention(true); }, 'toutes les OPE réunies']
   ];
@@ -218,6 +231,7 @@
       typeDate('Date_limite_financement', '20/03');
       typeDate('Date_debut_Projet', '15/01');
       modalEl().querySelector('.cp-chip-row [data-value="Creation de ligne"]').click();
+      halfTypedTrancheDate();
       addOpe();
       setFin('c2026_M10_Fonctionnement', 100);
       setFin('c2026_M10_Fonctionnement_2', 10);

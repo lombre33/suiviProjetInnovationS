@@ -274,13 +274,23 @@ avec plusieurs OPE, ne faut-il pas dire qui a quelle OPE ? je ne crois pas qu'on
 (`convention_statut_partenaire_1/2`) ne se reconnaissent que **par la position** (partenaire 1, partenaire 2), sans lien avec les OPE. Seule `Lignes_OPE.Reverse_a` nomme un
 partenaire sur une ligne, mais c'est une **Structure** (pas un Établissement), écrite par l'import seulement (voir « Reversé à » ci-dessous), et la modale projet ne la lit pas.
 
-**Stockage (aucune table, des colonnes)** : une colonne par OPE dans `Projets`, `Partenaire_s_reversement_OPE` (OPE 1), `_2`, `_3`, `_4` : **ReferenceList → `Etablissements`**
-(écrite `['L', id, …]`, jamais du texte), colonne affichée `Acronyme`, Description pour la bulle « ? » (reprise de celle de l'OPE 1 si Antoine l'a réécrite dans Grist). Elles
-contiennent les partenaires **de la convention du projet** dont le montant est reversé depuis cette OPE. **Créées par le widget** (`ensureReversementColumns`, `CoreGrist.ensureColumns`)
-au premier enregistrement qui affecte un partenaire, jamais pour un projet à une seule OPE, sans convention cochée ou sans affectation ; au mieux (sans droit de structure l'enregistrement
-continue, l'affectation n'est pas écrite, message une fois par session). Un partenaire sorti de la convention n'est plus écrit ; retirer une OPE vide sa colonne et les suivantes remontent
-d'un rang. **Convention décochée : les affectations déjà enregistrées restent telles quelles** (comme la liste des partenaires), rien n'est écrit ni créé. Les colonnes sont dans
-`RedactionVariables.MODAL_FIELDS` (`OPE_REVERSEMENT_COLUMNS`).
+**Stockage (aucune table, des colonnes, SUR LA LIGNE OPE)** : retour d'Antoine (07/12, 14h) : « c'est la table des OPE qu'il faut : une colonne reversé à, et plusieurs colonnes si plusieurs cas ».
+Colonnes de **`Lignes_OPE`**, créées par le widget (`saveReversement`, `CoreGrist.ensureColumns`, Description pour la bulle « ? ») :
+- `Reverse_a_partenaire` et `Reverse_a_partenaire_2` : **Ref → `Etablissements`** (colonne affichée `Acronyme`, jamais du texte), l'établissement à qui l'OPE est reversée, **toujours un partenaire de la
+  convention du projet** (`Projets.Partenaire_s_convention_reversement`), pas la Structure de `Reverse_a` ; deux au plus (comme les deux montants de la convention). `Reverse_a` (Structure) reste
+  telle quelle : l'import continue de l'écrire, la page OPE, l'import et la fenêtre d'une ligne la lisent toujours.
+- **Tranches de versement** (rien n'existait : seule la pop-up 70/30 de la modale) : `Reversement_tranche_1_montant` (Numeric) et `_date` (Date), `Reversement_tranche_2_montant` et `_date`. Une
+  convention de plus de 20 000 € se verse en deux fois, 70 % puis 30 % ; au plus 20 000 €, en une fois (tranche 1 seule, 100 %). Le montant est **proposé** par la règle (part × ce que l'OPE reverse) ;
+  il n'est stocké que s'il a été corrigé ou si la date de versement est saisie (c'est alors le montant versé, figé) ; la date vide = « à verser ».
+- Ces colonnes sont **à part des montants de l'import UB Invest** (`Montant_attribue`, `Attribue_*`, `Consomme_AE`, `totalCPConsomme`, `Disponible_*`), que seul l'import écrit.
+**Rien n'est plus écrit dans `Projets`** (les colonnes `Partenaire_s_reversement_OPE*` de la première version, non validée, sont abandonnées : plus lues, plus écrites, plus dans `MODAL_FIELDS` ; si Antoine en a créé dans Grist, il peut les supprimer).
+
+**Cas** : une OPE = un partenaire par défaut (partenaire 1 → OPE 1, partenaire 2 → OPE 2), **proposé en bleu** (« Proposé : à enregistrer ») tant que rien n'est affecté et qu'il y a autant de partenaires
+que d'OPE ; il s'inscrit sur les lignes à l'enregistrement. **Une OPE, deux partenaires** : les deux colonnes de la ligne (puce d'un autre partenaire sur la même OPE). **Un partenaire, deux OPE** : le
+même établissement sur deux lignes, par la manip dédiée « + Partager avec une autre OPE » (puces à bascule, « Une seule OPE » pour revenir). Avec une seule OPE, tous les partenaires de la convention en
+relèvent (inscrits sur la ligne, jusqu'à deux). **Sans ligne OPE choisie** rien ne s'inscrit (bandeau orange « Non enregistré · Choisir ») ; une ligne dont rien ne change n'est pas réécrite ; les colonnes ne
+sont créées que si une valeur est à écrire ; convention décochée : rien n'est écrit ni créé, ce qui est déjà sur les lignes reste. **Limite connue** : une ligne OPE partagée entre plusieurs projets garde
+le dernier enregistrement. Le projet est enregistré d'abord, le reversement ensuite : un refus de Grist (structure, ligne protégée) ne défait jamais le projet (message une fois par session).
 
 **Le % n'est jamais saisi ni stocké** (`js/core/ope-reversement.js`, `OpeReversement.compute`) : il se calcule, partenaire par partenaire, **montant du partenaire ÷ total de l'OPE**
 (toutes natures, toutes années ; « — » sans montant, « < 1 % » plutôt que 0). Une seule OPE : tous les partenaires de la convention en relèvent, rien à affecter. Plusieurs OPE :
@@ -289,13 +299,14 @@ est nul), signalé par « ≈ » ; un partenaire sans OPE est « à affecter » 
 Seuls les deux premiers partenaires ont un montant (`Convention_montant_partenaire_1/2`) : un troisième compte pour 0.
 
 **Où c'est dans la modale** : sous « Installée chez » de chaque carte OPE, un bandeau d'une ligne (« Reversée à » · partenaires avec leur montant · % reversé), seulement quand « Convention de
-reversement » est cochée ; « Aucun partenaire » + **Choisir** et « Partenaire à affecter » + **Affecter** (orange) ouvrent l'onglet Convention sur le champ à régler (il clignote un instant).
-Dans l'onglet **Convention**, le libellé de chaque montant nomme son partenaire (« Montant partenaire 1 · UBX ») et, **dès deux OPE**, une rangée de puces « OPE concernée(s) » (une puce par OPE,
-à la couleur de la carte) dit quelles OPE lui reviennent. Une OPE laissée vide n'est pas enregistrée (comme avant) : l'affecter à un partenaire ne la fait pas enregistrer.
+reversement » est cochée ; « Aucun partenaire » + **Choisir** et « Partenaire à affecter » + **Affecter** (orange) ouvrent l'onglet Convention sur le champ à régler (il clignote un instant). Dessous,
+le **bloc des tranches** (une ligne par tranche : « Tranche 1 · 70 % », montant proposé — bleu quand il est corrigé —, « Versée le » jj/mm/aaaa, « à verser » / « versée » ; orange si les tranches ne
+couvrent pas ce que l'OPE reverse) : environ 80 px de plus par carte. Dans l'onglet **Convention**, le libellé de chaque montant nomme son partenaire (« Montant partenaire 1 · UBX ») et, **dès deux OPE**,
+« OPE reversée » : une puce par OPE (à choix unique, à la couleur de la carte) + « + Partager avec une autre OPE ». Une OPE laissée vide n'est pas enregistrée (comme avant).
 
 **Lecture par les autres pages** (page OPE du fil « Étiqueter les OPE par type », colonne « Reversé à ») : **une seule fonction, `OpeReversement.targetsOf(ligne[, tables])`**, qui ignore le stockage et
-rend `[{ id, table: 'Etablissements'|'Structures', name, source: 'affecte'|'convention'|'reverse_a', percent? }]` (`[]` si rien). Ordre des sources : 1) l'affectation de la modale, réunie sur les projets
-qui portent la ligne ; 2) à défaut, les partenaires de la convention d'un projet à une seule OPE ; 3) à défaut, `Lignes_OPE.Reverse_a` (une Structure). `percent` n'est donné que pour un seul projet.
+rend `[{ id, table: 'Etablissements'|'Structures', name, source: 'affecte'|'convention'|'reverse_a', percent? }]` (`[]` si rien). Ordre des sources : 1) les établissements inscrits **sur la ligne** (`Reverse_a_partenaire[_2]`, source `affecte`) ; 2) à défaut, les partenaires de la convention d'un projet à une seule OPE
+(`convention`) ; 3) à défaut, `Lignes_OPE.Reverse_a` (une Structure, `reverse_a`). `percent` n'est donné que pour un seul projet.
 Tests : `tests/suite-ope-reversement.js` (calcul, lecture), `tests/suite-project-modal-reversement.js` (bandeau, affectation, enregistrement, colonnes, mise en page à 1 100 px).
 
 ### Colonnes lues seulement
