@@ -41,35 +41,45 @@
 /* Fenêtre de fusion (au-dessus du widget, sous les fiches projet et OPE qu'elle ouvre : .cp-modal est à 1000) */
 #dup-layer { position:relative; }
 .dup-scrim { position:fixed; inset:0; z-index:900; display:flex; align-items:flex-start; justify-content:center; padding:48px 24px; overflow:auto; background:rgba(20,28,46,.45); }
-.dup-dlg { width:860px; max-width:100%; background:var(--surface); border-radius:16px; box-shadow:var(--shadow-float); }
+.dup-dlg { width:min(1120px,100%); background:var(--surface); border-radius:16px; box-shadow:var(--shadow-float); }
 .dup-dlg header { display:flex; align-items:center; gap:12px; padding:16px 24px; border-bottom:1px solid var(--border); }
-.dup-dlg h3 { margin:0; flex:1; font-size:16px; font-weight:800; }
+.dup-dlg h3 { margin:0; flex:1; min-width:0; font-size:16px; font-weight:800; overflow-wrap:anywhere; }
 .dup-x { appearance:none; width:32px; height:32px; border:0; border-radius:8px; background:transparent; color:var(--text-muted); font:inherit; font-weight:800; cursor:pointer; }
 .dup-x:hover { background:var(--surface-sunken); }
 .dup-body { padding:16px 24px; }
+.dup-how { margin:0 0 12px; color:var(--text-muted); font-size:13px; font-weight:600; }
+/* Aucune valeur n'est coupée : le texte passe à la ligne (même sans espace) et la ligne du tableau grandit. */
 .dup-cmp { width:100%; border-collapse:collapse; table-layout:fixed; }
 .dup-cmp th { padding:8px 12px; text-align:left; vertical-align:bottom; font-size:12px; font-weight:700; color:var(--text-muted); border-bottom:1px solid var(--border); }
 .dup-cmp th.is-kept { border-bottom:2px solid var(--accent); }
 .dup-cmp th.is-res { border-left:1px solid var(--border-strong); }
-.dup-keepl { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:800; color:var(--text); }
-.dup-keepl input { width:16px; height:16px; margin:0; }
-.dup-keepl label { cursor:pointer; }
+.dup-keepl { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:13px; font-weight:800; color:var(--text); }
+.dup-keepl label { display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
+.dup-keepl input { width:16px; height:16px; margin:0; cursor:pointer; }
 .dup-cmp th.is-kept .dup-keepl, .dup-cmp th.is-kept .dup-keepl label { color:var(--accent); }
-.dup-cmp th small { display:block; margin:4px 0 0 24px; font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.dup-cmp td { height:44px; padding:0 12px; border-bottom:1px solid var(--border); font-size:13px; }
+.dup-cmp th small { display:block; margin:4px 0 0 24px; font-size:12px; font-weight:600; color:var(--text-muted); overflow-wrap:anywhere; }
+.dup-cmp td { min-height:44px; padding:8px 12px; border-bottom:1px solid var(--border); font-size:13px; vertical-align:middle; overflow-wrap:anywhere; }
 .dup-f { font-weight:700; color:var(--text-muted); }
-.dup-v { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .dup-v.is-src { background:var(--accent-soft); color:var(--accent); font-weight:700; }
-.dup-v.is-pick { background:var(--warning-soft); box-shadow:inset 0 0 0 1px var(--warning-soft-border); color:var(--warning); font-weight:700; cursor:pointer; }
+/* Une valeur à choisir : un vrai bouton (○ à choisir en orange, ● gardée en bleu avec « gardé », grise quand l'autre est gardée). */
+.dup-cmp td.dup-v.is-pick, .dup-cmp td.dup-v.is-picked, .dup-cmp td.dup-v.is-dim { padding:0; }
+.dup-opt { appearance:none; display:flex; align-items:flex-start; gap:8px; width:100%; min-height:44px; margin:0; padding:8px 12px; border:0; background:transparent; font:inherit; font-size:13px; font-weight:700; color:inherit; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.dup-ot { flex:1; min-width:0; }
+.dup-mk { flex:none; width:14px; height:14px; margin-top:2px; border-radius:50%; border:2px solid currentColor; background:transparent; }
+.dup-tag { flex:none; padding:0 8px; border-radius:999px; background:var(--accent); color:#fff; font-size:11px; font-weight:800; line-height:18px; }
+.dup-v.is-pick { background:var(--warning-soft); box-shadow:inset 0 0 0 1px var(--warning-soft-border); color:var(--warning); }
 .dup-v.is-pick:hover { box-shadow:inset 0 0 0 2px var(--warning); }
-.dup-v.is-picked { background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); color:var(--accent); font-weight:700; cursor:pointer; }
-.dup-v.is-dim { color:var(--text-muted); text-decoration:line-through; cursor:pointer; }
-.dup-v:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
-.dup-res { font-weight:800; border-left:1px solid var(--border-strong); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.dup-v.is-picked { background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); color:var(--accent); }
+.dup-v.is-picked .dup-mk { background:radial-gradient(circle, currentColor 0 3px, transparent 4px); }
+.dup-v.is-dim { color:var(--text-muted); }
+.dup-v.is-dim:hover { box-shadow:inset 0 0 0 2px var(--border-strong); }
+.dup-opt:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.dup-res { font-weight:800; border-left:1px solid var(--border-strong); }
 .dup-res.is-moved, .dup-res.is-picked { color:var(--accent); }
 .dup-res.is-conflict { color:var(--warning); }
 .dup-section td { height:32px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); background:var(--surface-sunken); border-bottom:0; }
 .dup-same { margin:12px 0 0; color:var(--text-muted); font-size:13px; font-weight:600; }
+.dup-same-list { display:block; margin-top:4px; overflow-wrap:anywhere; }
 .dup-dlg footer { display:flex; align-items:center; gap:12px; padding:16px 24px; border-top:1px solid var(--border); }
 .dup-todo { color:var(--warning); font-size:13px; font-weight:800; }
 .dup-hint { color:var(--text-muted); font-size:13px; font-weight:600; }

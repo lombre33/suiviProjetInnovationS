@@ -23,6 +23,7 @@
 
   const text = value => (value == null ? '' : String(value).trim());
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
+  const AMOUNT_TOLERANCE = 0.5; // un montant se compare à l'euro près (les arrondis d'affichage ne font pas un écart)
   const unique = list => Array.from(new Set(list));
   const refIdOf = value => { const n = Array.isArray(value) ? NaN : Number(value); return Number.isFinite(n) && n > 0 ? n : 0; };
   const STATUS = {
@@ -37,6 +38,7 @@
     { key: 'missing', label: 'Projets absents du Dashboard', help: 'Dossiers de l\'export UB Invest sans projet correspondant dans Grist : l\'import les créerait.', tone: 'bad' },
     { key: 'confirm', label: 'Projets à confirmer', help: 'Rapprochement probable ou ambigu : le projet de Grist n\'est pas encore choisi avec certitude (à confirmer dans l\'import).', tone: 'warn' },
     { key: 'programme', label: 'Programme différent', help: 'Programme de l\'export inconnu de Grist, ou différent de celui du projet retrouvé.', tone: 'warn' },
+    { key: 'valeurs', label: 'Nom ou montant différent', help: 'Dossier retrouvé dans Grist (par son N° OPE), mais son nom n\'est pas celui de l\'export, ou le montant attribué d\'une de ses OPE n\'est pas celui d\'UB Invest : jamais un « conforme ».', tone: 'warn' },
     { key: 'todo', label: 'À régler dans l\'import', help: 'Dossiers que la review de l\'import garde en « À régler » (case rouge ou orange, rapprochement à confirmer, ligne de Grist à vérifier) : à traiter dans l\'import avant « Écrire ».', tone: 'warn' },
     { key: 'finMissing', label: 'Financements manquants', help: 'N° OPE de l\'export absent de Lignes_OPE, relié à aucun projet de la famille ou à un autre projet, ou financeur non noté sur la ligne OPE.', tone: 'bad' },
     { key: 'finExtra', label: 'Financements en trop', help: 'N° OPE ou financeur noté dans Grist pour ce projet que l\'export UB Invest ne cite pas.', tone: 'warn' }
@@ -246,6 +248,32 @@
       node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) || !wanted.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
     });
 
+    // Nom et montants (Antoine, 07/12/2026 : « rien ne correspond, le nom n'est pas le même, le budget n'est pas le même, et ça apparaît vert ») : un dossier retrouvé par son N° OPE n'est « conforme » que si son NOM
+    // est celui de l'export (titre ou acronyme du projet de Grist, à la casse et aux accents près) ET si le montant attribué de chacune de ses OPE est celui d'UB Invest. Sinon c'est un écart (jamais un ✓).
+    // Une OPE absente, à relier, d'un autre projet ou en trop a déjà son propre écart : seuls les N° OPE reliés au projet (`ok`) sont comparés, le montant n'est donc jamais dit deux fois.
+    // Le montant d'une ligne OPE de Grist est celui que l'import écrit (ImportHistoriqueLogic.aggregateOpe) : la SOMME de toutes les lignes d'export qui portent ce N° OPE, tous financeurs ET tous dossiers confondus.
+    // Un dossier d'export ne voit que sa part : une OPE citée par plusieurs dossiers (« partagée ») a donc, chez chacun, moins que le total de Grist, sans que rien soit faux (Antoine, 07/12/2026 : « 25 200 d'un
+    // côté, 14 000 de l'autre, avec une coche verte »). On compare donc le total de Grist au total d'UB Invest (ce dossier + les autres), et on dit toujours de quoi il se compose.
+    const partsByKey = new Map();
+    nodes.forEach(node => node.opes.forEach(ope => { if (ope.key) { if (!partsByKey.has(ope.key)) partsByKey.set(ope.key, []); partsByKey.get(ope.key).push({ owner: node, name: node.name, att: ope.att }); } }));
+    nodes.forEach(node => node.opes.forEach(ope => {
+      const parts = (ope.key && partsByKey.get(ope.key)) || [];
+      ope.others = parts.filter(part => part.owner !== node).map(part => ({ name: part.name, att: part.att }));
+      ope.total = ope.att + ope.others.reduce((sum, part) => sum + part.att, 0);
+    }));
+    nodes.forEach(node => {
+      node.nameGap = null; node.amountGaps = [];
+      if (!node.project || node.status !== 'found') return;
+      const raw = byId.get(Number(node.project.id)) || {}, exportName = IH.normalize(node.name);
+      if (exportName && raw.nName && exportName !== raw.nName && !(raw.nAcr && exportName === raw.nAcr)) node.nameGap = { g: node.project.name || node.project.label, e: node.name };
+      node.opes.forEach(ope => {
+        ope.amountGap = null;
+        if (ope.state !== 'ok' || !ope.key || !ope.grist || Math.abs(ope.grist.att - ope.total) <= AMOUNT_TOLERANCE) return;
+        ope.amountGap = { g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others };
+        node.amountGaps.push({ code: ope.code, g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others, shared: ope.others.length > 0 });
+      });
+    });
+
     // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
     // Trois sortes : « auto » = l'import le règle tout seul à « Écrire » une fois le dossier rapproché (rien à décider) ; « choice » = un choix à faire dans l'import (la review
     // le propose déjà) ; « manual » = hors de l'import, à faire à la main dans Grist. Chaque correctif nomme le geste de l'import, pour que l'outil de review le retrouve.
@@ -292,6 +320,9 @@
           ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
           : 'Même programme, seule l\'écriture diffère (majuscules, accents…). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; ne rien faire est possible : rien n\'est faux dans les données.', !!gap.keep);
       } else if (gap) add('programme', 'choice', `Mettre le projet dans « ${gap.e} »`, 'Dans l\'import : cellule Programme du projet (orange tant qu\'elle diffère), « Écrire ».', '', [{ act: 'programme', label: `Mettre dans « ${gap.e} »`, change: { type: 'export-value', cell: node.progCell } }], node.progEdited ? `Programme « ${gap.e} » à écrire` : '');
+      // Nom ou montant différent : le correctif est un choix dans l'import (la case « Projet » ou « Attribué » du dossier, orange tant que les deux valeurs diffèrent) ; rien n'est écrit sans « Écrire ».
+      if (node.nameGap) add('nom', 'choice', `Garder « ${node.nameGap.g} » ou prendre « ${node.nameGap.e} »`, 'Dans l\'import : la case « Projet » de ce dossier (le nom de Grist ou celui de l\'export), puis « Écrire ». Tant que les deux noms diffèrent, le dossier n\'est jamais « conforme ».');
+      node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
         const wait = matched ? '' : ' (une fois le projet rapproché)';
@@ -333,6 +364,7 @@
       if (node.status === 'missing') flags.add('missing');
       if (node.status === 'probable' || node.status === 'ambiguous' || node.status === 'blocked') flags.add('confirm');
       if (node.programmeGap) flags.add('programme');
+      if (node.nameGap || node.amountGaps.length) flags.add('valeurs');
       node.imp.gristPending = node.family.reduce((sum, member) => sum + (pendingOfProject.get(member.id) || 0), 0); // lignes de Grist « à vérifier » (section « Dans Grist » de l'import) pour ce projet et ses lignes rattachées
       if (node.imp.status === 'todo' || node.imp.gristPending) flags.add('todo');
       node.opes.forEach(ope => {
@@ -340,7 +372,7 @@
         if (ope.extraFinanceurs.length) flags.add('finExtra');
       });
       if (node.extraOpes.length) flags.add('finExtra');
-      node.gaps = (node.status === 'found' ? 0 : 1) + (node.programmeGap ? 1 : 0)
+      node.gaps = (node.status === 'found' ? 0 : 1) + (node.programmeGap ? 1 : 0) + (node.nameGap ? 1 : 0) + node.amountGaps.length
         + node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0)
         + node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
       node.fixes = fixesOf(node);
@@ -468,5 +500,5 @@
     return { pill: GAP_PILL.different, scale: 'Programme du projet', why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest.`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans l'export : le projet n'est pas dans le programme de l'export.` };
   }
 
-  global.StructureCompareLogic = { compute, filterTree, applyAct, programmeGapView, FILTERS, STATUS, FIN_STATE };
+  global.StructureCompareLogic = { compute, filterTree, applyAct, programmeGapView, FILTERS, STATUS, FIN_STATE, AMOUNT_TOLERANCE };
 })(window);

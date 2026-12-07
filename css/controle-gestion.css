@@ -1,8 +1,10 @@
 /* Page Contrôle de gestion (04/12/2026, maquette validée par Antoine). Classes préfixées « cg- » ; jetons de style.css. Page cachée : Alt+Maj+G, ou le lien de l'onglet Écarts des alertes.
    CODE COULEUR UNIQUE (Antoine, 07/12/2026) : ORANGE (--warning) = souci, BLEU (--accent) = modification, GRIS ou BLANC = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d'italique ; une couleur ne dit jamais
    l'état seule (un mot l'accompagne). Test : « Contrôle de gestion : code couleur » (suite-structure-compare.js). */
-#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); --cg-hover:#f7f9fc; /* survol d'une ligne : plus clair que le gris des lignes de programme (--surface-sunken), jamais le même (Antoine, 07/12/2026) */
-  --cg-prog-bg:var(--surface-sunken); --cg-prog-open:#e4e9f1; --cg-prog-hover:#dbe1ea; --cg-rail:var(--text-muted); /* lignes de programme : gris plus appuyé quand elles sont dépliées, encore plus au survol ; filets en gris foncé (aucune couleur de plus) */ }
+#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); --cg-hover:#f7f9fc; /* survol d'une ligne de la vue Montants */
+  /* Vue Structure « plus fluide » (Antoine, 07/12/2026) : les teintes d'un PROGRAMME (survolé, déplié, déplié et survolé : gris appuyé) ne servent jamais à un projet ; le survol d'un projet et le bloc d'un projet déplié sont plus clairs
+     (« la ligne en survol doit être différente de la couleur de fond déjà utilisée sur les programmes »). Aucune couleur de plus : que des gris. */
+  --cg-prog-hover:#eaeef4; --cg-prog-open:#e4e9f2; --cg-prog-open-hover:#dbe2ec; --cg-row-hover:#f3f5fa; --cg-block:#f5f7fb; --cg-guide:var(--border-strong); }
 .cg-root { display:flex; flex-direction:column; gap:16px; }
 
 /* Bandeau : retour, titre, financeur, recherche (une seule ligne) */
@@ -144,40 +146,56 @@
 /* Vue « Structure UB Invest » (04/12/2026) : l'arbre Programme > Projet > Financements de l'export, comparé au Dashboard. Mêmes cartes, mêmes lignes dépliantes que la vue Montants. */
 .cg-pill.is-w { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
 .cg-pill.is-b { background:var(--warning-soft); color:var(--warning); border-color:var(--warning-soft-border); }
-/* Un programme se distingue d'un projet d'un coup d'œil (Antoine, 07/12/2026) : nom plus gros et plus gras, ligne un peu plus haute, filet gris foncé au-dessus ; déplié, un fond plus appuyé et un filet à gauche qui court le long de ses projets. */
-.cg-tbl tr.cg-prog td { padding:11px 10px; border-bottom:1px solid var(--border-strong); background:var(--cg-prog-bg); font-size:12.5px; box-shadow:inset 0 2px 0 var(--cg-rail); }
-.cg-tbl tr.cg-prog b { font-size:14px; font-weight:800; }
-.cg-tbl tr.cg-prog { cursor:pointer; }
-.cg-tbl tr.cg-prog[aria-expanded="true"] td { background:var(--cg-prog-open); border-bottom-color:var(--cg-rail); }
-.cg-tbl tr.cg-prog[aria-expanded="true"] td:first-child, .cg-tbl tbody.cg-st > tr > td:first-child:not(.cg-rc) { box-shadow:inset 4px 0 0 var(--cg-rail); } /* pas sur une ligne dont le côté Grist est déjà couvert par la cellule du dessus (rowspan) */
-.cg-tbl tr.cg-prog[aria-expanded="true"] td:first-child { box-shadow:inset 4px 0 0 var(--cg-rail), inset 0 2px 0 var(--cg-rail); }
-.cg-split tr.cg-prog > td.cg-pgc { overflow:hidden; }
-.cg-split .cg-pgl { display:flex; align-items:center; gap:8px; min-width:0; }
-/* Le nom du programme, son écart et ses compteurs passent à la ligne quand la place manque (police de repli plus large, bouton « Renommer en … » long) : jamais coupés d'une ellipse. */
-.cg-split .cg-pgn { flex:1 1 auto; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.4; }
-.cg-split .cg-pf { flex:0 0 auto; white-space:nowrap; }
-.cg-tbl tr.cg-prog:hover td, .cg-tbl tr.cg-prog[aria-expanded="true"]:hover td { background:var(--cg-prog-hover); }
+/* Vue Structure « plus fluide » (maquette cliquable validée par Antoine, 07/12/2026 : « sans ligne mais avec de l'indentation ») : plus aucun filet entre les rangées, de l'air entre les programmes (une rangée vide, `tbody.cg-air`) ;
+   le programme est un TITRE (plus gros, plus gras) qui ne prend une teinte que déplié ou survolé ; trois niveaux d'indentation (programme · projet · détail) avec un guide vertical pâle sous le chevron de chaque niveau ;
+   un projet déplié forme un seul bloc teinté avec son détail. Les rangées ne sont jamais plus hautes qu'avant (9 px de marge, 8 px pour un programme). */
+.cg-split tr.cg-prog { cursor:pointer; }
+.cg-split tr.cg-prog > td { padding:8px 10px; background-color:transparent; border-bottom:0; font-size:12.5px; }
+.cg-split tr.cg-prog > td:first-child { border-radius:9px 0 0 9px; }
+.cg-split tr.cg-prog > td:last-child { border-radius:0 9px 9px 0; }
+.cg-split tr.cg-prog b { font-size:14px; font-weight:800; }
+.cg-split tr.cg-prog:hover > td { background-color:var(--cg-prog-hover); }
+.cg-split tr.cg-prog[aria-expanded="true"] > td { background-color:var(--cg-prog-open); }
+.cg-split tr.cg-prog[aria-expanded="true"]:hover > td { background-color:var(--cg-prog-open-hover); }
 .cg-prog[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
+.cg-tbl table.cg-split > tbody.cg-air > tr > td { height:10px; padding:0; border:0; background:none; }
 .cg-tbl td .cg-pill { vertical-align:1px; }
 /* Deux côtés alignés : Dashboard (Grist) à gauche, UB Invest (export) à droite, sept colonnes de largeur fixe pour que chaque ligne de gauche soit en face de sa ligne de droite. */
 .cg-tbl table.cg-split { table-layout:fixed; min-width:960px; }
 .cg-split > tbody > tr > td { overflow-wrap:anywhere; }
-/* Micro-indentation (Antoine, 07/12/2026 : « la navigation n'est pas super claire quand on a les yeux fatigués ») : le programme à 10 px, ses projets à 22 px, leurs détails à 34 px (la bande des écarts est déjà à 34 px), des deux côtés ;
-   seuls les noms se décalent, les colonnes de montants restent alignées. */
+/* Indentation (Antoine, 07/12/2026 : « la navigation n'est pas super claire quand on a les yeux fatigués ») : côté Grist le programme à 10 px, ses projets à 28 px, leurs détails à 50 px (le guide vertical passe sous les chevrons, à 16 et 34 px) ;
+   côté export 10, 22 et 34 px. Seuls les noms se décalent, les colonnes de montants restent alignées. */
 .cg-split tr.cg-main > td.cg-proj { padding-left:22px; }
 .cg-split tr.cg-sd > td.cg-proj { padding-left:34px; }
+.cg-split tr.cg-main > td.cg-proj.cg-lc { padding-left:28px; }
+.cg-split tr.cg-sd > td.cg-proj.cg-lc { padding-left:56px; }
 .cg-split tr.cg-main td { font-size:13px; }
 .cg-split tr.cg-main td b { font-weight:700; }
+.cg-split tr.cg-main > td { background-color:transparent; border-bottom:0; }
+.cg-split tr.cg-main > td:first-child { border-radius:9px 0 0 9px; }
+.cg-split tr.cg-main > td:last-child { border-radius:0 9px 9px 0; }
+.cg-split tr.cg-main[aria-expanded="true"] > td { background-color:var(--cg-block); border-radius:0; }
+/* Deux projets ouverts d'affilée (Antoine, 07/12/2026 : « giga pas clair de comprendre quelle ligne est en lien avec quoi ») : chaque projet ouvert est UN bloc teinté (sa ligne, son détail, ses OPE), séparé du suivant par une bande blanche. */
+.cg-tbl table.cg-split tr.cg-main[aria-expanded="true"] > td { border-top:10px solid var(--surface); }
+.cg-split tr.cg-main:hover > td { background-color:var(--cg-row-hover); }
+/* Le guide : un trait de 2 px, gris pâle, sous le chevron du programme (16 px) puis sous celui du projet (34 px) ; pas sur une ligne dont le côté Grist est déjà couvert par la cellule du dessus (rowspan). */
+.cg-split tbody.cg-st > tr > td:first-child:not(.cg-rc) { background-image:linear-gradient(var(--cg-guide), var(--cg-guide)); background-size:2px 100%; background-repeat:no-repeat; background-position:16px 0; }
+.cg-split tbody.cg-st > tr.cg-sd > td:first-child:not(.cg-rc) { background-image:linear-gradient(var(--cg-guide), var(--cg-guide)), linear-gradient(var(--cg-guide), var(--cg-guide)); background-size:2px 100%, 2px 100%; background-position:16px 0, 34px 0; }
+.cg-split .cg-chev { color:var(--text-muted); }
+.cg-tbl table.cg-split > thead > tr > th { border-bottom:0; }
+.cg-tbl table.cg-split > thead > tr:last-child > th { color:var(--text-muted); }
 .cg-split .cg-proj { min-width:0; }
-.cg-split th.cg-mid, .cg-split td.cg-mid { padding:0; text-align:center; border-left:1px solid var(--border); border-right:1px solid var(--border); } /* aucun fond propre : la colonne du milieu prend la couleur de sa ligne (Antoine, 07/12/2026) */
+.cg-split th.cg-mid, .cg-split td.cg-mid { padding:0; text-align:center; } /* aucun fond propre : la colonne du milieu prend la couleur de sa ligne (Antoine, 07/12/2026) ; plus de filets de chaque côté (version fluide) */
 .cg-split tbody.cg-st { border-top:0; }
 .cg-gl { display:inline-grid; place-items:center; width:22px; height:22px; border-radius:50%; font-size:12px; font-weight:800; line-height:1; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-muted); }
 .cg-gl.is-ok { border-color:var(--success-soft-border); background:var(--success-soft); color:var(--success-text); } /* le ✓ vert : seule exception au code couleur (Antoine, 07/12/2026, « c'était mieux la coche verte ») */
 .cg-gl.is-warn { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
 .cg-gl.is-bad { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning); }
-.cg-split tr.cg-sd > td { padding:7px 10px; background:var(--surface-sunken); border-bottom:1px solid var(--border); font-size:12.5px; }
+.cg-tbl .cg-split .cg-gl, .cg-tbl table.cg-split .cg-pill { border-color:transparent; } /* version fluide : coches et pastilles sans liseré, leur fond suffit */
+.cg-split tr.cg-sd > td { padding:7px 10px; background-color:var(--cg-block); border-bottom:0; font-size:12.5px; }
 .cg-split tr.cg-sd td.is-sub b { font-weight:700; }
-.cg-split tr.cg-sw > td { padding:8px 12px 10px 34px; }
+.cg-split tr.cg-sw > td { padding:8px 14px 12px 56px; }
+.cg-split tbody.cg-st > tr.cg-sd:last-child > td { padding-bottom:14px; }
 .cg-split td.is-flag { color:var(--warning); }
 .cg-miss { color:var(--warning); font-weight:700; font-size:12px; }
 .cg-miss.is-soft { color:var(--warning); }
@@ -205,6 +223,7 @@ small.cg-miss { display:block; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
 .cg-act:disabled { opacity:.6; cursor:default; }
+.cg-act + .cg-link { margin-left:8px; } /* « Pas un doublon » à côté de « Fusionner… » */
 .cg-impbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-height:40px; padding:8px 0; }
 .cg-impbar h4 { margin:0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }

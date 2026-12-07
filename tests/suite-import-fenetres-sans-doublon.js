@@ -97,7 +97,7 @@
       const cellEl = document.querySelector(`[data-ih-cell="${row.cells.stat.id}"]`) || document.querySelector(`[data-ih-cell="${row.lines[0].cell.id}"]`);
       cellEl.click();
       const panel = document.getElementById('ih-edit');
-      assertEqual(norm((panel.querySelector('.ih-edit-title-sub') || {}).textContent), SPEC[4][0], 'le projet est dans le titre');
+      assertEqual(norm((panel.querySelector('.ih-edit-title-sub') || {}).textContent), 'Titre complet : ' + SPEC[4][0], 'le projet est dans le titre, avec le mot qui dit de quel nom il s\'agit');
       assertFalse(Array.from(panel.querySelectorAll('.ih-edit-fact dt')).some(dt => norm(dt.textContent) === 'Projet'), 'pas de ligne « Projet »');
       assertEqual(norm(panel.textContent).split(SPEC[4][0]).length - 1, 1, 'le nom du projet n\'est dit qu\'une fois dans toute la fenêtre');
     });

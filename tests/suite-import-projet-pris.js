@@ -102,7 +102,7 @@
       const own = m.match('Fab Lab Coh@bit Emploi Etudiant'), other = m.match('Fab Lab Coh@bit');
       assertEqual(own.status, 'sure'); assertFalse(!!own.claimedBy);
       assertEqual(other.status, 'maybe'); assertEqual(other.claimedBy.name, 'Fab Lab Coh@bit Emploi Etudiant');
-      assertEqual(other.reason, 'Déjà pris par « Fab Lab Coh@bit Emploi Etudiant » : c\'est le dossier de ce projet (même nom)');
+      assertEqual(other.reason, 'Déjà pris par « Fab Lab Coh@bit Emploi Etudiant » : c\'est le dossier de ce projet (même titre complet)');
       assertEqual(other.projectId, 1, 'le projet reste proposé : rien n\'est refusé');
     });
 

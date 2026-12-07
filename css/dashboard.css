@@ -234,6 +234,8 @@
 
 /* Regroupement axe › action, réattributions sous leur projet (26/11/2026) */
 .db-colhead .db-lhs { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; text-transform:none; letter-spacing:0; }
+/* Quel nom montre la colonne (Antoine, 07/12/2026) : une étiquette d'en-tête comme les autres, qui prend la place restante de la ligne (base 0 : elle ne passe jamais à la ligne, donc ne grandit pas l'en-tête) ; l'infobulle dit le reste. */
+.db-colhead .db-lhn { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .db-seg { display:inline-flex; gap:2px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
 .db-seg button { appearance:none; border:0; background:transparent; height:24px; padding:0 10px; border-radius:999px; font:inherit; font-size:11.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .db-seg button:hover { color:var(--text); }

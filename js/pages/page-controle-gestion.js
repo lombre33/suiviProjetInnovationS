@@ -106,7 +106,7 @@
   }
   function detailHtml(unit) {
     const dupId = dupFirst(unit.projects.map(project => project.id));
-    const dupLi = dupId ? `<li><span class="cg-cb is-bad" aria-hidden="true">≡</span><span>${DUP().noteHtml(dupId)} ${DUP().mergeButtonHtml(dupId, 'cg-act')}</span></li>` : '';
+    const dupLi = dupId ? `<li><span class="cg-cb is-bad" aria-hidden="true">≡</span><span>${DUP().noteHtml(dupId)} ${DUP().mergeButtonHtml(dupId, 'cg-act')} ${DUP().dismissButtonHtml(dupId, 'cg-link')}</span></li>` : '';
     const why = unit.cases.length || dupId
       ? `<ul class="cg-why">${dupLi}${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<li><span class="cg-cb is-${def.tone}">${n}</span><span><b>${esc(def.label)}</b>${SOURCES[n]}<br>${whyHtml(unit, n)}</span></li>`; }).join('')}</ul>`
       : '<p class="cg-okmark">Aucun écart sur cette OPE.</p>';
@@ -134,7 +134,7 @@
   }
   function tableHtml(units) {
     return `<table><thead><tr><th colspan="2"></th><th class="is-g is-cmp" colspan="3">Attribué : comparable</th><th class="is-g is-one" colspan="3">Seulement dans l'OPE</th><th></th></tr>`
-      + '<tr><th>N° OPE</th><th>Projet</th><th class="is-r">Projets</th><th class="is-r">OPE</th><th class="is-r" title="OPE − Projets">Écart</th><th class="is-r" title="Déduit : engagé + disponible">Positionné</th><th class="is-r">Engagé AE</th><th class="is-r">Payé CP</th><th>Cas</th></tr></thead>'
+      + '<tr><th>N° OPE</th><th title="Acronyme du projet (à défaut d\'acronyme, son titre complet)">Acronyme</th><th class="is-r">Projets</th><th class="is-r">OPE</th><th class="is-r" title="OPE − Projets">Écart</th><th class="is-r" title="Déduit : engagé + disponible">Positionné</th><th class="is-r">Engagé AE</th><th class="is-r">Payé CP</th><th>Cas</th></tr></thead>'
       + `<tbody>${units.map(rowHtml).join('')}</tbody></table>${units.length ? '' : '<div class="cg-empty">Aucune OPE pour ce filtre.</div>'}`;
   }
   function renderTable() {
@@ -269,7 +269,7 @@
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
       + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Projet, programme, N° OPE, financeur…' : 'N° OPE, projet…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
   }
   function footHtml() {
     return '<div class="cg-foot"><p><b>Lecture :</b> « Projets » = budget saisi dans les projets rattachés (OPE 1 à 4). « OPE » = lignes de l\'export UB Invest, tous financeurs de l\'OPE ; le financeur choisi en haut est le bailleur de l\'OPE, comme au Dashboard. '
@@ -291,7 +291,7 @@
     return model;
   }
   const findNode = (model, key) => (model && model.ready ? model.programmes.flatMap(group => group.projects).find(node => node.key === key) : null);
-  const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', todo: '▲', finMissing: '−', finExtra: '+' };
+  const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', valeurs: '≠', todo: '▲', finMissing: '−', finExtra: '+' };
   function sChipHtml(model, def) {
     const count = model.counts.byFilter[def.key] || 0;
     const tone = count === 0 ? 'is-zero' : `is-${def.tone}`;
@@ -302,7 +302,7 @@
     const confirm = c.projects.probable + c.projects.ambiguous;
     const finExtra = c.financements.extraOpes + c.financements.extraFinanceurs;
     return '<div class="cg-fam">'
-      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}${chip('todo')}</div>`
+      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}${chip('valeurs')}${chip('todo')}</div>`
         + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}<span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div></div>`
       + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
         + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div>`
@@ -320,6 +320,10 @@
     lines.push('Cliquer pour ouvrir ce dossier dans l\'import.');
     return lines.join('\n');
   }
+  // Ce que le côté UB Invest additionne pour une OPE : sa part dans ce dossier + celle de chaque autre dossier qui cite le même N° OPE (Grist porte le total de la ligne).
+  const othersText = others => others.slice(0, 2).map(part => `${eur(part.att)} (${part.name})`).join(' + ') + (others.length > 2 ? ` + ${others.length - 2} autre${others.length > 3 ? 's' : ''}` : '');
+  const ubSide = item => (item.others && item.others.length ? `${eur(item.e)} dans UB Invest : ${eur(item.part)} (ce dossier) + ${othersText(item.others)}` : `${eur(item.e)} dans UB Invest`);
+  const valuesTitle = node => [node.nameGap ? `Nom : « ${node.nameGap.g} » dans Grist, « ${node.nameGap.e} » dans UB Invest` : ''].concat(node.amountGaps.map(item => `${item.code} : ${eur(item.g)} dans Grist, ${ubSide(item)}`)).filter(Boolean).join('\n');
   function sBadgesHtml(node) {
     const badges = [];
     const dupId = dupFirst(dupIdsOfNode(node));
@@ -329,11 +333,16 @@
     else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
     const view = SC().programmeGapView(node);
     if (view) badges.push(`<span class="cg-pill is-w" title="${esc(view.title)}">${esc(view.pill)}</span>`);
+    // Nom ou montant différent (jamais un ✓ « conforme » : Antoine, 07/12/2026) : une seule pastille, le détail dit lequel.
+    if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Nom et montant' : (node.nameGap ? 'Nom différent' : 'Montant différent')}</span>`);
     const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
     if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents du Dashboard">${plural(missing, 'manquant', 'manquants')}</span>`);
     if (extra) badges.push(`<span class="cg-pill is-w" title="Dans le Dashboard, pas dans l'export d'UB Invest">${extra} en trop</span>`);
-    return badges.length ? `<div class="cg-cases">${badges.join('')}</div>` : '<span class="cg-okmark">OK</span>';
+    if (badges.length) return `<div class="cg-cases">${badges.join('')}</div>`;
+    // Conforme, mais avec une OPE partagée : le total de Grist (25 200) n'est pas la part de ce dossier (14 000) ; la pastille grise dit pourquoi les deux nombres de la ligne diffèrent.
+    const shared = node.opes.filter(ope => ope.state === 'ok' && ope.others.length);
+    return shared.length ? `<div class="cg-cases"><span class="cg-pill is-d" title="${esc(shared.map(sharedTitle).join('\n'))}">Partagée ×${Math.max(...shared.map(ope => ope.others.length + 1))}</span></div>` : '<span class="cg-okmark">OK</span>';
   }
   // Deux côtés alignés (Antoine, 04/12/2026 : « un côté Grist / Dashboard et l'autre côté UB Invest, les volets se déplient en même temps pour garder l'alignement ») : les mêmes sept colonnes pour
   // les en-têtes, les programmes, les projets et leurs financements (table à largeurs fixes), de sorte qu'une ligne du Dashboard et la ligne d'UB Invest qui lui correspond sont l'une en face de l'autre.
@@ -341,7 +350,7 @@
   const GLYPH = { ok: ['✓', 'is-ok', 'Identique de chaque côté'], diff: ['≠', 'is-warn', 'Écart'], miss: ['✕', 'is-bad', 'Manque dans le Dashboard'], extra: ['+', 'is-warn', 'Seulement dans le Dashboard'], ask: ['?', 'is-warn', 'À confirmer'], mute: ['·', 'is-mute', ''] };
   const glyph = (kind, title) => { const [mark, tone, hint] = GLYPH[kind]; return `<span class="cg-gl ${tone}" title="${esc(title || hint)}">${mark}</span>`; };
   const projectGlyph = node => (node.status === 'missing' || node.status === 'blocked' ? 'miss' : (node.status !== 'found' ? 'ask' : (node.gaps ? 'diff' : 'ok')));
-  const opeGlyph = ope => (ope.state === 'ok' ? (ope.lines.some(line => line.state === 'financeur') ? 'diff' : 'ok') : (ope.state === 'projet-absent' || ope.state === 'sans-numero' ? 'mute' : 'miss'));
+  const opeGlyph = ope => (ope.state === 'ok' ? (ope.amountGap || ope.lines.some(line => line.state === 'financeur') ? 'diff' : 'ok') : (ope.state === 'projet-absent' || ope.state === 'sans-numero' ? 'mute' : 'miss'));
   function sRowHtml(node) {
     const open = state.sOpen.has(node.key);
     const lines = node.opes.reduce((sum, ope) => sum + ope.lines.length, 0), codes = node.opes.filter(ope => ope.key).length;
@@ -351,7 +360,7 @@
       ? `${pill}<b>${esc(node.project.label)}</b>${more}`
       : `${pill}${node.candidates.length ? `<small>${esc(node.candidates.map(item => item.label).join(' · '))}</small>` : ''}`;
     return `<tr class="cg-main" data-cg-srow="${esc(node.key)}" tabindex="0" aria-expanded="${open}"><td class="cg-proj cg-lc"><span class="cg-chev" aria-hidden="true">›</span>${left}</td>`
-      + `<td class="is-r cg-lc">${node.gristAtt === null ? '<span class="cg-none">—</span>' : esc(plain(node.gristAtt))}</td><td class="cg-mid">${glyph(projectGlyph(node), node.statusLabel)}</td>`
+      + `<td class="is-r cg-lc">${node.gristAtt === null ? '<span class="cg-none">—</span>' : esc(plain(node.gristAtt))}</td><td class="cg-mid">${glyph(projectGlyph(node), projectGlyph(node) === 'diff' ? 'Écart : le détail du dossier dit lequel' : node.statusLabel)}</td>`
       + `<td class="cg-proj cg-rc"><b>${esc(node.name)}</b></td><td class="is-r cg-rc">${codes ? `${plural(codes, 'OPE', 'OPE')} · ${plural(lines, 'ligne', 'lignes')}` : '<span class="cg-none">sans N° OPE</span>'}</td>`
       + `<td class="is-r cg-rc">${codes ? esc(plain(node.ubAtt)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`;
   }
@@ -389,6 +398,8 @@
     else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
     const gapView = SC().programmeGapView(node);
     if (gapView) why.push({ tone: 'warn', gap: 'programme', html: `<b>${esc(gapView.scale)}</b> : ${esc(gapView.why)}` });
+    if (node.nameGap) why.push({ tone: 'warn', gap: 'nom', html: `<b>Nom différent</b> : « ${esc(node.nameGap.g)} » dans Grist, « ${esc(node.nameGap.e)} » dans UB Invest.` });
+    node.amountGaps.forEach(item => why.push({ tone: 'warn', gap: 'montant', code: item.code, html: `<b>${esc(item.code)}</b> : montant attribué ${esc(eur(item.g))} dans Grist, ${esc(ubSide(item))}${item.shared ? ` (OPE partagée par ${item.others.length + 1} dossiers : Grist porte le total)` : ''}.` }));
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}` });
       ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push({ tone: 'bad', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(line.note)}` }));
@@ -396,7 +407,7 @@
     });
     node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${esc(item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans l'export.` }));
     const dupId = dupFirst(dupIdsOfNode(node));
-    if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `<span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}` });
+    if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `<span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}` });
     const rows = pairFixes(why, node.fixes);
     const gaps = rows.length
       ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
@@ -418,6 +429,9 @@
       .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
     return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin"><section class="cg-sec">${gaps}</section><section class="cg-sec">${impBlock}</section>${links ? `<div class="cg-links">${links}</div>` : ''}</div></td></tr>`;
   }
+  // OPE citée par plusieurs dossiers : le total de Grist = la somme de leurs parts. Le ✓ du milieu compare ce total (jamais la seule part de ce dossier) ; la pastille grise dit pourquoi les deux nombres affichés diffèrent.
+  const sharedTitle = ope => `OPE partagée : ${eur(ope.att)} (ce dossier) + ${othersText(ope.others)} = ${eur(ope.total)}${ope.grist && Math.abs(ope.grist.att - ope.total) <= SC().AMOUNT_TOLERANCE ? ', le total de Grist' : ''}`;
+  const sharedPill = ope => (ope.others && ope.others.length ? `<span class="cg-pill is-d" title="${esc(sharedTitle(ope))}">Partagée ×${ope.others.length + 1}</span>` : '');
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
   function sGristCells(node, ope, span) {
     const g = ope.grist;
@@ -431,7 +445,7 @@
     }
     const att = g && ope.state !== 'absente' ? esc(plain(g.att)) : '<span class="cg-none">—</span>';
     return `<td rowspan="${span}" class="cg-proj cg-lc is-sub">${body}</td><td rowspan="${span}" class="is-r cg-lc">${att}</td>`
-      + `<td rowspan="${span}" class="cg-mid">${glyph(opeGlyph(ope), ope.state === 'ok' && opeGlyph(ope) === 'diff' ? 'Financeur non noté sur la ligne OPE' : (SC().FIN_STATE[ope.state] || ''))}</td>`;
+      + `<td rowspan="${span}" class="cg-mid">${glyph(opeGlyph(ope), ope.state === 'ok' && opeGlyph(ope) === 'diff' ? (ope.amountGap ? 'Montant attribué différent de celui d\'UB Invest' : 'Financeur non noté sur la ligne OPE') : (ope.state === 'ok' && ope.others.length ? sharedTitle(ope) : (SC().FIN_STATE[ope.state] || '')))}</td>`;
   }
   // Les lignes d'un projet déplié : la bande « ce qui diffère », puis une ligne par financement d'UB Invest (le côté Dashboard en face, sur autant de lignes que le N° OPE en a),
   // puis, pour finir, les N° OPE que Grist porte et que l'export ne cite pas.
@@ -442,7 +456,7 @@
       lines.forEach((line, index) => {
         const flagged = line.state === 'financeur';
         const right = `<td class="cg-proj cg-rc is-sub">${index === 0 ? `<b>${esc(ope.code || '—')}</b>` : ''}</td><td class="cg-rc is-sub${flagged ? ' is-flag' : ''}" title="${esc(line.note || '')}">${esc([line.financeur, line.ligne].filter(Boolean).join(' · ') || '—')}${line.statuts && line.statuts !== 'Accepté' ? ` <small>${esc(line.statuts)}</small>` : ''}${flagged ? '<small class="cg-miss">non noté sur la ligne OPE</small>' : ''}</td><td class="is-r cg-rc is-sub">${line.att ? esc(plain(line.att)) : ''}</td>`;
-        rows.push(`<tr class="cg-sd" data-cg-sd="${esc(node.key)}">${index === 0 ? sGristCells(node, ope, lines.length) : ''}${right}<td></td></tr>`);
+        rows.push(`<tr class="cg-sd" data-cg-sd="${esc(node.key)}">${index === 0 ? sGristCells(node, ope, lines.length) : ''}${right}<td>${index === 0 ? sharedPill(ope) : ''}</td></tr>`);
       });
     });
     node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${OpeType.iconFor(item.code)}${esc(item.code)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${esc(item.project)}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans le Dashboard')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente de l'export d'UB Invest</span></td><td></td></tr>`));
@@ -479,8 +493,8 @@
   function sTableHtml(model, tree) {
     const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:21%"><col style="width:8%"><col style="width:18.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
-      + '<tr><th>Projet · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th>Projet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
-    const body = tree.map(group => {
+      + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit dans l\'export">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
+    const body = tree.map((group, groupIndex) => {
       // Le « ≠ » du programme dit toujours pourquoi, avec les mêmes mots que la ligne du projet et la bande du détail (`programmeGapView`) : écriture différente (avec son bouton « Renommer en … »),
       // nom inconnu de Grist, ou l'écart d'un projet (autre programme).
       const nodeOf = kind => group.projects.find(node => node.programmeGap && node.programmeGap.kind === kind);
@@ -499,7 +513,7 @@
         : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join(''));
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       // Une seule ligne, jamais plus haute : le nom, ses pastilles et ses comptes se raccourcissent (points de suspension, le titre dit tout) AVANT que le bouton ne soit coupé.
-      return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
+      return (groupIndex ? '<tbody class="cg-air" aria-hidden="true"><tr><td colspan="7"></td></tr></tbody>' : '') + `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
         + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
@@ -508,7 +522,7 @@
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
-      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button>${DUP() && DUP().groupOfProject(item.id) ? ` ${DUP().mergeButtonHtml(item.id, 'cg-act')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th title="Acronyme du projet (à défaut d'acronyme, son titre complet)">Acronyme (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button>${DUP() && DUP().groupOfProject(item.id) ? ` ${DUP().mergeButtonHtml(item.id, 'cg-act')} ${DUP().dismissButtonHtml(item.id, 'cg-link')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
     const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
     return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
   }
