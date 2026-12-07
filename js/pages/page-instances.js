@@ -325,7 +325,7 @@
     const guestsById = {}; s.guests.forEach(g => { guestsById[g.id] = g; });
     const nameOf = pid => personOf(m, pid).name;
     const conflicts = L.computeConflicts(schedAll, guestsById, nameOf);
-    return { seance: s, cfg, sched, schedAll, conflicts, guests: s.guests, relectures: s.relectures, validations: s.validations, endMin: (L.toMin(s.heure) || 0) + cfg.duree, personName: nameOf, projectIds, projectVp };
+    return { seance: s, cfg, sched, schedAll, conflicts, guests: s.guests, relectures: s.relectures, validations: s.validations, endMin: (L.toMin(s.heure) || 0) + L.seanceDuree(s, cfg), personName: nameOf, projectIds, projectVp };
   }
   function computeView() {
     const m = S.model, inst = currentInstance();
@@ -387,6 +387,15 @@
     if (canClear && value) out += '<button type="button" class="mi wide" ' + da('time-clear', { s: scope, id: id || '' }) + '>Effacer</button>';
     return out + '</div>';
   }
+  // Menu de l'heure de FIN d'une séance (07/12/2026) : une heure à la main (même lecture que l'heure de début), ou un quart d'heure après le début ; « Revenir à l'heure habituelle » quand la séance a
+  // sa propre durée. Écrit Suivi_Instance.Duree_min (fin − début) : la fin suit la séance quand on la déplace.
+  function endMenu(V) {
+    const s = V.s, endTxt = L.hhmm(V.endMin), custom = s.dureeSeance > 0;
+    const first = (Math.floor(V.startMin / 15) + 1) * 15, last = Math.max(first, Math.min(V.startMin + 8 * 60, 23 * 60 + 45));
+    const exact = '<div class="mform" style="grid-column:1/-1"><label class="flabel">Heure de fin exacte</label><input type="text" class="inp" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="hh:mm" value="' + esc(endTxt) + '" aria-label="Heure de fin exacte, par exemple 12:15" title="Tapez l\'heure : 12:15, 12h15 ou 1215" data-chg="seance-fin"></div>';
+    const reset = custom ? '<button type="button" class="mi wide" title="Retrouver la durée habituelle de l\'instance" ' + da('seance-fin-reset') + '>Habituelle · ' + L.hhmm(V.startMin + (Number(V.cfg.duree) || 0)) + '</button>' : '';
+    return timeMenu('fin', endTxt, 'fin', '', first, last, false, exact + reset); // « Habituelle » en haut : sous 32 quarts d'heure (menu défilant) on ne la verrait pas
+  }
   // Menu des séances : la prochaine et la dernière épinglées en haut, puis « à venir » (la plus proche d'abord) et « passées »
   // (la plus récente d'abord) — demande d'Antoine du 10/11/2026.
   function seanceMenu(V) {
@@ -436,13 +445,19 @@
     if (isOpen('seance')) h += seanceMenu(V);
     h += '</div>';
     // heure de début (+ date de la séance) ; heure et salle disparaissent quand le bandeau est replié
-    h += '<div class="rel bhide"><button type="button" class="tp" title="Date et heure de début" aria-label="Heure de début" ' + da('menu', { v: 'heure' }) + '>' + ic('clock', 's') + esc(s.heure) + '<span class="muted">→ ' + L.hhmm(V.endMin) + '</span></button>';
+    // début → fin dans UNE pastille (comme avant : la place du bandeau ne change pas) mais deux boutons : le début (date, heure) et la fin (07/12/2026)
+    h += '<div class="tpair bhide" role="group" aria-label="Horaire de la séance"><div class="rel"><button type="button" class="tp" title="Date et heure de début" aria-label="Heure de début" ' + da('menu', { v: 'heure' }) + '>' + ic('clock', 's') + esc(s.heure) + '</button>';
     if (isOpen('heure')) {
       // Une heure à la main (01/12/2026) : le quart d'heure le plus proche ne convient pas toujours (10 h 50, 9 h 10) ; l'heure par défaut de l'instance reste pré-remplie
       const exact = '<div class="mform" style="grid-column:1/-1"><label class="flabel">Heure exacte</label><input type="text" class="inp" inputmode="numeric" autocomplete="off" maxlength="8" placeholder="hh:mm" value="' + esc(s.heure) + '" aria-label="Heure de début exacte, par exemple 10:50" title="Tapez l\'heure : 10:50, 10h50 ou 1050" data-chg="seance-heure"></div>';
       h += timeMenu('heure', s.heure, 'heure', '', 6 * 60, 20 * 60, false, '<div class="mform" style="grid-column:1/-1">' + DateInput.markup({ cls: 'dp', iso: s.date, aria: 'Date de la séance', attrs: 'data-chg="seance-date"' }) + '</div>' + exact);
     }
     h += '</div>';
+    // heure de fin : propre à la séance (bleu = modifiée) ou habituelle de l'instance ; se change comme l'heure de début (clic, puis grille ou heure exacte)
+    const endCustom = s.dureeSeance > 0;
+    h += '<span class="muted" aria-hidden="true">→</span><div class="rel"><button type="button" class="tp ' + (endCustom ? 'on' : '') + '" title="' + (endCustom ? 'Heure de fin propre à cette séance (cliquer pour la changer)' : 'Heure de fin (habituelle de l\'instance, cliquer pour la changer)') + '" aria-label="Heure de fin" ' + da('menu', { v: 'fin' }) + '>' + L.hhmm(V.endMin) + '</button>';
+    if (isOpen('fin')) h += endMenu(V);
+    h += '</div></div>';
     // heures de début proposées d'un clic (CTO : 9h00 ou 10h45) : écrites dans Suivi_Instance.Heure, comme le sélecteur d'heure
     // ci-dessus (qui reste pour une autre heure) ; mise en valeur seulement quand l'heure est enregistrée dans la séance
     if (inst.cfg.heuresChoix.length) {
@@ -2513,6 +2528,15 @@
     return ops;
   }
   function cfgWrite(V, fields) { return write([upd('Instances', V.inst.id, fields)]); }
+  // Heure de fin d'une séance (07/12/2026) : écrite en durée, Suivi_Instance.Duree_min = fin − début (0 = la durée habituelle de l'instance, aussi quand on retombe dessus). Une fin qui n'est pas
+  // après le début n'est pas écrite (message, le menu reste ouvert) ; la même fin que celle affichée ne réécrit rien.
+  function writeEnd(V, time) {
+    const dur = L.durationUntil(V.startMin, time);
+    if (dur == null) { toast('La fin doit être après le début (' + L.hhmm(V.startMin) + ').', true); render(); return; }
+    S.ui.menu = null;
+    if (dur === L.seanceDuree(V.s, V.cfg)) { render(); return; }
+    return write([upd('Suivi_Instance', V.s.id, { Duree_min: dur === (Number(V.cfg.duree) || 0) ? 0 : dur })]);
+  }
   // Modèle de mail ou de courrier de l'instance : le nom choisi s'écrit comme l'identifiant de la ligne du modèle quand la colonne est une référence (30/11/2026), comme le nom quand elle
   // est encore du texte. Un nom qui n'est aucun modèle de Publipostage+ ne peut pas être retenu par une référence : message, et le champ retrouve sa valeur.
   function cfgModel(V, field, name) {
@@ -2576,7 +2600,9 @@
       else if (sc === 'g-de') write([upd('Instance_Invites', el.dataset.id, { Dispo_de: v })]);
       else if (sc === 'g-a') write([upd('Instance_Invites', el.dataset.id, { Dispo_a: v })]);
       else if (sc === 'cfg') cfgWrite(V, { Heure_debut: v });
+      else if (sc === 'fin') writeEnd(V, v);
     },
+    'seance-fin-reset': (el, V) => { S.ui.menu = null; write([upd('Suivi_Instance', V.s.id, { Duree_min: 0 })]); },
     'time-clear': (el, V) => { S.ui.menu = null; write([upd('Instance_Invites', el.dataset.id, el.dataset.s === 'g-de' ? { Dispo_de: '' } : { Dispo_a: '' })]); },
     'salle-pick': (el, V) => { S.ui.menu = null; write([upd('Suivi_Instance', V.s.id, { Salle: Number(el.dataset.id) })]); },
     'validate': (el, V) => validateStep(V),
@@ -2798,6 +2824,12 @@
       const e = L.parisToEpoch(V.s.date, t);
       if (e == null) { toast('Renseignez d\'abord la date de la séance.', true); render(); return; }
       write([upd('Suivi_Instance', V.s.id, { Heure: e })]);
+    },
+    // Heure de fin d'une séance tapée à la main (07/12/2026) : même lecture que l'heure de début ; écrite en durée (Suivi_Instance.Duree_min), voir writeEnd
+    'seance-fin': (el, V) => {
+      const t = L.parseClock(el.value);
+      if (!t) { toast('Heure non reconnue : tapez par exemple 12:15 ou 12h15.', true); render(); return; }
+      writeEnd(V, t);
     },
     'cfg-mod': (el, V) => cfgModel(V, el.dataset.f, el.value.trim()),
     'rev-check': el => { S.ui.rev.checked[Number(el.dataset.id)] = el.checked; S.ui.rev.focusSel = '[data-chg="rev-check"][data-id="' + Number(el.dataset.id) + '"]'; render(); },

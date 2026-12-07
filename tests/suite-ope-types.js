@@ -334,7 +334,7 @@
       await loadPage();
       assertDeepEqual(checked(), sureCodes);
       assertEqual(norm(bulk().textContent), 'Valider 9 cochées');
-      assertFalse(bulk().disabled);
+      assertTrue(!!bulk().closest('.opg-bar'), '« Valider N cochées » est dans la barre du bas');
       const unsure = rowEl('OPE-ARB'), none = rowEl('OPE-DEUX'), orphan = rowEl('OPE-ORPH');
       assertFalse(unsure.querySelector('[data-opg-check]').checked, 'à arbitrer : pas coché');
       assertFalse(none.querySelector('[data-opg-ope-open]') == null);
@@ -455,12 +455,12 @@
       unloadPage();
     });
 
-    it('le « ? » dit les règles de déduction (quatre lignes) et se ferme sur Échap', async function () {
+    it('le « ? » (en-tête « Pourquoi / Reversé à ») dit les règles de déduction et ce que montre « Reversé à » (cinq lignes) et se ferme sur Échap', async function () {
       await loadPage();
       assertEqual(root().querySelector('.opg-pop'), null);
       click(root().querySelector('[data-opg-help]'));
       const rules = Array.from(root().querySelectorAll('.opg-pop > div')).map(el => norm(el.querySelector('b').textContent));
-      assertDeepEqual(rules, ['Reversement', 'RH', 'Projet', 'À choisir']);
+      assertDeepEqual(rules, ['Reversement', 'RH', 'Projet', 'À choisir', 'Reversé à']);
       assertEqual(root().querySelector('[data-opg-help]').getAttribute('aria-expanded'), 'true');
       root().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assertEqual(root().querySelector('.opg-pop'), null);
@@ -470,7 +470,7 @@
     it('un document sans ligne OPE : un message, pas un tableau vide ; une page qui ne se charge pas dit pourquoi', async function () {
       await loadPage({ Lignes_OPE: [] });
       assertIncludes(norm(root().textContent), 'Aucune ligne OPE dans ce document.');
-      assertTrue(bulk().disabled, 'rien à valider');
+      assertEqual(bulk(), null, 'rien à valider : pas de barre du bas');
       unloadPage();
     });
   });
@@ -479,8 +479,12 @@
   async function atWidth1100(run) {
     const host = byId('app-dom'), before = host.getAttribute('style');
     const style = document.createElement('style');
-    style.textContent = (await Promise.all(['../style.css', '../kanban.css', '../css/ope.css'].map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
+    style.textContent = (await Promise.all(['../css/fonts.css', '../style.css', '../kanban.css', '../css/ope.css'].map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
     document.head.appendChild(style);
+    // La vraie police du widget (Manrope, hébergée dans le dépôt) : la mesure ne dépend plus de la police de la machine (Inter en local, DejaVu Sans sur la CI).
+    await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+    await document.fonts.ready;
+    if (!document.fonts.check('700 13px Manrope')) throw new Error('police Manrope introuvable : la mesure de mise en page serait faussée');
     host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1100px';
     const card = () => byId('ope-root').querySelector('.opg-card').getBoundingClientRect().width;
     try { host.style.width = (1100 + 1052 - card()) + 'px'; await run(); } finally { if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before); style.remove(); }
@@ -531,6 +535,90 @@
     });
   });
 
+  describe('Page OPE — mise en page à 1 100 px : Programme, % consommé, Reversé à, panneaux, barre du bas, défilement de côté', function () {
+    it('toutes les colonnes tiennent à 1 100 px (même avec des noms très longs, plusieurs programmes, des établissements), aucun panneau ne déborde, la barre de filtres reste sur une ligne', async function () {
+      const real = window.OpeReversement.targetsOf, realFin = window.DashboardPage.bailleurMode();
+      window.OpeReversement.targetsOf = () => [{ id: 1, table: 'Structures', name: 'DIESE', source: 'reverse_a' }, { id: 5, table: 'Etablissements', name: 'Université de Bordeaux Montaigne', source: 'affecte' }, { id: 6, table: 'Etablissements', name: 'INRAE', source: 'affecte' }];
+      try {
+        const longProg = 'Programme d\'investissements d\'avenir Nouvelle-Aquitaine volet 2';
+        await loadColPage({
+          Programmes: [{ id: 1, Programme: longProg }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'Ingénierie' }],
+          Projets: COL_PROJETS().concat([proj(8, 'THETA', { Programme: 3, Ligne_OPE: ['L', 3] })]),
+          Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : (item.id === 9 ? Object.assign({}, item, { Date_fin_OPE: UTC(2027, 8, 31) }) : item)))
+        });
+        window.DashboardPage.setBailleurs('both'); P().render();
+        await atWidth1100(async () => {
+          const card = () => root().querySelector('.opg-card');
+          const check = label => {
+            const rows = Array.from(root().querySelectorAll('.opg-rg'));
+            assertTrue(rows.length >= 10, `${label} : en-tête et lignes mesurés (${rows.length})`);
+            rows.forEach(row => {
+              const cells = Array.from(row.children), box = row.getBoundingClientRect();
+              cells.forEach((cell, i) => {
+                const r = cell.getBoundingClientRect();
+                const who = (row.querySelector('[data-opg-ope-open]') || {}).textContent || 'en-tête';
+                assertTrue(r.right <= box.right + 0.5, `${label} : cellule ${i} (${who}) dans la ligne`);
+                assertTrue(cell.scrollWidth <= cell.clientWidth + 1, `${label} : cellule ${i} (${cell.textContent.trim().slice(0, 24) || 'vide'}, ${who}) déborde de sa colonne : ${cell.scrollWidth} > ${cell.clientWidth} px`);
+                if (i + 1 < cells.length && (cell.textContent.trim() || cell.querySelector('button, svg'))) {
+                  const next = cells[i + 1].getBoundingClientRect();
+                  assertTrue(r.right <= next.left + 0.5 || (cells[i + 1].children.length === 0 && !cells[i + 1].textContent.trim()), `${label} : la cellule ${i} (${cell.textContent.trim().slice(0, 24)}) mord sur la suivante`);
+                }
+              });
+            });
+          };
+          assertTrue(Math.abs(card().getBoundingClientRect().width - 1052) < 1.5, 'carte à 1 052 px : ' + card().getBoundingClientRect().width);
+          assertTrue(card().scrollWidth <= card().clientWidth, 'à 1 100 px le tableau ne défile pas de côté (' + card().scrollWidth + ' > ' + card().clientWidth + ')');
+          assertTrue(root().querySelector('.opg-band').getBoundingClientRect().height <= 70, 'la barre (recherche, types, lignes vides, financeur) tient sur une ligne : ' + root().querySelector('.opg-band').getBoundingClientRect().height + ' px');
+          click(chip('all'));
+          check('toutes les lignes');
+          const name = rowEl('OPE-DEUX').querySelector('.opg-pg > span');
+          assertTrue(!!name, 'le programme est dans sa colonne');
+          const long = Array.from(root().querySelectorAll('.opg-pg .opg-nm')).find(el => el.textContent === longProg);
+          assertTrue(!!long && long.scrollWidth > long.clientWidth && long.title === longProg, 'un nom de programme très long est coupé… et dit en entier au survol');
+          const rev = rowEl('OPE-FARE').querySelector('.opg-rv');
+          assertTrue(!!rev && rev.getBoundingClientRect().right <= rowEl('OPE-FARE').querySelector('.opg-act').getBoundingClientRect().left + 0.5, 'les établissements restent dans leur colonne, sans mordre sur les actions');
+          // panneaux : montants, refus, confirmation
+          click(rowEl('OPE-DEPASSE').querySelector('.opg-pc'));
+          let pn = rowEl('OPE-DEPASSE').querySelector('.opg-pn');
+          const inside = el => { const r = el.getBoundingClientRect(), c = card().getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5; };
+          assertTrue(!!pn && inside(pn) && pn.scrollWidth <= pn.clientWidth + 1, 'panneau des montants dans la carte');
+          click(rowEl('OPE-FARE').querySelector('[data-opg-del]'));
+          pn = rowEl('OPE-FARE').querySelector('.opg-pn');
+          assertTrue(!!pn && inside(pn) && pn.scrollWidth <= pn.clientWidth + 1, 'panneau de refus dans la carte');
+          assertTrue(Array.from(pn.querySelectorAll('button')).every(inside), 'ses boutons aussi');
+          click(pn.querySelector('[data-opg-del-no]'));
+          // barre du bas, accrochée au bas de l'écran
+          const bar = root().querySelector('.opg-bar');
+          assertTrue(!!bar && getComputedStyle(bar).position === 'sticky', 'la barre d\'actions reste accrochée en bas');
+          assertTrue(bar.scrollWidth <= bar.clientWidth + 1 && bar.getBoundingClientRect().height <= 60, 'et tient sur une ligne : ' + bar.getBoundingClientRect().height + ' px');
+          // plus étroit : la carte défile de côté, les colonnes gardent leur largeur
+          const host = byId('app-dom');
+          host.style.width = (parseFloat(host.style.width) - 240) + 'px';
+          assertTrue(card().scrollWidth > card().clientWidth, 'plus étroit : la carte défile de côté (' + card().scrollWidth + ' > ' + card().clientWidth + ')');
+          assertEqual(getComputedStyle(card()).overflowX, 'auto');
+          assertTrue(root().querySelector('.opg-hd').getBoundingClientRect().width >= 1040 - 0.5, 'l\'en-tête garde sa largeur : ' + root().querySelector('.opg-hd').getBoundingClientRect().width);
+          check('carte étroite');
+        });
+      } finally { window.OpeReversement.targetsOf = real; window.DashboardPage.setBailleurs(realFin); unloadPage(); }
+    });
+
+    it('les petites fenêtres de l\'en-tête (filtre des programmes, aide) restent à l\'écran, même quand la carte défile de côté', async function () {
+      await loadColPage();
+      await atWidth1100(async () => {
+        click(root().querySelector('[data-opg-prog-pop]'));
+        let pop = root().querySelector('.opg-pgpop'), r = pop.getBoundingClientRect();
+        assertEqual(getComputedStyle(pop).position, 'fixed', 'posée par rapport à l\'écran : la carte ne la coupe pas');
+        assertTrue(r.left >= 0 && r.right <= window.innerWidth + 0.5 && r.width > 100, 'dans la fenêtre : ' + Math.round(r.left) + '→' + Math.round(r.right));
+        click(root().querySelector('[data-opg-help]'));
+        pop = root().querySelector('.opg-pop'); r = pop.getBoundingClientRect();
+        assertEqual(root().querySelector('.opg-pgpop'), null, 'une seule fenêtre à la fois');
+        assertEqual(getComputedStyle(pop).position, 'fixed');
+        assertTrue(r.left >= 0 && r.right <= window.innerWidth + 0.5, 'l\'aide aussi reste dans la fenêtre : ' + Math.round(r.left) + '→' + Math.round(r.right));
+      });
+      unloadPage();
+    });
+  });
+
   describe('Page OPE — filtres, recherche, filtres retenus par utilisateur', function () {
     it('un filtre ne montre que ses lignes ; « Toutes » les montre toutes, typées en dernier', async function () {
       await loadPage();
@@ -539,7 +627,7 @@
       assertEqual(chip('RH').getAttribute('aria-pressed'), 'true');
       click(chip('Projet'));
       assertDeepEqual(codes(), []);
-      assertIncludes(norm(root().textContent), 'Aucune OPE ne correspond à ce filtre.');
+      assertIncludes(norm(root().textContent), 'Aucune OPE ne correspond à ces filtres.');
       click(chip('all'));
       assertEqual(codes().length, 13);
       assertEqual(codes()[12], 'OPE-TYPEE', 'les lignes déjà typées viennent après celles à typer');
@@ -577,8 +665,10 @@
       click(chip('all'));
       const input = byId('opg-search');
       setValue(input, 'alpha'); fire(input, 'input');
-      await waitFor(() => window.__TEST_CALLS__.some(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget'), 'préférences enregistrées');
-      const last = window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget').pop();
+      // Une écriture des préférences du Dashboard encore en attente (autre test) ne compte pas : on lit celle de la page OPE.
+      const opePrefs = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget' && 'Ope_filtre' in call.fields);
+      await waitFor(() => opePrefs().some(call => call.fields.Ope_recherche === 'alpha'), 'préférences OPE enregistrées');
+      const last = opePrefs().pop();
       assertEqual(last.fields.Ope_filtre, 'all');
       assertEqual(last.fields.Ope_recherche, 'alpha');
       unloadPage();
@@ -608,7 +698,8 @@
   describe('Page OPE — écriture : valider, choisir à la main, annuler', function () {
     it('« Valider N cochées » écrit tous les types sûrs d\'un seul envoi groupé, après avoir créé la colonne ; ce qui est incertain n\'est pas écrit', async function () {
       await loadPage({ Lignes_OPE: NO_TYPE_COLUMN() });
-      assertTrue(/^Écrit seulement le type de 9 lignes cochées\./.test(bulk().title) && /Rien n'est écrit dans l'import/.test(bulk().title), 'la bulle du bouton dit ce qu\'il écrit : ' + bulk().title);
+      const said = norm(root().querySelector('.opg-bar .opg-bt').textContent);
+      assertTrue(/^Écrit seulement le type/.test(said) && /rien n'est modifié dans l'import ni dans les projets/.test(said), 'la barre du bas dit ce que « Valider » écrit : ' + said);
       const sent = await recording(async () => { click(bulk()); await waitFor(() => typeWrites().length >= 9, 'types écrits'); });
       assertDeepEqual(sent.map(actions => actions.join('+')), ['AddColumn', 'BulkUpdateRecord'], 'la colonne est créée, puis une seule écriture groupée');
       const calls = window.__TEST_CALLS__.map(call => call.type);
@@ -635,7 +726,7 @@
       assertEqual(norm(root().querySelector('.opg-toast span').textContent), '9 OPE typées');
       assertEqual(norm(root().querySelector('[data-opg-undo]').textContent), 'Annuler');
       assertDeepEqual(['todo', 'RH', 'Projet', 'Reversement', 'all'].map(key => norm(chip(key).textContent)), ['À typer 3', 'RH 4', 'Projet 4', 'Reversement 2', 'Toutes 13']);
-      assertTrue(bulk().disabled, 'plus rien de coché à valider');
+      assertEqual(bulk(), null, 'plus rien de coché à valider : la barre du bas disparaît');
       unloadPage();
     });
 
@@ -654,8 +745,7 @@
       await loadPage();
       root().querySelector('[data-opg-head]').click();
       assertDeepEqual(checked(), [], 'l\'en-tête décoche tout');
-      assertEqual(norm(bulk().textContent), 'Valider les cochées');
-      assertTrue(bulk().disabled);
+      assertEqual(bulk(), null, 'rien de coché : la barre du bas disparaît (pas de bouton grisé)');
       root().querySelector('[data-opg-head]').click();
       assertDeepEqual(checked(), sureCodes, 'et recoche les sûrs seulement');
       unloadPage();
@@ -676,10 +766,7 @@
       setValue(byId('opg-search'), ''); fire(byId('opg-search'), 'input'); // la page a été redessinée après l'écriture : le champ est un nouvel élément
       assertEqual(norm(bulk().textContent), 'Valider 8 cochées', 'la recherche vidée, les autres sont toujours cochées');
       click(chip('RH'));
-      assertTrue(bulk().disabled, 'filtre RH : rien à valider dans les lignes affichées (déjà typées)');
-      click(bulk());
-      await wait(30);
-      assertEqual(typeWrites().length, 0, 'et un clic sur le bouton grisé n\'écrit rien');
+      assertEqual(bulk(), null, 'filtre RH : rien à valider dans les lignes affichées (déjà typées), donc pas de bouton');
       unloadPage();
     });
 
@@ -884,6 +971,623 @@
       assertEqual(typeOfButton(cell('OPE-RH')), 'RH');
       assertEqual(typeOfButton(cell('OPE-SANS')), '');
       byId('view-controle-gestion').classList.add('hidden'); CG.resetState(); D.resetState(); D.resetPrefsRow();
+    });
+  });
+
+  // ===========================================================================================================
+  // Page OPE — Programme, Financeur, % consommé, « Reversé à », suppression (maquette interactive validée par Antoine, 07/12/2026 : « ok maquette, et prends de la largeur, et du scroll [horizontal] si besoin »)
+  const COL_PROGRAMMES = () => [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'Ingénierie' }];
+  const COL_GRANDS = () => [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }];
+  const COL_PROJETS = () => [
+    proj(1, 'ALPHA', { Programme: 1, Ligne_OPE: ['L', 1] }),
+    proj(2, 'BETA', { Programme: 2, Ligne_OPE: ['L', 2] }),
+    proj(3, 'GAMMA', { Programme: 1, Ligne_OPE: ['L', 3] }), proj(4, 'DELTA', { Programme: 2, Ligne_OPE: ['L', 3] }),                         // OPE-DEUX : deux programmes
+    proj(5, 'EPSILON', { Programme: 1, Ligne_OPE: ['L', 4], Convention_de_reversement: true }),                                          // OPE-REV : une convention, financeur Idex
+    proj(6, 'ZETA', { Programme: 0, Ligne_OPE: ['L', 5] }),                                                                              // OPE-DEPASSE : projet sans programme
+    proj(7, 'ESSAI', { Programme: 1, Ligne_OPE: ['L', 6], Ligne_OPE_2: ['L', 7] })                                                       // OPE-ESSAI1 (N° donné, rien dessus) et la ligne vide créée avec la fenêtre
+  ];
+  const COL_ZERO = { Montant_attribue: 0, totalCPConsomme: 0, Consomme_AE: 0 };
+  const COL_LIGNES = () => [
+    ligne(1, 'OPE-FARE', { Bailleur: ['L', 1], Montant_attribue: 100000, totalCPConsomme: 23000, Consomme_AE: 30000 }),
+    ligne(2, 'OPE-SAT', { Bailleur: ['L', 1], Montant_attribue: 160000, totalCPConsomme: 500, Consomme_AE: 800 }),                      // < 1 %
+    ligne(3, 'OPE-DEUX', { Bailleur: ['L', 1], Montant_attribue: 160000, totalCPConsomme: 159900, Consomme_AE: 160000 }),                // > 99 %
+    ligne(4, 'OPE-REV', { Bailleur: ['L', 2], Montant_attribue: 50000, totalCPConsomme: 50000, Consomme_AE: 50000 }),                   // 100 % exact, Idex
+    ligne(5, 'OPE-DEPASSE', { Bailleur: ['L', 1], Montant_attribue: 240000, totalCPConsomme: 412000, Consomme_AE: 413000 }),            // le consommé dépasse l'attribué
+    ligne(6, 'OPE-ESSAI1', Object.assign({ Bailleur: ['L', 1] }, COL_ZERO)),
+    ligne(7, '', Object.assign({ Bailleur: ['L', 1] }, COL_ZERO)),                                                                       // vide, portée par ESSAI (OPE 2)
+    ligne(8, '', COL_ZERO),                                                                                                              // vide, sans projet
+    ligne(9, 'OPE-EXPORTEE', COL_ZERO),                                                                                                  // figure dans l'import UB Invest
+    ligne(10, 'OPE-DEPENSES', COL_ZERO)                                                                                                  // porte des dépenses détaillées
+  ];
+  const COL_EXPORT = () => ({
+    Import_Lots: [{ id: 1, Lot: '2026-12-01T09:00:00Z', Statut: 'Valide' }],
+    Import_Financements: [{ id: 1, Lot: '2026-12-01T09:00:00Z', N_OPE: 'OPE-EXPORTEE', Projet: 'x', Financeur: 'InnovationS', Ligne_budgetaire: 'L1', Date_debut: UTC(2025, 2, 3), Date_fin: UTC(2028, 2, 1) }]
+  });
+  const COL_DEPENSES = () => [{ id: 1, Exercice: 2026, Code_operation: 'OPE-DEPENSES', Nature_depense: 'M10', CP_consomme: 10, AE_consomme: 10, Fournisseur: 'ACME', Date_creation: UTC(2026, 3, 1) }];
+  const COL_TABLES = extra => Object.assign({
+    Projets: COL_PROJETS(), Programmes: COL_PROGRAMMES(), Grands_Programmes: COL_GRANDS(), Lignes_OPE: COL_LIGNES(), Depenses_OPE: COL_DEPENSES(), Structures: STRUCTURES,
+    Preferences_Widget: [{ id: 1, Email_utilisateur: '', Ope_filtre: 'all', Ope_recherche: '', Ope_programme_tri: '', Ope_programmes_masques: '' }]
+  }, COL_EXPORT(), extra || {});
+  async function loadColPage(extra) {
+    try { localStorage.setItem('suiviProjetInnovationS:prefsRowId', '1'); } catch (err) { /* ignore */ }
+    await loadPage(COL_TABLES(extra), { keepCalls: false });
+  }
+  const colRow = code => rowEl(code);
+  const progOf = el => Array.from(el.querySelectorAll('.opg-pg > span')).map(span => norm(span.textContent)).filter(text => text !== '—').join(', ');
+  const FIN = () => window.DashboardPage;
+  async function withFinanceur(run) {
+    try { await run(); } finally { FIN().setBailleurs('inn'); }
+  }
+
+  describe('Type des lignes OPE — programme, financeur, montants et usage d\'une ligne (js/pages/ope-types-logic.js)', function () {
+    const computeCol = extra => L().compute(Object.assign({ lignes: COL_LIGNES(), projets: COL_PROJETS(), programmes: COL_PROGRAMMES(), grandsProgrammes: COL_GRANDS(), depenses: COL_DEPENSES(), structures: STRUCTURES, exportKeys: new Set([window.DashboardLogic.opeKey('OPE-EXPORTEE')]) }, extra || {}));
+    const byCode = (result, code) => result.rows.find(row => row.code === code);
+    const byRow = (result, id) => result.rows.find(row => row.id === id);
+
+    it('le programme d\'une ligne = celui des projets qui la portent (sans doublon, dans l\'ordre) ; un projet sans programme n\'en donne pas', function () {
+      const result = computeCol();
+      assertDeepEqual(byCode(result, 'OPE-FARE').programmes, ['FARE']);
+      assertDeepEqual(byCode(result, 'OPE-DEUX').programmes, ['FARE', 'SAT'], 'deux projets de deux programmes');
+      assertDeepEqual(byCode(result, 'OPE-DEPASSE').programmes, [], 'projet sans programme');
+      assertDeepEqual(byRow(result, 8).programmes, [], 'ligne portée par aucun projet');
+      assertDeepEqual(computeCol({ programmes: [] }).rows.map(row => row.programmes.length), COL_LIGNES().map(() => 0), 'table des programmes illisible : aucun programme, pas d\'erreur');
+    });
+
+    it('le financeur suit la règle du Dashboard : bailleur vide ou InnovationS = InnovationS, tout autre = Idex ; InnovationS + Idex compte côté InnovationS', function () {
+      const result = computeCol();
+      assertEqual(byCode(result, 'OPE-FARE').financeur, 'inn');
+      assertEqual(byCode(result, 'OPE-REV').financeur, 'idx');
+      assertEqual(byRow(result, 8).financeur, 'inn', 'aucun bailleur noté : InnovationS');
+      const both = computeCol({ lignes: [ligne(1, 'OPE-MIX', { Bailleur: ['L', 1, 2] })] });
+      assertEqual(both.rows[0].financeur, 'inn', 'les deux financeurs : la ligne compte côté InnovationS');
+      assertEqual(computeCol({ grandsProgrammes: [] }).rows.find(row => row.code === 'OPE-REV').financeur, 'inn', 'bailleur illisible : jamais « Idex » par erreur');
+    });
+
+    it('attribué, consommé CP et AE de la ligne ; ce qui sert (montants, dépenses, import) empêche la suppression ; une ligne sans N° OPE ni usage est « vide »', function () {
+      const result = computeCol();
+      const fare = byCode(result, 'OPE-FARE');
+      assertEqual(fare.att, 100000); assertEqual(fare.cp, 23000); assertEqual(fare.ae, 30000);
+      assertDeepEqual(fare.uses.map(use => use.kind), ['attribue', 'consomme']);
+      assertDeepEqual(byCode(result, 'OPE-DEPENSES').uses, [{ kind: 'depenses', count: 1 }], 'des dépenses détaillées (import BO)');
+      assertDeepEqual(byCode(result, 'OPE-EXPORTEE').uses, [{ kind: 'export' }], 'présente dans l\'import UB Invest');
+      assertDeepEqual(computeCol({ exportKeys: null }).rows.find(row => row.code === 'OPE-EXPORTEE').uses, [], 'sans import lu : pas de refus sur ce motif');
+      const essai = byCode(result, 'OPE-ESSAI1');
+      assertDeepEqual(essai.uses, []); assertFalse(essai.empty, 'un N° OPE donné : pas « vide », mais supprimable');
+      assertTrue(byRow(result, 7).empty && byRow(result, 8).empty, 'ni N° OPE ni usage = ligne vide');
+      assertFalse(byCode(result, 'OPE-FARE').empty || byCode(result, 'OPE-EXPORTEE').empty || byCode(result, 'OPE-DEPENSES').empty);
+      const withAmount = computeCol({ lignes: [ligne(1, '', { Montant_attribue: 5000 })] });
+      assertFalse(withAmount.rows[0].empty, 'sans N° OPE mais avec un montant : jamais « vide »');
+    });
+
+    it('une ligne vide n\'a pas de type deviné (même portée par un seul projet) : « Valider » n\'écrit jamais dessus', function () {
+      const row = byRow(computeCol(), 7);
+      assertEqual(row.guess, ''); assertEqual(row.sure, false); assertEqual(row.why, '');
+      assertEqual(byCode(computeCol(), 'OPE-ESSAI1').guess, 'Projet', 'une ligne avec N° OPE, elle, est devinée comme avant');
+    });
+  });
+
+  describe('Page OPE — colonne Programme : tri, filtre, retenus par utilisateur', function () {
+    it('chaque ligne dit le ou les programmes de ses projets (un par ligne), « — » quand il n\'y en a pas', async function () {
+      await loadColPage();
+      assertEqual(progOf(colRow('OPE-FARE')), 'FARE');
+      assertEqual(progOf(colRow('OPE-DEUX')), 'FARE, SAT');
+      assertEqual(colRow('OPE-DEUX').querySelectorAll('.opg-pg > span').length, 2, 'un programme par ligne dans la cellule');
+      assertEqual(norm(colRow('OPE-DEPASSE').querySelector('.opg-pg').textContent), '—');
+      assertEqual(norm(root().querySelector('.opg-hd').textContent).includes('Programme'), true);
+      unloadPage();
+    });
+
+    it('le clic sur l\'en-tête trie (A→Z, Z→A, puis l\'ordre d\'origine) ; les lignes sans programme restent à la fin', async function () {
+      await loadColPage();
+      const original = codes();
+      const programmes = () => Array.from(root().querySelectorAll('[data-opg-row]')).map(progOf);
+      const sorted = list => list.filter(Boolean).every((value, i, all) => i === 0 || all[i - 1].localeCompare(value, 'fr') <= 0);
+      click(root().querySelector('[data-opg-sort]'));
+      let list = programmes();
+      assertTrue(sorted(list), 'A→Z : ' + list.join(' | '));
+      assertEqual(list[0], 'FARE');
+      assertTrue(list.slice(list.findIndex(value => !value)).every(value => !value), 'sans programme à la fin : ' + list.join(' | '));
+      click(root().querySelector('[data-opg-sort]'));
+      list = programmes();
+      assertEqual(list[0], 'SAT', 'Z→A : SAT d\'abord');
+      assertTrue(list.slice(list.findIndex(value => !value)).every(value => !value), 'toujours à la fin : ' + list.join(' | '));
+      click(root().querySelector('[data-opg-sort]'));
+      assertDeepEqual(codes(), original, 'troisième clic : l\'ordre d\'origine');
+      unloadPage();
+    });
+
+    it('l\'entonnoir liste les programmes (et « Sans programme ») ; décocher en masque les lignes, « Tout afficher » les rend', async function () {
+      await loadColPage();
+      const funnel = () => root().querySelector('[data-opg-prog-pop]');
+      assertEqual(root().querySelector('.opg-pgpop'), null);
+      click(funnel());
+      const labels = () => Array.from(root().querySelectorAll('.opg-pgpop label')).map(el => norm(el.textContent));
+      assertDeepEqual(labels(), ['FARE', 'SAT', 'Sans programme'], 'les programmes présents dans les lignes, puis les lignes sans programme');
+      assertEqual(funnel().getAttribute('aria-expanded'), 'true');
+      const box = name => Array.from(root().querySelectorAll('.opg-pgpop label')).find(el => norm(el.textContent) === name).querySelector('input');
+      box('SAT').click();
+      assertFalse(codes().includes('OPE-SAT'), 'le programme décoché masque ses lignes');
+      assertTrue(codes().includes('OPE-DEUX'), 'une ligne qui a aussi un programme coché reste');
+      assertTrue(funnel().classList.contains('is-on'), 'l\'entonnoir dit qu\'un filtre est actif');
+      box('Sans programme').click();
+      assertFalse(codes().includes('OPE-DEPASSE'), 'et les lignes sans programme');
+      click(root().querySelector('[data-opg-prog-all]'));
+      assertTrue(codes().includes('OPE-SAT') && codes().includes('OPE-DEPASSE'), 'tout est de nouveau affiché');
+      assertFalse(funnel().classList.contains('is-on'));
+      click(funnel());
+      assertEqual(root().querySelector('.opg-pgpop'), null, 'le second clic referme');
+      unloadPage();
+    });
+
+    it('la recherche lit aussi le programme ; tri et programmes masqués sont retenus (Ope_programme_tri, Ope_programmes_masques) et réappliqués', async function () {
+      await loadColPage();
+      const input = byId('opg-search');
+      setValue(input, 'sat'); fire(input, 'input');
+      assertTrue(codes().includes('OPE-SAT') && codes().includes('OPE-DEUX'), 'la recherche « sat » trouve le programme SAT : ' + codes().join(','));
+      setValue(byId('opg-search'), ''); fire(byId('opg-search'), 'input');
+      const known = window.CoreGrist.knownColumns('Preferences_Widget');
+      ['Ope_programme_tri', 'Ope_programmes_masques'].forEach(column => assertTrue(!!known && known.has(column), `colonne ${column} créée dans Preferences_Widget`));
+      window.__TEST_CALLS__.length = 0;
+      click(root().querySelector('[data-opg-sort]'));
+      click(root().querySelector('[data-opg-prog-pop]'));
+      Array.from(root().querySelectorAll('.opg-pgpop label')).find(el => norm(el.textContent) === 'SAT').querySelector('input').click();
+      await waitFor(() => window.__TEST_CALLS__.some(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget'), 'préférences enregistrées');
+      const last = window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget').pop();
+      assertEqual(last.fields.Ope_programme_tri, 'asc');
+      assertDeepEqual(JSON.parse(last.fields.Ope_programmes_masques), ['SAT']);
+      unloadPage();
+      await loadColPage({ Preferences_Widget: [{ id: 1, Email_utilisateur: '', Ope_filtre: 'all', Ope_recherche: '', Ope_programme_tri: 'asc', Ope_programmes_masques: JSON.stringify(['SAT']) }] });
+      assertEqual(P().state().progSort, 'asc');
+      assertDeepEqual(P().state().progOff, ['SAT']);
+      assertFalse(codes().includes('OPE-SAT'));
+      assertTrue(root().querySelector('[data-opg-prog-pop]').classList.contains('is-on'));
+      unloadPage();
+      await loadColPage({ Preferences_Widget: [{ id: 1, Email_utilisateur: '', Ope_filtre: 'all', Ope_recherche: '', Ope_programme_tri: 'n\'importe quoi', Ope_programmes_masques: 'pas du JSON' }] });
+      assertEqual(P().state().progSort, ''); assertDeepEqual(P().state().progOff, [], 'valeurs illisibles : on retombe sur « tout afficher »');
+      unloadPage();
+    });
+  });
+
+  describe('Page OPE — le filtre Financeur est celui du Dashboard', function () {
+    it('par défaut InnovationS seul ; « Idex » ne montre que ses lignes ; « Les deux » toutes ; les compteurs suivent ; c\'est la bascule du Dashboard et du contrôle de gestion', async function () {
+      await withFinanceur(async () => {
+        await loadColPage();
+        const fin = key => root().querySelector(`[data-opg-fin="${key}"]`);
+        assertDeepEqual(Array.from(root().querySelectorAll('[data-opg-fin]')).map(el => norm(el.textContent)), ['InnovationS', 'Idex', 'Les deux']);
+        assertEqual(fin('inn').getAttribute('aria-pressed'), 'true');
+        assertEqual(FIN().bailleurMode(), 'inn');
+        assertFalse(codes().includes('OPE-REV'), 'une ligne Idex n\'est pas dans InnovationS');
+        assertEqual(norm(chip('all').textContent), 'Toutes 9', 'les compteurs ne comptent que le financeur choisi');
+        click(fin('idex'));
+        assertEqual(FIN().bailleurMode(), 'idex', 'la page change la bascule du Dashboard');
+        assertDeepEqual(codes(), ['OPE-REV']);
+        assertEqual(norm(chip('all').textContent), 'Toutes 1');
+        assertEqual(fin('idex').getAttribute('aria-pressed'), 'true');
+        click(fin('both'));
+        assertEqual(FIN().bailleurMode(), 'both');
+        assertEqual(codes().length, 10);
+        assertEqual(norm(chip('all').textContent), 'Toutes 10');
+        FIN().setBailleurs('idex'); // un choix fait ailleurs (Dashboard, contrôle de gestion) se retrouve ici
+        P().render();
+        assertDeepEqual(codes(), ['OPE-REV'], 'le choix du Dashboard est repris à l\'affichage');
+        assertEqual(root().querySelector('[data-opg-fin="idex"]').getAttribute('aria-pressed'), 'true');
+        unloadPage();
+      });
+    });
+
+    it('le choix du financeur n\'écrit rien dans les lignes OPE, et une ligne Idex ne s\'écrit que si elle est affichée (« Valider N cochées » ne touche que l\'écran)', async function () {
+      await withFinanceur(async () => {
+        await loadColPage();
+        click(chip('todo'));
+        const before = checked().length;
+        click(root().querySelector('[data-opg-fin="idex"]'));
+        assertEqual(checked().length, 1, 'seule la ligne Idex est à l\'écran : ' + checked().join(','));
+        window.__TEST_CALLS__.length = 0;
+        const bar = root().querySelector('.opg-bar');
+        assertTrue(!!bar && /Valider 1 cochée/.test(norm(bar.textContent)), 'la barre du bas ne compte que ce qui est à l\'écran (avant : ' + before + ')');
+        click(bulk());
+        await waitFor(() => typeWrites().length === 1, 'écriture');
+        assertDeepEqual(written(), [[4, 'Reversement']], 'une seule ligne écrite : la ligne Idex affichée');
+        unloadPage();
+      });
+    });
+  });
+
+  describe('Page OPE — colonne « % consommé » (règle du Dashboard)', function () {
+    const pcOf = code => colRow(code).querySelector('.opg-pc');
+    it('le pourcentage suit DashboardLogic.pctText : jamais 0 % ni 100 % arrondis (« <1 % », « >99 % »), 100 % seulement si exact ; « — » sans attribué', async function () {
+      await withFinanceur(async () => {
+        await loadColPage();
+        FIN().setBailleurs('both'); P().render();
+        const D = window.DashboardLogic;
+        const shown = code => norm(pcOf(code).querySelector('span').textContent);
+        assertEqual(shown('OPE-FARE'), '23 %');
+        assertEqual(shown('OPE-SAT'), '<1 %');
+        assertEqual(shown('OPE-DEUX'), '>99 %');
+        assertEqual(shown('OPE-REV'), '100 %');
+        assertEqual(shown('OPE-DEPASSE'), '172 %');
+        COL_LIGNES().filter(item => item.Montant_attribue > 0).forEach(item => assertEqual(shown(item.N_OPE), D.pctText(item.totalCPConsomme, item.Montant_attribue), `${item.N_OPE} : même texte que le Dashboard`));
+        assertEqual(norm(pcOf('OPE-ESSAI1').textContent), '—', 'aucun attribué : un tiret');
+        assertEqual(pcOf('OPE-ESSAI1').tagName, 'SPAN', 'et rien à ouvrir');
+        unloadPage();
+      });
+    });
+
+    it('une fine barre dit la part consommée ; orange seulement quand le consommé dépasse l\'attribué', async function () {
+      await withFinanceur(async () => {
+        await loadColPage();
+        FIN().setBailleurs('both'); P().render();
+        const width = code => parseFloat(pcOf(code).querySelector('.opg-tk i').style.width);
+        assertEqual(width('OPE-FARE'), 23);
+        assertEqual(width('OPE-DEPASSE'), 100, 'la barre ne dépasse jamais sa piste');
+        assertTrue(width('OPE-SAT') > 0, 'un consommé minuscule reste visible');
+        assertTrue(pcOf('OPE-DEPASSE').classList.contains('is-over'), 'le consommé dépasse l\'attribué : orange');
+        ['OPE-FARE', 'OPE-SAT', 'OPE-DEUX', 'OPE-REV'].forEach(code => assertFalse(pcOf(code).classList.contains('is-over'), `${code} : pas orange`));
+        unloadPage();
+      });
+    });
+
+    it('un clic sur le pourcentage montre les montants (CP, AE, disponible) ; un second clic ou « Fermer » les cache ; orange quand ça dépasse', async function () {
+      await loadColPage();
+      click(pcOf('OPE-SAT'));
+      let panel = colRow('OPE-SAT').querySelector('.opg-pn');
+      assertTrue(!!panel, 'panneau des montants');
+      const rows = Array.from(panel.querySelectorAll('li')).map(li => Array.from(li.children).map(el => norm(el.textContent)));
+      assertEqual(rows.length, 3);
+      assertDeepEqual(rows.map(item => item[0]), ['CP', 'AE', 'Dispo']);
+      assertIncludes(rows[0][1], '500 € consommés sur 160 000 € attribués (<1 %)');
+      assertIncludes(rows[1][1], '800 € consommés');
+      assertIncludes(rows[2][1], '159 200 € disponibles');
+      assertFalse(panel.classList.contains('is-warn'));
+      assertEqual(colRow('OPE-SAT').querySelector('.opg-pc').getAttribute('aria-expanded'), 'true');
+      click(pcOf('OPE-SAT'));
+      assertEqual(colRow('OPE-SAT').querySelector('.opg-pn'), null, 'se referme au second clic');
+      click(pcOf('OPE-FARE'));
+      click(colRow('OPE-FARE').querySelector('[data-opg-amt-close]'));
+      assertEqual(colRow('OPE-FARE').querySelector('.opg-pn'), null, '« Fermer »');
+      await withFinanceur(async () => {
+        FIN().setBailleurs('both'); P().render();
+        click(pcOf('OPE-DEPASSE'));
+        panel = colRow('OPE-DEPASSE').querySelector('.opg-pn');
+        assertTrue(panel.classList.contains('is-warn'), 'orange quand le consommé dépasse l\'attribué');
+        assertIncludes(norm(panel.textContent), 'le consommé dépasse l\'attribué');
+        assertIncludes(norm(panel.textContent), '0 € disponibles', 'jamais de disponible négatif');
+        unloadPage();
+      });
+    });
+
+    it('rien n\'est écrit en lisant les montants', async function () {
+      await loadColPage();
+      window.__TEST_CALLS__.length = 0;
+      click(pcOf('OPE-SAT'));
+      assertEqual(window.__TEST_CALLS__.length, 0);
+      unloadPage();
+    });
+  });
+
+  describe('Page OPE — colonne « Reversé à » (OpeReversement.targetsOf, seule source)', function () {
+    async function withTargets(targets, run) {
+      const real = window.OpeReversement.targetsOf, realOpen = window.openEditStructureModal, asked = [], opened = [];
+      window.OpeReversement.targetsOf = ref => { asked.push(typeof ref === 'object' ? ref.id : ref); return typeof targets === 'function' ? targets(ref) : targets; };
+      window.openEditStructureModal = id => opened.push(id);
+      try { await run({ asked, opened }); } finally { window.OpeReversement.targetsOf = real; window.openEditStructureModal = realOpen; }
+    }
+    const TARGETS = [{ id: 1, table: 'Structures', name: 'DIESE', source: 'reverse_a' }, { id: 5, table: 'Etablissements', name: 'UPPA', source: 'convention', percent: 0.4 }];
+
+    it('une ligne de reversement (typée ou proposée) montre ses établissements : une structure s\'ouvre, un établissement n\'a pas de fiche', async function () {
+      await withTargets(TARGETS, async ({ asked, opened }) => {
+        await loadColPage({ Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : item)) });
+        const cell = colRow('OPE-FARE').querySelector('.opg-rv');
+        assertTrue(!!cell, 'une ligne typée Reversement montre ses établissements');
+        const items = Array.from(cell.children);
+        assertDeepEqual(items.map(el => norm(el.textContent)), ['DIESE', 'UPPA']);
+        assertEqual(items[0].tagName, 'BUTTON'); assertEqual(items[0].getAttribute('data-opg-structure'), '1');
+        assertEqual(items[1].tagName, 'SPAN', 'un établissement : le nom seul, aucune fiche à ouvrir');
+        assertIncludes(norm(items[1].title), '40 %', 'la part du montant, quand elle est connue, est dite en bulle');
+        click(items[0]);
+        assertDeepEqual(opened, [1], 'la fiche de la structure s\'ouvre');
+        assertTrue(asked.length > 0 && asked.every(id => typeof id === 'number'), 'la lecture passe par targetsOf(ligne)');
+        unloadPage();
+      });
+    });
+
+    it('le type deviné « Reversement » montre aussi ses établissements, à côté du motif ; une ligne d\'un autre type n\'en montre pas (et n\'est pas lue)', async function () {
+      await withFinanceur(async () => {
+        await withTargets(TARGETS, async ({ asked }) => {
+          await loadColPage();
+          FIN().setBailleurs('both'); P().render();
+          const withTargetsRows = Array.from(root().querySelectorAll('[data-opg-row]')).filter(el => el.querySelector('.opg-rv'));
+          assertEqual(withTargetsRows.length, 1, 'seule la ligne de convention (type deviné Reversement) en montre : ' + withTargetsRows.map(el => el.textContent.slice(0, 30)).join(' | '));
+          assertEqual(withTargetsRows[0].querySelector('[data-opg-ope-open]').textContent, 'OPE-REV');
+          assertTrue(norm(withTargetsRows[0].querySelector('.opg-wy').textContent).startsWith('Convention'), 'le motif reste, les établissements viennent en dessous');
+          assertEqual(colRow('OPE-FARE').querySelector('.opg-rv'), null, 'une ligne Projet n\'en montre pas');
+          assertDeepEqual(Array.from(new Set(asked)), [4], 'seule la ligne de reversement est lue (identifiant 4)');
+          unloadPage();
+        });
+      });
+    });
+
+    it('un reversement sans établissement connu : un tiret qui dit où le renseigner ; la recherche trouve un établissement', async function () {
+      await withTargets([], async () => {
+        await loadColPage({ Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : item)) });
+        const dim = colRow('OPE-FARE').querySelector('.opg-wy .opg-dim');
+        assertEqual(norm(dim.textContent), '—');
+        assertIncludes(dim.title, 'Convention');
+        unloadPage();
+      });
+      await withTargets(TARGETS, async () => {
+        await loadColPage({ Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : item)) });
+        const input = byId('opg-search');
+        setValue(input, 'uppa'); fire(input, 'input');
+        assertTrue(codes().includes('OPE-FARE'), 'recherche sur le nom d\'un établissement : ' + codes().join(','));
+        unloadPage();
+      });
+    });
+
+    it('avec la vraie lecture : « Reversé à » (structure) de la ligne s\'affiche, cliquable', async function () {
+      await loadColPage({
+        Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement', Reverse_a: 1 }) : item)),
+        Structures: [{ id: 1, Acronyme: 'DIESE', Nom_Complet: 'Diese' }]
+      });
+      const link = colRow('OPE-FARE').querySelector('.opg-rv [data-opg-structure]');
+      assertTrue(!!link, 'la structure « Reversé à » est lue par OpeReversement.targetsOf');
+      assertEqual(norm(link.textContent), 'DIESE');
+      unloadPage();
+    });
+  });
+
+  // Suppression : le document tel que Grist le décrit (colonnes qui pointent vers Lignes_OPE) et l'historique commun.
+  function installDeletionMeta() {
+    const cols = [[1, 'Ligne_OPE', 'RefList:Lignes_OPE'], [1, 'Ligne_OPE_2', 'RefList:Lignes_OPE'], [1, 'Acronyme', 'Text'], [2, 'N_OPE', 'Text'], [2, 'Type_ligne_OPE', 'Choice'], [2, 'Montant_attribue', 'Numeric']];
+    window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
+    window.__mockSetTable('_grist_Tables_column', {
+      id: cols.map((item, at) => at + 1), parentId: cols.map(item => item[0]), colId: cols.map(item => item[1]), type: cols.map(item => item[2]), isFormula: cols.map(() => false),
+      formula: cols.map(() => ''), visibleCol: cols.map(() => 0), label: cols.map(item => item[1]), widgetOptions: cols.map(() => ''), description: cols.map(() => '')
+    });
+    window.__mockSetTable('Historique_Suppressions', { id: [], Horodatage: [], Table_source: [], Motif: [], Libelle: [], Lignes: [], References: [], Modifs: [], Statut: [], Auteur: [], Annule_le: [] });
+  }
+  const mockTable = name => window.grist.docApi.fetchTable(name);
+  const mockIds = async name => (await mockTable(name)).id;
+  async function untilAsync(check, label) { for (let i = 0; i < 150; i += 1) { if (await check()) return; await wait(20); } throw new Error(`Délai dépassé : ${label}`); }
+  const EMPTY_HISTORY = { id: [], Horodatage: [], Table_source: [], Motif: [], Libelle: [], Lignes: [], References: [], Modifs: [], Statut: [], Auteur: [], Annule_le: [] };
+  const askPanel = () => root().querySelector('.opg-pn[role="alertdialog"], .opg-pn[role="alert"]');
+  const waitPanel = label => waitFor(() => askPanel(), label);
+  const removals = sent => sent.filter(actions => actions.includes('BulkRemoveRecord'));
+
+  describe('Page OPE — supprimer une ligne OPE (DeletionHistory) : confirmation, refus expliqué, annulation', function () {
+    it('« Lignes vides » (compteur dans la barre) ne montre que les lignes sans N° OPE ni usage ; la poubelle y est toujours visible ; les cases servent à la suppression', async function () {
+      await loadColPage(); installDeletionMeta();
+      const chipEmpty = root().querySelector('[data-opg-empty]');
+      assertEqual(norm(chipEmpty.textContent), 'Lignes vides 2');
+      assertEqual(chipEmpty.getAttribute('aria-pressed'), 'false');
+      click(chipEmpty);
+      assertDeepEqual(root().querySelectorAll('[data-opg-row]').length, 2, 'les deux lignes vides');
+      assertEqual(root().querySelector('[data-opg-empty]').getAttribute('aria-pressed'), 'true');
+      assertTrue(Array.from(root().querySelectorAll('.opg-tab[data-opg-filter]')).every(el => el.getAttribute('aria-pressed') === 'false'), 'les types ne sont plus le filtre actif');
+      assertTrue(Array.from(root().querySelectorAll('.opg-tr')).every(el => el.classList.contains('is-show')), 'la poubelle d\'une ligne vide est toujours visible');
+      assertTrue(Array.from(root().querySelectorAll('[data-opg-check]')).every(box => !box.disabled && !box.checked), 'cases libres, rien de coché d\'avance');
+      assertIncludes(norm(root().querySelector('.opg-bar').textContent), 'Cochez les lignes vides à supprimer', 'la barre du bas dit quoi faire, sans bouton tant que rien n\'est coché');
+      assertEqual(root().querySelector('[data-opg-bulkdel]'), null);
+      click(root().querySelector('[data-opg-filter="all"]'));
+      assertEqual(root().querySelector('[data-opg-empty]').getAttribute('aria-pressed'), 'false', 'un type remplace « Lignes vides »');
+      unloadPage();
+    });
+
+    it('la poubelle d\'une ligne portée par un projet montre d\'où elle sera retirée (rang de l\'OPE) ; rien n\'est supprimé avant la confirmation', async function () {
+      await loadColPage(); installDeletionMeta();
+      window.__TEST_CALLS__.length = 0;
+      const sent = await recording(async () => {
+        click(root().querySelector('[data-opg-empty]'));
+        const trash = Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7');
+        click(trash);
+        await waitPanel('panneau de confirmation');
+      });
+      const panel = askPanel();
+      assertEqual(panel.getAttribute('role'), 'alertdialog');
+      const lines = Array.from(panel.querySelectorAll('li')).map(li => Array.from(li.children).map(el => norm(el.textContent)));
+      assertEqual(lines[0][0], 'Ligne'); assertIncludes(lines[0][1], 'N° à venir');
+      assertDeepEqual(lines[1], ['Retirée de', 'ESSAI : OPE 2'], 'la ligne est la deuxième OPE du projet ESSAI');
+      assertIncludes(lines[2][1], 'Annuler');
+      const ok = panel.querySelector('[data-opg-del-ok]');
+      assertEqual(norm(ok.textContent), 'Supprimer la ligne');
+      assertTrue(ok.classList.contains('is-danger'), 'bouton rouge');
+      assertEqual(norm(panel.querySelector('[data-opg-del-no]').textContent), 'Garder');
+      assertEqual(removals(sent).length, 0, 'rien n\'est supprimé tant qu\'on n\'a pas confirmé');
+      assertTrue((await mockIds('Lignes_OPE')).includes(7), 'la ligne est toujours dans Grist');
+      click(panel.querySelector('[data-opg-del-no]'));
+      assertEqual(askPanel(), null, '« Garder » referme sans rien faire');
+      unloadPage();
+    });
+
+    it('confirmer : UNE écriture (historique, références retirées, ligne supprimée), la ligne disparaît et le projet ne la porte plus ; la bulle dit combien et propose « Annuler »', async function () {
+      await loadColPage(); installDeletionMeta();
+      click(root().querySelector('[data-opg-empty]'));
+      click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7'));
+      await waitPanel('confirmation');
+      window.__TEST_CALLS__.length = 0;
+      const sent = await recording(async () => { click(askPanel().querySelector('[data-opg-del-ok]')); await waitFor(() => root().querySelector('.opg-toast'), 'bulle'); });
+      const batches = removals(sent);
+      assertEqual(batches.length, 1, 'une seule écriture groupée : tout ou rien');
+      assertDeepEqual(batches[0], ['AddRecord', 'BulkUpdateRecord', 'BulkRemoveRecord'], 'historique, références, suppression');
+      assertFalse((await mockIds('Lignes_OPE')).includes(7), 'la ligne est supprimée de Lignes_OPE');
+      const projets = await mockTable('Projets'), at = projets.id.indexOf(7);
+      assertDeepEqual(projets.Ligne_OPE_2[at], ['L'], 'le projet ne la porte plus (jamais 0 dans une liste)');
+      assertDeepEqual(projets.Ligne_OPE[at], ['L', 6], 'son autre OPE est intacte');
+      const history = await mockTable('Historique_Suppressions');
+      assertEqual(history.Table_source[0], 'Lignes_OPE'); assertEqual(history.Motif[0], 'suppression'); assertEqual(history.Statut[0], 'Faite');
+      assertEqual(window.CoreState.getTable('Lignes_OPE').some(row => row.id === 7), false, 'la table du widget est à jour sans relecture');
+      assertDeepEqual(window.CoreState.getTable('Projets').find(row => row.id === 7).Ligne_OPE_2, ['L']);
+      assertEqual(root().querySelectorAll('[data-opg-row]').length, 1, 'la ligne a quitté la liste');
+      assertEqual(norm(root().querySelector('[data-opg-empty]').textContent), 'Lignes vides 1', 'et le compteur suit');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'supprimée');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'retirée de 1 projet');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'historique');
+      assertEqual(norm(root().querySelector('[data-opg-undo]').textContent), 'Annuler');
+      unloadPage();
+    });
+
+    it('« Annuler » remet la ligne sous son identifiant et rétablit la référence du projet ; Ctrl+Z fait de même ; l\'historique la marque « Annulée »', async function () {
+      await loadColPage(); installDeletionMeta();
+      const deleteSeven = async () => {
+        click(root().querySelector('[data-opg-empty]'));
+        click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7'));
+        await waitPanel('confirmation');
+        click(askPanel().querySelector('[data-opg-del-ok]'));
+        await waitFor(() => root().querySelector('[data-opg-undo]'), 'bulle avec Annuler');
+      };
+      await deleteSeven();
+      click(root().querySelector('[data-opg-undo]'));
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(7), 'ligne remise');
+      const back = await mockTable('Projets');
+      assertDeepEqual(back.Ligne_OPE_2[back.id.indexOf(7)], ['L', 7], 'la référence du projet est rétablie');
+      assertEqual((await mockTable('Historique_Suppressions')).Statut[0], 'Annulée');
+      await waitFor(() => window.CoreState.getTable('Lignes_OPE').some(row => row.id === 7), 'table du widget à jour');
+      assertEqual(window.CoreState.getTable('Projets').find(row => row.id === 7).Ligne_OPE_2.join(','), 'L,7');
+      assertEqual(norm(root().querySelector('[data-opg-empty]').textContent), 'Lignes vides 2', 'la ligne est de retour dans « Lignes vides »');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'Annulé');
+      // Ctrl+Z
+      await wait(10);
+      window.__mockSetTable('Historique_Suppressions', EMPTY_HISTORY);
+      P().resetState(); await P().open();
+      await waitFor(() => P().state().status === 'ready', 'page relue');
+      await deleteSeven();
+      // Comme après un clic de souris sur la poubelle : le focus n'est plus dans un champ de saisie (Ctrl+Z y défait le texte, pas la suppression).
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(7), 'ligne remise par Ctrl+Z');
+      unloadPage();
+    });
+
+    it('Ctrl+Z dans un champ de saisie (la recherche) défait le texte, pas la suppression : la ligne reste supprimée et l\'historique garde l\'action', async function () {
+      await loadColPage(); installDeletionMeta();
+      click(root().querySelector('[data-opg-empty]'));
+      click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7'));
+      await waitPanel('confirmation');
+      click(askPanel().querySelector('[data-opg-del-ok]'));
+      await waitFor(() => root().querySelector('[data-opg-undo]'), 'bulle avec Annuler');
+      assertEqual(P().state().hist.length, 1, 'la suppression est annulable');
+      const input = byId('opg-search');
+      await shown(async () => {
+        input.focus();
+        assertTrue(document.activeElement === input, 'le curseur est dans la recherche');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+        await wait(60);
+        assertTrue(!(await mockIds('Lignes_OPE')).includes(7), 'la ligne n\'est pas remise');
+        assertEqual(P().state().hist.length, 1, 'l\'action reste dans l\'historique : Ctrl+Z n\'a rien consommé');
+        input.blur();
+      });
+      unloadPage();
+    });
+
+    it('un « Annuler » demandé pendant une écriture est ignoré sans perdre l\'action : la suivante reste annulable', async function () {
+      await loadColPage(); installDeletionMeta();
+      const deleteOne = async id => {
+        click(root().querySelector('[data-opg-empty]'));
+        click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === String(id)));
+        await waitPanel('confirmation');
+        click(askPanel().querySelector('[data-opg-del-ok]'));
+        await untilAsync(async () => !(await mockIds('Lignes_OPE')).includes(id), `ligne ${id} supprimée`);
+        await waitFor(() => P().state().hist.length >= (id === 7 ? 1 : 2) && !P().state().busy, 'historique à jour');
+      };
+      await deleteOne(7);
+      await deleteOne(8);
+      assertEqual(P().state().hist.length, 2);
+      const first = P().undo(), second = P().undo(); // le second arrive pendant l'écriture du premier
+      await first; await second;
+      assertEqual(P().state().hist.length, 1, 'la ligne 7 reste annulable : la seconde demande ne l\'a pas jetée');
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(8), 'ligne 8 remise');
+      assertTrue(!(await mockIds('Lignes_OPE')).includes(7), 'la ligne 7 est encore supprimée');
+      await P().undo();
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(7), 'ligne 7 remise par l\'annulation suivante');
+      unloadPage();
+    });
+
+    it('une ligne qui porte des montants, des dépenses ou figure dans l\'import ne se supprime pas : le refus dit pourquoi et quoi faire, sans rien écrire', async function () {
+      await loadColPage(); installDeletionMeta();
+      const sent = await recording(async () => {
+        const trash = code => colRow(code).querySelector('[data-opg-del]');
+        click(trash('OPE-FARE'));
+        let panel = askPanel();
+        assertEqual(panel.getAttribute('role'), 'alert');
+        assertTrue(panel.classList.contains('is-warn'), 'orange : un problème');
+        const lines = Array.from(panel.querySelectorAll('li')).map(li => Array.from(li.children).map(el => norm(el.textContent)));
+        assertEqual(lines[0][1], 'OPE-FARE ne peut pas être supprimée ici');
+        assertEqual(lines[1][0], 'Pourquoi'); assertIncludes(lines[1][1], '100 000 € attribués'); assertIncludes(lines[1][1], '23 000 € consommés');
+        assertEqual(lines[2][0], 'À faire'); assertIncludes(lines[2][1], 'Retirez-la du projet depuis sa fiche');
+        assertEqual(panel.querySelector('[data-opg-del-ok]'), null, 'aucun bouton de suppression');
+        click(panel.querySelector('[data-opg-del-no]'));
+        assertEqual(askPanel(), null, '« Compris » referme');
+        click(trash('OPE-DEPENSES'));
+        assertIncludes(norm(askPanel().textContent), '1 dépense détaillée');
+        click(trash('OPE-EXPORTEE'));
+        assertIncludes(norm(askPanel().textContent), 'dans l\'import UB Invest');
+        assertEqual(root().querySelectorAll('.opg-pn[role="alert"]').length, 1, 'un seul panneau à la fois');
+      });
+      assertEqual(removals(sent).length, 0);
+      const ids = await mockIds('Lignes_OPE');
+      assertTrue(ids.includes(1) && ids.includes(9) && ids.includes(10), 'rien n\'a été supprimé');
+      unloadPage();
+    });
+
+    it('une ligne avec un N° OPE mais sans aucun usage se supprime aussi (confirmation) ; son panneau le dit', async function () {
+      await loadColPage(); installDeletionMeta();
+      click(colRow('OPE-ESSAI1').querySelector('[data-opg-del]'));
+      await waitPanel('confirmation');
+      assertEqual(askPanel().getAttribute('role'), 'alertdialog');
+      assertIncludes(norm(askPanel().textContent), 'aucun montant, aucune dépense, absente de l\'import');
+      assertIncludes(norm(askPanel().textContent), 'ESSAI : OPE 1');
+      unloadPage();
+    });
+
+    it('Grist refuse de lire une table qui pointe vers la ligne : la page refuse avec la raison, plutôt que de laisser une référence vide', async function () {
+      await loadColPage(); installDeletionMeta();
+      const meta = await mockTable('_grist_Tables_column');
+      window.__mockSetTable('_grist_Tables', { id: [1, 2, 3], tableId: ['Projets', 'Lignes_OPE', 'Illisible'] });
+      window.__mockSetTable('_grist_Tables_column', {
+        id: meta.id.concat([99]), parentId: meta.parentId.concat([3]), colId: meta.colId.concat(['Ligne']), type: meta.type.concat(['Ref:Lignes_OPE']), isFormula: meta.isFormula.concat([false]),
+        formula: meta.formula.concat(['']), visibleCol: meta.visibleCol.concat([0]), label: meta.label.concat(['Ligne']), widgetOptions: meta.widgetOptions.concat(['']), description: meta.description.concat([''])
+      });
+      const sent = await recording(async () => {
+        click(root().querySelector('[data-opg-empty]'));
+        click(Array.from(root().querySelectorAll('[data-opg-del]')).find(el => el.getAttribute('data-opg-del') === '7'));
+        await waitPanel('refus');
+      });
+      assertEqual(askPanel().getAttribute('role'), 'alert');
+      assertIncludes(norm(askPanel().textContent), 'Illisible');
+      assertEqual(askPanel().querySelector('[data-opg-del-ok]'), null);
+      assertEqual(removals(sent).length, 0);
+      unloadPage();
+    });
+
+    it('« Supprimer N lignes vides » (barre du bas) supprime les lignes cochées d\'un coup, dans une seule entrée d\'historique ; « Annuler » les remet toutes', async function () {
+      await loadColPage(); installDeletionMeta();
+      click(root().querySelector('[data-opg-empty]'));
+      root().querySelector('[data-opg-head]').click();
+      const button = root().querySelector('[data-opg-bulkdel]');
+      assertEqual(norm(button.textContent), 'Supprimer 2 lignes vides');
+      assertTrue(button.classList.contains('is-danger'), 'bouton rouge');
+      assertIncludes(norm(root().querySelector('.opg-bar').textContent), '« Annuler » les remet');
+      const sent = await recording(async () => { click(button); await waitFor(() => root().querySelector('.opg-toast'), 'bulle'); });
+      assertEqual(removals(sent).length, 1, 'une seule écriture pour les deux lignes');
+      const left = await mockIds('Lignes_OPE');
+      assertFalse(left.includes(7) || left.includes(8));
+      assertEqual((await mockIds('Historique_Suppressions')).length, 1, 'une seule entrée d\'historique');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), '2 lignes supprimées');
+      assertEqual(root().querySelector('[data-opg-empty]'), null, 'plus de ligne vide : le filtre disparaît');
+      click(root().querySelector('[data-opg-undo]'));
+      await untilAsync(async () => { const back = await mockIds('Lignes_OPE'); return back.includes(7) && back.includes(8); }, 'les deux lignes remises');
+      unloadPage();
+    });
+
+    it('« Valider N cochées » (types) et la suppression ne se mélangent pas : hors « Lignes vides » il n\'y a pas de bouton de suppression en lot', async function () {
+      await loadColPage(); installDeletionMeta();
+      assertEqual(root().querySelector('[data-opg-bulkdel]'), null);
+      click(chip('todo'));
+      assertEqual(root().querySelector('[data-opg-bulkdel]'), null);
+      assertTrue(!!root().querySelector('.opg-bar [data-opg-bulk]'), 'la barre du bas porte « Valider » quand des types sont cochés');
+      click(root().querySelector('[data-opg-empty]'));
+      assertEqual(root().querySelector('[data-opg-bulk]'), null, 'et « Valider » disparaît dans « Lignes vides » : rien à typer sur une ligne vide');
+      unloadPage();
     });
   });
 })();
