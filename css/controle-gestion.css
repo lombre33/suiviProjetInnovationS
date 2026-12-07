@@ -1,7 +1,7 @@
 /* Page Contrôle de gestion (04/12/2026, maquette validée par Antoine). Classes préfixées « cg- » ; jetons de style.css. Page cachée : Alt+Maj+G, ou le lien de l'onglet Écarts des alertes.
    CODE COULEUR UNIQUE (Antoine, 07/12/2026) : ORANGE (--warning) = souci, BLEU (--accent) = modification, GRIS ou BLANC = inchangé ; ni vert, ni rouge, ni violet, ni jaune, pas d'italique ; une couleur ne dit jamais
    l'état seule (un mot l'accompagne). Test : « Contrôle de gestion : code couleur » (suite-structure-compare.js). */
-#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); }
+#view-controle-gestion { --cg-proj:var(--text-muted); --cg-proj-soft:var(--surface-sunken); --cg-proj-edge:var(--border-strong); --cg-hover:#f7f9fc; /* survol d'une ligne : plus clair que le gris des lignes de programme (--surface-sunken), jamais le même (Antoine, 07/12/2026) */ }
 .cg-root { display:flex; flex-direction:column; gap:16px; }
 
 /* Bandeau : retour, titre, financeur, recherche (une seule ligne) */
@@ -101,7 +101,7 @@
 .cg-tbl th.is-r, .cg-tbl td.is-r { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .cg-tbl > table > tbody > tr > td, .cg-tbl .cg-mini td { padding:9px 10px; border-bottom:1px solid var(--border); vertical-align:middle; }
 .cg-tbl tr.cg-main { cursor:pointer; }
-.cg-tbl tr.cg-main:hover td, .cg-tbl tr.cg-main[aria-expanded="true"] td { background:var(--surface-sunken); }
+.cg-tbl tr.cg-main:hover td, .cg-tbl tr.cg-main[aria-expanded="true"] td { background:var(--cg-hover); }
 .cg-tbl tr.cg-main[aria-expanded="true"] td { border-bottom-color:transparent; }
 .cg-code { font-weight:700; white-space:nowrap; }
 .cg-chev { display:inline-block; width:14px; color:var(--text-faint); transition:transform .15s; }

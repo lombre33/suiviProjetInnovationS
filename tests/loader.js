@@ -128,6 +128,7 @@ async function main() {
   await loadScript('suite-project-modal.js');
   await loadScript('suite-project-modal-complements.js');
   await loadScript('suite-project-modal-email-porteur.js');
+  await loadScript('suite-project-modal-edition-jamais-bloquante.js');
   await loadScript('suite-project-modal-cofinancement.js');
   await loadScript('suite-project-modal-ope-multiples.js');
   await loadScript('suite-bailleur-ope.js');
@@ -157,6 +158,7 @@ async function main() {
   await loadScript('suite-instances.js');
   await loadScript('suite-instances-complements.js');
   await loadScript('suite-instances-heure-fin.js');
+  await loadScript('suite-instances-schema-gel.js');
   await loadScript('suite-instances-relecture.js');
   await loadScript('suite-instances-invitation.js');
   await loadScript('suite-instances-recap.js');
@@ -204,6 +206,7 @@ async function main() {
   await loadScript('suite-import-type-ope-icone.js');
   await loadScript('suite-import-bailleur-resolution.js');
   await loadScript('suite-import-fenetres-sans-doublon.js');
+  await loadScript('suite-import-choix-puis-ecrire.js');
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');

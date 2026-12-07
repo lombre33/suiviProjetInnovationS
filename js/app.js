@@ -347,7 +347,7 @@ async function refreshAfterProjectSaved(event) {
     renderAllViews();
     window.CoreAccess?.flush();
     // Les tables de Grist viennent d'être relues : les pages qui comparent ce que Grist contient (Contrôle de gestion) se recalculent à cet instant, pas après un délai deviné.
-    globalThis.dispatchEvent(new Event('tables-refreshed'));
+    globalThis.dispatchEvent(new CustomEvent('tables-refreshed', { detail: { source: (event && event.detail && event.detail.source) || '' } })); // `source` : qui a écrit (import, doublons, page OPE… ; vide = fiche projet)
   } catch (error) {
     console.error('Project refresh error:', error);
   }

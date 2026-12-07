@@ -71,6 +71,13 @@
   // CoreState, bloque la création tant qu'il manque et propose « Compléter » (la fiche de la personne s'ouvre, email exigé). VP porteur et Accompagnateur ne sont pas des porteurs.
   const PORTEUR_EMAIL_KEYS = ['Porteur_1', 'Porteur_2', 'Porteur_3'];
 
+  // L'email n'est exigé par la fiche de la personne que depuis un champ porteur ET quand le projet est en CRÉATION : en modification rien ne bloque (règle d'Antoine, 07/12/2026),
+  // la pastille « Email manquant » suffit. `input` : le champ porteur (sert à retrouver la modale projet et son mode).
+  function porteurEmailRequired(key, input) {
+    const host = input && input.closest ? input.closest('#cp-project-modal') : null;
+    return PORTEUR_EMAIL_KEYS.includes(key) && (!host || (host.dataset.mode || 'create') === 'create');
+  }
+
   // Fiche Annuaire de la personne retenue dans `ref` quand elle n'a pas d'email (vide ou espaces seuls), sinon null. Aucune personne retenue, ou fiche illisible
   // pour cet utilisateur (on ne peut pas savoir) : null, jamais un blocage sur une information que la modale n'a pas.
   function personWithoutEmail(ref) {
@@ -175,7 +182,7 @@
         }
         if (b.dataset.createPerson !== undefined) {
           list.classList.add('cp-hidden');
-          window.PersonCreate.create({ query: b.dataset.createPerson, originInput: input, emailRequired: PORTEUR_EMAIL_KEYS.includes(key) });
+          window.PersonCreate.create({ query: b.dataset.createPerson, originInput: input, emailRequired: porteurEmailRequired(key, input) });
           return;
         }
         if (b.dataset.createOpe !== undefined) {
@@ -212,7 +219,7 @@
           event.preventDefault();
           event.stopPropagation();
           list.classList.add('cp-hidden');
-          window.openEditPersonModal(person, input, { emailRequired: PORTEUR_EMAIL_KEYS.includes(key) });
+          window.openEditPersonModal(person, input, { emailRequired: porteurEmailRequired(key, input), focusEmail: PORTEUR_EMAIL_KEYS.includes(key) });
         }
       }
     };
@@ -361,15 +368,17 @@
       (Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0);
   }
 
-  // Bloque l'enregistrement (création ET édition, cf. saveProject()) tant que le
-  // Fonctionnement ne couvre pas l'intégralité du montant reversé.
-  function conventionFonctionnementIssue(m) {
+  // Le Fonctionnement doit couvrir l'intégralité du montant reversé (demande du 02/11/2026). Bloque la CRÉATION seulement (règle d'Antoine, 07/12/2026 : « en modif c'est juste en
+  // orange ») ; en modification le même constat est un avertissement orange, formulé sans « doit » (`soft`), qui n'empêche rien (cf. blockingIssue(), renderProjectWarnings()).
+  function conventionFonctionnementIssue(m, soft = false) {
     if (!m.querySelector('#cp-Convention_de_reversement').checked) return null;
     const amount = conventionAmount(m);
     const fonctionnement = fonctionnementTotal(m);
     if (amount > fonctionnement) {
       const scope = m.querySelectorAll('.cp-ope').length > 1 ? ' de toutes les OPE réunies' : '';
-      return `Le budget de Fonctionnement${scope} (${global.CoreUtils.formatCurrency(fonctionnement)}) doit couvrir l'intégralité du montant de la convention de reversement (${global.CoreUtils.formatCurrency(amount)}).`;
+      const money = `Le budget de Fonctionnement${scope} (${global.CoreUtils.formatCurrency(fonctionnement)})`;
+      const convention = `du montant de la convention de reversement (${global.CoreUtils.formatCurrency(amount)})`;
+      return soft ? `${money} ne couvre pas l'intégralité ${convention}.` : `${money} doit couvrir l'intégralité ${convention}.`;
     }
     return null;
   }
@@ -660,7 +669,7 @@
       note.title = 'Ouvrir la fiche de cette personne pour renseigner son email';
       note.onclick = () => {
         const person = personWithoutEmail(ref);
-        if (person && typeof window.openEditPersonModal === 'function') window.openEditPersonModal(person, ref.input, { emailRequired: true });
+        if (person && typeof window.openEditPersonModal === 'function') window.openEditPersonModal(person, ref.input, { emailRequired: porteurEmailRequired(k, ref.input), focusEmail: true });
       };
       ref.wrap.appendChild(note);
       const refresh = () => note.classList.toggle('cp-hidden', !personWithoutEmail(ref));
@@ -1486,10 +1495,14 @@
     if (convOn) {
       const amount = conventionAmount(m), fonctionnement = fonctionnementTotal(m);
       const ok = fonctionnement >= amount;
-      conv.className = `cp-conv ${ok ? 'ok' : 'ko'}`;
+      // Création : rouge, l'enregistrement serait refusé. Modification : orange, rien n'est refusé (règle d'Antoine du 07/12/2026).
+      const edit = m.dataset.mode === 'edit';
+      conv.className = `cp-conv ${ok ? 'ok' : (edit ? 'warn' : 'ko')}`;
       conv.textContent = ok
         ? `Convention de reversement de ${eur(amount)} : couverte par le Fonctionnement des OPE réunies (${eur(fonctionnement)}).`
-        : `Le Fonctionnement des OPE réunies (${eur(fonctionnement)}) doit couvrir la convention de reversement de ${eur(amount)}. L’enregistrement serait refusé.`;
+        : (edit
+          ? `Le Fonctionnement des OPE réunies (${eur(fonctionnement)}) ne couvre pas la convention de reversement de ${eur(amount)}.`
+          : `Le Fonctionnement des OPE réunies (${eur(fonctionnement)}) doit couvrir la convention de reversement de ${eur(amount)}. L’enregistrement serait refusé.`);
     }
   }
 
@@ -1543,17 +1556,18 @@
     ['Date_debut_Projet', 'Date de début du projet'],
     ['Date_de_fin_Projet', 'Date de fin du projet']
   ];
+  // Champs date dont la saisie est à moitié tapée ou fausse : [[clé, libellé], …].
+  const invalidDateFields = m => DATE_FIELDS.filter(([key]) => global.DateInput.iso(m.querySelector('#cp-' + key)) === null);
   function invalidDateIssue(m) {
-    const bad = DATE_FIELDS.filter(([key]) => global.DateInput.iso(m.querySelector('#cp-' + key)) === null).map(([, label]) => label);
+    const bad = invalidDateFields(m).map(([, label]) => label);
     return bad.length ? `Date non valide (jj/mm/aaaa attendu) : ${bad.join(', ')}.` : '';
   }
 
   // Date de versement d'une tranche (bloc des tranches d'une OPE, convention cochée) à moitié tapée : refusée de la même façon, pour ne pas effacer la date déjà enregistrée sur la ligne.
-  function invalidTrancheIssue(m) {
-    const bad = [...m.querySelectorAll('[data-tr-date]')].filter(input => !input.closest('[hidden]') && global.DateInput.iso(input) === null)
-      .map(input => input.getAttribute('aria-label').replace(/^Date de versement de la /, ''));
-    return bad.length ? `Date de versement non valide (jj/mm/aaaa attendu) : ${bad.join(' ; ')}.` : '';
-  }
+  // Libellés (« tranche 1, OPE 2 ») des dates de versement à moitié tapées. En modification, la saisie fausse n'atteint jamais `card.tranches` (seule une date lisible la met à jour) :
+  // la date de la ligne OPE reste celle d'avant, le bandeau orange le dit.
+  const invalidTrancheLabels = m => [...m.querySelectorAll('[data-tr-date]')].filter(input => !input.closest('[hidden]') && global.DateInput.iso(input) === null)
+    .map(input => input.getAttribute('aria-label').replace(/^Date de versement de la /, ''));
 
   // Référence vers une fiche que cet utilisateur ne peut pas lire (règle d'accès Grist : ligne ou table cachée, « voir en tant que » un
   // autre utilisateur — demande d'Antoine du 24/11/2026) : l'ancien repli affichait le numéro de ligne brut (« 17 »), pris pour un vrai
@@ -1969,7 +1983,7 @@
         tab: 'porteurs', label: `Email du porteur ${k.slice(-1)} (${refs[k].input.value.trim()})`, ok: false, email: true
       })),
       { tab: 'dates', label: 'Instance rattachée', ok: hasId(refs.Instance_ratachee) },
-      { tab: 'dates', label: 'Date limite de financement', ok: !!global.DateInput.iso(refs.Date_limite_financement) },
+      { tab: 'dates', label: 'Date limite de financement', ok: !!global.DateInput.iso(refs.Date_limite_financement), dateKey: 'Date_limite_financement' },
       { tab: 'budget', label: 'Action ligne OPE', ok: !!refs.Action_Ligne_OPE_a_faire.value },
       { tab: 'budget', label: 'Budget (le total ne peut pas être à 0)', ok: budgetTotal() !== 0 }
     ];
@@ -2027,52 +2041,75 @@
     refs.type.input.addEventListener('change', refresh);
   }
 
-  // Édition d'un projet ancien incomplet (demande d'Antoine du 22/10/2026) : contrairement
-  // à la création, l'enregistrement n'est jamais bloqué, mais un bandeau orange (non
-  // bloquant, distinct du message d'erreur rouge) rappelle ce qu'il manque encore.
+  // TOUTES les validations de la modale passent par ici (règle d'Antoine, répétée : « bloquantes seulement à la création, en modification c'est juste en orange », 07/12/2026).
+  // Quatre sortes : champs obligatoires (validateRequiredFields : Programme… Budget, email des porteurs, partenaire et montant de la convention), couverture de la convention par le
+  // Fonctionnement, dates à moitié tapées, dates de versement des tranches à moitié tapées. Toute nouvelle validation s'ajoute ICI, jamais directement dans saveProject() : c'est ce qui garantit qu'en modification elle ne bloque pas
+  // (tests/suite-project-modal-edition-jamais-bloquante.js déroule le pire cas et vérifie qu'aucune ne retient l'enregistrement).
+  function collectIssues(m, refs) {
+    return {
+      missing: validateRequiredFields(m, refs),
+      convention: conventionFonctionnementIssue(m),
+      conventionSoft: conventionFonctionnementIssue(m, true),
+      dates: invalidDateFields(m),
+      tranches: invalidTrancheLabels(m)
+    };
+  }
+
+  // Ce qui retient l'enregistrement : `{ text, tab, openOpe }` ou null. SEULE la création bloque ; en modification la réponse est toujours null, quoi qu'il manque.
+  function blockingIssue(m, issues) {
+    if ((m.dataset.mode || 'create') !== 'create') return null;
+    if (issues.missing.length) {
+      return {
+        // Un email manquant ne se corrige pas dans le projet mais dans la fiche du porteur : on dit où (pastille « Compléter » de l'onglet Porteurs).
+        text: `Champs obligatoires manquants : ${issues.missing.map(c => c.label).join(', ')}.` +
+          (issues.missing.some(c => c.email) ? ' Pour un email : bouton « Compléter » à côté du porteur, dans l\'onglet Porteurs.' : ''),
+        tab: issues.missing[0].tab,
+        // L'action de l'OPE 1 se choisit dans sa carte : on la déploie si elle était repliée.
+        openOpe: issues.missing.some(c => c.label === 'Action ligne OPE')
+      };
+    }
+    if (issues.convention) return { text: issues.convention, tab: 'budget' };
+    if (issues.dates.length) return { text: `Date non valide (jj/mm/aaaa attendu) : ${issues.dates.map(([, label]) => label).join(', ')}.`, tab: 'dates' };
+    if (issues.tranches.length) return { text: `Date de versement non valide (jj/mm/aaaa attendu) : ${issues.tranches.join(' ; ')}.`, tab: 'budget' };
+    return null;
+  }
+
+  // Modification d'un projet (demandes d'Antoine des 22/10 et 07/12/2026) : l'enregistrement n'est jamais bloqué ; un bandeau ORANGE (jamais rouge) liste ce qui manque ou cloche,
+  // une ligne par sorte de constat. Recalculé à l'ouverture et à chaque clic sur « Enregistrer ». Une date à moitié tapée n'est pas écrite (la date de la fiche est conservée).
+  function projectWarnings(m, refs) {
+    const issues = collectIssues(m, refs);
+    const badDates = issues.dates.map(([key]) => key);
+    const lines = [];
+    const missing = issues.missing.filter(c => !(c.dateKey && badDates.includes(c.dateKey))); // une date fausse n'est dite qu'une fois, par la ligne des dates
+    if (missing.length) lines.push(`Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.`);
+    if (issues.conventionSoft) lines.push(issues.conventionSoft);
+    if (issues.dates.length) lines.push(`Date non enregistrée (jj/mm/aaaa attendu) : ${issues.dates.map(([, label]) => label).join(', ')}.`);
+    if (issues.tranches.length) lines.push(`Date de versement non enregistrée (jj/mm/aaaa attendu) : ${issues.tranches.join(' ; ')}.`);
+    return lines;
+  }
+
   function renderMissingBanner(m, refs) {
     const el = m.querySelector('#cp-project-warning');
     if (!el) return;
-    const missing = validateRequiredFields(m, refs);
-    el.textContent = missing.length ? `Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.` : '';
+    el.replaceChildren(...projectWarnings(m, refs).map(line => {
+      const row = document.createElement('div');
+      row.textContent = line;
+      return row;
+    }));
   }
 
   async function saveProject(m, refs) {
     const mode = m.dataset.mode || 'create', record = m._projectRecord;
-    if (mode === 'create') {
-      const missing = validateRequiredFields(m, refs);
-      if (missing.length) {
-        // Un email manquant ne se corrige pas dans le projet mais dans la fiche du porteur : on dit où (pastille « Compléter » de l'onglet Porteurs).
-        m.querySelector('#cp-project-error').textContent = `Champs obligatoires manquants : ${missing.map(c => c.label).join(', ')}.` +
-          (missing.some(c => c.email) ? ' Pour un email : bouton « Compléter » à côté du porteur, dans l\'onglet Porteurs.' : '');
-        m._setActiveTab(missing[0].tab);
-        // L'action de l'OPE 1 se choisit dans sa carte : on la déploie si elle était repliée.
-        if (missing.some(c => c.label === 'Action ligne OPE')) refs._opes[0].setOpen(true);
-        return;
-      }
-    } else {
-      renderMissingBanner(m, refs);
-    }
-    // Bloque dans les deux modes (demande d'Antoine du 02/11/2026 : "ne pas laisser
-    // valider"), contrairement aux champs obligatoires qui ne bloquent qu'à la création.
-    const conventionIssue = conventionFonctionnementIssue(m);
-    if (conventionIssue) {
-      m.querySelector('#cp-project-error').textContent = conventionIssue;
-      m._setActiveTab('budget');
+    const issues = collectIssues(m, refs);
+    const blocking = blockingIssue(m, issues);
+    if (blocking) {
+      m.querySelector('#cp-project-error').textContent = blocking.text;
+      m._setActiveTab(blocking.tab);
+      if (blocking.openOpe) refs._opes[0].setOpen(true);
       return;
     }
-    const dateIssue = invalidDateIssue(m);
-    if (dateIssue) {
-      m.querySelector('#cp-project-error').textContent = dateIssue;
-      m._setActiveTab('dates');
-      return;
-    }
-    const trancheIssue = invalidTrancheIssue(m);
-    if (trancheIssue) {
-      m.querySelector('#cp-project-error').textContent = trancheIssue;
-      m._setActiveTab('budget');
-      return;
-    }
+    if (mode === 'edit') renderMissingBanner(m, refs);
+    m.querySelector('#cp-project-error').textContent = ''; // un échec précédent ne reste pas affiché pendant la nouvelle tentative
     // Un seul enregistrement à la fois : un second clic (ou Entrée) avant la réponse de Grist créerait
     // le projet en double, sans que rien ne le signale.
     if (m._saving) return;
@@ -2092,6 +2129,8 @@
       if (global.CoreOpeTotals) await global.CoreOpeTotals.adaptAndNotify(opeCount);
       await ensureBailleurColumn(m);
       const fields = collectFields(m, refs);
+      // Date à moitié tapée en modification : le champ n'est pas écrit (la date de la fiche reste ; l'écrire à null l'effacerait), le bandeau orange l'a dit.
+      if (mode === 'edit') issues.dates.forEach(([key]) => delete fields[key]);
       if (mode === 'edit') await updateRecord('Projets', record.id, fields);
       else await addRecord('Projets', fields);
       // Le projet est enregistré : le partenaire et les tranches du reversement s'inscrivent ensuite sur les lignes OPE choisies (un refus ne défait jamais le projet).

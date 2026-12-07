@@ -613,6 +613,10 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-embed .ih-embed-result .ih-toast-x { color:inherit; }
 .ih-embed .ih-embed-result .ih-toast-x:hover { background:rgba(0,0,0,.08); }
 .ih-embed .ih-actions-bar .ih-tally, .ih-embed #ih-next { display:none; }
+/* (07/12/2026) Les cases qui restent à trancher, nommées dans la barre d'un dossier : orange (souci), un bouton par case. */
+.ih-embed .ih-todo-lead { color:var(--text); }
+.ih-embed .ih-todo-btn { margin:0 2px; padding:2px 10px; border:1px solid var(--ih-maybe); border-radius:999px; background:var(--ih-maybe-soft); color:var(--ih-maybe); font:inherit; font-weight:600; cursor:pointer; }
+.ih-embed .ih-todo-btn:hover { background:var(--surface); }
 .ih-embed .ih-grid { max-height:none; min-height:0; }
 /* La ligne tient dans une carte de ~1000 px (fenêtre de 1100 px) sans défilement de côté : colonnes fixes plus étroites, « Lignes OPE · structure » garde ~200 px ; en dessous de 900 px la grille défile. */
 .ih-embed table.ih-t { min-width:900px; }

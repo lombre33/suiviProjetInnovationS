@@ -1324,6 +1324,32 @@
     };
 
     // 07/12/2026 (Antoine : « elle reste de la même couleur que le reste de la ligne ») : la colonne du milieu (✓ / ✕ / ≠) n'a AUCUN fond propre ; elle prend celui de sa ligne (blanc sur une ligne blanche, gris sur la ligne de programme, gris sur un détail).
+    // 07/12/2026 (Antoine : « la couleur d'une ligne en survol est la même que celle des lignes de programme, c'est confusant ») : le survol (et la ligne dépliée) est une teinte plus claire que le gris des lignes de programme et des détails,
+    // jamais la même, et pas blanc non plus (on le voit). Le survol ne se simule pas : on lit la règle de la feuille et on mesure la couleur qu'elle donne.
+    it('survol d\'une ligne de projet : une teinte plus claire que le gris des lignes de programme et des détails, distincte du blanc', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructureOpen();
+        click(srow('projet kic'));
+        const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, '');
+        const hoverRule = sheet.split('}').map(rule => rule.split('{')).find(([selector]) => /tr\.cg-main:hover/.test(selector));
+        assertTrue(!!hoverRule, 'garde-fou : la feuille a une règle de survol des lignes de projet');
+        const probe = document.createElement('div');
+        probe.setAttribute('style', 'background:' + (/background:\s*([^;]+)/.exec(hoverRule[1]) || [0, 'transparent'])[1].trim());
+        byId('view-controle-gestion').appendChild(probe);
+        const rgb = css => (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number);
+        const light = ([r, g, b]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const hover = rgb(getComputedStyle(probe).backgroundColor);
+        probe.remove();
+        const programme = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-prog td')).backgroundColor);
+        const detail = rgb(getComputedStyle(byId('cg-stbl').querySelector('tr.cg-sd td')).backgroundColor);
+        assertTrue(light(hover) > light(programme) + 2, 'le survol est plus clair que la ligne de programme : ' + hover + ' / ' + programme);
+        assertTrue(light(hover) > light(detail) + 2, 'et que les lignes de détail : ' + hover + ' / ' + detail);
+        assertTrue(light(hover) < 253, 'mais on le distingue du blanc : ' + hover);
+        unloadPage();
+      });
+    });
+
     it('colonne du milieu de la vue Structure : aucun fond propre, même couleur que le reste de sa ligne (ligne de programme, de projet repliée ou dépliée, détails) ; le ✓ « conforme » est vert', async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
@@ -1401,6 +1427,85 @@
       });
     });
 
+    // 07/12/2026 (Antoine : « j'avais un projet nommé A1, je l'ai renommé par « Ouvrir … » en bas, sauvegardé et rafraîchi : le nom n'est pas à jour en haut ni en bas, mais le bon dans la colonne Projet du tableau d'import ;
+    // à harmoniser et se baser au réel ») : un projet enregistré par sa fiche (titre, acronyme) se relit PARTOUT dans le contrôle, sans rechargement : la ligne du projet, ses rattachés, le lien « Ouvrir … » ET la ligne d'import
+    // prêtée (qui gardait une copie lue à l'ouverture). Chaque endroit montre la valeur actuelle du champ qu'il montre : l'acronyme d'abord, sinon le titre (comme le Dashboard) ; la colonne « Projet » de l'import, le titre.
+    describe('un projet renommé par sa fiche : chaque endroit lit le nom réel et actuel de Projets', function () {
+      const slotOf = key => byId('cg-stbl').querySelector(`[data-cg-embed="${key}"]`);
+      const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
+      const embedded = key => waitFor(() => { const slot = slotOf(key); return !!slot && !!slot.querySelector('tr.ih-tr') && !slot.querySelector('.cg-embed-wait'); }, `ligne d'import de ${key}`);
+      const saveProject = patches => {
+        const rows = PROJETS().map(item => (patches[item.id] ? Object.assign({}, item, patches[item.id]) : item));
+        window.__mockSetTable('Projets', columnar(rows));
+        window.dispatchEvent(new CustomEvent('project-created')); // ce que fait la fiche projet après l'enregistrement
+        return rows;
+      };
+      const labelOf = row => row.Acronyme || row.Projet;
+      const places = rows => {
+        const beta = rows.find(item => item.id === 2), reat = rows.find(item => item.id === 6), slot = slotOf('projet beta');
+        const cell = id => norm(((slot && slot.querySelector(`[data-ih-cell="${id}"]`)) || { textContent: '' }).textContent);
+        return {
+          left: norm(srow('projet beta').querySelector('td.cg-lc b').textContent),
+          link: norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-link[data-cg-project]').textContent).replace(/^Ouvrir /, ''),
+          family: (srow('projet alpha').querySelector('.cg-none[title]') || { title: '' }).title,
+          importName: cell('projet beta|name'), importAcr: cell('projet beta|acr'),
+          want: { label: labelOf(beta), title: beta.Projet, acr: beta.Acronyme, reat: labelOf(reat) }
+        };
+      };
+      const VARIANTS = [
+        ['le titre seulement (l\'acronyme reste)', { 2: { Projet: 'Beta nouveau titre' }, 6: { Projet: 'Reat nouveau titre' } }],
+        ['l\'acronyme seulement', { 2: { Acronyme: 'BETANEW' }, 6: { Acronyme: 'REATNEW' } }],
+        ['le titre et l\'acronyme', { 2: { Projet: 'Beta titre 2', Acronyme: 'BETA2' }, 6: { Projet: 'Reat titre 2', Acronyme: 'REAT2' } }],
+        ['un acronyme vidé (le titre prend le relais)', { 2: { Acronyme: '' }, 6: { Acronyme: '' } }]
+      ];
+      VARIANTS.forEach(([what, patches]) => it(`${what} : le contrôle (ligne du projet, rattachés, lien « Ouvrir … ») et la ligne d'import prêtée montrent tous le nom actuel, sans rechargement`, async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        const before = places(PROJETS());
+        assertEqual(before.left, 'PROJETBE', 'garde-fou : le point de départ est l\'acronyme de Beta');
+        assertIncludes(before.importName, 'Projet Beta', 'garde-fou : la ligne d\'import montre le titre');
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        try {
+          const rows = saveProject(patches);
+          const want = places(rows).want;
+          // On attend la relecture ; si elle n'arrive pas, les vérifications ci-dessous disent quel endroit est resté à l'ancien nom.
+          await waitFor(() => { const now = places(rows); return now.left === want.label && now.link === want.label && now.family.includes(want.reat) && now.importName.includes(want.title); }, `les noms de Beta et de sa famille relus (${what})`, 5000).catch(() => null);
+          const now = places(rows);
+          assertEqual(now.left, want.label, 'la ligne du projet');
+          assertEqual(now.link, want.label, 'le lien « Ouvrir … » : ' + now.link);
+          assertIncludes(now.family, want.reat, 'le projet rattaché (« +1 rattachée »)');
+          assertIncludes(now.importName, want.title, 'la colonne « Projet » de la ligne d\'import');
+          if (want.acr) assertIncludes(now.importAcr, want.acr, 'la colonne « Acronyme » de la ligne d\'import');
+          if (patches[2].Projet) assertEqual(now.importName.startsWith('Projet Beta'), false, 'l\'ancien titre n\'est plus celui du projet de Grist : ' + now.importName);
+        } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
+        unloadPage();
+      }));
+
+      it('la relecture de la ligne d\'import suit les enregistrements venus d\'ailleurs, jamais ses propres écritures (déjà relues), et ne touche ni à l\'export ni au brouillon', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        const grist = window.CoreGrist, realGet = grist.getTable;
+        let projetsReads = 0;
+        grist.getTable = function (name) { if (name === 'Projets') projetsReads += 1; return realGet.apply(this, arguments); };
+        try {
+          const page = window.ImportHistoriquePage, rowsBefore = page.state.rows, draftBefore = page.state.decisions;
+          window.dispatchEvent(new CustomEvent('tables-refreshed', { detail: { source: 'import' } }));
+          await new Promise(resolve => setTimeout(resolve, 400));
+          assertEqual(projetsReads, 0, 'une écriture de l\'import a déjà relu ses tables : pas de seconde lecture');
+          window.dispatchEvent(new CustomEvent('tables-refreshed', { detail: { source: '' } }));
+          await waitFor(() => projetsReads > 0, 'relecture après un enregistrement venu d\'ailleurs', 4000);
+          await waitFor(() => !!slotOf('projet beta') && !!slotOf('projet beta').querySelector('tr.ih-tr'), 'la ligne reste affichée');
+          assertEqual(page.state.rows, rowsBefore, 'l\'export n\'est pas relu');
+          assertEqual(page.state.decisions, draftBefore, 'les choix du brouillon sont gardés');
+        } finally { grist.getTable = realGet; }
+        unloadPage();
+      });
+    });
+
     describe('la ligne d\'import du dossier, prêtée au détail', function () {
       const slotOf = key => byId('cg-stbl').querySelector(`[data-cg-embed="${key}"]`);
       const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
@@ -1418,7 +1523,9 @@
         assertTrue(!!slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]'), 'les cellules du tableau d\'import');
         assertTrue(!!slotOf('projet beta').querySelector('#ih-write-open'), 'la barre d\'écriture de l\'import');
         assertEqual(slotOf('projet beta').querySelector('.ih-tally') !== null, true, 'le compteur est présent mais masqué par la mise en page');
-        assertIncludes(norm(slotOf('projet beta').querySelector('.ih-actions-bar .ih-note').textContent), 'Ce dossier reste à régler', 'la note parle de ce dossier, pas de tout l\'import');
+        // 07/12/2026 (Antoine : « ça laisse "rien à écrire" » sans dire pourquoi) : la note de la barre nomme la case de CE dossier qui reste à trancher, un bouton l'ouvre.
+        assertIncludes(norm(slotOf('projet beta').querySelector('.ih-actions-bar .ih-note').textContent), 'À trancher : Programme', 'la note parle de ce dossier, pas de tout l\'import, et nomme la case à régler');
+        assertEqual(slotOf('projet beta').querySelector('.ih-actions-bar [data-ih-todo]').getAttribute('data-ih-todo'), 'projet beta|prog', 'le bouton ouvre la case Programme de ce dossier');
         assertEqual(byId('view-import-historique').contains(root), false, 'la vue d\'import ne le contient plus');
         click(srow('projet epsilon'));
         await embedded('projet epsilon');
