@@ -1895,17 +1895,32 @@
       assertTrue(!!document.querySelector('[data-ih-undo]'), 'le lot est annulable');
     });
 
-    it('relit Grist avant d\'écrire : un tableau qui date de plus de 10 minutes est relu, et l\'écriture demande une nouvelle relecture', async function () {
+    it('relit Grist avant d\'écrire : un tableau qui date de plus de 10 minutes est relu ; si ce qui sera écrit a changé, rien n\'est écrit et l\'écriture demande une nouvelle relecture', async function () {
+      await setup();
+      fixAll();
+      P().state.readAt = Date.now() - 11 * 60 * 1000;
+      // Ce que « Écrire » écrirait n'est plus ce que la personne a relu (Grist a changé entre-temps) : on simule en ajoutant au plan relu une écriture que la relecture ne retrouvera pas.
+      P().state.table.plan.phase1.push({ table: 'Projets', kind: 'update', id: 999, fields: { Projet: 'x' }, before: { Projet: 'y' }, label: 'écriture disparue', entry: null });
+      byId('ih-ack').checked = true; fire(byId('ih-ack'), 'change');
+      click('ih-write');
+      await waitFor(() => document.querySelector('.ih-banner.is-error'), 'refus');
+      assertIncludes(document.querySelector('.ih-banner').textContent, 'plus de 10 minutes');
+      assertIncludes(document.querySelector('.ih-banner').textContent, 'a changé');
+      assertEqual(writeCalls().length, 0);
+      assertFalse(byId('ih-ack').checked, 'à relire de nouveau');
+      assertEqual(P().state.table.left, 0, 'les corrections de l\'utilisateur survivent à la relecture');
+    });
+
+    it('un tableau qui date de plus de 10 minutes, relu à l\'identique : « Écrire » écrit sans refuser (la relecture de la personne vaut toujours)', async function () {
       await setup();
       fixAll();
       P().state.readAt = Date.now() - 11 * 60 * 1000;
       byId('ih-ack').checked = true; fire(byId('ih-ack'), 'change');
       click('ih-write');
-      await waitFor(() => document.querySelector('.ih-banner.is-error'), 'refus');
-      assertIncludes(document.querySelector('.ih-banner').textContent, 'plus de 10 minutes');
-      assertEqual(writeCalls().length, 0);
-      assertFalse(byId('ih-ack').checked, 'à relire de nouveau');
-      assertEqual(P().state.table.left, 0, 'les corrections de l\'utilisateur survivent à la relecture');
+      await waitFor(() => document.querySelector('.ih-bilan, #ih-bilan-pop, .ih-banner.is-ok'), 'écriture');
+      assertFalse(!!document.querySelector('.ih-banner.is-error'), 'pas de refus');
+      assertTrue(writeCalls().length > 0, 'les données sont écrites');
+      assertTrue(Date.now() - P().state.readAt < 60 * 1000, 'le tableau a été relu');
     });
   });
 

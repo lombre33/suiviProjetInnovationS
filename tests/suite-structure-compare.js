@@ -814,6 +814,117 @@
         unloadPage();
       });
 
+      // 07/12/2026 (Antoine : « j'ai validé l'écriture, je reviens sur la ligne et je ne sais pas si la commande est partie ») : l'écriture lancée depuis la ligne prêtée dit toujours ce qui s'est passé.
+      const editBetaProgramme = async () => {
+        slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]').click();
+        setSelect(document.querySelector('[data-ih-in="projet beta|prog"]'), 'SAT');
+        document.querySelector('[data-ih-edit-ok]').click();
+        await waitFor(() => !srow('projet beta').querySelector('.cg-todo'), 'triangle retiré');
+        await embedded('projet beta');
+      };
+      const writeFromBar = () => {
+        click(slotOf('projet beta').querySelector('#ih-write-open'));
+        const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+        click(byId('ih-write'));
+      };
+      const stripOf = () => { const slot = slotOf('projet beta'); return slot ? slot.querySelector('.ih-embed-result') : null; };
+
+      it('après « Écrire » depuis la ligne : une ligne de retour dit le nombre de projets écrits et le lot, le bilan s\'ouvre à la demande (pas tout seul), la ligne passe à « à jour »', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        assertEqual(stripOf(), null, 'aucun retour tant que rien n\'est écrit');
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+        await embedded('projet beta');
+        const strip = stripOf();
+        assertFalse(strip.classList.contains('is-error'), 'pas rouge : l\'écriture est passée (vert, ou orange quand le bilan relève un projet à vérifier) : ' + norm(strip.textContent));
+        assertTrue(/[✓⚠] \d+ projets? écrits? dans Grist à \d{2}:\d{2}/.test(norm(strip.textContent)), 'nombre de projets écrits et heure : ' + norm(strip.textContent));
+        assertIncludes(norm(strip.textContent), 'Lot ', 'le lot du journal');
+        assertIncludes(norm(strip.textContent), 'sur', 'relu depuis Grist : N sur M à jour');
+        assertEqual(byId('ih-bilan-pop'), null, 'le bilan flottant ne s\'ouvre pas tout seul dans une ligne prêtée');
+        const open = strip.querySelector('[data-ih-bilan-pop]');
+        assertEqual(norm(open.textContent), 'Voir le bilan');
+        click(open);
+        assertTrue(!!byId('ih-bilan-pop'), 'le bilan s\'ouvre au clic');
+        assertIncludes(norm(byId('ih-bilan-pop').textContent), 'Dernière écriture');
+        click(byId('ih-bilan-pop').querySelector('[data-ih-bilan-close]'));
+        assertEqual(byId('ih-root').parentElement, slotOf('projet beta'), 'la ligne est restée dans le détail');
+        click(stripOf().querySelector('[data-ih-embed-dismiss]'));
+        assertEqual(stripOf(), null, 'la croix ferme le retour');
+        unloadPage();
+      });
+
+      // Grist a changé pendant que la ligne restait ouverte : le montant d'une ligne OPE que l'écriture complète n'est plus celui lu.
+      const changeGristBehindTheBack = () => window.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Lignes_OPE', 1, { Montant_attribue: 777 }]]);
+
+      it('un tableau lu depuis plus de 10 minutes : si ce qui sera écrit n\'a pas changé, « Écrire » relit puis écrit, sans refus de plus', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+        const strip = stripOf();
+        assertFalse(strip.classList.contains('is-error'), 'pas de refus : Grist n\'a pas changé : ' + norm(strip.textContent));
+        assertTrue(/[✓⚠] \d+ projets? écrits? dans Grist/.test(norm(strip.textContent)), norm(strip.textContent));
+        unloadPage();
+      });
+
+      it('un tableau lu depuis plus de 10 minutes, et ce qui sera écrit a changé dans Grist : rien n\'est écrit, la ligne de retour dit pourquoi (plus de refus silencieux) ; un second « Écrire » passe', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        await changeGristBehindTheBack();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        const writes = window.__TEST_CALLS__.length;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour du refus');
+        const strip = stripOf();
+        assertTrue(strip.classList.contains('is-error'), 'rouge');
+        assertIncludes(norm(strip.textContent), 'Rien n\'a été écrit');
+        assertIncludes(norm(strip.textContent), 'plus de 10 minutes');
+        assertIncludes(norm(strip.textContent), 'a changé', 'dit ce qui s\'est passé');
+        assertEqual(strip.querySelector('[data-ih-bilan-pop]'), null, 'pas de bilan : rien n\'a été écrit');
+        assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
+        await embedded('projet beta');
+        writeFromBar();
+        await waitFor(() => !!stripOf() && !stripOf().classList.contains('is-error'), 'second écriture');
+        assertTrue(/[✓⚠] \d+ projets? écrits?/.test(norm(stripOf().textContent)), 'le second « Écrire » écrit');
+        unloadPage();
+      });
+
+      it('le retour d\'une écriture ne suit pas sous un autre dossier ; une relecture en cours est attendue, pas doublée', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        await changeGristBehindTheBack();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour du refus');
+        click(srow('projet epsilon'));
+        await embedded('projet epsilon');
+        assertEqual(slotOf('projet epsilon').querySelector('.ih-embed-result'), null, 'le message de Beta ne se lit pas sous Epsilon');
+        const page = window.ImportHistoriquePage, grist = window.CoreGrist, real = grist.getTable;
+        let reads = 0;
+        grist.getTable = function (name) { if (name === page.SOURCE_TABLE) reads += 1; return real.apply(this, arguments); };
+        try {
+          const loading = page.load();
+          const mounted = page.embedRow(slotOf('projet epsilon'), 'projet epsilon', {});
+          await Promise.all([loading, mounted]);
+        } finally { grist.getTable = real; }
+        assertEqual(reads, 1, 'une seule lecture de ' + page.SOURCE_TABLE + ' : l\'affichage attend la lecture en cours');
+        unloadPage();
+      });
+
       it('ouvrir l\'import (menu, Alt+Maj+I, « Ouvrir dans l\'import ») rend la ligne à sa vue et affiche de nouveau tout le tableau', async function () {
         await loadPage(undefined, { embed: true });
         toStructureOpen();

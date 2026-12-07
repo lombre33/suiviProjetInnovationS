@@ -88,7 +88,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -405,7 +405,16 @@
     } catch (err) { console.warn('Import historique : enregistrement des nouveaux envois impossible :', err); }
   }
 
-  async function load() {
+  // Une seule lecture à la fois : l'écran qui prête la ligne (Contrôle de gestion) attend celle qui est en cours au lieu d'en lancer une seconde par-dessus (écriture puis relecture, 07/12/2026).
+  let loadingNow = null;
+  function load() {
+    const run = loadNow();
+    loadingNow = run;
+    const done = () => { if (loadingNow === run) loadingNow = null; };
+    run.then(done, done);
+    return run;
+  }
+  async function loadNow() {
     state.phase = 'loading'; state.error = ''; state.editing = null; render();
     try {
       try { await prepare(); }
@@ -1877,6 +1886,32 @@
     return t.todo ? `${plural(t.todo, 'projet à régler ne sera', 'projets à régler ne seront')} pas écrit${t.todo > 1 ? 's' : ''}${later}.` : t.later ? `${plural(t.later, 'projet plus tard ne sera', 'projets plus tard ne seront')} pas écrit${t.later > 1 ? 's' : ''}.` : 'Prêt à écrire.';
   }
   // Note de la barre quand la ligne d'un dossier est prêtée à un autre écran : ce que « Écrire » fera de CE dossier (l'écriture, elle, est celle de tout l'import : les projets prêts).
+  // Le retour d'une écriture, dans la ligne prêtée (Contrôle de gestion, 07/12/2026, Antoine : « j'ai validé, je reviens sur la ligne et je ne sais pas si la commande est partie ») : une ligne, au-dessus
+  // de la barre d'écriture, qui dit ce qui s'est passé (nombre de projets écrits, lot, ou la raison exacte du refus) ; le bilan complet s'ouvre d'un clic. Elle reste jusqu'à ce qu'on la ferme
+  // ou qu'on ouvre un autre dossier.
+  const embedClock = iso => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+  function embedResultHtml() {
+    const r = state.result;
+    if (!state.embed || !r || r === state.embedDismissed || (r.tab || 'ubinvest') !== 'ubinvest') return '';
+    const b = state.bilan && r.kind === 'written' && r.value && state.bilan.lot === r.value.lot ? state.bilan : null;
+    const when = b ? ` à ${embedClock(b.at)}` : '';
+    let tone, msg;
+    if (r.kind === 'written' && r.value) {
+      const e = r.value, n = b ? b.written : e.ajouts.Projets.length + e.modifs.Projets.length;
+      if (e.error) {
+        tone = 'is-error';
+        msg = `<b>✕ Écriture interrompue${esc(when)}.</b> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))}`;
+      } else {
+        const check = b && b.problems.length;
+        tone = check ? 'is-warn' : 'is-ok';
+        msg = `<b>${check ? '⚠' : '✓'} ${plural(n, 'projet écrit', 'projets écrits')} dans Grist${esc(when)}.</b> Lot ${esc(e.lot)}${check ? ` · ${plural(b.problems.length, 'à vérifier', 'à vérifier')}` : ''}${b ? ` · relu : ${b.clean} sur ${b.written} à jour` : ''}.`;
+      }
+    } else if (r.kind === 'error') { tone = 'is-error'; msg = `<b>✕ Rien n'a été écrit.</b> ${esc(r.message)}`; }
+    else if (r.kind === 'info' && !r.floating) { tone = 'is-ok'; msg = esc(r.message); }
+    else return '';
+    const bilan = b ? '<button type="button" class="btn btn-secondary" data-ih-bilan-pop aria-haspopup="dialog">Voir le bilan</button>' : '';
+    return `<div class="ih-embed-result ${tone}" role="${tone === 'is-error' ? 'alert' : 'status'}"><span class="ih-er-msg">${msg}</span><span class="ih-er-acts">${bilan}<button type="button" class="ih-toast-x" data-ih-embed-dismiss aria-label="Fermer le message">✕</button></span></div>`;
+  }
   function embedNote() {
     const t = state.table, row = t && state.dossier ? t.rows.find(item => item.key === state.dossier.keys[0]) : null;
     if (!row) return footNote();
@@ -2457,7 +2492,7 @@
     const t = state.table;
     const grid = root.querySelector('.ih-grid'), scrollLeft = grid ? grid.scrollLeft : 0, scrollTop = grid ? grid.scrollTop : 0;
     // Ligne d'un dossier dans un autre écran (embedRow) : seulement le tableau (une ligne), la barre d'actions, le panneau d'édition et la bulle.
-    root.innerHTML = state.embed ? tableHtml() + actionsHtml() + editPanelHtml() + bubbleHtml()
+    root.innerHTML = state.embed ? tableHtml() + embedResultHtml() + actionsHtml() + editPanelHtml() + bubbleHtml()
       : barHtml() + uploadHtml() + resultHtml() + stripHtml() + tableHtml() + actionsHtml() + lotsHtml('ubinvest') + preparedHtml() + editPanelHtml() + bubbleHtml();
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
@@ -2639,7 +2674,7 @@
       const bilan = L.buildBilan({ plan, tableBefore, tableAfter: state.table, result: r.kind === 'written' ? r.value : null, error: r.kind === 'error' ? r.message : '' });
       if (r.kind === 'written' && r.value.error) bilan.error = CoreUtils.failureReason(r.value.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE });
       if (r.kind === 'written') bilan.notes = writeNotes(r.value);
-      state.bilan = bilan; state.bilanOpen = false; state.bilanPop = r.kind === 'written'; saveBilan(bilan); // une écriture ouvre la bulle d'elle-même ; une erreur se lit dans son bandeau
+      state.bilan = bilan; state.bilanOpen = false; state.bilanPop = r.kind === 'written' && !state.embed; saveBilan(bilan); // une écriture ouvre la bulle d'elle-même ; une erreur se lit dans son bandeau
 
     } catch (err) { console.warn('Import : bilan de l\'écriture impossible :', err); }
     render();
@@ -2707,15 +2742,24 @@
     const root = $('ih-root'); if (root) root.querySelectorAll('[data-ih-bilan-pop]').forEach(btn => { btn.classList.remove('is-on'); btn.setAttribute('aria-expanded', 'false'); });
   }
 
+  // Ce que « Écrire » ferait, sans les objets de l'export : deux plans identiques écrivent exactement la même chose.
+  const planSignature = plan => { try { return JSON.stringify([plan.phase0 || [], plan.phase1, plan.phase2], (key, value) => (key === 'entry' ? undefined : value)); } catch (err) { return ''; } };
+
   async function write() {
-    const t = state.table;
+    let t = state.table;
     if (state.writing || !t || !t.plan.actionCount) return;
     if (Date.now() - state.readAt > TABLE_MAX_AGE_MS) {
-      // Grist a pu changer depuis la lecture : on relit, on garde les corrections, et on demande une nouvelle relecture avant d'écrire.
-      try { state.rows = await CoreGrist.getTable(L.SOURCE_TABLE); await readGrist(); analyse(); state.result = { kind: 'error', message: 'Le tableau datait de plus de 10 minutes : il vient d\'être relu depuis Grist. Vérifie-le, puis écris.' }; }
-      catch (err) { state.result = { kind: 'error', message: 'Relecture de Grist impossible : ' + CoreUtils.failureReason(err, { op: 'read', table: L.SOURCE_TABLE }) }; }
-      state.ack = false; state.confirmWrite = false; render();
-      return;
+      // Grist a pu changer depuis la lecture : on relit, on garde les corrections. Si ce qui sera écrit n'a pas changé, on écrit (07/12/2026, Antoine : « j'ai cliqué sur Écrire et rien ne s'est passé » :
+      // un refus de plus pour rien) ; sinon on dit ce qui a changé et on demande une nouvelle relecture avant d'écrire.
+      const wanted = planSignature(t.plan);
+      let same = false;
+      try {
+        state.rows = await CoreGrist.getTable(L.SOURCE_TABLE); await readGrist(); analyse();
+        same = !!wanted && !!state.table && planSignature(state.table.plan) === wanted;
+        if (!same) state.result = { kind: 'error', message: 'Le tableau datait de plus de 10 minutes : il vient d\'être relu depuis Grist et ce qui sera écrit a changé. Vérifie-le, puis écris.' };
+      } catch (err) { state.result = { kind: 'error', message: 'Relecture de Grist impossible : ' + CoreUtils.failureReason(err, { op: 'read', table: L.SOURCE_TABLE }) }; }
+      if (!same) { state.ack = false; state.confirmWrite = false; render(); notifyEmbed(); return; }
+      t = state.table;
     }
     state.writing = true;
     const plan = t.plan;
@@ -3148,6 +3192,7 @@
     }
     else if (button.hasAttribute('data-ih-dismiss-info')) { if (state.result && state.result.kind === 'info') { state.result.hidden = true; clearTimeout(state.result.timer); } const el = button.closest('.ih-info-toast'); if (el) el.remove(); }
     else if (button.hasAttribute('data-ih-bilan-detail')) { state.bilanOpen = !state.bilanOpen; render(); }
+    else if (button.hasAttribute('data-ih-embed-dismiss')) { state.embedDismissed = state.result; render(); }
     else if (button.hasAttribute('data-ih-bilan-pop')) { state.bilanPop = !state.bilanPop; render(); }
     else if (button.hasAttribute('data-ih-bilan-close')) closeBilanPop();
     else if (button.hasAttribute('data-ih-bilan-clear')) { state.bilan = null; state.bilanOpen = false; state.bilanPop = false; saveBilan(null); render(); }
@@ -3227,6 +3272,7 @@
 
   async function open() {
     releaseEmbed(); // l'import revient dans sa vue (il pouvait être prêté au Contrôle de gestion)
+    state.embedKey = '';
     state.dossier = null; // une ouverture ordinaire (Alt+Maj+I, menu) montre tout le tableau
     wire(); ensureFileInput(); ensureDetailInput();
     if (global.SuiviApp && typeof global.SuiviApp.showView === 'function') global.SuiviApp.showView('view-import-historique');
@@ -3268,9 +3314,16 @@
   // (ses écouteurs le suivent) et rendu à sa vue par releaseEmbed(). L'écran qui l'accueille appelle releaseEmbed() avant de redessiner le conteneur, puis embedRow() de nouveau.
   // `onChange` est appelé (au plus une fois par tour) quand les choix ou l'écriture changent le tableau.
   let rootEl = null, embedTimer = null;
+  // Pendant une lecture ou une écriture, l'écran qui accueille la ligne n'est pas redessiné (il détacherait #ih-root en plein travail et relancerait une lecture) : on attend la fin, puis on le prévient.
   function notifyEmbed() {
     if (!state.embed || !state.embed.onChange || embedTimer) return;
-    embedTimer = setTimeout(() => { embedTimer = null; if (state.embed && state.embed.onChange) state.embed.onChange(); }, 0);
+    const flush = () => {
+      embedTimer = null;
+      if (!state.embed || !state.embed.onChange) return;
+      if (state.writing || state.phase === 'loading') { embedTimer = setTimeout(flush, 120); return; }
+      state.embed.onChange();
+    };
+    embedTimer = setTimeout(flush, 0);
   }
   function releaseEmbed() {
     clearTimeout(embedTimer); embedTimer = null;
@@ -3287,10 +3340,12 @@
     const root = rootEl || $('ih-root'), opts = options || {};
     if (!host || !root || !key) return false;
     rootEl = root; wire();
+    if (state.phase === 'loading' && loadingNow) await loadingNow;
     if (state.phase !== 'ready') await load();
     if (state.phase !== 'ready' || !state.table || !host.isConnected || (opts.stillWanted && !opts.stillWanted())) return false; // le conteneur peut avoir été redessiné pendant la lecture
     const row = state.table.rows.find(item => item.key === key);
     if (!row) return false;
+    if (state.embedKey !== key) { state.embedDismissed = state.result; state.embedKey = key; } // le résultat d'une écriture d'avant ne se lit pas sous un autre dossier
     if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, bailleurFilter: state.bailleurFilter, dossier: state.dossier } };
     state.embed.host = host; state.embed.onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
     state.dossier = { keys: [row.key], label: opts.label || row.entry.name, back: null, backLabel: '' };

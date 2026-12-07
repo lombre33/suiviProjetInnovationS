@@ -593,6 +593,15 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 /* Ligne d'un dossier prêtée à un autre écran (Contrôle de gestion, 07/12/2026) : le tableau d'une ligne et sa barre d'actions, sans le compteur de tout l'import (ce n'est pas le dossier) ni « Prochaine ». */
 .ih-embed .ih-root { gap:8px; }
 .ih-embed .ih-actions-bar { position:static; box-shadow:none; padding:8px 12px; }
+/* Retour d'une écriture dans la ligne prêtée : une ligne (message, bilan, fermer), au-dessus de la barre d'écriture. */
+.ih-embed .ih-embed-result { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border-radius:8px; font-size:13px; line-height:1.4; }
+.ih-embed .ih-embed-result.is-ok { background:var(--ih-sure-soft); color:var(--ih-sure); }
+.ih-embed .ih-embed-result.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
+.ih-embed .ih-embed-result.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
+.ih-embed .ih-er-msg { min-width:0; }
+.ih-embed .ih-er-acts { display:flex; align-items:center; gap:8px; flex:none; }
+.ih-embed .ih-embed-result .ih-toast-x { color:inherit; }
+.ih-embed .ih-embed-result .ih-toast-x:hover { background:rgba(0,0,0,.08); }
 .ih-embed .ih-actions-bar .ih-tally, .ih-embed #ih-next { display:none; }
 .ih-embed .ih-grid { max-height:none; min-height:0; }
 /* La ligne tient dans une carte de ~1000 px (fenêtre de 1100 px) sans défilement de côté : colonnes fixes plus étroites, « Lignes OPE · structure » garde ~200 px ; en dessous de 900 px la grille défile. */
