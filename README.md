@@ -101,6 +101,8 @@ node tests/run-headless.js --only=texte   # ne rejoue que les tests dont le titr
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
 à chaque push sur `main` (`.github/workflows/`). Chaque correction de bug s'accompagne d'un test de non-régression.
 
+Avant de livrer une interface (page, fenêtre, volet, tableau) : lire [`docs/ui-guidelines.md`](docs/ui-guidelines.md) (lisibilité, budget de densité, checklist de relecture visuelle).
+
 ## Organisation du code
 
 ```
@@ -111,7 +113,7 @@ js/components/        modales (projet, personne, poste, OPE, structure), listes 
 js/pages/             une page par écran (+ la logique pure de chacune, testée à part : *-logic.js)
 signature/            second widget : signature des notifications par le Vice-Président
 fonts/                police Manrope (WOFF2) et sa licence
-docs/                 structure Grist, accès, performance, spécification
+docs/                 structure Grist, accès, performance, spécification, guide d'interface (ui-guidelines.md)
 tests/                suites de non-régression (suite-*.js) et lanceur headless
 VERSION.md            historique des versions
 ```
