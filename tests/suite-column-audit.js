@@ -188,12 +188,14 @@
       try {
         window.__TEST_CALLS__.length = 0;
         PT().open({ tab: 'columns' });
-        assertTrue(panelText().includes('Mesurer les colonnes de Projets'), 'invite à lancer la mesure avant toute lecture');
+        assertTrue(panelText().includes('Mesurer Projets'), 'invite à lancer la mesure avant toute lecture');
         const button = document.querySelector('[data-perf-columns]');
         assertTrue(!!button, 'bouton de mesure dans le panneau');
         button.click();
-        try { await waitFor(() => /Colonnes de Projets — mesure/.test(panelText() || ''), 'rapport affiché'); }
+        try { await waitFor(() => /Structure de Projets — mesure/.test(panelText() || ''), 'rapport affiché'); } // la mesure finit sur l'onglet Structure ; les colonnes sont à côté
         catch (err) { throw new Error(`${err.message} — état : « ${(document.querySelector('.perf-panel-status') || {}).textContent} »`); }
+        document.querySelector('[data-perf-tab="columns"]').click();
+        assertTrue(/Colonnes de Projets — mesure/.test(panelText() || ''), 'onglet Colonnes : le rapport des colonnes');
         const text = panelText();
         assertTrue(text.includes('9 colonnes'), text.slice(0, 300));
         assertTrue(/IMN \| donnée \| Numeric \| remplie 0\/3/.test(text), 'ligne de la colonne IMN');

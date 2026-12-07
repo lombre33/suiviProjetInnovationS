@@ -53,7 +53,7 @@ d'Alt+Maj+D (Tester les accès, règles lues, références non lisibles, identit
 
 ## Mesure des colonnes de Projets (24/11/2026)
 
-Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer les colonnes de Projets** (`js/core/column-audit.js`, chargé seulement à ce clic, jamais au
+Alt+Maj+D, onglet **Colonnes**, bouton **Mesurer Projets** (même bouton que pour la structure ci-dessous ; `js/core/column-audit.js`, chargé seulement à ce clic, jamais au
 démarrage). **Lecture seule** : sept lectures de métadonnées (`_grist_Tables`, `_grist_Tables_column`, vues, sections, champs, règles d'accès), la table
 `Projets` et les modèles Publipostage+ ; rien n'est écrit, aucune valeur de projet n'est gardée. Pour chaque colonne : combien de projets la remplissent,
 quelles colonnes du document la citent dans une formule (et si ce « miroir » est lui-même repris par un modèle, une vue ou une autre formule), quels
@@ -61,6 +61,16 @@ modèles Publipostage+ écrivent son nom, dans combien de vues Grist elle s'affi
 se range en A (jamais remplie, rien ne la cite), B (remplie, rien ne la cite : données à archiver d'abord), C (formules que rien ne reprend) et D
 (jamais remplie mais citée). Un compte qui n'est pas propriétaire ne lit pas les règles d'accès : le rapport le dit. Une mention dans un commentaire de formule
 compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas écarter). Le widget ne supprime jamais rien.
+
+## Mesure de la structure de Projets (07/12/2026)
+
+Même bouton **Mesurer Projets**, onglet **Structure** (`js/core/structure-audit.js`, chargé au clic, jamais au démarrage). **Lecture seule** : lit
+`Projets`, `Lignes_OPE`, `Programmes`, `Grands_Programmes` et les métadonnées ; rien n'est écrit, le rapport ne cite que des acronymes de projets
+(ni personne, ni adresse). Cinq familles : lien entre lignes (Projet parent rempli ou non, réattribution/prolongation sans parent, homonymes que rien
+ne relie, « à qualifier », parent invalide, OPE portée par des lignes sans lien), décision d'origine, dates (début saisi ≠ instance, date limite ≠ fin
+d'OPE), bailleur (Projets ≠ ligne OPE) et colonnes (type de Projet parent, notification liée au nom, formules « doublon par nom »). Ce qui ne peut pas
+être lu est dit « non mesurable », jamais deviné. « Copier » reprend la structure dans le rapport complet une fois mesurée. Les règles sont dans
+`StructureAudit.analyse` (pure, testée : `tests/suite-structure-audit.js`).
 
 ## Bulles d'aide (descriptions de colonnes)
 

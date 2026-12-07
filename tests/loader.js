@@ -214,6 +214,7 @@ async function main() {
   await loadScript('suite-performance.js');
   await loadScript('suite-perf-trace.js');
   await loadScript('suite-column-audit.js');
+  await loadScript('suite-structure-audit.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');

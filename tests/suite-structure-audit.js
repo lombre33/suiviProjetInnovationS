@@ -1,0 +1,308 @@
+/**
+ * Non-regression suite: mesure de la structure de Projets (js/core/structure-audit.js, onglet « Structure » du panneau Alt+Maj+D) — demande d'Antoine
+ * du 07/12/2026 (point 13) : savoir, dans son vrai document, ce qui n'est pas encore proprement stocké dans la table Projets (parent non rempli,
+ * homonymes que rien ne relie, dates et bailleurs qui se contredisent…), sans jamais rien écrire ni afficher une personne.
+ */
+(function () {
+  'use strict';
+
+  const SA = () => window.StructureAudit;
+  const PT = () => window.PerfTrace;
+  const panelText = () => { const el = document.querySelector('.perf-panel textarea'); return el ? el.value : null; };
+  async function ensure() {
+    if (window.StructureAudit) return;
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '../js/core/structure-audit.js';
+      script.onload = resolve; script.onerror = () => reject(new Error('structure-audit.js introuvable'));
+      document.head.appendChild(script);
+    });
+  }
+
+  const day = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+  const D1 = day(2025, 1, 15), D0 = day(2024, 1, 10), DLIMIT = day(2027, 3, 1), DEND = day(2025, 12, 31);
+  // Un mini-document au format de docApi.fetchTable (colonnes → tableaux). Une ligne = un objet ; les colonnes absentes d'une ligne valent vide.
+  const TEXT_COLS = ['Acronyme', 'Projet', 'Type_projet', 'Bailleur', 'prolongation_numeroDecisionInitial', 'numero_descisions_OLD'];
+  const table = (rows, columns) => { const out = { id: rows.map(row => row.id) }; columns.forEach(col => { out[col] = rows.map(row => (row[col] === undefined ? (TEXT_COLS.includes(col) ? '' : 0) : row[col])); }); return out; };
+  const PROJET_COLS = ['Acronyme', 'Projet', 'Type_projet', 'Programme', 'Projet_Parent_le_cas_echeant_', 'Instance_ratachee', 'Instance_ratache_date', 'Date_debut_Projet', 'Date_de_fin_Projet', 'Date_limite_financement',
+    'prolongation_DateCTOInitial', 'prolongation_numeroDecisionInitial', 'numero_descisions_OLD', 'Ligne_OPE', 'Bailleur'];
+  const PROJETS = () => table([
+    { id: 1, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1, Instance_ratachee: 5, Instance_ratache_date: D1, Date_debut_Projet: D1, Ligne_OPE: ['L', 10] },
+    { id: 2, Acronyme: 'ALPHA', Type_projet: 'reattribution', Programme: 1, Projet_Parent_le_cas_echeant_: 1, prolongation_DateCTOInitial: D0, Ligne_OPE: ['L', 10] },
+    { id: 3, Acronyme: 'BETA', Type_projet: 'prolongation', Programme: 1, prolongation_numeroDecisionInitial: 'D-1' },
+    { id: 4, Acronyme: 'GAMMA', Type_projet: 'Projet', Programme: 1 },
+    { id: 5, Acronyme: 'GAMMA', Type_projet: 'Projet', Programme: 1 },
+    { id: 6, Acronyme: 'DELTA', Type_projet: 'Projet', Programme: 1, Projet_Parent_le_cas_echeant_: 6 },
+    { id: 7, Acronyme: 'EPS', Type_projet: 'Projet', Programme: 1, Projet_Parent_le_cas_echeant_: 8 },
+    { id: 8, Acronyme: 'EPS-BIS', Type_projet: 'Projet', Programme: 1, Projet_Parent_le_cas_echeant_: 7 },
+    { id: 9, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1, Projet_Parent_le_cas_echeant_: 1 },
+    { id: 10, Acronyme: 'ETA', Type_projet: 'Projet', Programme: 2, Projet_Parent_le_cas_echeant_: 1 },
+    { id: 11, Acronyme: 'THETA', Type_projet: 'Projet', Programme: 1, Instance_ratachee: 6, Instance_ratache_date: D1, Date_debut_Projet: day(2025, 3, 1), Date_limite_financement: DLIMIT, Ligne_OPE: ['L', 20], Bailleur: 'Idex', Date_de_fin_Projet: DEND },
+    { id: 12, Acronyme: 'IOTA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 20], Bailleur: 'InnovationS' },
+    { id: 13, Acronyme: 'KAPPA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 30] },
+    { id: 14, Acronyme: 'LAMBDA', Type_projet: 'Projet', Programme: 1, Ligne_OPE: ['L', 30] },
+    { id: 15, Acronyme: '[à compléter]', Type_projet: 'Projet', Programme: 1 },
+    { id: 16, Acronyme: '[à compléter]', Type_projet: 'Projet', Programme: 1 }
+  ], PROJET_COLS);
+  const LIGNES = () => ({
+    id: [10, 20, 30], N_OPE: ['OPE-2024-0001', 'OPE-2024-0020', 'OPE-2024-0030'], Type_ligne_OPE: ['', '', 'RH'], Date_fin_OPE: [0, DEND, 0],
+    Bailleur: [['L'], ['L', 1], ['L']]
+  });
+  const PROGRAMMES = () => ({ id: [1, 2], Programme: ['Booster', 'Ingénierie'] });
+  const GRANDS = () => ({ id: [1, 2], Nom: ['InnovationS', 'IdEx'] });
+  const META = () => ({
+    tables: { id: [1, 2], tableId: ['Projets', 'Notifications'] },
+    columns: {
+      id: [11, 12, 13, 14, 15, 16, 21],
+      parentId: [1, 1, 1, 1, 1, 1, 2],
+      colId: ['Projet_Parent_le_cas_echeant_', 'Acronyme', 'remplissage_automatique_Notifications', 'Duplica_dans_Projet', 'Part_Idex', 'Type_projet', 'Duplica_dans_Projet'],
+      type: ['Ref:Projets', 'Text', 'Ref:Notifications', 'Bool', 'Int', 'Choice', 'Bool'],
+      isFormula: [false, false, false, true, false, false, true],
+      formula: ['', '', 'return Notifications.lookupOrAddDerived(Projet=$Projet) if $Projet else None', 'return len(Projets.lookupRecords(Projet=$Projet)) > 1', '', '', 'return len(Notifications.lookupRecords(Projet=$Projet)) > 1'],
+      visibleCol: [12, 0, 0, 0, 0, 0, 0]
+    }
+  });
+  const run = overrides => SA().analyse(Object.assign({ projets: PROJETS(), lignes: LIGNES(), programmes: PROGRAMMES(), grands: GRANDS(), meta: META(), at: Date.UTC(2026, 11, 7, 12) }, overrides || {}));
+  const item = (result, key) => result.checks.find(check => check.key === key);
+
+  describe('Mesure de la structure — règles', function () {
+    it('le module est chargé', async function () { await ensure(); assertTrue(!!SA()); });
+
+    it('lignes rattachées : la part de lignes qui ont un parent, et la hauteur des chaînes', function () {
+      const fill = item(run(), 'parent-fill');
+      assertEqual(fill.count, 6, 'lignes 2, 6, 7, 8, 9, 10 ont un parent rempli');
+      assertEqual(fill.of, 16);
+      assertEqual(fill.level, 'info');
+    });
+
+    it('réattribution ou prolongation sans parent : le Type dit « suite de », le parent manque', function () {
+      const found = item(run(), 'derived-no-parent');
+      assertEqual(found.count, 1, 'BETA (prolongation) n\'a pas de parent ; la réattribution ALPHA en a un');
+      assertEqual(found.of, 2, 'deux lignes dérivées');
+      assertEqual(found.examples[0].label, 'BETA');
+      assertEqual(found.level, 'warn');
+    });
+
+    it('homonymes que rien ne relie : GAMMA ×2 sans parent ; ALPHA ×3 est relié ; les acronymes génériques « [à compléter] » ne comptent pas', function () {
+      const found = item(run(), 'homonyms-unlinked');
+      assertEqual(found.count, 1, 'un seul groupe non relié : GAMMA');
+      assertEqual(found.of, 2, 'deux groupes d\'homonymes : ALPHA et GAMMA');
+      assertEqual(found.examples[0].label, 'GAMMA');
+    });
+
+    it('« à qualifier » : un parent de même nom et un Type resté « Projet » ; une réattribution déjà qualifiée n\'en est pas une', function () {
+      const found = item(run(), 'to-qualify');
+      assertEqual(found.count, 1, 'la ligne 9 (ALPHA, Type Projet, parent ALPHA)');
+      assertEqual(found.examples[0].label, 'ALPHA');
+      assertTrue(found.examples[0].note.includes('ALPHA'), 'dit de quel parent il s\'agit');
+    });
+
+    it('parent invalide : sur soi-même, boucle, autre programme (chaque ligne comptée une fois)', function () {
+      const found = item(run(), 'parent-invalid');
+      assertEqual(found.count, 4, 'DELTA (soi-même), EPS et EPS-BIS (boucle), ETA (autre programme)');
+      assertTrue(found.note.includes('sur soi-même 1') && found.note.includes('boucle 2') && found.note.includes('autre programme 1'), found.note);
+    });
+
+    it('un parent qui n\'existe plus est signalé « absent »', function () {
+      const projets = PROJETS();
+      projets.Projet_Parent_le_cas_echeant_[projets.id.indexOf(4)] = 999;
+      const found = item(run({ projets }), 'parent-invalid');
+      assertTrue(found.note.includes('absent 1'), found.note);
+    });
+
+    it('OPE portée par des lignes sans lien : THETA et IOTA ; ALPHA et sa réattribution (même racine) et l\'OPE de type RH ne comptent pas', function () {
+      const found = item(run(), 'ope-shared');
+      assertEqual(found.count, 1);
+      assertEqual(found.of, 2, 'deux OPE partagées hors RH : celle d\'ALPHA et celle de THETA / IOTA');
+      assertEqual(found.examples[0].label, 'OPE-2024-0020');
+      assertTrue(found.examples[0].note.includes('THETA') && found.examples[0].note.includes('IOTA'));
+    });
+
+    it('date d\'origine ≠ instance du parent, ligne dérivée sans date d\'origine, date d\'origine sans parent', function () {
+      const result = run();
+      assertEqual(item(result, 'origin-date-differs').count, 1, 'la réattribution ALPHA a D0, son parent est à D1');
+      assertEqual(item(result, 'derived-no-origin').count, 1, 'BETA n\'a pas de date d\'origine');
+      assertEqual(item(result, 'origin-no-parent').count, 0);
+      const projets = PROJETS();
+      projets.prolongation_DateCTOInitial[projets.id.indexOf(4)] = D0;
+      assertEqual(item(run({ projets }), 'origin-no-parent').count, 1, 'GAMMA a une date d\'origine mais aucun parent');
+    });
+
+    it('N° de décision d\'origine en texte : compté, jamais écrit', function () {
+      assertEqual(item(run(), 'decision-text').count, 1);
+      assertEqual(item(run(), 'decision-text').level, 'info');
+    });
+
+    it('dates : début saisi ≠ instance, sans instance, fin saisie, date limite ≠ fin d\'OPE', function () {
+      const result = run();
+      const start = item(result, 'start-differs');
+      assertEqual(start.count, 1, 'THETA : début saisi le 01/03, instance le 15/01');
+      assertEqual(start.of, 2, 'deux lignes ont un début saisi');
+      assertEqual(item(result, 'no-instance').count, 14, 'seules ALPHA et THETA ont une instance');
+      assertEqual(item(result, 'end-project').count, 1);
+      const gap = item(result, 'limit-vs-end');
+      assertEqual(gap.count, 1, 'THETA : date limite en mars 2027, fin d\'OPE fin 2025');
+      assertEqual(gap.of, 1);
+    });
+
+    it('bailleur : le choix saisi dans Projets contre la liste de Grands programmes de la ligne OPE', function () {
+      const found = item(run(), 'bailleur-differs');
+      assertEqual(found.count, 1, 'THETA dit Idex, l\'OPE dit InnovationS');
+      assertEqual(found.of, 2, 'THETA et IOTA ont les deux');
+      assertEqual(found.examples[0].label, 'THETA');
+      assertTrue(found.examples[0].note.includes('Idex') && found.examples[0].note.includes('InnovationS'));
+    });
+
+    it('colonnes : type et colonne affichée de « Projet parent », valeur par défaut de la notification, formules « doublon par nom »', function () {
+      const result = run();
+      const parent = item(result, 'parent-type');
+      assertEqual(parent.level, 'info');
+      assertTrue(parent.note.includes('Ref:Projets') && parent.note.includes('affiche Acronyme'), parent.note);
+      assertEqual(item(result, 'notif-default').count, 1, 'le nom du projet sert de clé');
+      assertEqual(item(result, 'duplica').count, 2, 'Projets et Notifications');
+      assertTrue(item(result, 'types').note.includes('Part_Idex : Int'));
+    });
+
+    it('une notification créée avec l\'identifiant de ligne n\'est pas signalée', function () {
+      const meta = META();
+      meta.columns.formula[2] = 'return Notifications.lookupOrAddDerived(Projet=$id)';
+      assertEqual(item(run({ meta }), 'notif-default').count, 0);
+    });
+
+    it('un parent saisi en texte (colonne devenue Texte) est signalé', function () {
+      const projets = PROJETS();
+      projets.Projet_Parent_le_cas_echeant_[projets.id.indexOf(4)] = 'ALPHA';
+      assertEqual(item(run({ projets }), 'parent-text').count, 1);
+    });
+
+    it('ce qui est illisible ou absent est dit « non mesurable », jamais deviné', function () {
+      const result = run({ lignes: null, meta: null, programmes: null });
+      assertEqual(item(result, 'ope-shared').level, 'na');
+      assertEqual(item(result, 'limit-vs-end').level, 'na');
+      assertEqual(item(result, 'bailleur-differs').level, 'na');
+      assertEqual(item(result, 'meta').level, 'na');
+      assertTrue(result.unavailable.lignes && result.unavailable.meta && result.unavailable.programmes);
+      const projets = PROJETS(); delete projets.Projet_Parent_le_cas_echeant_;
+      const noParent = run({ projets });
+      assertEqual(item(noParent, 'parent-column').level, 'na', 'colonne Projet parent absente');
+      assertEqual(item(noParent, 'derived-no-parent'), undefined, 'aucune mesure de parent sans la colonne');
+    });
+
+    it('un document sans aucun défaut ne signale rien : tout est « rien à signaler »', function () {
+      const projets = table([
+        { id: 1, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1, Instance_ratachee: 5, Instance_ratache_date: D1, Ligne_OPE: ['L', 10] },
+        { id: 2, Acronyme: 'ALPHA', Type_projet: 'reattribution', Programme: 1, Projet_Parent_le_cas_echeant_: 1, prolongation_DateCTOInitial: D1, Ligne_OPE: ['L', 10] }
+      ], PROJET_COLS);
+      const meta = META(); meta.columns.formula[2] = ''; meta.columns.colId[3] = 'Autre'; meta.columns.colId[6] = 'Autre';
+      const result = run({ projets, lignes: { id: [10], N_OPE: ['OPE-1'], Type_ligne_OPE: [''], Date_fin_OPE: [0], Bailleur: [['L']] }, meta });
+      assertEqual(result.counts.warn, 0, result.checks.filter(check => check.level === 'warn').map(check => check.key).join(', '));
+    });
+  });
+
+  describe('Mesure de la structure — rapport', function () {
+    const report = () => SA().reportLines(run()).join('\n');
+
+    it('dit que rien n\'est modifié, compte les lignes et range les mesures par famille', function () {
+      const text = report();
+      assertTrue(text.includes('Lecture seule : rien n\'a été modifié'));
+      assertTrue(text.includes('16 lignes de Projets lues, 3 lignes OPE'));
+      ['LIEN ENTRE LIGNES', 'DÉCISION D\'ORIGINE', 'DATES', 'BAILLEUR', 'COLONNES'].forEach(family => assertTrue(text.includes(family), `famille ${family}`));
+      assertTrue(text.includes('⚠ Réattribution ou prolongation sans parent : 1 / 2'));
+      assertTrue(text.includes('- BETA · Prolongation · Booster (#3)'), 'exemple : acronyme, type, programme, numéro de ligne');
+    });
+
+    it('jamais une personne ni une adresse : seulement des acronymes de projets', function () {
+      const projets = PROJETS();
+      projets.Projet = projets.Projet.map(() => 'Titre confidentiel');
+      const text = SA().reportLines(run({ projets })).join('\n');
+      assertFalse(text.includes('Titre confidentiel'), 'les titres ne sortent pas du rapport quand l\'acronyme existe');
+      assertFalse(/@/.test(text), 'aucune adresse');
+      assertTrue(text.includes('ni personne, ni adresse'));
+    });
+
+    it('pas de mesure : une invitation, pas un rapport vide', function () {
+      assertTrue(SA().reportLines(null)[0].includes('rien de mesuré'));
+    });
+
+    it('limite les exemples et dit combien d\'autres', function () {
+      const rows = [];
+      for (let i = 1; i <= 12; i += 1) rows.push({ id: i, Acronyme: `D${i}`, Type_projet: 'prolongation', Programme: 1 });
+      const projets = table(rows, PROJET_COLS);
+      const text = SA().reportLines(run({ projets, lignes: null })).join('\n');
+      assertTrue(text.includes('Réattribution ou prolongation sans parent : 12 / 12'));
+      assertTrue(text.includes('… et 4 autres'), 'huit exemples, puis le reste en nombre');
+    });
+  });
+
+  describe('Mesure de la structure — lecture du document et panneau Alt+Maj+D', function () {
+    function installDocument() {
+      const meta = META();
+      window.__mockSetTable('_grist_Tables', meta.tables);
+      window.__mockSetTable('_grist_Tables_column', meta.columns);
+      window.__mockSetTable('Projets', PROJETS());
+      window.__mockSetTable('Lignes_OPE', LIGNES());
+      window.__mockSetTable('Programmes', PROGRAMMES());
+      window.__mockSetTable('Grands_Programmes', GRANDS());
+    }
+
+    it('le bouton « Mesurer Projets » charge le module à la demande, mesure, ouvre l\'onglet Structure et n\'écrit rien', async function () {
+      await ensure();
+      installDocument();
+      window.StructureAudit = undefined; window.ColumnAudit = undefined; // le widget ne les charge jamais au démarrage : c'est le bouton qui va les chercher
+      PT().structureAuditUrl = '../js/core/structure-audit.js';
+      PT().columnAuditUrl = '../js/core/column-audit.js';
+      try {
+        window.__TEST_CALLS__.length = 0;
+        PT().open({ tab: 'structure' });
+        assertTrue(panelText().includes('Mesurer Projets'), 'invite à lancer la mesure avant toute lecture');
+        const button = document.querySelector('[data-perf-columns]');
+        assertEqual(button.textContent, 'Mesurer Projets');
+        button.click();
+        try { await waitFor(() => /Structure de Projets — mesure/.test(panelText() || ''), 'rapport affiché'); }
+        catch (err) { throw new Error(`${err.message} — état : « ${(document.querySelector('.perf-panel-status') || {}).textContent} »`); }
+        const text = panelText();
+        assertTrue(text.includes('16 lignes de Projets lues'), text.slice(0, 300));
+        assertTrue(text.includes('Lignes de même nom que rien ne relie : 1 / 2'), 'mesure faite sur le document lu');
+        assertTrue(!!window.StructureAudit && !!window.ColumnAudit, 'les deux modules sont chargés par le bouton');
+        assertTrue(document.querySelector('[data-perf-tab="structure"]').classList.contains('is-on'), 'l\'onglet Structure est ouvert à la fin de la mesure');
+        const writes = window.__TEST_CALLS__.filter(call => /Update|Add|Remove|Rename|Modify|BulkAdd/.test(JSON.stringify(call)));
+        assertEqual(writes.length, 0, 'lecture seule : aucune action d\'écriture');
+      } finally { PT().close(); }
+    });
+
+    it('une table illisible n\'empêche pas la mesure : Lignes_OPE absente = mesures « non mesurables »', async function () {
+      await ensure();
+      installDocument();
+      const docApi = window.grist.docApi, original = docApi.fetchTable;
+      docApi.fetchTable = function (name, ...rest) { if (name === 'Lignes_OPE') return Promise.reject(new Error('Blocked by table read access rules')); return original.call(docApi, name, ...rest); };
+      try {
+        const result = await SA().measure();
+        assertTrue(result.unavailable.lignes, 'table signalée illisible');
+        assertEqual(item(result, 'ope-shared').level, 'na');
+        assertEqual(item(result, 'homonyms-unlinked').count, 1, 'les mesures qui ne lisent que Projets continuent');
+      } finally { docApi.fetchTable = original; }
+    });
+
+    it('Projets illisible : la mesure le dit, elle n\'invente rien', async function () {
+      await ensure();
+      installDocument();
+      const docApi = window.grist.docApi, original = docApi.fetchTable;
+      docApi.fetchTable = function (name, ...rest) { if (name === 'Projets') return Promise.reject(new Error('Blocked')); return original.call(docApi, name, ...rest); };
+      try {
+        let message = '';
+        try { await SA().measure(); } catch (err) { message = err.message; }
+        assertTrue(message.includes('Projets illisible'), message);
+      } finally { docApi.fetchTable = original; }
+    });
+
+    it('« Copier » reprend la structure dans le rapport complet une fois mesurée', async function () {
+      await ensure();
+      installDocument();
+      await SA().measure();
+      assertTrue(PT().report().includes('Structure de Projets — mesure'));
+      assertTrue(PT().report('structure').includes('LIEN ENTRE LIGNES'));
+      SA()._reset();
+      assertFalse(PT().report().includes('Structure de Projets — mesure'), 'rien tant que rien n\'est mesuré');
+    });
+  });
+})();
