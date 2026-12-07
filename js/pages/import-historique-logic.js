@@ -1091,18 +1091,38 @@
   // un choix du brouillon par projet (`<projet>|later`), annulable, retenu d'un import à l'autre. Il ne vaut que pour un projet qui a quelque chose à régler ; la ligne n'est pas écrite tant qu'elle n'est pas tranchée.
   const laterKey = rowKey => `${rowKey}|later`;
   const noInstanceKey = rowKey => `${rowKey}|noinst`; // choix « pas d'instance pour ce projet » : une clé par projet (oubliée avec le projet, comme ses autres corrections)
-  const DECISION_LINE = /^(\d{2,4}-\d{2,6})\s*:\s*(.+)$/;
+  // 07/12/2026, Antoine (point 12, « KIC - ingénierie », 5 réattributions) : « L'export ne donne pas la date de l'instance », alors que la cellule « Date instance » de l'export la porte.
+  // Cause : un projet à plusieurs décisions a une ligne « n° de décision : valeur » par décision, et le n° n'était reconnu que sous la forme « 23-0001 » ; les vrais n° d'UB Invest
+  // (« 20240601_1 », « DEC-2023-045 »…) faisaient lire toute la cellule comme un seul texte, donc aucune date. Le n° de décision est maintenant n'importe quelle suite sans espace
+  // ni « : » (un chiffre au moins), ou l'un des n° que l'export liste lui-même dans « N° décision » ; une date de l'export est aussi reconnue dans une cellule qu'on ne sait pas découper.
+  const DECISION_LINE = /^([^\s:]*\d[^\s:]*)\s*:\s*(.+)$/;
+  const DATED_LINE = /^(.+?)\s*:\s*(\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s*$/;
+  // N° de décision que l'export liste pour une ligne (« 23-0001; 25-0042 », ou séparés par des virgules / retours à la ligne).
+  const decisionsOf = value => text(value).split(/[;,\n]/).map(item => item.trim()).filter(Boolean);
 
-  // Une cellule de l'export : un texte seul, ou une ligne « n° de décision : valeur » par décision.
-  function perDecision(value) {
+  // Une cellule de l'export : un texte seul, ou une ligne « n° de décision : valeur » par décision. `known` : les n° de décision déjà connus (liste « N° décision », clés de la cellule des dates) ;
+  // `dated` : la valeur est une date, la clé peut alors être n'importe quel texte devant « : AAAA-MM-JJ ».
+  function perDecision(value, known, dated) {
     const lines = text(value).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    const parsed = lines.map(line => DECISION_LINE.exec(line));
-    if (lines.length && parsed.every(Boolean)) return { all: '', by: new Map(parsed.map(m => [m[1], m[2].trim()])) };
+    const keys = unique((known || []).filter(Boolean)).sort((a, b) => b.length - a.length);
+    const parseLine = line => {
+      for (const key of keys) {
+        if (!line.startsWith(key)) continue;
+        const m = /^\s*:\s*(.+)$/.exec(line.slice(key.length));
+        if (m) return [key, m[1].trim()];
+      }
+      const m = (dated && DATED_LINE.exec(line)) || DECISION_LINE.exec(line);
+      return m ? [m[1].trim(), m[2].trim()] : null;
+    };
+    const parsed = lines.map(parseLine);
+    if (lines.length && parsed.every(Boolean)) return { all: '', by: new Map(parsed) };
     return { all: lines.join(' '), by: new Map() };
   }
-  // Date lue dans l'export : AAAA-MM-JJ (le script), ou JJ/MM/AAAA ; sinon rien.
+  // Date lue dans l'export : AAAA-MM-JJ (le script), JJ/MM/AAAA, ou une date Grist (secondes) quand la colonne a été typée Date ; sinon rien.
   function isoOfExport(value) {
+    if (typeof value === 'number' && Number.isFinite(value)) return isoOfUnix(value) || '';
     const raw = text(value);
+    if (/^\d{9,11}$/.test(raw)) return isoOfUnix(Number(raw)) || '';
     let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
     if (m) return unixOfIso(`${m[1]}-${m[2]}-${m[3]}`) != null ? `${m[1]}-${m[2]}-${m[3]}` : '';
     m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(raw);
@@ -1112,10 +1132,14 @@
   function instancePairs(lines) {
     const pairs = [];
     (lines || []).forEach(line => {
-      const inst = perDecision(line.Instance), dat = perDecision(line.Date_instance);
+      const listed = decisionsOf(line.N_decision);
+      const dat = perDecision(line.Date_instance, listed, true);
+      const inst = perDecision(line.Instance, listed.concat(Array.from(dat.by.keys())));
       const keys = unique(Array.from(inst.by.keys()).concat(Array.from(dat.by.keys())));
-      if (keys.length) keys.forEach(k => pairs.push({ decision: k, name: inst.by.get(k) || inst.all, date: isoOfExport(dat.by.get(k) || dat.all) }));
-      else pairs.push({ decision: text(line.N_decision), name: inst.all, date: isoOfExport(dat.all) });
+      // Une cellule de dates qu'on ne sait pas découper mais qui contient des dates : la plus ancienne (jamais « l'export ne donne pas la date » devant une cellule qui en a une).
+      const anyDate = dat.by.size || isoOfExport(dat.all) ? '' : ((text(dat.all).match(/\d{4}-\d{2}-\d{2}/g) || []).filter(d => isoOfExport(d)).sort()[0] || '');
+      if (keys.length) keys.forEach(k => pairs.push({ decision: k, name: inst.by.get(k) || inst.all, date: isoOfExport(dat.by.get(k) || dat.all) || anyDate }));
+      else pairs.push({ decision: text(line.N_decision), name: inst.all, date: isoOfExport(dat.all) || anyDate });
     });
     const usable = pairs.filter(pair => pair.name || pair.date);
     const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);

@@ -79,6 +79,77 @@
     });
   });
 
+  // 07/12/2026, Antoine (point 12) : sur « KIC - ingénierie » (5 réattributions), la fenêtre « Instance rattachée » disait « L'export ne donne pas la date de l'instance » alors que la cellule
+  // « Date instance » de l'export la porte. Cause : le n° de décision n'était reconnu que sous la forme « 23-0001 » ; les vrais n° d'UB Invest (« 20240601_1 »…) rendaient la cellule illisible.
+  // Tests GÉNÉRAUX : toutes les formes de n° de décision, 1 à 5 décisions, instance unique ou par décision, puis le cas réel.
+  describe('Import — instance : le n° de décision n\'a pas de forme imposée (la date n\'est jamais « absente » quand la cellule la porte)', function () {
+    const FORMATS = {
+      'tiret court (23-0001)': i => `${23 + i}-${String(i + 1).padStart(4, '0')}`,
+      'date et rang (20240601_1)': i => `${2024 + i}0601_${i + 1}`,
+      'préfixe (DEC-2023-045)': i => `DEC-${2023 + i}-${String(45 + i).padStart(3, '0')}`,
+      'lettres puis rang (DEC-ZETA-1)': i => `DEC-ZETA-${i + 1}`,
+      'barre oblique (2023/45)': i => `${2023 + i}/${45 + i}`,
+      'avec espaces (KIC 2023 1)': i => `KIC ${2023 + i} ${i + 1}`
+    };
+    // Dates des décisions, volontairement dans le désordre : la plus ancienne est celle de la décision initiale.
+    const DATES = ['2024-09-12', '2021-02-01', '2023-05-17', '2022-03-30', '2025-01-20'];
+    const cells = (count, numberOf, sameName) => {
+      const numbers = Array.from({ length: count }, (_, i) => numberOf(i));
+      const dates = DATES.slice(0, count), oldest = dates.indexOf(dates.slice().sort()[0]);
+      const names = numbers.map((n, i) => (sameName ? 'Comité de direction exécutif' : `Comité n°${i + 1}`));
+      return {
+        numbers, oldest: { decision: numbers[oldest], date: dates[oldest], name: names[oldest] },
+        line: exportLine({
+          N_decision: numbers.join('; '),
+          Date_instance: count === 1 ? dates[0] : numbers.map((n, i) => `${n} : ${dates[i]}`).join('\n'),
+          Instance: sameName ? 'Comité de direction exécutif' : (count === 1 ? names[0] : numbers.map((n, i) => `${n} : ${names[i]}`).join('\n'))
+        })
+      };
+    };
+
+    Object.keys(FORMATS).forEach(label => {
+      [1, 2, 5].forEach(count => [true, false].forEach(sameName => {
+        it(`${label} · ${count} décision${count > 1 ? 's' : ''} · ${sameName ? 'une seule instance' : 'une instance par décision'} : le nom ET la date de la décision la plus ancienne`, function () {
+          const c = cells(count, FORMATS[label], sameName);
+          const info = L().instanceOfLines([c.line]);
+          assertTrue(!!info, 'l\'export dit quelque chose');
+          assertEqual(info.date, c.oldest.date, 'la date de la décision initiale est lue');
+          assertEqual(info.name, c.oldest.name);
+          assertEqual(info.decision, c.oldest.decision);
+        });
+      }));
+    });
+
+    it('le cas d\'Antoine, « KIC - ingénierie » : 5 réattributions (n° 2021…2025), une seule instance « Comité de direction exécutif » → ni « partiel » ni message « ne donne pas la date »', function () {
+      const numbers = ['20210201_1', '20220330_1', '20230517_1', '20240912_1', '20250120_1'], dates = ['2021-02-01', '2022-03-30', '2023-05-17', '2024-09-12', '2025-01-20'];
+      const journal = [exportLine({
+        Projet: 'KIC - ingénierie', N_OPE: 'OPE-KIC', Instance: 'Comité de direction exécutif', N_decision: numbers.join('; '),
+        Date_instance: numbers.map((n, i) => `${n} : ${dates[i]}`).join('\n')
+      })];
+      const { row, cell } = build({ journal, projets: [projet({ Projet: 'KIC - ingénierie' })], lignes: [ligne({ N_OPE: 'OPE-KIC' })], types: TYPES.concat([{ id: 3, Instances: 'Comité de direction exécutif' }]) });
+      assertTrue(row.inst.state !== 'partial', 'état de la case : ' + row.inst.state);
+      assertEqual(row.inst.date, '2021-02-01'); assertEqual(row.inst.name, 'Comité de direction exécutif');
+      assertTrue(!row.inst.why, 'aucun « L\'export ne donne pas… » : ' + row.inst.why);
+      assertTrue(cell.pending !== 'partial');
+    });
+
+    it('une cellule de dates qu\'on ne sait pas découper mais qui contient des dates : la plus ancienne est lue (jamais « pas de date » devant une date)', function () {
+      const info = L().instanceOfLines([exportLine({ Date_instance: 'décidé le 2025-01-20 puis le 2023-05-17 (voir note)', N_decision: '' })]);
+      assertEqual(info.date, '2023-05-17'); assertEqual(info.name, 'CTO Innovation');
+    });
+
+    it('une colonne « Date instance » typée Date dans Grist (secondes depuis 1970, au lieu du texte du script) est lue aussi', function () {
+      const seconds = Date.UTC(2023, 4, 17) / 1000;
+      assertEqual(L().isoOfExport(seconds), '2023-05-17'); assertEqual(L().isoOfExport(String(seconds)), '2023-05-17');
+      assertEqual(L().instanceOfLines([exportLine({ Date_instance: seconds })]).date, '2023-05-17');
+    });
+
+    it('un nom d\'instance qui contient « : » reste un nom (une seule instance, une seule décision)', function () {
+      const info = L().instanceOfLines([exportLine({ Instance: 'Comité : séance extraordinaire', Date_instance: '2026-03-05', N_decision: '26-0001' })]);
+      assertEqual(info.name, 'Comité : séance extraordinaire'); assertEqual(info.date, '2026-03-05');
+    });
+  });
+
   describe('Import — instance : rapprochement avec les séances de Grist', function () {
     const match = (name, date, extra = {}) => L().matchSeance({ name, date }, L().buildContext({ projets: [], lignes: [], programmes: [], structures: [], seances: extra.seances || SEANCES, instanceTypes: extra.types || TYPES, withInstance: true }), extra.edits || new Map());
 
