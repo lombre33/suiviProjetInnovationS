@@ -13,9 +13,10 @@
   // (Instances.Etapes_actives, Instance_Validations.Etape). ---
   const STEPS = [
     { key: 'odj', label: 'Ordre du jour', short: 'Ordre du jour', chip: 'ODJ', stored: 'Ordre du jour' },
-    // Cellule op (Antoine, 01/12/2026) : juste après l'ordre du jour, elle reprend ses points et leurs notes et note ses propres commentaires (Instance_Points.Notes_cellule_op).
-    { key: 'cellule', label: 'Cellule op', short: 'Cellule op', chip: 'Cellule op', stored: 'Cellule op' },
+    // Invités juste après l'ordre du jour, PUIS la Cellule op (Antoine, 07/12/2026 : « invités collé après l'ODJ, la cellule après »). La Cellule op (01/12/2026) reprend les points de l'ordre du jour et
+    // leurs notes et note ses propres commentaires (Instance_Points.Notes_cellule_op). L'ordre de cette liste est celui de la frise, de la navigation ‹ › et du paramétrage de l'instance.
     { key: 'invites', label: 'Invités', short: 'Invités', chip: 'Invités', stored: 'Invités' },
+    { key: 'cellule', label: 'Cellule op', short: 'Cellule op', chip: 'Cellule op', stored: 'Cellule op' },
     { key: 'invitation', label: "Mail d'invitation", short: 'Invitation', chip: 'Invitation', stored: "Mail d'invitation" },
     { key: 'cr', label: 'Compte rendu', short: 'Compte rendu', chip: 'CR', stored: 'Compte rendu' },
     { key: 'crmail', label: 'Envoi du compte rendu', short: 'Envoi du CR', chip: 'Envoi CR', stored: 'Envoi du compte rendu' },
@@ -97,6 +98,14 @@
     else if ((m = /^(\d{1,2})(\d{2})$/.exec(s))) { h = Number(m[1]); mi = Number(m[2]); }
     else return null;
     return h <= 23 && mi <= 59 ? String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0') : null;
+  }
+  // Durée d'une séance (07/12/2026) : la sienne (Suivi_Instance.Duree_min, posée en changeant l'heure de fin dans le bandeau), sinon la durée habituelle de l'instance. L'heure de fin
+  // = heure de début + cette durée : déplacer la séance (heure, date) déplace la fin avec elle.
+  const seanceDuree = (s, cfg) => (s && Number(s.dureeSeance) > 0 ? Math.round(Number(s.dureeSeance)) : Number(cfg && cfg.duree) || 0);
+  // Heure de fin tapée ou choisie → durée en minutes depuis le début, ou null quand la fin n'est pas lisible ou n'est pas APRÈS le début (une séance ne passe pas minuit).
+  function durationUntil(startMin, endTime) {
+    const e = toMin(endTime);
+    return e == null || startMin == null || e <= startMin ? null : e - startMin;
   }
   function hhmm(n) {
     const total = Math.max(0, Math.round(n));
@@ -627,7 +636,7 @@
   const api = {
     findCompositionTable, detectComposition, matchesSearch, gradeKind, sortGuests, nextGuestTri, GUEST_TRI, hasAnswered, repVisibility,
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
-    toMin, parseClock, hhmm, durTxt, DUREES, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
+    toMin, parseClock, hhmm, durTxt, DUREES, seanceDuree, durationUntil, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     stepTables, notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
     schedule, scheduleWithSubs, isOption, planPlacement, planOption, DEFAULT_POINT_MIN, allPoints, dureeOf, subsAllFilled, subsTotal, NATURE_ORDER, groupByNature, programmeShort, PROGRAMME_TONES, groupByProgramme, celluleStats, guestClash, computeConflicts, firstStartOf, horaireState, vpState,
     isValid, validatedInfo, stepConditions
