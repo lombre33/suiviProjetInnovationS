@@ -457,6 +457,8 @@
         parentId: refId(row.Projet_Parent_le_cas_echeant_), decision: text(row.prolongation_numeroDecisionInitial),
         decisionDate: isoDate(row.prolongation_DateCTOInitial) || isoDate(row.Instance_ratache_date),
         statut: text(row.Statut_operationnel_projet),
+        // Date limite de financement saisie à la main dans la fiche projet (Antoine, 07/12/2026) : jamais écrite par l'import, donc vide pour un projet importé ; distincte de la fin de l'OPE (lignes OPE).
+        limit: isoDate(row.Date_limite_financement),
         att, ope, totalCP: lines.reduce((sum, line) => sum + lineCP(line), 0),
         opeLines: lines.map(line => ({ key: opeKey(line.N_OPE), code: text(line.N_OPE), CP: lineCP(line), AE: num(line.Consomme_AE) })),
         opes: opeEntries(row, ligneById, opes),
@@ -700,6 +702,8 @@
       list.forEach(entry => counts.set(entry.project.statut, (counts.get(entry.project.statut) || 0) + 1));
       return Array.from(counts.entries()).map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
     };
+    // La ligne (projet ou prolongation) qui a la date limite de financement la plus lointaine, parmi celles qui en ont une (à égalité, la première de la liste).
+    const farthestLimit = list => list.filter(item => item.project.limit).reduce((best, item) => (!best || item.project.limit > best.project.limit ? item : best), null);
     const byAcronyme = (a, b) => a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank; // à nom égal, la ligne initiale avant ses prolongations / réattributions
     // Réattributions sous leur projet : dans une liste, une ligne de réattribution dont la mère (ou une mère plus haute) est dans la même liste
     // passe sous elle ; le total de la mère devient mère + réattributions (montants des lignes filles = complément, décision du 26/11/2026),
@@ -723,7 +727,9 @@
         if (!mine) return entry;
         mine.sort((a, b) => (a.project.decisionDate || '9999').localeCompare(b.project.decisionDate || '9999') || byAcronyme(a, b));
         const t = sumEntries([entry].concat(mine));
-        return Object.assign({}, entry, { att: t.att, cons: t.cons, dated: t.dated, over: t.dated > t.att, pct: pctText(t.cons, t.att), ownAtt: entry.att, ownCons: entry.cons, kids: mine });
+        // Replié, le dossier montre la date limite de financement la plus lointaine (celle de la dernière prolongation) ; déplié, chaque ligne montre la sienne (Antoine, 07/12/2026).
+        const far = farthestLimit([entry].concat(mine));
+        return Object.assign({}, entry, { att: t.att, cons: t.cons, dated: t.dated, over: t.dated > t.att, pct: pctText(t.cons, t.att), ownAtt: entry.att, ownCons: entry.cons, kids: mine, limitFar: far ? far.project.limit : '', limitFarId: far ? far.project.id : 0 });
       }).sort(byAcronyme);
     };
     const groupTotals = list => { const t = sumEntries(list); return { att: t.att, cons: t.cons, pct: pctText(t.cons, t.att), over: t.dated > t.att }; };
