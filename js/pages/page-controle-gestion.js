@@ -684,9 +684,14 @@
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') { event.preventDefault(); open(); }
   });
 
-  // Après une écriture ou un enregistrement de projet (les tables de Grist sont relues par l'application), la comparaison se recalcule si elle est à l'écran.
-  global.addEventListener('project-created', () => {
-    setTimeout(() => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) refreshAfterImport(); }, 900);
+  // Après une écriture ou un enregistrement de projet, l'application relit les tables de Grist puis le dit (`tables-refreshed`) : la comparaison (projets, programmes, manquants, alertes) se recalcule
+  // à ce moment-là, sur les données relues (07/12/2026, Antoine : « que ça refresh bien les infos du projet et du programme, pour des alertes cohérentes en temps réel »). Un délai fixe aurait
+  // recalculé sur les anciennes données quand la relecture est lente.
+  global.addEventListener('tables-refreshed', () => {
+    const view = $(VIEW_ID);
+    if (!view || view.classList.contains('hidden')) return;
+    if (state.view === 'structure') refreshAfterImport();
+    else if (state.model) refresh();
   });
 
   global.ControlGestionPage = { open, load, render, refresh, state, resetState, back };
