@@ -950,7 +950,7 @@
       const near = matchLabel(value, ctx.structureList, s => s.names).suggestion;
       return { err: 'Structure inconnue dans Grist', hint: near ? near.label : '' };
     };
-    const cell = (kind, e, check, same) => (row.cells[kind] = evalCell({ id: key + '|' + kind, kind, g: g[kind], e, neu: isNewHere, edits, check, same }));
+    const cell = (kind, e, check, same, cellEdits) => (row.cells[kind] = evalCell({ id: key + '|' + kind, kind, g: g[kind], e, neu: isNewHere, edits: cellEdits || edits, check, same }));
     cell('name', entry.name, null, sameText);
     row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
@@ -977,7 +977,12 @@
       const proposed = none ? null : seance.state === 'found' ? seance.seance.label : seance.state === 'create' && seance.validated ? seance.label : null;
       row.inst = seance;
       if (I.on) { // la cellule n'existe que si la page lit les séances de Grist (sinon la fonction est éteinte : aucune cellule de plus)
-        cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }));
+        // 07/12/2026 (Antoine, « Projet Labcom@Bordeaux » : « 1 projet écrit, 1 à vérifier, relu : 0 sur 1 à jour » alors que tout était écrit) : « prendre l'export » sur une séance À CRÉER garde au brouillon son
+        // libellé d'AVANT l'écriture (« X - 2023-09-20 (nouvelle séance) »). Une fois « Écrire » passé, cette séance existe sous son vrai libellé : le choix, resté au brouillon, désigne désormais la séance trouvée
+        // (il n'est ni inconnu ni à refaire). Sans cela la relecture lisait « Séance inconnue de Grist » : case rouge, projet « À régler » et « à vérifier » dans le bilan d'un lot pourtant écrit.
+        const draftInst = edits.get(key + '|inst');
+        const futureDone = seance.state === 'found' && typeof draftInst === 'string' && draftInst.endsWith(SEANCE_FUTURE_SUFFIX);
+        cell('inst', proposed, value => (I.seanceByLabel.has(value) || value === seance.label ? null : { err: 'Séance inconnue de Grist' }), undefined, futureDone ? new Map(edits).set(key + '|inst', seance.seance.label) : undefined);
         row.cells.inst.pending = seance.state === 'type' ? 'type' : seance.state === 'partial' ? 'partial' : '';
         row.cells.inst.none = none;
       }
@@ -1283,7 +1288,8 @@
   }
   // Noms d'instance d'UB Invest qui désignent une instance de Grist, une fois pour toutes (décision d'Antoine, 01/12/2026 : « CTO Institution » dans l'import = CTO Innovation).
   const INSTANCE_ALIASES = new Map([['cto institution', 'CTO Innovation']]);
-  const seanceFutureLabel = (typeName, date) => `${typeName} - ${date} (nouvelle séance)`;
+  const SEANCE_FUTURE_SUFFIX = ' (nouvelle séance)';
+  const seanceFutureLabel = (typeName, date) => `${typeName} - ${date}${SEANCE_FUTURE_SUFFIX}`;
   // Rapproche l'instance d'un projet : état 'none' | 'partial' | 'found' | 'create' | 'type'.
   //  found  : { seance }                     la séance existe
   //  create : { typeId | newType, key, validated, label, tmp }   le type est connu (ou à créer), la séance n'existe pas encore
@@ -1296,7 +1302,9 @@
     const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
     let type = null, newType = false, candidates = [];
     const aliasName = INSTANCE_ALIASES.get(nName), aliased = (aliasName ? I.typeList.find(t => t.n === normalize(aliasName)) : null) || I.typeList.find(t => (t.aliasN || []).includes(nName)) || null; // la colonne Noms_UB_Invest d'une instance de Grist retient ses noms d'export
-    if (mapped === 'new') newType = true;
+    // « Créer cette instance » (choix gardé au brouillon) : une fois « Écrire » passé, l'instance existe sous ce nom : c'est elle qu'on retrouve, sinon la relecture proposerait de la créer une seconde fois
+    // (07/12/2026, test général « tout ce qui est choisi puis écrit revient déjà à jour »).
+    if (mapped === 'new') { const created = I.typeList.find(t => t.n === nName); if (created) type = created; else newType = true; }
     else if (mapped && I.typeById.has(Number(mapped))) type = I.typeById.get(Number(mapped));
     else if (aliased) type = aliased; // nom d'UB Invest connu une fois pour toutes (« CTO Institution » = « CTO Innovation ») ou retenu dans Grist : aucune question
     else {
@@ -2070,6 +2078,28 @@
     return causes.join(' ; ');
   }
 
+  // Ce qui reste à trancher dans un projet (07/12/2026, Antoine : « j'ai modifié la colonne projet en mettant "prendre l'import", mais ça ne me proposait pas d'écrire : ça laisse "rien à écrire" » : l'instance,
+  // restée orange, était la seule case à régler, mais rien ne le disait) : une entrée par case rouge ou orange, avec la case à ouvrir (`id`, null pour les rattachements) et un libellé court (la colonne).
+  // Même règle que `row.anomalies` (un projet à régler a au moins une entrée, un projet sans souci n'en a aucune).
+  const OPEN_LABEL = { name: 'Projet', acr: 'Acronyme', prog: 'Programme', start: 'Début', end: 'Fin OPE', stat: 'Statut', inst: 'Instance' };
+  function unsettled(row) {
+    if (!row || row.state === 'skip') return [];
+    if (row.state === 'tbd') return [{ id: row.key + '|status', label: 'Projet de Grist', kind: 'status' }];
+    const out = [];
+    Object.keys(row.cells).forEach(k => {
+      const c = row.cells[k];
+      if (c && (c.state === 'bad' || c.state === 'conf' || (k === 'inst' && c.toSettle))) out.push({ id: c.id, label: OPEN_LABEL[k] || k, kind: k });
+    });
+    const severalLines = row.lines.length > 1;
+    row.lines.forEach(line => {
+      if (line.state !== 'bad' && line.state !== 'conf') return;
+      const owner = !!(line.conflict && !line.conflict.resolved);
+      out.push({ id: line.id, label: (owner ? 'N° OPE' : 'Structure') + (severalLines ? ' ' + line.ope : ''), kind: owner ? 'ope' : 'structure' });
+    });
+    if (row.rattach && row.rattach.todo) out.push({ id: null, label: 'Rattachements', kind: 'rattach' });
+    return out;
+  }
+
   // Ce que le plan écrit, projet par projet (clé de l'export) : action sur le projet, lignes OPE créées / complétées, montants par N° OPE.
   function writtenByEntry(plan, table) {
     const names = new Map(table.rows.map(row => [row.key, row.entry.name]));
@@ -2124,7 +2154,7 @@
   }
 
   global.ImportHistoriqueLogic = {
-    rowCause, writtenByEntry, buildBilan, amountFields,
+    rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
     ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
