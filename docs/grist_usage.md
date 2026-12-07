@@ -627,6 +627,18 @@ nouveau est en option aussi). Vue d'ensemble, Cellule op, invités et Récap aff
 l'heure (Récap : ligne en pointillés, charge de la séance inchangée). Code : `L.schedule` /
 `L.scheduleWithSubs` (options en dernier), `L.planPlacement`, `L.planOption` (logique pure), `toggleOption`,
 `applyPlan`, `dropTarget` (`page-instances.js`).
+**Glisser-déposer fiabilisé (Antoine, 07/12/2026 : « marche une fois sur deux, rien ne bouge »).** Cause : les 7 px entre deux cartes,
+l'air autour de l'intitulé « En option » et la marge de la liste refusaient le dépôt (le navigateur n'envoie « drop » que si le dernier
+« dragover » a été annulé), et le repère de la ligne survolée juste avant restait affiché. Règles désormais : **aucune zone morte**, tout
+point de la liste (à 12 px près) désigne l'élément le plus proche à la verticale (`nearestDropSlot`) ; lâché dans l'interstice entre deux
+cartes, le point s'insère entre elles ; dans le vide au-dessus de « En option », la moitié haute le laisse chronométré, la moitié basse le
+met en option ; hors de la liste (plus de 12 px au-delà ou en dehors du volet), pas de dépôt et aucun repère. **Le repère est la vérité** :
+un seul repère à la fois, et rien n'est surligné quand le dépôt ne changerait rien (sur soi-même, ou à la place où le point est déjà).
+**Pas de rendu en plein glissement** (`dragLive` / `flushDragRender`) : un champ texte modifié juste avant de saisir la poignée repoussait
+un rendu de 150 ms qui tombait en plein glissement (poignée remplacée, zones du bas refermées) ; il est refait au lâcher (garde-fou : plus
+de nouvelle de la souris pendant 4 s = le rendu reprend). Près du haut ou du bas de la fenêtre, la page défile d'elle-même
+(`onAnyDragOver`, aussi pour le Récap). Tests : `tests/suite-instances-glisser-balayage.js` (balayage de toutes les positions, à
+plusieurs abscisses, sur `document.elementFromPoint` comme le navigateur).
 
 **Grade du poste (12/11/2026).** `Postes2.grade` (lu seulement ; la fiche Poste ne l'écrit pas) :
 `L.gradeKind` ne retient que « VP » (aussi « vice-président ») et « Directeur.trice etablissement »
