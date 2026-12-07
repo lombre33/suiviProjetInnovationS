@@ -249,7 +249,7 @@
       window.__TEST_CALLS__.length = 0;
       fireMouse(toast(), 'click');
       await waitFor(() => !q('.in-optgh'), 'retour à l\'ordre d\'avant');
-      assertEqual(lastFields(2).En_option, false, 'la case est remise à faux');
+      assertFalse(!!lastFields(2).En_option, 'la case est remise à faux (valeur d\'avant : vide)');
       assertEqual(lastFields(2).Ordre, 2);
       assertEqual(lastFields(3).Ordre, 3);
       assertDeepEqual(titles(), ['Approbation du compte rendu', 'INNOVX — jalon', 'Notifications prêtes']);
@@ -365,7 +365,7 @@
         window.__TEST_CALLS__.length = 0;
         fireMouse(toast(), 'click');
         await waitFor(() => !q('.in-pt.in-sub[data-pt="3"]') && qa('.in-pt').length === 3, 'annulé');
-        assertDeepEqual(lastFields(3), { Ordre: 3, Parent: 0 });
+        assertEqual(lastFields(3).Ordre, 3); assertFalse(!!lastFields(3).Parent, 'plus de point parent (valeur d\'avant : vide)');
         assertDeepEqual(titles(), ['Approbation du compte rendu', 'INNOVX — jalon', 'Notifications prêtes']);
       });
     });

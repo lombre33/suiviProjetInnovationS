@@ -256,6 +256,7 @@ async function initializeApp() {
     mark('initialisation démarrée (DOM prêt)');
     window.CoreAccess?.mountUi(); // pastilles ⚠ du diagnostic d'accès : cachées tant que tout va bien (aucune ligne ajoutée)
     wireNewTabNav();
+    wireUndo(); // Ctrl+Z / Ctrl+Y et boutons ↶ ↷ de l'en-tête (js/core/undo.js)
     window.SubNav?.wire(); // sous-header du Dashboard (import UB Invest, contrôle de gestion)
     window.NavHistory?.wire(); // flèches précédent / suivant de l'en-tête
     // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
@@ -351,6 +352,19 @@ async function refreshAfterProjectSaved(event) {
     console.error('Project refresh error:', error);
   }
 }
+// Annuler / rétablir (js/core/undo.js) : une écriture défaite ou refaite dans une table que le widget lit partout (projets, OPE, annuaire, instances…) relit ces tables et redessine,
+// comme après l'enregistrement d'une fiche. Les pages qui gardent leurs propres tables (Instances) s'abonnent elles-mêmes (CoreUndo.onApplied).
+let undoWired = false;
+function wireUndo() {
+  if (!window.CoreUndo) return;
+  window.CoreUndo.wire();
+  if (undoWired) return; undoWired = true;
+  window.CoreUndo.onApplied(({ tables }) => {
+    const known = window.CoreGrist && window.CoreGrist.tableNames ? window.CoreGrist.tableNames() : [];
+    if ((tables || []).some(table => known.includes(table))) return refreshAfterProjectSaved({ detail: { source: 'undo' } });
+    return null;
+  });
+}
 function setupEventListeners() {
   if (eventsWired) return; eventsWired = true;
   document.querySelectorAll('.nav-btn[data-view]').forEach(button => button.addEventListener('click', () => { showView(button.dataset.view); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active')); button.classList.add('active'); }));
@@ -365,5 +379,5 @@ function setupEventListeners() {
 }
 // Points d'entrée exposés pour les tests (tests/suite-app.js) ; tests/index.html pose
 // __SUIVI_SKIP_AUTOINIT__ pour que le chargement de ce fichier ne lance pas l'application.
-window.SuiviApp = { isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView };
+window.SuiviApp = { wireUndo, isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView };
 if (!window.__SUIVI_SKIP_AUTOINIT__) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeApp); else initializeApp(); }

@@ -19,6 +19,8 @@ C'est du HTML, du CSS et du JavaScript sans framework ni étape de compilation :
 | **Annuaire** | Personnes, postes et structures. |
 | **Imports financiers** | Import UB Invest (totaux par OPE) et import BO (détail des dépenses), avec historique. |
 
+**Annuler / rétablir partout (07/12/2026)** : `Ctrl+Z` annule la dernière modification faite dans le widget (n'importe quelle page), `Ctrl+Y` ou `Ctrl+Maj+Z` la rétablit ; les boutons ↶ ↷ de l'en-tête font de même. Les champs de saisie gardent leur annuler natif. Détail : `docs/grist_usage.md`, « Annuler / rétablir partout ».
+
 L'outil de signature des notifications du Vice-Président est un second widget, livré dans `signature/` (voir `signature/README.md`).
 
 ## Configuration dans Grist

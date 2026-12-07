@@ -145,6 +145,8 @@
   let formulaMap = null;
   // Colonne affichée des références ({tableId: {colId: colId de la table cible}}), lue avec les types : c'est le réglage « Colonne à afficher » de Grist.
   let visibleMap = null;
+  // Libellés des colonnes ({tableId: {colId: libellé}}), lus avec les descriptions : l'annulation les cite (« Statut macro »).
+  let labelMap = null;
   // Schéma connu du document : {tableId: Set(colId)}, rempli par loadColumnDescriptions()
   // (mêmes métadonnées, une seule lecture) puis tenu à jour par ensureTable/ensureColumns.
   // Connaissance POSITIVE seulement : une table/colonne présente ici existe, l'absence ne
@@ -191,6 +193,8 @@
         if (!window.grist) throw new Error(`Grist API non disponible après ${timeoutMs} ms : le widget n'est pas ouvert dans Grist (ou le script grist-plugin-api.js est bloqué par le réseau ou le navigateur)`);
         await (global.PerfTrace ? global.PerfTrace.track('grist.ready (accès au document)', () => window.grist.ready({ requiredAccess: 'full' })) : window.grist.ready({ requiredAccess: 'full' }));
         gristInstance = window.grist;
+        // Annuler / rétablir (js/core/undo.js) : branché AVANT l'instrumentation d'accès, donc au plus près de Grist ; les refus d'écriture restent annotés par celle-ci.
+        if (global.CoreUndo) global.CoreUndo.install(gristInstance.docApi);
         // Chaque lecture / écriture ratée est enregistrée avec son contexte (table, ligne, colonnes) pour expliquer le refus en clair.
         if (global.CoreAccess) global.CoreAccess.instrument(gristInstance.docApi);
         return gristInstance;
@@ -373,6 +377,7 @@
         const choiceMap = {};
         const formulas = {};
         const visible = {};
+        const labels = {};
         const colIdByRef = new Map();
         cols.id.forEach((ref, i) => colIdByRef.set(ref, cols.colId[i]));
         const schema = new Map();
@@ -381,6 +386,7 @@
           const tableId = tableIdByRef.get(cols.parentId[i]);
           if (tableId) {
             schema.get(tableId).add(cols.colId[i]);
+            if (cols.label && cols.label[i]) (labels[tableId] = labels[tableId] || {})[cols.colId[i]] = String(cols.label[i]);
             if (cols.type && cols.type[i]) (typeMap[tableId] = typeMap[tableId] || {})[cols.colId[i]] = String(cols.type[i]);
             if (cols.visibleCol && cols.visibleCol[i] && colIdByRef.get(cols.visibleCol[i])) (visible[tableId] = visible[tableId] || {})[cols.colId[i]] = colIdByRef.get(cols.visibleCol[i]);
             if (cols.widgetOptions && /^Choice/.test(String(cols.type && cols.type[i]))) (choiceMap[tableId] = choiceMap[tableId] || {})[cols.colId[i]] = String(cols.widgetOptions[i] || '');
@@ -396,6 +402,7 @@
         choiceOptionsMap = choiceMap;
         formulaMap = formulas;
         visibleMap = visible;
+        labelMap = labels;
         knownSchema.clear(); seenColumns.clear(); // le schéma lu fait foi
         displayChecked.clear();
         conversionTried.clear();
@@ -407,6 +414,7 @@
         choiceOptionsMap = null;
         formulaMap = null;
         visibleMap = null;
+        labelMap = null;
         knownSchema.clear(); seenColumns.clear(); // schéma illisible : retour aux vérifications d'origine
         conversionTried.clear();
       }
@@ -447,6 +455,8 @@
     columnTypes(tableId) { return (columnTypeMap && columnTypeMap[tableId]) || null; },
     // true seulement quand la colonne est connue comme calculée (formule) ; false quand elle ne l'est pas ou que les métadonnées n'ont pas pu être lues.
     isFormulaColumn(tableId, colId) { return !!(formulaMap && formulaMap[tableId] && formulaMap[tableId][colId]); },
+    // Libellé d'une colonne tel qu'il est écrit dans Grist ('' quand il est inconnu).
+    columnLabel(tableId, colId) { return (labelMap && labelMap[tableId] && labelMap[tableId][colId]) || ''; },
     // Choix proposés par une colonne Choice (liste vide quand elle est inconnue, illisible ou sans choix).
     columnChoices(tableId, colId) {
       const raw = choiceOptionsMap && choiceOptionsMap[tableId] ? choiceOptionsMap[tableId][colId] : '';

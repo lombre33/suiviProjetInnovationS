@@ -269,7 +269,8 @@
   // un lot qui contient un ajout attend la réponse de Grist (pour connaître l'identifiant créé). Un échec recharge tout.
   function createStore(raw, hooks) {
     const rows = name => raw[name] || (raw[name] = []);
-    async function commit(ops) {
+    // `meta.label` : le nom du geste dans la pile Ctrl+Z (js/core/undo.js : « Point déplacé vers… ») ; sans lui, le libellé se déduit des lignes écrites.
+    async function commit(ops, meta) {
       const api = global.CoreGrist && global.CoreGrist.gristInstance;
       if (!api) throw new Error('Grist non disponible');
       const hasAdd = ops.some(o => o.op === 'add');
@@ -280,7 +281,7 @@
       const actions = ops.map(o => o.op === 'add' ? ['AddRecord', o.table, null, o.fields] : (o.op === 'update' ? ['UpdateRecord', o.table, o.id, o.fields] : ['RemoveRecord', o.table, o.id]));
       if (!hasAdd) { apply(); if (hooks && hooks.changed) hooks.changed(); }
       try {
-        const result = await api.docApi.applyUserActions(actions);
+        const result = await (meta && meta.label ? api.docApi.applyUserActions(actions, { undo: { label: meta.label } }) : api.docApi.applyUserActions(actions));
         const ids = [];
         if (hasAdd) {
           apply();

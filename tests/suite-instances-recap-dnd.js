@@ -124,7 +124,7 @@
         fireMouse(toast(), 'click');
         await waitFor(() => seanceOf(6) === 5, 'annulé d\'un clic : le point est revenu dans la séance n°15');
         assertEqual(ptWrites(6)[ptWrites(6).length - 1].fields.Seance, 5);
-        await waitFor(() => toast().textContent.indexOf('Déplacement annulé') === 0, 'le message confirme l\'annulation');
+        await waitFor(() => toast().textContent.indexOf('Annulé : Point « INNOVX — avenant » déplacé vers CTO Innovation n°16') === 0, 'le message confirme l\'annulation');
       });
     });
 
