@@ -1195,6 +1195,17 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   sans ancre trouvée (export non chargé, projet absent), l'import s'ouvre simplement. Seuls l'API exportée de la page d'import (`open`, `state`, `render`) et le DOM sont utilisés.
 - Pas dans cette version : export.
 
+## Menu ▾ de l'onglet Dashboard : accès à l'import et au contrôle de gestion (07/12/2026)
+
+La page d'import UB Invest et le Contrôle de gestion s'ouvrent aussi depuis la barre du haut : une flèche ▾ à côté de l'onglet **Dashboard** ouvre un menu (Dashboard, Import UB Invest, Contrôle de gestion). Les raccourcis **Alt+Maj+I** et **Alt+Maj+G** restent.
+Choix d'Antoine sur maquette : un menu déroulant plutôt qu'un sous-header, parce que les barres du Dashboard et de l'import sont déjà pleines (le sous-header ajoutait une ligne, +46 px). Le menu flotte sous l'en-tête : aucune hauteur de plus.
+- Code : `js/core/nav-menu.js` (`window.NavMenu`, écouteurs sur le document, `wire()` appelée par `initializeApp`), balisage dans `index.html` (`.nav-split` : onglet `#btn-dashboard` + flèche `#btn-dashboard-menu` + menu `#nav-dashboard-menu`), styles `.nav-split`, `.nav-caret`, `.nav-menu*` dans `style.css`. Tests `tests/suite-nav-menu.js` et un cas dans `tests/suite-performance.js` (entrée du menu mise de côté pendant le chargement, comme les onglets).
+- L'onglet **Dashboard reste allumé** quand l'import ou le contrôle est ouvert (avant, aucun onglet ne l'était) ; l'entrée de la page affichée est marquée dans le menu. Le « ← Retour » de l'import allume Projets seul.
+- Clavier : ↓/↑ sur la flèche ouvrent, ↑↓ Début Fin parcourent, Échap referme et rend le focus à la flèche, Tab sort du menu.
+- Le mode ▴ Réduire de l'import cache toujours l'en-tête (donc aussi le menu) : ▾ Afficher le ramène.
+- L'import et le contrôle ne sont pas des onglets de la barre (`.nav-btn[data-view]`) : ils ne sont pas retenus au rechargement et le clic molette / Ctrl+clic sur le menu n'ouvre pas de nouvel onglet (non demandé).
+- Largeur : la flèche ajoute ~9 px à la barre (elle remplace la marge de droite de l'onglet) ; mesuré, aucun changement de mise en page hors d'une fenêtre de ~10 px autour de 1200 px de large.
+
 ## Page Contrôle de gestion (page cachée Alt+Maj+G, 04/12/2026)
 
 Page dédiée, **lecture seule**, qui repère les écarts entre Projets, `Lignes_OPE` (export UB Invest) et les dépenses. Ouverture : **Alt+Maj+G**, ou le lien « Ouvrir le contrôle de gestion » de l'onglet **Écarts** du

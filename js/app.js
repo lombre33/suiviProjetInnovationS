@@ -84,7 +84,7 @@ function showLoadingIndicator(text) { const el = document.getElementById('app-lo
 // est mis de côté — ces écrans ont besoin de tables encore absentes — puis rejoué dès que tout est lu. Filtres et repli des
 // colonnes restent utilisables.
 const EARLY_TABLES = ['Projets', 'Annuaire', 'Programmes', 'Suivi_Instance'];
-const LOCKED_CLICK_SELECTOR = '.nav-btn, #btn-new-project, .project-card, [data-open-project]';
+const LOCKED_CLICK_SELECTOR = '.nav-btn, .nav-menu-item, #btn-new-project, .project-card, [data-open-project]'; // .nav-menu-item : entrées du menu sous Dashboard (import, contrôle de gestion)
 let pendingClick = null;
 function loadingGuard(event) {
   if (dataComplete) return;
@@ -211,6 +211,7 @@ async function initializeApp() {
     mark('initialisation démarrée (DOM prêt)');
     window.CoreAccess?.mountUi(); // pastilles ⚠ du diagnostic d'accès : cachées tant que tout va bien (aucune ligne ajoutée)
     wireNewTabNav();
+    window.NavMenu?.wire(); // menu ▾ de l'onglet Dashboard (import UB Invest, contrôle de gestion)
     // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
     const requestedView = window.NewTab ? window.NewTab.takeRequest() : '';
     const openedFromRequest = !!requestedView && openRequestedView(requestedView);

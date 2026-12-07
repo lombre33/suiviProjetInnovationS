@@ -368,6 +368,8 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 body:has(#view-import-historique:not(.hidden)) .header { height:46px; gap:12px; margin-bottom:12px; }
 body:has(#view-import-historique:not(.hidden)) .header h1 { white-space:nowrap; font-size:14px; }
 body:has(#view-import-historique:not(.hidden)) .nav-btn { white-space:nowrap; padding:6px 11px; }
+body:has(#view-import-historique:not(.hidden)) .nav-split .nav-btn { padding-right:0; }
+body:has(#view-import-historique:not(.hidden)) .nav-caret { padding:0 8px 0 4px; }
 @media (max-width:1300px) { body:has(#view-import-historique:not(.hidden)) .header h1 { font-size:0; gap:0; } }
 @media (max-width:1400px) { .ih-tab .ih-muted { display:none; } }
 .ih-compact-btn { flex:none; padding:0 12px; font-size:13px; line-height:1; white-space:nowrap; }
