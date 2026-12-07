@@ -153,5 +153,5 @@
     return out;
   }
 
-  global.ImportWaitingLogic = { compute, replay, causesOf, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
+  global.ImportWaitingLogic = { compute, replay, causesOf, stateOf, parseDraft, pickDraft, readLocalDraft, projectsOf, LABELS, DRAFT_STORAGE_KEY };
 })(window);
