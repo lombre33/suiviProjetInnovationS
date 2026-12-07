@@ -322,6 +322,12 @@
     if (!gap) return '';
     return gap.kind === 'inconnu' ? `Programme « ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.` : `Programme « ${gap.e} » dans UB Invest, « ${gap.g} » pour le projet de Grist.`;
   }
+  // La même chose, sans répéter le mot « Programme » (la phrase de la bande commence déjà par lui).
+  function programmeWhyText(node) {
+    const gap = node.programmeGap;
+    if (!gap) return '';
+    return gap.kind === 'inconnu' ? `« ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.` : `« ${gap.e} » dans UB Invest, « ${gap.g} » dans Grist.`;
+  }
   // Deux côtés alignés (Antoine, 04/12/2026 : « un côté Grist / Dashboard et l'autre côté UB Invest, les volets se déplient en même temps pour garder l'alignement ») : les mêmes sept colonnes pour
   // les en-têtes, les programmes, les projets et leurs financements (table à largeurs fixes), de sorte qu'une ligne du Dashboard et la ligne d'UB Invest qui lui correspond sont l'une en face de l'autre.
   // Un projet = un <tbody> : sa ligne, puis (dépliée) une bande « ce qui diffère » et une ligne par financement d'UB Invest, avec en face la ligne OPE de Grist.
@@ -345,38 +351,57 @@
   // Les trois sortes de correctif : réglé tout seul à « Écrire », un choix à faire dans l'import, ou à faire à la main dans Grist.
   const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], manual: ['À la main', 'Hors de l\'import : à faire dans Grist'], done: ['Posé au brouillon', 'Le choix est dans le brouillon de l\'import : il reste à « Écrire » (Ctrl+Z dans l\'import l\'annule)'] };
   const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
-  // La bande « ce qui diffère » : une phrase par écart, et les liens (fiche projet, import, ligne OPE en trop).
+  // La bande d'un projet déplié (Antoine, 07/12/2026 : « tout est fouillis ») : UN tableau « Écart | Correctif » (chaque écart face à son correctif, un seul endroit), puis
+  // « Dans l'import » (l'état du dossier dans la review, et le bouton pour l'y ouvrir), puis les liens vers les fiches. Le détail de chaque correctif est dans son infobulle.
+  const gapTone = tone => (tone === 'bad' ? ['−', 'is-bad'] : ['+', 'is-warn']);
+  // Chaque écart est suivi de son correctif (`fixes` suit le même ordre que les écarts, rangés par `gap` et N° OPE).
+  function pairFixes(items, fixes) {
+    const used = new Set();
+    const rows = items.map(item => {
+      const index = fixes.findIndex((fix, i) => !used.has(i) && fix.gap === item.gap && fix.code === (item.code || ''));
+      if (index < 0) return Object.assign({ fix: null }, item);
+      used.add(index);
+      return Object.assign({ fix: fixes[index] }, item);
+    });
+    fixes.forEach((fix, i) => { if (!used.has(i)) rows.push({ tone: 'warn', html: `<b>${esc(fix.label)}</b>`, gap: fix.gap, code: fix.code, fix }); });
+    return rows;
+  }
+  function fixCellHtml(node, fix, index) {
+    if (!fix) return '';
+    const [word, help] = FIX_TONE[fix.tone];
+    const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="Pose ce choix au brouillon de l'import : rien n'est écrit dans Grist avant « Écrire » (Ctrl+Z l'annule dans l'import)">${esc(act.label)}</button>`).join('');
+    // Avec des boutons, ce sont eux le correctif ; sans bouton, le libellé dit quoi faire ; posé au brouillon, on dit ce qui est prévu.
+    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
+    return `<span class="cg-fx is-${fix.tone}" title="${esc(`${help}. ${fix.how}`)}">${esc(word)}</span>${what}`;
+  }
   function sWhyRowHtml(node) {
     const why = [];
-    if (node.status === 'missing') why.push(['bad', '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond à ce dossier. « Écrire » dans l\'import le créerait.']);
-    else if (node.status !== 'found') why.push(['warn', `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}`]);
-    if (node.programmeGap) why.push(['warn', `<b>Programme</b> : ${esc(programmeGapText(node))}`]);
+    if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond à ce dossier.' });
+    else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
+    if (node.programmeGap) why.push({ tone: 'warn', gap: 'programme', html: `<b>Programme</b> : ${esc(programmeWhyText(node))}` });
     node.opes.forEach(ope => {
-      if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push(['bad', `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}`]);
-      ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push(['bad', `<b>${esc(ope.code)}</b> : ${esc(line.note)}`]));
-      if (ope.extraFinanceurs.length) why.push(['warn', `<b>${esc(ope.code)}</b> : le bailleur de la ligne OPE note ${esc(ope.extraFinanceurs.join(', '))}, que l'export n'a pas pour cette OPE.`]);
+      if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}` });
+      ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push({ tone: 'bad', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(line.note)}` }));
+      if (ope.extraFinanceurs.length) why.push({ tone: 'warn', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : bailleur ${esc(ope.extraFinanceurs.join(', '))} noté dans Grist, absent de l'export.` });
     });
-    node.extraOpes.forEach(item => why.push(['warn', `<b>${esc(item.code)}</b> en trop : portée par ${esc(item.project)} dans Grist (attribué ${esc(eur(item.att))}), absente de l'export d'UB Invest pour ce projet.`]));
-    const list = why.length ? `<ul class="cg-why">${why.map(([tone, html]) => `<li><span class="cg-cb is-${tone === 'bad' ? 'bad' : 'warn'}" aria-hidden="true">${tone === 'bad' ? '−' : '+'}</span><span>${html}</span></li>`).join('')}</ul>` : '<p class="cg-okmark">Aucun écart pour ce projet.</p>';
-    const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
-      .concat([`<button type="button" class="cg-link" data-cg-simport="${esc(node.key)}">Voir ce dossier dans l'import</button>`])
-      .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
+    node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${esc(item.code)}</b> en trop : dans Grist (attribué ${esc(eur(item.att))}), absente de l'export pour ce dossier.` }));
+    const rows = pairFixes(why, node.fixes);
+    const gaps = rows.length
+      ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
+        + rows.map(row => { const [mark, cls] = gapTone(row.tone); return `<div class="cg-gap" role="row"><span class="cg-cb ${cls}" aria-hidden="true">${mark}</span><p class="cg-gt" role="cell">${row.html}</p><div class="cg-gf" role="cell">${fixCellHtml(node, row.fix, node.fixes.indexOf(row.fix))}</div></div>`; }).join('') + '</div>'
+      : '<p class="cg-okmark cg-gnone">Aucun écart pour ce projet.</p>';
     // « Dans l'import » : l'état du dossier dans la review (les mêmes cases rouges et orange que le tableau d'import) et ce qu'il reste à y faire.
     const imp = node.imp, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
     const impWhat = imp.status === 'todo' ? `${plural(imp.anomalies, 'point reste', 'points restent')} à trancher avant « Écrire »`
       : imp.status === 'later' ? 'mis de côté avec ⏱ : ni à régler, ni écrit'
         : imp.status === 'ready' ? (imp.creates ? '« Écrire » crée le projet et ses lignes OPE' : '« Écrire » applique les changements à Grist')
           : imp.status === 'skip' ? 'ce dossier est écarté : l\'import ne l\'écrira pas' : 'Grist est à jour pour ce dossier, rien à écrire';
-    const impGrist = imp.gristPending ? `<li><span class="cg-cb is-bad" aria-hidden="true">−</span><span><b>${plural(imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}</b> : l'import attend « Retirer de ce projet » ou « Elle est bien ici ».</span></li>` : '';
-    const impList = imp.causes.length || impGrist ? `<ul class="cg-why">${imp.causes.map(cause => `<li><span class="cg-cb is-bad" aria-hidden="true">−</span><span>${esc(cause)}</span></li>`).join('')}${impGrist}</ul>` : '';
-    const impBlock = `<div class="cg-imp"><h4>Dans l'import</h4><p><span class="cg-pill ${impTone}">${esc(IMP_LABEL[imp.status])}</span> <span class="cg-how">${esc(impWhat)}</span></p>${impList}</div>`;
-    const fixLi = (fix, index) => {
-      const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="Pose ce choix au brouillon de l'import : rien n'est écrit dans Grist avant « Écrire » (Ctrl+Z l'annule dans l'import)">${esc(act.label)}</button>`).join('');
-      const done = fix.done ? `<span class="cg-doneit">${esc(fix.done)}</span>` : '';
-      return `<li><span class="cg-fx is-${fix.tone}" title="${esc(FIX_TONE[fix.tone][1])}">${esc(FIX_TONE[fix.tone][0])}</span><span><b>${esc(fix.label)}</b> <small class="cg-how">${esc(fix.how)}</small>${acts || done ? `<span class="cg-acts">${acts}${done}</span>` : ''}</span></li>`;
-    };
-    const fixes = node.fixes.length ? `<div class="cg-fixes"><h4>Correctifs proposés</h4><ul class="cg-why">${node.fixes.map(fixLi).join('')}</ul></div>` : '';
-    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}${impBlock}${fixes}<div class="cg-links">${links}</div></div></td></tr>`;
+    const impGrist = imp.gristPending ? ` · ${plural(imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}` : '';
+    const impBlock = `<div class="cg-imp"><div class="cg-impbar"><h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[imp.status])}</span><span class="cg-how">${esc(impWhat + impGrist)}</span>`
+      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></div></div>`;
+    const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
+      .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
+    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin"><section class="cg-sec">${gaps}</section><section class="cg-sec">${impBlock}</section>${links ? `<div class="cg-links">${links}</div>` : ''}</div></td></tr>`;
   }
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
   function sGristCells(node, ope, span) {
@@ -477,6 +502,13 @@
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
         + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
   }
+  // Le dossier dans l'import (Antoine, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau d'import, filtré sur ce dossier, avec « ← Contrôle de gestion »
+  // pour revenir ici (la comparaison est alors recalculée avec ce qui a été fait). À défaut, l'ancien geste : l'import entier, la ligne repérée.
+  function openInImport(key) {
+    const page = global.ImportHistoriquePage, node = findNode(structureModel(), key);
+    if (page && page.openOnDossier) { page.openOnDossier([key], { label: node ? node.name : key, back: () => open(), backLabel: 'Contrôle de gestion' }); return; }
+    if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([key]);
+  }
   // Un bouton de correctif : pose le choix au brouillon de l'import (même brouillon, même Ctrl+Z que dans le tableau), puis recalcule la comparaison. Rien n'est écrit dans Grist.
   async function applyFix(button) {
     const [key, fixIndex, actIndex] = button.getAttribute('data-cg-fix').split('|'), node = findNode(structureModel(), key);
@@ -567,7 +599,7 @@
     if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
-    else if (target.hasAttribute('data-cg-simport')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([target.getAttribute('data-cg-simport')]); }
+    else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);

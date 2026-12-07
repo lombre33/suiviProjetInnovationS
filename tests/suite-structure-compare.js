@@ -137,13 +137,13 @@
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
       assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
       assertDeepEqual(fixes('Projet Alpha'), [['financeur', 'auto', 'OPE-ALPHA']], 'financeur non noté : l\'import ajoute le bailleur');
-      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'choice', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop : retirer ou garder');
+      assertDeepEqual(fixes('Projet Beta'), [['programme', 'choice', ''], ['financeur', 'manual', 'OPE-BETA'], ['extra', 'manual', 'OPE-BETA-X']], 'programme différent : choix ; bailleur en trop : à la main (l\'import ne retire jamais) ; OPE en trop que l\'import ne propose pas à la review : à la main');
       assertDeepEqual(fixes('Projet Epsilon').map(item => item.slice(0, 2)), [['projet', 'auto'], ['programme', 'manual']], 'projet absent : l\'import le crée à « Écrire » ; programme inconnu sans proche : à créer dans Programmes');
       const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
       assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 2, manual: 2, done: 0 });
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 1, manual: 3, done: 0 });
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
@@ -540,7 +540,7 @@
       assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente de l\'export d\'UB Invest');
       assertEqual(rows.indexOf(extra), rows.length - 1, 'en dernier, sous les financements d\'UB Invest');
       const why = norm(rows[0].textContent);
-      assertIncludes(why, 'Programme « SAT » dans UB Invest, « FARE » pour le projet de Grist');
+      assertIncludes(why, '« SAT » dans UB Invest, « FARE » dans Grist');
       assertIncludes(why, 'OPE-BETA-X en trop');
       assertIncludes(why, 'IdEx');
       unloadPage();
@@ -550,16 +550,17 @@
       await loadPage();
       toStructureOpen();
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '2', '2'], 'automatiques, choix, à la main');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '1', '3'], 'automatiques, choix, à la main');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
-      const items = Array.from(band.querySelectorAll('.cg-fixes li')).map(li => [norm(li.querySelector('.cg-fx').textContent), norm(li.querySelector('b').textContent)]);
+      const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => [norm(row.querySelector('.cg-fx').textContent), norm(row.querySelector('.cg-flabel').textContent)]);
       assertDeepEqual(items, [['Automatique', 'Créer la ligne OPE OPE-GAMMA2'], ['Automatique', 'Relier OPE-FREE au projet'], ['Automatique', 'Rattacher OPE-RH aussi à ce projet']]);
-      assertIncludes(norm(band.querySelector('.cg-fixes').textContent), 'OPE partagée : « Écrire » dans l\'import la rattache');
+      assertIncludes(band.querySelectorAll('.cg-gap .cg-fx')[2].getAttribute('title'), 'OPE partagée : « Écrire » dans l\'import la rattache');
+      assertEqual(Array.from(band.querySelectorAll('.cg-gap')).every(row => row.querySelector('.cg-gt b')), true, 'chaque correctif est en face de son écart');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
-      const beta = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw .cg-fixes').textContent);
-      assertIncludes(beta, 'À la main');
-      assertIncludes(beta, 'L\'import ne la propose pas à la review');
+      const beta = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw');
+      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'À la main', 'À la main'], 'l\'OPE en trop que la review ne propose pas est à la main');
+      assertIncludes(beta.querySelectorAll('.cg-gap .cg-fx')[2].getAttribute('title'), 'L\'import ne la propose pas à la review');
       unloadPage();
     });
 
@@ -568,12 +569,12 @@
       await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows });
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
-      const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] .cg-act'));
+      const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]'));
       assertDeepEqual(buttons().map(button => norm(button.textContent)), ['Déplacer ici', 'Garder aux deux'], 'les deux réponses à « N° OPE déjà utilisé »');
       const writes = window.__TEST_CALLS__.length;
       click(buttons()[0]);
       await waitFor(() => !buttons().length, 'bouton remplacé par « posé au brouillon »');
-      const band = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw .cg-fixes').textContent);
+      const band = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw .cg-gaps').textContent);
       assertIncludes(band, 'Posé au brouillon');
       assertIncludes(band, 'OPE-OTHER sera déplacée ici à « Écrire »');
       assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Import_Brouillon|Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
@@ -673,7 +674,7 @@
       assertIncludes(band('projet beta'), 'Dans l\'import');
       assertIncludes(band('projet beta'), 'À régler dans l\'import');
       assertIncludes(band('projet beta'), '1 point reste à trancher avant « Écrire »');
-      assertIncludes(band('projet beta'), 'programme : Grist « FARE » ≠ export « SAT »');
+      assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw .cg-impgo').getAttribute('data-cg-simport'), 'projet beta', 'bouton pour ouvrir le dossier dans l\'import');
       assertIncludes(band('projet alpha'), 'Prêt à écrire');
       assertIncludes(band('projet alpha'), '« Écrire » applique les changements à Grist');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet alpha"] .cg-imp .cg-pill').className.includes('is-d'), true, 'vert quand il ne reste que « Écrire »');
@@ -687,15 +688,17 @@
       assertEqual(sChip('todo').querySelector('b').textContent, '2');
       click(sChip('todo'));
       assertDeepEqual(srows(), ['projet epsilon', 'projet beta'], 'les deux dossiers à régler, programmes ouverts d\'eux-mêmes');
-      const page = window.ImportHistoriquePage, original = page.open;
-      let opened = 0;
-      page.open = () => { opened += 1; return Promise.resolve(); };
+      const page = window.ImportHistoriquePage, original = page.openOnDossier, calls = [];
+      page.openOnDossier = (keys, options) => { calls.push([keys, options]); return Promise.resolve(true); };
       try {
         click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"] .cg-todo'));
         await wait(30);
-        assertEqual(opened, 1, 'le triangle ouvre l\'import');
+        assertEqual(calls.length, 1, 'le triangle ouvre l\'import');
+        assertDeepEqual(calls[0][0], ['projet beta'], 'sur ce dossier seul');
+        assertEqual(calls[0][1].label, 'Projet Beta');
+        assertEqual(calls[0][1].backLabel, 'Contrôle de gestion', 'avec un retour au contrôle de gestion');
         assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw'), null, 'sans déplier la ligne du projet');
-      } finally { page.open = original; unloadPage(); }
+      } finally { page.openOnDossier = original; unloadPage(); }
     });
 
     it('un correctif posé au brouillon retire le triangle : le dossier n\'est plus à régler dans l\'import', async function () {
@@ -742,18 +745,28 @@
       unloadPage();
     });
 
-    it('« Voir ce dossier dans l\'import » ouvre l\'import sur ce dossier', async function () {
+    it('« Ouvrir dans l\'import » ouvre l\'import sur ce dossier seul, avec un retour au contrôle de gestion ; sans cette fonction, il se rabat sur le Dashboard', async function () {
       await loadPage();
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]'));
-      const page = window.ImportHistoriquePage, original = page.open;
-      let opened = 0;
-      page.open = () => { opened += 1; return Promise.resolve(); };
+      const page = window.ImportHistoriquePage, original = page.openOnDossier, calls = [];
+      page.openOnDossier = (keys, options) => { calls.push([keys, options]); return Promise.resolve(true); };
       try {
-        click(byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"] [data-cg-simport]'));
+        const button = byId('cg-stbl').querySelector('tr[data-cg-sd="projet epsilon"] [data-cg-simport]');
+        assertEqual(norm(button.textContent), 'Ouvrir dans l\'import');
+        click(button);
         await wait(30);
-        assertEqual(opened, 1);
-      } finally { page.open = original; unloadPage(); }
+        assertEqual(calls.length, 1);
+        assertDeepEqual(calls[0][0], ['projet epsilon']);
+        assertEqual(calls[0][1].label, 'Projet Epsilon');
+        // Le retour ramène au contrôle de gestion (sans le fermer s'il l'est déjà).
+        assertEqual(typeof calls[0][1].back, 'function');
+        page.openOnDossier = undefined;
+        const dash = window.DashboardPage, fallback = dash.openImportOn, seen = [];
+        dash.openImportOn = keys => { seen.push(keys); };
+        try { click(button); await wait(30); } finally { dash.openImportOn = fallback; }
+        assertDeepEqual(seen, [['projet epsilon']], 'repli : l\'ouverture du Dashboard');
+      } finally { page.openOnDossier = original; unloadPage(); }
     });
 
     it('revenir à « Montants » retrouve le tableau par N° OPE ; la vue Structure garde ses filtres d\'une visite à l\'autre', async function () {

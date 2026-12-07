@@ -80,7 +80,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
@@ -478,9 +478,10 @@
     if (f === 'later' && !row.later) return false;
     if (f === 'rat' && !hasRattach(row)) return false; // 04/12/2026 : les projets dont des lignes de Grist sont à rattacher ou à qualifier (une puce de plus, pas une ligne de plus)
     if (!bare && state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
+    if (!bare && state.dossier && !state.dossier.keys.includes(row.key)) return false; // ouvert sur un dossier précis depuis le Contrôle de gestion (07/12/2026)
     const needle = bare ? '' : L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
-    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(row.inst && row.inst.state === 'type') && !hasRattach(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
+    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(state.dossier && !bare) && !(row.inst && row.inst.state === 'type') && !hasRattach(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
@@ -566,6 +567,7 @@
   // Les filtres d'affichage en cours, en clair (financeur, colonnes, recherche) : de quoi expliquer un tableau vide ou un nombre qui baisse.
   function displayFilterParts() {
     const parts = [];
+    if (state.dossier) parts.push(`dossier « ${state.dossier.label} »`);
     if (state.bailleurFilter) parts.push(`financeur « ${state.bailleurFilter} »`);
     const n = colFilterCount();
     if (n) parts.push(plural(n, 'filtre de colonne', 'filtres de colonnes'));
@@ -573,7 +575,7 @@
     return parts;
   }
   function clearDisplayFilters() {
-    state.bailleurFilter = ''; state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null;
+    state.bailleurFilter = ''; state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null; state.dossier = null;
     try { localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué */ }
     saveView(); render();
   }
@@ -764,9 +766,13 @@
   function tabsHtml() {
     return `<div class="ih-tabs" role="tablist" aria-label="Quel import ?">${TABS.map(([id, name, hint]) => `<button type="button" role="tab" class="ih-tab${state.tab === id ? ' is-on' : ''}" data-ih-tab="${id}" aria-selected="${state.tab === id}" title="${esc(name + ' : ' + hint)}"><strong>${name}</strong> <span class="ih-muted">${hint}</span></button>`).join('')}</div>`;
   }
-  const backHtml = '<button type="button" class="btn btn-secondary" id="ih-back">← Dashboard</button>'; // l'import fait partie du Dashboard (menu ▾ de l'onglet, onglet allumé) : comme le contrôle de gestion, le retour mène au Dashboard
-  const headerHtml = () => `<div class="project-filters ih-bar">${backHtml}${tabsHtml()}${bilanPillHtml()}</div>`;
-  const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml}<strong class="ih-title">Imports financiers</strong></div>`;
+  // « ← Dashboard » (l'import fait partie du Dashboard : menu ▾ de l'onglet, onglet allumé ; comme le contrôle de gestion, le retour mène au Dashboard). Ouvert depuis le Contrôle de gestion sur un dossier
+  // (07/12/2026), il revient au contrôle de gestion et dit quel dossier est affiché (« Tout afficher » rend le tableau entier).
+  const backHtml = () => (state.dossier && state.dossier.back
+    ? `<button type="button" class="btn btn-secondary" id="ih-back" title="Retour à la comparaison de structure du Contrôle de gestion">← ${esc(state.dossier.backLabel || 'Retour')}</button><span class="ih-dossier">Dossier « ${esc(state.dossier.label)} » <button type="button" class="ih-link" data-ih-clear-filters>Tout afficher</button></span>`
+    : '<button type="button" class="btn btn-secondary" id="ih-back">← Dashboard</button>');
+  const headerHtml = () => `<div class="project-filters ih-bar">${backHtml()}${tabsHtml()}${bilanPillHtml()}</div>`;
+  const plainHeaderHtml = () => `<div class="project-filters ih-bar">${backHtml()}<strong class="ih-title">Imports financiers</strong></div>`;
 
   // Interrupteur d'affichage des réattributions sous leurs projets (menu ⋯ Outils) ; seulement quand l'export en contient.
   function kidsLinkHtml() {
@@ -897,7 +903,7 @@
     };
     const chips = FILTERS.filter(([id]) => (id !== 'later' || t.later || state.filter === 'later') && (id !== 'rat' || counts.rat || state.filter === 'rat')).map(([id, label]) => `<button type="button" class="ih-chip${state.filter === id ? ' is-on' : ''}${id !== 'all' && !counts[id] ? ' is-zero' : ''}" data-ih-filter="${id}" aria-pressed="${state.filter === id}"${chipTitle(id)}>${id === 'all' && t.okSame ? 'À voir' : label} <span class="kanban-count">${counts[id] || 0}</span></button>`).join('');
     return `<div class="project-filters ih-bar" role="search" aria-label="Filtres de l'import">
-      ${backHtml}
+      ${backHtml()}
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Chercher : nom, N° OPE…" title="Cherche dans tout le tableau : statut, nom, acronyme, programme, dates, instance, structure, N° OPE, financeur, N° de décision, le projet de Grist relié et les lignes « Dans Grist » ou « Sans dossier »" autocomplete="off" value="${esc(state.search)}"></label>
@@ -2989,7 +2995,11 @@
     else if (button.hasAttribute('data-ih-inst-pick')) pickInstanceType(button.getAttribute('data-ih-inst-pick'), button.getAttribute('data-ih-id'));
     else if (button.hasAttribute('data-ih-inst-newtype')) newInstanceType(button.getAttribute('data-ih-inst-newtype'), button.getAttribute('data-ih-name'), button.getAttribute('data-ih-date'));
     else if (button.hasAttribute('data-ih-edit-cancel')) closeEdit();
-    else if (button.id === 'ih-back') { global.SuiviApp?.showView('view-dashboard'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard')); }
+    else if (button.id === 'ih-back') {
+      const back = state.dossier && state.dossier.back;
+      if (back) { state.dossier = null; back(); return; }
+      global.SuiviApp?.showView('view-dashboard'); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard'));
+    }
     else if (button.id === 'ih-reload') load();
     else if (button.id === 'ih-tools-btn') {
       state.tools = !state.tools;
@@ -3095,6 +3105,7 @@
   }
 
   async function open() {
+    state.dossier = null; // une ouverture ordinaire (Alt+Maj+I, menu) montre tout le tableau
     wire(); ensureFileInput(); ensureDetailInput();
     if (global.SuiviApp && typeof global.SuiviApp.showView === 'function') global.SuiviApp.showView('view-import-historique');
     else { document.querySelectorAll('.view').forEach(view => view.classList.add('hidden')); $('view-import-historique')?.classList.remove('hidden'); }
@@ -3130,5 +3141,19 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  // Ouvre l'import sur un dossier précis (Contrôle de gestion, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau, filtré sur ce
+  // dossier, avec toutes ses actions ; « Tout afficher » rend le tableau entier, « ← Contrôle de gestion » revient là d'où l'on vient. Le pied de page et « Écrire » restent ceux de tout l'import.
+  async function openOnDossier(keys, options) {
+    const wanted = (keys || []).filter(Boolean);
+    await open();
+    if (state.phase !== 'ready' || !state.table || !wanted.length) return false;
+    const rows = state.table.rows.filter(row => wanted.includes(row.key));
+    if (!rows.length) return false;
+    const opts = options || {};
+    state.dossier = { keys: rows.map(row => row.key), label: opts.label || rows[0].entry.name, back: typeof opts.back === 'function' ? opts.back : null, backLabel: opts.backLabel || '' };
+    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null;
+    render();
+    return true;
+  }
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

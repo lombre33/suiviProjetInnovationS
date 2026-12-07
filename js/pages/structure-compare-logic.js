@@ -216,7 +216,7 @@
       node.extraOpes.forEach(item => {
         const key = global.ImportSensInverse && global.ImportSensInverse.dropKey ? global.ImportSensInverse.dropKey(item.projectId, item.ligneId) : `gv|${item.projectId}|${item.ligneId}`;
         const acts = item.review ? [{ act: 'remove', label: 'Retirer de ce projet', change: { type: 'edit', id: key, value: 'remove' } }, { act: 'keep', label: 'Elle est bien ici', change: { type: 'edit', id: key, value: 'keep' } }] : [];
-        add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`, item.review ? 'Dans l\'import, section « Dans Grist, à vérifier » : « Retirer de ce projet » ou « Elle est bien ici ».' : 'L\'import ne la propose pas à la review (peu d\'indices) : à retirer à la main sur la fiche du projet si c\'est une erreur.', item.code, acts, item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet à « Écrire »` : `${item.code} confirmée dans ce projet`) : '');
+        add('extra', item.review ? 'choice' : 'manual', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`, item.review ? 'Dans l\'import, section « Dans Grist, à vérifier » : « Retirer de ce projet » ou « Elle est bien ici ».' : 'L\'import ne la propose pas à la review (peu d\'indices) : à retirer à la main sur la fiche du projet si c\'est une erreur.', item.code, acts, item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet à « Écrire »` : `${item.code} confirmée dans ce projet`) : '');
       });
       return fixes;
     };
