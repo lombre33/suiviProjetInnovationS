@@ -104,7 +104,7 @@
       row.hay = L.normName([row.title].concat((p.projets || []).map(id => { const pr = m.projectsById[id] || {}; return [pr.acro, pr.titre, pr.typeText].join(' '); }), row.pres.map(x => x.name), row.grands.map(g => g.nom + ' ' + g.court), [row.natureLabel]).join(' '));
       return row;
     }), m, o.tri);
-    const sum = sched.top.reduce((t, r) => t + (r.end - r.start), 0), total = Number(inst.cfg.duree) || 0;
+    const sum = sched.top.reduce((t, r) => t + (r.end - r.start), 0), total = L.seanceDuree(se, inst.cfg);
     const folded = !!(o.folded && o.folded[key]), hasPts = rows.length > 0;
     return {
       key, side, instId: inst.id, instName: inst.nom, seanceId: se.id, num: se.num, date: se.date, time: se.heure,
