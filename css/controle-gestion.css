@@ -142,7 +142,10 @@
 .cg-tbl tr.cg-prog td { padding:7px 10px; border-bottom:1px solid var(--border-strong); background:var(--surface-sunken); font-size:12.5px; }
 .cg-tbl tr.cg-prog b { font-size:13px; }
 .cg-tbl tr.cg-prog { cursor:pointer; }
-.cg-split tr.cg-prog > td.cg-pf { text-align:right; white-space:nowrap; }
+.cg-split tr.cg-prog > td.cg-pgc { overflow:hidden; }
+.cg-split .cg-pgl { display:flex; align-items:center; gap:8px; min-width:0; }
+.cg-split .cg-pgn { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.cg-split .cg-pf { flex:0 0 auto; white-space:nowrap; }
 .cg-tbl tr.cg-prog:hover td { background:var(--border); }
 .cg-prog[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
 .cg-tbl td .cg-pill { vertical-align:1px; }
