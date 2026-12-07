@@ -296,6 +296,8 @@ async function refreshAfterProjectSaved() {
     applyTables(await CoreGrist.loadAllTables());
     renderAllViews();
     window.CoreAccess?.flush();
+    // Les tables de Grist viennent d'être relues : les pages qui comparent ce que Grist contient (Contrôle de gestion) se recalculent à cet instant, pas après un délai deviné.
+    globalThis.dispatchEvent(new Event('tables-refreshed'));
   } catch (error) {
     console.error('Project refresh error:', error);
   }

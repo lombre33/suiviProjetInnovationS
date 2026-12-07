@@ -220,6 +220,52 @@
       assertEqual(nodeOf(renamed, 'Projet Epsilon').programmeGap, null, 'le programme de l\'export est maintenant connu');
     });
 
+    // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
+    const SPELLING_ROWS = () => ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
+
+    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; une fois posé, le dossier dit « renommage prévu »', function () {
+      const model = S().compute(input({ rows: SPELLING_ROWS() }));
+      const alpha = nodeOf(model, 'Projet Alpha');
+      assertDeepEqual([alpha.programmeGap.kind, alpha.programmeGap.e, alpha.programmeGap.g, alpha.programmeGap.programmeId], ['ecriture', 'Fare', 'FARE', 1]);
+      const group = model.programmes.find(item => item.name === 'Fare');
+      assertTrue(group.mismatch, 'le programme est en écart');
+      assertDeepEqual([group.spelling.e, group.spelling.g, group.spelling.planned], ['Fare', 'FARE', false]);
+      assertEqual(model.counts.programmes.spelling, 1);
+      const fix = alpha.fixes.find(item => item.gap === 'programme');
+      assertEqual(fix.tone, 'choice');
+      assertIncludes(fix.label, 'Renommer « FARE » en « Fare »');
+      assertEqual(fix.acts.length, 1, 'un bouton : plus de « à la main »');
+      assertEqual(fix.acts[0].change.to, 'Fare', 'le nom de l\'export tel qu\'il est écrit');
+      assertEqual(group.programmeFix.key, alpha.key, 'le correctif se montre aussi sur la ligne du programme');
+      assertEqual(model.programmes.find(item => item.name === 'FARE').mismatch, false, 'les dossiers dont le programme s\'écrit comme Grist ne sont pas en écart');
+      // Le bouton pose le renommage au brouillon (le nom exact de l'export), le dossier le dit.
+      const replayed = window.ImportWaitingLogic.replay(input({ rows: SPELLING_ROWS() }));
+      const decisions = new Map(), edits = new Map();
+      assertTrue(S().applyAct(fix.acts[0], { decisions, edits, table: replayed.table }), 'renommer FARE comme l\'export');
+      assertEqual(edits.get('rename-programme|1'), 'Fare', 'la casse de l\'export, pas celle de Grist');
+      const renamed = S().compute(input({ rows: SPELLING_ROWS(), draftJson: draftOf(decisions, edits) }));
+      const after = nodeOf(renamed, 'Projet Alpha'), gap = after.programmeGap;
+      if (gap) { assertTrue(gap.planned, 'renommage prévu'); assertEqual(after.fixes.find(item => item.gap === 'programme').tone, 'done'); assertIncludes(after.fixes.find(item => item.gap === 'programme').done, 'Renommage prévu'); }
+    });
+
+    it('jamais de « ≠ » sans explication : tout programme en écart a au moins un dossier avec son écart de programme, chacun avec un constat et un correctif', function () {
+      const rows = SPELLING_ROWS(); // Alpha : écriture ; Beta : programme différent (SAT) ; Epsilon : programme inconnu ; Gamma : sans écart
+      const model = S().compute(input({ rows }));
+      const groups = model.programmes;
+      assertTrue(groups.some(item => item.mismatch) && groups.some(item => !item.mismatch), 'le jeu d\'essai a des programmes en écart et d\'autres non');
+      groups.forEach(group => {
+        const gapped = group.projects.filter(node => node.programmeGap);
+        assertEqual(group.mismatch, !!gapped.length || !group.known, `« ≠ » du programme « ${group.name} » : seulement s'il y a un écart à dire`);
+        gapped.forEach(node => {
+          const fixes = node.fixes.filter(fix => fix.gap === 'programme');
+          assertEqual(fixes.length, 1, `${node.name} : un correctif de programme`);
+          assertTrue(!!fixes[0].label && !!fixes[0].how, `${node.name} : le correctif dit quoi faire`);
+          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'manual' || fixes[0].tone === 'done', `${node.name} : un bouton, ou le geste à la main quand rien n'est possible`);
+        });
+        if (!group.mismatch) assertEqual(gapped.length, 0, `programme « ${group.name} » sans écart : aucun dossier en écart de programme`);
+      });
+    });
+
     it('un correctif qui ne peut pas se poser le dit (faux) sans rien changer', function () {
       const decisions = new Map(), edits = new Map();
       assertEqual(S().applyAct(null, { decisions, edits, table: null }), false);
@@ -716,6 +762,27 @@
       unloadPage();
     });
 
+    it('programme écrit autrement : la ligne du programme porte « ≠ », la pastille « Écriture différente » et le bouton « Renommer » ; le clic pose le renommage au brouillon et la ligne dit « Renommage prévu »', async function () {
+      await loadPage({ Import_Financements: ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row)) });
+      toStructure();
+      const row = pgOf('Fare');
+      assertTrue(!!row, 'le programme « Fare » de l\'export');
+      assertEqual(norm(row.querySelector('.cg-mid').textContent), '≠', 'écart');
+      assertIncludes(norm(row.querySelector('.cg-rc').textContent), 'Écriture différente');
+      assertIncludes(row.querySelector('.cg-pill.is-w').getAttribute('title'), '« FARE » dans Grist, « Fare » dans l\'export');
+      const button = row.querySelector('button.cg-act');
+      assertEqual(norm(button.textContent), 'Renommer en « Fare »');
+      assertEqual(row.getAttribute('aria-expanded'), 'false', 'le programme reste replié');
+      assertEqual(norm(pgOf('FARE').querySelector('.cg-mid').textContent), '✓', 'le programme écrit comme Grist n\'est pas en écart');
+      assertIncludes(norm(pgOf('SAT').querySelector('.cg-rc').textContent), 'Autre programme', 'un « ≠ » dû à l\'écart d\'un projet le dit aussi sur la ligne du programme');
+      assertIncludes(pgOf('SAT').querySelector('.cg-pill.is-w').getAttribute('title'), 'Projet Beta : « FARE » dans Grist');
+      click(button);
+      await waitFor(() => /Renommage prévu/.test(pgOf('Fare') ? pgOf('Fare').textContent : '') || (pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓'), 'renommage posé au brouillon');
+      assertEqual(row.getAttribute('aria-expanded'), 'false', 'le clic sur le bouton ne déplie pas le programme');
+      assertTrue(window.ImportHistoriquePage.state.edits.get('rename-programme|1') === 'Fare', 'brouillon de l\'import : renommer FARE en Fare');
+      unloadPage();
+    });
+
     describe('la ligne d\'import du dossier, prêtée au détail', function () {
       const slotOf = key => byId('cg-stbl').querySelector(`[data-cg-embed="${key}"]`);
       const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
@@ -897,6 +964,37 @@
         writeFromBar();
         await waitFor(() => !!stripOf() && !stripOf().classList.contains('is-error'), 'second écriture');
         assertTrue(/[✓⚠] \d+ projets? écrits?/.test(norm(stripOf().textContent)), 'le second « Écrire » écrit');
+        unloadPage();
+      });
+
+      it('après une écriture réussie depuis la ligne, l\'application relit Grist et la comparaison se recalcule d\'elle-même (manquants, compteurs, bande) : plus besoin de recharger', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        const missing = () => Number(sChip('finMissing').querySelector('b').textContent);
+        const before = missing();
+        assertTrue(before > 0, 'des financements manquent avant l\'écriture (OPE-GAMMA2 est à créer)');
+        // Comme dans l'application : « project-created » relit les tables, puis le dit.
+        let refreshed = 0;
+        const count = () => { refreshed += 1; };
+        // Une relecture lente (plus d'1,5 s : tables nombreuses, réseau) : le recalcul attend la fin de la relecture au lieu de tomber sur les anciennes données.
+        const grist = window.CoreGrist, realLoad = grist.loadAllTables;
+        grist.loadAllTables = async function () { await new Promise(resolve => setTimeout(resolve, 1500)); return realLoad.apply(this, arguments); };
+        window.addEventListener('tables-refreshed', count);
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        try {
+          writeFromBar();
+          await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+          await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
+          await waitFor(() => missing() < before, 'comparaison recalculée sur les données relues', 3000);
+        } finally {
+          window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+          window.removeEventListener('tables-refreshed', count);
+          grist.loadAllTables = realLoad;
+        }
+        assertTrue(missing() < before, 'moins de financements manquants une fois l\'OPE créée : ' + before + ' → ' + missing());
         unloadPage();
       });
 
