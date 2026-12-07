@@ -3,7 +3,7 @@
  * horizontal comme Conventions / Notifications »).
  *
  * Une bande sous l'en-tête, visible seulement sur les pages de la famille Dashboard : Dashboard | Import UB Invest | Contrôle de
- * gestion | OPE (types des lignes OPE, 07/12/2026). L'en-tête reste toujours là (l'onglet « Dashboard » y reste allumé sur toutes ces pages). Les raccourcis Alt+Maj+I et
+ * gestion | OPE (types des lignes OPE, 07/12/2026). L'en-tête reste toujours là (l'onglet « Finance » — ex-« Dashboard » — y reste allumé sur toutes ces pages). Les raccourcis Alt+Maj+I et
  * Alt+Maj+G restent. Les deux pages cachées (ImportHistoriquePage, ControlGestionPage) restent des pages à part : le sous-header ne
  * fait que les ouvrir, comme leurs raccourcis.
  *
@@ -53,7 +53,7 @@
     return copy.outerHTML;
   }
 
-  // Ouvre la page choisie : mêmes appels que les raccourcis clavier (Alt+Maj+I, Alt+Maj+G) et le clic sur l'onglet Dashboard.
+  // Ouvre la page choisie : mêmes appels que les raccourcis clavier (Alt+Maj+I, Alt+Maj+G) et le clic sur l'onglet Finance (id btn-dashboard).
   // Déjà sur cette page : rien (l'import et le contrôle relisent leurs données à l'ouverture, inutile de les relancer).
   function go(key) {
     if (!VIEW_OF_KEY[key] || visibleView() === VIEW_OF_KEY[key]) return false;
