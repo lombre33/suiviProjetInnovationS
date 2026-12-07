@@ -323,7 +323,7 @@
   // Ce que le côté UB Invest additionne pour une OPE : sa part dans ce dossier + celle de chaque autre dossier qui cite le même N° OPE (Grist porte le total de la ligne).
   const othersText = others => others.slice(0, 2).map(part => `${eur(part.att)} (${part.name})`).join(' + ') + (others.length > 2 ? ` + ${others.length - 2} autre${others.length > 3 ? 's' : ''}` : '');
   const ubSide = item => (item.others && item.others.length ? `${eur(item.e)} dans UB Invest : ${eur(item.part)} (ce dossier) + ${othersText(item.others)}` : `${eur(item.e)} dans UB Invest`);
-  const valuesTitle = node => [node.nameGap ? `Nom : « ${node.nameGap.g} » dans Grist, « ${node.nameGap.e} » dans UB Invest` : ''].concat(node.amountGaps.map(item => `${item.code} : ${eur(item.g)} dans Grist, ${ubSide(item)}`)).filter(Boolean).join('\n');
+  const valuesTitle = node => [node.nameGap ? `Acronyme : « ${node.nameGap.g} » dans Grist, « ${node.nameGap.e} » dans UB Invest${node.nameGap.identical.length ? ` (même acronyme que ${node.nameGap.identical.map(item => item.label).slice(0, 3).join(', ')}…)` : ''}` : ''].concat(node.amountGaps.map(item => `${item.code} : ${eur(item.g)} dans Grist, ${ubSide(item)}`)).filter(Boolean).join('\n');
   function sBadgesHtml(node) {
     const badges = [];
     const dupId = dupFirst(dupIdsOfNode(node));
@@ -334,7 +334,7 @@
     const view = SC().programmeGapView(node);
     if (view) badges.push(`<span class="cg-pill is-w" title="${esc(view.title)}">${esc(view.pill)}</span>`);
     // Nom ou montant différent (jamais un ✓ « conforme » : Antoine, 07/12/2026) : une seule pastille, le détail dit lequel.
-    if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Nom et montant' : (node.nameGap ? 'Nom différent' : 'Montant différent')}</span>`);
+    if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Acronyme et montant' : (node.nameGap ? (node.nameGap.identical.length ? 'Acronyme identique' : 'Acronyme différent') : 'Montant différent')}</span>`);
     const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
     if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents du Dashboard">${plural(missing, 'manquant', 'manquants')}</span>`);
@@ -398,7 +398,9 @@
     else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
     const gapView = SC().programmeGapView(node);
     if (gapView) why.push({ tone: 'warn', gap: 'programme', html: `<b>${esc(gapView.scale)}</b> : ${esc(gapView.why)}` });
-    if (node.nameGap) why.push({ tone: 'warn', gap: 'nom', html: `<b>Nom différent</b> : « ${esc(node.nameGap.g)} » dans Grist, « ${esc(node.nameGap.e)} » dans UB Invest.` });
+    if (node.nameGap) why.push({ tone: 'warn', gap: 'nom', html: node.nameGap.identical.length
+      ? `<b>Acronyme identique, à distinguer</b> : « ${esc(node.nameGap.g)} » est aussi l'acronyme de ${node.nameGap.identical.length} autre${node.nameGap.identical.length > 1 ? 's' : ''} projet${node.nameGap.identical.length > 1 ? 's' : ''} de Grist ; UB Invest dit « ${esc(node.nameGap.e)} ».`
+      : `<b>Acronyme différent</b> : « ${esc(node.nameGap.g)} » dans Grist, « ${esc(node.nameGap.e)} » dans UB Invest.` });
     node.amountGaps.forEach(item => why.push({ tone: 'warn', gap: 'montant', code: item.code, html: `<b>${esc(item.code)}</b> : montant attribué ${esc(eur(item.g))} dans Grist, ${esc(ubSide(item))}${item.shared ? ` (OPE partagée par ${item.others.length + 1} dossiers : Grist porte le total)` : ''}.` }));
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}` });

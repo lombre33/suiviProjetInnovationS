@@ -563,7 +563,7 @@
     const notes = [];
     if (state.expensesState === 'loading' || state.expensesState === 'idle') notes.push('Chargement des dépenses…');
     if (state.expensesState === 'error') notes.push(expensesErrorNote());
-    if (m.outOfRange) notes.push(`${m.outOfRange.count} dépense${m.outOfRange.count > 1 ? 's' : ''} d'un exercice hors 2023-2026 (${esc(L.eur(m.outOfRange[m.measure]))} ${m.measure}) non comptée${m.outOfRange.count > 1 ? 's' : ''}.`);
+    if (m.outOfRange) notes.push(`${m.outOfRange.count} dépense${m.outOfRange.count > 1 ? 's' : ''} d'un exercice hors ${L.YEARS[0]}-${L.YEARS[L.YEARS.length - 1]} (${esc(L.eur(m.outOfRange[m.measure]))} ${m.measure}) non comptée${m.outOfRange.count > 1 ? 's' : ''}.`);
     if (m.bailleur.hidden && !m.bailleur.idex) notes.push(`${m.bailleur.hidden} projet${m.bailleur.hidden > 1 ? 's' : ''} dont toutes les OPE sont Idex ${m.bailleur.hidden > 1 ? 'ne sont pas comptés' : 'n\'est pas compté'} (puce « Idex » du bandeau pour ${m.bailleur.hidden > 1 ? 'les' : 'le'} voir).`);
     const gaps = m.gapCount;
     if (gaps && (gaps.gap || gaps.nodetail)) {
@@ -576,10 +576,17 @@
   }
 
   // Ligne « Total » en tête de liste : les totaux restent visibles quand les graphiques sont repliés (c'est l'état par défaut).
+  // « Sans année » décochée (Antoine, 07/12/2026 : « en désactivant sans année je n'ai plus de consommé ») : ce qui sort du total est dit sur la ligne Total, jamais un 0 muet ; un clic recoche la puce.
+  function hiddenNoYearHtml(m) {
+    const hidden = m.hiddenNoYear;
+    if (!hidden) return '';
+    const parts = [hidden.cons > 0 ? `${L.eur(hidden.cons)} de consommé ${m.measure} (cumulé, non daté)` : '', hidden.att > 0 ? `${L.eur(hidden.att)} d'attribué non réparti par année` : ''].filter(Boolean);
+    return `<button type="button" class="db-nyhidden" data-db-year="${L.NO_YEAR}" title="${esc(`« Sans année » est décochée : ${parts.join(' et ')} ne sont pas comptés dans ce total. Un clic la recoche.`)}">Sans année masquée</button>`;
+  }
   function totalHtml(m) {
     const k = m.kpi;
     return `<div class="db-row db-totalrow" title="${esc(`Reste à consommer : ${L.eur(k.reste)}`)}"><span class="db-name"><span class="db-pn">Total</span><span class="db-tag">${m.count} projet${m.count > 1 ? 's' : ''}</span></span>` +
-      `<span class="db-st"></span><span class="db-lim"></span><span class="db-pr">${progressHtml(k.cons, k.att, k.pct, k.over)}</span>` +
+      `<span class="db-st">${hiddenNoYearHtml(m)}</span><span class="db-lim"></span><span class="db-pr">${progressHtml(k.cons, k.att, k.pct, k.over)}</span>` +
       `<span class="db-att"><b id="db-total-att">${esc(L.eur(k.att))}</b></span><span class="db-cons${k.over ? ' is-over' : ''}"><b id="db-total-cons">${esc(L.eur(k.cons))}</b></span></div>`;
   }
   function listHtml(m) {
@@ -601,7 +608,10 @@
   // Bandeau : années, listes à cases, mesure, bouton des graphiques.
   function renderBand(m) {
     const years = $('db-years');
-    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${year === L.NO_YEAR ? ' title="Attribué en dehors de 2023-2026 (par exemple 2022, souvent d\'un autre financeur : voir la pastille « financeurs » de l\'OPE) ou après 2026, et consommé non rattaché à une année : le total de la ligne OPE, cumulé depuis l\'origine"' : ''}>${esc(L.yearLabel(year))}</button>`).join('');
+    const yearHint = year => (year === L.NO_YEAR
+      ? ' title="Montants qu\'UB Invest ne rattache à aucune année : le consommé cumulé de la ligne OPE (l\'export ne le donne pas par année ; le détail de l\'import BO le date) et l\'attribué non réparti entre les années. Décochée : ces montants ne sont plus comptés (une note le dit)."'
+      : (L.FUTURE_YEARS.includes(year) ? ' title="Année à venir du programme (jusqu\'en 2030) : décochée tant qu\'on ne la coche pas"' : ''));
+    if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${yearHint(year)}>${esc(L.yearLabel(year))}</button>`).join('');
     const bailleurs = $('db-bailleurs');
     if (bailleurs) {
       const b = m.bailleur;
@@ -1047,7 +1057,7 @@
       setAlertsOpen(false);
       if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'budget' });
     } else if (target.dataset.dbYear !== undefined) {
-      state.years = L.toggleYear(state, Number(target.dataset.dbYear), model.years);
+      state.years = L.toggleYear(state, Number(target.dataset.dbYear), model.years, model.defaultYears);
       render(); persist();
     } else if (target.dataset.dbMeasure !== undefined) {
       state.measure = target.dataset.dbMeasure; render(); persist();

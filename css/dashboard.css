@@ -6,6 +6,8 @@
 .db-filters .db-years, .db-filters .db-measure { display:flex; gap:2px; flex:none; align-items:center; height:36px; padding:3px; border-radius:999px; background:var(--surface-sunken); }
 .db-year, .db-mbtn { appearance:none; border:0; background:transparent; height:30px; padding:0 10px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .db-year:hover, .db-mbtn:hover { color:var(--text); }
+/* Dix puces (2022 à 2030 + « Sans année ») dans la même place qu'avant : un peu plus serrées, la hauteur du bandeau ne change pas (Antoine 07/12 : « prévoir les années manquantes »). */
+#db-years .db-year { padding:0 7px; font-size:12px; }
 .db-year.is-on { background:var(--accent); color:#fff; }
 .db-mbtn { padding:0 11px; }
 .db-mbtn.is-on { background:var(--surface); color:var(--text); box-shadow:var(--shadow-card); }
@@ -343,3 +345,7 @@
 /* Arrivée depuis le triangle « À régler » : la ligne du projet dans l'import s'allume un instant (les cellules, la ligne n'a pas de fond propre). */
 .ih-tr.db-flash > td { animation: db-row-flash 2.6s ease-out; }
 @keyframes db-row-flash { 0%, 55% { box-shadow: inset 0 3px 0 var(--warning), inset 0 -3px 0 var(--warning); } 100% { box-shadow: inset 0 3px 0 transparent, inset 0 -3px 0 transparent; } }
+
+/* « Sans année » décochée : ce qui sort du total est dit sur la ligne Total (orange = souci), un clic recoche la puce. */
+.db-nyhidden { appearance:none; height:22px; padding:0 9px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--warning); font:inherit; font-size:11px; font-weight:700; cursor:pointer; white-space:nowrap; }
+.db-nyhidden:hover { border-color:var(--warning); }
