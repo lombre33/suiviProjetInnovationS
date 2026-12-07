@@ -32,6 +32,7 @@ async function main() {
   // (or CoreGrist.ready()/loadAllTables()) explicitly.
   await loadScript('../js/core/utils.js');
   await loadScript('../js/core/project-opes.js');
+  await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
@@ -221,6 +222,8 @@ async function main() {
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-ope-types.js');
+  await loadScript('suite-ope-reversement.js');
+  await loadScript('suite-project-modal-reversement.js');
   await loadScript('suite-nav-history.js');
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');

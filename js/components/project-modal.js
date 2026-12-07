@@ -264,6 +264,7 @@
         input.value = '';
         renderChips();
         list.classList.add('cp-hidden');
+        wrap.dispatchEvent(new CustomEvent('cp-ids-change')); // l'affectation partenaire ↔ OPE se recalcule (liste des partenaires de la convention)
       });
     };
 
@@ -276,6 +277,7 @@
         ids.splice(ids.indexOf(Number(b.dataset.remove)), 1);
         renderChips();
         render();
+        wrap.dispatchEvent(new CustomEvent('cp-ids-change'));
       });
     };
 
@@ -747,6 +749,15 @@
       card.refresh = () => { refreshInstalleChez(card); refreshOpeHeader(el); };
       card.ref.input._cpRefSync = () => { baseRefSync(); card.refresh(); };
 
+      // Reversement (demande d'Antoine du 07/12/2026) : sous « Installée chez », une ligne dit à qui cette OPE est reversée et quelle part de son montant ; seulement quand la convention
+      // de reversement est cochée (js/core/ope-reversement.js ; le bandeau se recalcule dans refreshReversement). `card.partners` : établissements de la convention affectés à cette OPE,
+      // enregistrés dans la colonne Partenaire_s_reversement_OPE du rang.
+      card.partners = [];
+      card.reverse = document.createElement('div');
+      card.reverse.className = 'cp-full cp-rv-slot';
+      card.reverse.hidden = true;
+      grid.appendChild(card.reverse);
+
       // Action ligne OPE (puces) : obligatoire pour l'OPE 1 seulement.
       const actionWrap = document.createElement('div');
       actionWrap.className = 'cp-field cp-full';
@@ -904,7 +915,7 @@
       global.CoreOpes.NATURES.forEach(n => {
         amounts[n.key] = global.CoreOpes.YEARS.map(year => normaliseBudgetValue(card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`)?.value));
       });
-      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, open: card.open };
+      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, open: card.open, partners: card.partners.slice() };
     }
     function applyCardState(card, state) {
       card.ref.input.dataset.id = state.ligneIds[0] ? String(state.ligneIds[0]) : '';
@@ -913,6 +924,7 @@
       card.setAction(state.action);
       card.setBailleur(state.bailleur);
       card.comment.value = state.comment;
+      card.partners = (state.partners || []).slice();
       global.CoreOpes.NATURES.forEach(n => global.CoreOpes.YEARS.forEach((year, yi) => {
         const input = card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`);
         if (input) input.value = String(state.amounts[n.key][yi]);
@@ -1034,6 +1046,13 @@
     const p1 = p1Wrap.querySelector('input'), p2 = p2Wrap.querySelector('input');
     p1.oninput = () => { m._conventionPartner1Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
     p2.oninput = () => { m._conventionPartner2Manual = true; syncConventionAmounts(m); checkConvention7030(m); refreshProjectTotals(m); };
+    // Sous chaque montant : les OPE du partenaire (reversement par OPE, 07/12/2026). Vide et caché avec une seule OPE ; rempli par refreshReversement.
+    m._assignSlots = [p1Wrap, p2Wrap].map(wrap => { const slot = document.createElement('div'); slot.className = 'cp-assign'; slot.hidden = true; wrap.appendChild(slot); return slot; });
+    // Un partenaire retiré de la convention ne garde aucune OPE ; un partenaire ajouté est à affecter.
+    refs.Partenaire_s_convention_reversement.wrap.addEventListener('cp-ids-change', () => {
+      refs._opes.forEach(card => { card.partners = card.partners.filter(id => refs.Partenaire_s_convention_reversement.ids.includes(id)); });
+      refreshReversement(m);
+    });
 
     // Onglets + indicateur d'étape (points, cf. maquette).
     const tabButtons = {};
@@ -1175,6 +1194,101 @@
     chip.classList.toggle('warn', action === 'à determiner');
   }
 
+  // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+  // Reversement par OPE (demande d'Antoine du 07/12/2026). Deux endroits, un seul état (`card.partners` de chaque carte OPE, enregistré dans Partenaire_s_reversement_OPE[_n]) :
+  //  - sous « Installée chez » de chaque OPE : à qui elle est reversée et quelle part de son montant (bandeau, seulement quand la convention est cochée) ;
+  //  - dans l'onglet Convention, sous chaque montant de partenaire : quelles OPE lui reviennent (seulement dès deux OPE ; avec une seule, c'est implicite).
+  // Le % n'est jamais saisi : js/core/ope-reversement.js le calcule (montant du partenaire ÷ total de l'OPE).
+  const etablissementOf = id => rows('Etablissements').find(row => Number(row.id) === Number(id));
+  const etablissementName = id => label(etablissementOf(id), ['Acronyme', 'Nom_complet']) || `#${id}`;
+  const etablissementFull = id => label(etablissementOf(id), ['Nom_complet', 'Acronyme']) || `#${id}`;
+
+  function reversementInputs(m) {
+    const refs = m._refs, RV = global.OpeReversement;
+    const partnerIds = refs.Partenaire_s_convention_reversement.ids.slice();
+    const amountOf = index => (index < 2 ? Number(m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`)?.value) || 0 : 0);
+    const partners = partnerIds.map((id, index) => ({ id, amount: amountOf(index) }));
+    const cards = refs._opes.map(card => {
+      const values = nature => [...card.el.querySelectorAll(`[data-fin][data-nature="${nature}"]`)].reduce((sum, input) => sum + normaliseBudgetValue(input.value), 0);
+      const fonct = values('F');
+      return { rank: card.rank, total: fonct + values('I') + values('P'), fonct, partnerIds: card.partners.filter(id => partnerIds.includes(id)) };
+    });
+    return { on: !!m.querySelector('#cp-Convention_de_reversement')?.checked, partnerIds, partners, cards, state: RV.compute(cards, partners) };
+  }
+
+  function reversementStrip(m, card, row, st) {
+    const RV = global.OpeReversement;
+    const slot = card.reverse;
+    slot.textContent = '';
+    slot.className = 'cp-full cp-rv-slot';
+    slot.hidden = !st.on;
+    if (!st.on) return;
+    const go = (what, word) => `<button type="button" class="cp-rv-go" data-rv-go="${what}">${esc(word)}</button>`;
+    const lead = '<span class="cp-rv-label">Reversée à</span>';
+    let html, issue = false;
+    if (!st.partners.length) { issue = true; html = `${lead}<span>Aucun partenaire</span>${go('partners', 'Choisir')}`; }
+    else if (!row.items.length) {
+      if (st.state.unassigned.length) { issue = true; html = `${lead}<span>Partenaire à affecter</span>${go('assign', 'Affecter')}`; }
+      else html = `${lead}<span class="cp-rv-none">Rien reversé depuis cette OPE</span><span class="cp-rv-pct">${esc(RV.formatPercent(0))}</span>`;
+    } else {
+      issue = row.percent != null && row.percent > 1.0005;
+      const chips = row.items.map(item => `<span class="cp-rv-chip" title="${esc(etablissementFull(item.id))}${item.shared ? ' · réparti au prorata entre plusieurs OPE' : ''}">${esc(etablissementName(item.id))} <small>${item.shared ? '≈ ' : ''}${esc(eur(item.amount))}</small></span>`).join('');
+      html = `${lead}${chips}<span class="cp-rv-pct">${esc(RV.formatPercent(row.percent))}<small>${issue ? 'dépasse l’OPE' : 'reversé'}</small></span>`;
+    }
+    slot.className = `cp-full cp-rv-slot cp-rv${issue ? ' is-issue' : ''}`;
+    slot.dataset.rv = String(card.rank);
+    slot.innerHTML = html;
+    withHelp(slot.querySelector('.cp-rv-label'), RV.column(1), RV.HELP); // la Description de la colonne de l'OPE 1 sert à toutes
+    slot.querySelectorAll('[data-rv-go]').forEach(button => { button.onclick = () => goToConvention(m, button.dataset.rvGo); });
+  }
+  // « Affecter » / « Choisir » : l'onglet Convention, avec le champ concerné mis en évidence un instant.
+  function goToConvention(m, what) {
+    m._setActiveTab('conventions');
+    const target = what === 'partners' ? m.querySelector('[data-ref-chips="Partenaire_s_convention_reversement"]') : m.querySelector('.cp-assign.is-issue');
+    if (!target) return;
+    target.classList.remove('cp-flash'); void target.offsetWidth; target.classList.add('cp-flash');
+    if (what === 'partners') { const input = m.querySelector('[data-ref="Partenaire_s_convention_reversement"]'); if (input) input.focus({ preventScroll: true }); }
+    if (target.scrollIntoView) target.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Onglet Convention : le nom du partenaire dans le libellé de son montant (la position 1 / 2 ne le disait pas) et, dès deux OPE, les OPE qui lui reviennent.
+  function reversementAssignments(m, st) {
+    const slots = m._assignSlots || [];
+    slots.forEach((slot, index) => {
+      const id = st.partnerIds[index];
+      const labelEl = m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`)?.closest('.cp-field')?.querySelector('label');
+      if (labelEl) labelEl.textContent = `Montant partenaire ${index + 1}${id ? ` · ${etablissementName(id)}` : ''}`;
+      slot.textContent = '';
+      slot.className = 'cp-assign';
+      const cards = m._refs._opes;
+      slot.hidden = !id || cards.length < 2;
+      if (slot.hidden) return;
+      const missing = st.state.unassigned.includes(id);
+      slot.className = `cp-assign${missing ? ' is-issue' : ''}`;
+      slot.dataset.assign = String(id);
+      slot.innerHTML = `<span class="cp-assign-label">OPE concernée(s)${missing ? '<b>À affecter</b>' : ''}</span><div class="cp-chip-row" role="group" aria-label="OPE de ${esc(etablissementName(id))}">` +
+        cards.map(card => {
+          const on = card.partners.includes(id), input = card.ref.input;
+          return `<button type="button" class="cp-chip${on ? ' active' : ''}" style="--c:var(--ope-${card.rank})" aria-pressed="${on}" data-assign-rank="${card.rank}" title="${esc(input.dataset.id ? input.value : 'Ligne OPE à choisir')}"><i></i>OPE ${card.rank}</button>`;
+        }).join('') + '</div>';
+      withHelp(slot.querySelector('.cp-assign-label'), global.OpeReversement.column(1), global.OpeReversement.HELP);
+      slot.querySelectorAll('[data-assign-rank]').forEach(button => {
+        button.onclick = () => {
+          const card = cards.find(c => c.rank === Number(button.dataset.assignRank));
+          card.partners = card.partners.includes(id) ? card.partners.filter(x => x !== id) : card.partners.concat(id);
+          refreshReversement(m);
+        };
+      });
+    });
+  }
+
+  function refreshReversement(m) {
+    if (!m._refs || !m._refs._opes || !global.OpeReversement) return;
+    const st = reversementInputs(m);
+    m._refs._opes.forEach((card, index) => reversementStrip(m, card, st.state.rows[index], st));
+    reversementAssignments(m, st);
+  }
+
   // Tout ce que le projet montre de ses montants : totaux de chaque OPE, bandeau du prévisionnel, pastille de l'onglet et, dès
   // deux OPE, le bloc « Total croisé du projet » (barre, légende, tableau par nature ou par OPE, contrôle de la convention).
   function refreshProjectTotals(m) {
@@ -1193,6 +1307,7 @@
     });
     const combined = CoreOpes.combine(opes);
     const count = cards.length;
+    refreshReversement(m);
 
     const summary = m.querySelector('[data-fin-summary]');
     if (summary) summary.textContent = eur(combined.grand);
@@ -1492,6 +1607,8 @@
       card.setBailleur(ope.bailleur);
       card.comment.value = ope.comment;
     }
+    // Partenaires de la convention affectés à chaque OPE (colonnes Partenaire_s_reversement_OPE, _2…) : absentes = personne ; réinitialisés à chaque ouverture.
+    refs._opes.forEach(card => { card.partners = global.OpeReversement ? global.OpeReversement.read(record, card.rank) : []; });
 
     const conventionEnabled = valueOf(record, ['Convention_de_reversement']);
     const conventionCheck = m.querySelector('#cp-Convention_de_reversement');
@@ -1580,6 +1697,14 @@
         });
       }
     }
+    // Reversement par OPE (07/12/2026) : les partenaires de la convention affectés à chaque OPE (liste de références vers Établissements), seulement ceux qui sont encore dans la convention
+    // et jamais dans une colonne que Grist ne connaît pas (il refuserait tout l'enregistrement) ; une OPE retirée n'a plus de partenaire.
+    if (global.OpeReversement) {
+      const RV = global.OpeReversement, known = projectColumns(m._projectRecord), convention = refs.Partenaire_s_convention_reversement.ids;
+      // Convention décochée : les affectations déjà enregistrées restent telles quelles (comme la liste des partenaires), rien n'est écrit ni créé de plus.
+      if (m.querySelector('#cp-Convention_de_reversement').checked) refs._opes.slice(0, saved).forEach(card => { if (known.has(RV.column(card.rank))) fields[RV.column(card.rank)] = ['L', ...card.partners.filter(id => convention.includes(id))]; });
+      if (m.dataset.mode === 'edit') for (let rank = saved + 1; rank <= global.CoreOpes.MAX; rank += 1) if (known.has(RV.column(rank))) fields[RV.column(rank)] = ['L'];
+    }
     Object.assign(fields, refs._cofin.collect());
     return fields;
   }
@@ -1603,6 +1728,24 @@
       if (bailleurWarned) return;
       bailleurWarned = true;
       if (global.CoreUtils && global.CoreUtils.toastFailure) global.CoreUtils.toastFailure(error, 'Colonne Bailleur non créée : le bailleur n\'est pas enregistré', { what: 'création de la colonne Bailleur dans Projets', table: 'Projets' });
+    }
+  }
+
+  // Colonnes Partenaire_s_reversement_OPE[_n] (liste de références vers Établissements, colonne affichée Acronyme, bulle d'aide) : créées par le widget au premier enregistrement qui affecte
+  // un partenaire à une OPE, jamais pour un projet sans affectation. Au mieux, comme le Bailleur : sans droit de structure l'enregistrement continue, l'affectation n'est simplement pas
+  // enregistrée (collectFields n'écrit que les colonnes connues) ; l'utilisateur en est prévenu une fois par session.
+  let reversementWarned = false;
+  async function ensureReversementColumns(m, refs, upTo) {
+    const RV = global.OpeReversement;
+    if (!RV || !m.querySelector('#cp-Convention_de_reversement').checked || !refs._opes.slice(0, upTo).some(card => card.partners.length)) return;
+    const missing = RV.missingColumns(projectColumns(m._projectRecord), upTo, col => global.CoreGrist?.getColumnDescription?.('Projets', col) || '');
+    if (!missing.length || !global.CoreGrist || typeof global.CoreGrist.ensureColumns !== 'function') return;
+    try {
+      await global.CoreGrist.ensureColumns('Projets', missing);
+    } catch (error) {
+      if (reversementWarned) return;
+      reversementWarned = true;
+      if (global.CoreUtils && global.CoreUtils.toastFailure) global.CoreUtils.toastFailure(error, 'Colonnes « Partenaire(s) du reversement » non créées : les OPE des partenaires ne sont pas enregistrées', { what: 'création des colonnes Partenaire_s_reversement_OPE dans Projets', table: 'Projets' });
     }
   }
 
@@ -1760,6 +1903,7 @@
       // plusieurs OPE ; au mieux (un refus ne bloque jamais l'enregistrement), une seule vérification par session.
       if (global.CoreOpeTotals) await global.CoreOpeTotals.adaptAndNotify(opeCount);
       await ensureBailleurColumn(m);
+      await ensureReversementColumns(m, refs, opeCount);
       const fields = collectFields(m, refs);
       if (mode === 'edit') await updateRecord('Projets', record.id, fields);
       else await addRecord('Projets', fields);
