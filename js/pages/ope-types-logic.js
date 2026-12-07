@@ -21,6 +21,11 @@
  * le projet (prolongation_DateCTOInitial, à défaut Instance_ratache_date ; le plus ancien des projets qui portent la ligne) ; l'OUVERTURE de l'OPE dans UB Invest (`Lignes_OPE.Date_ouverture_OPE`,
  * écrite par l'import ; à défaut `Date début` du dernier export) ne vient qu'en complément. La FIN est celle de l'OPE : `Lignes_OPE.Date_fin_OPE` (écrite par l'import), à défaut celle du dernier
  * export. Jamais `Date_limite_financement`.
+ *
+ * Colonnes de la page (07/12/2026, maquette validée par Antoine) : Programme (le ou les programmes des projets qui portent la ligne, `Programmes.Programme`), Financeur (même règle que le
+ * Dashboard : `Lignes_OPE.Bailleur` → InnovationS ou Idex, `DashboardLogic.bailleurClass`), montants (attribué `Montant_attribue`, consommé CP `totalCPConsomme`, AE `Consomme_AE`) et suppression :
+ *  - une ligne est « utilisée » (jamais supprimée d'ici) quand elle porte un montant attribué ou consommé, des dépenses détaillées (Depenses_OPE) ou qu'elle figure dans l'export UB Invest ;
+ *  - une ligne est « vide » quand elle n'a ni N° OPE ni aucun usage : c'est la ligne que la fenêtre de création de projet crée par défaut. Une ligne vide n'a pas de type deviné.
  */
 (function (global) {
   'use strict';
@@ -34,6 +39,7 @@
   const isIngenierie = row => /^ingenierie/.test(fold(row && row.Type_projet));
   const isDerived = row => (global.CoreProjectType ? global.CoreProjectType.isDerived(row && row.Type_projet) : /^(reattribution|prolongation)$/.test(fold(row && row.Type_projet)));
   const nameOf = row => text(row && (row.Acronyme || row.Projet)) || `#${row && row.id}`;
+  const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const tagOf = (row, pool) => (global.CoreProjectType ? global.CoreProjectType.tagOf(row, pool) : '');
 
   // L'identifiant de la « famille » de chaque projet : le projet d'origine (Projet_Parent_le_cas_echeant_, de proche en proche), et, pour une ligne de prolongation / réattribution
@@ -91,6 +97,23 @@
     return RH_WORDS.test(fold(ligne.N_OPE_LibelleOperation)) ? 'Libellé RH' : '';
   }
 
+  // Nombre de dépenses détaillées (Depenses_OPE, import BO) par OPE : une ligne qui en porte ne se supprime pas.
+  function expenseCounts(depenses) {
+    const opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
+    const byOpe = new Map();
+    (depenses || []).forEach(row => { const key = opeKey(row.Code_operation); if (key) byOpe.set(key, (byOpe.get(key) || 0) + 1); });
+    return byOpe;
+  }
+  // Pourquoi une ligne ne se supprime pas : [] quand elle ne sert à rien d'autre. Chaque motif est un fait (le montant est mis en forme par la page).
+  function usesOf(item) {
+    const out = [];
+    if (item.att > 0) out.push({ kind: 'attribue', amount: item.att });
+    if (item.cp > 0 || item.ae > 0) out.push({ kind: 'consomme', cp: item.cp, ae: item.ae });
+    if (item.expenses > 0) out.push({ kind: 'depenses', count: item.expenses });
+    if (item.exported) out.push({ kind: 'export' });
+    return out;
+  }
+
   // Le type deviné d'une ligne : { type, sure, why } ('' sans devinette). `rh` : l'indice de personnel de la ligne ('' sans indice).
   function guessFor({ ligne, families, projects, rh = '' }) {
     const n = families.size;
@@ -108,8 +131,14 @@
 
   // lignes : Lignes_OPE ; projets : Projets ; structures : Structures ; depenses : Depenses_OPE (indice de personnel) ; exportDates : Map(code OPE normalisé → { start, end }) lue dans l'export UB Invest
   // (DashboardLogic.opeDatesSplit), ou null.
-  function compute({ lignes = [], projets = [], structures = [], depenses = [], exportDates = null } = {}) {
+  // programmes : Programmes (nom du programme d'un projet) ; grandsProgrammes : Grands_Programmes (nom du bailleur de `Lignes_OPE.Bailleur`, une liste de références) ; exportKeys : Set des N° OPE
+  // (normalisés) présents dans l'export UB Invest, ou null.
+  function compute({ lignes = [], projets = [], structures = [], depenses = [], exportDates = null, programmes = [], grandsProgrammes = [], exportKeys = null } = {}) {
     const shares = personnelShares(depenses);
+    const expenses = expenseCounts(depenses);
+    const programmeById = new Map((programmes || []).map(row => [Number(row.id), text(row.Programme)]));
+    const DL = global.DashboardLogic;
+    const named = DL && DL.withBailleurNames ? DL.withBailleurNames(lignes, grandsProgrammes) : lignes;
     const CoreOpes = global.CoreOpes;
     const family = familiesOf(projets);
     const projectsOf = new Map();
@@ -119,12 +148,17 @@
     });
     const structureById = new Map(structures.map(row => [Number(row.id), row]));
     const opeKey = code => (global.DashboardLogic ? global.DashboardLogic.opeKey(code) : text(code).toUpperCase());
-    const rows = lignes.map(ligne => {
+    const rows = lignes.map((ligne, at) => {
       const projects = projectsOf.get(Number(ligne.id)) || [];
       const families = new Set(projects.map(row => family.get(Number(row.id))));
       const type = typeOf(ligne.Type_ligne_OPE);
-      const guess = type ? { type: '', sure: false, why: '' } : guessFor({ ligne, families, projects, rh: personnelSignal(ligne, shares) });
       const code = text(ligne.N_OPE);
+      const used = { att: num(ligne.Montant_attribue), cp: num(ligne.totalCPConsomme), ae: num(ligne.Consomme_AE), expenses: (code && expenses.get(opeKey(code))) || 0, exported: !!(code && exportKeys && exportKeys.has(opeKey(code))) };
+      const uses = usesOf(used);
+      const empty = !code && !uses.length;
+      const guess = type || empty ? { type: '', sure: false, why: '' } : guessFor({ ligne, families, projects, rh: personnelSignal(ligne, shares) });
+      const programmesOf = Array.from(new Set(projects.map(row => programmeById.get(refId(row.Programme))).filter(Boolean)));
+      const financeur = DL && DL.bailleurClass ? DL.bailleurClass(DL.bailleurFromLines([named[at]])) : 'inn';
       const structure = structureById.get(refId(ligne.installe_chez));
       const instance = projects.map(instanceStart).filter(item => item.iso);
       const decided = instance.filter(item => item.from === 'instance');
@@ -134,7 +168,7 @@
       const exported = (exportDates && code && exportDates.get(opeKey(code))) || { start: '', end: '' };
       const written = isoOf(ligne.Date_fin_OPE);
       return {
-        id: Number(ligne.id), code, where: structure ? text(structure.Acronyme || structure.Nom_Complet) : '',
+        id: Number(ligne.id), code, where: structure ? text(structure.Acronyme || structure.Nom_Complet) : '', programmes: programmesOf, financeur, att: used.att, cp: used.cp, ae: used.ae, uses, empty,
         type, guess: guess.type, sure: guess.sure, why: type ? '' : guess.why, unsure: !type && !!guess.why && !guess.sure,
         families: families.size, projects: projects.map(row => ({ id: Number(row.id), name: nameOf(row), kind: tagOf(row, projets), derived: isDerived(row) })),
         start: { iso: start, from: startFrom }, created: isoOf(ligne.Date_ouverture_OPE) || exported.start || '',
@@ -151,5 +185,5 @@
     return counts;
   }
 
-  global.OpeTypesLogic = { TYPES, compute, countsOf, guessFor, instanceStart, familiesOf };
+  global.OpeTypesLogic = { TYPES, compute, countsOf, guessFor, instanceStart, familiesOf, usesOf };
 }(window));
