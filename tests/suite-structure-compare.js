@@ -1326,12 +1326,59 @@
     // 07/12/2026 (Antoine : « elle reste de la même couleur que le reste de la ligne ») : la colonne du milieu (✓ / ✕ / ≠) n'a AUCUN fond propre ; elle prend celui de sa ligne (blanc sur une ligne blanche, gris sur la ligne de programme, gris sur un détail).
     // 07/12/2026 (Antoine : « la couleur d'une ligne en survol est la même que celle des lignes de programme, c'est confusant ») : le survol (et la ligne dépliée) est une teinte plus claire que le gris des lignes de programme et des détails,
     // jamais la même, et pas blanc non plus (on le voit). Le survol ne se simule pas : on lit la règle de la feuille et on mesure la couleur qu'elle donne.
+    // 07/12/2026 (Antoine : « les programmes il me faudrait qu'ils ressortent, plus gros ou autre, pour bien identifier programme ou projet d'un coup d'œil » ; « renforcé quand il est déplié » ; « une micro indentation, la navigation
+    // n'est pas super claire quand on a les yeux fatigués ») : le programme est plus gros et plus gras que ses projets, avec un filet au-dessus ; déplié, il est plus appuyé et un filet à gauche court le long de ses projets ; programme,
+    // projet, détail sont de plus en plus indentés des deux côtés ; les colonnes de montants restent alignées d'une ligne à l'autre.
+    it('programme, projet, détail : le programme ressort (taille, graisse, filet), le déplié est plus appuyé et son filet court le long de ses projets, trois niveaux d\'indentation, montants alignés', async function () {
+      await withLayout1100(async () => {
+        await loadPage(kicTables());
+        toStructureOpen();
+        click(srow('projet kic'));
+        const table = byId('cg-stbl').querySelector('table.cg-split'), style = el => getComputedStyle(el);
+        const prog = table.querySelector('tr.cg-prog'), project = table.querySelector('tr.cg-main'), detail = table.querySelector('tr.cg-sd:not(.cg-sw)');
+        assertTrue(!!prog && !!project && !!detail, 'garde-fou : un programme, un projet et un détail sont à l\'écran');
+        const progName = prog.querySelector('td.cg-lc b'), projectName = project.querySelector('td.cg-proj.cg-lc b');
+        assertTrue(parseFloat(style(progName).fontSize) >= parseFloat(style(projectName).fontSize) + 1, `nom du programme plus gros : ${style(progName).fontSize} / ${style(projectName).fontSize}`);
+        assertTrue(Number(style(progName).fontWeight) > Number(style(projectName).fontWeight), `et plus gras : ${style(progName).fontWeight} / ${style(projectName).fontWeight}`);
+        assertTrue(/inset 0px 2px 0px/.test(style(prog.querySelector('td')).boxShadow) || /0px 2px 0px 0px inset/.test(style(prog.querySelector('td')).boxShadow), 'un filet au-dessus de la ligne de programme : ' + style(prog.querySelector('td')).boxShadow);
+        // Déplié / replié : le fond du déplié est plus appuyé (plus sombre) et le filet de gauche existe sur le programme comme sur chacune de ses lignes.
+        const light = css => { const [r, g, b] = (/rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(css) || [0, 0, 0, 0]).slice(1, 4).map(Number); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        const openBg = style(prog.querySelector('td')).backgroundColor;
+        const rail = el => /4px/.test(style(el).boxShadow) && /inset/.test(style(el).boxShadow);
+        assertTrue(rail(prog.querySelector('td')), 'filet à gauche du programme déplié');
+        const railless = Array.from(table.querySelectorAll('tbody.cg-st')).filter(group => Array.from(group.querySelectorAll(':scope > tr')).some(row => !row.querySelector(':scope > td:first-child').classList.contains('cg-rc') && !rail(row.querySelector(':scope > td:first-child'))));
+        const strayRail = Array.from(table.querySelectorAll('tbody.cg-st > tr > td.cg-rc:first-child')).filter(rail);
+        assertEqual(strayRail.length, 0, 'aucun filet au milieu du tableau (ligne dont le côté Grist est sur la cellule du dessus)');
+        assertEqual(railless.length, 0, 'le filet court sur toutes les lignes des projets (' + railless.length + ' sans filet)');
+        click(prog);
+        const shut = pgRows()[0];
+        assertEqual(shut.getAttribute('aria-expanded'), 'false', 'garde-fou : le programme est replié');
+        assertTrue(light(style(shut.querySelector('td')).backgroundColor) > light(openBg), `replié = plus clair que déplié : ${style(shut.querySelector('td')).backgroundColor} / ${openBg}`);
+        assertTrue(!rail(shut.querySelector('td:first-child')), 'plus de filet à gauche une fois replié');
+        click(pgRows()[0]); // rouvert (le tableau est redessiné : on relit ses lignes)
+        const tableNow = byId('cg-stbl').querySelector('table.cg-split');
+        // Indentation : programme < projet < détail, côté Grist et côté export (la marge gauche des cellules de nom).
+        const pad = el => parseFloat(style(el).paddingLeft);
+        const progNow = tableNow.querySelector('tr.cg-prog'), projectNow = tableNow.querySelector('tr.cg-main'), detailNow = tableNow.querySelector('tr.cg-sd:not(.cg-sw)');
+        const left = [pad(progNow.querySelector('td.cg-lc')), pad(projectNow.querySelector('td.cg-proj.cg-lc')), pad(detailNow.querySelector('td.cg-proj'))];
+        const right = [pad(progNow.querySelector('td.cg-pgc')), pad(projectNow.querySelector('td.cg-proj.cg-rc')), pad(detailNow.querySelector('td.cg-proj.cg-rc'))];
+        [['Grist', left], ['export', right]].forEach(([side, values]) => assertTrue(values[1] >= values[0] + 8 && values[2] >= values[1] + 8, `trois niveaux d'indentation côté ${side} : ${values.join(' < ')}`));
+        // Les montants ne bougent pas : même bord droit sur la ligne du projet et sur ses détails, des deux côtés.
+        const edge = el => Math.round(el.getBoundingClientRect().right);
+        const gristEdges = new Set(Array.from(tableNow.querySelectorAll('tr.cg-main > td.is-r.cg-lc, tr.cg-sd > td.is-r.cg-lc')).map(edge));
+        const exportEdges = new Set(Array.from(tableNow.querySelectorAll('tr.cg-main, tr.cg-sd:not(.cg-sw)')).map(row => Array.from(row.querySelectorAll(':scope > td.is-r.cg-rc')).pop()).filter(Boolean).map(edge)); // la dernière cellule de montant de chaque ligne : « Attribué »
+        assertTrue(gristEdges.size === 1 && exportEdges.size <= 1, `colonnes de montants alignées : ${Array.from(gristEdges)} / ${Array.from(exportEdges)}`);
+        unloadPage();
+      });
+    });
+
     it('survol d\'une ligne de projet : une teinte plus claire que le gris des lignes de programme et des détails, distincte du blanc', async function () {
       await withLayout1100(async () => {
         await loadPage(kicTables());
         toStructureOpen();
         click(srow('projet kic'));
         const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, '');
+        const hoverProg = sheet.split('}').map(rule => rule.split('{')).filter(([selector]) => /tr\.cg-prog[^,]*:hover/.test(selector)).map(([selector]) => selector).join(',');
         const hoverRule = sheet.split('}').map(rule => rule.split('{')).find(([selector]) => /tr\.cg-main:hover/.test(selector));
         assertTrue(!!hoverRule, 'garde-fou : la feuille a une règle de survol des lignes de projet');
         const probe = document.createElement('div');
@@ -1346,6 +1393,12 @@
         assertTrue(light(hover) > light(programme) + 2, 'le survol est plus clair que la ligne de programme : ' + hover + ' / ' + programme);
         assertTrue(light(hover) > light(detail) + 2, 'et que les lignes de détail : ' + hover + ' / ' + detail);
         assertTrue(light(hover) < 253, 'mais on le distingue du blanc : ' + hover);
+        // Le survol d'une ligne de programme a sa propre teinte, plus appuyée que le gris du programme déplié, et très éloignée de celle d'un projet.
+        const toneOf = token => { const el = document.createElement('div'); el.setAttribute('style', `background:var(${token})`); byId('view-controle-gestion').appendChild(el); const value = rgb(getComputedStyle(el).backgroundColor); el.remove(); return value; };
+        const progHover = toneOf('--cg-prog-hover'), progOpen = toneOf('--cg-prog-open'), progShut = toneOf('--cg-prog-bg');
+        assertTrue(light(progHover) < light(progOpen) - 3 && light(progOpen) < light(progShut) - 3, `programme : replié ${progShut} > déplié ${progOpen} > survolé ${progHover}`);
+        assertTrue(light(hover) - light(progHover) > 15, 'le survol d\'un projet et celui d\'un programme se distinguent nettement');
+        assertTrue(/tr\.cg-prog:hover td[^{]*$/.test(hoverProg) || /cg-prog-hover/.test(sheet), 'la feuille donne sa teinte au survol d\'un programme');
         unloadPage();
       });
     });
