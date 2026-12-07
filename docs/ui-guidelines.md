@@ -68,6 +68,22 @@ Cinq rôles, pas une taille de plus :
 
 ## 5. Couleurs d'état : un vocabulaire, partout
 
+**Tableaux de comparaison et d'import : trois états, pas un de plus** (Antoine, 07/12/2026, « il faut HARMONISER : ORANGE = soucis, BLEU = modification, GRIS ou BLANC = inchangé, là il y a encore quelques freestyle »).
+Dans le tableau d'import UB Invest et ses fenêtres (récap, rattachements, sens inverse, correspondances), et à appliquer au Contrôle de gestion :
+
+| Couleur | Sens | Exemples |
+|---|---|---|
+| **Orange** (`--ih-maybe`) | un souci : à confirmer, en erreur, absent de Grist | « À régler », « Fin avant l'ouverture », financeur « MESRI ? » |
+| **Bleu** (`--ih-new`) | une modification : ajout, remplissage, retrait, rattachement | « Modification », « Ajout », case qui sera écrite, ligne qui sera retirée |
+| **Gris ou blanc** (`--ih-same`) | inchangé, conforme, information, mis de côté | case identique, ✓ d'un contrôle, « Plus tard », date d'instance absente de l'export |
+
+Interdits : vert, rouge, violet, jaune, **italique**, et tout style propre à une seule case (un ajout est bleu comme une modification : le mot « Ajout » le dit). Le fond dit l'état, le texte
+et le liseré ne reprennent que ces trois couleurs. Seule exception : le bouton rouge qui **confirme une suppression** (`.ih-cbtn.is-danger`), parce que c'est une action, pas un état.
+Un nouvel état ne crée pas une couleur : il prend l'une des trois. Mise en œuvre : les jetons `--ih-new`, `--ih-maybe`, `--ih-same` de `css/import-historique.css` (`--ih-sure` et `--ih-bad` n'existent plus) ;
+le test `tests/suite-import-couleurs.js` mesure les couleurs calculées de chaque case sur un tableau qui montre tous les états et échoue sur toute autre couleur ou sur un italique.
+
+Vocabulaire général des autres écrans :
+
 | Sens | Jeton | Où |
 |---|---|---|
 | À corriger / bloquant | `--danger` (rouge) | Écart avéré, manquant, erreur. |
@@ -159,6 +175,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 - [ ] Espacements dans l'échelle 4 · 8 · 12 · 16 · 24 ; rayons dans la liste du §4 ; aucun style en dur qui existe déjà en jeton (`grep` avant d'écrire ; classes `in-*` : voir l'avertissement de la mémoire projet).
 - [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`).
 - [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule ; **orange/rouge uniquement pour un vrai problème** (une étiquette neutre n'est jamais orange).
+- [ ] Tableau d'import / de comparaison : **trois états seulement**, orange = souci, bleu = modification, gris ou blanc = inchangé ; pas de vert, de rouge, de violet ni d'italique (§5).
 - [ ] États **vide**, **chargement** et **erreur** vus.
 
 **Usage**

@@ -1146,7 +1146,7 @@
   function instancePending(cell) {
     const m = instanceInfoOf(cell);
     if (!m) return '';
-    if (cell.pending === 'partial') return '⚠ ' + (m.name || 'date seule');
+    if (cell.pending === 'partial') return m.name ? `${shortLabel(m.name, 30)} · sans date` : 'date seule'; // information, pas un souci : gris, sans ⚠ ni italique (code couleur du 07/12/2026)
     if (cell.pending === 'type') return `? ${shortLabel(m.name, 30)}`;
     return '';
   }
@@ -1163,7 +1163,7 @@
     if (cell.v == null || cell.v === '') {
       // Instance rattachée : ce que l'export dit quand la séance n'est pas (encore) dans Grist ; un clic sur la case ouvre le panneau qui la crée.
       if (cell.kind === 'inst' && cell.none) return `<span class="v ih-faint" title="${esc(instanceTitle(cell))}">sans instance</span>`;
-      if (cell.kind === 'inst' && cell.pending) return `<span class="v ih-pend" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
+      if (cell.kind === 'inst' && cell.pending) return `<span class="v ${cell.pending === 'partial' ? 'ih-faint' : 'ih-pend'}" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
       return '<span class="v ih-faint">—</span>';
     }
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
