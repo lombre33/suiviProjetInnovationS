@@ -276,7 +276,7 @@
     return model;
   }
   const findNode = (model, key) => (model && model.ready ? model.programmes.flatMap(group => group.projects).find(node => node.key === key) : null);
-  const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', finMissing: '−', finExtra: '+' };
+  const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', todo: '▲', finMissing: '−', finExtra: '+' };
   function sChipHtml(model, def) {
     const count = model.counts.byFilter[def.key] || 0;
     const tone = count === 0 ? 'is-zero' : `is-${def.tone}`;
@@ -287,16 +287,27 @@
     const confirm = c.projects.probable + c.projects.ambiguous;
     const finExtra = c.financements.extraOpes + c.financements.extraFinanceurs;
     return '<div class="cg-fam">'
-      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}</div>`
-        + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}</div></div>`
+      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}${chip('todo')}</div>`
+        + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}<span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div></div>`
       + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
         + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div>`
           + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div></div>`
       + `<div class="cg-card"><span class="cg-t">Seulement dans le Dashboard<span>à part, en bas de page</span></span><div class="cg-legend"><span><b>${c.projects.extra}</b> projet${c.projects.extra > 1 ? 's' : ''} avec une ligne OPE, sans dossier d'export</span><span><b>${c.programmes.extra}</b> programme${c.programmes.extra > 1 ? 's' : ''} sans projet dans l'export</span></div></div></div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
+  const ICON_TODO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 1.6 15 14H1z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#fff"/></svg>';
+  // Le dossier dans la review de l'import (Antoine, 07/12/2026) : « À régler » = au moins une case rouge ou orange, ou une ligne de Grist à vérifier.
+  const IMP_LABEL = { todo: 'À régler dans l\'import', later: 'Mis de côté (⏱ Plus tard)', ready: 'Prêt à écrire', same: 'À jour dans l\'import', skip: 'Écarté dans l\'import' };
+  const impOpen = node => node.imp.status === 'todo' || node.imp.gristPending > 0;
+  function impTitle(node) {
+    const lines = [IMP_LABEL[node.imp.status] + (node.imp.gristPending ? ` · ${plural(node.imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}` : '')].concat(node.imp.causes.slice(0, 5).map(cause => `• ${cause}`));
+    if (node.imp.causes.length > 5) lines.push(`… et ${node.imp.causes.length - 5} autre${node.imp.causes.length - 5 > 1 ? 's' : ''}`);
+    lines.push('Cliquer pour ouvrir ce dossier dans l\'import.');
+    return lines.join('\n');
+  }
   function sBadgesHtml(node) {
     const badges = [];
+    if (impOpen(node)) badges.push(`<button type="button" class="cg-todo" data-cg-simport="${esc(node.key)}" title="${esc(impTitle(node))}" aria-label="${esc(IMP_LABEL.todo)}">${ICON_TODO}</button>`);
     if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent du Dashboard</span>');
     else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
     if (node.programmeGap) badges.push(`<span class="cg-pill is-w" title="${esc(programmeGapText(node))}">Programme ${node.programmeGap.kind === 'inconnu' ? 'inconnu' : 'différent'}</span>`);
@@ -350,13 +361,22 @@
     const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
       .concat([`<button type="button" class="cg-link" data-cg-simport="${esc(node.key)}">Voir ce dossier dans l'import</button>`])
       .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
+    // « Dans l'import » : l'état du dossier dans la review (les mêmes cases rouges et orange que le tableau d'import) et ce qu'il reste à y faire.
+    const imp = node.imp, impTone = impOpen(node) ? 'is-b' : (imp.status === 'later' ? 'is-w' : 'is-d');
+    const impWhat = imp.status === 'todo' ? `${plural(imp.anomalies, 'point reste', 'points restent')} à trancher avant « Écrire »`
+      : imp.status === 'later' ? 'mis de côté avec ⏱ : ni à régler, ni écrit'
+        : imp.status === 'ready' ? (imp.creates ? '« Écrire » crée le projet et ses lignes OPE' : '« Écrire » applique les changements à Grist')
+          : imp.status === 'skip' ? 'ce dossier est écarté : l\'import ne l\'écrira pas' : 'Grist est à jour pour ce dossier, rien à écrire';
+    const impGrist = imp.gristPending ? `<li><span class="cg-cb is-bad" aria-hidden="true">−</span><span><b>${plural(imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}</b> : l'import attend « Retirer de ce projet » ou « Elle est bien ici ».</span></li>` : '';
+    const impList = imp.causes.length || impGrist ? `<ul class="cg-why">${imp.causes.map(cause => `<li><span class="cg-cb is-bad" aria-hidden="true">−</span><span>${esc(cause)}</span></li>`).join('')}${impGrist}</ul>` : '';
+    const impBlock = `<div class="cg-imp"><h4>Dans l'import</h4><p><span class="cg-pill ${impTone}">${esc(IMP_LABEL[imp.status])}</span> <span class="cg-how">${esc(impWhat)}</span></p>${impList}</div>`;
     const fixLi = (fix, index) => {
       const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="Pose ce choix au brouillon de l'import : rien n'est écrit dans Grist avant « Écrire » (Ctrl+Z l'annule dans l'import)">${esc(act.label)}</button>`).join('');
       const done = fix.done ? `<span class="cg-doneit">${esc(fix.done)}</span>` : '';
       return `<li><span class="cg-fx is-${fix.tone}" title="${esc(FIX_TONE[fix.tone][1])}">${esc(FIX_TONE[fix.tone][0])}</span><span><b>${esc(fix.label)}</b> <small class="cg-how">${esc(fix.how)}</small>${acts || done ? `<span class="cg-acts">${acts}${done}</span>` : ''}</span></li>`;
     };
     const fixes = node.fixes.length ? `<div class="cg-fixes"><h4>Correctifs proposés</h4><ul class="cg-why">${node.fixes.map(fixLi).join('')}</ul></div>` : '';
-    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}${fixes}<div class="cg-links">${links}</div></div></td></tr>`;
+    return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${list}${impBlock}${fixes}<div class="cg-links">${links}</div></div></td></tr>`;
   }
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
   function sGristCells(node, ope, span) {
@@ -420,7 +440,7 @@
       const same = group.name && group.known && group.gristProgrammes.length === 1 && group.gristProgrammes[0] === group.name;
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(same ? 'ok' : (group.name && group.known && !group.gristProgrammes.length ? 'mute' : 'diff'), same ? 'Même programme de chaque côté' : '')}</td>`
-        + `<td colspan="4" class="cg-rc"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span></td></tr></tbody>`
+        + `<td colspan="4" class="cg-rc"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${group.counts.todo ? ` <span class="cg-pill is-b" title="Projets de ce programme que la review de l'import garde en « À régler »">${group.counts.todo} à régler dans l'import</span>` : ''}</td></tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
@@ -428,7 +448,7 @@
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
-      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '';
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Projet (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.label)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${esc(item.codes.join(', '))}</td><td class="is-r">${esc(plain(item.att))}</td><td>${item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '<span class="cg-none">—</span>'}</td><td><button type="button" class="cg-link" data-cg-project="${esc(item.id)}">Ouvrir</button></td></tr>`).join('')}</tbody></table></div>` : '';
     const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
     return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
   }

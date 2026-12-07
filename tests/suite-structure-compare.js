@@ -228,6 +228,52 @@
       assertEqual(decisions.size + edits.size, 0);
     });
 
+    // Les lignes de Grist « à vérifier » (section « Dans Grist » de l'import) : leur calcul est testé dans suite-import-sens-inverse.js ; ici on vérifie seulement qu'elles arrivent dans la comparaison.
+    const withExtras = (extras, run) => {
+      const S2 = window.ImportSensInverse, original = S2.extras;
+      S2.extras = () => extras;
+      try { return run(); } finally { S2.extras = original; }
+    };
+
+    it('l\'état de chaque dossier dans la review de l\'import : « À régler » (avec les mêmes causes que le tableau d\'import), prêt à écrire, à jour, écarté', function () {
+      const model = S().compute(input());
+      const imp = name => nodeOf(model, name).imp;
+      assertEqual(imp('Projet Epsilon').status, 'todo');
+      assertEqual(imp('Projet Epsilon').anomalies, 1);
+      assertDeepEqual(imp('Projet Epsilon').causes, ['programme « Programmation inconnue » : Programme inconnu dans Grist']);
+      assertEqual(imp('Projet Beta').status, 'todo');
+      assertDeepEqual(imp('Projet Beta').causes, ['programme : Grist « FARE » ≠ export « SAT »']);
+      assertEqual(imp('Projet Alpha').status, 'ready', 'plus rien à trancher : il ne reste que « Écrire »');
+      assertDeepEqual(imp('Projet Alpha').causes, []);
+      assertEqual(imp('Projet Epsilon').creates, true, 'un dossier sans projet de Grist serait créé');
+      assertEqual(imp('Projet Alpha').creates, false);
+      assertDeepEqual(model.counts.imp, { todo: 2, later: 0, ready: 2, same: 0, skip: 0, gristPending: 0 });
+      assertTrue(nodeOf(model, 'Projet Beta').flags.has('todo') && !nodeOf(model, 'Projet Alpha').flags.has('todo'));
+      const group = name => model.programmes.find(item => item.name === name);
+      assertDeepEqual([group('FARE').counts.todo, group('Programmation inconnue').counts.todo, group('SAT').counts.todo], [0, 1, 1], 'par programme');
+      const skipped = S().compute(input({ draftJson: draftOf(new Map([['projet beta', { mode: 'skip' }]]), new Map()) }));
+      assertEqual(nodeOf(skipped, 'Projet Beta').imp.status, 'skip', 'écarté dans l\'import');
+      assertEqual(nodeOf(skipped, 'Projet Beta').flags.has('todo'), false);
+    });
+
+    it('un correctif posé au brouillon règle le point : le dossier sort de « À régler » dans la comparaison', function () {
+      const fixed = place({}, 'Projet Beta', 'programme', 'programme');
+      assertEqual(nodeOf(fixed, 'Projet Beta').imp.status, 'ready');
+      assertEqual(nodeOf(fixed, 'Projet Beta').flags.has('todo'), false);
+      assertEqual(fixed.counts.imp.todo, 1);
+      assertEqual(fixed.counts.byFilter.todo, 1);
+    });
+
+    it('les lignes de Grist « à vérifier » comptent pour le projet et ses lignes rattachées, et pour les projets de Grist sans dossier d\'export', function () {
+      const extras = { projects: [{ id: 1, label: 'PROJETAL', pending: 2, lines: [] }, { id: 5, label: 'PROJETOR', pending: 1, lines: [] }], pending: 2, pendingLines: 3, lines: 3, removals: 0 };
+      const model = withExtras(extras, () => S().compute(input()));
+      assertEqual(nodeOf(model, 'Projet Alpha').imp.gristPending, 2, 'Alpha (projet 1)');
+      assertTrue(nodeOf(model, 'Projet Alpha').flags.has('todo'), 'même sans case rouge, le dossier est à régler');
+      assertEqual(nodeOf(model, 'Projet Gamma').imp.gristPending, 0);
+      assertEqual(model.extraProjects.find(item => item.id === 5).gristPending, 1, 'Projet Orphelin : sans dossier d\'export');
+      assertEqual(model.counts.imp.gristPending, 3);
+    });
+
     it('le programme de Grist de chaque groupe : celui des projets retrouvés (un groupe d\'export peut en avoir un autre, ou aucun)', function () {
       const model = S().compute(input());
       const group = name => model.programmes.find(item => item.name === name);
@@ -258,7 +304,7 @@
       const model = S().compute(input());
       assertEqual(model.counts.projects.ub, 4);
       assertEqual(model.counts.projects.found, 3);
-      assertDeepEqual(model.counts.byFilter, { missing: 1, confirm: 0, programme: 2, finMissing: 2, finExtra: 1 });
+      assertDeepEqual(model.counts.byFilter, { missing: 1, confirm: 0, programme: 2, todo: 2, finMissing: 2, finExtra: 1 });
       assertEqual(model.counts.financements.missing, 4, 'IdEx non noté + OPE-GAMMA2 + OPE-FREE + OPE-RH');
       assertEqual(model.counts.financements.ok, 4);
     });
@@ -609,6 +655,59 @@
       const input = byId('cg-search');
       input.value = 'idex'; input.dispatchEvent(new Event('input', { bubbles: true }));
       assertDeepEqual(srows(), ['projet alpha'], 'une recherche ouvre aussi ses programmes');
+      unloadPage();
+    });
+
+    it('le détail et la ligne du projet disent où en est le dossier dans l\'import : triangle et bulle des causes, bloc « Dans l\'import », compte par programme', async function () {
+      await loadPage();
+      toStructureOpen();
+      const row = name => byId('cg-stbl').querySelector(`[data-cg-srow="${name}"]`);
+      const mark = row('projet beta').querySelector('.cg-todo');
+      assertTrue(!!mark, 'triangle sur Beta, à régler');
+      assertIncludes(mark.getAttribute('title'), 'À régler dans l\'import');
+      assertIncludes(mark.getAttribute('title'), 'Grist « FARE » ≠ export « SAT »');
+      assertEqual(row('projet alpha').querySelector('.cg-todo'), null, 'rien sur Alpha, prêt à écrire');
+      click(row('projet beta'));
+      click(row('projet alpha'));
+      const band = key => norm(byId('cg-stbl').querySelector(`tbody[data-cg-sgrp="${key}"] tr.cg-sw .cg-imp`).textContent);
+      assertIncludes(band('projet beta'), 'Dans l\'import');
+      assertIncludes(band('projet beta'), 'À régler dans l\'import');
+      assertIncludes(band('projet beta'), '1 point reste à trancher avant « Écrire »');
+      assertIncludes(band('projet beta'), 'programme : Grist « FARE » ≠ export « SAT »');
+      assertIncludes(band('projet alpha'), 'Prêt à écrire');
+      assertIncludes(band('projet alpha'), '« Écrire » applique les changements à Grist');
+      assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet alpha"] .cg-imp .cg-pill').className.includes('is-d'), true, 'vert quand il ne reste que « Écrire »');
+      assertDeepEqual(pgRows().map(item => /à régler dans l'import/.test(item.textContent)), [false, true, true], 'FARE : aucun ; Programmation inconnue et SAT : un chacun');
+      unloadPage();
+    });
+
+    it('un compteur « À régler dans l\'import » filtre les dossiers que la review garde à régler ; le triangle ouvre l\'import sur le dossier', async function () {
+      await loadPage();
+      toStructure();
+      assertEqual(sChip('todo').querySelector('b').textContent, '2');
+      click(sChip('todo'));
+      assertDeepEqual(srows(), ['projet epsilon', 'projet beta'], 'les deux dossiers à régler, programmes ouverts d\'eux-mêmes');
+      const page = window.ImportHistoriquePage, original = page.open;
+      let opened = 0;
+      page.open = () => { opened += 1; return Promise.resolve(); };
+      try {
+        click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"] .cg-todo'));
+        await wait(30);
+        assertEqual(opened, 1, 'le triangle ouvre l\'import');
+        assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw'), null, 'sans déplier la ligne du projet');
+      } finally { page.open = original; unloadPage(); }
+    });
+
+    it('un correctif posé au brouillon retire le triangle : le dossier n\'est plus à régler dans l\'import', async function () {
+      await loadPage();
+      toStructureOpen();
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
+      const fix = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] [data-cg-fix]');
+      assertTrue(!!fix, 'bouton « Mettre dans SAT »');
+      click(fix);
+      await waitFor(() => !byId('cg-stbl').querySelector('[data-cg-srow="projet beta"] .cg-todo'), 'triangle retiré');
+      assertIncludes(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-imp').textContent), 'Prêt à écrire');
+      assertEqual(sChip('todo').querySelector('b').textContent, '1');
       unloadPage();
     });
 
