@@ -1492,6 +1492,12 @@
     return null;
   }
   const editFact = (label, value, cls) => `<div class="ih-edit-fact${cls ? ' ' + cls : ''}"><dt>${label}</dt><dd>${value}</dd></div>`;
+  // Deux faits « Dans Grist » / « Dans l'export » (valeurs en texte brut, null = vide) : une seule ligne quand les deux disent la même chose.
+  const pairFacts = (gLabel, g, eLabel, e) => {
+    const shown = value => (value == null ? '<span class="ih-faint">(vide)</span>' : esc(value));
+    if (g != null && e != null && String(g).trim() === String(e).trim()) return editFact('Grist et export', shown(g));
+    return editFact(gLabel, shown(g)) + editFact(eLabel, shown(e));
+  };
   // Tableau de contexte (07/12/2026, Antoine, fenêtre « N° OPE … déjà utilisé » : « un tableau de contexte très simple : en lignes le projet de Grist et celui de l'export, en colonnes l'OPE indiqué sur
   // Grist et l'OPE indiqué sur UB Invest, comme ça j'ai tous les éléments pour faire mon choix »). Une ligne par projet de Grist en cause, puis la ligne de l'export ; `marked` : les N° OPE à mettre en gras
   // (celui qui pose question). Une pure lecture : rien n'est calculé ici qui ne soit déjà dans le tableau d'import.
@@ -1546,7 +1552,7 @@
     const target = findEditTarget(state.editing);
     if (!target) return '';
     const { row } = target;
-    let title, facts = '', context = '', problem = '', ask = '', extra = '', typeAfter = '', body, soft = false;
+    let title, subtitle = '', facts = '', context = '', problem = '', ask = '', extra = '', typeAfter = '', body, soft = false;
     if (target.kind === 'status') {
       title = 'Quel projet de Grist ?';
       const decisions = (row.entry.decisions || []).join(', ');
@@ -1570,16 +1576,18 @@
     } else {
       const { cell, line } = target;
       title = line ? `${L.KIND_LABEL[cell.kind]} · ${line.ope}` : L.KIND_LABEL[cell.kind];
-      facts = editFact('Projet', esc(row.entry.name))
-        + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.g)))
-        + editFact('Dans l\'export', cell.e == null ? '<span class="ih-faint">(vide)</span>' : esc(shownValue(cell.kind, cell.e)))
+      // 07/12/2026 (Antoine, point 15 : « la première ligne "Projet", elle correspond à quoi ? elle alourdit et fausse plus qu'autre chose ») : une fenêtre ne dit une information qu'une fois. Le nom du projet
+      // n'est plus une ligne (pour la case « Nom », c'est déjà « Dans l'export ») : il est dans le titre, sauf pour la case « Nom » dont il est la valeur. Grist et l'export qui disent la même chose : une seule ligne.
+      const nameKey = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase();
+      if (cell.kind !== 'name' && ![cell.g, cell.e].some(value => value != null && nameKey(shownValue(cell.kind, value)) === nameKey(row.entry.name))) subtitle = row.entry.name; // un acronyme qui est le nom du projet : déjà dit par la ligne
+      facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans l\'export', cell.e == null ? null : shownValue(cell.kind, cell.e))
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
-        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.e.join(', '))})</small>` : ''}`) : '');
+        + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.add.join(', '))})</small>` : ''}`) : '');
       // « Est-ce le même projet ? » (nom différent entre Grist et l'export) : le même tableau de contexte, pour comparer leurs OPE avant de trancher.
       if (cell.kind === 'name' && cell.state === 'conf' && hasGristProject(row)) {
         const same = row.target || state.ctx.projectById.get(Number(row.match.projectId)), project = same ? state.ctx.projects.find(p => p.id === Number(same.id)) : null;
-        if (project) context = contextTableHtml(row, [project], exportOpesOf(row.entry));
+        if (project) { context = contextTableHtml(row, [project], exportOpesOf(row.entry)); facts = ''; } // le tableau de contexte dit déjà le nom de Grist et celui de l'export : ni « Dans Grist » ni « Dans l'export » en plus
       }
       if (cell.state === 'bad') problem = `${cell.err}${cell.hint ? ` · proche : ${cell.kind === 's' ? structureShown(cell.hint) : cell.hint}` : ''}`;
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
@@ -1589,9 +1597,9 @@
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
         const m = row.inst;
-        facts = editFact('Projet', esc(row.entry.name)) + editFact('Dans Grist', cell.g == null ? '<span class="ih-faint">(vide)</span>' : esc(cell.g))
-          + editFact('Instance de l\'export', esc(m.name || '—')) + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
-          + (m.state === 'found' ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
+        facts = pairFacts('Dans Grist', cell.g == null ? null : cell.g, 'Instance de l\'export', m.name || '—')
+          + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
+          + (m.state === 'found' && String(m.seance.label).trim() !== String(cell.g == null ? '' : cell.g).trim() ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
         if (cell.none) problem = 'Ce projet n\'aura pas d\'instance rattachée : il peut être écrit comme cela.';
         else if (cell.pending === 'partial') problem = m.why;
         else if (cell.pending === 'type') problem = `Aucune instance de Grist ne s'appelle « ${m.name} ».${m.candidates.length > 1 ? ' Plusieurs lui ressemblent : laquelle ?' : ''} Choisis dans la liste l'instance de Grist qui correspond.`;
@@ -1616,8 +1624,8 @@
       body = editorHtml(cell, row) + typeAfter + (line ? commentHtml(row, line.comment, 'ligne OPE', `Commentaire ligne OPE — ${line.ope}`, `colonne « Commentaire ligne OPE »${line.rank > 1 ? ` de l'OPE ${line.rank}` : ''} de Projets`) : '')
         + (cell.kind === 'name' ? commentHtml(row, row.projectComment, 'projet', 'Commentaire du suivi du projet', 'colonne « Commentaire général suivi projet » de Projets') : '');
     }
-    return `<div class="ih-edit${context ? ' has-ctx' : ''}" id="ih-edit" role="dialog" aria-label="${esc(title)}">
-      <div class="ih-edit-head" data-ih-drag title="Glisser pour déplacer cette fenêtre (double-clic : la remettre sous la case)"><span class="ih-edit-grip" aria-hidden="true">⠿</span><h3 class="ih-edit-title">${esc(title)}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
+    return `<div class="ih-edit${context ? ' has-ctx' : ''}" id="ih-edit" role="dialog" aria-label="${esc(subtitle ? `${title} · ${subtitle}` : title)}">
+      <div class="ih-edit-head" data-ih-drag title="Glisser pour déplacer cette fenêtre (double-clic : la remettre sous la case)"><span class="ih-edit-grip" aria-hidden="true">⠿</span><h3 class="ih-edit-title">${esc(title)}${subtitle ? `<small class="ih-edit-title-sub">${esc(subtitle)}</small>` : ''}</h3><button type="button" class="ih-drawer-x" data-ih-edit-cancel aria-label="Annuler">✕</button></div>
       ${context}${facts ? `<dl class="ih-edit-facts">${facts}</dl>` : ''}
       ${problem ? `<p class="ih-edit-problem${soft ? ' is-soft' : ''}">${esc(problem)}</p>` : ''}${ask ? `<div class="ih-edit-ask">${ask}</div>` : ''}
       ${extra}
