@@ -19,9 +19,9 @@ button.ih-kpi.is-on { border-color:var(--accent); background:var(--accent-soft);
 .ih-rc-line { display:block; }
 .ih-rc-line + .ih-rc-line { margin-top:2px; }
 .ih-rc-line small { color:var(--text-muted); font-size:11.5px; }
-.ih-rc-line.is-add { color:var(--ih-sure); font-weight:600; }
+.ih-rc-line.is-add { color:var(--ih-new); font-weight:600; }
 .ih-rc-line.is-mod { color:var(--ih-new); font-weight:600; }
-.ih-rc-line.is-del { color:var(--ih-bad); font-weight:600; }
+.ih-rc-line.is-del { color:var(--ih-new); font-weight:600; }
 .ih-rc-line.is-add small, .ih-rc-line.is-mod small, .ih-rc-line.is-del small { font-weight:400; }
 .ih-rc-more { margin:6px 2px 0; font-size:12px; }
 .ih-rc-text { margin-top:8px; font-size:12px; }
