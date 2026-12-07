@@ -64,9 +64,9 @@
   // Partie 1 — règles pures et colonne
   // ---------------------------------------------------------------------------------------------
   describe('Étape « Cellule op » — règles', function () {
-    it('l\'étape vient juste après l\'ordre du jour ; proposée d\'office au CTO, pas au Comité ; libellé gardé dans Grist', function () {
-      assertDeepEqual(L.STEPS.map(s => s.key), ['odj', 'cellule', 'invites', 'invitation', 'cr', 'crmail', 'notifs']);
-      const step = L.STEPS[1];
+    it('l\'étape vient après les invités (eux-mêmes juste après l\'ordre du jour) ; proposée d\'office au CTO, pas au Comité ; libellé gardé dans Grist', function () {
+      assertDeepEqual(L.STEPS.map(s => s.key), ['odj', 'invites', 'cellule', 'invitation', 'cr', 'crmail', 'notifs']);
+      const step = L.STEPS[2];
       assertEqual(step.label, 'Cellule op'); assertEqual(step.chip, 'Cellule op'); assertEqual(step.stored, 'Cellule op');
       assertTrue(L.instanceRule('CTO Innovation').steps.indexOf('cellule') >= 0, 'le CTO la suit d\'office');
       assertEqual(L.instanceRule('Comité innovation').steps.indexOf('cellule'), -1, 'pas le Comité (activable dans le paramétrage)');
@@ -106,7 +106,7 @@
         await setup({});
         const call = log.find(x => x[0] === 'Instances' && x[1] === 'Etapes_actives');
         assertTrue(!!call, 'liste mise à jour');
-        assertDeepEqual(call[2], ['Ordre du jour', 'Cellule op', 'Invités', "Mail d'invitation", 'Compte rendu', 'Envoi du compte rendu', 'Notifications liées', 'Autre'], 'les libellés des étapes dans l\'ordre, puis les autres choix déjà là');
+        assertDeepEqual(call[2], ['Ordre du jour', 'Invités', 'Cellule op', "Mail d'invitation", 'Compte rendu', 'Envoi du compte rendu', 'Notifications liées', 'Autre'], 'les libellés des étapes dans l\'ordre, puis les autres choix déjà là');
         log.length = 0;
         api.columnChoices = (t, c) => (t === 'Instances' && c === 'Etapes_actives' ? L.STEPS.map(s => s.stored) : []);
         await setup({});
@@ -123,12 +123,12 @@
   // Partie 2 — la page
   // ---------------------------------------------------------------------------------------------
   describe('Étape « Cellule op » — page Instances', function () {
-    it('la frise a une puce « Cellule op » n°2 juste après l\'ODJ ; l\'étape s\'ouvre sur « 2 · Cellule op »', async function () {
+    it('la frise a une puce « Invités » n°2 juste après l\'ODJ, puis « Cellule op » n°3 ; l\'étape s\'ouvre sur « 3 · Cellule op »', async function () {
       await setup({ rows: withData });
-      assertDeepEqual(qa('.in-chip:not(.in-macro)').map(c => c.textContent.replace(/\s+/g, ' ').trim()), ['1ODJ', '2Cellule op', '3Invités', '4Invitation', '5CR', '6Envoi CR', '7Notifs']);
+      assertDeepEqual(qa('.in-chip:not(.in-macro)').map(c => c.textContent.replace(/\s+/g, ' ').trim()), ['1ODJ', '2Invités', '3Cellule op', '4Invitation', '5CR', '6Envoi CR', '7Notifs']);
       assertEqual(text('.in-chip.in-macro'), '0/7');
       click('step', { v: 'cellule' });
-      assertEqual(text('.in-panel h2'), '2 · Cellule op');
+      assertEqual(text('.in-panel h2'), '3 · Cellule op');
       assertTrue(q('.in-chip.in-sel-on').textContent.indexOf('Cellule op') >= 0, 'puce sélectionnée');
     });
 
@@ -255,14 +255,14 @@
       assertIncludes(text('.in-panel'), 'Aucun point à l\'ordre du jour');
     });
 
-    it('vue d\'ensemble : un jalon « Cellule op » (n°2) avec le nombre de commentaires et de lignes avec notes ; il ouvre l\'étape', async function () {
+    it('vue d\'ensemble : un jalon « Cellule op » (n°3, après celui des invités) avec le nombre de commentaires et de lignes avec notes ; il ouvre l\'étape', async function () {
       await setup({ rows: withData });
       const ms = qa('.in-thread .in-ms');
-      assertEqual(ms[1].querySelector('.in-msl').textContent.trim(), 'Cellule op');
-      assertEqual(ms[1].querySelector('.in-msn').textContent.trim(), '2');
-      assertEqual(ms[1].querySelector('.in-msv').textContent.trim(), '1 commentaire');
-      assertEqual(ms[1].querySelector('.in-mss').textContent.trim(), '2 lignes avec notes de l\'ODJ');
-      assertEqual(ms[1].dataset.v, 'cellule');
+      assertEqual(ms[2].querySelector('.in-msl').textContent.trim(), 'Cellule op');
+      assertEqual(ms[2].querySelector('.in-msn').textContent.trim(), '3');
+      assertEqual(ms[2].querySelector('.in-msv').textContent.trim(), '1 commentaire');
+      assertEqual(ms[2].querySelector('.in-mss').textContent.trim(), '2 lignes avec notes de l\'ODJ');
+      assertEqual(ms[2].dataset.v, 'cellule');
     });
 
     it('Comité innovation : l\'étape est grisée (non suivie) ; l\'activer dans le paramétrage écrit Etapes_actives avec « Cellule op » et la puce apparaît', async function () {
@@ -277,7 +277,7 @@
       click('settings-open');
       click('cfg-step', { v: 'cellule' });
       const w = calls('UpdateRecord', 'Instances').pop();
-      assertDeepEqual(w.fields.Etapes_actives, ['L', 'Ordre du jour', 'Cellule op', 'Invités', "Mail d'invitation", 'Compte rendu'], 'les étapes du Comité plus la Cellule op, dans l\'ordre des étapes');
+      assertDeepEqual(w.fields.Etapes_actives, ['L', 'Ordre du jour', 'Invités', 'Cellule op', "Mail d'invitation", 'Compte rendu'], 'les étapes du Comité plus la Cellule op, dans l\'ordre des étapes');
       click('settings-close');
       assertEqual(off().indexOf('Cellule op'), -1, 'plus grisée');
       assertTrue(qa('.in-chip:not(.in-off):not(.in-macro)').some(c => /Cellule op/.test(c.textContent)));

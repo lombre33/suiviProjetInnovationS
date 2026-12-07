@@ -23,6 +23,11 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-sel:hover,.in-tp:hover{border-color:var(--accent-sb);background:var(--accent-s)}
 .in-tp{height:26px;padding:0 10px;font-size:12px}
 .in-tp.in-empty{color:var(--muted);font-weight:600}
+/* Horaire de la séance (07/12/2026) : début → fin dans une seule pastille, chacun son bouton (la fin se change comme le début) ; bleu = fin propre à la séance */
+.in-tpair{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 1px;border:1px solid var(--border);border-radius:999px;background:var(--surface)}
+.in-tpair .in-tp{height:24px;padding:0 8px;border-color:transparent;background:transparent}
+.in-tpair .in-tp:hover{border-color:var(--accent-sb);background:var(--accent-s)}
+.in-tpair .in-tp.in-on{border-color:var(--accent-sb);background:var(--accent-s)}
 .in-tp.in-on{background:var(--accent-s);border-color:var(--accent-sb);color:var(--accent-h)}
 .in-tag-soft{display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:999px;background:var(--sunken);color:var(--muted);font-size:10.5px;font-weight:700}
 .in-stepper{display:flex;gap:2px;flex-wrap:wrap;flex:1 1 auto;justify-content:flex-end}
