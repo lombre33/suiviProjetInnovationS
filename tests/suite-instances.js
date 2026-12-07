@@ -77,6 +77,9 @@
   // opts.rows(data) : retouche le jeu de données avant installation ; opts.noPrefs : saute le chargement des préférences.
   async function setup(opts) {
     opts = opts || {};
+    // Le message du bas d'un test précédent ne doit pas passer pour celui de ce test (et son clic n'annule rien de ce test).
+    const toastEl = document.getElementById('toast'); if (toastEl) { toastEl.textContent = ''; toastEl.onclick = null; toastEl.classList.add('hidden'); }
+    if (window.CoreUndo) window.CoreUndo.wire(); // comme dans l'appli : un clic / une touche = un geste de la pile Ctrl+Z
     window.InstancesPage._reset();
     window.InstancesPage._setToday(TODAY);
     const tables = await window.CoreGrist.loadAllTables();

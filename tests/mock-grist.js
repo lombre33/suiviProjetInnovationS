@@ -208,6 +208,8 @@
     if (global.CoreAccess && typeof global.CoreAccess._reset === 'function') global.CoreAccess._reset();
     // Formules de totaux déjà vérifiées pendant la session (js/core/ope-totals.js) : propres à chaque test.
     if (global.CoreOpeTotals && typeof global.CoreOpeTotals._reset === 'function') global.CoreOpeTotals._reset();
+    // Pile d'annulation et copie des tables (js/core/undo.js) : celles d'un test ne passent pas au suivant (les écouteurs des pages, eux, restent).
+    if (global.CoreUndo && typeof global.CoreUndo._reset === 'function') global.CoreUndo._reset();
     // CoreGrist caches its ready() promise/instance module-privately; give tests a
     // fresh handshake each time by re-running ready() (idempotent: sets the same
     // window.grist as gristInstance again).

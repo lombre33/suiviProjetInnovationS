@@ -50,6 +50,8 @@
   }
   const textOf = cell => (Array.isArray(cell) ? cell.map(textOf).join(' ') : cell && typeof cell === 'object' ? ('n' in cell ? [cell.n].concat(cell.tags || []).join(' ') : [cell.t, cell.sub].filter(Boolean).join(' ')) : String(cell));
   const rowText = row => (row.cells || row).map(textOf);
+  // Un sujet qui a plusieurs faits (un projet complété sur plusieurs champs) : ses lignes, le sujet répété devant chacune (point 17 : une ligne de tableau par sujet, ses faits dessous).
+  const linesOf = row => { const cells = row.cells || row; return [cells].concat((row.rest || []).map(line => [cells[0]].concat(line))).map(line => line.map(textOf)); };
   const find = (section, needle) => section.rows.map(rowText).find(cells => cells[0].includes(needle));
 
   describe('Import — récap en tableau : ce qui sera écrit, déduit du plan', function () {
@@ -70,7 +72,7 @@
       assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance']);
       const row = rowText(created.rows[0]);
       assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], 'OPE-B');
-      const filled = recap.sections.projetsLies.rows.map(rowText);
+      const filled = recap.sections.projetsLies.rows.flatMap(linesOf);
       assertTrue(filled.some(cells => cells[0].startsWith('Projet A') && cells[1] === 'Programme' && cells[2] === '—' && cells[3] === 'FARE'), 'programme posé : ' + JSON.stringify(filled));
       assertFalse(filled.some(cells => /^Début|^Fin projet/.test(cells[1])), '07/12/2026 : Date_debut_Projet et Date_de_fin_Projet ne sont jamais écrites par l\'import');
     });
@@ -101,6 +103,7 @@
       const { table, recap } = build();
       const c = table.plan.counts;
       assertEqual(recap.sections.projetsCrees.total, c.projetsCrees);
+      assertEqual(recap.sections.projetsLies.total, c.projetsLies, 'un projet complété = UNE ligne, quel que soit le nombre de champs');
       assertEqual(recap.sections.opesCreees.total, c.opesCreees);
       assertEqual(recap.sections.opesCompletees.total, c.opesCompletees);
       assertEqual(recap.sections.montants.total, c.montantsEcrits);
@@ -145,9 +148,10 @@
       ], [{ table: 'Suivi_Instance', kind: 'add', tmp: 'seance:1', fields: { Instance: 1, date: UTC(2026, 6, 1), Numero: '' }, label: 'Séance CTO du 2026-06-01' }]));
       const inst = recap.sections.instances.rows.map(rowText);
       assertDeepEqual(inst[0], ['Projet X FARE', '—', 'CTO#2 - 2026-03-05']); assertEqual(inst[1][2], 'Séance CTO du 2026-06-01');
-      const texts = recap.sections.textes.rows.map(rowText);
+      const texts = recap.sections.textes.rows.flatMap(linesOf);
       assertDeepEqual(texts[0], ['Projet X FARE', 'Description UB Invest', 'Ancienne', 'Nouvelle description du projet X']);
-      assertDeepEqual(rowText(recap.sections.seances.rows[0]), ['Séance', 'CTO', '01/06/2026']);
+      assertDeepEqual(rowText(recap.sections.seances.rows[0]), ['CTO', '01/06/2026', 'Séance']);
+      assertDeepEqual(recap.sections.projetsLies.rows, [], 'le projet X n\'est pas « complété » : seule son instance et sa description changent (point 17)');
     });
 
     it('rattachement et type d\'une ligne de Grist : « rattachée à », avec le type avant / après ; une ligne sans ligne d\'export va en fin de récap par projet', function () {
@@ -255,6 +259,132 @@
       const ack = byId('ih-ack'); ack.checked = true; ack.dispatchEvent(new Event('change', { bubbles: true }));
       assertTrue(detail().open, 'le détail reste ouvert');
       assertTrue(!!detail().querySelector('[data-ih-rc="opesCompletees"]'), 'le tableau choisi reste affiché');
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------------------------------
+  // Point 17 (07/12/2026), Antoine : « quand on clique une ou deux fois sur "projet complété" en haut, ça fait apparaître / disparaître la liste des projets ; paradoxalement, c'est quand la carte apparaît
+  // décochée que les projets sont affichés ». Causes : la tuile annonçait 1 « projet complété » (l'instance rattachée comptait) alors que le tableau n'avait aucune ligne (l'instance a son propre tableau) ;
+  // la tuile restait allumée volet replié ; le récap disait « ajouté (vert) » alors que tout est bleu. Règle générale : le nombre d'une tuile EST le nombre de lignes de son tableau, et une tuile n'est
+  // allumée que si son tableau est sous les yeux.
+  // ------------------------------------------------------------------------------------------------------------------------------------------------------
+  describe('Import — tuile et tableau : le même nombre, une tuile allumée = son tableau affiché', function () {
+    const norm = value => String(value || '').replace(/\s+/g, ' ').trim();
+    const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
+    const modal = () => byId('ih-write-modal');
+    const detail = () => modal().querySelector('details.ih-wm-detail');
+    const tiles = () => Array.from(modal().querySelectorAll('.ih-wm-kpis [data-ih-recap]'));
+    const lit = () => tiles().filter(tile => tile.classList.contains('is-on') || tile.getAttribute('aria-pressed') === 'true').map(tile => tile.getAttribute('data-ih-recap'));
+    const numberOf = tile => Number(norm(tile.querySelector('b').textContent));
+    // Le détail est refermé « à la main » (la flèche du volet) : pas de nouvelle fenêtre, juste le volet qui se replie.
+    const closeDetail = () => { detail().open = false; fire(detail(), 'toggle'); };
+    const openDetail = () => { detail().open = true; fire(detail(), 'toggle'); };
+
+    // Cas d'Antoine : le projet de Grist ne change que par son instance (séance de Grist) et ses textes UB Invest ; sa ligne OPE reçoit des montants.
+    const INSTANCES = [{ id: 1, Instances: 'CTO' }];
+    const SEANCES = [{ id: 7, Instance: 1, Numero: '2', date: UTC(2026, 3, 5), Nom: 'CTO#2 - 2026-03-05' }];
+    async function setupInstanceEtTextes() {
+      window.__mockSetTable('Import_Financements', columnar([Object.assign(exportLine(), { id: 1, Programme: 'FARE', Instance: 'CTO', Date_instance: '2026-03-05', Description_du_projet: 'Décrit le projet A.', Commentaire_financement: 'Solde à verser.' })]));
+      window.__mockSetTable('Projets', columnar([{ id: 10, Acronyme: 'PA', Projet: 'Projet A', Programme: 1, Ligne_OPE: ['L', 1], Statut_operationnel_projet: 'En cours' }]));
+      window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: 'OPE-A', Type_ligne_OPE: 'Projet', installe_chez: 1, Date_fin_OPE: UTC(2027, 12, 31) }]));
+      window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES)); window.__mockSetTable('Grands_Programmes', columnar(GRANDS));
+      window.__mockSetTable('Instances', columnar(INSTANCES)); window.__mockSetTable('Suivi_Instance', columnar(SEANCES)); window.__mockSetTable('Import_Lots', columnar([]));
+      P().resetState();
+      await P().open();
+    }
+    async function setupDefault() {
+      window.__mockSetTable('Import_Financements', columnar(JOURNAL.map((row, i) => Object.assign({}, row, { id: i + 1 }))));
+      window.__mockSetTable('Projets', columnar(PROJETS)); window.__mockSetTable('Lignes_OPE', columnar(LIGNES));
+      window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES)); window.__mockSetTable('Grands_Programmes', columnar(GRANDS));
+      P().resetState();
+      await P().open();
+      const b = P().state.entries.find(entry => entry.name === 'Projet B renouvelé');
+      P().state.decisions.set(b.key, { mode: 'child', parentId: 10 });
+      P().state.table = null; await P().open();
+    }
+    // Pour CHAQUE tuile de la fenêtre : son nombre = le nombre inscrit dans l'en-tête de son tableau = le nombre de lignes (un sujet = une ligne) ; allumée seulement tableau affiché.
+    function checkEveryTile(where) {
+      click(byId('ih-write-open'));
+      assertTrue(tiles().length >= 1, where + ' : des tuiles');
+      assertDeepEqual(lit(), [], where + ' : volet replié, aucune tuile allumée');
+      tiles().forEach(tile => {
+        const key = tile.getAttribute('data-ih-recap'), n = numberOf(tile);
+        assertTrue(n >= 1, where + ' : une tuile à zéro n\'existe pas (' + key + ')');
+        click(modal().querySelector(`.ih-wm-kpis [data-ih-recap="${key}"]`));
+        const rc = detail().querySelector(`[data-ih-rc="${key}"]`);
+        assertTrue(!!rc, where + ' : la tuile « ' + key + ' » ouvre SON tableau, pas un tableau vide ni le récap par projet');
+        assertEqual(Number(norm(rc.querySelector('.ih-rc-bar .ih-muted').textContent)), n, where + ' : ' + key + ' : l\'en-tête du tableau dit le nombre de la tuile');
+        assertEqual(rc.querySelectorAll('tbody tr:not(.ih-rc-cont)').length, n, where + ' : ' + key + ' : le tableau a autant de lignes que la tuile annonce (un sujet = une ligne)');
+        assertDeepEqual(lit(), [key], where + ' : ' + key + ' : seule la tuile dont le tableau est affiché est allumée');
+        click(modal().querySelector(`.ih-wm-kpis [data-ih-recap="${key}"]`));
+        assertTrue(!!detail().querySelector('[data-ih-rc="projets"]'), where + ' : un 2e clic revient au récap par projet');
+        assertDeepEqual(lit(), [], where + ' : récap par projet affiché : aucune tuile allumée (' + key + ')');
+      });
+    }
+
+    it('cas d\'Antoine : un projet dont seules l\'instance et les textes changent n\'est pas « complété » ; chaque tuile dit ce que son tableau contient', async function () {
+      await setupInstanceEtTextes();
+      const c = P().state.table.plan.counts;
+      assertEqual(c.projetsLies, 0, 'le compteur du plan ne compte plus l\'instance rattachée comme « projet complété » : ' + JSON.stringify(c));
+      assertEqual(c.instancesRattachees, 1); assertEqual(c.textesEcrits, 1);
+      click(byId('ih-write-open'));
+      assertEqual(modal().querySelector('[data-ih-recap="projetsLies"]'), null, 'pas de tuile « projet complété » : rien à lister');
+      assertEqual(numberOf(modal().querySelector('[data-ih-recap="instances"]')), 1);
+      assertEqual(numberOf(modal().querySelector('[data-ih-recap="textes"]')), 1);
+      click(byId('ih-write-cancel') || modal().querySelector('[data-ih-write-cancel]'));
+      checkEveryTile('instance + textes');
+    });
+
+    it('tuile = tableau sur le jeu principal (projet créé, projet complété, lignes OPE, montants, bailleurs…)', async function () {
+      await setupDefault();
+      checkEveryTile('jeu principal');
+    });
+
+    it('un projet complété sur plusieurs champs est UNE ligne, son nom une seule fois, ses champs dessous', function () {
+      const ctxFor = () => L().buildContext({ projets: [{ id: 20, Acronyme: 'PX', Projet: 'Projet X', Programme: 1, Ligne_OPE: ['L', 3] }], lignes: [{ id: 3, N_OPE: 'OPE-X' }], programmes: PROGRAMMES, structures: STRUCTURES });
+      const plan = { phase0: [], phase1: [], phase2: [
+        { table: 'Projets', kind: 'update', id: 20, fields: { Acronyme: 'PX2', Programme: 2, Statut_operationnel_projet: 'Terminé' }, before: { Acronyme: 'PX', Programme: 1, Statut_operationnel_projet: 'En cours' }, entry: null },
+        { table: 'Projets', kind: 'update', id: 20, fields: { Description_UB_Invest: 'Décrit', Commentaire_financement_UB_Invest: 'Solde' }, before: { Description_UB_Invest: '', Commentaire_financement_UB_Invest: '' }, entry: null }
+      ] };
+      const recap = R().build({ ctx: ctxFor(), rows: [], renames: [], plan });
+      assertEqual(recap.sections.projetsLies.total, 1, 'trois champs d\'un même projet : une ligne');
+      assertEqual(recap.sections.projetsLies.rows[0].rest.length, 2, 'les deux autres champs sont dessous');
+      assertDeepEqual(linesOf(recap.sections.projetsLies.rows[0]).map(line => line[1]), ['Acronyme', 'Programme', 'Statut']);
+      assertEqual(recap.sections.textes.total, 1, 'description + commentaire du même projet : une ligne');
+      assertEqual(linesOf(recap.sections.textes.rows[0]).length, 2);
+    });
+
+    it('une tuile n\'est allumée que si son tableau est sous les yeux : le volet replié à la main ne laisse aucune tuile « cochée » (et le rouvrir la rallume)', async function () {
+      await setupDefault();
+      click(byId('ih-write-open'));
+      click(modal().querySelector('[data-ih-recap="projetsLies"]'));
+      assertDeepEqual(lit(), ['projetsLies']);
+      closeDetail();
+      assertDeepEqual(lit(), [], 'volet replié : plus rien d\'allumé alors que le tableau n\'est plus affiché');
+      openDetail();
+      assertDeepEqual(lit(), ['projetsLies'], 'volet rouvert sur le même tableau : la tuile se rallume');
+      closeDetail();
+      click(modal().querySelector('[data-ih-recap="projetsLies"]'));
+      assertTrue(detail().open, 'un clic sur la tuile rouvre le volet');
+      assertTrue(!!detail().querySelector('[data-ih-rc="projetsLies"]'), 'et montre SON tableau (il ne bascule pas vers le récap par projet : le clic « décochait » une tuile déjà décochée)');
+      assertDeepEqual(lit(), ['projetsLies']);
+    });
+
+    it('un tableau choisi qui n\'a plus de ligne ne s\'affiche pas vide : le récap par projet prend la place, aucune tuile n\'est allumée', async function () {
+      await setupInstanceEtTextes();
+      click(byId('ih-write-open'));
+      P().state.recapKey = 'projetsLies'; P().state.openBoxes.add('write-detail'); P().render();
+      assertTrue(!!detail().querySelector('[data-ih-rc="projets"]'), 'tableau vide : on montre le récap par projet');
+      assertEqual(detail().querySelector('[data-ih-rc="projetsLies"]'), null);
+      assertDeepEqual(lit(), []);
+    });
+
+    it('le texte du récap par projet ne parle plus de « vert » : ajout et modification sont bleus', async function () {
+      await setupDefault();
+      click(byId('ih-write-open'));
+      const intro = norm(detail().querySelector('[data-ih-rc="projets"] .ih-rc-intro').textContent);
+      assertFalse(/vert/i.test(intro), intro);
+      assertIncludes(intro, 'bleu');
     });
   });
 })();

@@ -15,6 +15,7 @@ button.ih-kpi.is-on { border-color:var(--accent); background:var(--accent-soft);
 .ih-rc-t th { position:sticky; top:0; z-index:1; padding:6px 10px; text-align:left; font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); background:var(--surface-sunken); border-bottom:1px solid var(--border); white-space:nowrap; }
 .ih-rc-t td { padding:5px 10px; vertical-align:top; border-top:1px solid var(--border); }
 .ih-rc-t tbody tr:first-child td { border-top:0; }
+.ih-rc-t tbody tr.ih-rc-cont td { border-top:1px dotted var(--border); } /* le 2e fait du même projet : le nom du projet (rowspan) n'est dit qu'une fois */
 .ih-rc-t tbody tr:hover td { background:var(--surface-sunken); }
 .ih-rc-line { display:block; }
 .ih-rc-line + .ih-rc-line { margin-top:2px; }
