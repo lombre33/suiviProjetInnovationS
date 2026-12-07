@@ -42,7 +42,7 @@
     };
   }
   function showHome() {
-    VIEWS.concat(['view-redaction']).forEach(id => byId(id)?.classList.toggle('hidden', id !== 'view-projects'));
+    VIEWS.concat(['view-redaction', 'view-import-historique', 'view-controle-gestion']).forEach(id => byId(id)?.classList.toggle('hidden', id !== 'view-projects'));
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === 'view-projects'));
   }
   // requestIdleCallback figé : aucun rendu en temps mort ne vient fausser les pages « à refaire ».
@@ -409,6 +409,189 @@
         document.getElementById('install-clear-filters')?.click(); // bascule DIESE / AUTRE remise sur les deux
         restore();
       }
+    });
+  });
+
+  // Sous-pages du Dashboard (sous-header : import UB Invest, contrôle de gestion) retrouvées au rechargement (07/12/2026, point 10 d'Antoine :
+  // « quand on refresh on revient sur le bon sous-menu, pas toujours sur Dashboard »). Retenues comme les pages de la barre ; le contrôle porte sa
+  // vue (Montants / Structure). Au démarrage le Dashboard s'affiche d'abord (leurs données ne sont pas lues), la sous-page s'ouvre une fois tout lu.
+  describe('Sous-pages du Dashboard retrouvées au rechargement (import UB Invest, contrôle de gestion)', function () {
+    const SUB_VIEWS = ['view-import-historique', 'view-controle-gestion', 'view-ope'];
+    const shownNow = () => VIEWS.concat(SUB_VIEWS).filter(id => byId(id) && !isHidden(id));
+    async function withStub(object, name, stub, run) {
+      const original = object[name];
+      object[name] = stub;
+      try { await run(); } finally { object[name] = original; }
+    }
+    // Remplace open() de la page : note l'état au moment de l'appel, puis affiche la page comme le fait la vraie.
+    const opener = (page, view, calls) => async () => {
+      calls.push({ cgView: window.ControlGestionPage.state.view, shown: visibleIds(), nav: activeNav(), complete: app().isDataComplete() });
+      app().showView(view);
+      document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === 'view-dashboard'));
+    };
+    const cleanup = restore => () => { window.ControlGestionPage.state.view = 'montants'; SUB_VIEWS.forEach(id => byId(id)?.classList.add('hidden')); restore(); };
+
+    it('ouvrir l\'import ou le contrôle les retient (copie locale aussitôt, puis Grist) ; en repartir pour une autre page retient celle-là', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        await app().initializeApp();
+        app().showView('view-import-historique'); await wait(0);
+        assertEqual(readMirror().view, 'view-import-historique', 'l\'import est retenu comme une page');
+        await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
+        assertEqual(await gristPage(), 'view-import-historique');
+        app().showView('view-controle-gestion'); await wait(0);
+        assertEqual(readMirror().view, 'view-controle-gestion:montants', 'le contrôle est retenu avec sa vue');
+        await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
+        assertEqual(await gristPage(), 'view-controle-gestion:montants');
+        app().showView('view-todo'); await wait(0);
+        assertEqual(readMirror().view, 'view-todo', 'une page de la barre prend le relais');
+        await waitFor(() => readMirror().pending === false, 'page confirmée');
+        assertEqual(await gristPage(), 'view-todo');
+      } finally { done(); }
+    });
+
+    it('la vue du contrôle de gestion (Montants / Structure) est retenue quand on la change, sans que la page soit touchée', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      const button = document.createElement('button');
+      button.setAttribute('data-cg-view', 'structure'); button.type = 'button';
+      try {
+        await app().initializeApp();
+        app().showView('view-controle-gestion'); await wait(0);
+        byId('view-controle-gestion').appendChild(button);
+        window.ControlGestionPage.state.view = 'structure'; // ce que fait la page à ce clic
+        fire(button, 'click'); await wait(5);
+        assertEqual(readMirror().view, 'view-controle-gestion:structure', 'la vue choisie est retenue');
+        await waitFor(() => readMirror().pending === false, 'confirmée dans Grist');
+        assertEqual(await gristPage(), 'view-controle-gestion:structure');
+        window.ControlGestionPage.state.view = 'montants';
+        fire(button, 'click'); await wait(5);
+        assertEqual(readMirror().view, 'view-controle-gestion:montants', 'et le retour à Montants aussi');
+        // un clic sur ce bouton ailleurs que sur le contrôle ne retient rien
+        app().showView('view-todo'); await wait(0);
+        window.ControlGestionPage.state.view = 'structure';
+        const elsewhere = document.createElement('button'); elsewhere.setAttribute('data-cg-view', 'structure'); byId('view-todo').appendChild(elsewhere);
+        try { fire(elsewhere, 'click'); await wait(5); assertEqual(readMirror().view, 'view-todo'); } finally { elsewhere.remove(); }
+      } finally { button.remove(); done(); }
+    });
+
+    it('après un rechargement sur le contrôle de gestion, Dashboard s\'affiche d\'abord puis le contrôle s\'ouvre, dans sa vue, une fois toutes les tables lues', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        const calls = [];
+        await withStub(window.ControlGestionPage, 'open', opener(window.ControlGestionPage, 'view-controle-gestion', calls), async () => {
+          await app().initializeApp();
+          app().showView('view-controle-gestion'); window.ControlGestionPage.state.view = 'structure'; await wait(0);
+          await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
+          const writes = pageWrites().length;
+          window.ControlGestionPage.state.view = 'montants'; calls.length = 0;
+          writeMirror('view-controle-gestion:structure', false);
+          await reload();
+          await app().initializeApp();
+          assertEqual(calls.length, 1, 'le contrôle est rouvert une seule fois');
+          assertEqual(calls[0].cgView, 'structure', 'dans la vue où l\'on était');
+          assertDeepEqual(calls[0].shown, ['view-dashboard'], 'en attendant, le Dashboard (et pas le Kanban)');
+          assertDeepEqual(calls[0].nav, ['view-dashboard'], 'avec son onglet allumé');
+          assertEqual(calls[0].complete, true, 'après la lecture de toutes les tables');
+          assertDeepEqual(shownNow(), ['view-controle-gestion']);
+          assertEqual(pageWrites().length, writes, 'rouvrir ne réécrit rien dans Grist');
+        });
+      } finally { done(); }
+    });
+
+    it('même chose pour l\'import UB Invest ; Grist (page retenue ailleurs, sans copie en attente) a le dernier mot', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        const calls = [];
+        await withStub(window.ImportHistoriquePage, 'open', opener(window.ImportHistoriquePage, 'view-import-historique', calls), async () => {
+          await app().initializeApp();
+          app().showView('view-todo'); await waitFor(() => readMirror().pending === false, 'page confirmée');
+          await setGristPage('view-import-historique'); writeMirror('view-todo', false); // Grist a une page plus récente (autre onglet du navigateur)
+          await reload();
+          await app().initializeApp();
+          assertEqual(calls.length, 1, 'l\'import est rouvert');
+          assertDeepEqual(calls[0].shown, ['view-dashboard']); assertEqual(calls[0].complete, true);
+          assertDeepEqual(shownNow(), ['view-import-historique']);
+        });
+      } finally { done(); }
+    });
+
+    it('même chose pour la page OPE (4e entrée du sous-header) : retenue comme une page, rouverte au rechargement par son open() après le Dashboard', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        const calls = [];
+        await withStub(window.OpePage, 'open', opener(window.OpePage, 'view-ope', calls), async () => {
+          await app().initializeApp();
+          app().showView('view-ope'); await wait(0);
+          assertEqual(readMirror().view, 'view-ope', 'la page OPE est retenue');
+          await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
+          assertEqual(await gristPage(), 'view-ope');
+          const writes = pageWrites().length;
+          calls.length = 0;
+          await reload();
+          await app().initializeApp();
+          assertEqual(calls.length, 1, 'la page OPE est rouverte une seule fois');
+          assertDeepEqual(calls[0].shown, ['view-dashboard'], 'en attendant, le Dashboard');
+          assertEqual(calls[0].complete, true, 'après la lecture de toutes les tables');
+          assertDeepEqual(shownNow(), ['view-ope']);
+          assertDeepEqual(activeNav(), ['view-dashboard'], 'l\'onglet Dashboard reste allumé');
+          assertEqual(pageWrites().length, writes, 'rouvrir ne réécrit rien dans Grist');
+        });
+      } finally { done(); }
+    });
+
+    it('valeurs inattendues : vue inconnue = vue par défaut, page inconnue ou écrite par une autre version = Kanban, rien ne casse', async function () {
+      for (const [value, expected] of [['view-controle-gestion:wat', 'view-controle-gestion'], ['view-controle-gestion', 'view-controle-gestion'], ['view-import-historique:structure', 'view-import-historique'], ['view-nope:structure', ''], ['view-todo:structure', ''], [':structure', ''], ['view-controle-gestion:structure:x', 'view-controle-gestion']]) {
+        const restore = prepare(), done = cleanup(restore);
+        try {
+          const calls = [];
+          await withStub(window.ControlGestionPage, 'open', opener(window.ControlGestionPage, 'view-controle-gestion', calls), async () => {
+            await withStub(window.ImportHistoriquePage, 'open', opener(window.ImportHistoriquePage, 'view-import-historique', calls), async () => {
+              await app().initializeApp(); calls.length = 0; // le premier démarrage ne compte pas
+              await setGristPage(value); await reload(); writeMirror(value, false); // Grist et la copie portent la même valeur
+              await app().initializeApp();
+              if (expected) { assertEqual(calls.length, 1, value + ' : une page rouverte'); assertDeepEqual(shownNow(), [expected], value); }
+              else { assertEqual(calls.length, 0, value + ' : rien rouvert'); assertDeepEqual(shownNow(), ['view-projects'], value + ' : le Kanban'); }
+              if (value === 'view-controle-gestion:wat' || value === 'view-controle-gestion') assertEqual(calls[0].cgView, 'montants', value + ' : vue par défaut');
+            });
+          });
+        } finally { done(); }
+      }
+    });
+
+    it('si la personne est déjà partie ailleurs avant la fin de la lecture, la sous-page ne la rattrape pas', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        const calls = [];
+        await withStub(window.ControlGestionPage, 'open', opener(window.ControlGestionPage, 'view-controle-gestion', calls), async () => {
+          await app().initializeApp();
+          await reload(); writeMirror('view-controle-gestion:structure', false);
+          const started = app().initializeApp();
+          await waitFor(() => !isHidden('view-dashboard'), 'Dashboard affiché en attendant');
+          app().showView('view-todo'); // la personne choisit une autre page pendant la lecture
+          await started;
+          assertEqual(calls.length, 0, 'le contrôle ne s\'ouvre pas par-dessus son choix');
+          assertDeepEqual(visibleIds(), ['view-todo']);
+        });
+      } finally { done(); }
+    });
+
+    it('un clic sur la barre ou le sous-header pendant la lecture est un choix : même sur le Dashboard déjà affiché, la sous-page retenue n\'est plus rouverte', async function () {
+      const restore = prepare(), done = cleanup(restore);
+      try {
+        const calls = [];
+        await withStub(window.ControlGestionPage, 'open', opener(window.ControlGestionPage, 'view-controle-gestion', calls), async () => {
+          await app().initializeApp();
+          await reload(); writeMirror('view-controle-gestion:structure', false);
+          const started = app().initializeApp();
+          await waitFor(() => !isHidden('view-dashboard'), 'Dashboard affiché en attendant');
+          fire(document.querySelector('.nav-btn[data-view="view-dashboard"]'), 'click'); // la personne clique sur Dashboard
+          await started;
+          assertEqual(calls.length, 0, 'son clic est respecté');
+          assertDeepEqual(visibleIds(), ['view-dashboard']);
+          await wait(0);
+          assertEqual(readMirror().view, 'view-dashboard', 'et Dashboard est ce qui est retenu désormais');
+        });
+      } finally { done(); }
     });
   });
 })();

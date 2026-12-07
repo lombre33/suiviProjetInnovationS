@@ -220,6 +220,52 @@
       assertEqual(nodeOf(renamed, 'Projet Epsilon').programmeGap, null, 'le programme de l\'export est maintenant connu');
     });
 
+    // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
+    const SPELLING_ROWS = () => ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
+
+    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; une fois posé, le dossier dit « renommage prévu »', function () {
+      const model = S().compute(input({ rows: SPELLING_ROWS() }));
+      const alpha = nodeOf(model, 'Projet Alpha');
+      assertDeepEqual([alpha.programmeGap.kind, alpha.programmeGap.e, alpha.programmeGap.g, alpha.programmeGap.programmeId], ['ecriture', 'Fare', 'FARE', 1]);
+      const group = model.programmes.find(item => item.name === 'Fare');
+      assertTrue(group.mismatch, 'le programme est en écart');
+      assertDeepEqual([group.spelling.e, group.spelling.g, group.spelling.planned], ['Fare', 'FARE', false]);
+      assertEqual(model.counts.programmes.spelling, 1);
+      const fix = alpha.fixes.find(item => item.gap === 'programme');
+      assertEqual(fix.tone, 'choice');
+      assertIncludes(fix.label, 'Renommer « FARE » en « Fare »');
+      assertEqual(fix.acts.length, 1, 'un bouton : plus de « à la main »');
+      assertEqual(fix.acts[0].change.to, 'Fare', 'le nom de l\'export tel qu\'il est écrit');
+      assertEqual(group.programmeFix.key, alpha.key, 'le correctif se montre aussi sur la ligne du programme');
+      assertEqual(model.programmes.find(item => item.name === 'FARE').mismatch, false, 'les dossiers dont le programme s\'écrit comme Grist ne sont pas en écart');
+      // Le bouton pose le renommage au brouillon (le nom exact de l'export), le dossier le dit.
+      const replayed = window.ImportWaitingLogic.replay(input({ rows: SPELLING_ROWS() }));
+      const decisions = new Map(), edits = new Map();
+      assertTrue(S().applyAct(fix.acts[0], { decisions, edits, table: replayed.table }), 'renommer FARE comme l\'export');
+      assertEqual(edits.get('rename-programme|1'), 'Fare', 'la casse de l\'export, pas celle de Grist');
+      const renamed = S().compute(input({ rows: SPELLING_ROWS(), draftJson: draftOf(decisions, edits) }));
+      const after = nodeOf(renamed, 'Projet Alpha'), gap = after.programmeGap;
+      if (gap) { assertTrue(gap.planned, 'renommage prévu'); assertEqual(after.fixes.find(item => item.gap === 'programme').tone, 'done'); assertIncludes(after.fixes.find(item => item.gap === 'programme').done, 'Renommage prévu'); }
+    });
+
+    it('jamais de « ≠ » sans explication : tout programme en écart a au moins un dossier avec son écart de programme, chacun avec un constat et un correctif', function () {
+      const rows = SPELLING_ROWS(); // Alpha : écriture ; Beta : programme différent (SAT) ; Epsilon : programme inconnu ; Gamma : sans écart
+      const model = S().compute(input({ rows }));
+      const groups = model.programmes;
+      assertTrue(groups.some(item => item.mismatch) && groups.some(item => !item.mismatch), 'le jeu d\'essai a des programmes en écart et d\'autres non');
+      groups.forEach(group => {
+        const gapped = group.projects.filter(node => node.programmeGap);
+        assertEqual(group.mismatch, !!gapped.length || !group.known, `« ≠ » du programme « ${group.name} » : seulement s'il y a un écart à dire`);
+        gapped.forEach(node => {
+          const fixes = node.fixes.filter(fix => fix.gap === 'programme');
+          assertEqual(fixes.length, 1, `${node.name} : un correctif de programme`);
+          assertTrue(!!fixes[0].label && !!fixes[0].how, `${node.name} : le correctif dit quoi faire`);
+          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'manual' || fixes[0].tone === 'done', `${node.name} : un bouton, ou le geste à la main quand rien n'est possible`);
+        });
+        if (!group.mismatch) assertEqual(gapped.length, 0, `programme « ${group.name} » sans écart : aucun dossier en écart de programme`);
+      });
+    });
+
     it('un correctif qui ne peut pas se poser le dit (faux) sans rien changer', function () {
       const decisions = new Map(), edits = new Map();
       assertEqual(S().applyAct(null, { decisions, edits, table: null }), false);
@@ -716,6 +762,27 @@
       unloadPage();
     });
 
+    it('programme écrit autrement : la ligne du programme porte « ≠ », la pastille « Écriture différente » et le bouton « Renommer » ; le clic pose le renommage au brouillon et la ligne dit « Renommage prévu »', async function () {
+      await loadPage({ Import_Financements: ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row)) });
+      toStructure();
+      const row = pgOf('Fare');
+      assertTrue(!!row, 'le programme « Fare » de l\'export');
+      assertEqual(norm(row.querySelector('.cg-mid').textContent), '≠', 'écart');
+      assertIncludes(norm(row.querySelector('.cg-rc').textContent), 'Écriture différente');
+      assertIncludes(row.querySelector('.cg-pill.is-w').getAttribute('title'), '« FARE » dans Grist, « Fare » dans l\'export');
+      const button = row.querySelector('button.cg-act');
+      assertEqual(norm(button.textContent), 'Renommer en « Fare »');
+      assertEqual(row.getAttribute('aria-expanded'), 'false', 'le programme reste replié');
+      assertEqual(norm(pgOf('FARE').querySelector('.cg-mid').textContent), '✓', 'le programme écrit comme Grist n\'est pas en écart');
+      assertIncludes(norm(pgOf('SAT').querySelector('.cg-rc').textContent), 'Autre programme', 'un « ≠ » dû à l\'écart d\'un projet le dit aussi sur la ligne du programme');
+      assertIncludes(pgOf('SAT').querySelector('.cg-pill.is-w').getAttribute('title'), 'Projet Beta : « FARE » dans Grist');
+      click(button);
+      await waitFor(() => /Renommage prévu/.test(pgOf('Fare') ? pgOf('Fare').textContent : '') || (pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓'), 'renommage posé au brouillon');
+      assertEqual(row.getAttribute('aria-expanded'), 'false', 'le clic sur le bouton ne déplie pas le programme');
+      assertTrue(window.ImportHistoriquePage.state.edits.get('rename-programme|1') === 'Fare', 'brouillon de l\'import : renommer FARE en Fare');
+      unloadPage();
+    });
+
     describe('la ligne d\'import du dossier, prêtée au détail', function () {
       const slotOf = key => byId('cg-stbl').querySelector(`[data-cg-embed="${key}"]`);
       const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
@@ -811,6 +878,148 @@
         assertEqual(back, 1, 'le retour rappelle le contrôle de gestion');
         assertEqual(page.state.dossier, null);
         assertEqual(await page.openOnDossier(['dossier inconnu'], { label: 'x' }), false, 'dossier absent du tableau : rien n\'est filtré');
+        unloadPage();
+      });
+
+      // 07/12/2026 (Antoine : « j'ai validé l'écriture, je reviens sur la ligne et je ne sais pas si la commande est partie ») : l'écriture lancée depuis la ligne prêtée dit toujours ce qui s'est passé.
+      const editBetaProgramme = async () => {
+        slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]').click();
+        setSelect(document.querySelector('[data-ih-in="projet beta|prog"]'), 'SAT');
+        document.querySelector('[data-ih-edit-ok]').click();
+        await waitFor(() => !srow('projet beta').querySelector('.cg-todo'), 'triangle retiré');
+        await embedded('projet beta');
+      };
+      const writeFromBar = () => {
+        click(slotOf('projet beta').querySelector('#ih-write-open'));
+        const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true }));
+        click(byId('ih-write'));
+      };
+      const stripOf = () => { const slot = slotOf('projet beta'); return slot ? slot.querySelector('.ih-embed-result') : null; };
+
+      it('après « Écrire » depuis la ligne : une ligne de retour dit le nombre de projets écrits et le lot, le bilan s\'ouvre à la demande (pas tout seul), la ligne passe à « à jour »', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        assertEqual(stripOf(), null, 'aucun retour tant que rien n\'est écrit');
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+        await embedded('projet beta');
+        const strip = stripOf();
+        assertFalse(strip.classList.contains('is-error'), 'pas rouge : l\'écriture est passée (vert, ou orange quand le bilan relève un projet à vérifier) : ' + norm(strip.textContent));
+        assertTrue(/[✓⚠] \d+ projets? écrits? dans Grist à \d{2}:\d{2}/.test(norm(strip.textContent)), 'nombre de projets écrits et heure : ' + norm(strip.textContent));
+        assertIncludes(norm(strip.textContent), 'Lot ', 'le lot du journal');
+        assertIncludes(norm(strip.textContent), 'sur', 'relu depuis Grist : N sur M à jour');
+        assertEqual(byId('ih-bilan-pop'), null, 'le bilan flottant ne s\'ouvre pas tout seul dans une ligne prêtée');
+        const open = strip.querySelector('[data-ih-bilan-pop]');
+        assertEqual(norm(open.textContent), 'Voir le bilan');
+        click(open);
+        assertTrue(!!byId('ih-bilan-pop'), 'le bilan s\'ouvre au clic');
+        assertIncludes(norm(byId('ih-bilan-pop').textContent), 'Dernière écriture');
+        click(byId('ih-bilan-pop').querySelector('[data-ih-bilan-close]'));
+        assertEqual(byId('ih-root').parentElement, slotOf('projet beta'), 'la ligne est restée dans le détail');
+        click(stripOf().querySelector('[data-ih-embed-dismiss]'));
+        assertEqual(stripOf(), null, 'la croix ferme le retour');
+        unloadPage();
+      });
+
+      // Grist a changé pendant que la ligne restait ouverte : le montant d'une ligne OPE que l'écriture complète n'est plus celui lu.
+      const changeGristBehindTheBack = () => window.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Lignes_OPE', 1, { Montant_attribue: 777 }]]);
+
+      it('un tableau lu depuis plus de 10 minutes : si ce qui sera écrit n\'a pas changé, « Écrire » relit puis écrit, sans refus de plus', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+        const strip = stripOf();
+        assertFalse(strip.classList.contains('is-error'), 'pas de refus : Grist n\'a pas changé : ' + norm(strip.textContent));
+        assertTrue(/[✓⚠] \d+ projets? écrits? dans Grist/.test(norm(strip.textContent)), norm(strip.textContent));
+        unloadPage();
+      });
+
+      it('un tableau lu depuis plus de 10 minutes, et ce qui sera écrit a changé dans Grist : rien n\'est écrit, la ligne de retour dit pourquoi (plus de refus silencieux) ; un second « Écrire » passe', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        await changeGristBehindTheBack();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        const writes = window.__TEST_CALLS__.length;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour du refus');
+        const strip = stripOf();
+        assertTrue(strip.classList.contains('is-error'), 'rouge');
+        assertIncludes(norm(strip.textContent), 'Rien n\'a été écrit');
+        assertIncludes(norm(strip.textContent), 'plus de 10 minutes');
+        assertIncludes(norm(strip.textContent), 'a changé', 'dit ce qui s\'est passé');
+        assertEqual(strip.querySelector('[data-ih-bilan-pop]'), null, 'pas de bilan : rien n\'a été écrit');
+        assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
+        await embedded('projet beta');
+        writeFromBar();
+        await waitFor(() => !!stripOf() && !stripOf().classList.contains('is-error'), 'second écriture');
+        assertTrue(/[✓⚠] \d+ projets? écrits?/.test(norm(stripOf().textContent)), 'le second « Écrire » écrit');
+        unloadPage();
+      });
+
+      it('après une écriture réussie depuis la ligne, l\'application relit Grist et la comparaison se recalcule d\'elle-même (manquants, compteurs, bande) : plus besoin de recharger', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        const missing = () => Number(sChip('finMissing').querySelector('b').textContent);
+        const before = missing();
+        assertTrue(before > 0, 'des financements manquent avant l\'écriture (OPE-GAMMA2 est à créer)');
+        // Comme dans l'application : « project-created » relit les tables, puis le dit.
+        let refreshed = 0;
+        const count = () => { refreshed += 1; };
+        // Une relecture lente (plus d'1,5 s : tables nombreuses, réseau) : le recalcul attend la fin de la relecture au lieu de tomber sur les anciennes données.
+        const grist = window.CoreGrist, realLoad = grist.loadAllTables;
+        grist.loadAllTables = async function () { await new Promise(resolve => setTimeout(resolve, 1500)); return realLoad.apply(this, arguments); };
+        window.addEventListener('tables-refreshed', count);
+        window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+        try {
+          writeFromBar();
+          await waitFor(() => !!stripOf(), 'retour de l\'écriture');
+          await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
+          await waitFor(() => missing() < before, 'comparaison recalculée sur les données relues', 3000);
+        } finally {
+          window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
+          window.removeEventListener('tables-refreshed', count);
+          grist.loadAllTables = realLoad;
+        }
+        assertTrue(missing() < before, 'moins de financements manquants une fois l\'OPE créée : ' + before + ' → ' + missing());
+        unloadPage();
+      });
+
+      it('le retour d\'une écriture ne suit pas sous un autre dossier ; une relecture en cours est attendue, pas doublée', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await editBetaProgramme();
+        await changeGristBehindTheBack();
+        window.ImportHistoriquePage.state.readAt = Date.now() - 11 * 60 * 1000;
+        writeFromBar();
+        await waitFor(() => !!stripOf(), 'retour du refus');
+        click(srow('projet epsilon'));
+        await embedded('projet epsilon');
+        assertEqual(slotOf('projet epsilon').querySelector('.ih-embed-result'), null, 'le message de Beta ne se lit pas sous Epsilon');
+        const page = window.ImportHistoriquePage, grist = window.CoreGrist, real = grist.getTable;
+        let reads = 0;
+        grist.getTable = function (name) { if (name === page.SOURCE_TABLE) reads += 1; return real.apply(this, arguments); };
+        try {
+          const loading = page.load();
+          const mounted = page.embedRow(slotOf('projet epsilon'), 'projet epsilon', {});
+          await Promise.all([loading, mounted]);
+        } finally { grist.getTable = real; }
+        assertEqual(reads, 1, 'une seule lecture de ' + page.SOURCE_TABLE + ' : l\'affichage attend la lecture en cours');
         unloadPage();
       });
 

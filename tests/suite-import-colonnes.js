@@ -55,7 +55,7 @@
   const pick = id => click(document.querySelector(`[data-ih-col="${id}"]`));
   const rowOf = name => Array.from(document.querySelectorAll('.ih-tr')).find(tr => tr.textContent.includes(name));
   const xc = (name, col) => { const tr = rowOf(name); return tr ? tr.querySelector(`td.ih-xc-${col}`) : null; };
-  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début', 'Fin', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
+  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début projet', 'Fin de l\'OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
 
   describe('Import — menu « Colonnes » : colonnes facultatives pour chaque élément importé', function () {
     it('rien n\'est ajouté d\'office : le tableau est celui d\'avant, avec un bouton « Colonnes » dans la barre (pas de nouvelle ligne) et un menu fermé', async function () {
@@ -68,12 +68,12 @@
       assertEqual(document.querySelectorAll('td.ih-xc').length, 0);
     });
 
-    it('le menu liste les cinq colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
+    it('le menu liste les six colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
       await setup();
       click(menuBtn());
       assertFalse(byId('ih-cols-menu').hidden); assertEqual(menuBtn().getAttribute('aria-expanded'), 'true');
       const items = Array.from(document.querySelectorAll('#ih-cols-menu [data-ih-col]')).map(el => [el.getAttribute('data-ih-col'), el.children[0].textContent.replace(/✓/g, '').trim(), el.children[1].textContent.trim()]);
-      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur et montants');
+      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2'], ['limit', 'Date limite de financement', '0']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur et montants, aucun pour la date limite (fiche projet vide)');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assertTrue(byId('ih-cols-menu').hidden, 'Échap ferme');
       click(menuBtn()); assertFalse(byId('ih-cols-menu').hidden);

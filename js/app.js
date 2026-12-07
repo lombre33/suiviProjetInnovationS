@@ -65,7 +65,7 @@ function observeViewVisibility() {
   if (viewObserver || typeof MutationObserver !== 'function') return;
   viewObserver = new MutationObserver(records => records.forEach(record => {
     const el = record.target;
-    if (el.id && !el.classList.contains('hidden')) { ensureViewRendered(el.id); rememberView(el.id); } // aussi les retours « hors showView » (fermeture de la Rédaction)
+    if (el.id && !el.classList.contains('hidden')) { ensureViewRendered(el.id); rememberView(locationOf(el.id)); } // aussi les retours « hors showView » (fermeture de la Rédaction)
   }));
   document.querySelectorAll('.view').forEach(view => viewObserver.observe(view, { attributes: true, attributeFilter: ['class'] }));
 }
@@ -84,7 +84,7 @@ function showLoadingIndicator(text) { const el = document.getElementById('app-lo
 // est mis de côté — ces écrans ont besoin de tables encore absentes — puis rejoué dès que tout est lu. Filtres et repli des
 // colonnes restent utilisables.
 const EARLY_TABLES = ['Projets', 'Annuaire', 'Programmes', 'Suivi_Instance'];
-const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion)
+const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], .hist-btn, #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion) ; .hist-btn : flèches précédent / suivant (elles rouvrent ces pages)
 let pendingClick = null;
 function loadingGuard(event) {
   if (dataComplete) return;
@@ -125,6 +125,43 @@ let rememberedView = null;
 function isRestorableView(viewId) {
   return typeof viewId === 'string' && /^view-[\w-]+$/.test(viewId) && !!document.getElementById(viewId) && !!document.querySelector(`.nav-btn[data-view="${viewId}"]`);
 }
+// Sous-pages du Dashboard (sous-header : import UB Invest, contrôle de gestion, OPE) : retenues comme les pages de la barre, à la même place
+// (Page_courante). Le contrôle porte aussi sa vue (« view-controle-gestion:structure »). Elles ne sont pas des onglets de la barre : au
+// rechargement le Dashboard s'affiche d'abord (leurs données ne sont pas lues), la sous-page s'ouvre une fois toutes les tables lues.
+const SUB_PAGES = { 'view-import-historique': () => window.ImportHistoriquePage, 'view-controle-gestion': () => window.ControlGestionPage, 'view-ope': () => window.OpePage };
+const SUB_VIEWS = { 'view-controle-gestion': ['montants', 'structure'] };
+// « view-xxx » ou « view-controle-gestion:vue » → la forme retenue, ou '' si ce n'est pas une page connue (valeur d'une autre version, illisible…).
+function normalizeLocation(raw) {
+  if (typeof raw !== 'string') return '';
+  const [view, sub = ''] = raw.trim().split(':');
+  if (isRestorableView(view) && !sub) return view;
+  if (SUB_PAGES[view] && document.getElementById(view)) {
+    const views = SUB_VIEWS[view];
+    return views && views.includes(sub) ? `${view}:${sub}` : view;
+  }
+  return '';
+}
+// Où est la personne : la page affichée, et la vue du contrôle de gestion s'il l'est.
+function locationOf(viewId) {
+  if (viewId === 'view-controle-gestion') { const page = window.ControlGestionPage; return `${viewId}:${page && page.state && page.state.view === 'structure' ? 'structure' : 'montants'}`; }
+  return viewId;
+}
+let pendingSubPage = null;
+// Un clic sur la barre, le sous-header ou les flèches pendant la lecture est un choix de la personne : la sous-page retenue n'est plus rouverte.
+function cancelPendingSubPage(event) {
+  if (event.target && event.target.closest && event.target.closest('.nav-btn, [data-subnav], .hist-btn')) pendingSubPage = null;
+}
+// Ouvre la sous-page retenue une fois toutes les tables lues ; si la personne est déjà partie ailleurs entre-temps, on ne la ramène pas.
+async function openPendingSubPage() {
+  const target = pendingSubPage; pendingSubPage = null;
+  document.removeEventListener('click', cancelPendingSubPage, true);
+  if (!target || visibleViewId() !== 'view-dashboard') return false;
+  const page = SUB_PAGES[target.view] && SUB_PAGES[target.view]();
+  if (!page || typeof page.open !== 'function') return false;
+  if (target.sub && page.state) page.state.view = target.sub;
+  await page.open();
+  return true;
+}
 function readStoredView() {
   try { const raw = JSON.parse(localStorage.getItem(LAST_VIEW_STORAGE_KEY) || 'null'); if (raw && typeof raw.view === 'string') return { view: raw.view, pending: !!raw.pending }; }
   catch (err) { /* valeur illisible : comme s'il n'y en avait pas */ }
@@ -136,18 +173,26 @@ function writeStoredView(view, pending) {
 }
 function setActiveNav(viewId) { document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === viewId)); }
 // Affiche la page retenue sans la « retenir » de nouveau : rien à écrire, c'est déjà elle.
-function restoreView(viewId) {
-  if (!isRestorableView(viewId)) return false;
-  rememberedView = viewId;
-  if (visibleViewId() !== viewId) showView(viewId);
-  setActiveNav(viewId);
+function restoreView(raw) {
+  const location = normalizeLocation(raw);
+  if (!location) return false;
+  const [view, sub] = location.split(':');
+  rememberedView = location;
+  const shown = SUB_PAGES[view] ? 'view-dashboard' : view; // une sous-page s'ouvre plus tard : en attendant, son Dashboard
+  pendingSubPage = SUB_PAGES[view] ? { view, sub: sub || '' } : null;
+  document.removeEventListener('click', cancelPendingSubPage, true);
+  if (pendingSubPage) document.addEventListener('click', cancelPendingSubPage, true);
+  if (visibleViewId() !== shown) showView(shown);
+  setActiveNav(shown);
   return true;
 }
-function rememberView(viewId) {
-  if (viewId === rememberedView || !isRestorableView(viewId)) return;
-  rememberedView = viewId;
-  writeStoredView(viewId, true);
-  saveViewToGrist(viewId);
+function rememberView(raw) {
+  const location = normalizeLocation(raw);
+  if (!location || location === rememberedView) return;
+  if (pendingSubPage && location === 'view-dashboard') return; // le Dashboard n'est là qu'en attendant la sous-page retenue : ce n'est pas un choix de la personne
+  rememberedView = location;
+  writeStoredView(location, true);
+  saveViewToGrist(location);
 }
 async function saveViewToGrist(viewId) {
   if (!navPrefsRowId || !CoreGrist.gristInstance) return; // ligne de préférences inconnue : la copie reste « en attente » et fait foi
@@ -170,7 +215,7 @@ async function loadNavigationPreference() {
     }
   } catch (err) { console.warn('Chargement de la dernière page ouverte a échoué :', err.message); }
   const stored = readStoredView();
-  return (stored.pending ? [stored.view, saved] : [saved, stored.view]).find(isRestorableView) || '';
+  return (stored.pending ? [stored.view, saved] : [saved, stored.view]).map(normalizeLocation).find(Boolean) || '';
 }
 // Pour les tests : repart d'un navigateur qui n'a encore rien retenu.
 function resetLastView() {
@@ -212,6 +257,7 @@ async function initializeApp() {
     window.CoreAccess?.mountUi(); // pastilles ⚠ du diagnostic d'accès : cachées tant que tout va bien (aucune ligne ajoutée)
     wireNewTabNav();
     window.SubNav?.wire(); // sous-header du Dashboard (import UB Invest, contrôle de gestion)
+    window.NavHistory?.wire(); // flèches précédent / suivant de l'en-tête
     // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
     const requestedView = window.NewTab ? window.NewTab.takeRequest() : '';
     const openedFromRequest = !!requestedView && openRequestedView(requestedView);
@@ -263,9 +309,12 @@ async function initializeApp() {
       if (!showedEarly) setupEventListeners();
       observeViewVisibility();
     }
+    window.NavHistory?.rebase(); // la page retenue du dernier passage est le point de départ de l'historique
     unlockDataComplete(); hideLoadingIndicator();
     mark('première page affichée'); window.PerfTrace?.logToConsole();
     window.CoreAccess?.flush(); // tables lues : les colonnes attendues, les références et les refus s'affichent (pastilles, infobulles)
+    // Sous-page du Dashboard retenue (import UB Invest, contrôle de gestion) : ouverte maintenant que toutes les tables sont lues.
+    await openPendingSubPage().catch(err => console.warn('Réouverture de la dernière sous-page :', err && err.message));
     // La page Instances ne charge ses données qu'à l'ouverture depuis la barre : retrouvée au rechargement, elle doit les charger elle-même.
     if (visibleViewId() === 'view-instances') Promise.resolve(window.InstancesPage?.open?.()).catch(() => {});
   } catch (error) {
@@ -294,6 +343,8 @@ async function refreshAfterProjectSaved() {
     applyTables(await CoreGrist.loadAllTables());
     renderAllViews();
     window.CoreAccess?.flush();
+    // Les tables de Grist viennent d'être relues : les pages qui comparent ce que Grist contient (Contrôle de gestion) se recalculent à cet instant, pas après un délai deviné.
+    globalThis.dispatchEvent(new Event('tables-refreshed'));
   } catch (error) {
     console.error('Project refresh error:', error);
   }
@@ -303,6 +354,10 @@ function setupEventListeners() {
   document.querySelectorAll('.nav-btn[data-view]').forEach(button => button.addEventListener('click', () => { showView(button.dataset.view); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active')); button.classList.add('active'); }));
   document.getElementById('btn-new-project')?.addEventListener('click', () => window.ProjectModal?.open());
   document.getElementById('btn-back')?.addEventListener('click', () => { showView('view-projects'); document.getElementById('btn-projects')?.classList.add('active'); });
+  // La vue Montants / Structure du contrôle de gestion fait partie de ce qui est retenu (aucune page n'est touchée : on regarde le clic).
+  document.addEventListener('click', event => {
+    if (event.target && event.target.closest && event.target.closest('[data-cg-view]')) setTimeout(() => { if (visibleViewId() === 'view-controle-gestion') rememberView(locationOf('view-controle-gestion')); }, 0);
+  });
   document.getElementById('error-close')?.addEventListener('click', () => document.getElementById('error-container')?.classList.add('hidden'));
   globalThis.addEventListener('project-created', refreshAfterProjectSaved);
 }

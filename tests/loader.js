@@ -43,6 +43,7 @@ async function main() {
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/subnav.js');
+  await loadScript('../js/core/nav-history.js');
   await loadScript('../js/core/xlsx-reader.js');
   await loadScript('../js/core/grist-bridge.js');
   await loadScript('../js/core/virtual-doc.js');
@@ -187,6 +188,7 @@ async function main() {
   await loadScript('suite-import-bailleur.js');
   await loadScript('suite-import-instance.js');
   await loadScript('suite-import-notes-dates.js');
+  await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-rh-pool.js');
   await loadScript('suite-import-colonnes.js');
   await loadScript('suite-import-ecarts-groupes.js');
@@ -213,6 +215,7 @@ async function main() {
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-ope-types.js');
+  await loadScript('suite-nav-history.js');
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
