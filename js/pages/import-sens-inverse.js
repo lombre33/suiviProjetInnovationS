@@ -60,7 +60,7 @@
     if (!list.length) return '';
     const head = `<button type="button" class="ih-sv-head" data-ih-sv-toggle aria-expanded="${open}"><span class="ih-sv-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-sv-chip">Dans Grist</span> <b>${plural(i.projects.length, 'projet de Grist porte', 'projets de Grist portent')} des OPE que l'export donne à d'autres projets</b>${i.pending ? ` <span class="ih-sv-chip is-todo">${plural(i.pending, 'à régler', 'à régler')}</span>` : ' <span class="ih-sv-chip is-ok">✓ réglé</span>'}</button>`;
     const body = open
-      ? `<p class="ih-sv-intro">La review compare aussi Grist avec l'export : ces OPE sont rangées dans un projet que l'export ne leur associe pas. Choisis pour chacune ; rien n'est écrit sans « Écrire », et le retrait est annulable avec le lot.</p>${list.map(projectHtml).join('')}`
+      ? `<p class="ih-sv-intro">La review compare aussi Grist avec l'export : ces OPE sont rangées dans un projet (son titre complet, en gras) que l'export ne leur associe pas. Choisis pour chacune ; rien n'est écrit sans « Écrire », annulable avec le lot.</p>${list.map(projectHtml).join('')}`
       : '';
     return `<section class="ih-sv" data-ih-sv>${head}${body}</section>`;
   }

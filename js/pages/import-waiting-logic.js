@@ -56,7 +56,7 @@
 
   // Le souci précis de chaque case ouverte de la review (Antoine, 04/12/2026 : « au survol du triangle, qu'il indique le souci ») : les mêmes cases rouges et orange que le tableau d'import et le même
   // décompte que `row.anomalies` (un rapprochement à confirmer, une case de projet, une ligne OPE, l'instance à rattacher, une ligne de Grist à qualifier). Rien n'est écrit ni décidé ici.
-  const CELL_LABEL = { name: 'nom', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin de l\'OPE', stat: 'statut', inst: 'instance' };
+  const CELL_LABEL = { name: 'titre complet', acr: 'acronyme', prog: 'programme', start: 'début', end: 'fin de l\'OPE', stat: 'statut', inst: 'instance' };
   const shown = value => { const t = text(value); const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t); return m ? `${m[3]}/${m[2]}/${m[1]}` : t; };
   function causesOf(row) {
     const all = [], byOpe = new Map();

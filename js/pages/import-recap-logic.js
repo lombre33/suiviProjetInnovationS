@@ -20,7 +20,7 @@
   const DASH = '—';
 
   const PROJECT_LABELS = {
-    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début opérationnel', Date_de_fin_Projet: 'Fin opérationnelle', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
+    Projet: 'Titre complet', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début opérationnel', Date_de_fin_Projet: 'Fin opérationnelle', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
     comentaire_general_Suivi_projet: 'Commentaire général'
   };
   const HIDDEN_PROJECT = new Set(['remplissage_automatique_Notifications']);
@@ -64,6 +64,8 @@
       return s ? s.label : '#' + ref;
     };
     const bailleurNames = value => refItems(value).map(id => { if (id && typeof id === 'object') { const add = addByTmp.get(id.tmp); return add ? text(add.fields[ctx.grands && ctx.grands.nameColumn ? ctx.grands.nameColumn : 'Nom']) || DASH : DASH; } const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
+    // Les colonnes qui montrent le nom d'un projet disent lequel (point 20, 07/12/2026) : « Titre complet », jamais « Projet » ni « Nom ».
+    const NAME = L().NAME_LABEL, PARENT = 'Parent (' + NAME.toLowerCase() + ')';
     const rowName = key => { const row = rowByKey.get(key); return row ? row.entry.name : DASH; };
     // Le projet d'une ligne OPE, avec son programme (celui de Grist, sinon celui de l'export pour un projet à créer).
     const rowCell = key => { const row = rowByKey.get(key), programme = row ? text(row.target ? row.target.programme : row.entry.programme) : ''; return row ? cellOf(row.entry.name, { sub: programme }) : DASH; };
@@ -156,7 +158,7 @@
     };
 
     // Projets créés ----------------------------------------------------------------------------------------------------------------------------------------
-    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, les OPE rangées dedans et leur instance (son début).');
+    const secCreated = section('projetsCrees', 'Projets créés', [NAME, PARENT, 'Type', 'Programme', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, les OPE rangées dedans et leur instance (son début).');
     projectAdds.forEach(op => {
       const f = op.fields, opeList = [];
       Object.keys(f).filter(col => OPE_COLUMN.test(col)).sort().forEach(col => refItems(f[col]).forEach(ref => opeList.push(opeName(ref))));
@@ -165,12 +167,12 @@
     });
 
     // Projets complétés / OPE retirées / instances / rattachements / types / textes (champ par champ : avant -> après) --------------------------------------------
-    const secFilled = section('projetsLies', 'Projets complétés', ['Projet', 'Champ', 'Avant', 'Après'], 'Pour chaque projet de Grist modifié : ce qui change, avec la valeur d\'avant.');
-    const secInst = section('instances', 'Instances rattachées', ['Projet', 'Avant', 'Après'], 'L\'instance (séance) rattachée au projet.');
-    const secAttach = section('rattaches', 'Lignes rattachées à leur projet', ['Projet (ligne de Grist)', 'Avant', 'Rattachée à'], 'Le « Projet parent » posé sur la ligne de Grist.');
-    const secTypes = section('types', 'Types de ligne écrits', ['Projet (ligne de Grist)', 'Avant', 'Après'], 'Le type de la ligne (réattribution, prolongation…).');
-    const secTexts = section('textes', 'Textes UB Invest', ['Projet', 'Champ', 'Avant', 'Après'], 'La description et le commentaire de la partie finance, tels qu\'UB Invest les donne.');
-    const secRemoved = section('retirees', 'OPE retirées d\'un projet de Grist', ['Projet de Grist', 'OPE retirée', 'Rang'], 'Les OPE déplacées : retirées du projet de Grist où elles étaient rangées (la ligne OPE n\'est pas supprimée).');
+    const secFilled = section('projetsLies', 'Projets complétés', [NAME, 'Champ', 'Avant', 'Après'], 'Pour chaque projet de Grist modifié : ce qui change, avec la valeur d\'avant.');
+    const secInst = section('instances', 'Instances rattachées', [NAME, 'Avant', 'Après'], 'L\'instance (séance) rattachée au projet.');
+    const secAttach = section('rattaches', 'Lignes rattachées à leur projet', [NAME + ' (ligne de Grist)', 'Avant', 'Rattachée à (' + NAME.toLowerCase() + ')'], 'Le « Projet parent » posé sur la ligne de Grist.');
+    const secTypes = section('types', 'Types de ligne écrits', [NAME + ' (ligne de Grist)', 'Avant', 'Après'], 'Le type de la ligne (réattribution, prolongation…).');
+    const secTexts = section('textes', 'Textes UB Invest', [NAME, 'Champ', 'Avant', 'Après'], 'La description et le commentaire de la partie finance, tels qu\'UB Invest les donne.');
+    const secRemoved = section('retirees', 'OPE retirées d\'un projet de Grist', [NAME + ' (Grist)', 'OPE retirée', 'Rang'], 'Les OPE déplacées : retirées du projet de Grist où elles étaient rangées (la ligne OPE n\'est pas supprimée).');
     const filledRows = grouped(secFilled), textRows = grouped(secTexts);
     projectAdds.forEach(op => {
       if (op.fields[L().SEANCE_COLUMN]) push(secInst, [projectCell(op.fields.Projet, 0, { tone: 'add' }), cellOf('nouveau projet'), cellOf(seanceName(op.fields[L().SEANCE_COLUMN]), { tone: 'add' })]);
@@ -198,11 +200,11 @@
     filledRows.flush(); textRows.flush();
 
     // Lignes OPE ---------------------------------------------------------------------------------------------------------------------------------------------
-    const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', 'Projet', 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
-    const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', 'Projet', 'Structure (installé chez)'], 'La structure posée sur des lignes OPE qui existaient déjà.');
-    const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE'], 'Les montants et les dates d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
-    const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', 'Projet', 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
-    const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', 'Projet', 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
+    const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', NAME, 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
+    const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', NAME, 'Structure (installé chez)'], 'La structure posée sur des lignes OPE qui existaient déjà.');
+    const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', NAME, 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE'], 'Les montants et les dates d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
+    const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', NAME, 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
+    const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', NAME, 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
     const hasAmount = fields => Object.keys(fields).some(col => SHOWN_AMOUNTS.includes(col) || col === 'Date_fin_OPE' || col === 'Date_ouverture_OPE' || /^Attribue_\d{4}$/.test(col));
     const amountCells = (op, was) => ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_ouverture_OPE', 'Date_fin_OPE'].map(col => {
       if (!(col in op.fields)) return DASH;
@@ -257,7 +259,7 @@
     projectUpdates.forEach(op => { if (op.entry) { const own = targetIdOf(op.entry) === Number(op.id); (own ? bucket(op.entry).updates : bucket(op.entry).extra).push(op); } });
     opeAdds.forEach(op => op.entry && bucket(op.entry).opeAdds.push(op));
     opeUpdates.forEach(op => op.entry && bucket(op.entry).opeUpdates.push(op));
-    const overview = { columns: ['Projet', 'Projet parent', 'Programme', 'Sur le projet', 'OPE', 'Autres écritures'], rows: [], total: 0 };
+    const overview = { columns: [NAME, PARENT, 'Programme', 'Sur le projet', 'OPE', 'Autres écritures'], rows: [], total: 0 };
     rows.forEach(row => {
       const info = byEntry.get(row.key);
       if (!info) return;

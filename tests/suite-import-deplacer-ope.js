@@ -199,7 +199,7 @@
       document.querySelector(`[data-ih-cell="${first.id}"]`).click();
       const panel = byId('ih-edit'), table = panel.querySelector('table.ih-ctx');
       assertTrue(!!table, 'le tableau de contexte est dans la fenêtre');
-      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['', 'OPE Grist', 'OPE UB Invest']);
+      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['Titre complet', 'OPE Grist', 'OPE UB Invest']);
       const rows = Array.from(table.querySelectorAll('tbody tr')).map(tr => ({ who: tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim(), cells: Array.from(tr.querySelectorAll('td')).map(td => Array.from(td.querySelectorAll('.ih-ctx-ope, .ih-faint')).map(el => el.textContent.trim())) }));
       assertEqual(rows.length, 2, 'le projet de Grist qui porte l\'OPE, puis le projet de l\'export');
       assertIncludes(rows[0].who, TARGET); assertIncludes(rows[0].who, 'Projet de Grist');

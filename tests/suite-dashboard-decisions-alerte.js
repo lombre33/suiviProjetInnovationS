@@ -135,7 +135,7 @@
       assertEqual(causesOf([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Date_debut: UTC(2025, 3, 1) })], 30), null, '07/12/2026 : le début n\'est plus une date à régler (c\'est celle de l\'instance ; Date_debut_Projet n\'est pas traitée) : plus de cause « début : Grist ≠ export »');
       const near = causesOf([exp(1, 'Projet Alpha 2', 'OPE-NEUF')], 30);
       assertEqual(near.length, 1);
-      assertTrue(/^rapprochement à confirmer : nom proche/.test(near[0]), near[0]);
+      assertTrue(/^rapprochement à confirmer : titre complet proche/.test(near[0]), near[0]);
       const twin = W().compute({ rows: [exp(1, 'Projet Delta', 'OPE-ZZZ')], lots: [], programmes: [{ id: 1, Programme: 'FARE' }], structures: STRUCTURES, now: Date.UTC(2026, 11, 4),
         projets: PROJETS.concat([proj(32, 'Projet Delta', { Ligne_OPE: ['L', 3] }), proj(33, 'Projet Delta', { Ligne_OPE: ['L', 4] })]), lignes: LIGNES.concat([{ id: 3, N_OPE: 'OPE-D1', installe_chez: 1, Type_ligne_OPE: 'Projet' }, { id: 4, N_OPE: 'OPE-D2', installe_chez: 1, Type_ligne_OPE: 'Projet' }]) });
       assertDeepEqual(twin.byProject.get(32).causes, ['rapprochement à trancher : Plusieurs projets de Grist portent ce nom']);

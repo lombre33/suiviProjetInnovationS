@@ -35,7 +35,7 @@
     start: { head: 'Début (instance)', help: 'Début (instance) : la date de la séance d\'instance rattachée au projet (colonne Instance), son début. Rien à choisir ici : pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (le début opérationnel).' },
     end: { head: 'Fin OPE', help: 'Fin OPE : la date de fin de l\'OPE dans UB Invest, la seule fin que l\'import écrit (sur la ligne OPE). La date limite de financement de la fiche projet n\'est jamais modifiée : elle s\'affiche dans la colonne facultative « Date limite de financement ». La fin opérationnelle du projet n\'est pas prise en compte.' }
   };
-  const COLUMNS = [['name', 'Projet'], ['acr', 'Acronyme'], ['prog', 'Programme'], ['start', 'Début (instance)'], ['end', 'Fin OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
+  const COLUMNS = [['name', L.NAME_LABEL], ['acr', L.ACRONYM_LABEL], ['prog', 'Programme'], ['start', 'Début (instance)'], ['end', 'Fin OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
   // La colonne « Instance » n'apparaît que quand l'export donne une instance (un export d'avant n'a pas la colonne : le tableau reste comme avant).
   const activeColumns = () => COLUMNS.filter(([kind]) => kind !== 'inst' || !!(state.table && state.table.instance && state.table.instance.shown));
   const TABLE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -964,7 +964,7 @@
       ${backHtml()}
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
-      <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Chercher : nom, N° OPE…" title="Cherche dans tout le tableau : statut, nom, acronyme, programme, dates, instance, structure, N° OPE, financeur, N° de décision, le projet de Grist relié et les lignes « Dans Grist » ou « Sans dossier »" autocomplete="off" value="${esc(state.search)}"></label>
+      <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Chercher : titre complet, acronyme, N° OPE…" title="Cherche dans tout le tableau : statut, titre complet, acronyme, programme, dates, instance, structure, N° OPE, financeur, N° de décision, le projet de Grist relié et les lignes « Dans Grist » ou « Sans dossier »" autocomplete="off" value="${esc(state.search)}"></label>
       ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
  ${bilanPillHtml()}
@@ -1008,13 +1008,13 @@
   function checksHtml() {
     const byCheck = new Map();
     state.issues.forEach(issue => { if (!byCheck.has(issue.check)) byCheck.set(issue.check, []); byCheck.get(issue.check).push(issue); });
-    const labels = [...L.CHECKS, { id: 'projet-vide', label: 'Chaque ligne a un nom de projet' }];
+    const labels = [...L.CHECKS, { id: 'projet-vide', label: 'Chaque ligne a un titre complet de projet' }];
     const list = labels.map(check => {
       const found = byCheck.get(check.id) || [];
       return `<li class="${found.length ? 'is-warn' : 'is-ok'}"><span aria-hidden="true">${found.length ? '⚠' : '✓'}</span> ${esc(check.label)}${found.length ? ` <strong>${plural(found.length, 'écart', 'écarts')}</strong>` : ''}</li>`;
     }).join('');
     const details = state.issues.length
-      ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>Projet</th><th>Écart</th></tr></thead><tbody>${state.issues.slice(0, 200).map(i => `<tr class="${i.level === 'error' ? 'is-error' : ''}"><td class="ih-mono">${esc(i.ope)}</td><td>${esc(i.project)}</td><td>${esc(i.message)}</td></tr>`).join('')}</tbody></table>${state.issues.length > 200 ? `<p class="ih-muted">… et ${state.issues.length - 200} autres.</p>` : ''}`
+      ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>Écart</th></tr></thead><tbody>${state.issues.slice(0, 200).map(i => `<tr class="${i.level === 'error' ? 'is-error' : ''}"><td class="ih-mono">${esc(i.ope)}</td><td>${esc(i.project)}</td><td>${esc(i.message)}</td></tr>`).join('')}</tbody></table>${state.issues.length > 200 ? `<p class="ih-muted">… et ${state.issues.length - 200} autres.</p>` : ''}`
       : '<p class="ih-muted">Aucun écart.</p>';
     return `<ul class="ih-checks">${list}</ul>${details}`;
   }
@@ -1025,7 +1025,7 @@
     const gaps = t.rows.filter(r => r.status !== 'ok');
     const head = `<p class="${t.gaps ? 'ih-warn' : 'ih-okline'}"><strong>${t.gaps ? '⚠' : '✓'}</strong> Consommé UB Invest, comparé à la somme du détail BO : <strong>${t.gaps ? plural(t.gaps, 'OPE en écart', 'OPE en écart') : 'tous les OPE concordent'}</strong> sur ${t.rows.length}. Total AE ${money(t.total.export.ae)} / ${money(t.total.detail.ae)}, CP ${money(t.total.export.cp)} / ${money(t.total.detail.cp)} (export / détail).</p>`;
     const rows = gaps.slice(0, options && options.max || 30).map(r => `<tr><td class="ih-mono">${esc(r.ope)}</td><td>${esc(r.project)}</td><td class="ih-num">${money(r.exportAE)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailAE)}</td><td class="ih-num">${money(r.exportCP)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailCP)}</td><td>${r.status === 'sans-detail' ? 'Aucun détail' : 'Écart de ' + money(r.diffAE) + ' AE, ' + money(r.diffCP) + ' CP'}</td></tr>`).join('');
-    const table = gaps.length ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>Projet</th><th>AE export</th><th>AE détail</th><th>CP export</th><th>CP détail</th><th></th></tr></thead><tbody>${rows}</tbody></table>${gaps.length > 30 ? `<p class="ih-muted">… et ${gaps.length - 30} autres.</p>` : ''}` : '';
+    const table = gaps.length ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>AE export</th><th>AE détail</th><th>CP export</th><th>CP détail</th><th></th></tr></thead><tbody>${rows}</tbody></table>${gaps.length > 30 ? `<p class="ih-muted">… et ${gaps.length - 30} autres.</p>` : ''}` : '';
     const extra = t.extra.length ? `<p class="ih-muted">${plural(t.extra.length, 'N° OPE présent', 'N° OPE présents')} dans le détail BO mais pas dans l'export UB Invest.</p>` : '';
     return head + table + extra;
   }
@@ -1128,8 +1128,12 @@
     if (cell.state === 'conf') {
       // 01/12/2026 (Antoine : « on ne lit pas la fin de la ligne ») : une liste ouverte ne passe pas à la ligne, le texte long était coupé à droite. Les libellés restent courts ;
       // les valeurs entières sont dans les faits du haut du panneau, et l'explication de « nouveau projet » est dans la note sous la liste.
-      const clip = value => esc(shortLabel(shownValue(cell.kind, value), 34));
-      const choices = [[cell.g, `Garder Grist : ${clip(cell.g)}`], [cell.alt, `Prendre l'export : ${clip(cell.alt)}`]];
+      // Point 20 (07/12/2026) : sur un titre complet ou un acronyme, le choix le dit (« Prendre le titre complet de l'export : … »), jamais seulement « l'export ». Une liste fermée ne passe pas à la ligne :
+      // la valeur est raccourcie pour que le libellé entier tienne (70 signes ; la liste en montre une quinzaine de plus), la valeur entière est dite plus haut dans la fenêtre (« Dans Grist » / « Dans l'export », ou le tableau de contexte).
+      const nameWords = { name: 'le titre complet', acr: 'l\'acronyme' }[cell.kind] || null;
+      const keepLabel = nameWords ? `Garder ${nameWords} de Grist : ` : 'Garder Grist : ', takeLabel = nameWords ? `Prendre ${nameWords} de l'export : ` : 'Prendre l\'export : ';
+      const clip = (value, lead) => esc(shortLabel(shownValue(cell.kind, value), nameWords ? Math.max(14, 70 - lead.length) : 34));
+      const choices = [[cell.g, keepLabel + clip(cell.g, keepLabel)], [cell.alt, takeLabel + clip(cell.alt, takeLabel)]];
       // 03/12/2026 (Antoine : « un projet à part MAIS avec le projet similaire en projet parent ») : « nouveau projet » peut aussi être relié à un projet parent (le plus ancien des semblables est proposé, modifiable).
       if (notSame) { choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet']); if (canChild()) choices.push(['__child', 'Pas le même projet : nouveau, avec un projet parent…']); choices.push(['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']); }
       control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
@@ -1202,7 +1206,7 @@
   const startTitle = cell => (cell.v ? `Début (instance) : ${shownValue('start', cell.v)} · date de la séance d'instance rattachée (${cell.instance}).` : 'Début (instance) : aucune instance rattachée, donc pas de date de début.')
     + ' Pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (début opérationnel du projet).';
   const cellTitle = cell => (cell.kind === 'start' ? startTitle(cell) : cell.info ? endTitle(cell) : cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
-    : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même nom : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
+    : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même titre complet : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
     : cellTitleBase(cell));
   const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
     + (cell.via ? ` · L'export dit « ${cell.via} » : correspondance retenue (menu ⋯ Outils › Correspondances)` : '')
@@ -1265,7 +1269,7 @@
     const choices = state.ctx.typeChoices || [], chosen = row.type.edit || '';
     const names = (row.sameName || []).map(p => `« ${nameSpan(p, 40)} »${tagOf(p) ? ` (${esc(tagOf(p))})` : ''}`).join(', ');
     const warn = always
-      ? `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} à ce nom : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`
+      ? `Grist a déjà ${row.sameName.length > 1 ? 'des lignes' : 'une ligne'} au même titre complet : ${names}. Une prolongation ou une réattribution est une ligne de plus du même projet, pas un doublon : dis de quel type est celle-ci.`
       : 'Prolongation, réattribution… : le type de cette nouvelle ligne.';
     return `<div class="ih-edit-type"${always || childChosen ? '' : ' hidden'}${always ? ' data-ih-always="1"' : ''}><p class="ih-edit-sub">Type de cette ligne</p><p class="ih-edit-note">${warn}</p>`
       + plainSelect(`class="ih-in ih-list ih-type-list" data-ih-in="${esc(row.key)}|type" data-ih-type="rowtype" data-ih-row="${esc(row.key)}" aria-label="Type de la ligne"`,
@@ -1305,16 +1309,17 @@
       const picked = state.ctx.projects.find(p => p.id === d.projectId);
       candidates.push({ id: d.projectId, label: picked ? picked.label : '#' + d.projectId, name: picked ? picked.name : '', type: picked ? picked.typeTag : '', programme: picked ? picked.programme : '', score: 1 });
     }
-    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${tagOf(c) ? ` · ${esc(tagOf(c))}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · nom le plus proche' : ''}`]);
+    const options = candidates.map(c => ['p:' + c.id, `→ ${esc(candidateName(c))}${c.name && c.label && c.name !== c.label ? ` (${esc(c.label)})` : ''}${tagOf(c) ? ` · ${esc(tagOf(c))}` : ''}${c.score < 1 ? ` (${Math.round(c.score * 100)} %)` : ''}${c.best ? ' · titre complet le plus proche' : ''}`]);
     options.push(['new', 'Créer un nouveau projet']);
     if (canChild()) options.push(['child', 'Créer une ligne fille (prolongation, réattribution)…']);
     options.push(['other', 'Autre projet…'], ['skip', 'Écarter ce projet']);
     if (pendingOf(row).length) options.push(['remove', 'Retirer de la file d\'attente…']);
-    let html = listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, options, current);
+    // Point 20 : un projet de Grist se lit toujours « titre complet (acronyme) », dans les deux listes ; la légende le dit une fois.
+    let html = `<p class="ih-edit-sub">Projets de Grist : ${esc(L.NAME_LABEL.toLowerCase())} (${esc(L.ACRONYM_LABEL.toLowerCase())}) · programme · type</p>` + listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, options, current);
     // La liste de tous les projets de Grist n'apparaît que si « Autre projet… » est retenu (sans rien appliquer avant Valider).
     html += `<div class="ih-edit-other"${current === 'other' ? '' : ' hidden'}><p class="ih-edit-sub">Tous les projets de Grist</p>`
       + listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|other" data-ih-type="other" data-ih-row="${esc(row.key)}" aria-label="Autre projet"`,
-        state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(p.label)}${p.name && p.name !== p.label ? ' — ' + esc(p.name) : ''}${tagOf(p) ? ' · ' + esc(tagOf(p)) : ''}`]), null) + '</div>';
+        state.ctx.projects.slice().sort((a, b) => a.label.localeCompare(b.label, 'fr')).map(p => [String(p.id), `${esc(candidateName(p))}${p.name && p.label && p.name !== p.label ? ` (${esc(p.label)})` : ''}${tagOf(p) ? ' · ' + esc(tagOf(p)) : ''}`]), null) + '</div>';
     html += childBlockHtml(row, current === 'child', d) + typeBlockHtml(row, current === 'child');
     return html;
   }
@@ -1336,12 +1341,12 @@
   const leadOf = row => { const m = row.match, cands = m.candidates || []; return cands.find(c => c.id === m.projectId) || cands[0] || null; };
   const pctOf = m => { const hit = /\((\d+) %\)/.exec(m.reason || ''); return hit ? Number(hit[1]) : 0; };
   // Une piste « par le nom » seulement (aucun N° OPE ni N° de décision en commun) : la raison commence par la nature de la ressemblance.
-  const nameLead = row => row.match.status === 'maybe' && !row.match.byType && !row.match.byName && /^(même nom|nom proche|même acronyme|acronyme)/.test(row.match.reason || '');
+  const nameLead = row => row.match.status === 'maybe' && !row.match.byType && !row.match.byName && /^(même titre complet|titre complet proche|même acronyme|acronyme)/.test(row.match.reason || '');
   function tbdHow(row) {
     const m = row.match, cands = m.candidates || [];
-    const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${tagOf(c) ? ' (' + tagOf(c) + ')' : ''}${c.best ? ' (nom le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
+    const names = cands.slice(0, 2).map(c => `« ${shortLabel(candidateName(c))} »${tagOf(c) ? ' (' + tagOf(c) + ')' : ''}${c.best ? ' (titre complet le plus proche)' : ''}`).join(' · ') + (cands.length > 2 ? ` · +${cands.length - 2}` : '');
     if (m.status === 'conflict') {
-      const lead = m.rung === 1 ? 'N° OPE déjà dans' : m.rung === 2 ? 'N° décision cité par' : 'Même nom que';
+      const lead = m.rung === 1 ? 'N° OPE déjà dans' : m.rung === 2 ? 'N° décision cité par' : 'Même titre complet que';
       return `${lead} ${plural(cands.length, 'projet', 'projets')} : ${names}. Clique pour choisir.`;
     }
     // Une piste par le nom : une question, pas un diagnostic (la fenêtre explique le reste). Le pourcentage est dit seulement s'il n'est pas de 100 %.
@@ -1350,7 +1355,7 @@
     return `${m.reason}${names ? ' : ' + names : ''}. Clique pour confirmer.`;
   }
   function tbdWhy(row) {
-    const m = row.match, cands = (m.candidates || []).map(c => `« ${candidateName(c)}${c.name && c.label && c.name !== c.label ? ' (' + c.label + ')' : ''} »${tagOf(c) ? ' (' + tagOf(c) + ')' : ''}${c.best ? ' (nom le plus proche)' : ''}`).join(', ');
+    const m = row.match, cands = (m.candidates || []).map(c => `« ${candidateName(c)}${c.name && c.label && c.name !== c.label ? ' (' + c.label + ')' : ''} »${tagOf(c) ? ' (' + tagOf(c) + ')' : ''}${c.best ? ' (titre complet le plus proche)' : ''}`).join(', ');
     const decisions = m.rung === 2 && row.entry.decisions && row.entry.decisions.length ? ` (${row.entry.decisions.join(', ')})` : '';
     const why = m.status === 'conflict' ? m.reason.replace('Ce N° décision', 'Ce N° décision' + decisions) : m.reason;
     return `${why}${cands ? ' : ' + cands : ''}`;
@@ -1367,13 +1372,13 @@
     let what, todo;
     if (m.status === 'conflict') {
       what = m.rung === 1 ? `Les N° OPE de ${exportName} sont déjà dans plusieurs projets de Grist : ${names}.`
-        : m.rung === 2 ? `Le N° de décision de ${exportName}${decisions ? ` (${esc(decisions)})` : ''} est cité par plusieurs projets de Grist : ${names}, et le nom de l'export ne permet pas de choisir.`
-          : `Plusieurs projets de Grist portent le même nom que ${exportName} : ${names}.`;
+        : m.rung === 2 ? `Le N° de décision de ${exportName}${decisions ? ` (${esc(decisions)})` : ''} est cité par plusieurs projets de Grist : ${names}, et le titre complet de l'export ne permet pas de choisir.`
+          : `Plusieurs projets de Grist portent le même titre complet que ${exportName} : ${names}.`;
       todo = 'Choisis ci-dessous le projet de Grist qui correspond à cette ligne. Si aucun ne convient, « Créer un nouveau projet ».';
     } else if (lead && nameLead(row)) {
       const pct = pctOf(m), why = m.reason || '';
-      what = /^même nom/.test(why) ? `${exportName} porte le même nom que le projet ${q(lead)} déjà dans Grist.`
-        : /^nom proche/.test(why) ? `Le nom de ${exportName} est proche (${pct} %) de celui du projet ${q(lead)} déjà dans Grist, sans être identique.`
+      what = /^même titre complet/.test(why) ? `${exportName} porte le même titre complet que le projet ${q(lead)} déjà dans Grist.`
+        : /^titre complet proche/.test(why) ? `Le titre complet de ${exportName} est proche (${pct} %) de celui du projet ${q(lead)} déjà dans Grist, sans être identique.`
           : `${exportName} rappelle l'acronyme du projet ${q(lead)} déjà dans Grist.`;
       what += ' Mais aucun N° OPE ni N° de décision de l\'export n\'est déjà dans ce projet : le widget ne peut pas savoir si c\'est le même.';
       if (m.pool) what += ` Il a cherché parmi les ${m.pool.size} projets qui portent la même ligne OPE (${esc(m.pool.opes.join(', '))}), donc le même programme.`;
@@ -1396,7 +1401,7 @@
     if (row.state === 'skip') how = row.reason;
     else if (row.state === 'add') how = row.parent ? `ligne fille de « ${shortLabel(candidateName(row.parent), 40)} »${tagOf(row.parent) ? ' (' + tagOf(row.parent) + ')' : ''}` : 'absent de Grist';
     else if (row.state === 'tbd') how = tbdHow(row);
-    else how = 'trouvé par ' + (row.match.rung === 1 ? (row.match.family ? 'N° OPE (chef de file)' : 'N° OPE') : row.match.rung === 2 ? (row.match.byName ? 'N° décision et nom' : 'N° décision') : row.match.reason);
+    else how = 'trouvé par ' + (row.match.rung === 1 ? (row.match.family ? 'N° OPE (chef de file)' : 'N° OPE') : row.match.rung === 2 ? (row.match.byName ? 'N° décision et titre complet' : 'N° décision') : row.match.reason);
     if (row.noOpWhy) how += ` · écart non écrit : ${row.noOpWhy}`; // classé « Inchangé » parce que rien ne peut s'écrire
     if (row.rattach && row.rattach.pending) how += ` · ${plural(row.rattach.pending, 'rattachement à écrire', 'rattachements à écrire')}`;
     if (row.rattach && row.rattach.todo) how += ` · ${plural(row.rattach.todo, 'ligne à qualifier', 'lignes à qualifier')}`;
@@ -1566,7 +1571,7 @@
     const lines = gristProjects.slice(0, 4).map(project => `<tr>${label(project.name || project.label, 'Projet de Grist', project, project.programme)}<td>${gristCell(project)}</td><td>${exportCell(exportOpesOfGristProject(project, row))}</td></tr>`);
     const own = gristProjectIdOf(row) ? state.ctx.projectById.get(gristProjectIdOf(row)) : null;
     lines.push(`<tr>${label(row.entry.name, 'Projet de l\'export', null, row.entry.programme)}<td>${own && !gristProjects.some(project => Number(project.id) === Number(own.id)) ? gristCell(own) : cell([])}</td><td>${exportCell(exportOpesOf(row.entry))}</td></tr>`);
-    return `<table class="ih-ctx"><thead><tr><th scope="col" aria-label="Projet"></th><th scope="col">OPE Grist</th><th scope="col">OPE UB Invest</th></tr></thead><tbody>${lines.join('')}</tbody></table>`;
+    return `<table class="ih-ctx"><thead><tr><th scope="col">${L.NAME_LABEL}</th><th scope="col">OPE Grist</th><th scope="col">OPE UB Invest</th></tr></thead><tbody>${lines.join('')}</tbody></table>`;
   }
   function editPanelHtml() {
     const target = findEditTarget(state.editing);
@@ -1599,7 +1604,7 @@
       // 07/12/2026 (Antoine, point 15 : « la première ligne "Projet", elle correspond à quoi ? elle alourdit et fausse plus qu'autre chose ») : une fenêtre ne dit une information qu'une fois. Le nom du projet
       // n'est plus une ligne (pour la case « Nom », c'est déjà « Dans l'export ») : il est dans le titre, sauf pour la case « Nom » dont il est la valeur. Grist et l'export qui disent la même chose : une seule ligne.
       const nameKey = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim().toLowerCase();
-      if (cell.kind !== 'name' && ![cell.g, cell.e].some(value => value != null && nameKey(shownValue(cell.kind, value)) === nameKey(row.entry.name))) subtitle = row.entry.name; // un acronyme qui est le nom du projet : déjà dit par la ligne
+      if (cell.kind !== 'name' && ![cell.g, cell.e].some(value => value != null && nameKey(shownValue(cell.kind, value)) === nameKey(row.entry.name))) subtitle = L.NAME_LABEL + ' : ' + row.entry.name; // un acronyme qui est le titre complet du projet : déjà dit par la ligne ; le sous-titre dit toujours de quel nom il s'agit (point 20)
       // Programme : ce que dit l'export est le nom de SA ligne, pas le programme de Grist auquel une correspondance le ramène (point 19 : « Grist et export : Pré-maturation » cachait « Prematuration »).
       const exportShown = cell.kind === 'prog' && row && row.entry && String(row.entry.programme || '').trim() ? String(row.entry.programme).trim() : (cell.e == null ? null : shownValue(cell.kind, cell.e));
       facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans l\'export', exportShown)
@@ -1907,7 +1912,7 @@
   function tableHtml() {
     if (global.DuplicatesUI) global.DuplicatesUI.warm('import', dupRefresh);
     const visible = sortedRows(state.table.rows.filter(rowMatches));
-    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', 'Projet')}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', L.NAME_LABEL)}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
@@ -2110,7 +2115,7 @@
       return `<tr><td class="ih-mono">${esc(item.ope)}${item.kind === 'add' ? ' <span class="ih-tag is-ok">nouvelle ligne</span>' : ''}</td><td>${esc(names.get(item.entry) || '')}</td><td class="ih-chgs">${parts.join(' ')}</td></tr>`;
     }).join('');
     const warn = conflicts.length ? `<p class="ih-warn"><strong>⚠</strong> ${plural(conflicts.length, 'N° OPE donne', 'N° OPE donnent')} un consommé différent d'une ligne de l'export à l'autre (la version la plus récente est retenue) : ${conflicts.slice(0, 6).map(c => `<span class="ih-mono">${esc(c.ope)}</span>`).join(', ')}${conflicts.length > 6 ? ', …' : ''}.</p>` : '';
-    const table = changes.length ? `<div class="ih-money"><table class="ih-table"><thead><tr><th>N° OPE</th><th>Projet</th><th>Ce qui change dans Lignes_OPE</th></tr></thead><tbody>${rows}</tbody></table></div>${changes.length > MAX ? `<p class="ih-muted">… et ${changes.length - MAX} autres.</p>` : ''}` : '<p class="ih-muted">Aucun montant ne change.</p>';
+    const table = changes.length ? `<div class="ih-money"><table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>Ce qui change dans Lignes_OPE</th></tr></thead><tbody>${rows}</tbody></table></div>${changes.length > MAX ? `<p class="ih-muted">… et ${changes.length - MAX} autres.</p>` : ''}` : '<p class="ih-muted">Aucun montant ne change.</p>';
     const review = (state.cards || []).some(card => card.status === 'A valider' && !card.excluded);
     return boxHtml('montants', 'Montants à écrire dans Lignes_OPE', changes.length ? plural(changes.length, 'ligne OPE', 'lignes OPE') : 'aucun changement', warn + table
       + '<p class="ih-muted">L\'attribué s\'additionne d\'une ligne de financement à l\'autre ; le consommé et le disponible valent pour tout le N° OPE (une seule fois). Colonnes simples créées par l\'outil, défaites avec le lot.</p>', review && changes.length > 0);

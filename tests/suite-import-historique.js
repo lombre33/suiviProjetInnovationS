@@ -825,7 +825,7 @@
       assertEqual(document.querySelectorAll('.ih-tr').length, 4);
       assertEqual(rowState(FICTIF), 'add'); assertEqual(rowState('Projet Alpha (export)'), 'mod'); assertEqual(rowState('Un tout autre libellé'), 'mod'); assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'à confirmer');
       const head = Array.from(document.querySelectorAll('.ih-t th')).map(th => th.textContent);
-      assertDeepEqual(head, ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure']);
+      assertDeepEqual(head, ['Statut', 'Titre complet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure']);
       assertTrue(!!cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'programme inconnu : cellule rouge');
       assertTrue(cellEl(KEY.fictif + '|name').classList.contains('c-add'), 'projet créé : cellule verte');
       assertEqual(cellEl(KEY.alpha + '|start'), null, '07/12/2026 : le début est la date de l\'instance, une information : aucune case à cliquer, aucune couleur d\'écart');
@@ -917,7 +917,7 @@
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
-      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent.slice(0, 40)), ['Garder Grist : Projet Alpha', 'Prendre l\'export : Projet Alpha (export)', 'Ce n\'est pas le même projet : créer un n', 'Pas le même projet : nouveau, avec un pr', 'Ce n\'est pas celui-là : choisir un autre']); // 30/11/2026 : deux options de plus ; 03/12/2026 : une troisième, « avec un projet parent » (voir suite-import-type-projet.js)
+      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent.slice(0, 40)), ['Garder le titre complet de Grist : Proje', 'Prendre le titre complet de l\'export : P', 'Ce n\'est pas le même projet : créer un n', 'Pas le même projet : nouveau, avec un pr', 'Ce n\'est pas celui-là : choisir un autre']); // 30/11/2026 : deux options de plus ; 03/12/2026 : une troisième, « avec un projet parent » (voir suite-import-type-projet.js)
       assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'laquelle garder');
       pickIn(KEY.alpha + '|name', 'Projet Alpha (export)'); okEdit();
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-fill'), 'valeur de l\'export prise : cellule bleue');
@@ -1042,7 +1042,7 @@
       openCell(KEY.gamma + '|status');
       const table = byId('ih-edit').querySelector('table.ih-ctx');
       assertTrue(!!table, 'le tableau de contexte est dans la fenêtre');
-      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['', 'OPE Grist', 'OPE UB Invest']);
+      assertDeepEqual(Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim()), ['Titre complet', 'OPE Grist', 'OPE UB Invest']);
       const rows = Array.from(table.querySelectorAll('tbody tr')), who = tr => tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim();
       assertTrue(rows.length >= 2, 'au moins un projet de Grist, puis l\'export');
       assertIncludes(who(rows[0]), 'Projet de Grist'); assertIncludes(who(rows[0]), 'Projet Gamma');
@@ -1408,7 +1408,7 @@
       const td = document.querySelector('tr[data-ih-entry] td.s1.st');
       assertIncludes(td.textContent, 'N° décision cité par 2 projets');
       assertIncludes(td.textContent, '« Autre sujet »'); assertIncludes(td.textContent, '« Projet Epsilon »');
-      assertFalse(td.textContent.includes('nom le plus proche'), 'aucune piste : le nom ne ressemble à aucun');
+      assertFalse(td.textContent.includes('titre complet le plus proche'), 'aucune piste : le nom ne ressemble à aucun');
       assertIncludes(td.textContent, 'Clique pour choisir');
       assertIncludes(td.title, 'DEC-2023-045', 'l\'info-bulle redit le N° décision en cause');
       assertIncludes(td.title, 'créer un nouveau projet');
@@ -1423,7 +1423,7 @@
       await setup({ journal: [mars], projets });
       const td = document.querySelector('tr[data-ih-entry] td.s1.st');
       assertFalse(td.classList.contains('c-bad'), 'pas de case rouge');
-      assertIncludes(td.textContent, 'trouvé par N° décision et nom');
+      assertIncludes(td.textContent, 'trouvé par N° décision et titre complet');
       assertEqual(P().state.table.rows[0].target.id, 30);
       assertEqual(P().state.table.todo, 0, 'rien à régler');
     });

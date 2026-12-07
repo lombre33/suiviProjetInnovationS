@@ -63,7 +63,7 @@
       assertEqual(document.querySelectorAll('.ih-t thead tr').length, 1, 'une seule ligne d\'en-tête');
       assertDeepEqual(Array.from(document.querySelectorAll('.ih-t thead [data-ih-colmenu]')).map(item => item.getAttribute('data-ih-colmenu')), ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'amount', 'lines']);
       assertEqual(document.querySelector('.ih-t thead th').textContent.trim(), 'Statut', 'le ▾ est dessiné en CSS : le texte de l\'en-tête ne change pas');
-      assertEqual(document.querySelector('.ih-t thead th.s2').textContent.trim(), 'Projet');
+      assertEqual(document.querySelector('.ih-t thead th.s2').textContent.trim(), 'Titre complet');
       assertEqual(pop(), null, 'rien ne s\'ouvre tout seul');
     }));
 
