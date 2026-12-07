@@ -50,6 +50,8 @@
     const refProject = ref => (ref && typeof ref === 'object' ? (addByTmp.get(ref.tmp) ? text(addByTmp.get(ref.tmp).fields.Projet) : DASH) : (Number(ref) ? projectName(ref) : DASH));
     const programmeName = id => { const p = ctx.programmeById.get(Number(id)); return Number(id) ? (p ? p.label : '#' + id) : DASH; };
     const structureName = id => { const s = ctx.structureById.get(Number(id)); return Number(id) ? (s ? s.label : '#' + id) : DASH; };
+    // Type de la ligne OPE (RH / Projet / Reversement) pour l'icône à gauche du N° OPE (js/core/ope-type.js) ; '' quand la ligne n'existe pas encore dans Grist ou n'a pas de type.
+    const typeOfLigne = ref => { const ligne = typeof ref === 'number' || typeof ref === 'string' ? ctx.ligneById.get(Number(ref)) : null; return ligne ? text(ligne.Type_ligne_OPE) : ''; };
     const opeName = ref => {
       if (ref && typeof ref === 'object') { const add = addByTmp.get(ref.tmp); return add ? text(add.fields.N_OPE) || DASH : DASH; }
       const ligne = ctx.ligneById.get(Number(ref));
@@ -171,7 +173,7 @@
         const sec = pick(ch.col, ch);
         if (ch.ope) {
           const rank = (OPE_COLUMN.exec(ch.col)[1] || 1);
-          ch.removed.forEach(ref => push(secRemoved, [nameCell(''), cellOf(opeName(ref), { tone: 'del' }), 'OPE ' + rank]));
+          ch.removed.forEach(ref => push(secRemoved, [nameCell(''), cellOf(opeName(ref), { tone: 'del', ope: true, type: typeOfLigne(ref) }), 'OPE ' + rank]));
           if (ch.added.length) push(secFilled, [nameCell('mod'), 'OPE ' + rank, DASH, cellOf('+ ' + ch.added.map(opeName).join(', '), { tone: 'add' })]);
           return;
         }
@@ -198,16 +200,16 @@
     });
     opeAdds.forEach(op => {
       const f = op.fields, key = op.entry;
-      push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
-      if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key)].concat(amountCells(op, false)));
-      if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowCell(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
+      push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
+      if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key)].concat(amountCells(op, false)));
+      if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
     });
     opeUpdates.forEach(op => {
       const ligne = ctx.ligneById.get(Number(op.id)), n = ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, project = rowCell(op.entry), f = op.fields, b = op.before || {};
-      if ('installe_chez' in f) push(secOpeFill, [cellOf(n, { tone: 'mod' }), project, cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' })]);
-      if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod' }), project].concat(amountCells(op, true)));
-      if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod' }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
-      if (L().REVERSE_COLUMN in f) push(secRev, [cellOf(n, { tone: 'mod' }), project, cellOf(structureName(f[L().REVERSE_COLUMN]), { tone: 'add' }), ligne ? structureName(ligne.installe_chez) : DASH]);
+      if ('installe_chez' in f) push(secOpeFill, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' })]);
+      if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project].concat(amountCells(op, true)));
+      if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
+      if (L().REVERSE_COLUMN in f) push(secRev, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(structureName(f[L().REVERSE_COLUMN]), { tone: 'add' }), ligne ? structureName(ligne.installe_chez) : DASH]);
     });
 
     // Séances et instances créées, correspondances retenues, programmes renommés --------------------------------------------------------------------------
@@ -262,13 +264,13 @@
       info.opeUpdates.forEach(op => {
         const ligne = ctx.ligneById.get(Number(op.id)), f = op.fields, tags = [];
         if ('installe_chez' in f) tags.push('structure'); if (L().REVERSE_COLUMN in f) tags.push('reversé à'); if (L().BAILLEUR_COLUMN in f) tags.push('bailleur'); if (hasAmount(f)) tags.push('montants');
-        opeLines.push({ n: ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, tags, tone: 'mod' });
+        opeLines.push({ n: ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, type: typeOfLigne(op.id), tags, tone: 'mod' });
       });
       const known = new Set(opeLines.map(item => item.n));
       const linked = [];
       (created ? Object.keys(created.fields).filter(col => OPE_COLUMN.test(col)).flatMap(col => refItems(created.fields[col])) : (update ? projectChanges(update).filter(ch => ch.ope).flatMap(ch => ch.added) : [])).forEach(ref => linked.push(opeName(ref)));
       linked.filter(n => !known.has(n)).forEach(n => opeLines.push({ n, tags: [created ? 'rangée dans le projet' : 'rattachée au projet'], tone: 'mod' }));
-      if (update) projectChanges(update).filter(ch => ch.ope).forEach(ch => ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), tags: ['retirée du projet'], tone: 'del' })));
+      if (update) projectChanges(update).filter(ch => ch.ope).forEach(ch => ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), type: typeOfLigne(ref), tags: ['retirée du projet'], tone: 'del' })));
       // Autres écritures : instance, textes, lignes de Grist rattachées ou qualifiées.
       const others = [];
       const seanceRef = created ? created.fields[L().SEANCE_COLUMN] : (update && update.fields[L().SEANCE_COLUMN]);
@@ -292,7 +294,7 @@
     loose.forEach((list, id) => {
       const others = [], opeLines = [];
       list.forEach(op => projectChanges(op).forEach(ch => {
-        if (ch.ope) ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), tags: ['retirée du projet'], tone: 'del' }));
+        if (ch.ope) ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), type: typeOfLigne(ref), tags: ['retirée du projet'], tone: 'del' }));
         else if (ch.col === L().PARENT_COLUMN) others.push({ t: 'Rattaché à ' + show('Projets', ch.col, ch.after), tone: 'mod' });
         else others.push({ t: fieldLabel('Projets', ch.col) + ' : ' + show('Projets', ch.col, ch.after), tone: 'mod' });
       }));

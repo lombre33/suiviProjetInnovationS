@@ -187,6 +187,17 @@
       assertFalse(!!document.querySelector('[data-ih-sv]'), 'les autres puces ne la montrent pas');
     });
 
+    it('chaque OPE de la section « Dans Grist » porte l\'icône de son type (Reversement, Projet) quand sa ligne OPE en a un, rien sinon (composant OpeType, 07/12/2026)', async function () {
+      await setup();
+      window.__mockSetTable('Lignes_OPE', columnar(LIGNES.map(item => Object.assign({}, item, { Type_ligne_OPE: { 2: 'Reversement', 3: 'Projet' }[item.id] || null }))));
+      P().resetState(); await P().open();
+      const spots = Array.from(document.querySelectorAll('[data-ih-sv] .ih-sv-ope'));
+      assertEqual(spots.length, 3, 'une OPE par ligne de la section');
+      const iconOf = el => { const icon = el.querySelector('.ope-ty'); return icon ? icon.getAttribute('data-ope-type') : ''; };
+      const expected = { 'OPE-2024-0425': 'Reversement', 'OPE-2025-0024': 'Projet', 'OPE-2024-0747': '' };
+      spots.forEach(el => { const code = Object.keys(expected).find(c => el.textContent.includes(c)); assertEqual(iconOf(el), expected[code], code); });
+    });
+
     it('« Retirer de ce projet » fait un choix annulable avec Ctrl+Z, le projet n\'est plus à régler et la fenêtre « Écrire » annonce les OPE retirées', async function () {
       await setup();
       const before = Number(count('todo'));

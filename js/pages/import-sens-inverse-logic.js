@@ -73,7 +73,7 @@
       }).filter(({ near }) => foreignEntries.length >= 2 || near).map(({ item, near }) => {
         const decision = edits.get(dropKey(project.id, item.ligneId));
         return {
-          ligneId: item.ligneId, ope: text(item.ligne.N_OPE), rank: item.slot.rank, column: item.slot.column,
+          ligneId: item.ligneId, ope: text(item.ligne.N_OPE), type: text(item.ligne.Type_ligne_OPE), rank: item.slot.rank, column: item.slot.column,
           exportNames: unique(item.cited.map(({ row }) => row.entry.name)), exportKeys: unique(item.cited.map(({ row }) => row.key)),
           nearProject: near ? near.label : '', decision: decision === 'remove' || decision === 'keep' ? decision : null,
           blocked: ctx.isFormula && ctx.isFormula('Projets', item.slot.column) ? 'colonne en formule' : ''

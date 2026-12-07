@@ -43,7 +43,7 @@
       ? `<span class="ih-sv-note" title="La colonne ${esc(line.column)} de Projets est une formule : l'OPE ne peut pas être retirée ici.">non retirable : colonne en formule</span>`
       : btn('remove', 'Retirer de ce projet', `Retire cette OPE du projet « ${project.label} » dans Grist à « Écrire » (valeur d'avant gardée, annulable avec le lot). La ligne OPE elle-même n'est pas supprimée.`)
         + btn('keep', 'Elle est bien ici', 'Rien n\'est retiré ; ce choix est gardé et le projet n\'est plus à régler pour cette OPE.');
-    return `<div class="ih-sv-line ${line.decision ? `is-${line.decision}` : 'is-pend'}" data-ih-sv-line="${esc(id)}"><span class="ih-mono ih-sv-ope">${esc(line.ope)}</span><small class="ih-sv-rank">OPE ${line.rank}</small><span class="ih-sv-why">${why}</span><span class="ih-sv-act">${act}</span></div>`;
+    return `<div class="ih-sv-line ${line.decision ? `is-${line.decision}` : 'is-pend'}" data-ih-sv-line="${esc(id)}"><span class="ih-mono ih-sv-ope">${global.OpeType && line.type ? global.OpeType.icon(line.type) : ''}${esc(line.ope)}</span><small class="ih-sv-rank">OPE ${line.rank}</small><span class="ih-sv-why">${why}</span><span class="ih-sv-act">${act}</span></div>`;
   }
 
   function projectHtml(project) {
