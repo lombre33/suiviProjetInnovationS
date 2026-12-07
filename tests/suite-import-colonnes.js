@@ -37,7 +37,8 @@
   const PROGRAMMES = [{ id: 1, Programme: 'FARE' }];
   const STRUCTURES = [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire fictif' }];
   const PROJETS = [{ id: 10, Acronyme: 'ALPHA', Projet: 'Projet Alpha', Programme: 1, Ligne_OPE: ['L', 1, 2], Date_debut_Projet: UTC(2023, 6, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Commentaire_ligne_OPE: 'Vu avec la DR.' }];
-  const LIGNES = [{ id: 1, N_OPE: 'OPE-1', installe_chez: 1 }, { id: 2, N_OPE: 'OPE-2', installe_chez: 1 }];
+  // OPE-1 porte une fin d'OPE (30/06/2027) qui diffère de celle d'UB Invest (31/12/2027) : elle donne la note des dates ; le début (instance) n'est plus un écart (07/12/2026).
+  const LIGNES = [{ id: 1, N_OPE: 'OPE-1', installe_chez: 1, Date_fin_OPE: UTC(2027, 6, 30) }, { id: 2, N_OPE: 'OPE-2', installe_chez: 1 }];
 
   async function setup(options = {}) {
     window.__mockSetTable('Import_Financements', toTable(options.journal || JOURNAL()));
@@ -49,13 +50,14 @@
     if (options.stored) { try { localStorage.setItem(KEY, options.stored); } catch (err) { /* sans copie locale */ } }
     P().resetState({ keepColumns: !!options.stored });
     await P().open();
+    const all = document.querySelector('[data-ih-filter="all"]'); if (all) all.click(); // aucun écart à régler : les projets sont dans « Tous »
   }
   const heads = () => Array.from(document.querySelectorAll('.ih-t th')).map(th => th.textContent.trim());
   const menuBtn = () => byId('ih-cols-btn');
   const pick = id => click(document.querySelector(`[data-ih-col="${id}"]`));
   const rowOf = name => Array.from(document.querySelectorAll('.ih-tr')).find(tr => tr.textContent.includes(name));
   const xc = (name, col) => { const tr = rowOf(name); return tr ? tr.querySelector(`td.ih-xc-${col}`) : null; };
-  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début projet', 'Fin de l\'OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
+  const BASE = ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure'];
 
   describe('Import — menu « Colonnes » : colonnes facultatives pour chaque élément importé', function () {
     it('rien n\'est ajouté d\'office : le tableau est celui d\'avant, avec un bouton « Colonnes » dans la barre (pas de nouvelle ligne) et un menu fermé', async function () {
@@ -68,12 +70,12 @@
       assertEqual(document.querySelectorAll('td.ih-xc').length, 0);
     });
 
-    it('le menu liste les six colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
+    it('le menu liste les sept colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
       await setup();
       click(menuBtn());
       assertFalse(byId('ih-cols-menu').hidden); assertEqual(menuBtn().getAttribute('aria-expanded'), 'true');
       const items = Array.from(document.querySelectorAll('#ih-cols-menu [data-ih-col]')).map(el => [el.getAttribute('data-ih-col'), el.children[0].textContent.replace(/✓/g, '').trim(), el.children[1].textContent.trim()]);
-      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2'], ['limit', 'Date limite de financement', '0']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur et montants, aucun pour la date limite (fiche projet vide)');
+      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2'], ['open', 'Ouverture OPE', '2'], ['limit', 'Date limite de financement', '0']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur et montants, aucun pour la date limite (fiche projet vide)');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assertTrue(byId('ih-cols-menu').hidden, 'Échap ferme');
       click(menuBtn()); assertFalse(byId('ih-cols-menu').hidden);
@@ -94,9 +96,37 @@
       assertIncludes(menuBtn().textContent, '2');
       assertEqual(localStorage.getItem(KEY), JSON.stringify(['desc', 'bail']));
       assertTrue(document.querySelector('table.ih-t').classList.contains('has-extra'));
-      assertEqual(document.querySelector('table.ih-t').style.minWidth, (960 + 340 + 230 + 150) + 'px', 'la table s\'élargit de la place des colonnes (défilement horizontal), « Lignes OPE · structure » garde 340 px');
+      assertEqual(document.querySelector('table.ih-t').style.minWidth, (996 + 340 + 230 + 150) + 'px', 'la table s\'élargit de la place des colonnes (défilement horizontal), « Lignes OPE · structure » garde 340 px');
       pick('desc');
       assertDeepEqual(heads().slice(9), ['Bailleur']); assertEqual(localStorage.getItem(KEY), JSON.stringify(['bail']));
+    });
+
+    // 07/12/2026 (Antoine : « un peu plus de rigueur ») : la capture à 1100 px a montré l'en-tête « DÉBUT (INSTA… » coupé. Test GÉNÉRAL, pas celui d'une seule colonne : chaque en-tête du tableau,
+    // colonnes facultatives comprises, montre son libellé en entier (il passe à la ligne plutôt que d'être tronqué par « … »), à 1100 px, avec les feuilles de style de la page.
+    it('à 1100 px, aucun en-tête du tableau n\'est coupé : défaut, toutes les colonnes facultatives, et une police plus large (repli de la CI)', async function () {
+      const sheets = ['../style.css', '../css/import-historique.css', '../css/import-rattachements.css', '../css/import-sens-inverse.css', '../css/import-correspondances.css', '../css/import-recap.css'];
+      const links = [];
+      const app = document.getElementById('app-dom'), saved = app.style.cssText, hidden = [];
+      try {
+        for (const href of sheets) await new Promise(resolve => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href + '?cols=' + Date.now(); l.onload = l.onerror = resolve; document.head.appendChild(l); links.push(l); });
+        app.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1100px;background:#fff;z-index:9999';
+        Array.from(document.querySelectorAll('#app-dom > *')).forEach(el => { hidden.push([el, el.style.display]); el.style.display = el.id === 'view-import-historique' ? 'block' : 'none'; });
+        const clipped = () => Array.from(document.querySelectorAll('.ih-t th')).filter(th => {
+          const label = th.querySelector('.ih-th-t') || th;
+          return label.scrollWidth > label.clientWidth + 1 || th.scrollHeight > th.clientHeight + 1;
+        }).map(th => { const label = th.querySelector('.ih-th-t') || th; return `${th.textContent.trim()} (${label.scrollWidth}/${label.clientWidth} px, en-tête ${th.clientWidth}/${th.scrollHeight}x${th.clientHeight})`; });
+        await setup();
+        assertDeepEqual(clipped(), [], 'colonnes par défaut');
+        await setup({ stored: JSON.stringify(['desc', 'cmt', 'note', 'bail', 'amt', 'open', 'limit']) });
+        assertDeepEqual(clipped(), [], 'toutes les colonnes facultatives');
+        document.getElementById('view-import-historique').style.fontFamily = 'Georgia, "Times New Roman", serif'; // plus large que la police du widget : le libellé doit passer à la ligne
+        assertDeepEqual(clipped(), [], 'police plus large');
+      } finally {
+        hidden.forEach(([el, display]) => { el.style.display = display; });
+        app.style.cssText = saved;
+        links.forEach(l => l.remove());
+        const v = document.getElementById('view-import-historique'); if (v) v.style.fontFamily = '';
+      }
     });
 
     it('rechargée, la page retrouve les colonnes choisies ; une valeur illisible ou inconnue du navigateur est ignorée', async function () {
@@ -128,10 +158,10 @@
     it('commentaire ligne OPE : ce qui sera écrit (l\'ancien texte puis la note des dates), avec la colonne dans l\'infobulle', async function () {
       await setup({ stored: JSON.stringify(['note']) });
       const cell = xc('Projet Alpha', 'note');
-      assertIncludes(cell.textContent, 'Vu avec la DR.'); assertIncludes(cell.textContent, 'Import UB Invest, dates différentes de Grist'); assertIncludes(cell.textContent, 'Début : Grist 01/06/2023, import 01/01/2024');
+      assertIncludes(cell.textContent, 'Vu avec la DR.'); assertIncludes(cell.textContent, 'Import UB Invest, dates différentes de Grist'); assertIncludes(cell.textContent, 'Fin de l\'OPE : Grist 30/06/2027, import 31/12/2027 → import repris.');
       assertTrue(cell.classList.contains('is-write'));
       assertIncludes(cell.title, '« Commentaire ligne OPE » de Projets'); assertIncludes(cell.title, 'rien n\'est effacé');
-      assertIncludes(cell.title, 'À régler', 'le projet a un écart de date orange : il n\'est pas écrit tant qu\'il reste à régler');
+      assertFalse(cell.title.includes('À régler'), '07/12/2026 : plus d\'écart de date orange : le projet n\'attend rien');
     });
 
     it('bailleur : le financeur de chaque OPE, l\'OPE en préfixe, la barre bleue quand il sera noté sur la ligne OPE', async function () {
@@ -146,7 +176,7 @@
       const norm = el => el.textContent.replace(/\s+/g, ' '); // les milliers sont séparés par une espace insécable
       const cell = xc('Projet Alpha', 'amt');
       assertIncludes(norm(cell), 'OPE-1'); assertIncludes(norm(cell), 'attribué 1 000 €'); assertIncludes(norm(cell), 'consommé AE 400 €'); assertIncludes(norm(cell), 'disponible AE 600 €');
-      assertIncludes(norm(cell), 'attribué 2 500 €'); assertIncludes(norm(cell), 'fin de l\'OPE 31/12/2027');
+      assertIncludes(norm(cell), 'attribué 2 500 €'); assertIncludes(norm(cell), 'Fin OPE 31/12/2027');
       assertIncludes(norm(xc('Observatoire marin', 'amt')), 'attribué 1 000 €');
       assertTrue(xc('Observatoire marin', 'amt').classList.contains('is-write'), 'projet à créer : ses montants seront écrits');
       assertIncludes(xc('Observatoire marin', 'amt').title, 'Change dans Lignes_OPE');

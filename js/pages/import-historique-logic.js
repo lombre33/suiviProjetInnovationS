@@ -104,8 +104,11 @@
   const AMOUNT_COLUMNS = [numColumn('Montant_attribue', 'Montant attribué')].concat(YEAR_COLUMNS.map(id => numColumn(id, 'Attribué ' + id.slice(-4))), [
     numColumn('Consomme_AE', 'Consommé AE'), numColumn(CP_COLUMN, 'Total CP consommé'), numColumn('Disponible_AE', 'Disponible AE'), numColumn('Disponible_CP', 'Disponible CP'),
     // 01/12/2026 (Antoine, via le fil Dashboard : « de fin celle de fin de l'OPE ») : la fin de l'OPE, lue sur la « Date fin » de l'export (la plus tardive quand le N° OPE a plusieurs lignes de
-    // financement). Le Dashboard et les alertes la lisent dans `Lignes_OPE.Date_fin_OPE`. Pas de date de début d'OPE : le début vient de l'instance rattachée.
+    // financement). Le Dashboard et les alertes la lisent dans `Lignes_OPE.Date_fin_OPE`.
+    // 07/12/2026 (Antoine : « Date ouverture OPE : stockée dans la table OPE ») : la date d'ouverture de l'OPE dans UB Invest (la « Date début » la plus ancienne des lignes de financement du N° OPE).
+    // Ce n'est NI le début du projet (celui de l'instance rattachée), NI `Projets.Date_debut_Projet` (début opérationnel, jamais traité par le widget).
     { id: 'Date_fin_OPE', label: 'Date de fin de l\'OPE', type: 'Date' },
+    { id: 'Date_ouverture_OPE', label: 'Date d\'ouverture de l\'OPE', type: 'Date' },
     { id: 'Date_maj_conso', label: 'Données UB Invest au', type: 'Date' }]);
   const AMOUNT_META = ['Date_maj_conso'];   // suivi : posé seulement quand un montant change
   const AMOUNT_IDS = new Set(AMOUNT_COLUMNS.map(col => col.id));
@@ -397,6 +400,8 @@
     });
     const ends = rows.map(r => toNumber(r.Date_fin)).filter(v => v != null);
     put('Date_fin_OPE', ends.length ? Math.max(...ends) : null);
+    const opens = rows.map(r => toNumber(r.Date_debut)).filter(v => v != null);
+    put('Date_ouverture_OPE', opens.length ? Math.min(...opens) : null);
     const seconds = lotSeconds(latest.Lot) || toNumber(latest.Exporte_le);
     put('Date_maj_conso', seconds ? Math.floor(seconds / 86400) * 86400 : null);
     return out;
@@ -572,7 +577,7 @@
   const isSharedOpe = (ope, ctx) => !!ope.shared || (ctx.ligneIdsByKey.get(ope.key) || []).some(id => { const ligne = ctx.ligneById.get(id); return !!ligne && text(ligne.Type_ligne_OPE) === 'RH'; });
   const candidateOf = (project, score, why) => ({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: project.programme || '', score, why });
   // Ce que ImportRattachements (rattachements des lignes de Grist à leur projet d'UB Invest) emprunte à ce fichier ; une fonction, pour que les constantes définies plus bas existent à l'appel.
-  const rattachHelpers = () => ({ normalize, nameScore, MIN_SIMILARITY, isSharedOpe, programmeLabelOf, isoOfUnix, isEmptyRef });
+  const rattachHelpers = () => ({ normalize, nameScore, MIN_SIMILARITY, isSharedOpe, programmeLabelOf, isoOfUnix, isEmptyRef, seanceDateOf, SEANCE_COLUMN });
 
   // Deux noms qui ne diffèrent que par une année ne sont pas le même projet (04/12/2026, Antoine : « j'ai des lignes OPE ajoutées par l'import par erreur sur ce projet » : OPE-2024-0425,
   // OPE-2025-0024 et OPE-2024-0747 étaient rangées dans « Programmation 2027 - formation innovation », dont l'OPE 1 est « N° à venir »). « Programmation 2024 - formation innovation » et
@@ -818,7 +823,7 @@
   // 01/12/2026 (Antoine : « quand des dates ne matchent pas, peu importe le choix (garder Grist ou l'import), un commentaire s'ajoute dans la colonne commentaire Ligne OPE, avec le choix fait et les
   // deux valeurs ; si la colonne a déjà du texte, ajoute après, n'efface pas ») : une phrase par date qui diffère. Elle est ajoutée UNE fois (déjà dans le commentaire = pas redite).
   const frDateOfIso = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text(iso)); return m ? `${m[3]}/${m[2]}/${m[1]}` : text(iso); };
-  const DATE_NOTE_KINDS = [['start', 'Début'], ['end', 'Fin de l\'OPE']];
+  const DATE_NOTE_KINDS = [['end', 'Fin de l\'OPE']]; // le début est l'instance (information) ; seule la fin de l'OPE, réécrite par l'import, se note
   function dateNoteParts(row) {
     return DATE_NOTE_KINDS.map(([kind, label]) => {
       const c = row.cells[kind];
@@ -883,7 +888,7 @@
     row.type = { edit: typeEdit || null, g: typeNow, write: !skip && !!typeEdit && (!shownProject || typeEdit !== typeNow) };
     const g = shownProject ? {
       name: text(shownProject.Projet) || null, acr: text(shownProject.Acronyme) || null, prog: programmeLabelOf(ctx, shownProject.Programme),
-      start: isoOfUnix(shownProject.Date_debut_Projet), end: isoOfUnix(shownProject.Date_de_fin_Projet), stat: text(shownProject.Statut_operationnel_projet) || null,
+      stat: text(shownProject.Statut_operationnel_projet) || null,
       inst: seanceLabelOf(ctx, shownProject[SEANCE_COLUMN])
     } : {};
     const programmeNames = p => [p.n].concat(p.aliasN || []); // le nom de Grist, et ceux que l'export lui donne (Noms_UB_Invest)
@@ -905,25 +910,8 @@
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
     if (entry.programme && ctx.programmeList.some(p => (p.aliasN || []).includes(normalize(entry.programme)) && p.n !== normalize(entry.programme))) row.cells.prog.via = text(entry.programme); // l'export dit « SPARK », Grist « SPARK-Bordeaux » : correspondance retenue
-    cell('start', isoOfUnix(entry.dateDebut), null);
-    // Fin de l'OPE (07/12/2026, Antoine : « 1. Date_de_fin_Projet : on s'en fiche, on ne la prend pas en compte. 2. La fin de l'OPE, via UB Invest. 3. Date_limite_financement : normalement la fin de l'OPE, pas
-    // toujours (renouvellement) ; saisie dans la fiche projet, jamais touchée depuis UB Invest. L'import ne doit toucher QUE la fin de l'OPE »). La case compare donc la fin de l'OPE d'UB Invest à celle de Grist
-    // (`Lignes_OPE.Date_fin_OPE`, la plus tardive des OPE du projet) : une information, pas un choix (UB Invest fait foi, la ligne OPE reçoit sa date avec les montants). `limit` : la date limite de financement
-    // de la fiche projet, donnée à voir seulement.
-    {
-      const opeEnds = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []).flatMap(slot => slot.ids).map(id => ctx.ligneById.get(id)).filter(l => l && !isEmptyDate(l.Date_fin_OPE)).map(l => Number(l.Date_fin_OPE)) : [];
-      const gEnd = opeEnds.length ? isoOfUnix(Math.max(...opeEnds)) : null, eEnd = isoOfUnix(entry.dateFin) || null;
-      // Une fin d'OPE avant le début reste signalée (donnée incohérente) ; elle se règle par le début, la fin d'UB Invest n'étant pas modifiable ici.
-      const reversed = !!(eEnd && row.cells.start.v && eEnd < row.cells.start.v);
-      row.cells.end = { id: key + '|end', kind: 'end', g: gEnd, e: eEnd, v: eEnd || gEnd, state: reversed ? 'bad' : (eEnd || gEnd ? 'same' : 'empty'), err: reversed ? 'Fin avant le début' : '', hint: '', raw: reversed ? frDateOfIso(eEnd) : null, alt: null, edited: false,
-        info: true, differs: !!(gEnd && eEnd && gEnd !== eEnd), limit: shownProject && !isEmptyDate(shownProject.Date_limite_financement) ? isoOfUnix(shownProject.Date_limite_financement) : null };
-    }
-    const statusChoices = ctx.statusChoices || [];
-    // Le statut proposé vient de la liste de choix de Grist ; s'il n'y est pas du tout, ce n'est pas une anomalie : l'écriture l'y ajoutera.
-    const proposal = isNewHere ? proposeStatus(unixOfIso(row.cells.end.v), nowSeconds, statusChoices) : null;
-    cell('stat', proposal ? proposal.value : null,
-      value => (statusChoices.length && !statusChoices.includes(value) && !(proposal && proposal.missing && value === proposal.value) ? { err: 'Absent de la liste de choix' } : null));
-    row.cells.stat.willAdd = !!(proposal && proposal.missing && row.cells.stat.state !== 'bad' && row.cells.stat.v === proposal.value);
+    // L'instance est lue AVANT le début : la date de l'instance rattachée est la date de début par défaut (07/12/2026). Les trois cases (début, fin, statut) gardent leur place dans `row.cells`.
+    row.cells.start = null; row.cells.end = null; row.cells.stat = null;
     // Instance rattachée (30/11/2026) : la séance de Grist qui correspond à l'instance et à la date de l'export. Seule une séance qui existe (ou dont la création est validée d'un clic) est proposée.
     {
       const I = ctx.instance;
@@ -948,6 +936,36 @@
         row.cells.inst.none = none;
       }
     }
+    // Début (07/12/2026, Antoine, règle définitive : « date début projet opérationnel : on s'en contre-fout, jamais traité par notre widget ; date de début : récupérée sur l'INSTANCE ; date d'ouverture
+    // de l'OPE : stockée dans la table OPE »). Le début affiché est la date de l'instance rattachée au projet : celle de la séance que la case « Instance » montre (séance de Grist, ou celle de l'export, existante
+    // ou à créer). Une information, aucun choix : `Projets.Date_debut_Projet` n'est ni lue, ni comparée, ni proposée, ni écrite. La date d'ouverture de l'OPE d'UB Invest va dans Lignes_OPE (`line.opening`).
+    {
+      const instCell = row.cells.inst;
+      let iso = null;
+      if (instCell && instCell.v) {
+        const known = ctx.instance && ctx.instance.seanceByLabel ? ctx.instance.seanceByLabel.get(instCell.v) : null;
+        iso = known ? known.date || null : (row.inst && row.inst.label === instCell.v ? row.inst.date || null : null);
+      }
+      row.cells.start = { id: key + '|start', kind: 'start', g: null, e: null, v: iso, state: iso ? 'same' : 'empty', err: '', hint: '', raw: null, alt: null, edited: false, info: true, instance: instCell && instCell.v ? instCell.v : '' };
+    }
+    // Fin de l'OPE (07/12/2026, Antoine : « 1. Date_de_fin_Projet : on s'en fiche, on ne la prend pas en compte. 2. La fin de l'OPE, via UB Invest. 3. Date_limite_financement : normalement la fin de l'OPE, pas
+    // toujours (renouvellement) ; saisie dans la fiche projet, jamais touchée depuis UB Invest. L'import ne doit toucher QUE la fin de l'OPE »). La case compare donc la fin de l'OPE d'UB Invest à celle de Grist
+    // (`Lignes_OPE.Date_fin_OPE`, la plus tardive des OPE du projet) : une information, pas un choix (UB Invest fait foi, la ligne OPE reçoit sa date avec les montants). `limit` : la date limite de financement
+    // de la fiche projet, donnée à voir seulement.
+    {
+      const opeEnds = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []).flatMap(slot => slot.ids).map(id => ctx.ligneById.get(id)).filter(l => l && !isEmptyDate(l.Date_fin_OPE)).map(l => Number(l.Date_fin_OPE)) : [];
+      const gEnd = opeEnds.length ? isoOfUnix(Math.max(...opeEnds)) : null, eEnd = isoOfUnix(entry.dateFin) || null;
+      // Une fin d'OPE avant son ouverture reste signalée (donnée incohérente d'UB Invest : à corriger là-bas, la fin n'étant pas modifiable ici).
+      const opened = isoOfUnix(entry.dateDebut) || null, reversed = !!(eEnd && opened && eEnd < opened);
+      row.cells.end = { id: key + '|end', kind: 'end', g: gEnd, e: eEnd, v: eEnd || gEnd, state: reversed ? 'bad' : (eEnd || gEnd ? 'same' : 'empty'), err: reversed ? 'Fin avant l\'ouverture' : '', hint: '', raw: reversed ? frDateOfIso(eEnd) : null, alt: null, edited: false,
+        info: true, differs: !!(gEnd && eEnd && gEnd !== eEnd), limit: shownProject && !isEmptyDate(shownProject.Date_limite_financement) ? isoOfUnix(shownProject.Date_limite_financement) : null };
+    }
+    const statusChoices = ctx.statusChoices || [];
+    // Le statut proposé vient de la liste de choix de Grist ; s'il n'y est pas du tout, ce n'est pas une anomalie : l'écriture l'y ajoutera.
+    const proposal = isNewHere ? proposeStatus(unixOfIso(row.cells.end.v), nowSeconds, statusChoices) : null;
+    cell('stat', proposal ? proposal.value : null,
+      value => (statusChoices.length && !statusChoices.includes(value) && !(proposal && proposal.missing && value === proposal.value) ? { err: 'Absent de la liste de choix' } : null));
+    row.cells.stat.willAdd = !!(proposal && proposal.missing && row.cells.stat.state !== 'bad' && row.cells.stat.v === proposal.value);
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
     const slots = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []) : [];
     const current = unique(slots.flatMap(slot => slot.ids));
@@ -1000,7 +1018,7 @@
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -1133,9 +1151,6 @@
     if (derived && dated.length > 1) return otherDerived ? { info: null, ambiguous: true } : { info: dated[dated.length - 1] };
     return { info: dated[0] || pairs[0] };
   }
-  // Historique d'un projet (03/12/2026, Antoine : « si un projet a eu des prolongations, j'aimerais bien avoir l'historique dans la modale des dates ») : les lignes de Projets qui portent le même nom
-  // (ligne initiale, prolongations, réattributions) ou sont reliées par le projet parent, de la plus ancienne à la plus récente, avec leurs dates et leur séance d'instance. `current` : la ligne
-  // comparée à l'export. Vide quand le projet n'a qu'une seule ligne.
   // Projet parent proposé (03/12/2026, Antoine : « un projet à part MAIS avec le projet similaire en projet parent, en essayant de guess le plus ancien, que je puisse modifier ») :
   // parmi les projets semblables (celui de Grist rapproché, les pistes, les lignes de même nom), le plus ancien (date de début ; sans date : l'ordre des pistes, une ligne initiale
   // avant une prolongation) ; s'il est lui-même relié à un projet parent, on remonte à l'origine de la chaîne. Rend { id, start } (start = date ISO ou '') ou null.
@@ -1152,23 +1167,6 @@
     const seen = new Set([id]);
     for (;;) { const up = refIdOf(ctx.projectById.get(id)[PARENT_COLUMN]); if (!up || seen.has(up) || !ctx.projectById.has(up)) break; seen.add(up); id = up; }
     return { id, start: isoOfUnix(ctx.projectById.get(id).Date_debut_Projet) || '' };
-  }
-  function projectHistory(row, ctx) {
-    const shown = row.target || (row.match && row.match.projectId ? ctx.projectById.get(row.match.projectId) || null : null);
-    const refId = value => Number(Array.isArray(value) ? 0 : value) || 0;
-    const ids = new Set(), name = normalize(row.entry.name);
-    ctx.projects.forEach(p => { if (p.nName && p.nName === name) ids.add(p.id); });
-    if (shown) {
-      const own = Number(shown.id), parent = refId(shown[PARENT_COLUMN]);
-      ids.add(own); if (parent) ids.add(parent);
-      ctx.projectById.forEach((p, id) => { const up = refId(p[PARENT_COLUMN]); if (up && (up === own || (parent && up === parent))) ids.add(Number(id)); });
-    }
-    const items = Array.from(ids).map(id => ctx.projectById.get(id)).filter(Boolean).map(p => {
-      const seance = ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(refId(p[SEANCE_COLUMN])) || null : null;
-      return { id: Number(p.id), tag: typeTag(p.Type_projet), derived: isDerivedType(p.Type_projet), start: isoOfUnix(p.Date_debut_Projet) || '', end: isoOfUnix(p.Date_de_fin_Projet) || '', seance, current: !!shown && Number(p.id) === Number(shown.id) };
-    });
-    items.sort((a, b) => (a.start && b.start ? (a.start < b.start ? -1 : a.start > b.start ? 1 : 0) : a.start ? -1 : b.start ? 1 : 0) || ((a.derived ? 1 : 0) - (b.derived ? 1 : 0)) || a.id - b.id);
-    return items.length > 1 ? items : [];
   }
   // Instances de Grist (table Instances) et séances (Suivi_Instance), prêtes à rapprocher. `withInstance` : la page a pu lire la table des séances ET la colonne de Projets existe.
   function buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn }) {
@@ -1204,6 +1202,11 @@
   function seanceLabelOf(ctx, ref) {
     const id = Number(Array.isArray(ref) ? 0 : ref) || 0, s = id ? ctx.instance.seanceById.get(id) : null;
     return id ? (s ? s.label : '#' + id) : null;
+  }
+  // Date (ISO) de la séance rattachée à un projet de Grist, ou '' : c'est son début (07/12/2026, Antoine : « date début : récupérer sur l'instance »). `Projets.Date_debut_Projet` n'est jamais lue pour cela.
+  function seanceDateOf(ctx, ref) {
+    const id = Number(Array.isArray(ref) ? 0 : ref) || 0, s = id && ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(id) : null;
+    return s && s.date ? s.date : '';
   }
   // Noms d'instance d'UB Invest qui désignent une instance de Grist, une fois pour toutes (décision d'Antoine, 01/12/2026 : « CTO Institution » dans l'import = CTO Innovation).
   const INSTANCE_ALIASES = new Map([['cto institution', 'CTO Innovation']]);
@@ -1379,7 +1382,7 @@
   const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
   // Dates de fin (07/12/2026, Antoine) : l'import ne touche QUE la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, lue dans UB Invest). `Date_de_fin_Projet` (fin opérationnelle) ne compte pas, et
   // `Date_limite_financement` est saisie dans la fiche projet (elle diffère de la fin de l'OPE, notamment en cas de renouvellement) : aucune des deux n'est écrite, jamais, quoi qu'on choisisse.
-  const NEVER_WRITTEN = { Projets: ['Date_de_fin_Projet', 'Date_limite_financement'] };
+  const NEVER_WRITTEN = { Projets: ['Date_debut_Projet', 'Date_de_fin_Projet', 'Date_limite_financement'] };
   function writable(ctx, table, fields) {
     const out = {}, never = NEVER_WRITTEN[table] || [];
     Object.keys(fields).forEach(col => { if (!never.includes(col) && (isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -1522,8 +1525,7 @@
       });
       const c = row.cells;
       if (row.state === 'add') {
-        const fields = { Projet: c.name.v, Acronyme: c.acr.v || defaultAcronyme(entry.name), Programme: c.prog.v ? programmeId(c.prog.v) : 0,
-          Date_debut_Projet: unixOfIso(c.start.v) };
+        const fields = { Projet: c.name.v, Acronyme: c.acr.v || defaultAcronyme(entry.name), Programme: c.prog.v ? programmeId(c.prog.v) : 0 };
         // Chaque N° OPE du projet dans son rang : Ligne_OPE (OPE 1), Ligne_OPE_2, _3, _4. Le rang 1 est toujours écrit (liste vide au besoin).
         fields.Ligne_OPE = ['L'];
         row.lines.forEach((line, i) => { neededRank = Math.max(neededRank, line.rank); if (!fields[line.column]) fields[line.column] = ['L']; fields[line.column].push(refs[i]); });
@@ -1546,7 +1548,6 @@
         if (c.name.state === 'fill') put('Projet', c.name.v, project.Projet == null ? '' : project.Projet);
         if (c.acr.state === 'fill') put('Acronyme', c.acr.v, project.Acronyme == null ? '' : project.Acronyme);
         if (c.prog.state === 'fill') put('Programme', programmeId(c.prog.v), isEmptyRef(project.Programme) ? 0 : project.Programme);
-        if (c.start.state === 'fill') put('Date_debut_Projet', unixOfIso(c.start.v), isEmptyDate(project.Date_debut_Projet) ? null : project.Date_debut_Projet);
         if (c.stat.state === 'fill') put('Statut_operationnel_projet', c.stat.v, project.Statut_operationnel_projet == null ? '' : project.Statut_operationnel_projet);
         if (row.type.write) put('Type_projet', row.type.edit, project.Type_projet == null ? '' : project.Type_projet);
         // Commentaires saisis dans le panneau : l'ancienne valeur est gardée pour l'annulation du lot.
@@ -1995,7 +1996,7 @@
     rowCause, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, projectHistory, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    ALIAS_COLUMN, KIND_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

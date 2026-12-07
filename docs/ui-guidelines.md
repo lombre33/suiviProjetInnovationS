@@ -76,6 +76,10 @@ Cinq rôles, pas une taille de plus :
 | Actif / action | `--accent` (bleu) | Sélection, bouton principal, lien. |
 | Neutre | gris (`--text-muted`, `--surface-sunken`) | Tout le reste. |
 
+**Orange et rouge = un problème, seulement.** Jamais une couleur « de marque » ou « pour que ça ressorte » : une étiquette de financeur (Idex…), de programme, de type ou d'instance
+prend le gris ou le bleu ci-dessus (gris soutenu pour la mettre en avant). Cas d'école (07/12, Antoine) : « Idex a une étiquette orange, ça fait penser à une erreur » : l'étiquette est grise,
+et seul un financeur **absent** de Grands programmes (« MESRI ? ») reste orange. Un test (`suite-import-bailleur.js`, « Orange réservé aux problèmes ») balaie les feuilles de style.
+
 Règles : **la couleur n'est jamais seule** (toujours un mot ou une icône en plus : daltonisme, impression). Pas de violet, jaune, rose « décoratifs » : une couleur de plus = un sens de plus à apprendre.
 Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ; ne pas éclaircir).
 
@@ -152,7 +156,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 **Forme**
 - [ ] Espacements dans l'échelle 4 · 8 · 12 · 16 · 24 ; rayons dans la liste du §4 ; aucun style en dur qui existe déjà en jeton (`grep` avant d'écrire ; classes `in-*` : voir l'avertissement de la mémoire projet).
 - [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`).
-- [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule.
+- [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule ; **orange/rouge uniquement pour un vrai problème** (une étiquette neutre n'est jamais orange).
 - [ ] États **vide**, **chargement** et **erreur** vus.
 
 **Usage**

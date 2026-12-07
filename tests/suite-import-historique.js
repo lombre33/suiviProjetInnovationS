@@ -304,19 +304,19 @@
     it('projet créé : tout est « ajouté », l\'acronyme vient du nom avant « - », les dates sont les plus larges, le statut suit la date de fin', function () {
       const row = rowOf(build(), KEY.fictif);
       assertEqual(row.cells.name.state, 'add'); assertEqual(row.cells.acr.v, 'PROJET FICTIF');
-      assertEqual(row.cells.start.v, '2022-01-01', 'la plus ancienne des deux lignes'); assertEqual(row.cells.end.v, '2025-12-31');
+      assertEqual(row.cells.start.v, null, '07/12/2026 : le début est la date de l\'instance (information) ; sans instance, rien, et jamais la création de l\'OPE'); assertTrue(row.cells.start.info); assertEqual(row.cells.end.v, '2025-12-31');
       assertEqual(row.cells.stat.v, L().STATUS_CLOSED); assertEqual(row.cells.stat.state, 'add');
       assertDeepEqual(row.lines.map(l => [l.ope, l.state, l.cell.v]).sort(), [['FICTIF-0001', 'add', 'LAB1'], ['FICTIF-0002', 'add', 'LAB1']], 'le nom complet de la structure est reconnu : LAB1');
     });
 
     it('projet de Grist : vide = modifié (bleu), identique = inchangé, rempli et différent = écart, Grist garde sa valeur', function () {
       const alpha = rowOf(build(), KEY.alpha);
-      assertDeepEqual(states(alpha), { name: 'conf', acr: 'same', prog: 'same', start: 'fill', end: 'same', stat: 'empty' });
+      assertDeepEqual(states(alpha), { name: 'conf', acr: 'same', prog: 'same', start: 'empty', end: 'same', stat: 'empty' });
       assertEqual(alpha.cells.name.v, 'Projet Alpha', 'la valeur de Grist reste affichée'); assertEqual(alpha.cells.name.alt, 'Projet Alpha (export)', 'celle de l\'export est montrée à côté');
       assertEqual(alpha.lines[0].state, 'fill', 'la structure de la ligne OPE était vide dans Grist'); assertEqual(alpha.lines[0].cell.v, 'LAB1');
       const full = rowOf(build({ projets: [Object.assign({}, PROJETS[0], { Programme: 2, Date_debut_Projet: UTC(2020, 1, 1) }), ...PROJETS.slice(1)] }), KEY.alpha);
       assertEqual(full.cells.prog.state, 'conf'); assertEqual(full.cells.prog.v, 'CTO Innovation'); assertEqual(full.cells.prog.alt, 'FARE');
-      assertEqual(full.cells.start.state, 'conf'); assertEqual(full.cells.start.v, '2020-01-01');
+      assertEqual(full.cells.start.v, null, '07/12/2026 : Date_debut_Projet de Grist n\'est jamais lue pour le début (c\'est la date de l\'instance)'); assertTrue(full.cells.start.info);
     });
 
     it('une valeur que Grist n\'accepte pas est une anomalie, avec sa raison et une suggestion quand un libellé est proche', function () {
@@ -334,8 +334,8 @@
       const near = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-DEL-1' ? Object.assign({}, r, { Structure: 'Laboratoire fictiv' }) : r)) });
       assertEqual(rowOf(near, KEY.delta).lines[0].cell.hint, 'LAB1');
       const reversed = build({ journal: JOURNAL.map(r => (r.N_OPE === 'OPE-GAMMA-1' ? Object.assign({}, r, { Date_fin: UTC(2020, 1, 1) }) : r)) });
-      assertEqual(rowOf(reversed, KEY.gamma).cells.end.state, 'bad'); assertEqual(rowOf(reversed, KEY.gamma).cells.end.err, 'Fin avant le début');
-      assertTrue(rowOf(reversed, KEY.gamma).cells.end.info, '07/12/2026 : la fin de l\'OPE reste une information (non modifiable ici) ; seule une fin avant le début est signalée, et se règle par le début');
+      assertEqual(rowOf(reversed, KEY.gamma).cells.end.state, 'bad'); assertEqual(rowOf(reversed, KEY.gamma).cells.end.err, 'Fin avant l\'ouverture');
+      assertTrue(rowOf(reversed, KEY.gamma).cells.end.info, '07/12/2026 : la fin de l\'OPE reste une information (non modifiable ici) ; seule une fin avant l\'ouverture de l\'OPE est signalée');
     });
 
     it('statut proposé : écrit comme l\'option RÉELLE de la colonne de Grist (faute, accent, numéro devant), et seulement à défaut ajouté à la liste', function () {
@@ -487,7 +487,7 @@
       assertEqual(p.counts.aConfirmer, 3);
       assertEqual(plan().counts.aConfirmer, 4, 'sans ce choix, l\'écart de nom d\'ALPHA (orange) est à régler comme les trois autres');
       assertEqual(p.counts.projetsCrees, 0);
-      assertEqual(p.counts.projetsLies, 1, 'ALPHA (dates)');
+      assertEqual(p.counts.projetsLies, 0, '07/12/2026 : plus rien à compléter dans Projets pour ALPHA (son début est l\'instance, jamais écrit dans Date_debut_Projet)');
       assertEqual(p.counts.opesCompletees, 1, 'la structure de OPE001');
       assertEqual(p.counts.opesCreees, 0);
       assertTrue(p.phase1.concat(p.phase2).every(op => op.entry === KEY.alpha));
@@ -503,15 +503,15 @@
     it('anomalies réglées : crée le projet fictif et ses 2 lignes OPE, relie GAMMA, complète ALPHA et DELTA', function () {
       const p = plan(settled());
       assertDeepEqual({ projetsCrees: p.counts.projetsCrees, projetsLies: p.counts.projetsLies, opesCreees: p.counts.opesCreees, opesCompletees: p.counts.opesCompletees, aConfirmer: p.counts.aConfirmer, dejaAJour: p.counts.dejaAJour },
-        { projetsCrees: 1, projetsLies: 3, opesCreees: 4, opesCompletees: 1, aConfirmer: 0, dejaAJour: 0 });
-      assertEqual(p.actionCount, 9);
+        { projetsCrees: 1, projetsLies: 2, opesCreees: 4, opesCompletees: 1, aConfirmer: 0, dejaAJour: 0 });
+      assertEqual(p.actionCount, 8);
     });
 
     it('un projet créé porte le nom, l\'acronyme avant « - », les dates min/max, le statut selon la date de fin, une note, et AUCUNE ligne Notifications', function () {
       const created = addOf(plan(settled()), 'Projets')[0].fields;
       assertEqual(created.Projet, FICTIF);
       assertEqual(created.Acronyme, 'PROJET FICTIF');
-      assertEqual(created.Date_debut_Projet, UTC(2022, 1, 1), 'la plus ancienne des deux lignes');
+      assertFalse('Date_debut_Projet' in created, '07/12/2026 : le début du projet est celui de l\'instance ; Date_debut_Projet n\'est jamais écrite par l\'import');
       assertFalse('Date_de_fin_Projet' in created, '07/12/2026 : la fin opérationnelle du projet n\'est pas écrite par l\'import');
       assertFalse('Date_limite_financement' in created, 'ni la date limite de financement (saisie dans la fiche projet)');
       assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED, 'fin passée : supposé clôturé');
@@ -521,10 +521,10 @@
       assertDeepEqual(created.Ligne_OPE.slice(0, 1), ['L']);
       assertEqual(created.Ligne_OPE.length, 2, 'OPE 1 : la ligne InnovationS');
       assertEqual(created.Ligne_OPE_2.length, 2, 'OPE 2 : la ligne IDEX (une ligne par rang, voir suite-import-historique-ope-multiples.js)');
-      const edited = plan(settled({ edits: [[KEY.fictif + '|acr', 'FIC'], [KEY.fictif + '|prog', 'CTO Innovation'], [KEY.fictif + '|start', '2021-03-01']] }));
+      const edited = plan(settled({ edits: [[KEY.fictif + '|acr', 'FIC'], [KEY.fictif + '|prog', 'CTO Innovation']] }));
       const fields = addOf(edited, 'Projets')[0].fields;
       assertEqual(fields.Acronyme, 'FIC', 'l\'acronyme modifié à l\'écran est repris'); assertEqual(fields.Programme, 2, 'le programme choisi est écrit par son id');
-      assertEqual(fields.Date_debut_Projet, UTC(2021, 3, 1), 'le début corrigé à l\'écran est repris'); assertFalse('Date_de_fin_Projet' in fields);
+      assertFalse('Date_debut_Projet' in fields); assertFalse('Date_de_fin_Projet' in fields);
     });
 
     it('un projet de Grist garde son contenu : on ajoute la ligne OPE sans retirer les autres, programme et dates seulement s\'ils sont vides, l\'écart reste visible', function () {
@@ -532,12 +532,12 @@
       // 01/12/2026 : un écart (orange) est à régler ; tant qu'il ne l'est pas, ALPHA n'est pas écrit du tout.
       const open = plan(Object.assign({ projets }, settled(), { edits: new Map([[KEY.fictif + '|prog', null], [KEY.delta + '|s|OPE-DEL-1', null]]) }));
       assertEqual(open.phase2.find(op => op.id === 10), undefined, 'écarts de programme, de date et de nom non tranchés : ALPHA n\'est pas écrit');
-      assertEqual(open.counts.ecarts, 5, 'programme et date de début d\'ALPHA, et le nom des trois projets de Grist');
-      const kept = settled(); kept.edits.set(KEY.alpha + '|prog', 'CTO Innovation'); kept.edits.set(KEY.alpha + '|start', '2020-01-01');
+      assertEqual(open.counts.ecarts, 4, 'programme d\'ALPHA, et le nom des trois projets de Grist (le début n\'est plus un écart : c\'est la date de l\'instance)');
+      const kept = settled(); kept.edits.set(KEY.alpha + '|prog', 'CTO Innovation');
       const p = plan(Object.assign({ projets }, kept));
-      const alphaUpdate = p.phase2.find(op => op.id === 10);
+      const alphaUpdate = p.phase2.find(op => op.id === 10) || { fields: {} }; // 07/12/2026 : plus aucune date à compléter, ALPHA peut n'avoir aucune écriture
       assertEqual(alphaUpdate.fields.Programme, undefined, 'programme déjà renseigné : jamais écrasé');
-      assertEqual(alphaUpdate.fields.Date_debut_Projet, undefined);
+      assertEqual(alphaUpdate.fields.Date_debut_Projet, undefined, 'jamais écrite, même si elle diffère de l\'export');
       assertFalse('Date_de_fin_Projet' in alphaUpdate.fields, '07/12/2026 : même vide dans Grist, la fin opérationnelle du projet n\'est plus complétée par l\'import');
       assertFalse('Date_limite_financement' in alphaUpdate.fields, 'la date limite de financement n\'est jamais touchée');
       const delta = p.phase2.find(op => op.id === 14);
@@ -825,10 +825,10 @@
       assertEqual(document.querySelectorAll('.ih-tr').length, 4);
       assertEqual(rowState(FICTIF), 'add'); assertEqual(rowState('Projet Alpha (export)'), 'mod'); assertEqual(rowState('Un tout autre libellé'), 'mod'); assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'à confirmer');
       const head = Array.from(document.querySelectorAll('.ih-t th')).map(th => th.textContent);
-      assertDeepEqual(head, ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début projet', 'Fin de l\'OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure']);
+      assertDeepEqual(head, ['Statut', 'Projet', 'Acronyme', 'Programme', 'Début (instance)', 'Fin OPE', 'Statut du projet', 'Attribué', 'Lignes OPE · structure']);
       assertTrue(!!cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'programme inconnu : cellule rouge');
       assertTrue(cellEl(KEY.fictif + '|name').classList.contains('c-add'), 'projet créé : cellule verte');
-      assertTrue(cellEl(KEY.alpha + '|start').classList.contains('c-fill'), 'date de début posée dans une cellule vide : cellule bleue');
+      assertEqual(cellEl(KEY.alpha + '|start'), null, '07/12/2026 : le début est la date de l\'instance, une information : aucune case à cliquer, aucune couleur d\'écart');
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-conf'), 'nom différent de celui de Grist : cellule orange, Grist garde');
       assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'export : Projet Alpha (export)');
       assertIncludes(cellEl(KEY.fictif + '|prog').textContent, 'Programme inconnu dans Grist');
@@ -912,10 +912,8 @@
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'PROJET FICTIF', 'ouvrir une autre case abandonne la saisie de la première');
     });
 
-    it('une date ou un texte se change au clavier ; une cellule orange propose de garder Grist ou de prendre l\'export', async function () {
+    it('un texte se change au clavier ; une cellule orange propose de garder Grist ou de prendre l\'export', async function () {
       await setup();
-      fixCell(KEY.fictif + '|start', '2030-06-30');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '30/06/2030');
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
@@ -926,24 +924,6 @@
       assertEqual(cellEl(KEY.alpha + '|name').textContent.trim(), 'Projet Alpha (export)');
       fixCell(KEY.alpha + '|name', 'Projet Alpha');
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-same'), 'Grist gardé : plus d\'écart');
-    });
-
-    it('l\'éditeur de date est un champ jj/mm/aaaa : une saisie à moitié tapée ne change rien, une date complète tapée est prise', async function () {
-      await setup();
-      openCell(KEY.fictif + '|start');
-      const editor = inEl(KEY.fictif + '|start');
-      assertEqual(editor.type, 'text', 'plus de champ date natif');
-      assertEqual(editor.placeholder, 'jj/mm/aaaa');
-      editor.value = '30/06'; fire(editor, 'input'); fire(editor, 'change');
-      okBtn().click();
-      assertTrue(!!inEl(KEY.fictif + '|start'), 'l\'éditeur reste ouvert sur une saisie incomplète');
-      assertEqual(inEl(KEY.fictif + '|start').value, '30/06', 'ce qui est tapé n\'est pas effacé');
-      assertIncludes(byId('ih-edit').querySelector('.ih-edit-hint').textContent, 'Date incomplète');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/01/2022', 'rien n\'a changé');
-      editor.value = '30062030'; fire(editor, 'input'); fire(editor, 'change');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/01/2022', 'taper la date complète ne l\'applique pas non plus');
-      okBtn().click();
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '30/06/2030', 'date complète validée : jour 30, mois 06');
     });
 
     it('la même valeur invalide sur plusieurs projets : la case « appliquer aux autres » règle tout, ou une seule cellule', async function () {
@@ -1159,7 +1139,7 @@
       await setup();
       assertTrue(byId('ih-hist-undo').disabled && byId('ih-hist-redo').disabled, 'au départ, rien à annuler ni à rétablir');
       fixCell(KEY.fictif + '|prog', 'FARE');
-      fixCell(KEY.fictif + '|start', '2021-03-01');
+      fixCell(KEY.fictif + '|acr', 'FIC2');
       fixCell(KEY.gamma + '|status', 'p:12');
       assertEqual(P().state.hist.past.length, 3, 'trois corrections, trois étapes');
       assertIncludes(stat(), '3 à régler'); // ALPHA, GAMMA et DELTA : depuis le 01/12/2026 leur écart de nom (orange) est à régler aussi
@@ -1170,7 +1150,7 @@
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'tbd', 'le projet relié par erreur redevient « à confirmer »');
       assertIncludes(stat(), '3 à régler');
       press('z');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/01/2022', 'le début retrouve la valeur de l\'export');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'PROJET FICTIF', 'l\'acronyme retrouve la valeur d\'avant');
       press('z');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-bad'), 'le programme est de nouveau en anomalie');
       assertIncludes(stat(), '4 à régler');
@@ -1180,17 +1160,16 @@
       press('y');
       assertTrue(cellEl(KEY.fictif + '|prog').classList.contains('c-add'), 'Ctrl+Y rétablit le programme');
       press('z', { shiftKey: true });
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/03/2021', 'Ctrl+Maj+Z rétablit la date');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC2', 'Ctrl+Maj+Z rétablit l\'acronyme');
       click('ih-hist-undo');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/01/2022', 'le bouton ↶ fait la même chose que Ctrl+Z');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'PROJET FICTIF', 'le bouton ↶ fait la même chose que Ctrl+Z');
       click('ih-hist-redo');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/03/2021', 'le bouton ↷ aussi');
+      assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC2', 'le bouton ↷ aussi');
       click('ih-hist-undo');
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertTrue(byId('ih-hist-redo').disabled, 'une nouvelle correction vide les étapes à rétablir');
       press('y');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC', 'rétablir ne fait plus rien');
-      assertEqual(cellEl(KEY.fictif + '|start').textContent.trim(), '01/01/2022');
     });
 
     it('un message de quelques secondes dit ce qui a été annulé (ou qu\'il n\'y a rien) ; les champs de texte gardent leur propre Ctrl+Z', async function () {
@@ -1343,7 +1322,7 @@
       assertTrue(byId('ih-write-modal').hidden, 'la fenêtre n\'est pas ouverte avant le clic');
       click('ih-write-open');
       assertFalse(byId('ih-write-modal').hidden); assertTrue(P().state.confirmWrite);
-      assertIncludes(byId('ih-write-modal').textContent, 'Prêt à écrire : 4 projets, soit 9 actions dans Grist'); assertIncludes(byId('ih-write-modal').textContent, '1 projet créé');
+      assertIncludes(byId('ih-write-modal').textContent, 'Prêt à écrire : 4 projets, soit 8 actions dans Grist'); assertIncludes(byId('ih-write-modal').textContent, '1 projet créé');
       assertTrue(byId('ih-write').disabled, 'l\'écriture attend la case « J\'ai relu le tableau »');
       document.querySelector('[data-ih-write-cancel]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
       assertTrue(byId('ih-write-modal').hidden); assertFalse(P().state.confirmWrite);
@@ -1359,7 +1338,7 @@
       assertFalse(byId('ih-write').disabled);
       click('ih-write');
       await waitFor(() => document.querySelector('.ih-banner'), 'résultat de l\'écriture');
-      assertEqual(writeCalls().length, 9, 'l\'écriture a bien eu lieu après la confirmation');
+      assertEqual(writeCalls().length, 8, 'l\'écriture a bien eu lieu après la confirmation');
       assertTrue(byId('ih-write-modal') === null || byId('ih-write-modal').hidden);
     });
 
@@ -1632,7 +1611,7 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Écrit');
       assertIncludes(document.querySelector('.ih-banner').textContent, '1 projet créé');
       const calls = writeCalls();
-      assertEqual(calls.length, 9);
+      assertEqual(calls.length, 8);
       assertTrue(calls.every(call => ['Projets', 'Lignes_OPE'].includes(call.table)), 'seulement les deux tables prévues');
       const projets = await grist('Projets'), lignes = await grist('Lignes_OPE');
       assertEqual(projets.length, GRIST_INITIAL().projets + 1);
@@ -1644,7 +1623,9 @@
       assertEqual(created.Statut_operationnel_projet, L().STATUS_CLOSED);
       assertEqual(created.remplissage_automatique_Notifications, 0);
       assertEqual(projets.find(p => p.id === 14).Ligne_OPE.length, 2, 'DELTA : une ligne OPE de plus');
-      assertEqual(projets.find(p => p.id === 10).Date_debut_Projet, UTC(2024, 1, 1));
+      assertEqual(projets.find(p => p.id === 10).Date_debut_Projet, null, '07/12/2026 : Date_debut_Projet n\'est jamais écrite, quel que soit l\'export');
+      assertEqual(lignes.find(l => l.N_OPE === 'FICTIF-0001').Date_ouverture_OPE, UTC(2023, 1, 1), '07/12/2026 : la date d\'ouverture de l\'OPE (UB Invest) est écrite sur la ligne OPE, colonne créée par l\'outil');
+      assertEqual(lignes.find(l => l.N_OPE === 'FICTIF-0002').Date_ouverture_OPE, UTC(2022, 1, 1));
       assertEqual(lignes.find(l => l.id === 1).installe_chez, 1, 'structure complétée sur la ligne OPE existante');
       assertEqual(lignes.find(l => l.id === 1).totalCPConsomme, 1200, 'totalCPConsomme reçoit le Consommé CP de l\'export (ici déjà identique : inchangé)');
       const keys = new Set(calls.flatMap(c => Object.keys(c.fields || {})));
@@ -1726,7 +1707,7 @@
       await setup();
       await fixAndWrite();
       const journal = await grist('Import_Journal');
-      assertEqual(journal.length, 9);
+      assertEqual(journal.length, 8);
       assertEqual(new Set(journal.map(r => r.Lot)).size, 1);
       assertTrue(journal.every(r => r.Annule === false));
       const delta = journal.find(r => r.Table_modifiee === 'Projets' && r.Operation === 'modif' && r.Ligne === 14);
@@ -1777,7 +1758,7 @@
       await fixAndWrite();
       document.querySelector('[data-ih-undo]').click();
       await waitFor(() => document.querySelector('[data-ih-undo-confirm]'), 'aperçu de l\'annulation');
-      assertIncludes(document.querySelector('.ih-undo').textContent, '9 actions seront défaites');
+      assertIncludes(document.querySelector('.ih-undo').textContent, '8 actions seront défaites');
       document.querySelector('[data-ih-undo-confirm]').click();
       await waitFor(() => /Lot annulé/.test(byId('ih-root').textContent), 'annulation faite');
       const projets = await grist('Projets'), lignes = await grist('Lignes_OPE'), journal = await grist('Import_Journal');
@@ -2132,7 +2113,7 @@
       assertEqual(rows.length, 1);
       assertEqual(rows[0].Nb_choix, 1);
       assertEqual(JSON.parse(rows[0].Contenu).edits[0][0], KEY.fictif + '|prog');
-      fixCell(KEY.fictif + '|start', '2030-06-30');
+      fixCell(KEY.fictif + '|acr', 'FIC');
       await P().flushDraft();
       rows = await draftRows();
       assertEqual(rows.length, 1, 'toujours une seule ligne');
@@ -2174,9 +2155,9 @@
       await setup();
       fixCell(KEY.fictif + '|prog', 'FARE');
       await P().flushDraft();
-      fixCell(KEY.fictif + '|start', '2030-06-30');   // copie locale écrite aussitôt, Grist jamais atteinte (rechargement avant la pause)
+      fixCell(KEY.fictif + '|acr', 'FIC');   // copie locale écrite aussitôt, Grist jamais atteinte (rechargement avant la pause)
       await reload(true);
-      assertEqual(P().state.edits.get(KEY.fictif + '|start'), '2030-06-30');
+      assertEqual(P().state.edits.get(KEY.fictif + '|acr'), 'FIC');
       assertEqual(P().state.edits.get(KEY.fictif + '|prog'), 'FARE');
       await P().flushDraft();
       assertEqual((await draftRows())[0].Nb_choix, 2, 'Grist rattrape la copie locale');

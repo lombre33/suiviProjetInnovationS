@@ -28,7 +28,7 @@
   // Textes et dates (liste sous le titre), puis deux tableaux : AE / CP × attribué, consommé, disponible ; attribué par année.
   const UB_META = [
     ['N_OPE_LibelleOperation', 'Libellé de l\'opération', 'text', true],
-    ['Bailleur', 'Bailleur', 'list'], ['Reverse_a', 'Reversé à', 'structure'], ['Date_fin_OPE', 'Date de fin de l\'OPE', 'date'], ['Date_maj_conso', 'Données UB Invest au', 'date']
+    ['Bailleur', 'Bailleur', 'list'], ['Reverse_a', 'Reversé à', 'structure'], ['Date_ouverture_OPE', 'Date d\'ouverture de l\'OPE', 'date'], ['Date_fin_OPE', 'Date de fin de l\'OPE', 'date'], ['Date_maj_conso', 'Données UB Invest au', 'date']
   ];
   const UB_AMOUNTS = [ // [libellé de ligne, attribué, consommé, disponible]
     ['AE', 'Montant_attribue', 'Consomme_AE', 'Disponible_AE'],

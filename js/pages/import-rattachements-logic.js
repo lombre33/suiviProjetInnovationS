@@ -91,7 +91,7 @@
       const item = byId.get(id), raw = ctx.projectById.get(id) || {};
       const line = {
         id, name: item.name || item.label, label: item.label, acronyme: item.acronyme, type: item.type, typeTag: item.typeTag, derived: item.derived,
-        programme: raw.Programme ? H.programmeLabelOf(ctx, raw.Programme) || '' : '', date: monthYear(H.isoOfUnix(raw.Date_debut_Projet)),
+        programme: raw.Programme ? H.programmeLabelOf(ctx, raw.Programme) || '' : '', date: monthYear(H.seanceDateOf(ctx, raw[H.SEANCE_COLUMN])),
         opes: Array.from(new Set((ctx.slotsByProject.get(id) || []).flatMap(slot => slot.ids).map(ligneId => ctx.ligneById.get(ligneId)).filter(Boolean).map(ligne => String(ligne.N_OPE || '').trim()).filter(Boolean))),
         parentId: item.parentId, parentName: item.parentId && byId.get(item.parentId) ? byId.get(item.parentId).name : '', role: '', checked: false, choice: '', blocked: '', write: null
       };
@@ -146,7 +146,7 @@
     const describe = item => {
       const raw = ctx.projectById.get(item.id) || {};
       return { id: item.id, name: item.name || item.label, label: item.label, acronyme: item.acronyme, nName: item.nName, type: item.type, typeTag: item.typeTag,
-        programme: raw.Programme ? H.programmeLabelOf(ctx, raw.Programme) || '' : '', date: monthYear(H.isoOfUnix(raw.Date_debut_Projet)) };
+        programme: raw.Programme ? H.programmeLabelOf(ctx, raw.Programme) || '' : '', date: monthYear(H.seanceDateOf(ctx, raw[H.SEANCE_COLUMN])) };
     };
     const byLabel = (a, b) => String(a.name).localeCompare(String(b.name), 'fr', { sensitivity: 'base' });
     const dossiers = ctx.projects.filter(item => !item.parentId && carries(item.id)).map(describe).sort(byLabel);

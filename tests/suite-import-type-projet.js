@@ -393,7 +393,7 @@
       assertFalse(byId('ih-edit').querySelector('.ih-edit-type').hidden, 'le type aussi');
       assertEqual(inEl(key + '|parent').value, '1', 'le parent proposé est le projet de 2024, pas celui de 2026');
       assertIncludes(byId('ih-edit').querySelector('.ih-edit-child').textContent, 'le plus ancien des projets semblables');
-      assertIncludes(byId('ih-edit').querySelector('.ih-edit-child').textContent, '01/09/2024');
+      assertFalse(byId('ih-edit').querySelector('.ih-edit-child').textContent.includes('01/09/2024'), '07/12/2026 : aucune date de début opérationnel (jamais traitée par le widget) n\'est montrée');
       assertTrue(ok().disabled, 'Valider attend le type');
       pick(inEl(key + '|type'), 'reattribution'); assertFalse(ok().disabled);
     });

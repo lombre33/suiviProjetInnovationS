@@ -20,7 +20,7 @@
   const DASH = '—';
 
   const PROJECT_LABELS = {
-    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début projet', Date_de_fin_Projet: 'Fin projet', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
+    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début opérationnel', Date_de_fin_Projet: 'Fin opérationnelle', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
     comentaire_general_Suivi_projet: 'Commentaire général'
   };
   const HIDDEN_PROJECT = new Set(['remplissage_automatique_Notifications']);
@@ -83,7 +83,7 @@
       }
       if (col === 'installe_chez' || col === L().REVERSE_COLUMN) return structureName(value);
       if (col === L().BAILLEUR_COLUMN) return bailleurNames(value).join(', ') || DASH;
-      if (col === 'Date_fin_OPE') return dateOf(value);
+      if (col === 'Date_fin_OPE' || col === 'Date_ouverture_OPE') return dateOf(value);
       if (SHOWN_AMOUNTS.includes(col) || /^Attribue_\d{4}$/.test(col)) return value == null || value === '' ? DASH : (Math.round(Number(value) * 100) / 100).toLocaleString('fr-FR') + ' €';
       return text(value) || DASH;
     };
@@ -99,7 +99,8 @@
       if (col === 'installe_chez') return 'Installé chez';
       if (col === L().REVERSE_COLUMN) return 'Reversé à';
       if (col === L().BAILLEUR_COLUMN) return 'Bailleur';
-      if (col === 'Date_fin_OPE') return 'Fin de l\'OPE';
+      if (col === 'Date_fin_OPE') return 'Fin OPE';
+      if (col === 'Date_ouverture_OPE') return 'Ouverture OPE';
       return amountLabel(col);
     };
     const sameShown = (a, b) => text(a) === text(b);
@@ -144,11 +145,11 @@
     const push = (sec, cells) => { sec.total++; if (sec.rows.length < MAX_ROWS) sec.rows.push(cells); };
 
     // Projets créés ----------------------------------------------------------------------------------------------------------------------------------------
-    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'Début projet', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, leur début, les OPE rangées dedans.');
+    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, les OPE rangées dedans et leur instance (son début).');
     projectAdds.forEach(op => {
       const f = op.fields, opeList = [];
       Object.keys(f).filter(col => OPE_COLUMN.test(col)).sort().forEach(col => refItems(f[col]).forEach(ref => opeList.push(opeName(ref))));
-      push(secCreated, [projectCell(f.Projet, 0, { tone: 'add' }), f[L().PARENT_COLUMN] ? refProject(f[L().PARENT_COLUMN]) : DASH, f.Type_projet ? typeLabel(f.Type_projet) : DASH, show('Projets', 'Programme', f.Programme), show('Projets', 'Date_debut_Projet', f.Date_debut_Projet),
+      push(secCreated, [projectCell(f.Projet, 0, { tone: 'add' }), f[L().PARENT_COLUMN] ? refProject(f[L().PARENT_COLUMN]) : DASH, f.Type_projet ? typeLabel(f.Type_projet) : DASH, show('Projets', 'Programme', f.Programme),
         opeList.length ? opeList.join(', ') : DASH, f[L().SEANCE_COLUMN] ? seanceName(f[L().SEANCE_COLUMN]) : DASH]);
     });
 
@@ -186,11 +187,11 @@
     // Lignes OPE ---------------------------------------------------------------------------------------------------------------------------------------------
     const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', 'Projet', 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
     const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', 'Projet', 'Structure (installé chez)'], 'La structure posée sur des lignes OPE qui existaient déjà.');
-    const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Fin de l\'OPE'], 'Les montants d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
+    const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE'], 'Les montants et les dates d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
     const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', 'Projet', 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
     const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', 'Projet', 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
-    const hasAmount = fields => Object.keys(fields).some(col => SHOWN_AMOUNTS.includes(col) || col === 'Date_fin_OPE' || /^Attribue_\d{4}$/.test(col));
-    const amountCells = (op, was) => ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE'].map(col => {
+    const hasAmount = fields => Object.keys(fields).some(col => SHOWN_AMOUNTS.includes(col) || col === 'Date_fin_OPE' || col === 'Date_ouverture_OPE' || /^Attribue_\d{4}$/.test(col));
+    const amountCells = (op, was) => ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_ouverture_OPE', 'Date_fin_OPE'].map(col => {
       if (!(col in op.fields)) return DASH;
       const now = show('Lignes_OPE', col, op.fields[col]), before = was && col in (op.before || {}) ? show('Lignes_OPE', col, op.before[col]) : '';
       return cellOf(now, { tone: 'add', sub: before && before !== DASH && before !== now ? 'avant ' + before : '' });
