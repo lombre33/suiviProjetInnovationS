@@ -47,6 +47,12 @@
     const style = document.createElement('style');
     style.textContent = (await Promise.all((sheets || ['../style.css']).map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
     document.head.appendChild(style);
+    if ((sheets || []).includes('../css/fonts.css')) {
+      // La vraie police du widget (Manrope, hébergée dans le dépôt) : la mesure ne dépend plus de la police de la machine (Inter en local, DejaVu Sans sur la CI).
+      await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+      await document.fonts.ready;
+      if (!document.fonts.check('700 13px Manrope')) { style.remove(); throw new Error('police Manrope introuvable : la mesure de mise en page serait faussée'); }
+    }
     host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1200px';
     try { await fn(); } finally {
       if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
@@ -286,7 +292,7 @@
           assertTrue(search.width >= 110, 'et la recherche reste utilisable (' + Math.round(search.width) + ' px)');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
-        }, ['../style.css', '../kanban.css', '../css/controle-gestion.css']);
+        }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
         window.ControlGestionPage.resetState();
       } finally { restore(); }
     });
