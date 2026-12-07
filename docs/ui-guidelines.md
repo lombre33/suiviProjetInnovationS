@@ -69,17 +69,18 @@ Cinq rôles, pas une taille de plus :
 
 ## 5. Couleurs d'état : un vocabulaire, partout
 
-**Tableaux de comparaison et d'import : trois états, pas un de plus** (Antoine, 07/12/2026, « il faut HARMONISER : ORANGE = soucis, BLEU = modification, GRIS ou BLANC = inchangé, là il y a encore quelques freestyle »).
+**Tableaux de comparaison et d'import : trois états, plus le vert « validé »** (Antoine, 07/12/2026, « il faut HARMONISER : ORANGE = soucis, BLEU = modification, GRIS ou BLANC = inchangé, là il y a encore quelques freestyle » ; puis, 21:27 : « le vert c'est pour les éléments validés, genre le tick pour dire que c'est équivalent, les 100 % etc. »).
 Dans le tableau d'import UB Invest et ses fenêtres (récap, rattachements, sens inverse, correspondances), et à appliquer au Contrôle de gestion :
 
 | Couleur | Sens | Exemples |
 |---|---|---|
 | **Orange** (`--ih-maybe`) | un souci : à confirmer, en erreur, absent de Grist | « À régler », « Fin avant l'ouverture », financeur « MESRI ? » |
 | **Bleu** (`--ih-new`) | une modification : ajout, remplissage, retrait, rattachement | « Modification », « Ajout », case qui sera écrite, ligne qui sera retirée |
-| **Gris ou blanc** (`--ih-same`) | inchangé, conforme, information, mis de côté | case identique, « Plus tard », date d'instance absente de l'export |
+| **Gris ou blanc** (`--ih-same`) | inchangé, information, mis de côté | case identique, « Plus tard », date d'instance absente de l'export |
+| **Vert** (`--success`, `--success-text`) | **validé** : équivalent des deux côtés, 100 % exact, enregistré, prêt | coche ✓ « conforme » du Contrôle de gestion, « 100 % » consommé, « ✓ enregistré », « prêt » |
 
-Interdits : vert, rouge, violet, jaune, **italique**, et tout style propre à une seule case (un ajout est bleu comme une modification : le mot « Ajout » le dit). Le fond dit l'état, le texte
-et le liseré ne reprennent que ces trois couleurs. Deux exceptions seulement : le bouton rouge qui **confirme une suppression** (`.ih-cbtn.is-danger`), parce que c'est une action, pas un état ; et la **coche verte ✓ « conforme »** de la colonne du milieu du Contrôle de gestion (`.cg-gl.is-ok`, Antoine, 07/12/2026 : « c'était mieux la coche verte »). Dans un tableau à deux côtés, la colonne du milieu n'a **aucun fond propre** : elle prend la couleur de sa ligne (blanc sur blanc, gris sur la ligne de programme).
+Interdits : rouge, violet, jaune, **italique**, et tout style propre à une seule case (un ajout est bleu comme une modification : le mot « Ajout » le dit). Le fond dit l'état, le texte
+et le liseré ne reprennent que ces couleurs. **Le vert dit « validé », rien d'autre** : une coche, un chiffre exact (100 %), un « enregistré », un « prêt » — jamais en fond de ligne, jamais pour un état en cours, jamais « pour faire joli » ; un sélecteur vert porte `.is-ok`, `.is-full`, `.is-ready` ou `.db-saved` (le test `tests/suite-da-vert-valide.js` l'impose). Dans le tableau d'import, les ✓ restent gris (point 12 d'Antoine). Seule autre exception : le bouton rouge qui **confirme une suppression** (`.ih-cbtn.is-danger`), parce que c'est une action, pas un état. Dans un tableau à deux côtés, la colonne du milieu n'a **aucun fond propre** : elle prend la couleur de sa ligne (blanc sur blanc, gris sur la ligne de programme).
 Un nouvel état ne crée pas une couleur : il prend l'une des trois. Mise en œuvre : les jetons `--ih-new`, `--ih-maybe`, `--ih-same` de `css/import-historique.css` (`--ih-sure` et `--ih-bad` n'existent plus) ;
 le test `tests/suite-import-couleurs.js` mesure les couleurs calculées de chaque case sur un tableau qui montre tous les états et échoue sur toute autre couleur ou sur un italique.
 
@@ -178,7 +179,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 - [ ] Espacements dans l'échelle 4 · 8 · 12 · 16 · 24 ; rayons dans la liste du §4 ; aucun style en dur qui existe déjà en jeton (`grep` avant d'écrire ; classes `in-*` : voir l'avertissement de la mémoire projet).
 - [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`).
 - [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule ; **orange/rouge uniquement pour un vrai problème** (une étiquette neutre n'est jamais orange).
-- [ ] Tableau d'import / de comparaison : **trois états seulement**, orange = souci, bleu = modification, gris ou blanc = inchangé ; pas de vert, de rouge, de violet ni d'italique (§5).
+- [ ] Tableau d'import / de comparaison : orange = souci, bleu = modification, gris ou blanc = inchangé, **vert = validé seulement** (coche, 100 % exact, enregistré, prêt) ; pas de rouge, de violet ni d'italique (§5).
 - [ ] États **vide**, **chargement** et **erreur** vus.
 
 **Usage**
@@ -195,3 +196,4 @@ Les scripts de mesure (captures + densité : tailles de police, couleurs, pastil
 ## Historique
 
 - 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (la version livrée par le fil Dashboard, `a6fbe2f`, a été retenue par Antoine). Même jour : maquettes **interactives** uniquement ; pas de refonte d'une version live validée.
+- 07/12/2026 (21:27) : le vert est le quatrième sens du code couleur, « validé » (coche d'équivalence, 100 % exact, enregistré, prêt) ; garde-fou `tests/suite-da-vert-valide.js` et audit du parcours.

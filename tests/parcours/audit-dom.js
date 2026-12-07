@@ -8,7 +8,7 @@
  *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
- *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris) ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : la coche ✓ verte du contrôle de gestion).
+ *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
  */
 (function () {
   'use strict';
@@ -111,7 +111,7 @@
     while (w2.nextNode()) {
       const node = w2.currentNode, el = node.parentElement;
       if (!el || SKIP_TAGS.has(el.tagName) || !node.textContent.trim() || !visible(el)) continue;
-      if (opts.allowedSelector && el.closest(opts.allowedSelector)) continue;   // exceptions voulues par Antoine (ex. la coche ✓ verte du contrôle de gestion)
+      if (opts.allowedSelector && el.closest(opts.allowedSelector)) continue;   // exceptions voulues par Antoine (le vert « validé » : coche ✓, 100 % exact, enregistré, prêt)
       const cs = getComputedStyle(el);
       colorBy.set(cs.color, (colorBy.get(cs.color) || 0) + node.textContent.trim().length);
       if (!colorEl.has(cs.color)) colorEl.set(cs.color, el);
