@@ -371,7 +371,7 @@
     if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond.' });
     else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
     const gapView = SC().programmeGapView(node);
-    if (gapView) why.push({ tone: 'warn', gap: 'programme', html: `<b>Programme</b> : ${esc(gapView.why)}` });
+    if (gapView) why.push({ tone: 'warn', gap: 'programme', html: `<b>${esc(gapView.scale)}</b> : ${esc(gapView.why)}` });
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${esc(ope.detail)}` });
       ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push({ tone: 'bad', gap: 'financeur', code: ope.code, html: `<b>${esc(ope.code)}</b> : ${esc(line.note)}` }));

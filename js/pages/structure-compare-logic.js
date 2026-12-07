@@ -195,8 +195,10 @@
     nodes.forEach(node => {
       node.ubAtt = node.opes.reduce((sum, ope) => sum + ope.att, 0);
       if (!node.project) { node.gristAtt = null; return; }
-      const seen = new Set();
-      node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
+      // Ce que Grist porte pour CE dossier : les lignes OPE de sa famille que SON export cite, plus celles en trop qu'il porte (une famille peut avoir plusieurs dossiers d'export : une prolongation créée
+      // sous un projet parent ; leurs lignes ne se comptent que chez celui qui les cite, sinon le parent afficherait « 3 500 » en face de « 2 500 » une fois la prolongation écrite).
+      const seen = new Set(), wanted = new Set(node.opes.map(ope => ope.key).filter(Boolean).concat(node.extraOpes.map(item => IH.opeKey(item.code))));
+      node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) || !wanted.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
     });
 
     // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
@@ -397,10 +399,10 @@
   function programmeGapView(node) {
     const gap = node && node.programmeGap;
     if (!gap) return null;
-    const inIt = node.project && node.project.programme === gap.g ? ' Le projet est bien dans ce programme.' : '';
-    if (gap.kind === 'ecriture') return { pill: GAP_PILL.ecriture, why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest : même programme, écrit autrement.${inIt}`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans l'export : c'est le même programme, écrit autrement. Le Dashboard et l'import les rapprochent déjà ; rien n'est faux dans les données.` };
-    if (gap.kind === 'inconnu') { const why = `« ${gap.e} » absent de la table Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.`; return { pill: GAP_PILL.inconnu, why, title: why }; }
-    return { pill: GAP_PILL.different, why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest.`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans l'export : le projet n'est pas dans le programme de l'export.` };
+    const inIt = node.project && node.project.programme === gap.g ? ' Projet bien rattaché.' : '';
+    if (gap.kind === 'ecriture') return { pill: GAP_PILL.ecriture, scale: 'Nom du programme', why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest.${inIt}`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans l'export : c'est le même programme, écrit autrement. Le Dashboard et l'import les rapprochent déjà ; rien n'est faux dans les données.` };
+    if (gap.kind === 'inconnu') { const why = `« ${gap.e} » absent de Programmes de Grist${gap.suggestion ? ` (proche : « ${gap.suggestion} »)` : ''}.`; return { pill: GAP_PILL.inconnu, scale: 'Nom du programme', why, title: why }; }
+    return { pill: GAP_PILL.different, scale: 'Programme du projet', why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest.`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans l'export : le projet n'est pas dans le programme de l'export.` };
   }
 
   global.StructureCompareLogic = { compute, filterTree, applyAct, programmeGapView, FILTERS, STATUS, FIN_STATE };
