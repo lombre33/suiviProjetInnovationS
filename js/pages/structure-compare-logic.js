@@ -37,6 +37,7 @@
     { key: 'missing', label: 'Projets absents du Dashboard', help: 'Dossiers de l\'export UB Invest sans projet correspondant dans Grist : l\'import les créerait.', tone: 'bad' },
     { key: 'confirm', label: 'Projets à confirmer', help: 'Rapprochement probable ou ambigu : le projet de Grist n\'est pas encore choisi avec certitude (à confirmer dans l\'import).', tone: 'warn' },
     { key: 'programme', label: 'Programme différent', help: 'Programme de l\'export inconnu de Grist, ou différent de celui du projet retrouvé.', tone: 'warn' },
+    { key: 'todo', label: 'À régler dans l\'import', help: 'Dossiers que la review de l\'import garde en « À régler » (case rouge ou orange, rapprochement à confirmer, ligne de Grist à vérifier) : à traiter dans l\'import avant « Écrire ».', tone: 'warn' },
     { key: 'finMissing', label: 'Financements manquants', help: 'N° OPE de l\'export absent de Lignes_OPE, relié à aucun projet de la famille ou à un autre projet, ou financeur non noté sur la ligne OPE.', tone: 'bad' },
     { key: 'finExtra', label: 'Financements en trop', help: 'N° OPE ou financeur noté dans Grist pour ce projet que l\'export UB Invest ne cite pas.', tone: 'warn' }
   ];
@@ -77,6 +78,13 @@
     };
     const labelsOfHolders = (ids, exclude) => unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []).filter(id => !exclude || !exclude.has(id)).map(id => labelOf(byId.get(id))).filter(Boolean));
 
+    // todo = au moins une case rouge ou orange · later = mis de côté (⏱) · ready = prêt à écrire · same = Grist est à jour · skip = écarté.
+    const importOf = row => {
+      const found = W.causesOf ? W.causesOf(row) : { all: [], byOpe: new Map() }, state = row.state === 'skip' ? 'skip' : ((W.stateOf ? W.stateOf(row) : null) || 'same');
+      const byOpe = {};
+      found.byOpe.forEach((list, code) => { byOpe[code] = list; });
+      return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0 };
+    };
     // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
     const nodes = [], rootsMapped = new Map(); // id de la racine → { keys: Set des N° OPE cités par l'export, nodes }
     table.rows.forEach(row => {
@@ -95,6 +103,8 @@
         candidates: status === 'ambiguous' || status === 'probable' ? (match.candidates || []).map(item => ({ id: item.id, label: item.label })) : [],
         programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set(),
         // Ce que le brouillon de l'import dit déjà : projet à créer, cellule Programme déjà corrigée (un correctif déjà posé n'est plus à proposer).
+        // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
+        imp: importOf(row),
         planned: row.decision && row.decision.action === 'create' && row.decision.confirmed ? ((draftChoices.get(row.key) || {}).mode === 'new' ? 'chosen' : 'default') : '',
         progEdited: !!(row.cells && row.cells.prog && row.cells.prog.edited), progCell: row.key + '|prog'
       };
@@ -211,12 +221,15 @@
       return fixes;
     };
 
+    const pendingOfProject = new Map(table.extras && table.extras.projects ? table.extras.projects.map(item => [item.id, item.pending || 0]) : []);
     // --- Les écarts de chaque dossier ---------------------------------------------------------------------------------------------------
     nodes.forEach(node => {
       const flags = node.flags;
       if (node.status === 'missing') flags.add('missing');
       if (node.status === 'probable' || node.status === 'ambiguous' || node.status === 'blocked') flags.add('confirm');
       if (node.programmeGap) flags.add('programme');
+      node.imp.gristPending = node.family.reduce((sum, member) => sum + (pendingOfProject.get(member.id) || 0), 0); // lignes de Grist « à vérifier » (section « Dans Grist » de l'import) pour ce projet et ses lignes rattachées
+      if (node.imp.status === 'todo' || node.imp.gristPending) flags.add('todo');
       node.opes.forEach(ope => {
         if (['absente', 'a-relier', 'autre'].includes(ope.state) || ope.lines.some(line => line.state === 'financeur')) flags.add('finMissing');
         if (ope.extraFinanceurs.length) flags.add('finExtra');
@@ -236,7 +249,8 @@
       const codes = unique(familyOf(project.id).flatMap(id => codesOf(id)).map(item => item.code));
       if (!codes.length) return; // un projet sans ligne OPE n'est pas un projet d'UB Invest
       const att = familyOf(project.id).reduce((sum, id) => sum + codesOf(id).reduce((s, item) => s + item.att, 0), 0);
-      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, att });
+      const family = new Set(familyOf(project.id)), review = table.extras && table.extras.projects ? table.extras.projects.filter(item => family.has(item.id)) : [];
+      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, att, gristPending: review.reduce((sum, item) => sum + (item.pending || 0), 0) });
     });
     extraProjects.sort((a, b) => a.programme.localeCompare(b.programme, 'fr') || a.label.localeCompare(b.label, 'fr'));
     const exportProgrammeIds = new Set();
@@ -254,7 +268,7 @@
       return {
         name, projects: list, known: !gap, suggestion: gap ? gap.programmeGap.suggestion : '',
         gristProgrammes: unique(list.map(node => (node.project ? node.project.programme : '')).filter(Boolean)),
-        counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
+        counts: { projects: list.length, missing: list.filter(node => node.status === 'missing').length, confirm: list.filter(node => node.flags.has('confirm')).length, todo: list.filter(node => node.flags.has('todo')).length, gaps: list.reduce((sum, node) => sum + node.gaps, 0) }
       };
     }).sort((a, b) => (a.name ? 0 : 1) - (b.name ? 0 : 1) || a.name.localeCompare(b.name, 'fr'));
 
@@ -277,6 +291,7 @@
         extraFinanceurs: allOpes.reduce((sum, item) => sum + item.ope.extraFinanceurs.length, 0),
         withoutNumber: nodes.filter(node => node.opes.some(ope => !ope.key)).length
       },
+      imp: { todo: nodes.filter(node => node.imp.status === 'todo').length, later: nodes.filter(node => node.imp.status === 'later').length, ready: nodes.filter(node => node.imp.status === 'ready').length, same: nodes.filter(node => node.imp.status === 'same').length, skip: nodes.filter(node => node.imp.status === 'skip').length, gristPending: table.extras ? table.extras.pendingLines || 0 : 0 },
       fixes: { auto: 0, choice: 0, manual: 0, done: 0 },
       byFilter: {}
     };
