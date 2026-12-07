@@ -359,6 +359,10 @@
   // Le bouton de correctif charge la page d'import et pose un choix au brouillon : on l'oublie (minuteur d'écriture du brouillon et copie locale comprises) pour ne rien laisser aux tests suivants.
   function unloadPage() { byId('view-controle-gestion').classList.add('hidden'); CG().resetState(); P().resetState(); P().resetPrefsRow(); if (window.ImportHistoriquePage) window.ImportHistoriquePage.resetState(); }
   const toStructure = () => { click(byId('cg-root').querySelector('[data-cg-view="structure"]')); };
+  // Les programmes sont repliés à l'ouverture (07/12/2026) : les tests qui lisent les projets les déplient d'abord (« Tout déplier »).
+  const toStructureOpen = () => { toStructure(); const all = byId('cg-spall'); if (all && /déplier/.test(all.textContent)) click(all); };
+  const pgRows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog'));
+  const pgOf = name => pgRows().find(row => row.getAttribute('data-cg-spg') === name);
   const srows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).map(row => row.getAttribute('data-cg-srow'));
   const sChip = key => byId('cg-root').querySelector(`[data-cg-sfilter="${key}"]`);
 
@@ -367,7 +371,7 @@
       await loadPage();
       assertEqual(byId('cg-root').querySelectorAll('.cg-top').length, 1, 'un seul bandeau');
       assertTrue(!!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants : le financeur est là');
-      toStructure();
+      toStructureOpen();
       const root = byId('cg-root');
       assertEqual(root.querySelectorAll('.cg-top').length, 1, 'toujours un seul bandeau : pas de ligne de plus');
       assertEqual(root.querySelector('[data-cg-view="structure"]').getAttribute('aria-pressed'), 'true');
@@ -386,7 +390,7 @@
 
     it('un compteur filtre les projets, un second le rétablit ; « Tout afficher » vide filtre et recherche ; la recherche garde le focus', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       click(sChip('missing'));
       assertDeepEqual(srows(), ['projet epsilon'], 'projets absents du Dashboard');
       assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');
@@ -408,7 +412,7 @@
 
     it('deux côtés alignés : le Dashboard (Grist) à gauche, UB Invest (export) à droite, sept colonnes fixes partout, un glyphe au milieu', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       const table = byId('cg-stbl').querySelector('table.cg-split');
       assertTrue(!!table, 'tableau à deux côtés');
       assertDeepEqual(Array.from(table.querySelectorAll('thead tr:first-child th')).map(th => norm(th.textContent)).filter(Boolean), ['Dashboard (Grist)', 'UB Invest (export)']);
@@ -425,7 +429,7 @@
       assertEqual(norm(gamma.children[2].textContent), '≠', 'écart entre les deux côtés');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent du Dashboard'), true);
-      const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
+      const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
       assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
       assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Inconnu de Grist');
       assertEqual(progs[2][0], 'FARE'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
@@ -434,7 +438,7 @@
 
     it('un clic sur le projet déplie les deux côtés en même temps : chaque financement d\'UB Invest a, en face, la ligne OPE de Grist ou ce qui lui manque', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       const stbl = byId('cg-stbl');
       click(stbl.querySelector('[data-cg-srow="projet gamma"]'));
       const group = stbl.querySelector('tbody[data-cg-sgrp="projet gamma"]');
@@ -461,7 +465,7 @@
 
     it('plusieurs financements pour une même OPE : la ligne OPE de Grist s\'étend en face de toutes ses lignes (rowspan), sans décaler les colonnes', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet alpha"]'));
       const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet alpha"] tr.cg-sd')).slice(1);
       assertEqual(rows.length, 3, 'OPE-ALPHA : deux financeurs ; OPE-ALPHA-R : un');
@@ -480,7 +484,7 @@
 
     it('ce que Grist porte en trop apparaît à gauche, avec rien en face à droite ; le programme et le financeur en trop sont dits dans la bande', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
       const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet beta"] tr.cg-sd'));
       const extra = rows.find(row => row.classList.contains('is-extra'));
@@ -498,7 +502,7 @@
 
     it('le détail d\'un projet propose les correctifs (automatique / choix / à la main) et le bandeau les compte', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
       assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '2', '2'], 'automatiques, choix, à la main');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
@@ -516,7 +520,7 @@
     it('un bouton de correctif pose le choix au brouillon de l\'import (sans rien écrire dans Grist), et le détail dit que c\'est posé', async function () {
       const move = MOVE_INPUT();
       await loadPage({ Projets: move.projets, Lignes_OPE: move.lignes.map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)), Import_Financements: move.rows });
-      toStructure();
+      toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] .cg-act'));
       assertDeepEqual(buttons().map(button => norm(button.textContent)), ['Déplacer ici', 'Garder aux deux'], 'les deux réponses à « N° OPE déjà utilisé »');
@@ -533,9 +537,84 @@
       unloadPage();
     });
 
+    it('les programmes sont repliés à l\'ouverture : leur ligne dit combien de projets et d\'écarts ils cachent, et chacun se déplie et se replie à la demande', async function () {
+      await loadPage();
+      toStructure();
+      assertDeepEqual(pgRows().map(row => row.getAttribute('aria-expanded')), ['false', 'false', 'false'], 'trois programmes, tous repliés');
+      assertEqual(srows().length, 0, 'aucun projet affiché');
+      assertEqual(byId('cg-stbl').querySelectorAll('tbody.cg-st').length, 0, 'et rien n\'est dessiné en dessous');
+      assertIncludes(norm(pgRows()[0].textContent), '2 projets · 4 écarts', 'la ligne du programme garde son résumé');
+      assertEqual(norm(byId('cg-ssum').textContent), '4 projets sur 4', 'le compteur ne dépend pas du pli');
+      assertEqual(norm(byId('cg-spall').textContent), 'Tout déplier');
+      click(pgOf('FARE'));
+      assertEqual(pgOf('FARE').getAttribute('aria-expanded'), 'true');
+      assertDeepEqual(srows(), ['projet alpha', 'projet gamma'], 'seuls les projets de FARE');
+      assertEqual(pgOf('SAT').getAttribute('aria-expanded'), 'false', 'les autres programmes ne bougent pas');
+      click(pgOf('FARE'));
+      assertEqual(srows().length, 0, 'un second clic replie');
+      unloadPage();
+    });
+
+    it('un programme se plie et se déplie au clavier (Entrée ou Espace) ; les projets ouverts le restent quand on referme puis rouvre le programme', async function () {
+      await loadPage();
+      toStructure();
+      const key = (el, name) => el.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+      assertEqual(pgOf('FARE').getAttribute('tabindex'), '0', 'atteignable au clavier');
+      key(pgOf('FARE'), 'Enter');
+      assertDeepEqual(srows(), ['projet alpha', 'projet gamma']);
+      click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
+      assertEqual(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] tr.cg-sd').length > 0, true, 'Gamma est déplié');
+      key(pgOf('FARE'), ' ');
+      assertEqual(srows().length, 0);
+      key(pgOf('FARE'), 'Enter');
+      assertEqual(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] tr.cg-sd').length > 0, true, 'Gamma est resté déplié');
+      // Le focus est redonné au programme après chaque pli (la page est cachée dans ce banc d'essai : on regarde l'appel, pas document.activeElement).
+      const focused = [], original = HTMLElement.prototype.focus;
+      HTMLElement.prototype.focus = function () { focused.push(this.getAttribute('data-cg-spg')); };
+      try { key(pgOf('FARE'), 'Enter'); } finally { HTMLElement.prototype.focus = original; }
+      assertDeepEqual(focused, ['FARE'], 'le focus reste sur le programme replié');
+      unloadPage();
+    });
+
+    it('« Tout déplier » ouvre tous les programmes affichés, puis devient « Tout replier »', async function () {
+      await loadPage();
+      toStructure();
+      click(byId('cg-spall'));
+      assertDeepEqual(pgRows().map(row => row.getAttribute('aria-expanded')), ['true', 'true', 'true']);
+      assertEqual(srows().length, 4);
+      assertEqual(norm(byId('cg-spall').textContent), 'Tout replier');
+      click(byId('cg-spall'));
+      assertEqual(srows().length, 0);
+      assertEqual(norm(byId('cg-spall').textContent), 'Tout déplier');
+      click(pgOf('SAT'));
+      assertEqual(norm(byId('cg-spall').textContent), 'Tout déplier', 'un seul programme ouvert : il en reste à déplier');
+      unloadPage();
+    });
+
+    it('pendant un filtre ou une recherche, les programmes qui ont des résultats s\'ouvrent d\'eux-mêmes ; on peut les refermer, et sans filtre tout revient replié', async function () {
+      await loadPage();
+      toStructure();
+      click(sChip('missing'));
+      assertDeepEqual(srows(), ['projet epsilon'], 'le projet cherché est visible sans rien déplier');
+      assertEqual(pgRows().length, 1);
+      assertEqual(pgRows()[0].getAttribute('aria-expanded'), 'true');
+      click(pgRows()[0]);
+      assertEqual(srows().length, 0, 'refermé malgré le filtre');
+      click(sChip('missing'));
+      assertEqual(srows().length, 0, 'sans filtre, tout est replié');
+      assertDeepEqual(pgRows().map(row => row.getAttribute('aria-expanded')), ['false', 'false', 'false']);
+      click(sChip('missing'));
+      assertDeepEqual(srows(), ['projet epsilon'], 'le refermage d\'un filtre précédent ne persiste pas');
+      click(sChip('missing'));
+      const input = byId('cg-search');
+      input.value = 'idex'; input.dispatchEvent(new Event('input', { bubbles: true }));
+      assertDeepEqual(srows(), ['projet alpha'], 'une recherche ouvre aussi ses programmes');
+      unloadPage();
+    });
+
     it('un dossier sans aucun écart est coché des deux côtés', async function () {
       await loadPage({ Import_Financements: [exp(1, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] });
-      toStructure();
+      toStructureOpen();
       const row = byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]');
       assertEqual(norm(row.children[2].textContent), '✓');
       assertIncludes(norm(row.children[6].textContent), 'OK');
@@ -548,7 +627,7 @@
 
     it('un projet absent du Dashboard le dit sans inventer de projet ; en bas de page, ce que Grist porte sans dossier d\'export', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       const row = byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]');
       assertIncludes(norm(row.textContent), 'Absent du Dashboard');
       click(row);
@@ -566,7 +645,7 @@
 
     it('« Voir ce dossier dans l\'import » ouvre l\'import sur ce dossier', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]'));
       const page = window.ImportHistoriquePage, original = page.open;
       let opened = 0;
@@ -580,12 +659,12 @@
 
     it('revenir à « Montants » retrouve le tableau par N° OPE ; la vue Structure garde ses filtres d\'une visite à l\'autre', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       click(sChip('missing'));
       click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
       assertTrue(!!byId('cg-tbl').querySelector('tr.cg-main'), 'tableau par N° OPE');
       assertTrue(!!byId('cg-root').querySelector('[data-cg-fin]'));
-      toStructure();
+      toStructureOpen();
       assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');
       assertDeepEqual(srows(), ['projet epsilon']);
       unloadPage();
@@ -593,12 +672,12 @@
 
     it('lecture seule (rien n\'est écrit) ; sans export d\'UB Invest, un message clair et aucune erreur', async function () {
       await loadPage();
-      toStructure();
+      toStructureOpen();
       const writes = window.__TEST_CALLS__.filter(call => /^(Add|Update|Remove|BulkAdd|BulkUpdate)/.test(call.action || call.type || ''));
       assertEqual(writes.filter(call => call.table !== 'Preferences_Widget').length, 0, 'lecture seule');
       unloadPage();
       await loadPage({ Import_Financements: [] });
-      toStructure();
+      toStructureOpen();
       assertIncludes(norm(byId('cg-root').textContent), 'Aucun export UB Invest dans Grist');
       assertEqual(byId('cg-stbl'), null);
       unloadPage();

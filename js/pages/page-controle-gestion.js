@@ -22,7 +22,7 @@
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const FIN_TITLES = { inn: 'OPE dont le bailleur est InnovationS (valeur par défaut)', idex: 'OPE dont le bailleur est Idex (ou un autre que InnovationS)', both: 'Toutes les OPE' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), structure: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -388,6 +388,28 @@
     node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${esc(item.code)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${esc(item.project)}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans le Dashboard')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente de l'export d'UB Invest</span></td><td></td></tr>`));
     return rows.join('');
   }
+  // Programmes repliés par défaut (Antoine, 07/12/2026 : « les programmes repliés par défaut, et dé/re pliables à la demande »). Un programme est ouvert quand la personne l'a ouvert (`sPgOpen`) ;
+  // pendant un filtre ou une recherche, les programmes qui ont des résultats s'ouvrent d'eux-mêmes (sinon on ne verrait pas ce qu'on cherche), sauf ceux qu'elle a refermés (`sPgShut`).
+  const sFiltering = () => state.sFilter.size > 0 || !!String(state.sSearch || '').trim();
+  const pgOpen = name => state.sPgOpen.has(name) || (sFiltering() && !state.sPgShut.has(name));
+  function setPgOpen(name, open) {
+    if (open) { state.sPgOpen.add(name); state.sPgShut.delete(name); } else { state.sPgOpen.delete(name); if (sFiltering()) state.sPgShut.add(name); }
+  }
+  function toggleProgramme(row) {
+    const name = row.getAttribute('data-cg-spg');
+    setPgOpen(name, !pgOpen(name));
+    renderStructureTable();
+    const again = Array.from($('cg-stbl').querySelectorAll('tr.cg-prog')).find(item => item.getAttribute('data-cg-spg') === name);
+    if (again && again.focus) again.focus();
+  }
+  // « Tout déplier » / « Tout replier » : les programmes affichés (ceux du filtre en cours).
+  function toggleAllProgrammes() {
+    const model = structureModel();
+    if (!model || !model.ready) return;
+    const names = SC().filterTree(model, state.sFilter, state.sSearch).map(group => group.name), open = !names.every(pgOpen);
+    names.forEach(name => setPgOpen(name, open));
+    renderStructureTable();
+  }
   function sTableHtml(model, tree) {
     const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:19%"><col style="width:8%"><col style="width:20.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
@@ -396,9 +418,10 @@
       const gap = group.name && !group.known ? ` <span class="cg-pill is-w" title="Libellé de l'export absent de la table Programmes de Grist">Inconnu de Grist${group.suggestion ? ` · proche : ${esc(group.suggestion)}` : ''}</span>` : '';
       const gristName = group.gristProgrammes.length ? esc(group.gristProgrammes.join(', ')) : '<span class="cg-none">—</span>';
       const same = group.name && group.known && group.gristProgrammes.length === 1 && group.gristProgrammes[0] === group.name;
-      return `<tbody class="cg-pg"><tr class="cg-prog"><td colspan="2" class="cg-lc"><b>${gristName}</b></td><td class="cg-mid">${glyph(same ? 'ok' : (group.name && group.known && !group.gristProgrammes.length ? 'mute' : 'diff'), same ? 'Même programme de chaque côté' : '')}</td>`
+      const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
+      return `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(same ? 'ok' : (group.name && group.known && !group.gristProgrammes.length ? 'mute' : 'diff'), same ? 'Même programme de chaque côté' : '')}</td>`
         + `<td colspan="4" class="cg-rc"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span></td></tr></tbody>`
-        + group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('');
+        + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
   }
@@ -412,6 +435,7 @@
   function renderStructureTable() {
     const model = structureModel(), host = $('cg-stbl');
     if (!model || !model.ready || !host) return;
+    if (!sFiltering()) state.sPgShut.clear(); // les programmes refermés pendant un filtre ne le restent que le temps du filtre
     const tree = SC().filterTree(model, state.sFilter, state.sSearch);
     host.innerHTML = sTableHtml(model, tree);
     const picked = SC().FILTERS.filter(def => state.sFilter.has(def.key));
@@ -419,6 +443,8 @@
     const sum = $('cg-ssum'), reset = $('cg-sreset');
     if (sum) sum.textContent = `${plural(shown, 'projet', 'projets')} sur ${model.counts.projects.ub}${picked.length ? ` · filtre : ${picked.map(def => def.label.toLowerCase()).join(', ')}` : ''}${state.sSearch ? ` · recherche « ${state.sSearch} »` : ''}`;
     if (reset) reset.hidden = !picked.length && !state.sSearch;
+    const all = $('cg-spall');
+    if (all) { const every = tree.length > 0 && tree.every(group => pgOpen(group.name)); all.textContent = every ? 'Tout replier' : 'Tout déplier'; all.hidden = !tree.length; }
   }
   function structureHtml() {
     const model = structureModel();
@@ -426,7 +452,7 @@
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
     return `<section aria-labelledby="cg-h-sc"><h3 class="cg-h" id="cg-h-sc">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3>${structureCardsHtml(model)}</section>`
-      + `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Dossiers de l'export</h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+      + `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Dossiers de l'export</h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
         + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
@@ -516,12 +542,14 @@
   }
   function onClick(event) {
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([target.getAttribute('data-cg-simport')]); }
+    else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
+    else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);
     else if (target.hasAttribute('data-cg-srow')) toggleStructureRow(target);
     else if (target.hasAttribute('data-cg-ub-toggle')) setUbOpen(!state.ubOpen, true);
@@ -552,7 +580,7 @@
     root.addEventListener('change', event => { if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) onUbChange(event.target); });
     root.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.ubOpen && event.target.closest && event.target.closest('#cg-ub, [data-cg-ub-toggle]')) { event.preventDefault(); setUbOpen(false, true); return; }
-      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main, tr.cg-prog')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-spg')) toggleProgramme(event.target); else if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
     });
   }
 
