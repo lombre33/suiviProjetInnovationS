@@ -1792,6 +1792,7 @@
     const restoredRefs = new Map(); // projet -> colonne de rang (Ligne_OPE, Ligne_OPE_2…) -> lignes OPE qu'elle aura une fois les modifications défaites
     const restoredSeance = new Map(); // projet -> séance rattachée une fois les modifications défaites
     const restoredBailleur = new Map(); // ligne OPE -> bailleurs qu'elle aura une fois les modifications défaites
+    const restoredProgramme = new Map(); // projet -> programme qu'il aura une fois les modifications défaites
     const removedLignes = new Set(); // lignes OPE créées par le lot, supprimées par l'annulation
     rows.filter(r => r.Operation === 'modif').forEach(row => {
       const current = find(row.Table_modifiee, row.Ligne), after = JSON.parse(row.Apres || '{}'), before = JSON.parse(row.Avant || '{}');
@@ -1800,6 +1801,7 @@
       actions.push(['UpdateRecord', row.Table_modifiee, Number(row.Ligne), before]); done.push(row.id);
       if (row.Table_modifiee === 'Projets' && SEANCE_COLUMN in before) restoredSeance.set(Number(row.Ligne), Number(before[SEANCE_COLUMN]) || 0);
       if (row.Table_modifiee === 'Lignes_OPE' && BAILLEUR_COLUMN in before) restoredBailleur.set(Number(row.Ligne), bailleurIdsOf(before[BAILLEUR_COLUMN]));
+      if (row.Table_modifiee === 'Projets' && 'Programme' in before) restoredProgramme.set(Number(row.Ligne), Number(before.Programme) || 0);
       if (row.Table_modifiee === 'Projets') slotRanks().forEach(rank => {
         const column = slotColumn(rank);
         if (!(column in before)) return;
@@ -1857,6 +1859,15 @@
         || (tables.Instance_Points || []).some(point => bailleurIdsOf(point.Grands_programmes).includes(id));
       if (stillUsed) { skipped.push({ row, why: 'encore utilisé par une ligne OPE' }); return; }
       actions.push(['RemoveRecord', BAILLEUR_TABLE, id]); done.push(row.id);
+    });
+    // Programmes ajoutés par le lot (07/12/2026, Contrôle de gestion : « Ajouter « SPARK » à la table Programmes ») : supprimés si personne n'y a touché et qu'aucun projet restant n'y est rangé (une fois les programmes d'avant remis).
+    rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === 'Programmes').forEach(row => {
+      const current = find('Programmes', row.Ligne), id = Number(row.Ligne);
+      if (!current) { skipped.push({ row, why: 'ligne disparue' }); return; }
+      if (!rowMatches(current, JSON.parse(row.Apres || '{}'))) { skipped.push({ row, why: 'modifiée depuis l\'import' }); return; }
+      const stillUsed = (tables.Projets || []).some(project => !removeProjects.has(Number(project.id)) && (restoredProgramme.has(Number(project.id)) ? restoredProgramme.get(Number(project.id)) : (Number(project.Programme) || 0)) === id);
+      if (stillUsed) { skipped.push({ row, why: 'encore utilisé par un projet' }); return; }
+      actions.push(['RemoveRecord', 'Programmes', id]); done.push(row.id);
     });
     // Lignes ajoutées dans une autre table (détail des dépenses) : supprimées si personne n'y a touché depuis.
     rows.filter(r => r.Operation === 'ajout' && r.Table_modifiee === DETAIL_TABLE).forEach(row => {

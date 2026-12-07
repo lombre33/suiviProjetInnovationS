@@ -2897,6 +2897,59 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // Crée TOUT DE SUITE un programme de Grist du nom de l'export (Contrôle de gestion, 07/12/2026 : « Ajouter « SPARK » à la table Programmes » est un bouton, pas « à la main ») : une ligne de
+  // Programmes, avec le journal et le lot annulable de « Écrire » (l'annulation la supprime si aucun projet n'y est rangé). Rend { ok, message, lot }.
+  async function createProgrammeNow(name) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    const label = String(name || '').trim(), t = state.table;
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!label) return { ok: false, message: 'Aucun nom de programme à créer.' };
+    if (t && t.ctx.programmeList.some(item => item.n === L.normalize(label))) return { ok: false, message: `Le programme « ${label} » existe déjà dans Grist.` };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const op = { table: 'Programmes', kind: 'add', tmp: 'programme:' + L.normalize(label), fields: { Programme: label }, label: `Programme « ${label} » créé` };
+      result = await L.execute({ phase0: [], phase1: [op], phase2: [] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'création du programme', table: 'Programmes' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'création du programme', table: 'Programmes' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Création impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Programmes');
+    const message = `✓ Programme « ${label} » créé (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
+  // Retire TOUT DE SUITE des bailleurs d'une ligne OPE (Contrôle de gestion, 07/12/2026 : « Retirer IdEx du bailleur de OPE-… » est un bouton, pas « à la main ») : seule la colonne Bailleur de cette ligne
+  // est réécrite (valeur d'avant gardée au journal : annulable avec le lot, comme « Écrire »). Rend { ok, message, lot }.
+  async function removeBailleurNow(ligneId, removeIds) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    const id = Number(ligneId), drop = new Set((removeIds || []).map(Number)), ligne = (state.tables.Lignes_OPE || []).find(row => Number(row.id) === id);
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!ligne) return { ok: false, message: 'Ligne OPE introuvable : relance la comparaison.' };
+    const before = L.bailleurIdsOf(ligne[L.BAILLEUR_COLUMN]), after = before.filter(item => !drop.has(item));
+    if (after.length === before.length) return { ok: false, message: 'Ces bailleurs ne sont plus notés sur la ligne OPE.' };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const op = { table: 'Lignes_OPE', kind: 'update', id, fields: { [L.BAILLEUR_COLUMN]: ['L', ...after] }, before: { [L.BAILLEUR_COLUMN]: ['L', ...before] }, label: `Bailleur de la ligne OPE ${ligne.N_OPE || '#' + id} : ${before.length - after.length} retiré(s)` };
+      result = await L.execute({ phase0: [], phase1: [op], phase2: [] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'retrait d\'un bailleur', table: 'Lignes_OPE' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'retrait d\'un bailleur', table: 'Lignes_OPE' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Retrait impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Lignes_OPE');
+    const message = `✓ ${before.length - after.length} bailleur(s) retiré(s) de la ligne OPE ${ligne.N_OPE || '#' + id} (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
   async function changeLotStatus(actions, message) {
     if (!actions.length) return;
@@ -3464,5 +3517,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openOnDossier, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
