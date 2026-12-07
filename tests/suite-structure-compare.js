@@ -384,7 +384,8 @@
     return out;
   };
   const withAmounts = () => LIGNES().map(line => Object.assign({ Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line));
-  async function loadPage(extra) {
+  // `options.embed` : le détail d'un dossier à régler s'ouvre avec sa ligne d'import (le vrai tableau, lu en tâche de fond) ; les autres tests ne chargent pas la page d'import à chaque dépliage.
+  async function loadPage(extra, options) {
     const tables = Object.assign({
       Projets: PROJETS(), Programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }], Lignes_OPE: withAmounts(), Depenses_OPE: [], Import_Financements: ROWS(),
       Structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], Grands_Programmes: [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }]
@@ -397,6 +398,7 @@
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
     try { localStorage.removeItem(window.ImportWaitingLogic ? 'suiviProjetInnovationS:importBrouillon' : ''); } catch (err) { /* stockage bloqué */ }
     P().resetState(); P().resetPrefsRow(); CG().resetState();
+    CG().state.sAuto = !!(options && options.embed);
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
     await CG().open();
@@ -712,6 +714,97 @@
       assertIncludes(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-imp').textContent), 'Prêt à écrire');
       assertEqual(sChip('todo').querySelector('b').textContent, '1');
       unloadPage();
+    });
+
+    describe('la ligne d\'import du dossier, prêtée au détail', function () {
+      const slotOf = key => byId('cg-stbl').querySelector(`[data-cg-embed="${key}"]`);
+      const srow = key => byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
+      const embedded = key => waitFor(() => { const slot = slotOf(key); return !!slot && !!slot.querySelector('tr.ih-tr') && !slot.querySelector('.cg-embed-wait'); }, `ligne d'import de ${key}`);
+      const setSelect = (el, value) => { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); };
+
+      it('un dossier à régler s\'ouvre avec sa ligne, la vraie du tableau d\'import (cellules modifiables, barre « Écrire »), une seule à la fois ; elle revient à sa vue quand le détail se ferme', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        const root = byId('ih-root');
+        assertEqual(root.parentElement, slotOf('projet beta'), '#ih-root est prêté au détail');
+        assertEqual(slotOf('projet beta').querySelectorAll('tr.ih-tr').length, 1, 'une seule ligne : ce dossier');
+        assertTrue(!!slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]'), 'les cellules du tableau d\'import');
+        assertTrue(!!slotOf('projet beta').querySelector('#ih-write-open'), 'la barre d\'écriture de l\'import');
+        assertEqual(slotOf('projet beta').querySelector('.ih-tally') !== null, true, 'le compteur est présent mais masqué par la mise en page');
+        assertIncludes(norm(slotOf('projet beta').querySelector('.ih-actions-bar .ih-note').textContent), 'Ce dossier reste à régler', 'la note parle de ce dossier, pas de tout l\'import');
+        assertEqual(byId('view-import-historique').contains(root), false, 'la vue d\'import ne le contient plus');
+        click(srow('projet epsilon'));
+        await embedded('projet epsilon');
+        assertEqual(slotOf('projet beta'), null, 'une seule ligne d\'import à la fois');
+        assertEqual(byId('ih-root').parentElement, slotOf('projet epsilon'));
+        assertEqual(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] [data-cg-sembed]').textContent), 'Modifier la ligne ici', 'Beta peut la reprendre');
+        click(srow('projet epsilon'));
+        assertEqual(slotOf('projet epsilon'), null);
+        assertEqual(byId('ih-root').parentElement, byId('view-import-historique'), 'rendue à sa vue');
+        unloadPage();
+      });
+
+      it('« Modifier la ligne ici » / « Masquer la ligne » prête et rend la ligne ; un redessin du tableau (filtre, pli d\'un programme) ne la perd pas', async function () {
+        await loadPage();
+        toStructureOpen();
+        click(srow('projet beta'));
+        assertEqual(slotOf('projet beta'), null, 'sans l\'ouverture automatique : pas de ligne tant qu\'on ne la demande pas');
+        click(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] [data-cg-sembed]'));
+        await embedded('projet beta');
+        click(sChip('todo'));
+        await embedded('projet beta');
+        assertEqual(byId('ih-root').parentElement, slotOf('projet beta'), 'toujours dans le détail après un filtre');
+        click(sChip('todo'));
+        click(pgOf('SAT'));
+        assertEqual(slotOf('projet beta'), null, 'programme replié : le détail disparaît');
+        assertEqual(byId('ih-root').parentElement, byId('view-import-historique'), 'la ligne est rendue à sa vue, pas détruite avec le tableau');
+        click(pgOf('SAT'));
+        await embedded('projet beta');
+        click(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] [data-cg-sembed]'));
+        assertEqual(slotOf('projet beta'), null);
+        assertEqual(byId('ih-root').parentElement, byId('view-import-historique'));
+        unloadPage();
+      });
+
+      it('un choix fait dans la ligne d\'import (cellule Programme) recalcule la comparaison : triangle, bande et cartes ; Ctrl+Z dans l\'import le défait ; rien n\'est écrit dans Grist', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        assertEqual(sChip('todo').querySelector('b').textContent, '2');
+        assertTrue(!!srow('projet beta').querySelector('.cg-todo'), 'triangle sur Beta');
+        const writes = window.__TEST_CALLS__.length;
+        slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]').click();
+        const select = document.querySelector('[data-ih-in="projet beta|prog"]');
+        assertTrue(!!select, 'le panneau d\'édition s\'ouvre dans le détail');
+        setSelect(select, 'SAT');
+        document.querySelector('[data-ih-edit-ok]').click();
+        await waitFor(() => !srow('projet beta').querySelector('.cg-todo'), 'triangle retiré');
+        await embedded('projet beta');
+        assertEqual(sChip('todo').querySelector('b').textContent, '1', 'la carte est recalculée');
+        assertIncludes(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-imp').textContent), 'Prêt à écrire');
+        assertEqual(byId('ih-root').parentElement, slotOf('projet beta'), 'la ligne est revenue à sa place après le redessin');
+        assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
+        window.ImportHistoriquePage.stepHistory('undo');
+        await waitFor(() => !!srow('projet beta').querySelector('.cg-todo'), 'triangle de retour');
+        unloadPage();
+      });
+
+      it('ouvrir l\'import (menu, Alt+Maj+I, « Ouvrir dans l\'import ») rend la ligne à sa vue et affiche de nouveau tout le tableau', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        await window.ImportHistoriquePage.open();
+        assertEqual(byId('ih-root').parentElement, byId('view-import-historique'));
+        assertEqual(window.ImportHistoriquePage.state.embed, null);
+        assertEqual(window.ImportHistoriquePage.state.dossier, null, 'plus de filtre sur le dossier');
+        assertEqual(window.ImportHistoriquePage.state.filter, 'all');
+        assertTrue(byId('ih-root').querySelectorAll('tr.ih-tr').length > 1, 'tout le tableau');
+        unloadPage();
+      });
     });
 
     it('un dossier sans aucun écart est coché des deux côtés', async function () {

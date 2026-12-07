@@ -22,7 +22,7 @@
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const FIN_TITLES = { inn: 'OPE dont le bailleur est InnovationS (valeur par défaut)', idex: 'OPE dont le bailleur est Idex (ou un autre que InnovationS)', both: 'Toutes les OPE' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -397,8 +397,11 @@
         : imp.status === 'ready' ? (imp.creates ? '« Écrire » crée le projet et ses lignes OPE' : '« Écrire » applique les changements à Grist')
           : imp.status === 'skip' ? 'ce dossier est écarté : l\'import ne l\'écrira pas' : 'Grist est à jour pour ce dossier, rien à écrire';
     const impGrist = imp.gristPending ? ` · ${plural(imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}` : '';
+    const embedOn = state.sEmbed === node.key;
     const impBlock = `<div class="cg-imp"><div class="cg-impbar"><h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[imp.status])}</span><span class="cg-how">${esc(impWhat + impGrist)}</span>`
-      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></div></div>`;
+      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
+      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
+      + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     const links = (node.project ? [`<button type="button" class="cg-link" data-cg-project="${esc(node.project.id)}">Ouvrir ${esc(node.project.label)}</button>`] : [])
       .concat(node.extraOpes.map(item => `<button type="button" class="cg-link" data-cg-ope-open="${esc(item.ligneId)}">Ouvrir la ligne OPE ${esc(item.code)}</button>`)).join('');
     return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin"><section class="cg-sec">${gaps}</section><section class="cg-sec">${impBlock}</section>${links ? `<div class="cg-links">${links}</div>` : ''}</div></td></tr>`;
@@ -477,9 +480,40 @@
     const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
     return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
   }
-  function renderStructureTable() {
+  // La ligne d'import prêtée au détail d'un dossier (#ih-root, déplacé par ImportHistoriquePage.embedRow) vit DANS le tableau : on la rend à sa vue avant de redessiner le tableau, puis on la remet.
+  const IH = () => global.ImportHistoriquePage;
+  let mountToken = 0;
+  function parkImport() { mountToken += 1; const page = IH(); if (page && page.releaseEmbed) page.releaseEmbed(); } // une ligne encore en cours de lecture n'est plus attendue
+  function mountImport() {
+    const key = state.sEmbed, page = IH(), root = $('cg-root');
+    if (!key || state.view !== 'structure' || !page || !page.embedRow || !root) return;
+    const slot = Array.from(root.querySelectorAll('[data-cg-embed]')).find(el => el.getAttribute('data-cg-embed') === key);
+    if (!slot) return;
+    const token = mountToken += 1, wait = slot.querySelector('.cg-embed-wait'), node = findNode(structureModel(), key);
+    const fail = text => { if (wait && wait.isConnected) wait.textContent = text; };
+    page.embedRow(slot, key, { label: node ? node.name : key, onChange: refreshAfterImport, stillWanted: () => token === mountToken && slot.isConnected }).then(ok => {
+      if (token !== mountToken) return;
+      if (ok) { if (wait) wait.remove(); } else fail('Ce dossier n\'est pas (ou plus) dans le tableau de l\'import.');
+    }).catch(err => { console.warn('Structure UB Invest : ligne d\'import non affichée :', err); fail('Le tableau d\'import n\'a pas pu s\'afficher ici : ouvre le dossier dans l\'import.'); });
+  }
+  // Un choix ou une écriture dans la ligne d'import : la comparaison est recalculée (cartes, tableau, bande), la ligne d'import revient à sa place.
+  function refreshAfterImport() {
+    if (state.view !== 'structure' || !$('cg-stbl')) return;
+    const model = structureModel();
+    if (!model || !model.ready || model === state.sLast) return;
+    const cards = $('cg-scards');
+    if (cards) cards.innerHTML = structureCardsHtml(model);
+    renderStructureTable();
+  }
+  function toggleEmbed(key) {
+    state.sEmbed = state.sEmbed === key ? null : key;
+    renderStructureTable();
+  }
+  function renderStructureTable() { parkImport(); drawStructureTable(); mountImport(); }
+  function drawStructureTable() {
     const model = structureModel(), host = $('cg-stbl');
     if (!model || !model.ready || !host) return;
+    state.sLast = model;
     if (!sFiltering()) state.sPgShut.clear(); // les programmes refermés pendant un filtre ne le restent que le temps du filtre
     const tree = SC().filterTree(model, state.sFilter, state.sSearch);
     host.innerHTML = sTableHtml(model, tree);
@@ -496,7 +530,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `<section aria-labelledby="cg-h-sc"><h3 class="cg-h" id="cg-h-sc">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3>${structureCardsHtml(model)}</section>`
+    return `<section aria-labelledby="cg-h-sc"><h3 class="cg-h" id="cg-h-sc">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><div id="cg-scards">${structureCardsHtml(model)}</div></section>`
       + `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Dossiers de l'export</h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
@@ -527,20 +561,26 @@
   function toggleStructureRow(row) {
     const key = row.getAttribute('data-cg-srow'), open = !state.sOpen.has(key), node = findNode(structureModel(), key);
     if (!node) return;
-    if (open) state.sOpen.add(key); else state.sOpen.delete(key);
+    parkImport();
+    const before = state.sEmbed;
+    if (open) { state.sOpen.add(key); if (state.sAuto && (node.imp.status === 'todo' || node.imp.gristPending)) state.sEmbed = key; } // un dossier à régler s'ouvre avec sa ligne d'import (une seule à la fois)
+    else { state.sOpen.delete(key); if (state.sEmbed === key) state.sEmbed = null; }
+    if (before !== state.sEmbed && before && state.sOpen.has(before) && before !== key) { drawStructureTable(); mountImport(); return; } // la ligne d'import change de dossier : l'autre bande se redessine
     row.setAttribute('aria-expanded', String(open));
     const group = row.parentElement;
     Array.from(group.querySelectorAll('tr.cg-sd')).forEach(item => item.remove());
     if (open) row.insertAdjacentHTML('afterend', sDetailRowsHtml(node));
+    mountImport();
   }
 
-  function render() {
+  function render() { parkImport(); renderPage(); mountImport(); }
+  function renderPage() {
     const root = $('cg-root');
     if (!root) return;
     const m = state.model;
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
     if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
-    if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}`; renderStructureTable(); return; }
+    if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}`; drawStructureTable(); return; }
     if (!m) { root.innerHTML = `${topHtml()}<p class="cg-state">Contrôle indisponible.</p>`; return; }
     if (!m.available) {
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
@@ -580,7 +620,7 @@
     else { document.querySelectorAll('.view').forEach(view => view.classList.add('hidden')); $('view-dashboard')?.classList.remove('hidden'); }
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-dashboard'));
   }
-  function resetState() { Object.assign(state, freshState()); }
+  function resetState() { parkImport(); Object.assign(state, freshState()); }
 
   // --- Événements ------------------------------------------------------------------------------------------
   function toggleRow(row) {
@@ -594,12 +634,13 @@
   }
   function onClick(event) {
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-spg],[data-cg-spall]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-view')) { const view = target.getAttribute('data-cg-view') === 'structure' ? 'structure' : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
+    else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);
@@ -639,6 +680,11 @@
   // Alt+Maj+G : ouvre la page (cachée, comme l'import en Alt+Maj+I).
   document.addEventListener('keydown', event => {
     if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') { event.preventDefault(); open(); }
+  });
+
+  // Après une écriture ou un enregistrement de projet (les tables de Grist sont relues par l'application), la comparaison se recalcule si elle est à l'écran.
+  global.addEventListener('project-created', () => {
+    setTimeout(() => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) refreshAfterImport(); }, 900);
   });
 
   global.ControlGestionPage = { open, load, render, refresh, state, resetState, back };
