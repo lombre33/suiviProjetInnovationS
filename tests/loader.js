@@ -81,6 +81,7 @@ async function main() {
   await loadScript('../js/pages/alerts-logic.js');
   await loadScript('../js/pages/ope-control-logic.js');
   await loadScript('../js/pages/control-gestion-logic.js');
+  await loadScript('../js/pages/duplicates-logic.js');
   await loadScript('../js/pages/dashboard-bi.js');
   await loadScript('../js/pages/page-dashboard.js');
   await loadScript('../js/pages/import-rattachements-logic.js');
@@ -88,6 +89,7 @@ async function main() {
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
   await loadScript('../js/pages/page-controle-gestion.js');
+  await loadScript('../js/pages/duplicates-ui.js');
   await loadScript('../js/pages/ope-types-logic.js');
   await loadScript('../js/pages/page-ope.js');
   await loadScript('../js/pages/import-historique-logic.js');
@@ -220,6 +222,8 @@ async function main() {
   await loadScript('suite-column-audit.js');
   await loadScript('suite-structure-audit.js');
   await loadScript('suite-deletion-history.js');
+  await loadScript('suite-duplicates.js');
+  await loadScript('suite-duplicates-ui.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');

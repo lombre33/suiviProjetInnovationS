@@ -205,6 +205,28 @@
       assertEqual(none.length, 0);
     });
 
+    it('« Pas un doublon » : une décision notée sans rien supprimer, annulable ; la liste la rend avec ses identifiants', async function () {
+      install();
+      const done = await DH().mark(io(), { table: 'Projets', ids: [1, 2], label: 'ALPHA' });
+      assertTrue(done.entryId > 0);
+      assertEqual((await table('Projets')).id.length, 4, 'aucune ligne supprimée');
+      const [entry] = await DH().list(io(), { table: 'Projets' });
+      assertEqual(entry.motif, 'écarté');
+      assertEqual(entry.status, 'Faite');
+      assertEqual(JSON.stringify(entry.modifs.ids), JSON.stringify([1, 2]));
+      const undone = await DH().undo(io(), done.entryId);
+      assertEqual(undone.counts.restored, 0);
+      assertEqual((await table('Historique_Suppressions')).Statut[0], 'Annulée');
+    });
+
+    it('une fusion note la ligne gardée même quand aucun champ n\'est repris (pour la liste « Fusionnés »)', async function () {
+      install();
+      const prep = await prepare('Projets', [2]);
+      const built = DH().plan(Object.assign({}, prep, { keepId: 1, label: 'ALPHA' }));
+      assertEqual(JSON.parse(built.entry.Modifs).id, 1);
+      assertEqual(JSON.stringify(JSON.parse(built.entry.Modifs).changes), '{}');
+    });
+
     it('la table d\'historique est créée par le widget (colonnes du contrat) quand elle manque', async function () {
       const names = DH().COLUMNS.map(col => col.id).join(',');
       assertEqual(names, 'Horodatage,Table_source,Motif,Libelle,Lignes,References,Modifs,Statut,Auteur,Annule_le');
