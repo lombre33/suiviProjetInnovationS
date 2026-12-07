@@ -55,23 +55,25 @@
   }
 
   describe('Sous-header du Dashboard (js/core/subnav.js)', function () {
-    it('la bande a trois entrées dans l\'ordre Dashboard, Import UB Invest, Contrôle de gestion ; les raccourcis sont dits au survol', function () {
+    it('la bande a quatre entrées dans l\'ordre Dashboard, Import UB Invest, Contrôle de gestion, OPE ; les raccourcis sont dits au survol', function () {
       assertTrue(!!bar(), 'bande présente');
-      assertDeepEqual(tabs().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg']);
-      assertDeepEqual(tabs().map(button => button.textContent.trim()), ['Dashboard', 'Import UB Invest', 'Contrôle de gestion']);
+      assertDeepEqual(tabs().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg', 'ope']);
+      assertDeepEqual(tabs().map(button => button.textContent.trim()), ['Dashboard', 'Import UB Invest', 'Contrôle de gestion', 'OPE']);
       assertIncludes(tab('import').title, 'Alt+Maj+I'); assertIncludes(tab('cg').title, 'Alt+Maj+G');
       assertTrue(tabs().every(button => button.tagName === 'BUTTON'), 'de vrais boutons : Tab et Entrée marchent');
       assertEqual(document.querySelectorAll('.nav-btn[data-view="view-import-historique"], .nav-btn[data-view="view-controle-gestion"]').length, 0, 'les deux pages ne sont pas des onglets de l\'en-tête');
+      assertEqual(document.querySelectorAll('.nav-btn[data-view="view-ope"]').length, 0, 'la page OPE non plus : 4e entrée du sous-header, pas un onglet de plus');
       assertEqual(document.querySelectorAll('.nav-caret, .nav-menu').length, 0, 'plus de menu ▾ : le sous-header le remplace');
     });
 
-    it('la bande n\'apparaît que sur Dashboard, Import UB Invest et Contrôle de gestion, et marque l\'entrée de la page affichée (aria-current)', function () {
+    it('la bande n\'apparaît que sur Dashboard, Import UB Invest, Contrôle de gestion et OPE, et marque l\'entrée de la page affichée (aria-current)', function () {
       const restore = snapshot();
       try {
         const current = () => tabs().filter(button => button.getAttribute('aria-current') === 'page').map(button => button.getAttribute('data-subnav'));
         showOnly('view-dashboard'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['dashboard']); assertDeepEqual(current(), ['dashboard']);
         showOnly('view-import-historique'); assertEqual(bar().hidden, false); assertDeepEqual(activeNames(), ['import']); assertDeepEqual(current(), ['import']);
         showOnly('view-controle-gestion'); assertEqual(bar().hidden, true, 'sur le contrôle, les entrées sont dans sa barre de filtres : un seul bandeau'); assertDeepEqual(activeNames(), ['cg']); assertDeepEqual(current(), ['cg']);
+        showOnly('view-ope'); assertEqual(bar().hidden, false, 'sur la page OPE, la bande est là'); assertDeepEqual(activeNames(), ['ope']); assertDeepEqual(current(), ['ope']);
         ['view-administratif', 'view-todo', 'view-annuaire', 'view-instances', 'view-installation-fonds'].forEach(id => {
           showOnly(id);
           assertEqual(bar().hidden, true, 'cachée sur ' + id);
@@ -91,6 +93,19 @@
         await waitFor(() => bar().hidden && activeNames().join() === 'cg', 'sur le contrôle la bande s\'efface (ses entrées sont dans la barre de la page)');
         byId('view-controle-gestion').classList.add('hidden'); byId('view-annuaire').classList.remove('hidden');
         await waitFor(() => bar().hidden, 'la bande se cache hors de la famille Dashboard');
+      } finally { restore(); }
+    });
+
+    it('« OPE » ouvre la page des types de lignes OPE ; sur la page déjà affichée, un clic ne relance rien', async function () {
+      const restore = snapshot();
+      try {
+        const opened = [];
+        await withStub(window.OpePage, 'open', () => { opened.push('ope'); return Promise.resolve(); }, async () => {
+          showOnly('view-dashboard');
+          click(tab('ope')); assertDeepEqual(opened, ['ope']);
+          showOnly('view-ope');
+          click(tab('ope')); assertDeepEqual(opened, ['ope'], 'déjà sur la page : rien n\'est relancé');
+        });
       } finally { restore(); }
     });
 
@@ -163,7 +178,7 @@
   });
 
   describe('Onglet Dashboard allumé et plus de boutons de retour redondants (import, contrôle de gestion)', function () {
-    it('ouvrir le contrôle de gestion allume l\'onglet Dashboard (et lui seul) ; les trois entrées sont dans SA barre de filtres (un seul bandeau), « Contrôle de gestion » marquée ; plus de « ← Dashboard » ni de titre visible', async function () {
+    it('ouvrir le contrôle de gestion allume l\'onglet Dashboard (et lui seul) ; les quatre entrées sont dans SA barre de filtres (un seul bandeau), « Contrôle de gestion » marquée ; plus de « ← Dashboard » ni de titre visible', async function () {
       const restore = snapshot();
       try {
         document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.id === 'btn-projects'));
@@ -172,12 +187,12 @@
         assertEqual(byId('view-controle-gestion').classList.contains('hidden'), false);
         await waitFor(() => bar().hidden, 'la bande du haut est cachée : une seule barre');
         const inline = () => Array.from(byId('cg-root').querySelectorAll('.cg-top [data-subnav]'));
-        assertDeepEqual(inline().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg'], 'les trois entrées, dans la barre du contrôle');
+        assertDeepEqual(inline().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg', 'ope'], 'les quatre entrées, dans la barre du contrôle');
         assertDeepEqual(inline().filter(button => button.classList.contains('is-active')).map(button => button.getAttribute('data-subnav')), ['cg']);
         assertEqual(inline().filter(button => button.getAttribute('aria-current') === 'page').length, 1, 'une seule entrée « page en cours »');
         // un clic sur « Structure UB Invest » redessine la barre : les entrées y sont toujours, « Contrôle de gestion » marquée
         click(byId('cg-root').querySelector('[data-cg-view="structure"]'));
-        await waitFor(() => inline().length === 3 && inline().some(button => button.getAttribute('data-subnav') === 'cg' && button.classList.contains('is-active')), 'barre redessinée avec ses entrées');
+        await waitFor(() => inline().length === 4 && inline().some(button => button.getAttribute('data-subnav') === 'cg' && button.classList.contains('is-active')), 'barre redessinée avec ses entrées');
         click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
         assertEqual(byId('cg-root').querySelector('[data-cg-back]'), null, 'le sous-header fait le retour');
         const title = byId('cg-root').querySelector('.cg-top h2');
@@ -211,6 +226,19 @@
           click(top.querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
+          // La largeur de travail d'Antoine (capture à 1 100 px, guide d'interface) : avec la 4e entrée « OPE », la recherche passait à la ligne (102 px) ; elle doit tenir, entrées comprises.
+          // Largeur de la barre = celle qu'elle a dans une fenêtre de 1 100 px (1 052 px : la fenêtre moins les marges de la page), quelle que soit la mise en page du squelette de test.
+          byId('app-dom').style.width = '1100px';
+          const barWidth = () => byId('cg-root').querySelector('.cg-top').getBoundingClientRect().width;
+          byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
+          assertTrue(Math.abs(barWidth() - 1052) < 1.5, 'barre réglée à 1 052 px : ' + barWidth());
+          click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
+          const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
+          assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
+          assertTrue(search.width >= 110, 'et la recherche reste utilisable (' + Math.round(search.width) + ' px)');
+          assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
+          assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
         }, ['../style.css', '../kanban.css', '../css/controle-gestion.css']);
         window.ControlGestionPage.resetState();
       } finally { restore(); }

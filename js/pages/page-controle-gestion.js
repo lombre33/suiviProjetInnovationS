@@ -107,7 +107,7 @@
   // --- Tableau ---------------------------------------------------------------------------------------------
   function rowHtml(unit) {
     const open = state.open.has(unit.id);
-    const code = unit.codes.length ? esc(unit.codes.join(' + ')) : '<span class="cg-none">sans OPE</span>';
+    const code = unit.codes.length ? unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + esc(one)).join(' + ') : '<span class="cg-none">sans OPE</span>';
     const first = unit.projects[0];
     const name = first ? `${esc(first.label)}${unit.projects.length > 1 ? ` <span class="cg-none">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none">Aucun projet</span>';
     const ecart = unit.ecart === null ? '<span class="cg-none">—</span>' : (Math.abs(unit.ecart) <= C.TOLERANCE ? '<span class="cg-ecart is-ok">0</span>' : `<span class="cg-ecart is-diff">${esc(signed(unit.ecart))}</span>`);
@@ -412,12 +412,12 @@
   function sGristCells(node, ope, span) {
     const g = ope.grist;
     let body;
-    if (ope.state === 'projet-absent' || ope.state === 'sans-numero') body = g ? `<b>${esc(ope.code)}</b><small>déjà dans Grist${g.holders.length ? ` · ${esc(g.holders.join(', '))}` : ', reliée à aucun projet'}</small>` : '<span class="cg-none">—</span>';
+    if (ope.state === 'projet-absent' || ope.state === 'sans-numero') body = g ? `<b>${OpeType.iconFor(ope.code)}${esc(ope.code)}</b><small>déjà dans Grist${g.holders.length ? ` · ${esc(g.holders.join(', '))}` : ', reliée à aucun projet'}</small>` : '<span class="cg-none">—</span>';
     else if (ope.state === 'absente') body = '<span class="cg-miss">absente de Grist</span>';
     else {
       const own = node.project ? node.project.label : '';
       const bits = [g && g.bailleurs.length ? `bailleur : ${esc(g.bailleurs.join(', '))}` : (g ? 'bailleur non noté' : ''), ope.state === 'ok' ? esc(g.holders.filter(name => name !== own).join(', ')) : (ope.state === 'a-relier' ? 'reliée à aucun projet' : `portée par ${esc(g.holders.join(', '))}`)].filter(Boolean);
-      body = `<b>${esc(ope.code)}</b>${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}`;
+      body = `<b>${OpeType.iconFor(ope.code)}${esc(ope.code)}</b>${bits.length ? `<small>${bits.join(' · ')}</small>` : ''}`;
     }
     const att = g && ope.state !== 'absente' ? esc(plain(g.att)) : '<span class="cg-none">—</span>';
     return `<td rowspan="${span}" class="cg-proj cg-lc is-sub">${body}</td><td rowspan="${span}" class="is-r cg-lc">${att}</td>`
@@ -435,7 +435,7 @@
         rows.push(`<tr class="cg-sd" data-cg-sd="${esc(node.key)}">${index === 0 ? sGristCells(node, ope, lines.length) : ''}${right}<td></td></tr>`);
       });
     });
-    node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${esc(item.code)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${esc(item.project)}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans le Dashboard')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente de l'export d'UB Invest</span></td><td></td></tr>`));
+    node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${OpeType.iconFor(item.code)}${esc(item.code)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${esc(item.project)}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans le Dashboard')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente de l'export d'UB Invest</span></td><td></td></tr>`));
     return rows.join('');
   }
   // Programmes repliés par défaut (Antoine, 07/12/2026 : « les programmes repliés par défaut, et dé/re pliables à la demande »). Un programme est ouvert quand la personne l'a ouvert (`sPgOpen`) ;

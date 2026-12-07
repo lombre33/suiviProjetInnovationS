@@ -139,6 +139,10 @@
 .cp-ref-has-value .cp-ref-control input:hover { border-color:var(--accent-soft-border,#c7dbfd); }
 .cp-ref-clear { position:absolute; top:-8px; right:-8px; z-index:2; display:none; align-items:center; justify-content:center; width:18px; height:18px; padding:0; border:1px solid var(--border,#dde2ea); border-radius:999px; background:var(--surface,#fff); color:var(--text-muted,#667085); font-size:12px; line-height:1; cursor:pointer; box-shadow:0 1px 3px rgba(9,16,35,.18); opacity:0; transition:opacity .12s ease, background .12s ease, color .12s ease, border-color .12s ease; }
 .cp-ref-has-value .cp-ref-clear { display:flex; }
+/* Ligne OPE typée (RH / Projet / Reversement) : l'icône du type se pose dans la bulle, à gauche du numéro (js/core/ope-type.js). */
+.cp-ref-ty { position:absolute; left:10px; top:50%; transform:translateY(-50%); z-index:1; display:flex; pointer-events:none; }
+.cp-ref-ty .ope-ty { margin:0; pointer-events:auto; }
+.cp-ref-typed .cp-ref-control input { padding-left:34px; }
 .cp-ref-has-value:hover .cp-ref-clear, .cp-ref-has-value .cp-ref-clear:focus-visible { opacity:1; }
 .cp-ref-clear:hover, .cp-ref-clear:focus-visible { background:var(--danger,#d84343); border-color:var(--danger,#d84343); color:#fff; outline:none; }
 

@@ -52,6 +52,11 @@ button,input,select,textarea { font:inherit; }
 .subnav-btn.is-active { background:var(--surface); color:var(--accent); box-shadow:var(--shadow-card); }
 .subnav-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /* l'en-tête et la bande ne font qu'un bloc blanc */
+
+/* Type d'une ligne OPE (js/core/ope-type.js, 07/12/2026) : pictogramme à gauche du N° OPE ; sans type, rien. Un signe par type, jamais seul (bulle au survol + nom pour les lecteurs d'écran). */
+.ope-ty { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-right:4px; vertical-align:-3px; flex:none; color:var(--text); text-decoration:none; }
+.ope-ty svg { width:16px; height:16px; display:block; }
+.ope-ty-letters { width:auto; height:auto; padding:1px 4px; border:1px solid var(--border-strong); border-radius:6px; background:var(--surface-sunken); font-size:11px; font-weight:800; letter-spacing:.06em; line-height:1.3; vertical-align:1px; }
 .view-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; }
 .view-header h2 { margin:0; font-size:19px; font-weight:800; color:var(--text); }
 

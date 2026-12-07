@@ -90,6 +90,8 @@ Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ;
 | ▲ (triangle plein) | **à régler dans l'import** (et rien d'autre) |
 | ⏱ | mis de côté (« Plus tard ») |
 | ⚡ | réglé automatiquement à « Écrire » |
+| personne / boîte / flèches ⇄ | type d'une ligne OPE : RH / Projet / Reversement (`OpeType`, à gauche du N° OPE ; sans type, rien) |
+| contour pointillé | valeur devinée, pas encore écrite (page OPE : « Valider » l'écrit) |
 
 Au 07/12, le même triangle orange désigne **deux choses différentes** sur le Dashboard : un souci d'accès à Grist (pastille de l'en-tête, répétée à droite du bandeau de filtres) et « à régler dans l'import » (ligne d'un projet). À ne pas multiplier. Avant d'inventer un signe, regarder ce tableau.
 

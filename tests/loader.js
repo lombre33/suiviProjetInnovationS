@@ -33,6 +33,7 @@ async function main() {
   await loadScript('../js/core/utils.js');
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
   await loadScript('../js/core/access-diagnostic.js');
   await loadScript('../js/core/access-expectations.js');
@@ -84,6 +85,8 @@ async function main() {
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
   await loadScript('../js/pages/page-controle-gestion.js');
+  await loadScript('../js/pages/ope-types-logic.js');
+  await loadScript('../js/pages/page-ope.js');
   await loadScript('../js/pages/import-historique-logic.js');
   await loadScript('../js/pages/import-waiting-logic.js');
   await loadScript('../js/pages/structure-compare-logic.js');
@@ -209,6 +212,7 @@ async function main() {
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');
+  await loadScript('suite-ope-types.js');
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
