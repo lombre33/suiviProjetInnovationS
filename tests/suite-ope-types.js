@@ -241,6 +241,15 @@
       assertEqual(two.created, '2024-09-09');
     });
 
+    it('l\'ouverture de l\'OPE écrite sur la ligne par l\'import (Date_ouverture_OPE) passe avant celle de l\'export', function () {
+      const exportDates = new Map([['OPE-UNE', { start: '2025-02-03', end: '' }]]);
+      const lignes = LOGIC_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Date_ouverture_OPE: UTC(2025, 1, 20) }) : item));
+      assertEqual(rowFor(compute({ exportDates, lignes }), 'OPE-UNE').created, '2025-01-20', 'celle de la ligne');
+      assertEqual(rowFor(compute({ exportDates }), 'OPE-UNE').created, '2025-02-03', 'à défaut, celle de l\'export');
+      assertEqual(rowFor(compute({ lignes }), 'OPE-UNE').created, '2025-01-20', 'sans export, la ligne suffit');
+      assertEqual(rowFor(compute(), 'OPE-UNE').created, '', 'aucune des deux : rien');
+    });
+
     it('fin = Date_fin_OPE écrite sur la ligne ; à défaut la fin du dernier export (dite telle) ; jamais Date_limite_financement', function () {
       const exportDates = new Map([['OPE-UNE', { start: '', end: '2028-02-01' }], ['OPE-DEUX', { start: '', end: '2026-12-31' }]]);
       const result = compute({ exportDates });
@@ -383,8 +392,8 @@
       const rows = PAGE_LIGNES();
       await loadPage({ Lignes_OPE: rows });
       const heads = Array.from(root().querySelectorAll('.opg-hd > span')).map(el => norm(el.innerHTML.replace(/<br\s*\/?>/g, ' ')));
-      assertTrue(heads.includes('Début instance'), `en-tête « Début instance » (${heads.join(' | ')})`);
-      assertTrue(heads.includes('Fin de l\'OPE'), 'en-tête « Fin de l\'OPE »');
+      assertTrue(heads.includes('Début (instance)'), `en-tête « Début (instance) » (${heads.join(' | ')})`);
+      assertTrue(heads.includes('Fin OPE'), 'en-tête « Fin OPE » (mêmes libellés que l\'import)');
       const dates = rowEl('OPE-UNE').querySelectorAll('.opg-dt');
       assertEqual(parts(dates[0]), '15/05/2025', 'début : date de l\'instance');
       assertEqual(parts(dates[1]), '31/08/2027', 'fin : Date_fin_OPE');
@@ -402,10 +411,10 @@
         Import_Financements: [exportRow(1, 'OPE-UNE', { Date_debut: UTC(2025, 2, 3), Date_fin: UTC(2028, 2, 1) }), exportRow(2, 'OPE-DEUX', { Date_debut: UTC(2024, 9, 9), Date_fin: UTC(2026, 12, 31) })]
       });
       const one = rowEl('OPE-UNE').querySelectorAll('.opg-dt');
-      assertEqual(parts(one[0]), '15/05/2025 | UB Invest 03/02/25', 'début de l\'instance, puis la création de l\'OPE en complément');
+      assertEqual(parts(one[0]), '15/05/2025 | Ouverture OPE 03/02/25', 'début de l\'instance, puis la création de l\'OPE en complément');
       assertEqual(parts(one[1]), '31/08/2027', 'la fin écrite sur la ligne l\'emporte sur l\'export (01/02/2028)');
       const two = rowEl('OPE-DEUX').querySelectorAll('.opg-dt');
-      assertEqual(parts(two[0]), '09/09/2024 | UB Invest', 'sans date d\'instance : la création de l\'OPE, dite telle');
+      assertEqual(parts(two[0]), '09/09/2024 | Ouverture OPE', 'sans date d\'instance : la création de l\'OPE, dite telle');
       assertEqual(parts(two[1]), '31/12/2026 | UB Invest', 'fin pas encore écrite : lue dans l\'export, dite telle');
       unloadPage();
     });

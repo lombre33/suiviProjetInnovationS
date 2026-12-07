@@ -58,8 +58,9 @@
   // La date d'une colonne : la date, puis (en dessous, en gris) d'où elle vient quand ce n'est pas la règle.
   function startCell(row) {
     const { iso, from } = row.start;
-    const created = row.created && row.created !== iso ? `<small title="${esc(`Création de l'OPE dans UB Invest : ${frDate(row.created)}`)}">UB Invest ${esc(frDate(row.created).slice(0, 6) + frDate(row.created).slice(8))}</small>` : '';
-    if (!iso) return row.created ? `<span class="opg-dim" title="${esc(`Création de l'OPE dans UB Invest : ${frDate(row.created)}`)}">${esc(frDate(row.created))}</span><small>UB Invest</small>` : '<span class="opg-dim">—</span>';
+    const opening = `Ouverture de l'OPE dans UB Invest : ${frDate(row.created)}`;
+    const created = row.created && row.created !== iso ? `<small title="${esc(opening)}"><span>Ouverture OPE</span> <span>${esc(frDate(row.created).slice(0, 6) + frDate(row.created).slice(8))}</span></small>` : '';
+    if (!iso) return row.created ? `<span class="opg-dim" title="${esc(opening)}">${esc(frDate(row.created))}</span><small><span>Ouverture OPE</span></small>` : '<span class="opg-dim">—</span>';
     const main = `<span title="${esc(from === 'instance' ? 'Date de l\'instance qui a validé le projet' : 'Début saisi du projet (aucune date d\'instance)')}">${esc(frDate(iso))}</span>`;
     return main + (from === 'projet' ? '<small>début projet</small>' : created);
   }
@@ -120,7 +121,7 @@
     const rows = visibleRows();
     const sure = visibleRows().filter(row => proposed(row) && row.sure);
     const all = sure.length > 0 && sure.every(row => isChecked(row));
-    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${sure.length ? '' : ' disabled'} aria-label="Cocher les types sûrs"><span>N° OPE</span><span>Projets</span><span>Début<br>instance</span><span>Fin<br>de l'OPE</span><span>Type</span><span>Pourquoi</span><span></span></div>`;
+    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${sure.length ? '' : ' disabled'} aria-label="Cocher les types sûrs"><span>N° OPE</span><span>Projets</span><span>Début<br>(instance)</span><span>Fin<br>OPE</span><span>Type</span><span>Pourquoi</span><span></span></div>`;
     const body = rows.length ? rows.map(rowHtml).join('') : `<div class="opg-empty">${state.model && state.model.rows.length ? 'Aucune OPE ne correspond à ce filtre.' : 'Aucune ligne OPE dans ce document.'}</div>`;
     return `<div class="opg-card">${head}${body}</div>`;
   }
@@ -222,7 +223,7 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveSoon.flush(); });
 
   // --- Données et ouverture ----------------------------------------------------------------------------------------
-  // Les dates « Début / Fin » de l'export UB Invest (complément des dates de la ligne et de l'instance) : lecture seule, au mieux.
+  // Les dates « Début / Fin » de l'export UB Invest (complément : ouverture et fin de l'OPE quand la ligne ne les porte pas encore) : lecture seule, au mieux.
   async function loadExportDates() {
     state.exportDates = null;
     try {

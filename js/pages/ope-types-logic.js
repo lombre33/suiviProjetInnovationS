@@ -17,9 +17,10 @@
  *  - portée par aucun projet                                                 → rien.
  * Une OPE RH portée par un seul projet (et sa réattribution) ressemble à une OPE de projet : sans indice de personnel elle sera devinée « Projet » (sûr) ; c'est la limite de la règle, d'où la relecture.
  *
- * Dates (règle d'Antoine, 07/12/2026) : le DÉBUT par défaut est la date de l'instance qui a validé le projet (prolongation_DateCTOInitial, à défaut Instance_ratache_date ; le plus ancien
- * des projets qui portent la ligne) ; la date de création de l'OPE dans UB Invest (`Date début` de l'export) ne vient qu'en complément. La FIN est celle de l'OPE : `Lignes_OPE.Date_fin_OPE`
- * (écrite par l'import), à défaut celle du dernier export. Jamais `Date_limite_financement`.
+ * Dates (règle d'Antoine, 07/12/2026 ; mêmes libellés que l'import UB Invest : « Début (instance) », « Ouverture OPE », « Fin OPE ») : le DÉBUT par défaut est la date de l'instance qui a validé
+ * le projet (prolongation_DateCTOInitial, à défaut Instance_ratache_date ; le plus ancien des projets qui portent la ligne) ; l'OUVERTURE de l'OPE dans UB Invest (`Lignes_OPE.Date_ouverture_OPE`,
+ * écrite par l'import ; à défaut `Date début` du dernier export) ne vient qu'en complément. La FIN est celle de l'OPE : `Lignes_OPE.Date_fin_OPE` (écrite par l'import), à défaut celle du dernier
+ * export. Jamais `Date_limite_financement`.
  */
 (function (global) {
   'use strict';
@@ -136,7 +137,7 @@
         id: Number(ligne.id), code, where: structure ? text(structure.Acronyme || structure.Nom_Complet) : '',
         type, guess: guess.type, sure: guess.sure, why: type ? '' : guess.why, unsure: !type && !!guess.why && !guess.sure,
         families: families.size, projects: projects.map(row => ({ id: Number(row.id), name: nameOf(row), kind: tagOf(row, projets), derived: isDerived(row) })),
-        start: { iso: start, from: startFrom }, created: exported.start || '',
+        start: { iso: start, from: startFrom }, created: isoOf(ligne.Date_ouverture_OPE) || exported.start || '',
         end: written ? { iso: written, from: 'grist' } : (exported.end ? { iso: exported.end, from: 'export' } : { iso: '', from: '' })
       };
     });
