@@ -500,66 +500,35 @@
       assertEqual(count('todo'), '1');
     });
 
-    it('03/12/2026 (Antoine : « dans la modale, rajouter la date de l\'instance rattachée, ça m\'aidera à arbitrer ») : la fenêtre d\'arbitrage du début montre l\'instance rattachée et sa date', async function () {
-      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+    // 07/12/2026 (Antoine : « date début : récupérer sur l'instance » ; « là sur la modale je ne comprends pas ce que l'outil propose et quelle(s) date sont concernées ») : plus de fenêtre d'arbitrage des dates,
+    // le début est la date de la séance d'instance rattachée au projet, une information. Elle suit la colonne Instance.
+    const cellOfColumn = label => { ['all', 'same'].forEach(f => { const b = document.querySelector(`[data-ih-filter="${f}"]`); if (b && !document.querySelector('.ih-tr')) b.click(); }); const i = headers().indexOf(label); return i < 0 ? null : document.querySelector('.ih-tr').children[i]; };
+    const startTd = () => cellOfColumn('Début (instance)');
+
+    it('07/12/2026 : le début est la date de la séance rattachée au projet ; la case n\'est pas cliquable (aucune fenêtre, aucun choix) et son info-bulle dit d\'où vient la date', async function () {
       await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1) })], projets: [projet({ Instance_ratachee: 1 })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('CTO Innovation #3') && f.includes('05/03/2026')), facts().join(' | '));
-      assertTrue(facts().some(f => f.startsWith('Début projet (Grist)')) && facts().some(f => f.startsWith('OPE créée (UB Invest)')), 'chaque date dit de quelle date il s\'agit : ' + facts().join(' | '));
+      assertEqual(startTd().textContent.trim(), '05/03/2026', 'la date de CTO Innovation #3, ni la création de l\'OPE (01/07/2024) ni Date_debut_Projet (01/01/2024)');
+      assertTrue(startTd().classList.contains('c-info') && !startTd().hasAttribute('data-ih-cell'), 'une information : pas de case à cliquer');
+      assertEqual(document.querySelector('[data-ih-cell$="|start"]'), null);
+      assertIncludes(startTd().title, 'Début (instance) : 05/03/2026'); assertIncludes(startTd().title, 'CTO Innovation'); assertIncludes(startTd().title, 'Date_debut_Projet');
       assertEqual(document.querySelector('[data-ih-cell$="|end"]'), null, '07/12/2026 : la fin de l\'OPE est une information, pas une case à arbitrer (UB Invest fait foi)');
-      assertIncludes(document.querySelector('td.c-info').title, 'Fin de l\'OPE (UB Invest)');
-      click(document.querySelector('[data-ih-cell$="|acr"]'));
-      assertFalse(facts().some(f => f.startsWith('Instance')), 'les autres colonnes n\'ont pas cette ligne (la fenêtre ne grandit pas pour rien)');
+      assertIncludes(cellOfColumn('Fin OPE').title, 'Fin OPE (UB Invest)');
+      assertEqual(document.querySelector('[data-ih-filter="todo"] .kanban-count').textContent, '0', 'aucun écart de date : jamais « À régler » pour un début');
     });
 
-    it('arbitrage des dates d\'un projet sans instance rattachée : l\'instance de l\'export est indiquée (pas encore rattachée) ; sans instance du tout, aucune ligne de plus', async function () {
-      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+    it('un projet sans instance rattachée : le début est la date de la séance que l\'export désigne (existante) ; sans instance du tout, la case est vide (jamais la création de l\'OPE)', async function () {
       await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Date_instance: '2026-03-05' })], projets: [projet({ Instance_ratachee: null })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      assertTrue(facts().some(f => f.startsWith('Instance (export)') && f.includes('05/03/2026') && f.includes('pas encore rattachée')), facts().join(' | '));
-      await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Instance: '', Date_instance: '' })], projets: [projet({ Instance_ratachee: null })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      assertFalse(facts().some(f => f.startsWith('Instance')));
+      assertEqual(startTd().textContent.trim(), '05/03/2026', 'la séance de l\'export qui sera rattachée');
+      await setup({ journal: [exportLine({ Date_debut: UTC(2024, 6, 1), Instance: '', Date_instance: '' }), exportLine({ id: 2, N_OPE: 'OPE-B', Instance: '', Date_instance: '' })], projets: [projet({ Instance_ratachee: null })] });
+      assertEqual(startTd().textContent.trim(), '—', 'sans instance, pas de début : jamais la création de l\'OPE (01/07/2024) ni Date_debut_Projet');
     });
 
-    it('04/12/2026 (Antoine : « si c\'est un renouvellement c\'est logique qu\'il y ait deux dates ») : renouvellement avec sa séance de 2026 et l\'export de 2023 = la ligne n\'est pas « À régler » et la fenêtre dit que c\'est la décision du dossier d\'origine', async function () {
-      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
+    it('04/12/2026 (Antoine : « si c\'est un renouvellement c\'est logique qu\'il y ait deux dates ») : renouvellement avec sa séance de 2026 et l\'export de 2023 : le début est celui de sa séance (27/04/2026), la ligne n\'est pas « À régler »', async function () {
       const S23 = { id: 3, Instance: 1, Numero: '23', date: UTC(2026, 4, 27), Nom: 'CTO Innovation#23 - 2026-04-27' };
       await setup({ journal: [exportLine({ Projet: 'Animation des communautés', Date_instance: '2023-07-19' })], projets: [projet({ Projet: 'Animation des communautés', Type_projet: 'Ingenierie_renouvellement', Instance_ratachee: 3 })], seances: SEANCES.concat([S23]) });
-      const count = f => document.querySelector(`[data-ih-filter="${f}"] .kanban-count`).textContent;
-      assertEqual(count('todo'), '0', 'plus rien à régler sur l\'instance');
+      assertEqual(document.querySelector('[data-ih-filter="todo"] .kanban-count').textContent, '0', 'plus rien à régler sur l\'instance');
       document.querySelector('[data-ih-filter="same"]').click();
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      assertTrue(facts().some(f => f.startsWith('Instance rattachée') && f.includes('27/04/2026') && f.includes('décision du dossier d\'origine') && f.includes('19/07/2023')), facts().join(' | '));
-    });
-
-    it('03/12/2026 (Antoine : « si un projet a eu des prolongations, j\'aimerais bien avoir l\'historique dans la modale des dates ») : la fenêtre des dates liste les lignes de même nom (initiale, prolongation), la ligne comparée en gras', async function () {
-      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
-      const initiale = projet({ Instance_ratachee: 1, Date_debut_Projet: UTC(2023, 4, 1), Date_de_fin_Projet: UTC(2025, 3, 31) });
-      const prolongation = projet({ id: 11, Type_projet: 'Prolongation', Ligne_OPE: ['L', 2], Projet_Parent_le_cas_echeant_: 10, Date_debut_Projet: UTC(2025, 4, 1), Date_de_fin_Projet: UTC(2026, 12, 31) });
-      await setup({ journal: [exportLine({ Date_debut: UTC(2023, 6, 1) })], projets: [initiale, prolongation], lignes: [ligne(), ligne({ id: 2, N_OPE: 'OPE-B' })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      const history = facts().find(f => f.startsWith('Historique'));
-      assertTrue(!!history, facts().join(' | '));
-      assertIncludes(history, '01/04/2023 → 31/03/2025'); assertIncludes(history, 'Prolongation 01/04/2025 → 31/12/2026'); assertIncludes(history, 'CTO Innovation #3 05/03/2026');
-      assertTrue(history.indexOf('01/04/2023') < history.indexOf('01/04/2025'), 'de la plus ancienne à la plus récente');
-      const current = byId('ih-edit').querySelector('.ih-hist-line.is-current');
-      assertTrue(!!current && current.textContent.includes('01/04/2023') && current.textContent.includes('cette ligne'), 'la ligne comparée à l\'export est repérée');
-      click(document.querySelector('[data-ih-cell$="|acr"]'));
-      assertFalse(facts().some(f => f.startsWith('Historique')), 'pas dans les autres colonnes');
-    });
-
-    it('historique des dates : un projet à une seule ligne et à une seule décision n\'a pas de ligne « Historique » ; plusieurs décisions dans l\'export sans prolongation dans Grist : la ligne des décisions seule', async function () {
-      const facts = () => Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact')).map(el => el.textContent.replace(/\s+/g, ' ').trim());
-      await setup({ journal: [exportLine({ Date_debut: UTC(2023, 6, 1) })], projets: [projet({ Instance_ratachee: 1 })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      assertFalse(facts().some(f => f.startsWith('Historique')));
-      const MULTI = { Instance: '23-0001 : CTO Innovation\n25-0042 : CTO FARE', Date_instance: '23-0001 : 2023-06-14\n25-0042 : 2026-01-15', N_decision: '23-0001; 25-0042' };
-      await setup({ journal: [exportLine(Object.assign({ Date_debut: UTC(2023, 6, 1) }, MULTI))], projets: [projet({ Instance_ratachee: 1 })] });
-      click(document.querySelector('[data-ih-cell$="|start"]'));
-      const history = facts().find(f => f.startsWith('Historique'));
-      assertTrue(!!history); assertIncludes(history, 'Décisions de l\'export'); assertIncludes(history, 'CTO Innovation 14/06/2023'); assertIncludes(history, 'CTO FARE 15/01/2026');
-      assertFalse(byId('ih-edit').querySelector('.ih-hist-line.is-current') != null, 'aucune ligne de Grist en plus');
+      assertEqual(startTd().textContent.trim(), '27/04/2026', 'la séance du renouvellement, pas la décision de 2023 du dossier d\'origine');
     });
 
     it('instance inconnue : choisir l\'instance de Grist dans la liste (Valider) retrouve la séance du jour', async function () {

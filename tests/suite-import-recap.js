@@ -59,20 +59,20 @@
       const b = recap.overview.rows.map(rowText).find(cells => cells[0].includes('Projet B renouvelé')), a = recap.overview.rows.map(rowText).find(cells => cells[0].startsWith('Projet A'));
       assertEqual(b[1], 'Projet A', 'le parent du projet créé');
       assertEqual(b[2], 'SPARK-Bordeaux'); assertIncludes(b[3], 'Créé'); assertIncludes(b[4], 'OPE-B'); assertIncludes(b[4], 'créée'); assertIncludes(b[4], 'montants');
-      assertIncludes(a[3], 'Complété'); assertIncludes(a[3], 'Programme'); assertIncludes(a[3], 'Début projet');
+      assertIncludes(a[3], 'Complété'); assertIncludes(a[3], 'Programme'); assertFalse(a[3].includes('Début'), '07/12/2026 : le début du projet (instance) n\'est pas écrit dans Projets, le récap n\'en parle pas');
       assertEqual(a[2], 'FARE');
       assertIncludes(a[4], 'OPE-A'); assertIncludes(a[4], 'structure'); assertIncludes(a[4], 'bailleur'); assertIncludes(a[4], 'montants');
     });
 
-    it('un tableau par tuile : projets créés (parent, type, programme, dates, OPE), projets complétés champ par champ avec l\'avant et l\'après', function () {
+    it('un tableau par tuile : projets créés (parent, type, programme, OPE, instance), projets complétés champ par champ avec l\'avant et l\'après', function () {
       const { recap } = build();
       const created = recap.sections.projetsCrees;
-      assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'Début projet', 'OPE', 'Instance']);
+      assertDeepEqual(created.columns, ['Projet', 'Projet parent', 'Type', 'Programme', 'OPE', 'Instance']);
       const row = rowText(created.rows[0]);
-      assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], '01/01/2025'); assertEqual(row[5], 'OPE-B');
+      assertIncludes(row[0], 'Projet B renouvelé'); assertEqual(row[1], 'Projet A'); assertEqual(row[3], 'SPARK-Bordeaux'); assertEqual(row[4], 'OPE-B');
       const filled = recap.sections.projetsLies.rows.map(rowText);
       assertTrue(filled.some(cells => cells[0].startsWith('Projet A') && cells[1] === 'Programme' && cells[2] === '—' && cells[3] === 'FARE'), 'programme posé : ' + JSON.stringify(filled));
-      assertTrue(filled.some(cells => cells[1] === 'Début projet' && cells[3] === '01/01/2025'));
+      assertFalse(filled.some(cells => /^Début|^Fin projet/.test(cells[1])), '07/12/2026 : Date_debut_Projet et Date_de_fin_Projet ne sont jamais écrites par l\'import');
     });
 
     it('lignes OPE : créées (projet, structure, bailleur, attribué), complétées (structure), montants (après, avant en petit), bailleurs (après, avant)', function () {
@@ -83,6 +83,9 @@
       assertEqual(filled[0], 'OPE-A'); assertIncludes(filled[1], 'Projet A'); assertIncludes(filled[2], 'DR');
       const amounts = recap.sections.montants.rows.map(rowText);
       assertEqual(amounts.length, 2); assertTrue(amounts.some(cells => cells[0] === 'OPE-A' && cells[2].includes('1')), JSON.stringify(amounts));
+      const cols = recap.sections.montants.columns, a1 = amounts.find(cells => cells[0] === 'OPE-A');
+      assertEqual(a1[cols.indexOf('Ouverture OPE')], '01/01/2025', '07/12/2026 : l\'ouverture de l\'OPE (UB Invest) écrite dans la ligne OPE, sous ce nom'); assertEqual(a1[cols.indexOf('Fin OPE')], '31/12/2027');
+      assertFalse(cols.includes('Fin de l\'OPE') || cols.includes('Début projet'), 'aucun autre nom de date');
       const bail = recap.sections.bailleurs.rows.map(rowText);
       assertTrue(bail.some(cells => cells[0] === 'OPE-A' && cells[2] === 'IdEx' && cells[3] === '—'), JSON.stringify(bail));
       assertTrue(bail.some(cells => cells[0] === 'OPE-B' && cells[2] === 'InnovationS'));
@@ -158,7 +161,7 @@
     it('tableau des montants : une colonne où aucune ligne n\'écrit rien disparaît (pas de rangée de « — »), une colonne remplie reste', function () {
       const only = R().build(fake([{ table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: { Montant_attribue: 800 }, entry: null }]));
       assertDeepEqual(only.sections.montants.columns, ['N° OPE', 'Projet', 'Attribué']);
-      assertDeepEqual(only.sections.montants.hidden, ['Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Fin de l\'OPE']);
+      assertDeepEqual(only.sections.montants.hidden, ['Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE']);
       assertEqual(only.sections.montants.rows[0].length, 3, 'les lignes suivent les colonnes');
       const both = R().build(fake([
         { table: 'Lignes_OPE', kind: 'update', id: 3, fields: { Montant_attribue: 900 }, before: {}, entry: null },

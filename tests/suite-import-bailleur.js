@@ -168,7 +168,7 @@
     it('la puce de la ligne montre le bailleur (en bleu : à noter) ; l\'écriture crée la colonne typée « liste de Grands programmes » avec sa colonne affichée, puis note le bailleur ; une fois relu, tout est à jour', async function () {
       await setup({ journal: [exportLine({ Financeur: 'IDEX' })], meta: metaOf(null) });
       const tag = document.querySelector('.ih-ln .ih-bail');
-      assertEqual(tag.textContent.trim(), 'IdEx'); assertTrue(tag.classList.contains('is-fill')); assertTrue(tag.classList.contains('is-other'));
+      assertEqual(tag.textContent.trim(), 'IdEx'); assertTrue(tag.classList.contains('is-fill')); assertTrue(tag.classList.contains('is-other')); assertFalse(tag.classList.contains('is-unknown'), 'IdEx est dans Grands programmes : ce n\'est pas un problème, donc pas d\'orange');
       assertEqual(P().state.table.plan.counts.bailleursEcrits, 1);
       click(byId('ih-write-open'));
       assertIncludes(byId('ih-write-modal').textContent, '1 ligne OPE avec son bailleur');
@@ -257,7 +257,7 @@
       await setup({ journal: [exportLine({ Financeur: 'ANR' })] });
       document.querySelector('[data-ih-filter="same"]').click();
       const tag = document.querySelector('.ih-ln .ih-bail');
-      assertIncludes(tag.textContent, 'ANR'); assertIncludes(tag.textContent, '?'); assertTrue(tag.classList.contains('is-other'));
+      assertIncludes(tag.textContent, 'ANR'); assertIncludes(tag.textContent, '?'); assertTrue(tag.classList.contains('is-other')); assertTrue(tag.classList.contains('is-unknown'), 'absent de Grands programmes : seul cas orange');
       assertEqual(P().state.table.plan.counts.bailleursEcrits, 0);
     });
 
@@ -315,6 +315,35 @@
     it('un seul financeur dans l\'export : aucun sélecteur (rien à filtrer, la barre ne grandit pas)', async function () {
       await setup([exportLine()]);
       assertTrue(!byId('ih-bailleur'));
+    });
+  });
+
+  // 07/12/2026, Antoine : « "Idex" a une étiquette orange, ça fait penser à une erreur, le orange est réservé pour ça ». Règle générale (docs/ui-guidelines.md §5) : orange/rouge = problème seulement.
+  // On la vérifie sur TOUTES les feuilles de style, pas seulement sur l'étiquette signalée : aucune règle visant un financeur/bailleur (idex, bail, cofin, financeur) n'utilise une couleur
+  // d'alerte, sauf les cas explicitement « problème » (`unknown` : financeur absent de Grands programmes ; `warn`).
+  describe('Orange réservé aux problèmes — étiquettes de financeur', function () {
+    const SHEETS = ['../css/dashboard.css', '../css/import-historique.css', '../css/controle-gestion.css', '../css/creation-projet.css', '../css/import-sens-inverse.css', '../css/import-rattachements.css', '../css/import-recap.css', '../css/import-correspondances.css', '../style.css', '../kanban.css'];
+    const ALERT = /--warning|--ih-maybe|--ih-bad|--danger|#fff4e5|#e08a17|#f2c88a|#8a4b08|#b45309|#fbd9ab|#d84343/i;
+    const FINANCEUR = /idex|bail|cofin|financeur|\.cg-fin|\.ih-fin\b/i;
+    const PROBLEM = /unknown|warn|error|bad|danger|alert|missing/i;
+    const read = async url => { const r = await fetch(url + '?orange=' + Date.now()); if (!r.ok) throw new Error(`${url} : HTTP ${r.status}`); return r.text(); };
+    const rules = css => { const out = []; css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/([^{}]+)\{([^{}]*)\}/g, (all, selector, body) => { out.push({ selector: selector.trim(), body }); return all; }); return out; };
+
+    it('aucune règle de style d\'une étiquette de financeur (Idex, bailleur, co-financement) n\'emploie l\'orange ou le rouge, hormis les cas « problème » nommés', async function () {
+      const offenders = [];
+      for (const url of SHEETS) {
+        let css; try { css = await read(url); } catch (err) { continue; }
+        rules(css).forEach(rule => { if (FINANCEUR.test(rule.selector) && !PROBLEM.test(rule.selector) && ALERT.test(rule.body)) offenders.push(`${url.replace('../', '')} : ${rule.selector}`); });
+      }
+      assertEqual(offenders.length, 0, 'étiquettes de financeur colorées comme une alerte : ' + offenders.join(' | '));
+    });
+
+    it('la puce « Idex » du Dashboard n\'est plus orange allumée, et l\'étiquette Idex de l\'import est grise ; seul un financeur absent de Grands programmes reste orange', async function () {
+      const dash = rules(await read('../css/dashboard.css')), imp = rules(await read('../css/import-historique.css'));
+      assertFalse(dash.some(rule => /is-idex/.test(rule.selector) && /#e08a17/i.test(rule.body)), 'plus de fond orange sur la puce Idex du bandeau');
+      const idex = imp.find(rule => /ih-bail\.is-other/.test(rule.selector)), unknown = imp.find(rule => /ih-bail\.is-unknown/.test(rule.selector));
+      assertTrue(!!idex && !ALERT.test(idex.body), 'financeur connu autre qu\'InnovationS : gris');
+      assertTrue(!!unknown && /ih-maybe/.test(unknown.body), 'financeur absent de Grands programmes : orange (c\'est un problème)');
     });
   });
 }());
