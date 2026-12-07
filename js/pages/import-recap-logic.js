@@ -1,0 +1,304 @@
+/**
+ * Récap de ce qui sera écrit (07/12/2026) — règles pures (aucun accès au DOM ni à Grist).
+ *
+ * Antoine (07/12/2026), devant la fenêtre « Écrire dans Grist » : « j'aime bien les cartes pour le récap, mais au clic sur une carte ou sur les détails il faut que ce soit plus clair, en mode tableau
+ * récap : quels projets (parents ?), OPE, programme, etc. Un petit récap clair de ce qui est ajouté / modifié. »
+ *
+ * Le récap se déduit du PLAN d'écriture (`table.plan` : les opérations exactement telles qu'elles partiront) et du tableau de contrôle (noms des projets, parents, programmes) : ce qu'il montre
+ * est donc ce qui sera écrit, rien d'autre. Deux vues :
+ *  - `overview` : un tableau PAR PROJET (projet, parent, programme, ce qui change sur le projet, ses OPE, instance et autres écritures) ;
+ *  - `sections` : un tableau par tuile de la fenêtre (projets créés, projets complétés, lignes OPE créées / complétées, montants, bailleurs, instances…), avec l'avant et l'après de chaque valeur.
+ * Une cellule est une chaîne, ou `{ t, sub, tone, title }` (`tone` : add = créé, mod = modifié, del = retiré).
+ */
+(function (global) {
+  'use strict';
+
+  const L = () => global.ImportHistoriqueLogic;
+  const text = value => (value == null ? '' : String(value).trim());
+  const unique = list => Array.from(new Set(list));
+  const MAX_ROWS = 400;
+  const DASH = '—';
+
+  const PROJECT_LABELS = {
+    Projet: 'Nom', Acronyme: 'Acronyme', Programme: 'Programme', Date_debut_Projet: 'Début', Date_de_fin_Projet: 'Fin', Statut_operationnel_projet: 'Statut', Type_projet: 'Type',
+    comentaire_general_Suivi_projet: 'Commentaire général'
+  };
+  const HIDDEN_PROJECT = new Set(['remplissage_automatique_Notifications']);
+  const OPE_COLUMN = /^Ligne_OPE(?:_(\d+))?$/;
+  const OPE_COMMENT = /^Commentaire_ligne_OPE(?:_(\d+))?$/;
+  const SHOWN_AMOUNTS = ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP'];
+
+  // Valeurs d'une liste de références : [id | { tmp }], sans le « L » du début.
+  const refItems = value => (Array.isArray(value) ? value.filter(item => (typeof item === 'number' && item) || (item && typeof item === 'object' && item.tmp) || (typeof item === 'string' && item !== 'L' && item !== '' && !Number.isNaN(Number(item)))).map(item => (typeof item === 'string' ? Number(item) : item)) : (Number(value) ? [Number(value)] : []));
+  const refKey = item => (item && typeof item === 'object' ? 'tmp:' + item.tmp : String(item));
+  const dateOf = value => { const iso = L().isoOfUnix(value); return iso ? iso.split('-').reverse().join('/') : DASH; };
+  const shortText = (value, max = 70) => { const s = text(value).replace(/\s+/g, ' '); return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s; };
+
+  function build(table) {
+    const empty = { overview: { columns: [], rows: [] }, sections: {}, order: [] };
+    if (!table || !table.plan || !table.ctx) return empty;
+    const ctx = table.ctx, plan = table.plan, rows = table.rows || [];
+    const ops = [].concat(plan.phase0 || [], plan.phase1 || [], plan.phase2 || []);
+    const rowByKey = new Map(rows.map(row => [row.key, row]));
+    const addByTmp = new Map(ops.filter(op => op.kind === 'add' && op.tmp).map(op => [op.tmp, op]));
+
+    // --- Noms lisibles ----------------------------------------------------------------------------------------------------------------------------------
+    const projectName = id => { const p = ctx.projects.find(item => item.id === Number(id)); return p ? (p.name || p.label) : '#' + id; };
+    const projectTag = id => { const p = ctx.projects.find(item => item.id === Number(id)); return p ? p.typeTag || '' : ''; };
+    const refProject = ref => (ref && typeof ref === 'object' ? (addByTmp.get(ref.tmp) ? text(addByTmp.get(ref.tmp).fields.Projet) : DASH) : (Number(ref) ? projectName(ref) : DASH));
+    const programmeName = id => { const p = ctx.programmeById.get(Number(id)); return Number(id) ? (p ? p.label : '#' + id) : DASH; };
+    const structureName = id => { const s = ctx.structureById.get(Number(id)); return Number(id) ? (s ? s.label : '#' + id) : DASH; };
+    const opeName = ref => {
+      if (ref && typeof ref === 'object') { const add = addByTmp.get(ref.tmp); return add ? text(add.fields.N_OPE) || DASH : DASH; }
+      const ligne = ctx.ligneById.get(Number(ref));
+      return ligne ? text(ligne.N_OPE) || '#' + ref : '#' + ref;
+    };
+    const seanceName = ref => {
+      if (ref && typeof ref === 'object') { const add = addByTmp.get(ref.tmp); return add ? add.label : DASH; }
+      if (!Number(ref)) return DASH;
+      const s = ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(Number(ref)) : null;
+      return s ? s.label : '#' + ref;
+    };
+    const bailleurNames = value => refItems(value).map(id => { const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
+    const rowName = key => { const row = rowByKey.get(key); return row ? row.entry.name : DASH; };
+    const typeLabel = value => (L().typeTag(value) || (text(value) ? text(value) : 'Projet'));
+    const amountLabel = id => { const col = L().AMOUNT_COLUMNS.find(item => item.id === id); return col ? col.label : id; };
+    const TEXT_IDS = new Set(L().TEXT_COLUMNS.map(col => col.id));
+    const textLabel = id => { const col = L().TEXT_COLUMNS.find(item => item.id === id); return col ? col.label : id; };
+
+    // Une valeur de colonne de Projets / Lignes_OPE, lisible.
+    const show = (tableName, col, value) => {
+      if (tableName === 'Projets') {
+        if (col === 'Programme') return programmeName(value);
+        if (col === 'Date_debut_Projet' || col === 'Date_de_fin_Projet') return dateOf(value);
+        if (col === L().PARENT_COLUMN) return Number(value) || (value && value.tmp) ? refProject(value) : DASH;
+        if (col === L().SEANCE_COLUMN) return Number(value) || (value && value.tmp) ? seanceName(value) : DASH;
+        if (col === 'Type_projet') return typeLabel(value);
+        if (TEXT_IDS.has(col)) return shortText(value) || DASH;
+        return text(value) || DASH;
+      }
+      if (col === 'installe_chez' || col === L().REVERSE_COLUMN) return structureName(value);
+      if (col === L().BAILLEUR_COLUMN) return bailleurNames(value).join(', ') || DASH;
+      if (col === 'Date_fin_OPE') return dateOf(value);
+      if (SHOWN_AMOUNTS.includes(col) || /^Attribue_\d{4}$/.test(col)) return value == null || value === '' ? DASH : (Math.round(Number(value) * 100) / 100).toLocaleString('fr-FR') + ' €';
+      return text(value) || DASH;
+    };
+    const fieldLabel = (tableName, col) => {
+      if (tableName === 'Projets') {
+        const m = OPE_COLUMN.exec(col); if (m) return 'OPE ' + (m[1] || 1);
+        const c = OPE_COMMENT.exec(col); if (c) return 'Commentaire OPE ' + (c[1] || 1);
+        if (col === L().PARENT_COLUMN) return 'Projet parent';
+        if (col === L().SEANCE_COLUMN) return 'Instance rattachée';
+        if (TEXT_IDS.has(col)) return textLabel(col);
+        return PROJECT_LABELS[col] || col;
+      }
+      if (col === 'installe_chez') return 'Installé chez';
+      if (col === L().REVERSE_COLUMN) return 'Reversé à';
+      if (col === L().BAILLEUR_COLUMN) return 'Bailleur';
+      if (col === 'Date_fin_OPE') return 'Fin de l\'OPE';
+      return amountLabel(col);
+    };
+    const sameShown = (a, b) => text(a) === text(b);
+    const cellOf = (t, extra) => Object.assign({ t }, extra || {});
+
+    // --- Les opérations, rangées par nature --------------------------------------------------------------------------------------------------------------
+    const projectAdds = ops.filter(op => op.table === 'Projets' && op.kind === 'add');
+    const projectUpdates = ops.filter(op => op.table === 'Projets' && op.kind === 'update');
+    const opeAdds = ops.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add');
+    const opeUpdates = ops.filter(op => op.table === 'Lignes_OPE' && op.kind === 'update');
+    const targetIdOf = key => { const row = rowByKey.get(key); return row && row.target ? Number(row.target.id) : 0; };
+    const projectCell = (name, id, extra) => cellOf(text(name) || DASH, Object.assign({ sub: id ? projectTag(id) : '' }, extra || {}));
+
+    // Les changements champ par champ d'une mise à jour de Projets : { col, before, after, added[], removed[] } (les listes d'OPE sont comparées en ajoutées / retirées).
+    function projectChanges(op) {
+      const out = [];
+      Object.keys(op.fields).forEach(col => {
+        if (HIDDEN_PROJECT.has(col)) return;
+        const after = op.fields[col], before = op.before ? op.before[col] : undefined;
+        if (OPE_COLUMN.test(col)) {
+          const was = refItems(before).map(refKey), now = refItems(after);
+          const nowKeys = now.map(refKey);
+          out.push({ col, ope: true, added: now.filter(item => !was.includes(refKey(item))), removed: refItems(before).filter(item => !nowKeys.includes(refKey(item))) });
+        } else out.push({ col, before, after });
+      });
+      return out;
+    }
+    const changeSection = op => {
+      const mainId = op.entry ? targetIdOf(op.entry) : 0;
+      return (col, ch) => {
+        if (ch && ch.ope) return 'projetsLies';
+        if (col === L().SEANCE_COLUMN) return 'instances';
+        if (col === L().PARENT_COLUMN) return 'rattaches';
+        if (TEXT_IDS.has(col)) return 'textes';
+        if (col === 'Type_projet' && (!mainId || Number(op.id) !== mainId)) return 'types';
+        return 'projetsLies';
+      };
+    };
+
+    const sections = {}, order = [];
+    const section = (id, title, columns, intro) => { sections[id] = { id, title, columns, rows: [], intro: intro || '', total: 0 }; order.push(id); return sections[id]; };
+    const push = (sec, cells) => { sec.total++; if (sec.rows.length < MAX_ROWS) sec.rows.push(cells); };
+
+    // Projets créés ----------------------------------------------------------------------------------------------------------------------------------------
+    const secCreated = section('projetsCrees', 'Projets créés', ['Projet', 'Projet parent', 'Type', 'Programme', 'Début', 'Fin', 'OPE', 'Instance'], 'Les nouveaux projets : leur parent, leur programme, leurs dates, les OPE rangées dedans.');
+    projectAdds.forEach(op => {
+      const f = op.fields, opeList = [];
+      Object.keys(f).filter(col => OPE_COLUMN.test(col)).sort().forEach(col => refItems(f[col]).forEach(ref => opeList.push(opeName(ref))));
+      push(secCreated, [projectCell(f.Projet, 0, { tone: 'add' }), f[L().PARENT_COLUMN] ? refProject(f[L().PARENT_COLUMN]) : DASH, f.Type_projet ? typeLabel(f.Type_projet) : DASH, show('Projets', 'Programme', f.Programme), show('Projets', 'Date_debut_Projet', f.Date_debut_Projet),
+        show('Projets', 'Date_de_fin_Projet', f.Date_de_fin_Projet), opeList.length ? opeList.join(', ') : DASH, f[L().SEANCE_COLUMN] ? seanceName(f[L().SEANCE_COLUMN]) : DASH]);
+    });
+
+    // Projets complétés / OPE retirées / instances / rattachements / types / textes (champ par champ : avant -> après) --------------------------------------------
+    const secFilled = section('projetsLies', 'Projets complétés', ['Projet', 'Champ', 'Avant', 'Après'], 'Pour chaque projet de Grist modifié : ce qui change, avec la valeur d\'avant.');
+    const secInst = section('instances', 'Instances rattachées', ['Projet', 'Avant', 'Après'], 'L\'instance (séance) rattachée au projet.');
+    const secAttach = section('rattaches', 'Lignes rattachées à leur projet', ['Projet (ligne de Grist)', 'Avant', 'Rattachée à'], 'Le « Projet parent » posé sur la ligne de Grist.');
+    const secTypes = section('types', 'Types de ligne écrits', ['Projet (ligne de Grist)', 'Avant', 'Après'], 'Le type de la ligne (réattribution, prolongation…).');
+    const secTexts = section('textes', 'Textes UB Invest', ['Projet', 'Champ', 'Avant', 'Après'], 'La description et le commentaire de la partie finance, tels qu\'UB Invest les donne.');
+    const secRemoved = section('retirees', 'OPE retirées d\'un projet de Grist', ['Projet de Grist', 'OPE retirée', 'Rang'], 'Les OPE déplacées : retirées du projet de Grist où elles étaient rangées (la ligne OPE n\'est pas supprimée).');
+    projectAdds.forEach(op => {
+      if (op.fields[L().SEANCE_COLUMN]) push(secInst, [projectCell(op.fields.Projet, 0, { tone: 'add' }), cellOf('nouveau projet'), cellOf(seanceName(op.fields[L().SEANCE_COLUMN]), { tone: 'add' })]);
+      Object.keys(op.fields).filter(col => TEXT_IDS.has(col)).forEach(col => push(secTexts, [projectCell(op.fields.Projet, 0, { tone: 'add' }), textLabel(col), cellOf(DASH), cellOf(shortText(op.fields[col]) || DASH, { tone: 'add', title: text(op.fields[col]) })]));
+    });
+    projectUpdates.forEach(op => {
+      const name = projectName(op.id), tag = projectTag(op.id), pick = changeSection(op);
+      const nameCell = (tone) => cellOf(name, { sub: tag, tone });
+      projectChanges(op).forEach(ch => {
+        const sec = pick(ch.col, ch);
+        if (ch.ope) {
+          const rank = (OPE_COLUMN.exec(ch.col)[1] || 1);
+          ch.removed.forEach(ref => push(secRemoved, [nameCell(''), cellOf(opeName(ref), { tone: 'del' }), 'OPE ' + rank]));
+          if (ch.added.length) push(secFilled, [nameCell('mod'), 'OPE ' + rank, DASH, cellOf('+ ' + ch.added.map(opeName).join(', '), { tone: 'add' })]);
+          return;
+        }
+        const was = show('Projets', ch.col, ch.before), now = show('Projets', ch.col, ch.after);
+        if (sec === 'instances') push(secInst, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
+        else if (sec === 'rattaches') push(secAttach, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
+        else if (sec === 'types') push(secTypes, [nameCell('mod'), cellOf(was), cellOf(now, { tone: 'add' })]);
+        else if (sec === 'textes') push(secTexts, [nameCell('mod'), fieldLabel('Projets', ch.col), cellOf(was, { title: text(ch.before) }), cellOf(now, { tone: 'add', title: text(ch.after) })]);
+        else if (!sameShown(was, now)) push(secFilled, [nameCell('mod'), fieldLabel('Projets', ch.col), was, cellOf(now, { tone: 'add', title: ch.col.startsWith('Commentaire') || ch.col === 'comentaire_general_Suivi_projet' ? text(ch.after) : '' })]);
+      });
+    });
+
+    // Lignes OPE ---------------------------------------------------------------------------------------------------------------------------------------------
+    const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', 'Projet', 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
+    const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', 'Projet', 'Structure (installé chez)'], 'La structure posée sur des lignes OPE qui existaient déjà.');
+    const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', 'Projet', 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Fin de l\'OPE'], 'Les montants d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
+    const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', 'Projet', 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
+    const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', 'Projet', 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
+    const hasAmount = fields => Object.keys(fields).some(col => SHOWN_AMOUNTS.includes(col) || col === 'Date_fin_OPE' || /^Attribue_\d{4}$/.test(col));
+    const amountCells = (op, was) => ['Montant_attribue', 'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE'].map(col => {
+      if (!(col in op.fields)) return DASH;
+      const now = show('Lignes_OPE', col, op.fields[col]), before = was && col in (op.before || {}) ? show('Lignes_OPE', col, op.before[col]) : '';
+      return cellOf(now, { tone: 'add', sub: before && before !== DASH && before !== now ? 'avant ' + before : '' });
+    });
+    opeAdds.forEach(op => {
+      const f = op.fields, key = op.entry;
+      push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
+      if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key)].concat(amountCells(op, false)));
+      if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add' }), rowName(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
+    });
+    opeUpdates.forEach(op => {
+      const ligne = ctx.ligneById.get(Number(op.id)), n = ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, project = rowName(op.entry), f = op.fields, b = op.before || {};
+      if ('installe_chez' in f) push(secOpeFill, [cellOf(n, { tone: 'mod' }), project, cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' })]);
+      if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod' }), project].concat(amountCells(op, true)));
+      if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod' }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
+      if (L().REVERSE_COLUMN in f) push(secRev, [cellOf(n, { tone: 'mod' }), project, cellOf(structureName(f[L().REVERSE_COLUMN]), { tone: 'add' }), ligne ? structureName(ligne.installe_chez) : DASH]);
+    });
+
+    // Séances et instances créées, correspondances retenues, programmes renommés --------------------------------------------------------------------------
+    const secSeances = section('seances', 'Séances et instances créées', ['Création', 'Instance', 'Date'], 'Les séances d\'instance (et les instances) qui n\'existaient pas encore dans Grist.');
+    ops.filter(op => op.kind === 'add' && (op.table === 'Instances' || op.table === 'Suivi_Instance')).forEach(op => {
+      if (op.table === 'Instances') push(secSeances, [cellOf('Instance', { tone: 'add' }), text(op.fields.Instances) || DASH, DASH]);
+      else {
+        const inst = op.fields.Instance && typeof op.fields.Instance === 'object' ? (addByTmp.get(op.fields.Instance.tmp) ? text(addByTmp.get(op.fields.Instance.tmp).fields.Instances) : DASH)
+          : (ctx.instance && ctx.instance.typeById && ctx.instance.typeById.get(Number(op.fields.Instance)) ? ctx.instance.typeById.get(Number(op.fields.Instance)).name : DASH);
+        push(secSeances, [cellOf('Séance', { tone: 'add' }), inst, dateOf(op.fields.date)]);
+      }
+    });
+    const secCo = section('correspondances', 'Correspondances retenues', ['Nature', 'Nom dans l\'export', 'Élément de Grist', 'Écrit dans Grist'], 'Les noms que l\'export donne à un programme, une structure ou une instance : retenus pour les imports suivants.');
+    const co = table.correspondances;
+    (co ? co.list : []).filter(m => m.source === 'choix' || m.source === 'modifie' || m.source === 'oublie').forEach(m => {
+      push(secCo, [m.kindLabel, cellOf('« ' + m.raw + ' »'), cellOf(m.targetLabel, { tone: m.source === 'oublie' ? 'del' : 'add' }), m.source === 'oublie' ? 'nom retiré de la colonne « Noms UB Invest »' : 'nom ajouté à la colonne « Noms UB Invest »']);
+    });
+    const secRen = section('renommes', 'Programmes renommés', ['Avant', 'Après'], 'Le programme de Grist prend le nom que lui donne UB Invest.');
+    (table.renames || []).forEach(r => push(secRen, [r.from, cellOf(r.to, { tone: 'add' })]));
+
+    // --- Vue par projet ------------------------------------------------------------------------------------------------------------------------------------
+    const byEntry = new Map();
+    const bucket = key => { if (!byEntry.has(key)) byEntry.set(key, { key, adds: [], updates: [], opeAdds: [], opeUpdates: [], extra: [] }); return byEntry.get(key); };
+    projectAdds.forEach(op => op.entry && bucket(op.entry).adds.push(op));
+    projectUpdates.forEach(op => { if (op.entry) { const own = targetIdOf(op.entry) === Number(op.id); (own ? bucket(op.entry).updates : bucket(op.entry).extra).push(op); } });
+    opeAdds.forEach(op => op.entry && bucket(op.entry).opeAdds.push(op));
+    opeUpdates.forEach(op => op.entry && bucket(op.entry).opeUpdates.push(op));
+    const overview = { columns: ['Projet', 'Projet parent', 'Programme', 'Sur le projet', 'OPE', 'Autres écritures'], rows: [], total: 0 };
+    rows.forEach(row => {
+      const info = byEntry.get(row.key);
+      if (!info) return;
+      const created = info.adds[0], update = info.updates[0], id = row.target ? Number(row.target.id) : 0;
+      const name = created ? text(created.fields.Projet) : projectName(id);
+      const tag = created ? (created.fields.Type_projet ? typeLabel(created.fields.Type_projet) : '') : projectTag(id);
+      // Projet parent : celui du projet créé, ou celui de Grist (une ligne rattachée par cette import le change).
+      let parent = DASH;
+      if (created) parent = created.fields[L().PARENT_COLUMN] ? refProject(created.fields[L().PARENT_COLUMN]) : DASH;
+      else if (id) { const raw = ctx.projectById.get(id) || {}; parent = Number(raw[L().PARENT_COLUMN]) ? projectName(raw[L().PARENT_COLUMN]) : DASH; }
+      const progCell = row.cells && row.cells.prog ? row.cells.prog : null;
+      const programme = created ? show('Projets', 'Programme', created.fields.Programme) : (progCell && progCell.v ? progCell.v : DASH);
+      const progChanged = !!(progCell && (progCell.state === 'fill' || progCell.state === 'add'));
+      // Ce qui change sur le projet lui-même.
+      const lines = [];
+      if (created) lines.push({ t: 'Créé', tone: 'add' });
+      if (update) {
+        const labels = projectChanges(update).filter(ch => !(ch.ope && !ch.added.length) && !TEXT_IDS.has(ch.col) && ch.col !== L().SEANCE_COLUMN).map(ch => (ch.ope ? 'OPE ' + (OPE_COLUMN.exec(ch.col)[1] || 1) : fieldLabel('Projets', ch.col)));
+        if (labels.length) lines.push({ t: 'Complété', sub: unique(labels).join(', '), tone: 'mod' });
+      }
+      // OPE : celles créées ou complétées pour ce projet, et celles rangées dedans.
+      const opeLines = [];
+      info.opeAdds.forEach(op => opeLines.push({ n: text(op.fields.N_OPE) || DASH, tags: ['créée'].concat(hasAmount(op.fields) ? ['montants'] : [], op.fields[L().BAILLEUR_COLUMN] ? ['bailleur'] : []), tone: 'add' }));
+      info.opeUpdates.forEach(op => {
+        const ligne = ctx.ligneById.get(Number(op.id)), f = op.fields, tags = [];
+        if ('installe_chez' in f) tags.push('structure'); if (L().REVERSE_COLUMN in f) tags.push('reversé à'); if (L().BAILLEUR_COLUMN in f) tags.push('bailleur'); if (hasAmount(f)) tags.push('montants');
+        opeLines.push({ n: ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, tags, tone: 'mod' });
+      });
+      const known = new Set(opeLines.map(item => item.n));
+      const linked = [];
+      (created ? Object.keys(created.fields).filter(col => OPE_COLUMN.test(col)).flatMap(col => refItems(created.fields[col])) : (update ? projectChanges(update).filter(ch => ch.ope).flatMap(ch => ch.added) : [])).forEach(ref => linked.push(opeName(ref)));
+      linked.filter(n => !known.has(n)).forEach(n => opeLines.push({ n, tags: [created ? 'rangée dans le projet' : 'rattachée au projet'], tone: 'mod' }));
+      if (update) projectChanges(update).filter(ch => ch.ope).forEach(ch => ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), tags: ['retirée du projet'], tone: 'del' })));
+      // Autres écritures : instance, textes, lignes de Grist rattachées ou qualifiées.
+      const others = [];
+      const seanceRef = created ? created.fields[L().SEANCE_COLUMN] : (update && update.fields[L().SEANCE_COLUMN]);
+      if (seanceRef) others.push({ t: 'Instance : ' + seanceName(seanceRef), tone: created ? 'add' : 'mod' });
+      const textCols = (created ? Object.keys(created.fields) : (update ? Object.keys(update.fields) : [])).filter(col => TEXT_IDS.has(col));
+      if (textCols.length) others.push({ t: 'Textes UB Invest', sub: textCols.map(textLabel).join(', '), tone: created ? 'add' : 'mod' });
+      info.extra.forEach(op => {
+        const nm = projectName(op.id);
+        Object.keys(op.fields).forEach(col => {
+          if (col === L().PARENT_COLUMN) others.push({ t: '↳ ' + nm + ' rattaché à ' + show('Projets', col, op.fields[col]), tone: 'mod' });
+          else if (col === 'Type_projet') others.push({ t: '↳ ' + nm + ' : type « ' + typeLabel(op.fields[col]) + ' »', tone: 'mod' });
+        });
+      });
+      overview.total++;
+      if (overview.rows.length < MAX_ROWS) overview.rows.push({ key: row.key, cells: [{ t: name || DASH, sub: tag, tone: created ? 'add' : 'mod' }, parent, { t: programme, tone: progChanged ? 'add' : '' }, lines.length ? lines : DASH, opeLines.length ? opeLines : DASH, others.length ? others : DASH] });
+    });
+    // Les projets de Grist qu'aucune ligne de l'export ne cite mais dont une OPE est retirée ou qui sont rattachés depuis « Sans dossier » : une ligne chacun, à la fin.
+    const seen = new Set(rows.map(row => row.key));
+    const loose = new Map();
+    projectUpdates.filter(op => !op.entry || !seen.has(op.entry)).forEach(op => { if (!loose.has(op.id)) loose.set(op.id, []); loose.get(op.id).push(op); });
+    loose.forEach((list, id) => {
+      const others = [], opeLines = [];
+      list.forEach(op => projectChanges(op).forEach(ch => {
+        if (ch.ope) ch.removed.forEach(ref => opeLines.push({ n: opeName(ref), tags: ['retirée du projet'], tone: 'del' }));
+        else if (ch.col === L().PARENT_COLUMN) others.push({ t: 'Rattaché à ' + show('Projets', ch.col, ch.after), tone: 'mod' });
+        else others.push({ t: fieldLabel('Projets', ch.col) + ' : ' + show('Projets', ch.col, ch.after), tone: 'mod' });
+      }));
+      const raw = ctx.projectById.get(Number(id)) || {};
+      overview.total++;
+      if (overview.rows.length < MAX_ROWS) overview.rows.push({ key: 'loose:' + id, cells: [{ t: projectName(id), sub: projectTag(id), tone: 'mod' }, Number(raw[L().PARENT_COLUMN]) ? projectName(raw[L().PARENT_COLUMN]) : DASH, raw.Programme ? programmeName(raw.Programme) : DASH, DASH, opeLines.length ? opeLines : DASH, others.length ? others : DASH] });
+    });
+
+    // Les sections vides ne sont gardées que pour les tuiles qui les ouvrent : on les retire de l'ordre (une tuile à zéro n'existe pas).
+    return { overview, sections, order: order.filter(id => sections[id].total > 0), maxRows: MAX_ROWS };
+  }
+
+  global.ImportRecap = { build, MAX_ROWS };
+})(window);
