@@ -378,6 +378,22 @@
       } finally { host.remove(); }
     });
 
+    it('le champ qui a le curseur décide, même si la touche est envoyée au document (page OPE : Ctrl+Z dans la recherche ne défait rien)', async function () {
+      await install();
+      await write([['UpdateRecord', 'Projets', 1, { Statut_Macro: 'x' }]]);
+      const input = document.createElement('input'); input.type = 'text'; document.body.appendChild(input);
+      try {
+        input.focus();
+        assertTrue(document.activeElement === input, 'curseur dans le champ');
+        assertFalse(keydown(document, 'z').defaultPrevented, 'annuler natif du champ');
+        await wait(60);
+        assertTrue(U().canUndo() && !U().canRedo(), 'rien n\'a été annulé');
+        input.blur();
+        assertTrue(keydown(document, 'z').defaultPrevented, 'curseur sorti du champ : Ctrl+Z annule');
+        await waitFor(() => U().canRedo(), 'annulé');
+      } finally { input.remove(); }
+    });
+
     it('un gestionnaire de page qui a gardé la touche passe avant (l\'import a son brouillon) ; Alt+Ctrl+Z et Ctrl+Maj+Y ne font rien', async function () {
       await install();
       await write([['UpdateRecord', 'Projets', 1, { Statut_Macro: 'x' }]]);
