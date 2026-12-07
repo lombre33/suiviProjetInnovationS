@@ -119,8 +119,9 @@
       bubble.anchor = null;
       if (bubble.el) { bubble.el.remove(); bubble.el = null; }
     },
-    markup(tableId, colId) {
-      const desc = description(tableId, colId);
+    // `fallback` : texte d'une colonne que le widget ne crée pas (ou pas encore) : l'icône reste, avec ce texte.
+    markup(tableId, colId, fallback) {
+      const desc = description(tableId, colId) || fallback;
       if (!desc) return '';
       const escaped = global.CoreUtils.escapeHtml(desc);
       return ` <button type="button" class="help-icon" data-help-text="${escaped}" aria-label="Aide : ${escaped}">${ICON_HELP}</button>`;

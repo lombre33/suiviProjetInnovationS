@@ -125,7 +125,11 @@
   const da = (act, o) => 'data-act="' + act + '"' + Object.keys(o || {}).map(k => ' data-' + k + '="' + esc(o[k]) + '"').join('');
   const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
   const helpToken = (table, colId) => '@@HELP:' + table + ':' + colId + '@@';
-  const fillHelp = html => html.replace(/@@HELP:([A-Za-z_0-9]+):([A-Za-z_0-9]+)@@/g, (all, table, colId) => (global.HelpTooltip ? global.HelpTooltip.markup(table, colId) : ''));
+  // Colonnes que la page ne crée plus à l'ouverture (07/12/2026) : leur bulle d'aide vient d'ici tant que Grist n'a pas de description.
+  const HELP_FALLBACK = { 'Suivi_Instance:Commentaire_cellule_op': D.GENERAL_COMMENT_HELP };
+  const fillHelp = html => html.replace(/@@HELP:([A-Za-z_0-9]+):([A-Za-z_0-9]+)@@/g, (all, table, colId) => (global.HelpTooltip ? global.HelpTooltip.markup(table, colId, HELP_FALLBACK[table + ':' + colId]) : ''));
+  // Une colonne de Suivi_Instance que Grist ne connaît pas : la page ne la crée plus (création automatique suspendue, 07/12/2026). Schéma illisible : on suppose qu'elle existe.
+  const seanceColumnMissing = colId => { const known = global.CoreGrist && global.CoreGrist.knownColumns ? global.CoreGrist.knownColumns('Suivi_Instance') : null; return !!known && !known.has(colId); };
 
   // ---------------------------------------------------------------------------------------------
   // Données : chargement, modèle, écritures
@@ -1044,8 +1048,9 @@
     const { m } = V, rows = V.schedAll, st = L.celluleStats(rows), vue = odjVue(m);
     let h = '<div class="toolbar"><span class="total">' + plural(st.lines, 'ligne', 'lignes') + ' · ' + st.withNotes + ' avec notes de l\'ODJ · ' + plural(st.withComment, 'commentaire', 'commentaires') + ' de la cellule op</span>'
       + (rows.length ? odjSegHtml(m, 'Classement des points') : '') + '<span class="sp"></span></div>';
-    if (!rows.length) return h + '<div class="empty">Aucun point à l\'ordre du jour : rien à examiner</div>';
-    h += '<div class="cowrap"><div class="cotbl" role="table" aria-label="Points de l\'ordre du jour"><div class="coth" role="columnheader">Sujet de l\'ODJ</div><div class="coth" role="columnheader">Notes de l\'ODJ</div><div class="coth" role="columnheader">Commentaires de la cellule op</div>';
+    const general = generalCommentHtml(V);
+    if (!rows.length) return h + '<div class="cowrap">' + general + '</div><div class="empty">Aucun point à l\'ordre du jour : rien à examiner</div>';
+    h += '<div class="cowrap">' + general + '<div class="cotbl" role="table" aria-label="Points de l\'ordre du jour"><div class="coth" role="columnheader">Sujet de l\'ODJ</div><div class="coth" role="columnheader">Notes de l\'ODJ</div><div class="coth" role="columnheader">Commentaires de la cellule op</div>';
     // Classement (même choix que l'ordre du jour) : par type ou par programme, les points sont groupés sous un intitulé sur toute la largeur, chacun suivi de ses sous-points ; l'ordre de passage
     // (heure de début, durée) reste celui de la séance, seul l'ordre d'affichage change.
     const withSubs = list => list.reduce((out, row) => out.concat([row], row.subRows || []), []);
@@ -1054,6 +1059,18 @@
         : [{ head: '', rows }]);
     groups.forEach(g => { h += g.head; g.rows.forEach(r => { h += celluleRowHtml(V, r); }); });
     return h + '</div></div>';
+  }
+  // Commentaire GÉNÉRAL de la cellule op (07/12/2026, Antoine : « en haut un espace commentaire non lié à un projet ») : un seul champ pour toute la séance, au-dessus des points, écrit dans
+  // Suivi_Instance.Commentaire_cellule_op à la sortie du champ (« Enregistré à HH:MM »), comme le commentaire de chaque point. Interne. La colonne n'est plus créée à l'ouverture de la page :
+  // absente, le champ laisse la place à une puce orange qui dit laquelle créer.
+  function generalCommentHtml(V) {
+    const s = V.s, text0 = String(s.commentaireCellule || ''), saved = S.ui.coSaved['s' + s.id], missing = seanceColumnMissing('Commentaire_cellule_op');
+    const head = '<div class="cogenl">' + ic('note', 's') + '<b>Commentaire général</b>' + helpToken('Suivi_Instance', 'Commentaire_cellule_op') + '</div>';
+    const body = missing
+      ? '<div class="cogmiss"><span class="alert-pill">' + ic('warn', 's') + 'Colonne à créer</span><span class="cogmt">Table <b>Suivi_Instance</b>, colonne <b>Commentaire_cellule_op</b>, type Texte</span></div>'
+      : '<div class="cofld"><textarea rows="1" class="inp cogtxt' + (text0.trim() ? ' has' : '') + '" placeholder="Commentaire sur toute la séance, hors points de l\'ordre du jour…" aria-label="Commentaire général de la cellule op sur la séance" data-chg="co-gen" data-id="' + s.id + '">'
+        + esc(text0) + '</textarea><span class="cogsaved" role="status">' + (saved ? 'Enregistré à ' + esc(saved) : '') + '</span></div>';
+    return '<div class="cogen" role="group" aria-label="Commentaire général de la séance">' + head + body + '</div>';
   }
   function celluleRowHtml(V, r) {
     const { m } = V;
@@ -2056,7 +2073,7 @@
   // la largeur change, car la ligne se replie ou les noms passent en initiales — voir @container pts dans css/instances.css).
   function autosizeTitles() {
     const root = rootEl(); if (!root) return;
-    root.querySelectorAll('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt').forEach(el => {
+    root.querySelectorAll('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt, textarea.in-cogtxt').forEach(el => {
       el.style.height = 'auto';
       if (el.scrollHeight) el.style.height = el.scrollHeight + 2 + 'px'; // +2 : la bordure
     });
@@ -2536,8 +2553,7 @@
     const dur = L.durationUntil(V.startMin, time);
     if (dur == null) { toast('La fin doit être après le début (' + L.hhmm(V.startMin) + ').', true); render(); return; }
     // Création automatique des colonnes suspendue (07/12/2026) : sans la colonne, rien n'est écrit et on dit laquelle créer (Entier), plutôt qu'un refus de Grist.
-    const known = global.CoreGrist && global.CoreGrist.knownColumns ? global.CoreGrist.knownColumns('Suivi_Instance') : null;
-    if (known && !known.has('Duree_min')) { toast('Colonne « Duree_min » (type Entier) absente de la table Suivi_Instance : créez-la dans Grist pour enregistrer une heure de fin propre à la séance.', true); render(); return; }
+    if (seanceColumnMissing('Duree_min')) { toast('Colonne « Duree_min » (type Entier) absente de la table Suivi_Instance : créez-la dans Grist pour enregistrer une heure de fin propre à la séance.', true); render(); return; }
     S.ui.menu = null;
     if (dur === L.seanceDuree(V.s, V.cfg)) { render(); return; }
     return write([upd('Suivi_Instance', V.s.id, { Duree_min: dur === (Number(V.cfg.duree) || 0) ? 0 : dur })]);
@@ -2809,6 +2825,14 @@
       const lab = el.parentNode && el.parentNode.querySelector('.in-cosaved'); if (lab) lab.textContent = 'Enregistré à ' + hh;
       write([upd('Instance_Points', id, { Notes_cellule_op: el.value })], { defer: true });
     },
+    // Commentaire général de la séance (étape « Cellule op ») : même enregistrement que le commentaire d'un point, dans Suivi_Instance.
+    'co-gen': (el, V) => {
+      if (seanceColumnMissing('Commentaire_cellule_op')) { toast('Colonne « Commentaire_cellule_op » (type Texte) absente de la table Suivi_Instance : créez-la dans Grist pour enregistrer ce commentaire.', true); return; }
+      const hh = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
+      S.ui.coSaved['s' + V.s.id] = hh;
+      const lab = el.parentNode && el.parentNode.querySelector('.in-cogsaved'); if (lab) lab.textContent = 'Enregistré à ' + hh;
+      write([upd('Suivi_Instance', V.s.id, { Commentaire_cellule_op: el.value })], { defer: true });
+    },
     'pt-duree': (el, V) => write([upd('Instance_Points', el.dataset.id, { Duree_min: Math.max(0, Math.round(Number(el.value) || 0)) })], { defer: true }),
     'pt-url': (el, V) => write(setLinkOps(V, el.dataset.id, el.value.trim() ? 'externe' : '', el.value.trim()), { defer: true }),
     'g-comm': (el, V) => write([upd('Instance_Invites', el.dataset.id, { Commentaire: el.value })], { defer: true }),
@@ -2884,7 +2908,7 @@
   }
   // Recherche dans un menu : on masque les lignes sans re-rendre (le champ garde le focus).
   function onInput(e) {
-    if (e.target.matches && e.target.matches('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt')) { autosizeTitles(); if (e.target.classList.contains('in-cocmt')) e.target.classList.toggle('in-has', !!e.target.value.trim()); return; }
+    if (e.target.matches && e.target.matches('textarea.in-ptitle, textarea.in-pnote, textarea.in-cocmt, textarea.in-cogtxt')) { autosizeTitles(); if (e.target.classList.contains('in-cocmt') || e.target.classList.contains('in-cogtxt')) e.target.classList.toggle('in-has', !!e.target.value.trim()); return; }
     if (e.target.matches && e.target.matches('input[data-chg="recap-q"]')) { recapQuery(e.target.value); return; }
     if (e.target.matches && e.target.matches('input[data-suite-q]')) { S.ui.suiteQ = String(e.target.value || '').slice(0, 80); suiteRepaint(); return; }
     const el = e.target.closest('[data-filter]'); if (!el) return;
@@ -2934,7 +2958,7 @@
       if (next && next !== e.target) { next.click(); const on = rootEl().querySelector('.in-instsw [aria-checked="true"]'); if (on) on.focus(); }
     } else if (e.target.matches && e.target.matches('input[data-filter], input[data-suite-q]') && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter')) {
       menuKeyNav(e, e.target);
-    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]:not([data-chg="pt-notes"]):not([data-chg="co-cmt"])')) {
+    } else if (e.key === 'Enter' && e.target.matches && e.target.matches('input[data-chg]:not([data-dp]), textarea[data-chg]:not([data-chg="pt-notes"]):not([data-chg="co-cmt"]):not([data-chg="co-gen"])')) {
       onEnter(e); // (notes d'un point et commentaires de la cellule op : Entrée = retour à la ligne, natif)
     }
   }

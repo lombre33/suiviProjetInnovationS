@@ -468,7 +468,7 @@ Le Dashboard n'est pas concerné (autre fil).
 `date`, `Heure` et `Salle`, et crée les colonnes suivantes à la première ouverture de la page :
 `Mail_invitation_le` (Date), `CR_V0_le` (Date), `CR_V0_par` (→ `Annuaire`), `CR_PDF`
 (Attachments : version PDF du compte rendu, exportée à la main depuis GFS une fois le texte relu),
-`Mail_CR_le` (Date), `Duree_min` (Int, 07/12/2026 : durée propre à la séance, voir « Heure de fin d'une séance »). Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
+`Mail_CR_le` (Date), `Duree_min` (Int, 07/12/2026 : durée propre à la séance, voir « Heure de fin d'une séance »), `Commentaire_cellule_op` (Text, 07/12/2026 : commentaire général de la cellule op, voir « Étape Cellule op »). **Depuis le 07/12/2026 la création automatique est SUSPENDUE** (voir « Création de structure suspendue » plus bas) : ces deux dernières colonnes sont à créer à la main dans Grist. Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
 (le compte rendu se rédige dans GFS, intégré à la page) ; si elles existent déjà dans le document,
 elles sont simplement ignorées. Voir la section « Page Instances » plus bas.
 
@@ -700,6 +700,13 @@ propose tous les quarts d'heure de 30 min à 6 h, puis 7 h et 8 h (`L.DUREES` ; 
 une durée déjà enregistrée hors de cette liste reste affichée et cochée. Tant que `Duree_min` est vide,
 « CTO Innovation » dure **1 h 45** (`INSTANCE_RULES[].duree`) et les autres instances 3 h ; une durée
 enregistrée l'emporte. Le sélecteur d'heure de début, lui, est déjà au quart d'heure.
+
+**Création de structure suspendue (07/12/2026, incident).** Antoine a eu « Error accessing document … [MetaTableModel: tableData not yet loaded] » (document inutilisable) en ouvrant Instances, juste
+après la création de `Suivi_Instance.Duree_min` par le widget ; cause NON confirmée. Depuis, **ouvrir Instances n'écrit aucune structure** : ni table, ni colonne, ni conversion, ni `_grist_*`
+(y compris pour `Preferences_Widget`). Interrupteur : `InstancesData.config.autoSchema` (= `DEFAULT_AUTO_SCHEMA`, faux) ; `ensureSchema({ force: true })` reste la création voulue ; les tests de
+création rallument l'interrupteur (en-tête de `tests/suite-instances.js`). La page lit ce qui existe et dit quelle colonne créer à la main quand on veut écrire dedans (heure de fin :
+`Duree_min`, Entier ; commentaire général : `Commentaire_cellule_op`, Texte, table `Suivi_Instance`). Garde : `tests/suite-instances-schema-gel.js`. Ne rien remettre à vrai par défaut sans
+validation d'Antoine dans son Grist réel.
 
 **Heure de fin d'une séance (07/12/2026, Antoine : « j'ai pu changer l'heure de début, par contre impossible de changer l'heure de fin »).** La fin n'était que
 « début + durée habituelle de l'instance », sans écriture possible (seul le paramétrage, qui change TOUTES les séances, y touchait). Désormais le bandeau montre
@@ -996,6 +1003,12 @@ ni dans `Projets` (« Transmise au porteur » se pose à la main dans Grist) ; s
   à l'ordre du jour (une cellule op sans commentaire est valable). **Les To Do ne sont pas codés** : le point (`Instance_Points.id`) est la clé de chaque ligne, un futur To Do s'y rattachera. Non validé dans un vrai
   Grist. Code : `celluleHtml` / `'co-cmt'` / `'co-edit'` de `page-instances.js`, `STEPS` / `stepConditions` / `celluleStats` de `instances-logic.js`, `ensureStepChoices` de `instances-data.js`, bloc « Étape Cellule op » de
   `css/instances.css`, tests `tests/suite-instances-cellule.js`.
+  **Commentaire général de la séance (07/12/2026, Antoine : « dans l'onglet cellule OPE, peux-tu rajouter en haut un espace commentaire non lié à un projet ? »)** : un champ
+  « Commentaire général » (bulle « ? » : interne, jamais envoyé aux invités) en tête de l'étape, au-dessus du tableau, sur les colonnes « Notes de l'ODJ » et « Commentaires de la
+  cellule op » ; il existe aussi quand la séance n'a aucun point. Enregistré à la sortie du champ (« Enregistré à HH:MM ») dans **`Suivi_Instance.Commentaire_cellule_op`** (Text, une
+  colonne de la séance : pas de table de plus) ; le décompte de la barre ne compte que les commentaires de points. **Colonne absente : le champ laisse la place à une puce orange « Colonne
+  à créer » (table, colonne, type) et rien n'est écrit** (`seanceColumnMissing`). Code : `generalCommentHtml` / `'co-gen'` de `page-instances.js`, `GENERAL_COMMENT_HELP` de
+  `instances-data.js`, `HelpTooltip.markup(table, col, texteDeRepli)`, tests `tests/suite-instances-cellule-general.js`.
 
 ## Lignes_OPE
 
