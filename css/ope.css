@@ -10,7 +10,8 @@
 .opg-helpwrap { position:relative; display:inline-flex; }
 .opg-q { width:24px; height:24px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
 .opg-pop { position:absolute; right:0; top:32px; z-index:5; width:380px; display:grid; gap:8px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); font-size:12px; font-weight:600; color:var(--text-muted); }
-.opg-pop b { display:inline-block; width:92px; color:var(--text); font-weight:800; }
+.opg-pop > div { display:grid; grid-template-columns:92px minmax(0,1fr); }
+.opg-pop b { color:var(--text); font-weight:800; }
 .opg-bulk { height:32px; padding:0 16px; border:0; border-radius:999px; background:var(--accent); color:#fff; font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }
 .opg-bulk:hover:not(:disabled) { background:var(--accent-hover); }
 .opg-bulk:disabled { background:var(--surface-sunken); color:var(--text-muted); cursor:not-allowed; }
