@@ -118,6 +118,9 @@
             if (reset && typeof reset.then === 'function') await reset;
           }
           document.querySelectorAll('.cp-modal').forEach(el => el.remove());
+          // Chaque test démarre comme l'application fraîchement ouverte : filtre Financeur du sous-header à son défaut (InnovationS seulement), sans écrire ni redessiner.
+          // Un test qui lit aussi IdEx / MESRI choisit « Les deux » lui-même ; sans cela, le choix du test d'avant (le filtre est global) fausserait le suivant.
+          if (global.DashboardPage && global.DashboardPage.state) { global.DashboardPage.state.innovations = true; global.DashboardPage.state.idex = false; }
           if (global.HelpTooltip && typeof global.HelpTooltip._resetForTests === 'function') global.HelpTooltip._resetForTests();
           // Le popover de la page Administratif vit sur <body> (hors du squelette de test) : on le ferme entre deux tests.
           if (global.AdministratifConv && typeof global.AdministratifConv.closePopover === 'function') global.AdministratifConv.closePopover();

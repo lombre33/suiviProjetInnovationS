@@ -786,6 +786,33 @@
         assertEqual(ope.holderShares.find(item => item.label === 'Fab Lab Coh@bit').share, 8000);
         assertEqual(ope.holderShares.find(item => item.label === 'Projet partage 2').share, 6000);
       });
+      // Un projet et ses lignes rattachées (prolongation, réattribution) forment UN dossier : l'OPE que la mère et sa fille portent toutes deux n'est pas « partagée » (cas du cycle complet : Alpha + Reat sur OPE-ALPHA-R).
+      it('une OPE portée par un projet ET par sa fille rattachée (même famille) n\'est pas partagée : pas de « ×2 », pas de part à 0, le montant de la ligne est comparé au total d\'UB Invest, côté dossier comme côté « seulement dans le Dashboard »', function () {
+        const base = { lignes: [lg(1, 'OPE-FAMILLE', { Montant_attribue: 3000 })] };
+        const family = S().compute(input(Object.assign({
+          projets: [proj(1, 'Projet Mere', { Ligne_OPE: ['L', 1] }), proj(2, 'Projet Mere reattribution', { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, Type_projet: 'reattribution' })],
+          rows: [exp(1, 'Projet Mere', 'OPE-FAMILLE', 'InnovationS', { Montant_attribue: 3000 })]
+        }, base)));
+        const ope = opeOf(nodeOf(family, 'Projet Mere'), 'OPE-FAMILLE');
+        assertEqual(ope.sharedN, 1, 'la mère et sa fille ne font qu\'un dossier : pas « partagée »');
+        assertEqual(ope.part, null);
+        assertTrue(conforme(nodeOf(family, 'Projet Mere')) && nodeOf(family, 'Projet Mere').gristAtt === 3000, '3 000 contre 3 000, jamais une part à 0');
+        // Deux projets SANS lien de famille sur la même OPE : partagée ×2 (la règle reste).
+        const strangers = S().compute(input(Object.assign({
+          projets: [proj(1, 'Projet Mere', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: 3000 }), proj(2, 'Projet Etranger', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: 0 })],
+          rows: [exp(1, 'Projet Mere', 'OPE-FAMILLE', 'InnovationS', { Montant_attribue: 3000 })]
+        }, base)));
+        assertEqual(opeOf(nodeOf(strangers, 'Projet Mere'), 'OPE-FAMILLE').sharedN, 2, 'deux projets sans lien : partagée ×2');
+        // Côté « seulement dans le Dashboard » : la famille compte aussi pour un projet.
+        const extras = S().compute(input({
+          projets: [proj(1, 'Projet Mere', { Ligne_OPE: ['L', 1] }), proj(2, 'Projet Mere reattribution', { Ligne_OPE: ['L', 1], Projet_Parent_le_cas_echeant_: 1, Type_projet: 'reattribution' }), proj(3, 'Projet Voisin', { Ligne_OPE: ['L', 2] })],
+          lignes: base.lignes.concat([lg(2, 'OPE-VOISIN', { Montant_attribue: 500 })]), rows: [exp(1, 'Projet Voisin', 'OPE-VOISIN', 'InnovationS', { Montant_attribue: 500 })]
+        }));
+        const extra = extras.extraProjects.find(item => item.id === 1);
+        assertTrue(!!extra, 'le projet est « seulement dans le Dashboard »');
+        assertDeepEqual(extra.sharedLines, [], 'aucune ligne partagée : la fille est de la famille');
+        assertEqual(extra.att, 3000, 'la ligne OPE entière, pas « — » ni 0');
+      });
       it('une case de rang qui porte plusieurs lignes OPE ne se découpe pas : repli sur le montant de la ligne contre le total d\'UB Invest, pour cette OPE seulement', function () {
         const model = S().compute(input({
           projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 5000 }), proj(2, 'Autre dossier', { Ligne_OPE: ['L', 1] })],
@@ -2398,7 +2425,10 @@
         // Epsilon : projet absent (programme connu) ; Eta : projet absent, créé comme prolongation d'Alpha (parent) ; Alpha : montant différent ; Gamma : OPE absente / à relier / partagée ; Beta : programme et OPE en trop.
         const rows = ROWS().map(row => (row.Projet === 'Projet Epsilon' ? Object.assign({}, row, { Programme: 'FARE' }) : row)).concat([exp(60, 'Projet Eta', 'OPE-ETA', 'InnovationS', { Programme: 'FARE' })]);
         // Les lignes OPE de Grist portent 100 000 € chacune : tous les montants diffèrent de l'export avant l'écriture, et l'import les réécrit (somme des lignes d'export de chaque N° OPE).
-        await loadPage({ Import_Financements: rows, Lignes_OPE: LIGNES().map(line => Object.assign({}, line, { Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })) }, { embed: true, schema: true });
+        // OPE-RH reste portée par Projet Orphelin quand Gamma la reçoit : elle devient PARTAGÉE, et se compare part contre part (budget saisi dans le projet, par rang d'OPE). L'import n'écrit pas ces budgets : Gamma
+        // les a saisis (1 000 € par rang), comme un utilisateur qui remplit sa fiche projet.
+        const budgets = { c2026_M10_Fonctionnement: 1000, c2026_M10_Fonctionnement_2: 1000, c2026_M10_Fonctionnement_3: 1000, c2026_M10_Fonctionnement_4: 1000 };
+        await loadPage({ Import_Financements: rows, Projets: PROJETS().map(item => (item.id === 3 ? Object.assign({}, item, budgets) : item)), Lignes_OPE: LIGNES().map(line => Object.assign({}, line, { Montant_attribue: 100000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })) }, { embed: true, schema: true });
         toStructureOpen();
         click(srow('projet beta'));
         await embedded('projet beta');
@@ -2894,7 +2924,7 @@
 
     describe('page', function () {
       const CAPTION = () => { const row = byId('cg-stbl').querySelector(`[data-cg-srow="${KEPT_EXPORT.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()}"]`) || Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).find(item => /Chargés de projets/.test(item.textContent)); return row; };
-      const keepButtons = () => Array.from(byId('cg-root').querySelectorAll('[data-cg-fix]')).filter(button => /^Garder/.test(norm(button.textContent)));
+      const keepButtons = () => Array.from(byId('cg-root').querySelectorAll('[data-cg-fix]')).filter(button => /^Garder «/.test(norm(button.textContent))); // « Garder « acronyme » » ; « Garder celui de Grist » règle un autre écart (le titre complet)
       it('le nom d\'UB Invest apparaît en petit, en gris, sous le nom de Grist d\'un acronyme gardé (jamais de pastille ni d\'orange) ; la ligne ne grandit pas pour les autres projets', async function () {
         await loadPage(tablesOf(KEPT_EXPORT), { schema: true });
         toStructureOpen();

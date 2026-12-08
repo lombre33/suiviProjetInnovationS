@@ -41,6 +41,7 @@
     window.__mockSetTable('Projets', columnar([{ id: 90, Acronyme: 'ZZ', Projet: 'Un autre projet', Programme: 1, Ligne_OPE: ['L'], Type_projet: 'Projet' }]));
     window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: 'AUTRE', installe_chez: 1, Type_ligne_OPE: 'Projet' }]));
     window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES));
+    window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // ces tests portent sur le tri et les filtres de COLONNES : le financeur du sous-header ne doit rien masquer
     P().resetState();
     await P().open();
   }

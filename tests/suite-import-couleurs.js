@@ -48,6 +48,7 @@
     window.__mockSetTable('Instances', columnar([{ id: 1, Instances: 'CTO FARE' }]));
     window.__mockSetTable('Suivi_Instance', columnar([{ id: 1, Instance: 1, Numero: '12', date: UTC(2025, 11, 18), Nom: 'CTO FARE#12 - 2025-11-18' }]));
     try { localStorage.removeItem(KEY); if (columns) localStorage.setItem(KEY, JSON.stringify(columns)); } catch (err) { /* sans copie locale */ }
+    window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // le jeu d'essai mêle InnovationS, IDEX et MESRI : le filtre Financeur du sous-header (InnovationS par défaut) ne doit rien masquer
     P().resetState({ keepColumns: !!columns });
     await P().open();
     const all = document.querySelector('[data-ih-filter="all"]'); if (all) all.click();

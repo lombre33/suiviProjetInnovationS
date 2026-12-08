@@ -288,7 +288,11 @@
       return total;
     };
     nodes.forEach(node => node.opes.forEach(ope => {
-      ope.sharedN = ope.state === 'ok' && ope.grist ? Math.max(ope.others.length + 1, ope.grist.holderRefs.length) : 1;
+      // Les projets d'une même famille (le projet et ses lignes rattachées : prolongation, réattribution) ne sont qu'UN dossier : une OPE portée par la mère et sa fille n'est pas « partagée » pour autant.
+      const familyIds = new Set(node.family.map(member => Number(member.id)));
+      const holdersOutside = ope.state === 'ok' && ope.grist ? ope.grist.holderRefs.filter(ref => !familyIds.has(Number(ref.id))).length : 0;
+      const holderProjects = ope.state === 'ok' && ope.grist ? holdersOutside + (holdersOutside < ope.grist.holderRefs.length ? 1 : 0) : 0;
+      ope.sharedN = ope.state === 'ok' && ope.grist ? Math.max(ope.others.length + 1, holderProjects) : 1;
       ope.part = null; ope.holderShares = [];
       if (ope.sharedN < 2 || !ope.grist) return;
       // La part de ce dossier côté Grist : celle des projets de sa famille (le projet et ses lignes rattachées) qui portent la ligne.
@@ -493,7 +497,7 @@
       const sharedLines = [];
       let att = 0, undetermined = false;
       Array.from(new Map(members.flatMap(id => codesOf(id)).map(item => [item.ligneId, item])).values()).forEach(item => {
-        const holders = ctx.projectsByLigne.get(item.ligneId) || [];
+        const holders = (ctx.projectsByLigne.get(item.ligneId) || []).filter(id => !members.includes(id)).concat(members.some(id => holdsLigne(id, item.ligneId)) ? [project.id] : []); // la famille compte pour un seul projet
         if (holders.length < 2) { att += item.att; return; }
         const shares = members.filter(id => holdsLigne(id, item.ligneId)).map(id => typedShareOf(id, item.ligneId));
         sharedLines.push({ code: item.code, ligneId: item.ligneId, n: holders.length });
