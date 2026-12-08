@@ -109,6 +109,8 @@ Le **parcours** (`tests/run-parcours.js`, ≈ 5 min) complète la suite : pour c
 (`tests/parcours/data.js` : noms de 150 caractères, références cassées, cellules en erreur, document vide…), applique les contrôles génériques de
 `tests/parcours/audit-dom.js` (texte « undefined/NaN », débordement, texte coupé sans `title`, bouton grisé sans explication, couleur hors code orange/bleu/gris,
 id en double…), puis clique chaque bouton, onglet et ligne cliquable à la souris, referme tout à Échap, annule tout à Ctrl+Z et compare les tables.
+Il vérifie aussi la règle du **clic molette / Ctrl+clic** : chaque onglet, sous-onglet ou entrée de navigation affiché s'ouvre dans un nouvel onglet sans rien changer ici,
+et, en profil « realiste », une entrée de chaque sorte est suivie jusqu'au nouvel onglet (même page, même onglet) ; `tests/suite-new-tab-balayage.js` fait la même chose sur le code.
 Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
 
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions

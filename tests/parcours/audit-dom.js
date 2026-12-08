@@ -10,6 +10,8 @@
  *   id         : aucun identifiant en double dans la page ;
  *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ;
  *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
+ *   nouvel-onglet : toute entrée de navigation visible (onglet de la barre, entrée du sous-header, onglet ou vue d'une page) est inscrite au registre de js/core/new-tab.js,
+ *                donc s'ouvre dans un nouvel onglet au clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : voir __navControls() plus bas ;
  *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
  */
 (function () {
@@ -138,6 +140,39 @@
       });
     }
     return problems;
+  };
+
+  // Entrées de navigation affichées : tout ce qui change de page ou d'onglet. Repérées par ce qu'elles SONT, pas par le registre qu'elles devraient
+  // figurer dans : barre (.nav-btn), sous-header (data-subnav), role="tab", une classe « …-tab », un attribut data-…-tab / data-…-view. Hors
+  // fenêtres (fiche projet, diagnostic, aide : une fenêtre n'est pas une page). `registered` = js/core/new-tab.js sait où mène l'élément.
+  window.__navControls = function () {
+    const NT = window.NewTab;
+    const windows = (NT && NT.WINDOW_SELECTOR) || '.cp-modal, [role=dialog]';
+    const isTab = el => {
+      if (el.matches('.nav-btn[data-view], [data-subnav], [role="tab"]')) return true;
+      if ((el.getAttribute('class') || '').split(/\s+/).some(c => /(^|-)tab$/.test(c))) return true;
+      // data-…-tab : un onglet ; data-…-view : un onglet seulement s'il marque l'élément en cours (aria-selected / aria-pressed) — « data-access-view » de la pastille ⚠ nomme une page, ne la change pas.
+      const marked = el.hasAttribute('aria-selected') || el.hasAttribute('aria-pressed');
+      return Array.from(el.attributes).some(a => /^data-.+-tab$/.test(a.name) || (marked && /^data-.+-view$/.test(a.name)));
+    };
+    document.querySelectorAll('[data-nt]').forEach(el => el.removeAttribute('data-nt'));
+    const out = [];
+    document.querySelectorAll('button, a, [role="tab"], [data-subnav], .nav-btn, [class*="tab"], [class*="-tab"]').forEach(el => {
+      if (!visible(el) || el.closest(windows) || (el.getAttribute('aria-disabled') === 'true' && el.tagName === 'SPAN') || !isTab(el)) return;
+      const target = NT && NT.targetOf ? NT.targetOf(el) : null;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return;
+      el.setAttribute('data-nt', String(out.length));
+      out.push({ n: out.length, label: describe(el), registered: !!target, target, global: el.matches('.nav-btn[data-view]'),
+        current: el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-current') === 'page' || /(^|[\s-])(on|active)(\s|$)/.test(el.getAttribute('class') || '') });
+    });
+    return out;
+  };
+  // Ce qui se voit d'un onglet à l'autre : la page affichée, l'onglet de la barre allumé, tous les marquages aria-… — inchangé après un Ctrl+clic.
+  window.__navState = function () {
+    const view = document.querySelector('.view:not(.hidden)');
+    const marks = Array.from(document.querySelectorAll('[aria-selected], [aria-pressed], [aria-current]')).map(el => [el.getAttribute('aria-selected'), el.getAttribute('aria-pressed'), el.getAttribute('aria-current')].join('.')).join('|');
+    return JSON.stringify([view ? view.id : '', (document.querySelector('.nav-btn.active') || {}).id || '', marks]);
   };
 
   // Éléments à cliquer : tout ce qui se clique (boutons, onglets, résumés, lignes de tableau marquées), marqués d'un numéro pour que Playwright les retrouve.

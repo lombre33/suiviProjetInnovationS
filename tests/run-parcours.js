@@ -6,7 +6,10 @@
  *      sans explication, id en double, HTML injecté…) ;
  *   2. clique chaque bouton / onglet / ligne cliquable (deux de chaque sorte), pour de vrai, à la souris : un clic recouvert par un autre élément échoue, une
  *      exception du widget est une erreur, et l'écran obtenu après le clic repasse les mêmes contrôles ;
- *   3. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
+ *   3. clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : chaque onglet, sous-onglet ou entrée de navigation AFFICHÉ (repéré par ce qu'il est : barre,
+ *      sous-header, role="tab", classe « …-tab », attribut data-…-tab / -view) doit s'ouvrir dans un nouvel onglet sans rien changer ici ; en profil « realiste »,
+ *      une entrée de chaque sorte est suivie jusqu'au NOUVEL onglet, qui doit afficher la même page et le même onglet (kind « nouvel-onglet ») ;
+ *   4. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
  *
  * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--verbose]
  * Code de sortie 1 s'il reste un problème. Playwright est résolu comme dans tests/run-headless.js. Polices : comme la CI, lancer avec
@@ -97,6 +100,96 @@ async function main() {
       step = { page: pageName, label };
       const problems = await page.evaluate(colors => window.__auditDom({ allowedColors: colors ? [] : null, allowedSelector: '.is-ok, .is-full, .is-ready, .db-saved', allowedAlerts: '.cp-error' }), pageName.startsWith('Finance')).catch(err => [{ kind: 'audit', where: 'audit', detail: String(err.message).slice(0, 120) }]);
       problems.forEach(problem => note(profile, pageName, label, problem));
+      // Toute entrée de navigation affichée doit être inscrite au registre du clic molette (js/core/new-tab.js) : un onglet neuf non inscrit échoue ici.
+      const unregistered = await page.evaluate(() => window.__navControls().filter(control => !control.registered).map(control => control.label)).catch(() => []);
+      unregistered.forEach(labelOf => note(profile, pageName, label, { kind: 'nouvel-onglet', where: labelOf.replace(/ « .*$/, ''), sample: labelOf, detail: 'entrée de navigation absente du registre : le clic molette / Ctrl+clic ne l\'ouvre pas dans un nouvel onglet (inscrire son attribut data-… dans NavHistory.TAB_GROUPS ou NewTab.EXTRA_TABS)' }));
+    };
+
+    // --- Clic molette / Ctrl+clic sur chaque entrée de navigation de l'écran ---
+    const baseUrl = `http://127.0.0.1:${PORT}/index.html`;
+    const armNewTab = () => page.evaluate(base => {
+      window.__ntOpened = [];
+      window.open = function () { window.__ntOpened.push(Array.from(arguments)); return null; };                // aucun vrai onglet : l'appel est noté
+      window.NewTab.config.ackTimeoutMs = 3600000;                                                              // pas de message « le nouvel onglet n'a pas répondu » en plein parcours
+      window.NewTab.setEnvironment({ referrer: base, ancestorOrigin: new URL(base).origin, widgetUrl: base });
+    }, baseUrl);
+    const resetRequests = () => page.evaluate(() => { window.__ntOpened.length = 0; localStorage.removeItem(window.NewTab._internals.REQUEST_KEY); });
+    const doneRoundTrips = new Set();
+    let globalBarTested = false;
+    // Le nouvel onglet doit afficher la page demandée, sous-page comprise, et avoir choisi l'onglet demandé.
+    const landedOk = ({ view, tabs }) => {
+      if (!(window.SuiviApp && window.SuiviApp.isDataComplete && window.SuiviApp.isDataComplete())) return false;
+      const shown = document.querySelector('.view:not(.hidden)');
+      if (!shown || shown.id !== view) return false;
+      const current = el => el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-current') === 'page' || /(^|[\s-])(on|active)(\s|$)/.test(el.getAttribute('class') || '');
+      return Object.entries(tabs).every(([attr, value]) => Array.from(document.querySelectorAll(`#${view} [${attr}="${CSS.escape(value)}"]`)).some(current));
+    };
+    const roundTrip = async (control, pageName) => {
+      step = { page: pageName, label: 'nouvel onglet : ' + control.label };
+      await resetRequests();
+      try { await page.click(`[data-nt="${control.n}"]`, { modifiers: ['Control'], timeout: 1500, noWaitAfter: true }); } catch (err) { return; }
+      await page.waitForFunction(() => window.__ntOpened.length === 1, null, { timeout: 1500 }).catch(() => {});
+      const url = await page.evaluate(() => (window.__ntOpened[0] || [])[0] || '');
+      if (!url) return;                                                                                            // déjà signalé par newTabSweep
+      const tab = await context.newPage();
+      tab.setDefaultTimeout(4000);
+      tab.on('pageerror', err => note(profile, pageName, step.label, { kind: 'exception', where: 'nouvel onglet', detail: String(err.message).slice(0, 200) }));
+      try {
+        await tab.goto(url, { waitUntil: 'load' });
+        const landed = await tab.waitForFunction(landedOk, control.target, { timeout: 15000, polling: 200 }).then(() => true).catch(() => false);
+        if (!landed) {
+          const seen = await tab.evaluate(() => { const v = document.querySelector('.view:not(.hidden)'); return v ? v.id : '(aucune page)'; }).catch(() => '?');
+          note(profile, pageName, step.label, { kind: 'nouvel-onglet', where: control.label.replace(/ « .*$/, ''), sample: control.label, detail: `le nouvel onglet n'affiche pas ${control.target.view} ${JSON.stringify(control.target.tabs)} : il affiche ${seen}` });
+        }
+      } finally { await tab.close().catch(() => {}); }
+    };
+    const newTabSweep = async pageName => {
+      step = { page: pageName, label: 'Ctrl+clic sur les entrées de navigation' };
+      await armNewTab();
+      const controls = await page.evaluate(() => window.__navControls());
+      const seen = new Set(); let tested = 0, middleDone = false;
+      for (const control of controls) {
+        if (!control.registered || (control.global && globalBarTested)) continue;                               // non inscrite : signalée par audit() ; la barre est la même partout
+        const key = JSON.stringify(control.target);
+        if (seen.has(key) || tested >= 60) continue;
+        seen.add(key); tested++;
+        step = { page: pageName, label: 'Ctrl+clic sur ' + control.label };
+        const before = await page.evaluate(() => window.__navState());
+        await resetRequests();
+        const gesture = !middleDone && !control.global ? { button: 'middle' } : { modifiers: ['Control'] };
+        if (gesture.button) middleDone = true;
+        try { await page.click(`[data-nt="${control.n}"]`, Object.assign({ timeout: 1500, noWaitAfter: true }, gesture)); }
+        catch (err) {
+          if (/intercepts pointer events/.test(String(err.message))) note(profile, pageName, step.label, { kind: 'clic-impossible', where: control.label, detail: (String(err.message).split('\n').find(line => /intercepts pointer events/.test(line)) || 'recouvert par un autre élément').trim().slice(0, 300) });
+          continue;
+        }
+        await page.waitForFunction(() => window.__ntOpened.length > 0, null, { timeout: 1500 }).catch(() => {});
+        const after = await page.evaluate(() => ({ opened: window.__ntOpened.length, state: window.__navState(), requests: window.NewTab._internals.loadRequests(Date.now()).map(r => ({ view: r.view, tabs: r.tabs || {} })) }));
+        const how = gesture.button ? 'clic molette' : 'Ctrl+clic';
+        const fail = detail => note(profile, pageName, step.label, { kind: 'nouvel-onglet', where: control.label.replace(/ « .*$/, ''), sample: control.label, detail });
+        if (after.opened !== 1) fail(`${how} : ${after.opened} nouvel onglet ouvert au lieu d'un`);
+        else if (after.state !== before) fail(`${how} a changé la page ou l'onglet de CET onglet (il ne doit rien changer ici)`);
+        else if (JSON.stringify(after.requests) !== JSON.stringify([control.target])) fail(`${how} : la demande déposée est ${JSON.stringify(after.requests)} au lieu de ${JSON.stringify(control.target)}`);
+      }
+      if (controls.some(control => control.global)) globalBarTested = true;
+      await resetRequests();
+      if (VERBOSE) console.log(`  [${profile}] ${pageName} : ${controls.length} entrées de navigation repérées, ${tested} ouvertes au Ctrl+clic / clic molette, ${controls.filter(control => !control.registered).length} non inscrites`);
+      // Aller-retour complet, une entrée de chaque sorte (jeu « realiste » seulement : le chargement d'un nouvel onglet prend quelques secondes).
+      if (profile === 'realiste') {
+        const picked = new Map();
+        controls.filter(control => control.registered && !control.global).forEach(control => {
+          const key = control.target.view + '|' + Object.keys(control.target.tabs).join(',');
+          if (!picked.has(key) || (picked.get(key).current && !control.current)) picked.set(key, control);
+        });
+        for (const control of picked.values()) {
+          const key = JSON.stringify(control.target);
+          if (doneRoundTrips.has(key) || control.current) continue;
+          doneRoundTrips.add(key);
+          await roundTrip(control, pageName);
+          if (VERBOSE) console.log(`    nouvel onglet suivi jusqu'à l'arrivée : ${control.label}`);
+        }
+        await resetRequests();
+      }
     };
     // Les fenêtres ouvertes, la plus récente en dernier : `.cp-modal` (modales du widget) et tout `role=dialog` qui n'est pas dans l'une d'elles.
     const visibleModals = () => page.evaluate(() => Array.from(document.querySelectorAll('.cp-modal, [role=dialog]')).filter(el => el.getClientRects().length && !(el.matches('[role=dialog]') && el.closest('.cp-modal')))
@@ -165,6 +258,7 @@ async function main() {
       const shown = await page.evaluate(sel => { const el = document.querySelector(sel); return !!el && !el.classList.contains('hidden') && el.getClientRects().length > 0; }, target.root);
       if (!shown) { note(profile, target.name, 'ouverture', { kind: 'ouverture', where: target.name, detail: `${target.root} n'est pas affichée après l'ouverture` }); continue; }
       await audit('à l\'ouverture', target.name);
+      await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
 
       const before = await snapshot().catch(() => null);
       const done = new Set();
