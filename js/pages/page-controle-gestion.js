@@ -427,6 +427,14 @@
   const GLYPH = { ok: ['✓', 'is-ok', 'Identique de chaque côté'], diff: ['≠', 'is-warn', 'Écart'], miss: ['✕', 'is-bad', 'Manque dans le Dashboard'], extra: ['+', 'is-warn', 'Seulement dans le Dashboard'], ask: ['?', 'is-warn', 'À confirmer'], mute: ['·', 'is-mute', ''], cut: ['≈', 'is-mute', 'Nom coupé : l\'acronyme de Grist est le début du nom de l\'export'] };
   const glyph = (kind, title) => { const [mark, tone, hint] = GLYPH[kind]; return `<span class="cg-gl ${tone}" title="${esc(title || hint)}">${mark}</span>`; };
   const projectGlyph = node => (node.status === 'missing' || node.status === 'blocked' ? 'miss' : (node.status !== 'found' ? 'ask' : (node.gaps || node.titleGap ? 'diff' : (node.nameCut ? 'cut' : 'ok'))));
+  // Gravité d'un indicateur : le programme porte au moins celle du pire de ses projets (✓ et · = rien à signaler ; ? ≠ + = orange ; ✕ = manque).
+  const GLYPH_RANK = { ok: 0, mute: 0, cut: 0, ask: 1, diff: 1, extra: 1, miss: 2 };
+  function programmeGlyph(group, ownKind, ownHint) {
+    const worst = group.projects.reduce((rank, node) => Math.max(rank, GLYPH_RANK[projectGlyph(node)] || 0), 0);
+    if (worst <= (GLYPH_RANK[ownKind] || 0)) return { kind: ownKind, hint: ownHint };
+    const concerned = group.projects.filter(node => (GLYPH_RANK[projectGlyph(node)] || 0) > 0).length;
+    return { kind: worst >= 2 ? 'miss' : 'diff', hint: `${concerned > 1 ? `${concerned} projets ont` : '1 projet a'} un écart ou un point à régler : déplie le programme pour le voir` };
+  }
   const opeGlyph = ope => (ope.state === 'ok' ? (ope.amountGap || ope.lines.some(line => line.state === 'financeur') ? 'diff' : 'ok') : (ope.state === 'projet-absent' || ope.state === 'sans-numero' ? 'mute' : 'miss'));
   function sRowHtml(node) {
     const open = state.sOpen.has(node.key);
@@ -632,8 +640,11 @@
         + (spellingNode ? pillOf(SC().programmeGapView(spellingNode)) : '');
       const gristName = group.gristProgrammes.length ? esc(group.gristProgrammes.join(', ')) : '<span class="cg-none">—</span>';
       const same = !!group.name && !group.mismatch && group.gristProgrammes.length >= 1;
-      const glyphKind = !group.name ? 'mute' : (group.mismatch ? 'diff' : (same ? 'ok' : 'mute'));
-      const glyphHint = !group.name ? 'Pas de programme dans l\'export' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
+      const ownKind = !group.name ? 'mute' : (group.mismatch ? 'diff' : (same ? 'ok' : 'mute'));
+      const ownHint = !group.name ? 'Pas de programme dans l\'export' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
+      // Un parent n'est jamais plus rassurant que son pire enfant (Antoine, 08/12/2026 : « on a perdu le triangle à l'échelle d'un programme pour dire qu'il y a des soucis en dessous ») : le ✓ d'un programme
+      // dont un projet a un écart devient l'indicateur orange, avec le nombre de projets concernés au survol ; un clic sur la ligne déplie les projets.
+      const { kind: glyphKind, hint: glyphHint } = programmeGlyph(group, ownKind, ownHint);
       const pf = group.programmeFix;
       const fixCell = !pf ? '' : (pf.done ? `<span class="cg-fdone cg-pfd" title="${esc(pf.done)}">✓ Posé</span>${writeCta(findNode(structureModel(), pf.key), pf.key)}`
         : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join(''));
