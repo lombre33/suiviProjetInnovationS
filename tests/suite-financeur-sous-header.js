@@ -198,7 +198,8 @@
         assertDeepEqual(dossiers(), ['alpha'], 'Structure : InnovationS seul'); fin('idex'); open(); assertDeepEqual(dossiers(), ['beta'], 'Structure : Idex seul'); fin('both'); open(); assertDeepEqual(dossiers(), ['alpha', 'beta'], 'Structure : les deux');
         assertEqual(norm(byId('cg-ssum').textContent), '2 projets sur 2', 'le compteur suit le financeur');
         fin('idex');
-        assertEqual(norm(byId('cg-ssum').textContent), '1 projet sur 1', 'Structure : le compteur ne compte que le financeur choisi');
+        // Le compte est celui de l'EXPORT (jamais un dossier absorbé en silence, Antoine 08/12) : « 1 projet sur 2 » et le dossier de l'autre financeur est dit « non affiché », pas oublié.
+        assertEqual(norm(byId('cg-ssum').textContent), '1 projet sur 2 1 non affiché', 'Structure : le compteur dit le total de l\'export et le dossier masqué par le filtre');
       } finally { cleanUp(); }
     });
   });

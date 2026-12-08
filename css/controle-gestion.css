@@ -74,6 +74,9 @@
 .cg-tbhead { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; margin-bottom:8px; }
 .cg-tbhead .cg-h { margin:0; }
 .cg-sum { font-size:12.5px; color:var(--text-muted); }
+.cg-hidtag { display:inline-flex; align-items:center; height:22px; margin-left:8px; padding:0 10px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--warning); font:inherit; font-size:12px; font-weight:700; cursor:pointer; } /* dossiers de l'export non affichés : orange = souci, un clic mène à la liste */
+.cg-hidn { padding:0; border:0; background:transparent; color:var(--warning); font:inherit; font-weight:700; cursor:pointer; text-decoration:underline; } /* « 1 non affiché » dans la ligne d'un programme */
+.cg-hidtag:hover { filter:brightness(.97); }
 .cg-sum .cg-tag { margin-left:8px; } /* les puces d'anomalie de la légende, à côté du compte (« 29 projets sur 33 ») */
 .cg-reset { height:26px; padding:0 10px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); font:inherit; font-size:12px; font-weight:700; color:var(--accent-hover); cursor:pointer; }
 .cg-reset[hidden] { display:none; }
