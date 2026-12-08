@@ -59,13 +59,13 @@
       assertTrue(!!cardIn(columnSection('Conventions'), 'SIGNEX'), 'une convention encore en signature reste en Conventions');
     });
 
-    it('un Statut_Macro non reconnu va dans la voie « À classer » avec sa raison, jamais dans l\'une des cinq colonnes (08/12/2026 : plus aucun projet ne disparaît)', async function () {
+    it('un Statut_Macro non reconnu va dans la colonne « À classer » avec sa raison, jamais dans l\'une des cinq colonnes (08/12/2026 : plus aucun projet ne disparaît)', async function () {
       await loadFixtureState();
       ['Instruction', 'Notifications', 'Conventions', 'Installation des fonds', 'Projet en cours'].forEach(label => {
         assertFalse(!!cardIn(columnSection(label), 'INCONNUX'), `INCONNUX (statut totalement inconnu) ne doit pas être en ${label}`);
       });
       const card = cardIn(columnSection('À classer'), 'INCONNUX');
-      assertTrue(!!card, 'INCONNUX doit être dans la voie « À classer »');
+      assertTrue(!!card, 'INCONNUX doit être dans la colonne « À classer »');
       assertIncludes(card.querySelector('.project-substatus').textContent, 'Statut totalement inconnu', 'la raison dit le statut non reconnu');
     });
 

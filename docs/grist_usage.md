@@ -1860,8 +1860,8 @@ nouveaux ; le classement du Kanban compare le libellé sans son numéro.
 En revanche la formule Grist `Statut_Macro` (export `docs/grist_structure`) compare encore
 `rec.Conventions_statut` au littéral `"5) Convention signée de toutes les parties"` : tant
 qu'elle n'est pas mise à jour vers `"4) …"`, un projet à convention signée reçoit le
-libellé de convention comme `Statut_Macro` ; depuis le 08/12/2026 il n'« disparaît » plus : il tombe dans la voie « À classer »
-(voir la section « Kanban : la voie À classer » en bas de ce fichier). Action Grist (les
+libellé de convention comme `Statut_Macro` ; depuis le 08/12/2026 il n'« disparaît » plus : il tombe dans la colonne « À classer »
+(voir la section « Kanban : la colonne À classer » en bas de ce fichier). Action Grist (les
 formules ne sont jamais écrites par le widget), pas un changement de code. Les colonnes
 `next_step`, `Transmise_signee_au_porteur_le` et `Lien_convention` (page Administratif,
 onglet Conventions) ne figurent pas non plus dans l'export ; le widget déduit leur table
@@ -2153,15 +2153,16 @@ Maquettes interactives validées : `ui-ux/maquette-controle-gestion-chaine.html`
   l'ensemble des clés choisies (`state.filter`) et branche `data-cg-abtn / afilter / aun / aclear / aclose` ; la vue Structure le reprendra avec ses propres groupes (`popHtml({ groups, selected, shown, noun })`).
 - **Barre resserrée** (1 100 px, une seule ligne) : tant que la bascule Financeur reste dans la barre, la recherche a une largeur minimale de 96 px (`suite-subnav`) ; elle retrouvera 110 px quand le filtre Financeur unique passera au sous-header.
 
-## Kanban : la voie « À classer » et la table Notifications supprimée (08/12/2026)
+## Kanban : la colonne « À classer » et la table Notifications supprimée (08/12/2026)
 
 **Cause.** `Projets.Statut_Macro` est une formule qui lisait `Notifications.lookupRecords(Projet=rec.id)`. La table `Notifications` supprimée,
 Grist met chaque cellule en erreur (`NameError`) : l'ancien classement ne reconnaissait plus aucun statut, et le projet n'était dans aucune colonne.
 
 **Règle.** Un projet n'est jamais perdu : `CoreKanbanStatus.classify(projet, ctx)` (`js/core/kanban-status.js`, logique pure) le place dans une des cinq colonnes,
-sinon dans la voie « À classer » (pleine largeur, sous les colonnes, visible tant qu'elle n'est pas vide). Chaque carte y dit sa raison :
+sinon dans la colonne « À classer », la **première à gauche, comme un backlog** (Antoine, 08/12) ; elle n'existe que tant qu'elle n'est pas vide, et la grille passe alors
+à 3 colonnes par rangée (elle ouvre la première). Chaque carte y dit sa raison :
 `Table Notifications absente`, `Formule en erreur (NameError)`, `Statut masqué (accès)`, `Colonne absente`, `Statut vide`, `Statut « X » inconnu`.
-La tête de la voie résume par cause (pastilles) et propose deux boutons : « Formule Grist » (fenêtre avec la formule à coller, copiable, rien n'est écrit dans Grist)
+Sous son titre, la colonne résume par cause (pastilles) et propose deux boutons : « Formule Grist » (fenêtre avec la formule à coller, copiable, rien n'est écrit dans Grist)
 et « Droits d'accès » (quand la cause est l'accès). Test général : « chaque projet apparaît exactement une fois » (`tests/suite-kanban-a-classer.js`), plus l'invariant
 `projet-perdu` du parcours (profil `sans-notifications`).
 
