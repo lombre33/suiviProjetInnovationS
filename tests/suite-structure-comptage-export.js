@@ -84,7 +84,7 @@
       assertEqual(bare.imp.status, 'bare', 'il n\'est pas dans le tableau d\'import : jamais « prêt à écrire »');
       assertEqual(bare.status, 'missing', 'son nom est CONTENU dans celui du premier dossier (déjà pris) : il n\'est jamais rapproché de force de ce projet');
       assertEqual(bare.project, null);
-      assertDeepEqual(bare.fixes.map(fix => [fix.gap, fix.tone, fix.acts.length]), [['projet', 'manual', 0]], 'sa seule anomalie (absent du Dashboard) se règle à la main, dite en toutes lettres : l\'import ne le traite pas');
+      assertDeepEqual(bare.fixes.map(fix => [fix.gap, fix.tone, fix.acts.map(act => act.act).join('+')]), [['projet', 'choice', 'create-project']], 'sa seule anomalie (absent du Dashboard) a un bouton qui agit (« Créer le projet », fenêtre préremplie) : l\'import ne le traite pas, donc jamais « à la main »');
       assertTrue(group.projects.filter(node => node !== bare).every(node => !node.bare), 'les autres ne sont pas touchés');
       // Son nom (« … . ») est CONTENU dans celui d'un autre dossier : aucun regroupement.
       assertTrue(group.projects.some(node => node.name === P1) && group.projects.some(node => node.name === P2), 'les deux noms, côte à côte');
@@ -156,17 +156,19 @@
       assertTrue(!!detail, 'le détail s\'ouvre');
       assertIncludes(text(detail.textContent), 'Hors import');
       assertIncludes(text(detail.textContent), 'aucun N° OPE');
-      assertEqual(detail.querySelectorAll('[data-cg-sembed], [data-cg-simport], [data-cg-fix], [data-cg-write]').length, 0, 'aucun bouton qui mènerait à une ligne d\'import qui n\'existe pas');
+      assertEqual(detail.querySelectorAll('[data-cg-sembed], [data-cg-simport], [data-cg-write]').length, 0, 'aucun bouton qui mènerait à une ligne d\'import qui n\'existe pas');
       assertIncludes(text(detail.textContent), 'Projet absent de Grist', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
-      assertIncludes(text(detail.textContent), 'Créer le projet dans Grist', 'ce qu\'il y a à faire est dit');
-      assertFalse(/À la main|Choix à faire/.test(text(detail.textContent)), 'plus de pastille « À la main » : le correctif est dit en toutes lettres');
+      assertIncludes(text(detail.textContent), 'Créer dans Grist', 'ce qu\'il y a à faire est un bouton');
+      assertFalse(/À la main|Choix à faire/.test(text(detail.textContent)), 'jamais « à la main » (Antoine, 08/12/2026) : un bouton agit');
+      const create = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(button => /Créer dans Grist/.test(button.textContent));
+      assertTrue(!!create, 'le bouton « Créer dans Grist : … » est là : ' + text(detail.textContent).slice(0, 300));
       K().unloadPage();
     });
 
     it('un dossier masqué par le filtre Financeur : « 1 non affiché » sur le programme, dans la légende et en bas de page avec sa raison ; « Les deux financeurs » le montre', async function () {
       const tables = accTables();
       tables.Import_Financements = accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC })]);
-      await K().loadPage(tables);
+      await K().loadPage(tables, { fin: 'inn' });
       K().toStructureOpen();
       assertIncludes(text(groupRow().textContent), '4 projets', 'quatre affichés');
       assertIncludes(text(groupRow().textContent), '1 non affiché', 'et le cinquième est dit sur la ligne du programme');

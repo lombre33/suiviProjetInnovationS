@@ -2197,6 +2197,15 @@
     return dated.sort((a, b) => b.date - a.date)[0].row;
   }
 
+  // Création préremplie (Contrôle de gestion, 08/12/2026, Antoine : « « Créer le projet » : un bouton, pas « à la main » ») : titre complet, acronyme, programme et ligne OPE de l'export ; le reste garde ses
+  // valeurs par défaut. Rien n'est écrit tant que « Créer le projet » n'est pas cliqué ; les champs restent modifiables.
+  function applyPrefill(m, pre) {
+    const set = (id, value) => { const el = m.querySelector('#' + id); if (el && value != null && String(value) !== '') el.value = String(value); };
+    set('cp-Projet', pre.titre);
+    set('cp-Acronyme', pre.acronyme);
+    if (pre.programmeId) setRef(m._refs.programme, pre.programmeId, 'Programmes', ['Programme']);
+    if (pre.ligneId && m._refs.Ligne_OPE) setRef(m._refs.Ligne_OPE, pre.ligneId, 'Lignes_OPE', ['N_OPE']);
+  }
   global.ProjectModal = {
     // Séance de Suivi_Instance de type CTO Innovation / CTO FARE : même règle que le pré-remplissage ci-dessus,
     // réutilisée par le filtre Instance du Kanban (prochain / dernier CTO épinglés, 24/11/2026).
@@ -2228,6 +2237,7 @@
       } else {
         renderMissingBanner(m, m._refs);
       }
+      if (!record && options && options.prefill) applyPrefill(m, options.prefill);
       m._refreshHomonyms();
       m.classList.remove('cp-hidden');
       m._setActiveTab(options && TABS.some(t => t.key === options.tab) ? options.tab : 'general');

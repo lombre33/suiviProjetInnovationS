@@ -202,6 +202,8 @@ async function main() {
   await loadScript('suite-dashboard-decisions-alerte.js');
   await loadScript('suite-structure-compare.js');
   await loadScript('suite-controle-ecrire-bout-en-bout.js');
+  await loadScript('suite-controle-jamais-a-la-main.js');
+  await loadScript('suite-filtres-partout.js');
   await loadScript('suite-libelles-clairs.js');
   await loadScript('suite-structure-comptage-export.js');
   await loadScript('suite-import-noms-jamais-tronques.js');

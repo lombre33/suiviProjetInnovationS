@@ -36,6 +36,9 @@
     rows: ROWS(), lots: [], projets: PROJETS(), lignes: LIGNES(), programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }],
     structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], grandsProgrammes: [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }], now: Date.UTC(2026, 11, 4)
   }, extra);
+  // Les écarts de montant portent aussi ce qu'il faut aux boutons (ligneId, « Prendre UB Invest ») : ces tests ne comparent que les champs du constat.
+  const GAP_FACTS = ['code', 'g', 'e', 'part', 'others', 'byPart', 'shared', 'sharedN', 'total', 'ligneTotal'];
+  const factsOf = gap => GAP_FACTS.reduce((out, key) => (key in gap ? Object.assign(out, { [key]: gap[key] }) : out), {});
   const nodeOf = (model, name) => model.programmes.flatMap(group => group.projects).find(node => node.name === name);
   const opeOf = (node, code) => node.opes.find(ope => ope.code === code);
   // Gamma cite une OPE que Grist porte chez Projet Orphelin, déjà rattaché à un autre projet (« rattachée ailleurs », donc pas à rattacher à Gamma) : « N° OPE déjà utilisé ».
@@ -167,7 +170,7 @@
       assertDeepEqual(beta.extraOpes.map(item => [item.code, item.att, item.bailleurs]), [['OPE-BETA-X', 5000, ['InnovationS']]], 'l\'OPE en trop garde son attribué et son bailleur');
     });
 
-    it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), « manual » (à la main dans Grist)', function () {
+    it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), plus aucun « manual » : un bouton agit toujours', function () {
       const model = S().compute(input());
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
       assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
@@ -178,14 +181,14 @@
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
       assertEqual(epsilon[1].acts[0].label, 'Créer dans Grist : Programmation inconnue');
-      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, manual: 0, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
+      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
       const clean = S().compute(input({ rows: [exp(5, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] }));
       assertDeepEqual(nodeOf(clean, 'Projet Gamma').fixes, []);
-      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, manual: 0, done: 0 });
+      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, done: 0 });
       const dup = S().compute(input({ projets: PROJETS().concat([proj(9, 'Projet Epsilon', { Programme: 1 }), proj(10, 'Projet Epsilon', { Programme: 1 })]), rows: [exp(9, 'Projet Epsilon', 'OPE-NEW', 'InnovationS')] }));
       const node = nodeOf(dup, 'Projet Epsilon');
       assertEqual(node.status, 'ambiguous');
@@ -362,11 +365,11 @@
       assertDeepEqual([create.tone, create.acts[0].act, create.acts[0].now, create.acts[0].immediate, create.acts[0].exportName], ['choice', 'create-programme', 'create', true, 'Programmation inconnue']);
       const drop = nodeOf(model, 'Projet Beta').fixes.find(item => item.gap === 'financeur');
       assertDeepEqual([drop.tone, drop.acts[0].label, drop.acts[0].now, drop.acts[0].ligneId, drop.acts[0].removeIds], ['choice', 'Prendre UB Invest : retirer IdEx', 'bailleur', 2, [2]]);
-      assertEqual(model.counts.fixes.manual, 0);
-      // Colonnes en formule : le widget n'y écrit pas, à la main avec la raison dite.
+      assertEqual(model.counts.fixes.manual, undefined, 'plus de compteur « à la main »');
+      // Colonnes en formule : le widget n'y écrit pas ; la raison est dite ET un bouton agit (08/12/2026, Antoine : « « à la main », c'est si dur à identifier partout et à corriger ? ») : ici le dossier s'ouvre dans l'import.
       const blocked = S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' }));
       const manual = nodeOf(blocked, 'Projet Epsilon').fixes.find(item => item.gap === 'programme');
-      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0]);
+      assertDeepEqual([manual.tone, manual.acts.map(act => act.act)], ['choice', ['open-import']]);
       assertIncludes(manual.how, 'formule');
     });
 
@@ -433,9 +436,9 @@
       assertIncludes(fixOf(kept, 'Projet Beta', 'extra', 'OPE-BETA-X').done, 'confirmée dans ce projet');
       const blocked = S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' }));
       const manual = fixOf(blocked, 'Projet Beta', 'extra', 'OPE-BETA-X');
-      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0], 'la colonne de Projets est une formule : rien ne peut s\'écrire, le correctif le dit');
+      assertDeepEqual([manual.tone, manual.acts.map(act => act.act)], ['choice', ['open-project']], 'la colonne de Projets est une formule : rien ne peut s\'écrire, le correctif le dit ET le bouton ouvre la fiche du projet');
       assertIncludes(manual.how, 'Ligne_OPE_2');
-      assertEqual(S().compute(input({ isFormula: () => false })).counts.fixes.manual, before.counts.fixes.manual, 'sans formule, rien ne passe « à la main » de plus');
+      assertEqual(Object.keys(S().compute(input({ isFormula: () => false })).counts.fixes).join(','), 'auto,choice,done', 'plus de compteur « à la main »');
     });
 
     // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
@@ -483,7 +486,7 @@
           const fixes = node.fixes.filter(fix => fix.gap === 'programme');
           assertEqual(fixes.length, 1, `${node.name} : un correctif de programme`);
           assertTrue(!!fixes[0].label && !!fixes[0].how, `${node.name} : le correctif dit quoi faire`);
-          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'manual' || fixes[0].tone === 'done', `${node.name} : un bouton, ou le geste à la main quand rien n'est possible`);
+          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'done', `${node.name} : toujours un bouton qui agit`);
         });
         if (!group.mismatch) assertEqual(gapped.length, 0, `programme « ${group.name} » sans écart : aucun dossier en écart de programme`);
       });
@@ -682,8 +685,8 @@
         });
       });
       // Antoine, 08/12 : « le nom a l'air le même, il a été tronqué par le widget lui-même » : l'import coupait l'acronyme à 40 caractères. Ce n'est pas un écart de nom (jamais « Acronyme différent »), ni un ✓ :
-      // un nom coupé se dit (« Nom coupé », gris) et propose de rétablir le nom complet. Les trois copies de 40 caractères d'hier (_DIPLOMES, _PORTRAIT, _RENCONTRE) sont exactement ce cas.
-      it('un acronyme coupé à 40 caractères par l\'import (début du nom de l\'export) : ni « Acronyme différent » ni conforme ; « Nom coupé » avec le nom complet à rétablir', function () {
+      // un nom coupé se dit (« Acronyme coupé », gris) et propose de rétablir le nom complet. Les trois copies de 40 caractères d'hier (_DIPLOMES, _PORTRAIT, _RENCONTRE) sont exactement ce cas.
+      it('un acronyme coupé à 40 caractères par l\'import (début du nom de l\'export) : ni « Acronyme différent » ni conforme ; « Acronyme coupé » avec le nom complet à rétablir', function () {
         const FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL);
         assertTrue(CUT.length === 40 || CUT.length === 39, 'le cas : un acronyme de 40 caractères (' + CUT.length + ')');
         const node = S().compute(input({ projets: [proj(1, CUT, { Projet: FULL, Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-EV')], rows: [exp(1, FULL, 'OPE-EV', 'InnovationS')] })).programmes.flatMap(group => group.projects)[0];
@@ -716,8 +719,8 @@
       it('le montant n\'est pas celui d\'UB Invest (4 397 contre 555) : écart de montant sur l\'OPE, jamais conforme', function () {
         const model = single('Science et formation', 4397, 555), node = sole(model);
         assertEqual(node.nameGap, null, 'le nom est le même');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }]);
-        assertDeepEqual(opeOf(node, 'OPE-SEF').amountGap, { g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
+        assertDeepEqual(node.amountGaps.map(factsOf), [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }]);
+        assertDeepEqual(factsOf(opeOf(node, 'OPE-SEF').amountGap), { g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
         assertTrue(!conforme(node) && node.gaps >= 1);
         assertTrue(node.flags.has('valeurs') && model.counts.byFilter.valeurs === 1, 'filtre et compteur');
         assertTrue(node.fixes.some(fix => fix.gap === 'montant' && fix.code === 'OPE-SEF'), 'le correctif nomme l\'OPE');
@@ -764,7 +767,7 @@
       });
       it('OPE partagée dont la part du projet n\'est pas celle d\'UB Invest (12 000 saisis dans Grist contre 14 000) : écart, jamais conforme, la part des deux côtés et le nombre de projets qui partagent', function () {
         const model = sharedModel(12000, 8000, 8000), node = nodeOf(model, 'Science et formation');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-PART', g: 12000, e: 14000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], byPart: true, shared: true, sharedN: 2, total: 22000, ligneTotal: 22000 }]);
+        assertDeepEqual(node.amountGaps.map(factsOf), [{ code: 'OPE-PART', g: 12000, e: 14000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], byPart: true, shared: true, sharedN: 2, total: 22000, ligneTotal: 22000 }]);
         assertTrue(!conforme(node) && node.flags.has('valeurs'));
         assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier, lui, concorde : le même écart ne se répète pas chez lui');
       });
@@ -960,7 +963,11 @@
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
     try { localStorage.removeItem(window.ImportWaitingLogic ? 'suiviProjetInnovationS:importBrouillon' : ''); } catch (err) { /* stockage bloqué */ }
     P().resetState(); P().resetPrefsRow(); CG().resetState();
-    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage) ; par défaut InnovationS, comme en vrai
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
+    // Financeur : « Les deux » par défaut pour ces tests (ils éprouvent la COMPARAISON, pas le filtre : le jeu de base mêle des lignes InnovationS et IdEx) ; `options.fin` = 'inn' | 'idex' pour éprouver le filtre
+    // (08/12/2026 : sous InnovationS, une ligne IdEx n'est ni affichée ni comptée). Les tests du filtre vivent dans « le filtre Financeur vaut ligne par ligne ».
+    const finChoice = (options && options.fin) || 'both';
+    P().state.innovations = finChoice !== 'idex'; P().state.idex = finChoice !== 'inn';
     CG().state.sAuto = !!(options && options.embed);
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
@@ -973,6 +980,8 @@
   // Les programmes sont repliés à l'ouverture (07/12/2026) : les tests qui lisent les projets les déplient d'abord (« Tout déplier »).
   const toStructureOpen = () => { toStructure(); const all = byId('cg-spall'); if (all && /déplier/.test(all.textContent)) click(all); };
   const pgRows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog'));
+  // Les projets (tbody.cg-st) d'un programme : les corps qui suivent sa ligne jusqu'au programme suivant.
+  const programmeKids = progRow => { const kids = []; let next = progRow.closest('tbody.cg-pg').nextElementSibling; while (next && !next.classList.contains('cg-pg')) { if (next.classList.contains('cg-st')) kids.push(next); next = next.nextElementSibling; } return kids; };
   const pgOf = name => pgRows().find(row => row.getAttribute('data-cg-spg') === name);
   const srows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).map(row => row.getAttribute('data-cg-srow'));
   // Les anomalies de la vue Structure sont les cases du panneau « Anomalies » (le bouton de la barre l'ouvre) : le helper l'ouvre au besoin.
@@ -1043,7 +1052,7 @@
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent de Grist'), true);
       const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
-      assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
+      assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '≠', 'même programme de chaque côté, mais un projet dessous (Gamma) a un écart : un programme n\'est jamais plus rassurant que son pire projet');
       assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Programme inconnu');
       assertEqual(progs[2][0], 'SAT', 'la ligne du programme porte le nom du programme de Grist, pas celui du projet de Beta (FARE)'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
       unloadPage();
@@ -1308,7 +1317,7 @@
       const writes = window.__TEST_CALLS__.length;
       try {
         click(button);
-        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après le renommage', 6000);
+        await waitFor(() => !!pgOf('Fare') && !pgOf('Fare').querySelector('.cg-pill.is-w'), 'comparaison recalculée après le renommage (plus de pastille « Écriture différente » sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       const dataWrites = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call)));
       const updates = dataWrites.filter(call => !/Import_Journal|Import_Lots/.test(JSON.stringify(call)));
@@ -1335,7 +1344,7 @@
       window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
       try {
         click(button);
-        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée', 6000);
+        await waitFor(() => !!pgOf('Fare') && !pgOf('Fare').querySelector('.cg-pill.is-w'), 'comparaison recalculée (plus de pastille « Écriture différente » sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       assertEqual(pgOf('Fare').querySelector('button.cg-act'), null);
       unloadPage();
@@ -1369,7 +1378,7 @@
       const writes = window.__TEST_CALLS__.length;
       try {
         click(Array.from(pgOf('SPARK').querySelectorAll('button.cg-act')).find(button => /Garder/.test(button.textContent)));
-        await waitFor(() => !!pgOf('SPARK') && norm(pgOf('SPARK').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après la correspondance retenue', 6000);
+        await waitFor(() => !!pgOf('SPARK') && !pgOf('SPARK').querySelector('.cg-pill.is-w'), 'comparaison recalculée après la correspondance retenue (plus de pastille d\'écart sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       const all = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call)));
       assertTrue(all.some(call => call.table === '_grist_Tables_column'), 'la colonne « Noms UB Invest » est créée (sa description) avant d\'écrire');
@@ -1641,6 +1650,120 @@
       }));
     });
 
+    // Antoine, 08/12/2026 (« Chef de projet Alumni », filtre InnovationS) : « je sais même pas pourquoi ça m'affiche la ligne IdEx et ça prend en compte son montant » : la ligne OPE-2024-0116 (IdEx, 133 000 €) apparaissait
+    // sous InnovationS et son montant entrait dans le total d'UB Invest du projet (180 000 au lieu de 47 000). Règle générale : sous un financeur, une ligne d'un autre financeur n'est ni affichée ni comptée, des deux côtés.
+    describe('le filtre Financeur vaut ligne par ligne (vue Structure)', function () {
+      const alumni = () => ({
+        Projets: PROJETS().concat([
+          proj(40, 'Chef de projet Alumni', { Ligne_OPE: ['L', 41, 42], c2024_M10_Fonctionnement_2: 47000 }),
+          proj(41, 'Autre projet partageant OPE-2024-0116', { Ligne_OPE: ['L', 41], c2024_M10_Fonctionnement: 133000 })
+        ]),
+        Lignes_OPE: withAmounts().concat([lg(41, 'OPE-2024-0116', { Bailleur: ['L', 2], Montant_attribue: 133000 }), lg(42, 'OPE-2024-0021', { Bailleur: ['L', 1], Montant_attribue: 47000 })]),
+        Import_Financements: ROWS().concat([
+          exp(80, 'Chef de projet Alumni', 'OPE-2024-0116', 'IdEx', { Montant_attribue: 133000, Ligne_budgetaire: 'IDEX · 101 SG / 1011 FIPVU / 7100 IdEx' }),
+          exp(81, 'Chef de projet Alumni', 'OPE-2024-0021', 'InnovationS', { Montant_attribue: 47000, Ligne_budgetaire: 'InnovationS · 101 SG / 1028R DIPE' })
+        ])
+      });
+      const amountOf = cell => Number(norm(cell ? cell.textContent : '').replace(/[^\d]/g, '') || 0);
+      const ubOf = row => amountOf(Array.from(row.querySelectorAll('td.is-r.cg-rc')).pop());
+      const dossier = key => byId('cg-stbl').querySelector(`tbody[data-cg-sgrp="${key}"]`);
+      const openOf = key => { const group = dossier(key); const row = group.querySelector('tr.cg-main'); if (row.getAttribute('aria-expanded') !== 'true') click(row); return dossier(key); };
+
+      it('sous InnovationS : la ligne IdEx (OPE-2024-0116, 133 000 €) n\'est ni affichée ni comptée, le projet garde 47 000 € des deux côtés, sans « Montant différent »', async function () {
+        await loadPage(alumni(), { fin: 'inn' });
+        toStructureOpen();
+        const group = openOf('chef de projet alumni');
+        assertTrue(!/OPE-2024-0116/.test(group.textContent), 'la ligne IdEx n\'apparaît nulle part dans le dossier : ' + norm(group.textContent).slice(0, 200));
+        assertTrue(/OPE-2024-0021/.test(group.textContent), 'garde-fou : la ligne InnovationS est là');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 47000, 'total UB Invest du projet : 47 000, jamais 180 000');
+        assertTrue(!/Montant différent/.test(group.textContent), 'pas d\'écart de montant fabriqué par la ligne IdEx');
+        unloadPage();
+      });
+      it('sous IdEx : seule la ligne IdEx est là (133 000 €) ; avec « Les deux » : les deux lignes (180 000 €)', async function () {
+        await loadPage(alumni(), { fin: 'idex' });
+        toStructureOpen();
+        let group = openOf('chef de projet alumni');
+        assertTrue(/OPE-2024-0116/.test(group.textContent) && !/OPE-2024-0021/.test(group.textContent), 'sous IdEx : OPE-2024-0116 seule');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 133000);
+        unloadPage();
+        await loadPage(alumni(), { fin: 'both' });
+        toStructureOpen();
+        group = openOf('chef de projet alumni');
+        assertTrue(/OPE-2024-0116/.test(group.textContent) && /OPE-2024-0021/.test(group.textContent), 'avec les deux : les deux lignes');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 180000);
+        unloadPage();
+      });
+      it('une OPE cofinancée (InnovationS 1 000 + IdEx 500, Grist porte 1 500) : sous InnovationS une seule ligne et 1 000 compté, sans faux écart de montant ; avec les deux, 1 500 sans écart', async function () {
+        await loadPage(undefined, { fin: 'inn' });
+        toStructureOpen();
+        let group = openOf('projet alpha');
+        assertTrue(!Array.from(group.querySelectorAll('td.cg-rc')).some(cell => /IdEx/i.test(cell.textContent)), 'sous InnovationS : aucune cellule IdEx dans le dossier');
+        assertTrue(!/Montant différent/.test(group.textContent), 'sous InnovationS : pas de faux écart (Grist porte le total de l\'OPE, 1 500)');
+        unloadPage();
+        await loadPage(undefined, { fin: 'both' });
+        toStructureOpen();
+        group = openOf('projet alpha');
+        assertTrue(Array.from(group.querySelectorAll('td.cg-rc')).some(cell => /IdEx/i.test(cell.textContent)), 'avec les deux : la ligne IdEx est là');
+        assertTrue(!/Montant différent/.test(group.textContent), 'avec les deux : 1 000 + 500 = 1 500, aucun écart');
+        unloadPage();
+      });
+      // Balayage : chaque jeu d'essai, chaque financeur : aucune cellule d'un autre financeur, et la somme UB Invest d'un projet est la somme de ses lignes affichées.
+      [['jeu de base', () => undefined], ['jeu de stress', stressTables], ['cas « Chef de projet Alumni »', alumni]].forEach(([name, make]) => ['inn', 'idex', 'both'].forEach(fin => it(`balayage « ${name} », financeur ${fin} : aucune ligne d'un autre financeur, et chaque total de projet = la somme de ses lignes affichées`, async function () {
+        await loadPage(make(), { fin });
+        toStructureOpen();
+        Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => click(row));
+        const other = fin === 'inn' ? /idex/i : (fin === 'idex' ? /innovations/i : null);
+        let checked = 0;
+        Array.from(byId('cg-stbl').querySelectorAll('tbody.cg-st')).forEach(group => {
+          const main = group.querySelector('tr.cg-main');
+          const details = Array.from(group.querySelectorAll('tr.cg-sd:not(.cg-sw)')).filter(row => row.querySelector('td.is-r.cg-rc'));
+          if (other) details.forEach(row => { const finCell = row.querySelectorAll('td.cg-rc')[1]; assertTrue(!finCell || !other.test(finCell.textContent.split('·')[0]), `${name} · ${fin} : une ligne d'un autre financeur est affichée (${norm(row.textContent).slice(0, 120)})`); });
+          if (!details.length || /sans N° OPE/.test(main.textContent)) return;
+          const sum = details.reduce((total, row) => total + ubOf(row), 0);
+          assertEqual(ubOf(main), sum, `${name} · ${fin} · ${main.getAttribute('data-cg-srow')} : total UB Invest du projet = somme de ses lignes affichées`);
+          checked += 1;
+        });
+        assertTrue(checked >= 1, 'garde-fou : des projets ont été vérifiés (' + checked + ')');
+        unloadPage();
+      })));
+    });
+
+    // Antoine, 08/12/2026 (capture « Boosters ») : « on a perdu le triangle à l'échelle d'un programme pour dire qu'il y a des soucis en dessous » : un programme dont les deux projets ont « Acronyme différent » montrait un ✓ vert.
+    // Règle générale : l'indicateur d'un programme est au moins aussi grave que celui de son pire projet, sur tous les jeux d'essai (✓ · rien ; ≠ ? orange ; ✕ manque).
+    describe('un programme n\'est jamais plus rassurant que son pire projet (vue Structure)', function () {
+      const rankOf = glyph => (glyph.classList.contains('is-bad') ? 2 : (glyph.classList.contains('is-warn') ? 1 : 0));
+      const verify = label => {
+        const programmes = pgRows();
+        assertTrue(programmes.length >= 2, 'garde-fou : plusieurs programmes à l\'écran (' + label + ')');
+        let withGap = 0;
+        programmes.forEach(row => {
+          const kids = programmeKids(row).map(group => group.querySelector('tr.cg-main td.cg-mid .cg-gl')).filter(Boolean);
+          const worst = kids.reduce((rank, glyph) => Math.max(rank, rankOf(glyph)), 0);
+          const own = rankOf(row.querySelector('.cg-mid .cg-gl'));
+          assertTrue(own >= worst, `${label} · programme « ${row.getAttribute('data-cg-spg')} » : indicateur ${own} moins grave que son pire projet (${worst}) — un ✓ vert ne se pose jamais sur un programme qui a un écart dessous`);
+          if (worst > 0) { withGap += 1; assertTrue(/écart|régler/i.test(row.querySelector('.cg-mid .cg-gl').title), `${label} · « ${row.getAttribute('data-cg-spg')} » : le survol dit qu'il y a un écart dessous (« ${row.querySelector('.cg-mid .cg-gl').title} »)`); }
+        });
+        return withGap;
+      };
+      it('les deux projets d\'un programme ont « Acronyme différent » (cas « Boosters ») : le programme porte l\'indicateur orange, jamais le ✓', async function () {
+        await loadPage({ Projets: PROJETS().map(project => Object.assign({}, project, { Acronyme: `${project.Acronyme} (autre nom)` })) });
+        toStructureOpen();
+        assertTrue(verify('acronymes différents') >= 1, 'garde-fou : au moins un programme a un projet avec écart');
+        assertTrue(!!byId('cg-stbl').querySelector('.cg-pill.is-w'), 'garde-fou : les projets disent « Acronyme différent »');
+        unloadPage();
+      });
+      it('sur tous les jeux d\'essai de la page (jeu de stress, import vide d\'écarts) : un parent n\'est jamais plus rassurant que son pire enfant', async function () {
+        await loadPage(stressTables());
+        toStructureOpen();
+        verify('jeu de stress');
+        unloadPage();
+        await loadPage();
+        toStructureOpen();
+        verify('jeu de base');
+        unloadPage();
+      });
+    });
+
     // 08/12/2026 (Antoine : « il a quoi comme jeu de test ton harnais ? les fixtures n'avaient pas une OPE partagée par 11 projets, ni de noms longs, ni d'acronymes coupés ») : le jeu commun `stressTables()`
     // passe à l'écran, à 1100 px, avec la police de la machine PUIS la police large de la CI. Chaque règle est générale (toute OPE partagée, tout nom long), pas seulement le cas signalé.
     describe('jeu commun « Antoine 08/12 » : OPE partagée par 11 projets, noms de 120 caractères, acronymes coupés ou de 50+ caractères', function () {
@@ -1780,13 +1903,13 @@
         }, font);
       }));
 
-      it('un acronyme coupé par l\'import : « Nom coupé » (≈), jamais « Aucun écart » à côté de « Rétablir le nom complet » ; un nom long et complet n\'est ni coupé ni différent', async function () {
+      it('un acronyme coupé par l\'import : « Acronyme coupé » (≈), jamais « Aucun écart » à côté de « Prendre UB Invest : nom complet » ; un nom long et complet n\'est ni coupé ni différent', async function () {
         await loadPage(stressTables());
         openAll();
         const cut = byId('cg-stbl').querySelector('tbody[data-cg-sgrp^="2025 institut evering"]'), long = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="accompagnement regional des porteurs de projet innovants"]');
         assertTrue(!!cut && !!long, 'garde-fou : les deux dossiers sont affichés');
         const band = norm(cut.querySelector('tr.cg-sw').textContent);
-        assertIncludes(band, 'Nom coupé'); assertIncludes(band, 'Prendre UB Invest');
+        assertIncludes(band, 'Acronyme coupé'); assertIncludes(band, 'Prendre UB Invest');
         assertTrue(!/Aucun écart/.test(band), 'jamais « Aucun écart » quand le nom est coupé : ' + band);
         assertTrue(!/Acronyme (différent|identique)/.test(norm(cut.textContent)), 'un nom coupé n\'est pas un écart de nom');
         assertEqual(norm(cut.querySelector('tr.cg-main .cg-mid').textContent), '≈');
@@ -2602,7 +2725,7 @@
         });
         assertEqual(after.length, 5);
         assertDeepEqual([model.counts.projects.missing, model.counts.projects.programmeGap, model.counts.financements.missing, model.counts.financements.extraOpes, model.counts.imp.todo], [0, 0, 0, 0, 0], 'les cartes sont recalculées');
-        assertDeepEqual([model.counts.fixes.auto, model.counts.fixes.choice, model.counts.fixes.done, model.counts.fixes.manual], [0, 1, 0, 0], 'plus de correctif auto ou posé ; reste « Retirer IdEx » à choisir, rien à la main');
+        assertDeepEqual([model.counts.fixes.auto, model.counts.fixes.choice, model.counts.fixes.done], [0, 1, 0], 'plus de correctif auto ou posé ; reste « Retirer IdEx » à choisir, rien à la main');
         // Ce que l'écran montre : côté Dashboard (projet retrouvé, attribué) et côté UB Invest, ligne du projet comme ligne du programme.
         const table = byId('cg-stbl');
         if (srow('projet beta').getAttribute('aria-expanded') !== 'true') click(srow('projet beta'));
@@ -2610,7 +2733,11 @@
         // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : un bouton le retire (le widget ne le retire jamais sans qu'on le demande).
         assertDeepEqual(Array.from(table.querySelectorAll('.cg-pill.is-w, .cg-pill.is-b')).map(item => [item.closest('tr').getAttribute('data-cg-srow'), norm(item.textContent)]), [['projet beta', '1 en trop']], 'aucune pastille d\'écart ni d\'absence, sauf le bailleur en trop de Beta');
         assertEqual(table.querySelectorAll('.cg-todo').length, 0, 'aucun triangle « à régler dans l\'import »');
-        table.querySelectorAll('tr.cg-prog').forEach(row => assertEqual(norm(row.querySelector('.cg-mid').textContent), '✓', `programme ${row.getAttribute('data-cg-spg')} : ✓ des deux côtés`));
+        // Un programme n'est jamais plus rassurant que son pire projet (08/12/2026) : celui de Beta, qui garde son bailleur en trop (≠), porte le ≠ ; les autres gardent leur ✓.
+        table.querySelectorAll('tr.cg-prog').forEach(row => {
+          const hasBeta = !!row.closest('tbody.cg-pg').nextElementSibling && Array.from(programmeKids(row)).some(kid => kid.getAttribute('data-cg-sgrp') === 'projet beta');
+          assertEqual(norm(row.querySelector('.cg-mid').textContent), hasBeta ? '≠' : '✓', `programme ${row.getAttribute('data-cg-spg')} : ${hasBeta ? '≠ (un projet dessous a un écart)' : '✓ des deux côtés'}`);
+        });
         table.querySelectorAll('tr.cg-main').forEach(row => {
           assertEqual(norm(row.querySelector('.cg-mid').textContent), row.getAttribute('data-cg-srow') === 'projet beta' ? '≠' : '✓', `${row.getAttribute('data-cg-srow')} : ✓ (Beta garde son bailleur en trop, à la main : ≠)`);
           const cells = row.querySelectorAll('td');
@@ -2898,7 +3025,7 @@
     });
 
     // Antoine (08/12) : « le nom a l'air le même, il a été tronqué par le widget lui-même » : un acronyme coupé à 40 caractères n'est ni conforme (✓) ni un écart de nom (≠) : signe gris ≈.
-    it('un acronyme coupé à 40 caractères par l\'import : ≈ gris (ni ✓ ni ≠), pastille « Nom coupé », bouton « Rétablir le nom complet » ; jamais « Acronyme différent »', async function () {
+    it('un acronyme coupé à 40 caractères par l\'import : ≈ gris (ni ✓ ni ≠), pastille « Acronyme coupé », bouton « Prendre UB Invest : nom complet » ; jamais « Acronyme différent »', async function () {
       await withLayout1100(async () => {
         const FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL);
         const data = tables(FULL, 4397, 4397); data.Projets = [proj(1, CUT, { Projet: FULL, Ligne_OPE: ['L', 1] })]; // l'import coupait l'acronyme seulement : le titre complet était écrit en entier
@@ -2908,8 +3035,8 @@
         click(srow(key));
         const got = glyphs();
         assertEqual(got.project, '≈', 'un signe gris, pas ✓ ni ≠'); assertTrue(/is-mute/.test(got.projectTone) && !/is-ok|is-warn/.test(got.projectTone), got.projectTone);
-        assertTrue(got.pills.includes('Nom coupé'), 'la pastille le dit : ' + got.pills.join(' | '));
-        assertTrue(!got.pills.some(text => /Acronyme/.test(text)), 'jamais « Acronyme différent » : ' + got.pills.join(' | '));
+        assertTrue(got.pills.includes('Acronyme coupé'), 'la pastille le dit : ' + got.pills.join(' | '));
+        assertTrue(!got.pills.some(text => /Acronyme (différent|identique)/.test(text)), 'jamais « Acronyme différent » : ' + got.pills.join(' | '));
         assertTrue(Array.from(byId('cg-stbl').querySelectorAll('[data-cg-fix]')).some(item => /Prendre UB Invest/.test(norm(item.textContent))), 'le nom complet est à rétablir en un clic');
         assertEqual(String(sCount('valeurs')), '0', 'pas compté dans « Acronyme ou montant différent »');
         unloadPage();

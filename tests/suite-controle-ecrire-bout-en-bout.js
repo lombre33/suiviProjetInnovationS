@@ -90,6 +90,8 @@
     return summary;
   }
 
+  // Le brouillon a changé hors de la page (le test pose un choix dans l'import) : la comparaison est recalculée comme à l'ouverture suivante.
+  const CG_REFRESH = async () => { await sleep(500); window.ControlGestionPage.state.structure = null; window.ControlGestionPage.render(); await sleep(100); };
   const projetsWith = (from, id) => dataWrites(from).filter(call => call.table === 'Projets' && Number(call.id) === id);
 
   describe('Contrôle de gestion — « Écrire maintenant » de bout en bout : un correctif posé s\'écrit vraiment, ou dit pourquoi pas', function () {
@@ -126,9 +128,10 @@
       const first = await clickFix(KEY, ACR_UB);
       assertFalse(first.modal, 'pas de fenêtre « Écrire » : elle écrirait un autre projet en silence');
       assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
-      assertTrue(blockedButtons().length >= 1, 'à la place : « À régler d\'abord »');
-      assertIncludes(K().norm(blockedButtons()[0].textContent), 'À régler d\'abord');
+      assertTrue(blockedButtons().length >= 1, 'à la place : « Régler ce dossier »');
+      assertIncludes(K().norm(blockedButtons()[0].textContent), 'Régler ce dossier');
       assertIncludes(blockedButtons()[0].title, 'titre complet', 'le bouton dit ce qui bloque : ' + blockedButtons()[0].title);
+      assertIncludes(K().norm(group(KEY).querySelector('.cg-bwhy').textContent), 'titre complet', 'la raison est visible, pas seulement en infobulle');
       assertIncludes(K().norm(group(KEY).querySelector('.cg-impbar').textContent), 'titre complet', 'la bande aussi : ' + K().norm(group(KEY).querySelector('.cg-impbar').textContent));
       assertEqual(dataWrites(first.from).length, 0, 'rien n\'est écrit');
       // On tranche le titre (garder celui de Grist) : le dossier devient prêt, la fenêtre s'ouvre, tout s'écrit.
@@ -143,6 +146,94 @@
       K().unloadPage();
     });
 
+    // --- 08/12 14:37 (Antoine : « j'ai fait une modif et elle ne se fait pas, et je n'ai pas de bouton pour la pousser ») : « Posé au brouillon » + « Pas écrit », sans raison ni geste. ----------------------------
+    // Règle générale : après un choix posé, le correctif porte TOUJOURS « Écrire maintenant » (qui écrit vraiment) OU la raison dite en toutes lettres avec un bouton orange qui règle ce qui bloque.
+    // Jamais « Pas écrit », jamais un bouton muet ; la raison est visible (pas seulement en infobulle).
+    const LONG = 'learning by doing CHU x UBM - Innovation au Coeur des Services', LONG_ACR = 'Innovation au Coeur des Services';
+    const longProject = () => {
+      const k = K();
+      return {
+        Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: LONG_ACR, Projet: LONG }) : item)),
+        Lignes_OPE: k.withAmounts(),
+        Import_Financements: k.ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: LONG }) : row))
+      };
+    };
+    const LONG_KEY = () => window.ImportHistoriqueLogic.normalize(LONG);
+    const blockedBox = key => group(key).querySelector('[data-cg-blocked]');
+    const noMuteWords = key => { const text = K().norm(group(key).textContent); assertTrue(!/Pas écrit/.test(text), 'jamais « Pas écrit » : ' + text.slice(0, 300)); };
+    const shownWhy = key => { const why = group(key).querySelector('.cg-bwhy'); return why ? K().norm(why.textContent) : ''; };
+
+    it('titre long (70 caractères) : prendre UB Invest pour l\'acronyme s\'écrit (la longueur ne change rien) et le dit', async function () {
+      await open(longProject(), LONG_KEY());
+      const { from, modal } = await clickFix(LONG_KEY(), ACR_UB);
+      assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre : le dossier sera écrit');
+      noMuteWords(LONG_KEY());
+      await confirmAndWrite();
+      const writes = projetsWith(from, 1);
+      assertEqual(writes.length, 1, JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertEqual(writes[0].fields.Acronyme, LONG, 'l\'acronyme de l\'export, en entier');
+      assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    it('dossier écarté de l\'import : la raison est dite, le bouton « Remettre dans l\'import » règle le blocage, puis ça s\'écrit', async function () {
+      await open(longProject(), LONG_KEY());
+      assertTrue(await IH().applyChoices('test : dossier écarté', stores => { stores.decisions.set(LONG_KEY(), { mode: 'skip' }); return true; }), 'le dossier est écarté');
+      await CG_REFRESH();
+      const first = await clickFix(LONG_KEY(), ACR_UB);
+      assertFalse(first.modal, 'écarté : pas de fenêtre « Écrire »');
+      assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
+      const box = blockedBox(LONG_KEY());
+      assertTrue(!!box, 'un bouton orange à la place : ' + K().norm(group(LONG_KEY()).textContent).slice(0, 400));
+      assertIncludes(K().norm(box.textContent), 'Remettre dans l\'import');
+      assertIncludes(shownWhy(LONG_KEY()), 'écarté', 'la raison est lisible dans la page : « ' + shownWhy(LONG_KEY()) + ' »');
+      noMuteWords(LONG_KEY());
+      const from = window.__TEST_CALLS__.length;
+      K().click(box);
+      await waitFor(() => modalOpen(), 'le dossier remis dans l\'import : la fenêtre « Écrire » s\'ouvre', 8000);
+      await confirmAndWrite();
+      assertEqual(projetsWith(from, 1).length, 1, 'Projets est écrit : ' + JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertEqual(projetsWith(from, 1)[0].fields.Acronyme, LONG);
+      K().unloadPage();
+    });
+
+    it('dossier mis de côté (⏱ Plus tard) : la raison est dite, « Reprendre ce dossier » le renvoie vers « À régler », avec ce qui reste', async function () {
+      await open(fabLab(), KEY); // acronyme ET titre différents : le dossier a un point à régler
+      const L = window.ImportHistoriqueLogic;
+      assertTrue(await IH().applyChoices('test : plus tard', stores => { stores.edits.set(L.laterKey(KEY), '1'); return true; }), 'mis de côté');
+      await CG_REFRESH();
+      await clickFix(KEY, ACR_UB);
+      const box = blockedBox(KEY);
+      assertTrue(!!box, 'un bouton orange : ' + K().norm(group(KEY).textContent).slice(0, 400));
+      assertIncludes(shownWhy(KEY), 'mis de côté', 'la raison : « ' + shownWhy(KEY) + ' »');
+      assertIncludes(K().norm(box.textContent), 'Reprendre ce dossier');
+      noMuteWords(KEY);
+      K().click(box);
+      await waitFor(() => { const again = blockedBox(KEY); return !!again && again.getAttribute('data-cg-bkind') === 'todo'; }, 'après « Reprendre » : le dossier est à régler, avec son bouton', 6000);
+      assertIncludes(shownWhy(KEY), 'titre complet', 'la raison dit ce qui reste : « ' + shownWhy(KEY) + ' »');
+      assertFalse(L.laterKey && IH().state.edits.has(L.laterKey(KEY)), 'le « Plus tard » est retiré du brouillon');
+      K().unloadPage();
+    });
+
+    it('rien ne peut s\'écrire (colonne Acronyme en formule) : la raison est dite, « Annuler ce choix » retire le choix du brouillon', async function () {
+      const original = window.CoreGrist.isFormulaColumn;
+      window.CoreGrist.isFormulaColumn = (table, column) => (table === 'Projets' && column === 'Acronyme') || original.call(window.CoreGrist, table, column);
+      try {
+        await open(longProject(), LONG_KEY());
+        const first = await clickFix(LONG_KEY(), ACR_UB);
+        assertFalse(first.modal, 'colonne non écrivable : pas de fenêtre « Écrire »');
+        const box = blockedBox(LONG_KEY());
+        assertTrue(!!box, 'un bouton orange : ' + K().norm(group(LONG_KEY()).textContent).slice(0, 400));
+        assertIncludes(K().norm(box.textContent), 'Annuler ce choix');
+        assertIncludes(shownWhy(LONG_KEY()), 'ne peut pas s\'écrire', 'la raison : « ' + shownWhy(LONG_KEY()) + ' »');
+        noMuteWords(LONG_KEY());
+        K().click(box);
+        await waitFor(() => !IH().state.edits.has(LONG_KEY() + '|acr'), 'le choix posé est retiré du brouillon', 6000);
+        assertTrue(!blockedBox(LONG_KEY()) || !/ne peut pas s'écrire/.test(shownWhy(LONG_KEY())), 'plus de blocage affiché pour un choix retiré');
+      } finally { window.CoreGrist.isFormulaColumn = original; }
+      K().unloadPage();
+    });
+
     it('prendre le titre d\'UB Invest : le titre ET l\'acronyme sont écrits', async function () {
       await open(fabLab(), KEY);
       await clickFix(KEY, ACR_UB);
@@ -154,7 +245,7 @@
       K().unloadPage();
     });
 
-    it('nom coupé par l\'import : « Rétablir le nom complet » (dans le bandeau) écrit l\'acronyme ENTIER dans Projets et le dit', async function () {
+    it('nom coupé par l\'import : « Prendre UB Invest : nom complet » (dans le bandeau) écrit l\'acronyme ENTIER dans Projets et le dit', async function () {
       const k = K(), FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL), key = window.ImportHistoriqueLogic.normalize(FULL);
       const tables = {
         Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: CUT, Projet: FULL }) : item)),
@@ -163,7 +254,7 @@
       };
       await open(tables, key);
       const row = k.byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
-      assertIncludes(K().norm(row.textContent), 'Nom coupé', 'la ligne le dit');
+      assertIncludes(K().norm(row.textContent), 'Acronyme coupé', 'la ligne le dit');
       assertTrue(!/Acronyme différent|Acronyme identique/.test(K().norm(row.textContent)), 'jamais « Acronyme différent » pour un nom coupé : ' + K().norm(row.textContent).slice(0, 300));
       const { from, modal } = await clickFix(key, /Prendre UB Invest/);
       assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre');
@@ -267,6 +358,161 @@
       refreshOff();
       assertEqual(dataWrites(from)[0].table, 'Programmes');
       assertDeepEqual(dataWrites(from)[0].fields, { Programme: 'Programmation inconnue' });
+      K().unloadPage();
+    });
+
+    // --- 08/12 14:33 (Antoine : « le nom complet tronqué, c'était pas juste un bug d'affichage : ton code a cassé des noms entiers ? ») : l'import coupait l'acronyme des projets qu'il créait à 40 caractères. -------------
+    // Un seul bouton les rétablit tous, en un lot annulable ; seule la colonne Acronyme est écrite (le titre complet n'a jamais été coupé).
+    const CUT_NAMES = [
+      '2025_INSTITUT EVERING_Création de portraits de la recherche et de la formation sur le site',
+      '2024_LABORATOIRE ARCHIMEDE_Plateforme mutualisée de calcul pour les équipes de recherche',
+      '2026_ECOLE DOCTORALE SCIENCES_Accompagnement des doctorants vers les métiers de la recherche'
+    ];
+    const cutTables = () => {
+      const k = K(), L = window.ImportHistoriqueLogic, key = L.normalize(CUT_NAMES[0]);
+      return {
+        key,
+        tables: {
+          Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: L.legacyAcronyme(CUT_NAMES[0]), Projet: CUT_NAMES[0] }) : item)).concat([
+            k.proj(61, 'x', { Acronyme: L.legacyAcronyme(CUT_NAMES[1]), Projet: CUT_NAMES[1] }), k.proj(62, 'y', { Acronyme: L.legacyAcronyme(CUT_NAMES[2]), Projet: CUT_NAMES[2] })
+          ]),
+          Lignes_OPE: k.withAmounts(),
+          Import_Financements: k.ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: CUT_NAMES[0] }) : row))
+        }
+      };
+    };
+    const cutBar = () => root().querySelector('#cg-cutbar:not([hidden])');
+    it('« Rétablir les acronymes entiers (3) » : le bandeau compte les noms coupés (dossier retrouvé ou non), un clic les rétablit en un lot, le titre complet n\'est pas touché', async function () {
+      const { key, tables } = cutTables();
+      await open(tables, key);
+      assertTrue(!!cutBar(), 'le bandeau orange est là');
+      assertIncludes(K().norm(cutBar().textContent), '3 acronymes coupés', K().norm(cutBar().textContent));
+      const button = cutBar().querySelector('[data-cg-cutall]');
+      assertIncludes(K().norm(button.textContent), 'Rétablir les acronymes entiers (3)');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(button);
+      await waitFor(() => dataWrites(from).filter(call => call.table === 'Projets').length >= 3, 'les trois acronymes s\'écrivent', 8000);
+      await waitFor(() => /✓/.test(resText(key)), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = dataWrites(from).filter(call => call.table === 'Projets');
+      const byId = new Map(writes.map(call => [Number(call.id), call.fields]));
+      assertDeepEqual(Array.from(byId.keys()).sort((a, b) => a - b), [1, 61, 62], 'les trois projets : ' + JSON.stringify(writes).slice(0, 300));
+      CUT_NAMES.forEach((name, index) => assertDeepEqual(byId.get([1, 61, 62][index]), { Acronyme: name.split(/\s+-\s+/)[0].trim() }, `projet ${[1, 61, 62][index]} : l\'acronyme ENTIER, aucune autre colonne (le titre n\'est pas réécrit)`));
+      assertIncludes(resText(key), '3 noms rétablis', resText(key));
+      assertIncludes(resText(key), 'annulable', 'le message dit que le lot est annulable : ' + resText(key));
+      await waitFor(() => !cutBar(), 'le bandeau disparaît quand il n\'y a plus de nom coupé', 6000);
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture des noms coupés : « ✕ Acronymes non rétablis » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
+      const { key, tables } = cutTables();
+      await open(tables, key);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Acronyme en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /UpdateRecord/.test(action[0]) && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(cutBar().querySelector('[data-cg-cutall]'));
+        await waitFor(() => /✕/.test(resText(key)), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(dataWrites(from).filter(call => call.table === 'Projets').length, 0, 'rien n\'est écrit');
+      assertIncludes(resText(key), reason, 'la raison exacte : ' + resText(key));
+      assertIncludes(K().norm(cutBar().querySelector('[data-cg-cutall]').textContent), 'Réessayer');
+      K().unloadPage();
+    });
+
+    it('aucun nom coupé : pas de bandeau', async function () {
+      await open(fabLab({ titleSame: true }), KEY);
+      assertFalse(!!cutBar(), 'rien à rétablir : le bandeau n\'existe pas');
+      K().unloadPage();
+    });
+
+    // --- Un écart de montant se règle d'un clic (Antoine, 08/12/2026 14:14 et 14:39 : « Chef de projet Alumni » et « Pilotage RH InnovationS », OPE partagée ×2 : « part de ce projet 0 € dans Grist, X € dans UB Invest »,
+    // « Choix à faire » sans bouton). Règle générale : un écart de montant a une phrase claire ET des boutons qui agissent ; « Prendre UB Invest : X € » écrit la fiche du projet au bon rang (le rang de l'OPE, la masse
+    // de la ligne : Personnel pour une ligne RH), tout de suite, et le dit.
+    const RH = 'Pilotage RH InnovationS', RH_OPE = 'OPE-2022-0452', RH_KEY = () => window.ImportHistoriqueLogic.normalize(RH);
+    const rhTables = options => {
+      const k = K(), rank = (options && options.rank) || 1, col = rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE', cell = year => `c${year}_M30_Personnel${rank > 1 ? '_' + rank : ''}`;
+      return {
+        Projets: k.PROJETS().concat([
+          k.proj(50, RH, Object.assign({ [col]: ['L', 51] }, (options && options.typed) || {})),
+          k.proj(51, 'Autre projet RH', { Ligne_OPE: ['L', 51], c2022_M30_Personnel: 160000, c2022_M10_Fonctionnement_2: 0, [cell(2022)]: 0 })
+        ]),
+        Lignes_OPE: k.withAmounts().concat([k.lg(51, RH_OPE, { Type_ligne_OPE: 'RH', Bailleur: ['L', 1], Montant_attribue: 300000, Attribue_2022: 300000 })]),
+        Import_Financements: k.ROWS().concat([
+          k.exp(90, RH, RH_OPE, 'InnovationS', { Montant_attribue: 140000, Attribue_2022: 140000, Ligne_budgetaire: 'INNOVATIONS · RH' }),
+          k.exp(91, 'Autre projet RH', RH_OPE, 'InnovationS', { Montant_attribue: 160000, Attribue_2022: 160000, Ligne_budgetaire: 'INNOVATIONS · RH' })
+        ])
+      };
+    };
+    // Le retour : la ligne de bilan au-dessus du tableau (elle survit au redessin : la ligne corrigée disparaît dès que l'écart est réglé) ou, pour un échec, le message à côté du bouton.
+    const resText = key => { const notice = root().querySelector('#cg-notice:not([hidden])'), node = group(key) && group(key).querySelector('.cg-res'); return K().norm(`${notice ? notice.textContent : ''} ${node ? node.textContent : ''}`); };
+
+    it('part de ce projet à 0 € dans Grist, 140 000 € chez UB Invest : une phrase claire, deux boutons qui agissent, jamais « Choix à faire » seul', async function () {
+      await open(rhTables(), RH_KEY());
+      const text = K().norm(group(RH_KEY()).textContent);
+      assertIncludes(text, 'UB Invest attribue 140 000 € de cette OPE à ce projet ; dans Grist, la fiche du projet n\'a aucun budget sur cette OPE', 'la phrase : ' + text.slice(0, 600));
+      assertTrue(!!fixButton(RH_KEY(), /^Prendre UB Invest : 140 000/), 'bouton « Prendre UB Invest : 140 000 € » : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(RH_KEY(), /Ouvrir la fiche budget/), 'bouton « Ouvrir la fiche budget »');
+      const gap = Array.from(group(RH_KEY()).querySelectorAll('.cg-gap')).find(item => /aucun budget/.test(K().norm(item.textContent)));
+      assertTrue(!!gap && gap.querySelectorAll('[data-cg-fix]').length >= 2, 'l\'écart a ses boutons');
+      K().unloadPage();
+    });
+
+    it('« Prendre UB Invest : 140 000 € » écrit la fiche au rang de l\'OPE (Personnel pour une ligne RH), le dit, et reste annulable (valeur d\'avant au journal)', async function () {
+      await open(rhTables(), RH_KEY());
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+      await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
+      await waitFor(() => /✓/.test(resText(RH_KEY())), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = projetsWith(from, 50);
+      assertEqual(writes.length, 1, JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertDeepEqual(writes[0].fields, { c2022_M30_Personnel: 140000 }, 'la case du rang 1, masse Personnel, année 2022');
+      assertIncludes(resText(RH_KEY()), '140 000', 'le message dit le montant : ' + resText(RH_KEY()));
+      assertIncludes(resText(RH_KEY()), 'annulable', 'le message dit que c\'est annulable : ' + resText(RH_KEY()));
+      const journal = window.__TEST_CALLS__.slice(from).filter(call => /Import_Journal/.test(JSON.stringify(call)));
+      assertTrue(journal.length > 0 && /c2022_M30_Personnel/.test(JSON.stringify(journal)), 'la valeur d\'avant est au journal (lot annulable) : ' + JSON.stringify(journal).slice(0, 300));
+      K().unloadPage();
+    });
+
+    it('l\'OPE est au rang 2 du projet : la case écrite est celle du rang 2 (…_2), pas celle de l\'OPE 1', async function () {
+      await open(rhTables({ rank: 2 }), RH_KEY());
+      const from = window.__TEST_CALLS__.length;
+      K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+      await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
+      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M30_Personnel_2: 140000 }, 'rang 2 : colonne suffixée _2');
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte est visible, le bouton devient « Réessayer »', async function () {
+      await open(rhTables(), RH_KEY());
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne c2022_M30_Personnel en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+        await waitFor(() => /✕/.test(resText(RH_KEY())), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(projetsWith(from, 50).length, 0, 'rien n\'est écrit');
+      assertIncludes(resText(RH_KEY()), reason, 'la raison exacte : ' + resText(RH_KEY()));
+      assertTrue(Array.from(group(RH_KEY()).querySelectorAll('[data-cg-fix]')).some(item => /Réessayer/.test(item.textContent)), 'un bouton « Réessayer »');
+      K().unloadPage();
+    });
+
+    it('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » n\'est pas proposé, la raison est dite, « Ouvrir la fiche budget » reste', async function () {
+      await open(rhTables({ typed: { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 } }), RH_KEY());
+      assertFalse(!!fixButton(RH_KEY(), /^Prendre UB Invest/), 'pas de bouton qui écraserait deux masses');
+      assertTrue(!!fixButton(RH_KEY(), /Ouvrir la fiche budget/), '« Ouvrir la fiche budget » reste : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      const gap = Array.from(group(RH_KEY()).querySelectorAll('.cg-gap')).find(item => /fiche du projet en porte/.test(K().norm(item.textContent)));
+      assertTrue(!!gap, 'la phrase dit ce que porte la fiche : ' + K().norm(group(RH_KEY()).textContent).slice(0, 500));
       K().unloadPage();
     });
 

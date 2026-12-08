@@ -91,7 +91,7 @@
   const isChecked = row => (state.emptyMode ? state.delSel.has(row.id) : !!proposed(row) && (state.sel.has(row.id) ? state.sel.get(row.id) : row.sure));
   // Le financeur choisi est celui du sous-header (js/core/subnav.js ; le même que le Dashboard, retenu avec lui) ; une ligne sans bailleur noté est InnovationS (règle du Dashboard).
   const finMode = () => (global.DashboardPage && DashboardPage.bailleurMode ? DashboardPage.bailleurMode() : 'inn');
-  const finOk = row => { const mode = finMode(); return mode === 'both' || row.financeur === (mode === 'idex' ? 'idx' : 'inn'); };
+  const finOk = row => global.DashboardLogic.financeurScope(finMode()).keeps(row.financeur); // la règle du filtre vit à un seul endroit (DashboardLogic.financeurScope)
   const liveRows = () => (state.model ? state.model.rows.filter(finOk) : []);
   const programmesOf = row => (row.programmes.length ? row.programmes : ['']);
   const progOk = row => !state.progOff.length || programmesOf(row).some(name => !state.progOff.includes(name));
