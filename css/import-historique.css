@@ -327,6 +327,7 @@ p.ih-edit-bail { margin:0 0 10px; }
 
 /* Volet : une carte flottante à droite, de la hauteur de son contenu (défilement dedans si besoin), jamais plus large que l'écran ;
    le texte passe à la ligne, les chemins et les identifiants se coupent plutôt que de déborder. */
+.ih-vol:not([open]) > .ih-box-body { display:none; } /* un volet fermé ne montre rien (ni son ✕ : il sortait de la fenêtre à 1100 px, parcours) */
 .ih-vol[open] > .ih-box-body { position:fixed; top:12px; right:12px; z-index:130; box-sizing:border-box; width:min(var(--vol-w,460px),calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-x:hidden; overflow-y:auto; padding:0 20px 20px; border:1px solid var(--border); border-radius:14px; background:var(--surface); box-shadow:0 14px 44px rgba(20,28,46,.26); font-size:13.5px; font-weight:500; line-height:1.55; color:var(--text); overflow-wrap:anywhere; }
 .ih-vol[data-ih-box="envois"] { --vol-w:580px; }
 .ih-vol[data-ih-box="checks"] { --vol-w:640px; }

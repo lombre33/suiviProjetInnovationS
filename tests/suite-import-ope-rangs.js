@@ -322,6 +322,13 @@
       assertTrue(!!rows[0].querySelector('[data-ih-open-ope="2"]'), 'l\'OPE ouvre sa ligne');
     });
 
+    // Le ✕ d'un volet FERMÉ (pastilles « Formulaire » / « Correspondances », sans puce) sortait de la fenêtre à 1100 px dès qu'une puce de plus s'ajoutait à la bande : le parcours
+    // (tests/run-parcours.js, contrôle « coupe ») le voit sur le vrai écran ; ici, la règle qui l'évite : un volet fermé ne dessine rien.
+    it('un volet fermé ne dessine rien (règle de la feuille de style, gardée par le parcours sur le vrai écran)', async function () {
+      const css = await (await fetch('../css/import-historique.css')).text();
+      assertTrue(/\.ih-vol:not\(\[open\]\) > \.ih-box-body\s*\{\s*display:\s*none/.test(css), 'la feuille cache le contenu d\'un volet fermé');
+    });
+
     it('aucun projet mal rangé : pas de puce', async function () {
       await setup([PROJETS()[2]]);
       assertFalse(!!drawer());

@@ -81,8 +81,10 @@
     const notes = [];
     removed.forEach(item => notes.push({ kind: 'dup', opes: [item.ope], text: item.first === item.rank ? `deux fois en OPE ${item.rank}` : `en OPE ${item.first} et OPE ${item.rank}`, action: `retirée de l'OPE ${item.rank}` }));
     moves.forEach(move => notes.push({ kind: 'hole', opes: move.opes, text: `en OPE ${move.from}, OPE ${move.to} vide`, action: `passe en OPE ${move.to}` }));
+    const seen = new Set(); // la même ligne rangée trois fois dans une liste ne se dit qu'une fois
+    const unique = notes.filter(note => { const k = note.kind + note.text + note.action + note.opes.map(ope => ope.id).join(','); if (seen.has(k)) return false; seen.add(k); return true; });
     const fillRank = moves.length ? Math.min(...moves.map(move => move.to)) : 0;
-    return Object.assign({ fields, before, kinds, notes, moves, removed, fillRank }, entry);
+    return Object.assign({ fields, before, kinds, notes: unique, moves, removed, fillRank }, entry);
   }
 
   // Tous les projets dont les rangs sont à remettre en ordre : [{ id, label, name, kinds, notes, … }]. Les projets en ordre n'y sont pas.
