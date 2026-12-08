@@ -115,7 +115,7 @@
     link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
     grid4: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
     checklist: '<path d="M9 6h11M9 12h11M9 18h11M3.5 6l1 1 2-2M3.5 12l1 1 2-2M3.5 18l1 1 2-2"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
-    download: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', upload: '<path d="M12 16V5M7.5 9L12 4.5 16.5 9M5 20h14"/>', pushpin: '<path d="M9 3.5h6l-1 6 3 3.5v2H7v-2l3-3.5zM12 15v5.5"/>', tick: '<circle cx="12" cy="12" r="9"/><path class="ck" d="M8 12l3 3 5-6"/>'
+    print: '<path d="M7 9V4h10v5M7 17H5.5A1.5 1.5 0 0 1 4 15.5v-5A1.5 1.5 0 0 1 5.5 9h13a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H17M7 14h10v6H7z"/>', download: '<path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/>', upload: '<path d="M12 16V5M7.5 9L12 4.5 16.5 9M5 20h14"/>', pushpin: '<path d="M9 3.5h6l-1 6 3 3.5v2H7v-2l3-3.5zM12 15v5.5"/>', tick: '<circle cx="12" cy="12" r="9"/><path class="ck" d="M8 12l3 3 5-6"/>'
   };
   const ic = (name, size, extra) => '<svg class="ic' + (size ? ' ' + size : '') + (extra ? ' ' + extra : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + SVG[name] + '</svg>';
   // Les classes de la maquette sont préfixées « in- » ici, au rendu, pour que le CSS reste isolé (voir css/instances.css).
@@ -1101,7 +1101,8 @@
     const nOpt = V.sched.filter(r => r.option).length; // points en option (03/12/2026) : comptés dans les points, jamais dans la durée
     let h = '<div class="toolbar"><span class="total ' + (V.over ? 'over' : '') + '">' + plural(s.points.length, 'point', 'points') + (nOpt ? ' (dont ' + nOpt + ' en option)' : '') + ' · ' + L.durTxt(V.lastEnd - V.startMin) + ' · fin ' + L.hhmm(V.lastEnd)
       + '</span>' + odjSegHtml(V.m, 'Affichage de l\'ordre du jour')
-      + '<span class="sp"></span><button type="button" class="rbtn primary" title="Ajouter un point" aria-label="Ajouter un point" ' + da('pt-add') + '>' + ic('plus') + '</button></div>';
+      + '<span class="sp"></span>' + (s.points.length ? '<button type="button" class="pillbtn ghost" title="Ouvre l\'ordre du jour complet (horaires, projets, types, présentateurs et invités en toutes lettres) pour l\'imprimer ou l\'enregistrer en PDF" ' + da('odj-print') + '>' + ic('print', 's') + 'Imprimer l\'ODJ</button>' : '')
+      + '<button type="button" class="rbtn primary" title="Ajouter un point" aria-label="Ajouter un point" ' + da('pt-add') + '>' + ic('plus') + '</button></div>';
     if (!s.points.length) h += '<div class="empty">Aucun point</div>';
     h += '<div class="pts">';
     if (vue === 'programme') {
@@ -1587,6 +1588,36 @@
     adopt(src.head, dst.head); adopt(src.body, dst.body);
     dst.documentElement.setAttribute('lang', 'fr');
     if (src.title) dst.title = src.title;
+  }
+  // Ordre du jour imprimable (08/12/2026) : la feuille (instances-print.js) s'ouvre dans un nouvel onglet et la boîte d'impression du navigateur se lance (« Enregistrer au format PDF »).
+  // Le nouvel onglet s'ouvre tout de suite, sur le clic, pour ne pas être bloqué. Onglet refusé : la feuille s'imprime depuis un cadre caché de cette page. Aucune écriture dans Grist.
+  function printOdj(V) {
+    if (!V.s || !V.sched.length) return;
+    const IP = global.InstancesPrint, s = V.s, salle = V.m.lieuxById[s.salleId];
+    const html = IP.sheetHtml(IP.buildSheet({
+      instanceName: V.inst.nom, num: s.num, date: s.date, startMin: V.startMin, lastEnd: V.lastEnd, seanceEnd: V.endMin, salle: salle ? salle.nom : '', rows: V.sched, now: new Date(),
+      personName: id => personOf(V.m, id).name, projectLabel: id => { const pr = projectOf(V.m, id); return pr.label || pr.acro; },
+      guestPerson: gid => { const g = s.guests.find(x => x.id === gid); return g ? g.personneId : null; }, natureLabel: n => C.nature[n]
+    }));
+    let target = global.open('', '_blank'), frame = null;
+    if (target) { try { target.opener = null; } catch (err) { /* fenêtre d'une autre origine : sans importance */ } }
+    else {
+      frame = global.document.createElement('iframe');
+      frame.setAttribute('aria-hidden', 'true'); frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      global.document.body.appendChild(frame); target = frame.contentWindow;
+    }
+    try {
+      fillPrintWindow(target, html);
+      target.focus();
+      setTimeout(() => {
+        try { target.print(); } catch (err) { /* la personne imprime depuis l'onglet (Ctrl+P) */ }
+        if (frame) setTimeout(() => frame.remove(), 60000);
+      }, 400);
+      toast(frame ? 'Impression de l\'ordre du jour lancée : choisissez « Enregistrer au format PDF » pour en faire un PDF.' : 'Ordre du jour ouvert dans un nouvel onglet : imprimez-le ou enregistrez-le en PDF.');
+    } catch (err) {
+      if (frame) frame.remove(); else target.close();
+      toast('Impression de l\'ordre du jour impossible : ' + (err && err.message ? err.message : err), true);
+    }
   }
   async function generateLetters(V) {
     const R = S.ui.rev, rv = V.rev; if (!rv || R.busy) return;
@@ -2594,6 +2625,7 @@
     'reopen': (el, V) => reopenStep(V),
     // ordre du jour
     'pt-add': (el, V) => addPoint(V, null),
+    'odj-print': (el, V) => printOdj(V),
     'pt-del': (el, V) => {
       const p = pointOf(V, el.dataset.id); if (!p) return;
       if ((p.subs || []).length) { S.ui.menu = 'ptdel:' + p.id; S.ui.subs[p.id] = true; render(); return; } // confirmation : les sous-points partent avec lui
