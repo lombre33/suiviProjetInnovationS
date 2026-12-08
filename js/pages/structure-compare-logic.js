@@ -24,7 +24,11 @@
   const text = value => (value == null ? '' : String(value).trim());
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const AMOUNT_TOLERANCE = 0.5; // un montant se compare à l'euro près (les arrondis d'affichage ne font pas un écart)
+  const ATT_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'export donne un « Attribué AAAA » (colonnes Attribue_AAAA)
+  const TYPED_MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel']; // les trois masses saisies dans la fiche projet (colonnes c{année}_{masse}[_rang])
+  const TYPED_YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
   const unique = list => Array.from(new Set(list));
+  const fmtEur = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} €`);
   // Une liste de noms dans une phrase ne dépasse jamais deux noms (une OPE partagée par 11 projets ferait un paragraphe) : « A, B et 9 autres ».
   const shortList = names => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} et ${names.length - 2} autres`);
   const refIdOf = value => { const n = Array.isArray(value) ? NaN : Number(value); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -251,7 +255,7 @@
             if (!gp) note = 'Financeur absent de la table Grands_Programmes : il ne peut pas être noté sur la ligne OPE.';
             else if (!bailleur.gIds.includes(gp.id)) { lineState = 'financeur'; note = `« ${financeur} » n'est pas noté dans le bailleur de la ligne OPE (${gristNames.join(', ') || 'vide'}).`; }
           }
-          return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), statuts: text(src.Statuts), state: lineState, note };
+          return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), years: ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: num(src[`Attribue_${year}`]) }), {}), statuts: text(src.Statuts), state: lineState, note };
         });
         // Le bailleur en trop d'un autre financeur que le filtre n'est pas montré non plus (Idex noté sur une OPE vue sous InnovationS).
         const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name) && finKeeps(name)) : [];
@@ -342,6 +346,34 @@
       }
       return total;
     };
+    // « Prendre UB Invest : X € » : ce que le bouton écrirait dans la fiche du projet qui porte la ligne (cases du rang de cette OPE : une masse, année par année, d'après l'« Attribué AAAA » de l'export).
+    // Rend { take } (cellules { column, value, before }, dites une à une au retour) ou { takeWhy } (la raison pour laquelle rien ne s'écrit seul). Prudence : jamais sur une case de rang qui porte plusieurs OPE,
+    // jamais quand la fiche répartit déjà ce budget sur plusieurs masses (laquelle garder ?), jamais quand UB Invest ne répartit pas tout par année, jamais sur une colonne absente ou en formule.
+    const takePlanOf = (node, ope) => {
+      const ligneId = ope.grist.ligneId, member = node.family.find(item => holdsLigne(item.id, ligneId));
+      if (!member) return { takeWhy: 'aucun projet de ce dossier ne porte la ligne OPE' };
+      const slot = (ctx.slotsByProject.get(Number(member.id)) || []).find(item => item.ids.includes(ligneId));
+      if (!slot || slot.ids.length > 1) return { takeWhy: 'la case de ce rang porte plusieurs OPE : le montant ne se découpe pas' };
+      const raw = ctx.projectById.get(Number(member.id)) || {}, suffix = slot.rank > 1 ? `_${slot.rank}` : '', column = (year, mass) => `c${year}_${mass}${suffix}`;
+      const known = col => ctx.hasColumn('Projets', col) && !ctx.isFormula('Projets', col);
+      const massTotals = TYPED_MASSES.map(mass => ({ mass, total: TYPED_YEARS.reduce((sum, year) => sum + num(raw[column(year, mass)]), 0) }));
+      const used = massTotals.filter(item => Math.abs(item.total) > 0.005);
+      if (used.length > 1) return { takeWhy: 'la fiche répartit déjà ce budget sur plusieurs masses : laquelle garder ?' };
+      const ligne = ctx.ligneById.get(ligneId), isRH = !!ligne && text(ligne.Type_ligne_OPE) === 'RH';
+      const mass = used.length ? used[0].mass : (isRH ? 'M30_Personnel' : 'M10_Fonctionnement');
+      const wanted = ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: ope.lines.reduce((sum, line) => sum + num(line.years[year]), 0) }), {});
+      const placed = ATT_YEARS.reduce((sum, year) => sum + wanted[year], 0);
+      if (Math.abs(ope.att - placed) > AMOUNT_TOLERANCE) return { takeWhy: 'UB Invest ne répartit pas tout le montant par année : il ne peut pas se poser case par case' };
+      const cells = [];
+      for (const year of TYPED_YEARS) {
+        const col = column(year, mass), want = wanted[year] || 0, have = num(raw[col]);
+        if (Math.abs(have - want) <= 0.005) continue;
+        if (!known(col)) return { takeWhy: `la colonne ${col} de Projets n'existe pas ou n'est pas modifiable par le widget` };
+        cells.push({ column: col, value: want, before: raw[col] == null ? 0 : raw[col] });
+      }
+      if (!cells.length) return { takeWhy: 'les cases de la fiche portent déjà ces montants : l\'écart vient d\'ailleurs' };
+      return { take: { projectId: Number(member.id), label: labelOf(byId.get(Number(member.id))), rank: slot.rank, mass, cells, total: ope.att, code: ope.code } };
+    };
     nodes.forEach(node => node.opes.forEach(ope => {
       // Les projets d'une même famille (le projet et ses lignes rattachées : prolongation, réattribution) ne sont qu'UN dossier : une OPE portée par la mère et sa fille n'est pas « partagée » pour autant.
       const familyIds = new Set(node.family.map(member => Number(member.id)));
@@ -379,7 +411,10 @@
         // OPE partagée dont la part du projet se lit : part contre part. Sinon (OPE seule, ou case de rang non découpable) : le montant de la ligne OPE contre le total d'UB Invest.
         const byPart = ope.part !== null, g = byPart ? ope.part : ope.grist.att, e = byPart ? ope.att : ope.total;
         if (Math.abs(g - e) <= AMOUNT_TOLERANCE) return;
-        ope.amountGap = { g, e, part: ope.att, others: ope.others, byPart, shared: ope.sharedN > 1, sharedN: ope.sharedN, total: ope.total, ligneTotal: ope.grist.att };
+        ope.amountGap = { g, e, part: ope.att, others: ope.others, byPart, shared: ope.sharedN > 1, sharedN: ope.sharedN, total: ope.total, ligneTotal: ope.grist.att, ligneId: ope.grist.ligneId };
+        // De quoi régler l'écart d'un clic (Antoine, 08/12/2026 : « je ne sais pas quel est le souci ni comment le corriger » : « Chef de projet Alumni », « Pilotage RH ») : la part du projet se lit dans ses colonnes budget ;
+        // « Prendre UB Invest » les écrit au bon rang (jamais quand le chiffre ne se découpe pas : la raison est dite, et « Ouvrir la fiche budget » reste).
+        if (byPart) Object.assign(ope.amountGap, takePlanOf(node, ope));
         node.amountGaps.push(Object.assign({ code: ope.code }, ope.amountGap));
       });
     });
@@ -473,7 +508,20 @@
       // Acronyme coupé par l'import : un seul geste, rétablir le nom complet (au brouillon de l'import, puis la fenêtre « Écrire »). Ce n'est pas un écart : `gaps` et les filtres ne le comptent pas.
       if (node.nameCut) add('coupe', 'choice', `Rétablir « ${node.nameCut.e} » comme acronyme`, 'L\'acronyme de Grist est le début du nom de l\'export : l\'import l\'avait coupé à 40 caractères. La case « Acronyme » du dossier reprend le nom complet, puis « Écrire ».', '',
         [{ act: 'acronyme', label: 'Rétablir le nom complet', change: { type: 'edit', id: `${node.key}|acr`, value: node.nameCut.e } }], node.acrEdited && IH.normalize(node.acrValue) === IH.normalize(node.nameCut.e) ? `Acronyme « ${node.nameCut.e} » à écrire` : '');
-      node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
+      // Un écart de montant : ce qu'on y voit, puis des boutons qui AGISSENT (jamais un « Choix à faire » sans bouton). « Prendre UB Invest : X € » écrit la part dans la fiche du projet, tout de suite (lot annulable) ;
+      // « Ouvrir la fiche budget » ouvre la fiche à l'onglet des montants ; une ligne OPE non partagée se corrige à « Écrire » (la fenêtre s'ouvre) ou dans sa ligne OPE.
+      node.amountGaps.forEach(item => {
+        const acts = [];
+        if (item.take) acts.push({ act: 'take-amount', immediate: true, now: 'amount', applyOnly: true, take: item.take, label: `Prendre UB Invest : ${fmtEur(item.e)}`, change: { type: 'amount', projectId: item.take.projectId } });
+        if (item.byPart && node.project) acts.push({ act: 'open-budget', local: 'budget', projectId: Number((item.take || {}).projectId || node.project.id), label: 'Ouvrir la fiche budget' });
+        if (!item.byPart && item.ligneId) {
+          if (node.imp && node.imp.status !== 'todo' && node.imp.writes && node.imp.writes.some(word => /montant/i.test(word))) acts.push({ act: 'write', local: 'write', label: `Écrire les montants d'UB Invest` });
+          acts.push({ act: 'open-ope', local: 'ope', ligneId: Number(item.ligneId), label: `Ouvrir la ligne ${item.code}` });
+        }
+        add('montant', acts.length ? 'choice' : 'manual', `Montant de ${item.code} : ${fmtEur(item.g)} dans Grist, ${fmtEur(item.e)} dans UB Invest`,
+          item.byPart ? `La part de ce projet se lit dans sa fiche (cases du rang de l'OPE) ; UB Invest en attribue ${fmtEur(item.e)}.${item.takeWhy ? ` « Prendre UB Invest » n'est pas proposé : ${item.takeWhy}.` : ' « Prendre UB Invest » écrit ces cases tout de suite (lot annulable dans l\'import).'}`
+            : `Le montant de la ligne OPE de Grist (${fmtEur(item.g)}) diffère du total d'UB Invest (${fmtEur(item.e)}).${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code, acts);
+      });
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
         const wait = matched ? '' : ' (une fois le projet rapproché)';
