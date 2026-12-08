@@ -93,7 +93,7 @@
       compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
-      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
+      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null,
       prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
@@ -230,7 +230,7 @@
   }
   function draftNoteHtml() {
     const n = draftCount(), d = state.draft;
-    const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur)</span>` : '';
+    const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur) <button type="button" class="ih-linkbtn" id="ih-draft-retry">Réessayer</button></span>` : '';
     return (n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span>` : '') + warn;
   }
 
@@ -1983,7 +1983,7 @@
     } else if (r.kind === 'error') { tone = 'is-error'; msg = `<b>✕ Rien n'a été écrit.</b> ${esc(r.message)}`; }
     else if (r.kind === 'info' && !r.floating) { tone = 'is-ok'; msg = esc(r.message); }
     else return '';
-    const bilan = b ? '<button type="button" class="btn btn-secondary" data-ih-bilan-pop aria-haspopup="dialog">Voir le bilan</button>' : '';
+    const bilan = (tone === 'is-error' ? '<button type="button" class="btn btn-secondary" data-ih-retry-write>Réessayer l\'écriture</button>' : '') + (b ? '<button type="button" class="btn btn-secondary" data-ih-bilan-pop aria-haspopup="dialog">Voir le bilan</button>' : '');
     return `<div class="ih-embed-result ${tone}" role="${tone === 'is-error' ? 'alert' : 'status'}"><span class="ih-er-msg">${msg}</span><span class="ih-er-acts">${bilan}<button type="button" class="ih-toast-x" data-ih-embed-dismiss aria-label="Fermer le message">✕</button></span></div>`;
   }
   function embedNote() {
@@ -2188,19 +2188,139 @@
     return detailInput;
   }
 
+  // Fichier lu : seul un fichier qui n'est pas un FD02 (colonnes obligatoires absentes, aucune ligne de données) est refusé. Une cellule illisible, une ligne de totaux, une ligne vide
+  // ne refusent JAMAIS le fichier (Antoine, 08/12/2026) : le reste est chargé, la ligne fautive est rendue « À régler » (Corriger / Ignorer).
   async function readDetailFile(file) {
     state.fd = { phase: 'reading', name: file.name }; state.fdAck = false; state.result = null; render();
     try {
       const book = await global.XlsxReader.read(await file.arrayBuffer());
       const parsed = D.readFd02(book.rows, global.XlsxReader.excelDateToUnix);
-      if (parsed.missing.length || parsed.errorCount || !parsed.records.length) { state.fd = { phase: 'error', name: file.name, parsed }; render(); return; }
+      if (parsed.missing.length || (!parsed.records.length && !parsed.pending.length)) { state.fd = { phase: 'error', name: file.name, parsed }; render(); return; }
       // Lecture fraîche : Depenses_OPE a pu changer (import précédent, autre onglet).
       CoreGrist.invalidateTable(L.DETAIL_TABLE);
-      const existing = (await readTable(L.DETAIL_TABLE)) || [];
+      const existingRows = (await readTable(L.DETAIL_TABLE)) || [];
       const opeKeys = new Set(state.ctx ? state.ctx.ligneIdsByKey.keys() : []);
-      state.fd = { phase: 'ready', name: file.name, sheet: book.sheetName, parsed, plan: D.planDetail({ records: parsed.records, existing, opeKeys }), existing: existing.length };
+      state.fd = refreshDetail({ phase: 'ready', name: file.name, sheet: book.sheetName, parsed, fixes: new Map(), comments: new Map(), existingRows, existing: existingRows.length, opeKeys, fixError: null });
     } catch (err) { state.fd = { phase: 'error', name: file.name, message: err.message || String(err) }; }
     render();
+  }
+
+  // Recalcule ce qui dépend des choix de la personne (lignes corrigées / ignorées) : lignes à charger, plan d'écriture, contrôle des totaux du fichier.
+  function refreshDetail(f) {
+    f.settled = D.settle(f.parsed, f.fixes);
+    f.plan = D.planDetail({ records: f.settled.records, existing: f.existingRows, opeKeys: f.opeKeys, held: f.settled.held, comments: f.comments });
+    f.control = D.control(f.parsed.totals, f.settled.records);
+    return f;
+  }
+  const fdLineTitle = item => [item.ope, item.object].filter(Boolean).join(' · ');
+  const fdCellId = (line, id) => `${line}|${id}`;
+
+  // ---- Relecture des lignes de dépenses (08/12/2026, Antoine : N° OPE cliquable, projets associés, programme, montants, commentaire par ligne) ----
+  // Une ligne = une ligne de dépenses : N° OPE (ouvre sa ligne OPE), projets associés (ouvrent le projet), programme, objet (+ N° EJ), trois montants. Sous la ligne, une ligne de détail
+  // seulement quand elle a quelque chose à dire : son commentaire (ou son éditeur), la clé qu'elle partage avec une autre ligne du fichier.
+  let fdInfoCtx = null, fdInfoProjects = null;
+  function fdOpeInfo(code) {
+    const ctx = state.ctx;
+    if (!ctx) return { ligneId: 0, projects: [], programmes: [] };
+    if (fdInfoCtx !== ctx) { fdInfoCtx = ctx; fdInfoProjects = new Map(ctx.projects.map(item => [item.id, item])); }
+    const ids = ctx.ligneIdsByKey.get(L.opeKey(code)) || [];
+    const projectIds = Array.from(new Set(ids.flatMap(id => ctx.projectsByLigne.get(id) || [])));
+    const projects = projectIds.map(id => ({ id, name: CoreUtils.projectName(ctx.projectById.get(id), `Projet #${id}`), programme: (fdInfoProjects.get(id) || {}).programme || '' }));
+    return { ligneId: ids[0] || 0, projects, programmes: Array.from(new Set(projects.map(item => item.programme).filter(Boolean))) };
+  }
+  const FD_AMOUNT_IDS = new Set(D.AMOUNT_VIEW.map(item => item[0]));
+  const fdLines = list => (list.length === 1 ? `ligne ${list[0]}` : `lignes ${list.slice(0, -1).join(', ')} et ${list[list.length - 1]}`);
+
+  // Une ligne de Grist, au même format qu'une ligne de la relecture (tableau « Lignes déjà dans Depenses_OPE »).
+  function fdGristItem(row) {
+    return { key: 'id:' + row.id, line: 0, ope: String(row.Code_operation == null ? '' : row.Code_operation).trim(), object: String(row.Libelle_objet || row.Num_EJ || '').trim(), ej: String(row.Num_EJ || '').trim(),
+      values: Object.fromEntries(D.AMOUNT_VIEW.map(([id]) => [id, row[id] == null || row[id] === '' ? null : Number(row[id])])), shared: false, twins: [], existingId: Number(row.id), comment: String(row[D.COMMENT_COLUMN] || '').trim(), kind: 'grist', diffs: [] };
+  }
+  // Le commentaire d'une ligne : celui de Grist, sinon celui tapé pour une ligne pas encore écrite (`f.comments`, écrit avec la ligne).
+  const fdCommentOf = (item, f) => (item.existingId ? item.comment : ((f && f.comments && f.comments.get(item.key)) || ''));
+
+  function fdRowHtml(item, f, cols) {
+    const info = fdOpeInfo(item.ope), open = state.fdProjects.has(item.key);
+    const ope = item.ope ? refOpe(item.ope, info.ligneId, 'ih-mono') : '<span class="ih-faint">—</span>';
+    let projects;
+    if (!info.projects.length) projects = '<span class="ih-faint">—</span>';
+    else if (info.projects.length === 1) projects = `<span class="ih-fd-clip is-wrap" title="${esc(info.projects[0].name)}">${refProject(esc(info.projects[0].name), info.projects[0].id, info.projects[0].name)}</span>`;
+    else projects = `<button type="button" class="ih-linkbtn" data-fd-projects="${esc(item.key)}" aria-expanded="${open}">${info.projects.length} projets</button>${open ? `<span class="ih-fd-plist">${info.projects.map(proj => `<span class="ih-fd-clip" title="${esc(proj.name)}">${refProject(esc(proj.name), proj.id, proj.name)}</span>`).join('')}</span>` : ''}`;
+    const programme = info.programmes.length ? info.programmes.map(name => `<span class="ih-fd-clip" title="${esc(name)}">${esc(name)}</span>`).join('') : '<span class="ih-faint">—</span>';
+    const other = (item.diffs || []).filter(d => !FD_AMOUNT_IDS.has(d.id)).map(d => `<span class="ih-chg"><b>${esc(d.label)}</b> <s class="ih-fd-was">${esc(formatAmount(d.type, d.before))}</s> <span class="ih-fd-new">${esc(formatAmount(d.type, d.after))}</span></span>`).join('');
+    const objet = `<span class="ih-fd-clip is-wrap" title="${esc(item.object)}">${esc(item.object || '—')}</span>${item.ej && item.ej !== item.object ? `<span class="ih-muted ih-mono">EJ ${esc(item.ej)}</span>` : ''}${other}`;
+    const amounts = D.AMOUNT_VIEW.map(([id]) => {
+      const now = item.values[id], diff = (item.diffs || []).find(d => d.id === id);
+      return `<td class="ih-fd-num">${diff ? `<s class="ih-fd-was">${esc(formatAmount('Numeric', diff.before))}</s> <span class="ih-fd-new">${esc(formatAmount('Numeric', now))}</span>` : esc(formatAmount('Numeric', now))}</td>`;
+    }).join('');
+    const comment = fdCommentOf(item, f), editing = state.fdEdit === item.key;
+    const act = `<td class="ih-fd-act"><button type="button" class="btn btn-secondary ih-fd-btn" data-fd-comment="${esc(item.key)}" aria-label="${comment ? 'Modifier' : 'Ajouter'} le commentaire de la ligne ${esc(item.ope)} ${esc(item.object)}">${comment ? 'Modifier' : 'Commenter'}</button></td>`;
+    let detail = '';
+    const same = item.shared ? `<span class="ih-fd-same"><span class="ih-tag is-maybe">Même clé</span> que la ${esc(fdLines(item.twins))} du fichier</span>${f && item.line ? ` <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-ignore="${item.line}">Ignorer la ligne</button>` : ''}` : '';
+    if (editing) {
+      const err = state.fdCommentError && state.fdCommentError.key === item.key ? state.fdCommentError : null;
+      detail = `<span class="ih-fd-edit"><input class="ih-in ih-fd-cin" id="ih-fd-cin" type="text" data-fd-cin="${esc(item.key)}" value="${esc(err ? err.raw : comment)}" maxlength="500" placeholder="Commentaire sur cette ligne de dépenses" aria-label="Commentaire de la ligne ${esc(item.ope)} ${esc(item.object)}"> <button type="button" class="btn btn-primary ih-fd-btn" data-fd-save="${esc(item.key)}">${err ? 'Réessayer' : 'Enregistrer'}</button> <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-cancel-comment>Annuler</button>${err ? `<span class="ih-warn-inline ih-fd-bad">${esc(err.message)}</span>` : ''}</span>`;
+    } else if (comment) detail = `<span class="ih-fd-cmt"><b>Commentaire</b> ${esc(comment)}</span>`;
+    const sub = detail || same ? `<tr class="ih-fd-sub"><td colspan="${cols}">${same}${same && detail ? ' ' : ''}${detail}</td></tr>` : '';
+    return `<tr class="ih-fd-row${item.kind === 'mod' ? ' is-mod' : ''}${item.shared ? ' has-same' : ''}" data-fd-line="${item.line || ''}"><td class="ih-fd-ope">${ope}</td><td class="ih-fd-pj">${projects}</td><td class="ih-fd-pg">${programme}</td><td class="ih-fd-obj">${objet}</td>${amounts}${act}</tr>${sub}`;
+  }
+  function fdTableHtml(items, f, empty) {
+    if (!items.length) return empty || '';
+    const cols = 5 + D.AMOUNT_VIEW.length;
+    const head = `<tr><th>N° OPE</th><th>Projets</th><th>Programme</th><th>Objet de gestion</th>${D.AMOUNT_VIEW.map(([, label, source]) => `<th class="ih-fd-num" title="${esc(source)}">${esc(label)}</th>`).join('')}<th></th></tr>`;
+    return `<div class="ih-money ih-fd-lines"><table class="ih-table ih-fd-table"><thead>${head}</thead><tbody>${items.slice(0, FD_LIMIT).map(item => fdRowHtml(item, f, cols)).join('')}</tbody></table></div>${items.length > FD_LIMIT ? `<p class="ih-muted">… et ${items.length - FD_LIMIT} autres${f ? '' : ' : affine la recherche'}.</p>` : ''}`;
+  }
+  // Les lignes déjà dans Depenses_OPE (aucun fichier chargé) : on y met ou corrige un commentaire à tout moment. Recherche sur l'OPE, l'objet, l'EJ, le projet, le programme, le commentaire.
+  function fdGristHtml() {
+    const rows = state.detail.filter(row => Number(row.id)).map(fdGristItem);
+    if (!rows.length) return '';
+    const fold = value => L.normalize(value);
+    const q = fold(state.fdSearch), match = item => { const info = fdOpeInfo(item.ope); return fold([item.ope, item.object, item.ej, item.comment, info.projects.map(proj => proj.name).join(' '), info.programmes.join(' ')].join(' ')).includes(q); };
+    const shown = q ? rows.filter(match) : rows;
+    return `<div class="ih-fd-search"><input class="ih-in" type="search" id="ih-fd-search" value="${esc(state.fdSearch)}" placeholder="Chercher une OPE, un projet, un programme, un commentaire" aria-label="Chercher dans les lignes de dépenses"> <span class="ih-muted">${q ? `${shown.length} sur ` : ''}${plural(rows.length, 'ligne', 'lignes')}</span></div>${fdTableHtml(shown, null, '<p class="ih-muted">Aucune ligne ne correspond.</p>')}`;
+  }
+
+  // « Lignes à régler » : une ligne de tableau par cellule illisible (la ligne du fichier, son N° OPE et « Ignorer la ligne » ne sont dits qu'une fois, sur la première).
+  function fdPendingHtml(f) {
+    const items = f.parsed.pending.concat(f.settled.ignored.filter(item => !item.cells.length)).sort((x, y) => x.line - y.line);   // + les lignes lisibles que la personne a écartées (même clé)
+    if (!items.length) return '';
+    const tag = (cls, label) => `<span class="ih-tag ${cls}">${label}</span>`;
+    const rows = items.map(item => {
+      const choice = f.fixes.get(item.line), ignored = choice === 'ignore', values = choice && typeof choice === 'object' ? choice : {};
+      const span = Math.max(1, item.cells.length);
+      if (!item.cells.length) return `<tr class="is-skip"><td><b>${item.line}</b></td><td class="ih-fd-what"><span class="ih-mono">${esc(item.ope || '—')}</span>${item.object ? `<span class="ih-muted ih-fd-objline" title="${esc(item.object)}">${esc(item.object)}</span>` : ''}</td><td><span class="ih-muted">Même clé qu'une autre ligne</span></td><td>${tag('is-skip', 'Ignorée')}</td><td class="ih-fd-act"><button type="button" class="btn btn-secondary ih-fd-btn" data-fd-restore="${item.line}">Rétablir</button></td></tr>`;
+      const head = first => first
+        ? `<td rowspan="${span}"><b>${item.line}</b></td><td rowspan="${span}" class="ih-fd-what"><span class="ih-mono">${esc(item.ope || '—')}</span>${item.object ? `<span class="ih-muted ih-fd-objline" title="${esc(item.object)}">${esc(item.object)}</span>` : ''}</td>`
+        : '';
+      return item.cells.map((cell, i) => {
+        const fix = values[cell.id], first = i === 0;
+        const line = head(first);
+        const column = `<td><b>${esc(cell.label)}</b><span class="ih-muted ih-fd-read">lu : « ${esc(cell.value)} »</span></td>`;
+        const last = first ? `<td rowspan="${span}" class="ih-fd-act">${ignored
+          ? `<button type="button" class="btn btn-secondary ih-fd-btn" data-fd-restore="${item.line}">Rétablir</button>`
+          : `<button type="button" class="btn btn-secondary ih-fd-btn" data-fd-ignore="${item.line}">Ignorer la ligne</button>`}</td>` : '';
+        let middle;
+        if (ignored) middle = `<td>${tag('is-skip', 'Ignorée')}</td>`;
+        else if (fix) middle = `<td>${tag('is-new', 'Corrigée')} <b class="ih-fd-new">${esc(fix.skip ? 'vide' : formatAmount(cell.type, fix.value))}</b> <button type="button" class="ih-linkbtn" data-fd-undo="${esc(fdCellId(item.line, cell.id))}">Défaire</button></td>`;
+        else {
+          const hint = cell.type === 'Numeric' ? 'ex. 1 234,56' : cell.type === 'Date' ? 'jj/mm/aaaa' : cell.type === 'Int' ? 'ex. 2026' : 'valeur';
+          const bad = f.fixError && f.fixError.cell === fdCellId(item.line, cell.id);
+          middle = `<td><span class="ih-fd-fix"><input class="ih-in ih-fd-in" type="text" data-fd-in="${esc(fdCellId(item.line, cell.id))}" placeholder="${hint}, ou vide" aria-label="Valeur de « ${esc(cell.label)} », ligne ${item.line}"${bad ? ' aria-invalid="true"' : ''}${bad ? ` value="${esc(f.fixError.raw)}"` : ''}> <button type="button" class="btn btn-primary ih-fd-btn" data-fd-fix="${esc(fdCellId(item.line, cell.id))}">Corriger</button></span>${bad ? `<span class="ih-warn-inline ih-fd-bad">Illisible : ${hint}.</span>` : ''}</td>`;
+        }
+        return `<tr class="${ignored ? 'is-skip' : fix ? '' : 'is-pending'}">${line}${column}${middle}${last}</tr>`;
+      }).join('');
+    }).join('');
+    const left = f.settled.pending.length;
+    return `<div class="ih-money ih-fd-pending"><table class="ih-table"><thead><tr><th>Ligne</th><th>N° OPE · objet</th><th>Cellule</th><th>Valeur à mettre</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>${left ? '<p class="ih-muted ih-fd-note">Les lignes à régler ne sont pas écrites tant qu\'elles ne sont ni corrigées ni ignorées.</p>' : ''}`;
+  }
+
+  // Contrôle des totaux du fichier (ligne « Somme : ») : vert quand la somme des lignes chargées lui est égale, orange avec les colonnes en écart sinon.
+  function fdControlHtml(f) {
+    const c = f.control;
+    if (!c) return '';
+    if (c.ok) return `<p class="ih-fd-ctl is-ok"><span class="ih-tag is-ok">✓ Totaux conformes</span> la somme des lignes chargées = la ligne ${c.line} du fichier (« ${esc(c.label)} »)</p>`;
+    const rows = c.bad.map(col => `<tr><td>${esc(col.label)}</td><td class="ih-fd-num">${esc(money(col.file))} €</td><td class="ih-fd-num">${esc(money(col.loaded))} €</td><td class="ih-fd-num"><b>${col.diff > 0 ? '+' : ''}${esc(money(col.diff))} €</b></td></tr>`).join('');
+    return `<div class="ih-fd-ctl is-gap"><p><span class="ih-tag is-maybe">Écart de totaux</span> les lignes chargées ≠ la ligne ${c.line} du fichier (« ${esc(c.label)} »)</p><div class="ih-money"><table class="ih-table ih-fd-gap"><thead><tr><th>Colonne</th><th>Ligne ${c.line}</th><th>Lignes chargées</th><th>Écart</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   }
 
   const FD_LIMIT = 150;
@@ -2210,7 +2330,7 @@
     const pick = label => `<button type="button" class="btn ${f && f.phase === 'ready' ? 'btn-secondary' : 'btn-primary'}" id="ih-fd-pick">${label}</button>`;
     let body;
     if (!f) {
-      body = `<p>Chaque mois, charge l'export BO FD02 « Consommation détaillée des AE » (fichier Excel). Il est lu ici, dans ton navigateur : rien n'est écrit avant ta relecture. Les lignes de ${L.DETAIL_TABLE} sont retrouvées par leur engagement (exercice, code opération, numéro d'EJ…), jamais supprimées.</p><p>${pick('Choisir le fichier FD02')}</p>`;
+      body = `<p>Chaque mois, charge l'export BO FD02 « Consommation détaillée des AE » (Excel) : rien n'est écrit avant ta relecture. <span class="ih-q" tabindex="0" role="img" aria-label="Comment les lignes sont retrouvées" title="Le fichier est lu ici, dans ton navigateur. Les lignes de ${L.DETAIL_TABLE} sont retrouvées par leur engagement (exercice, code opération, numéro d'EJ…), jamais supprimées ; tes commentaires restent sur leur ligne d'un import à l'autre.">?</span></p><p>${pick('Choisir le fichier FD02')}</p>${fdGristHtml()}`;
     } else if (f.phase === 'reading') body = `<p class="ih-muted" role="status">Lecture de ${esc(f.name)}…</p>`;
     else if (f.phase === 'writing') body = `<p class="ih-muted" role="status">Écriture dans ${L.DETAIL_TABLE}…</p>`;
     else if (f.phase === 'error') {
@@ -2219,30 +2339,61 @@
       if (f.message) why = esc(f.message);
       else if (p.noHeader) why = 'ce n\'est pas un export FD02 (aucune ligne d\'en-têtes avec « Exercice » et « Code Opération »).';
       else if (p.missing.length) why = `il manque ${plural(p.missing.length, 'colonne', 'colonnes')} : ${p.missing.map(m => '« ' + esc(m) + ' »').join(', ')}${p.unknown.length ? `. Colonnes non reconnues : ${p.unknown.map(esc).join(', ')}` : ''}.`;
-      else if (p.errorCount) why = `${plural(p.errorCount, 'valeur illisible', 'valeurs illisibles')}. ${p.errors.map(e => `Ligne ${e.line}, « ${esc(e.column)} » : ${esc(e.value)}`).join(' ; ')}${p.errorCount > p.errors.length ? ' ; …' : ''}`;
       else why = 'aucune ligne avec un code opération.';
-      body = `<div class="ih-banner is-error" role="alert"><strong>Fichier non chargé</strong> (${esc(f.name)}) : ${why}</div><p>${pick('Choisir un autre fichier')}</p>`;
+      body = `<div class="ih-banner is-error" role="alert"><strong>Fichier non chargé</strong> (${esc(f.name)}) : ${why}<p>${pick('Choisir un autre fichier')}</p></div>`;
     } else {
-      const p = f.parsed, c = f.plan.counts;
+      const p = f.parsed, c = f.plan.counts, left = f.settled.pending.length;
       const notes = [];
       if (p.donneesAu) notes.push('données au ' + dateFr(new Date(p.donneesAu * 1000).toISOString().slice(0, 10)));
       if (p.exercices.length) notes.push((p.exercices.length > 1 ? 'exercices ' : 'exercice ') + p.exercices.join(', '));
       if (p.ignored) notes.push(plural(p.ignored, 'ligne sans code opération ignorée', 'lignes sans code opération ignorées'));
       if (p.unknown.length) notes.push('colonnes non utilisées : ' + p.unknown.map(esc).join(', '));
       const warnings = [];
-      if (f.plan.noOpe.length) warnings.push(`${plural(f.plan.noOpe.length, 'N° OPE du fichier n\'est', 'N° OPE du fichier ne sont')} dans aucune ligne OPE de Grist (leurs dépenses apparaîtront « sans projet ») : ${f.plan.noOpe.slice(0, 6).map(k => `<span class="ih-mono">${esc(k)}</span>`).join(', ')}${f.plan.noOpe.length > 6 ? ', …' : ''}.`);
-      if (c.cles) warnings.push(`${plural(c.cles, 'ligne a la même clé qu\'une autre', 'lignes ont la même clé qu\'une autre')} : numérotées dans l'ordre du fichier.`);
+      if (f.plan.noOpe.length) warnings.push(`${plural(f.plan.noOpe.length, 'N° OPE du fichier n\'est', 'N° OPE du fichier ne sont')} dans aucune ligne OPE de Grist (leurs dépenses apparaîtront « sans projet ») : ${f.plan.noOpe.slice(0, 6).map(k => `<span class="ih-mono">${esc(k)}</span>`).join(', ')}${f.plan.noOpe.length > 6 ? ', …' : ''}. <button type="button" class="ih-linkbtn" data-fd-create-ope="${esc(f.plan.noOpe[0])}">Créer ${esc(f.plan.noOpe[0])}</button>`);
+      if (c.memeCle) warnings.push(`${plural(c.memeCle, 'ligne a la même clé qu\'une autre', 'lignes ont la même clé qu\'une autre')} : chacune est écrite, numérotée dans l'ordre du fichier. <button type="button" class="ih-linkbtn" data-fd-see-same>Voir</button><span class="ih-q" tabindex="0" role="img" aria-label="Pourquoi une même clé ?" title="La clé d'une ligne de dépenses est : exercice, code opération, type d'objet, N° EJ, nature, sous-SO, code analytique, destination. Deux lignes du fichier qui ont toutes la même sont deux versements distincts du même engagement : c'est normal, les deux sont écrites (la 2e s'appelle « #2 » dans Grist) et un réimport les retrouve dans l'ordre du fichier. Si c'est un doublon, « Ignorer la ligne » écarte l'une des deux.">?</span>`);
       if (c.absentes) warnings.push(`${plural(c.absentes, 'ligne de Grist n\'est plus dans ce fichier', 'lignes de Grist ne sont plus dans ce fichier')} (même exercice) : gardées telles quelles.`);
-      const rows = f.plan.changes.slice(0, FD_LIMIT).map(ch => `<tr><td class="ih-mono">${esc(ch.ope)}</td><td>${esc(ch.object)}</td><td class="ih-chgs">${ch.kind === 'add' ? '<span class="ih-tag is-ok">nouvelle ligne</span>' : ch.diffs.map(d => `<span class="ih-chg"><b>${esc(d.label)}</b> ${esc(formatAmount(d.type, d.before))} → ${esc(formatAmount(d.type, d.after))}</span>`).join(' ')}</td></tr>`).join('');
-      const table = f.plan.changes.length ? `<div class="ih-money"><table class="ih-table"><thead><tr><th>N° OPE</th><th>Objet de gestion</th><th>Ce qui change dans ${L.DETAIL_TABLE}</th></tr></thead><tbody>${rows}</tbody></table></div>${f.plan.changes.length > FD_LIMIT ? `<p class="ih-muted">… et ${f.plan.changes.length - FD_LIMIT} autres.</p>` : ''}` : '<p class="ih-okline"><strong>✓</strong> Rien à écrire : tout est déjà dans Grist.</p>';
+      const table = f.plan.changes.length ? fdTableHtml(f.plan.changes, f) : '<p class="ih-okline"><strong>✓</strong> Rien à écrire : tout est déjà dans Grist.</p>';
+      const toWrite = f.plan.actionCount;
       body = `<p><strong>${esc(f.name)}</strong> <span class="ih-muted">· feuille ${esc(f.sheet || '')}${notes.length ? ' · ' + notes.join(' · ') : ''}</span></p>
-        <p>${plural(c.lignes, 'ligne', 'lignes')} : <b class="ih-plus">+${c.ajoutees}</b> ${c.ajoutees > 1 ? 'nouvelles' : 'nouvelle'} · <b>${c.modifiees}</b> ${c.modifiees > 1 ? 'modifiées' : 'modifiée'} · ${c.inchangees} ${c.inchangees > 1 ? 'inchangées' : 'inchangée'}</p>
-        ${warnings.map(w => `<p class="ih-warn"><strong>⚠</strong> ${w}</p>`).join('')}${table}
-        <div class="ih-actions-bar"><label class="ih-ack"><input type="checkbox" id="ih-fd-ack"${state.fdAck ? ' checked' : ''}${f.plan.actionCount ? '' : ' disabled'}> J'ai relu les changements</label>
-        <button type="button" class="btn btn-primary" id="ih-fd-write"${f.plan.actionCount && state.fdAck ? '' : ' disabled'}>Écrire ${plural(f.plan.actionCount, 'ligne', 'lignes')} dans ${L.DETAIL_TABLE}</button>
+        <p class="ih-fd-counts">${plural(c.lignes, 'ligne', 'lignes')} : <b class="ih-plus">+${c.ajoutees}</b> ${c.ajoutees > 1 ? 'nouvelles' : 'nouvelle'} · <b>${c.modifiees}</b> ${c.modifiees > 1 ? 'modifiées' : 'modifiée'} · ${c.inchangees} ${c.inchangees > 1 ? 'inchangées' : 'inchangée'}${left ? ` · <b class="ih-warn-inline">${left} à régler</b>` : ''}</p>
+        ${fdControlHtml(f)}${fdPendingHtml(f)}${warnings.map(w => `<p class="ih-warn"><strong>⚠</strong> ${w}</p>`).join('')}${table}
+        <div class="ih-actions-bar"><label class="ih-ack"><input type="checkbox" id="ih-fd-ack"${state.fdAck ? ' checked' : ''}${toWrite ? '' : ' disabled'}> J'ai relu les changements</label>
+        <button type="button" class="btn btn-primary" id="ih-fd-write"${toWrite && state.fdAck ? '' : ' disabled'}>Écrire ${plural(toWrite, 'ligne', 'lignes')} dans ${L.DETAIL_TABLE}</button>
         ${pick('Choisir un autre fichier')} <button type="button" class="btn btn-secondary" id="ih-fd-cancel">Annuler</button></div>`;
     }
     return boxHtml('detail', 'Import BO : détail des dépenses (export FD02)', summary, body, !!f && f.phase !== 'reading');
+  }
+
+  // ---- Commentaire d'une ligne de dépenses : écrit dans Depenses_OPE.Commentaire (colonne créée au premier enregistrement), jamais touché par l'import. Une ligne déjà dans Grist s'enregistre
+  // tout de suite ; une ligne pas encore écrite garde son commentaire (`f.comments`) et l'écrit avec elle.
+  const fdDetailRow = id => state.detail.find(row => Number(row.id) === Number(id));
+  function fdOpenComment(key) {
+    state.fdEdit = key; state.fdCommentError = null; state._refocus = 'ih-fd-cin'; render();
+  }
+  function fdCloseComment() { state.fdEdit = null; state.fdCommentError = null; render(); }
+  async function fdSaveComment(key) {
+    const input = $('ih-fd-cin');
+    if (!input || state.fdEdit !== key) return;
+    const value = input.value.trim().slice(0, 500), f = state.fd && state.fd.phase === 'ready' ? state.fd : null;
+    const existingId = key.startsWith('id:') ? Number(key.slice(3)) : (f && f.plan.changes.find(change => change.key === key) || {}).existingId || 0;
+    if (!existingId) {   // ligne pas encore dans Grist : écrite avec elle
+      if (!f) return;
+      if (value) f.comments.set(key, value); else f.comments.delete(key);
+      state.fdEdit = null; state.fdCommentError = null; refreshDetail(f); render(); return;
+    }
+    try {
+      await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.COMMENT_COLUMNS);   // la colonne est créée ici, au premier commentaire (type Texte)
+      await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', L.DETAIL_TABLE, existingId, { [D.COMMENT_COLUMN]: value }]]);
+    } catch (err) {
+      state.fdCommentError = { key, raw: value, message: 'Non enregistré : ' + CoreUtils.failureReason(err, { what: 'écriture du commentaire', table: L.DETAIL_TABLE }) };
+      state._refocus = 'ih-fd-cin'; render(); return;
+    }
+    // La même ligne, partout où elle est lue (écran, lignes de Grist lues pour la relecture) : le commentaire se retrouve sans recharger.
+    [fdDetailRow(existingId), f && f.existingRows.find(row => Number(row.id) === existingId)].forEach(row => { if (row) row[D.COMMENT_COLUMN] = value; });
+    CoreGrist.invalidateTable(L.DETAIL_TABLE);
+    state.fdEdit = null; state.fdCommentError = null;
+    if (f) refreshDetail(f);
+    render();
   }
 
   async function writeDetail() {
@@ -2252,6 +2403,7 @@
     try {
       // Depenses_OPE est créée par le Dashboard à sa première ouverture : sinon, ici, à l'identique.
       if (!(await CoreGrist.ensureTable(L.DETAIL_TABLE, D.COLUMNS))) await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.COLUMNS);
+      await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.COMMENT_COLUMNS);   // le commentaire de la personne : sa colonne est créée ici au premier enregistrement
       await ensureJournal();
       const result = await L.execute(f.plan, io());
       state.result = { kind: 'detail', tab: 'bo', value: result, plan: f.plan, name: f.name };
@@ -2259,15 +2411,55 @@
         const seconds = Math.floor(Date.now() / 1000), c = f.plan.counts;
         const previous = state.lots.filter(row => row.Type === 'Détail' && row.Statut === 'Valide').map(row => row.Lot).sort().pop() || '';
         const fields = Object.assign(L.newLotFields({ lot: L.lotIdOf(new Date()), type: 'Détail', source: 'Fichier', fichier: f.name, recuLe: seconds, lignes: c.lignes }),
-          { Statut: 'Valide', Donnees_au: f.parsed.donneesAu || null, Compare_a: previous, Ajoutees: c.ajoutees, Modifiees: c.modifiees, Inchangees: c.inchangees, Absentes: c.absentes, Anomalies: 0, Valide_le: seconds, Lot_journal: result.lot });
+          { Statut: 'Valide', Donnees_au: f.parsed.donneesAu || null, Compare_a: previous, Ajoutees: c.ajoutees, Modifiees: c.modifiees, Inchangees: c.inchangees, Absentes: c.absentes, Anomalies: f.settled.pending.length, Valide_le: seconds, Lot_journal: result.lot });
         try { await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', L.LOTS_TABLE, null, fields]]); CoreGrist.invalidateTable(L.LOTS_TABLE); }
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'enregistrement du lot', table: L.LOTS_TABLE }); }
       }
     } catch (err) { state.result = { kind: 'error', tab: 'bo', message: 'Écriture du détail impossible : ' + CoreUtils.failureReason(err, { what: 'écriture dans ' + L.DETAIL_TABLE, table: L.DETAIL_TABLE }) }; }
-    state.fd = null; state.fdAck = false;
     CoreGrist.invalidateTable(L.DETAIL_TABLE); CoreGrist.invalidateTable(L.JOURNAL_TABLE);
+    // Des lignes restent à régler : elles ne sont pas perdues, l'écran reste ouvert dessus (le reste est écrit, il apparaît « inchangé »). Sinon, la relecture est finie.
+    let again = null;
+    if (f.settled.pending.length && state.result && state.result.kind === 'detail' && !state.result.value.error) {
+      try { f.existingRows = (await readTable(L.DETAIL_TABLE)) || []; f.existing = f.existingRows.length; f.phase = 'ready'; f.comments = new Map(); again = refreshDetail(f); } catch (err) { again = null; }
+    }
+    state.fd = again; state.fdAck = false;
     await load();
     notifyChanged();
+  }
+
+  // Choix sur les lignes à régler : corriger une cellule, ignorer la ligne, rétablir, défaire. Tout recalcule le plan (et exige une nouvelle relecture : la case « J'ai relu » se décoche).
+  function fdChoice(change) {
+    const f = state.fd;
+    if (!f || f.phase !== 'ready') return;
+    change(f);
+    state.fdAck = false;
+    refreshDetail(f);
+    render();
+  }
+  function fdFix(cellKey) {
+    const f = state.fd;
+    if (!f || f.phase !== 'ready') return;
+    const [line, id] = [Number(cellKey.split('|')[0]), cellKey.slice(cellKey.indexOf('|') + 1)];
+    const item = f.parsed.pending.find(entry => entry.line === line), cell = item && item.cells.find(entry => entry.id === id);
+    const input = Array.from(document.querySelectorAll('[data-fd-in]')).find(el => el.getAttribute('data-fd-in') === cellKey);
+    if (!cell || !input) return;
+    const raw = input.value, parsedValue = D.parseFix(cell, raw, global.XlsxReader && global.XlsxReader.excelDateToUnix);
+    if (parsedValue.error) { f.fixError = { cell: cellKey, raw }; render(); const again = Array.from(document.querySelectorAll('[data-fd-in]')).find(el => el.getAttribute('data-fd-in') === cellKey); if (again) again.focus(); return; }
+    f.fixError = null;
+    fdChoice(() => {
+      const current = f.fixes.get(line);
+      const values = current && typeof current === 'object' ? current : {};
+      f.fixes.set(line, Object.assign({}, values, { [id]: parsedValue.skip ? { skip: true } : { value: parsedValue.value } }));
+    });
+  }
+  function fdUndo(cellKey) {
+    const line = Number(cellKey.split('|')[0]), id = cellKey.slice(cellKey.indexOf('|') + 1);
+    fdChoice(f => {
+      const current = f.fixes.get(line);
+      if (!current || typeof current !== 'object') return;
+      const values = Object.assign({}, current); delete values[id];
+      if (Object.keys(values).length) f.fixes.set(line, values); else f.fixes.delete(line);
+    });
   }
 
   // Un lot est du BO quand sa ligne Import_Lots est de type « Détail » (fichier FD02) ; tout le reste est de l'import UB Invest.
@@ -2374,12 +2566,12 @@
     if (r.kind === 'written') {
       if (bilan && r.value && r.value.lot === bilan.lot) return '';   // le bilan (bulle de la barre) dit tout : rien ne pousse le tableau
       const e = r.value;
-      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))}</div>`;
+      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))} <button type="button" class="ih-linkbtn" data-ih-retry-write>Réessayer l'écriture</button></div>`;
       return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré. ${notesInline(writeNotes(e))}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
-      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.DETAIL_TABLE, table: L.DETAIL_TABLE }))} ${n + m ? `${plural(n + m, 'ligne est passée', 'lignes sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
+      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.DETAIL_TABLE, table: L.DETAIL_TABLE }))} ${n + m ? `${plural(n + m, 'ligne est passée', 'lignes sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'} <button type="button" class="ih-linkbtn" data-ih-fd-retry>Recharger le fichier</button></div>`;
       return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(n, 'ligne ajoutée', 'lignes ajoutées')}, ${plural(m, 'ligne modifiée', 'lignes modifiées')} dans ${L.DETAIL_TABLE} (${esc(r.name)}). Journal enregistré, annulable ci-dessous.${e.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'loaded') return `<div class="ih-banner is-ok" role="status"><strong>✓ Fichier chargé.</strong> ${plural(r.count, 'ligne ajoutée', 'lignes ajoutées')} à ${L.SOURCE_TABLE} (lot ${esc(r.lotId)} « A valider », annulable plus bas).${r.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(r.lotError)}.` : ''} Relis le tableau, corrige les anomalies, puis écris.</div>`;
@@ -2387,7 +2579,7 @@
     if (r.kind === 'undone') return `<div class="ih-banner is-ok" role="status"><strong>${r.unit ? '✓ Chargement annulé.' : '✓ Lot annulé.'}</strong> ${r.unit ? plural(r.done, 'ligne retirée', 'lignes retirées') : plural(r.done, 'action défaite', 'actions défaites')}${r.skipped ? `, ${plural(r.skipped, 'ligne laissée', 'lignes laissées')} car modifiée${r.skipped > 1 ? 's' : ''} depuis` : ''}.</div>`;
     if (r.kind === 'info' && r.floating) return infoToastHtml(r);
     if (r.kind === 'info') return `<div class="ih-banner is-ok" role="status">${esc(r.message)}</div>`;
-    return `<div class="ih-banner is-error" role="alert">${esc(r.message)}</div>`;
+    return `<div class="ih-banner is-error" role="alert">${esc(r.message)} <button type="button" class="ih-linkbtn" data-ih-refresh>Relire Grist</button></div>`;
   }
 
   // Message d'information de l'ouverture (« Brouillon retrouvé… », `floating`) : comme le message ci-dessous, il flotte, se ferme d'un clic et s'efface seul au lieu de pousser le tableau vers le bas.
@@ -2564,7 +2756,7 @@
       return;
     }
     if (state.phase === 'error') {
-      root.innerHTML = `${plainHeaderHtml()}<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)}</div>`;
+      root.innerHTML = `${plainHeaderHtml()}<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)} <button type="button" class="btn btn-secondary" id="ih-reload">Réessayer</button></div>`;
       return;
     }
     if (!state.total) {
@@ -2805,7 +2997,7 @@
     return `<div class="ih-banner ih-bilan ih-pop ${bilanTone(b)}" id="ih-bilan-pop" role="dialog" aria-label="Dernière écriture">`
       + `<div class="ih-pop-head"><div class="ih-pop-title"><h3>Dernière écriture</h3><span class="ih-pop-badge">${badge}</span></div><button type="button" class="ih-drawer-x" data-ih-bilan-close aria-label="Fermer">✕</button></div>`
       + `<p class="ih-pop-sub">${esc(clockFr(b.at))} · lot ${esc(b.lot)}${b.made ? ' · journal enregistré' : ''}</p>`
-      + `${b.error ? `<p class="ih-pop-error"><b>${m ? 'Interrompue' : 'Impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'}</p>` : ''}`
+      + `${b.error ? `<p class="ih-pop-error"><b>${m ? 'Interrompue' : 'Impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'} <button type="button" class="ih-linkbtn" data-ih-retry-write>Réessayer l'écriture</button></p>` : ''}`
       + `${kpis ? `<div class="ih-kpis">${kpis}</div>` : ''}<ul class="ih-pop-checks">${checks.join('')}</ul>${notes ? `<ul class="ih-notes">${notes}</ul>` : ''}`
       + `${problems.length ? `<p class="ih-bilan-h">À vérifier</p><ul class="ih-bilan-list">${problems.join('')}</ul>` : ''}${detail}`
       + `<p class="ih-pop-foot"><button type="button" class="ih-linkbtn" data-ih-bilan-clear>Masquer ce bilan</button></p></div>`;
@@ -3227,6 +3419,7 @@
 
   function onInput(event) {
     if (event.target.matches && event.target.matches('[data-ih-in]') && event.target.closest('.ih-edit')) { editChanged(event.target); return; }
+    if (event.target.id === 'ih-fd-search') { state.fdSearch = event.target.value; state._refocus = 'ih-fd-search'; render(); return; }
     if (event.target.id === 'ih-search') { state.search = event.target.value; state._refocus = 'ih-search'; render(); }
     if (event.target.matches && event.target.matches('[data-ih-colsearch]') && state.colMenu) { // la recherche d'une valeur ne redessine que la liste de la fenêtre
       state.colMenu.search = event.target.value;
@@ -3267,6 +3460,8 @@
   async function refreshFromGrist() {
     if (state.phase !== 'ready') return;
     try { await readGrist(); analyse(); } catch (err) { console.error('Import historique : relecture après la modale', err); return; }
+    // La relecture du BO dépend aussi de Grist (OPE créée, projet ou programme modifié) : ses lignes se recalculent, les choix de la personne sont gardés.
+    if (state.fd && state.fd.phase === 'ready') { state.fd.opeKeys = new Set(state.ctx ? state.ctx.ligneIdsByKey.keys() : []); refreshDetail(state.fd); }
     render();
   }
   function whenModalCloses(id, hiddenClass, callback) {
@@ -3378,6 +3573,10 @@
       if (back) { state.dossier = null; back(); return; }
     }
     else if (button.id === 'ih-reload') load();
+    else if (button.id === 'ih-draft-retry') { flushDraft().then(() => render()); }
+    else if (button.hasAttribute('data-ih-retry-write')) { closeBilanPop(); const opened = openWriteConfirm(); if (!opened.ok) flash(opened.reason); }
+    else if (button.hasAttribute('data-ih-fd-retry')) ensureDetailInput().click();
+    else if (button.hasAttribute('data-ih-refresh')) { state.result = null; refreshFromGrist(); }
     else if (button.id === 'ih-tools-btn') {
       state.tools = !state.tools;
       const menu = $('ih-tools-menu'); if (menu) menu.hidden = !state.tools;
@@ -3434,6 +3633,24 @@
     else if (button.id === 'ih-fd-pick') ensureDetailInput().click();
     else if (button.id === 'ih-fd-write') writeDetail();
     else if (button.id === 'ih-fd-cancel') { state.fd = null; state.fdAck = false; render(); }
+    else if (button.hasAttribute('data-fd-ignore')) fdChoice(f => f.fixes.set(Number(button.getAttribute('data-fd-ignore')), 'ignore'));
+    else if (button.hasAttribute('data-fd-restore')) fdChoice(f => f.fixes.delete(Number(button.getAttribute('data-fd-restore'))));
+    else if (button.hasAttribute('data-fd-fix')) fdFix(button.getAttribute('data-fd-fix'));
+    else if (button.hasAttribute('data-fd-create-ope')) {   // une OPE du fichier absente de Grist : la créer (modale commune), puis relire
+      if (typeof global.openCreateOpeModal !== 'function') return;
+      global.openCreateOpeModal(button.getAttribute('data-fd-create-ope'), document.createElement('input'));
+      if (typeof MutationObserver !== 'undefined') { const watch = new MutationObserver(() => { if (!document.getElementById('cp-ope-modal')) { watch.disconnect(); refreshFromGrist(); } }); watch.observe(document.body, { childList: true }); }
+    }
+    else if (button.hasAttribute('data-fd-comment')) fdOpenComment(button.getAttribute('data-fd-comment'));
+    else if (button.hasAttribute('data-fd-save')) fdSaveComment(button.getAttribute('data-fd-save'));
+    else if (button.hasAttribute('data-fd-cancel-comment')) fdCloseComment();
+    else if (button.hasAttribute('data-fd-projects')) { const key = button.getAttribute('data-fd-projects'); if (state.fdProjects.has(key)) state.fdProjects.delete(key); else state.fdProjects.add(key); render(); }
+    else if (button.hasAttribute('data-fd-see-same')) {
+      const rows = Array.from(document.querySelectorAll('.ih-fd-row.has-same'));
+      const row = rows[(state.fdSame = ((state.fdSame || 0) % (rows.length || 1))) ] || null; state.fdSame += 1;
+      if (row) { if (row.scrollIntoView) row.scrollIntoView({ block: 'center', behavior: 'smooth' }); row.classList.add('flash'); setTimeout(() => row.classList.remove('flash'), 1400); }
+    }
+    else if (button.hasAttribute('data-fd-undo')) fdUndo(button.getAttribute('data-fd-undo'));
     else if (button.id === 'ih-form-create') createForm();
     else if (button.id === 'ih-form-publish') publishForm();
     else if (button.id === 'ih-form-unpublish') unpublishForm();
@@ -3447,6 +3664,7 @@
 
   const pageShown = () => { const view = $('view-import-historique'); return !!view && !view.classList.contains('hidden'); };
   function onKeydown(event) {
+    if (event.key === 'Escape' && state.fdEdit && event.target.matches && event.target.matches('[data-fd-cin]')) { event.preventDefault(); fdCloseComment(); return; }
     if (event.key === 'Escape' && state.colsMenu) { closeCols(); return; }
     if (event.key === 'Escape' && state.colMenu) { event.preventDefault(); closeColMenu(); return; }
     if (event.key === 'Escape' && (state.tools || state.confirmWrite || (event.target.closest && $('ih-root') && $('ih-root').querySelector('.ih-vol[open]')))) { closeTools(); closeWriteModal(); closeDrawers(); }
@@ -3454,6 +3672,8 @@
     else if (event.key === 'Escape' && state.editing) { event.preventDefault(); closeEdit(); }
     else if (event.key === 'Enter' && state.editing && event.target.closest && event.target.closest('.ih-edit') && !event.target.closest('button') && (event.target.tagName !== 'TEXTAREA' || event.ctrlKey || event.metaKey)) { event.preventDefault(); applyEdit(); } // dans un commentaire, Entrée passe à la ligne ; Ctrl+Entrée valide
     else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-ih-cell], [data-ih-xc]')) event.target.click();
+    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-fd-cin]')) { event.preventDefault(); fdSaveComment(event.target.getAttribute('data-fd-cin')); }
+    else if (event.key === 'Enter' && event.target.matches && event.target.matches('[data-fd-in]')) { event.preventDefault(); fdFix(event.target.getAttribute('data-fd-in')); }
   }
 
   function onToggle(event) {

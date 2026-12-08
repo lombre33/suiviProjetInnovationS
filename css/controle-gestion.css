@@ -11,15 +11,15 @@
 .cg-top { gap:8px; padding-inline:12px; margin:0; }
 .cg-top h2 { margin:0; font-size:19px; font-weight:800; }
 /* Les trois entrées du sous-header dans le bandeau (même hauteur que les bascules, un trait les sépare des filtres) */
-.cg-top .subnav-tabs { flex:none; height:36px; padding:3px; position:relative; margin-right:4px; }
-.cg-top .subnav-tabs::after { content:''; position:absolute; right:-6px; top:6px; bottom:6px; border-left:1px solid var(--border); }
-.cg-top .subnav-btn { height:30px; padding:0 8px; }
+.cg-top .subnav-tabs { flex:none; height:36px; padding:3px; position:relative; }
+.cg-top .subnav-tabs::after { content:''; position:absolute; right:-4px; top:6px; bottom:6px; border-left:1px solid var(--border); }
+.cg-top .subnav-btn { height:30px; padding:0 5px; }
 .cg-seg { display:inline-flex; gap:2px; align-items:center; height:36px; padding:3px; border-radius:999px; background:var(--surface-sunken); flex:none; }
 .cg-seg-lbl { font-size:12px; font-weight:700; color:var(--text-muted); padding:0 4px 0 9px; }
-.cg-seg button { appearance:none; border:0; background:transparent; height:30px; padding:0 8px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
+.cg-seg button { appearance:none; border:0; background:transparent; height:30px; padding:0 6px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .cg-seg button:hover { color:var(--text); }
 .cg-seg button.is-on { background:var(--accent); color:#fff; }
-.cg-top .filter-search { flex:1 1 120px; max-width:260px; margin-left:auto; }
+.cg-top .filter-search { flex:1 1 96px; min-width:96px; max-width:260px; margin-left:auto; } /* 96 px : la place du bouton « Anomalies » (08/12/2026) ; la bascule Financeur quittera cette barre pour le sous-header, la recherche retrouvera sa largeur */
 .cg-top .filter-search input { width:100%; min-width:0; text-overflow:ellipsis; }
 .cg-top .btn { flex:none; }
 .cg-state { font-size:13px; color:var(--text-muted); }
@@ -27,31 +27,13 @@
 .cg-h { margin:0 0 8px; font-size:11.5px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--text-muted); }
 .cg-h span { text-transform:none; letter-spacing:0; font-weight:500; margin-left:6px; }
 
-/* Chaîne des chiffres */
-.cg-chain { position:relative; display:grid; grid-template-columns:2fr 3fr; gap:10px; }
-@media (max-width: 900px) { .cg-chain { grid-template-columns:1fr; } }
-.cg-grp { display:flex; flex-direction:column; gap:8px; padding:8px 10px 10px; border:1.5px dashed var(--border-strong); border-radius:12px; background:var(--surface); }
-.cg-grp.is-cmp { border-color:var(--accent-soft-border); background:var(--accent-soft); }
-.cg-grp > b, .cg-grp-h > b { font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
-.cg-grp.is-cmp > b, .cg-grp.is-cmp .cg-grp-h > b { color:var(--accent-hover); }
-.cg-tiles2, .cg-tiles3 { display:grid; gap:8px; }
-.cg-tiles2 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
-.cg-tiles3 { grid-template-columns:repeat(3, minmax(0, 1fr)); }
-@media (max-width: 620px) { .cg-tiles2, .cg-tiles3 { grid-template-columns:1fr; } }
-.cg-tile { display:flex; flex-direction:column; gap:4px; min-width:0; padding:9px 11px; border:1px solid var(--border); border-radius:10px; background:var(--surface); box-shadow:var(--shadow-card); }
-.cg-tile i { font-style:normal; font-size:12px; font-weight:700; color:var(--text-muted); }
-.cg-tile strong { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; }
-.cg-tile small { font-size:11.5px; color:var(--text-muted); }
-.cg-delta { font-weight:800; color:var(--warning); white-space:nowrap; }
 .cg-pill { display:inline-flex; align-items:center; align-self:flex-start; height:19px; padding:0 8px; border-radius:999px; border:1px solid transparent; font-size:10.5px; font-weight:700; white-space:nowrap; }
 .cg-pill.is-p { background:var(--cg-proj-soft); color:var(--cg-proj); border-color:var(--cg-proj-edge); }
 .cg-pill.is-o { background:var(--accent-soft); color:var(--accent-hover); border-color:var(--accent-soft-border); }
 .cg-pill.is-d { background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border-strong); }
 
-/* Totaux d'UB Invest saisis : bouton dans l'en-tête du groupe « Attribué » (sans ajouter de ligne), bulle posée par-dessus la page */
-.cg-grp-h { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
-.cg-grp-h > b { min-width:0; }
-.cg-grp-h .cg-ubbtn { flex:none; appearance:none; height:19px; margin:-3px 0; padding:0 9px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--surface); font:inherit; font-size:11px; font-weight:700; color:var(--accent-hover); cursor:pointer; white-space:nowrap; }
+/* Totaux d'UB Invest saisis : le bouton « Comparer à UB Invest » est dans la légende du tableau (sans ajouter de ligne), la bulle se pose par-dessus la page, sous la légende */
+.cg-ubbtn { flex:none; appearance:none; height:26px; padding:0 11px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); font:inherit; font-size:12px; font-weight:700; color:var(--text); letter-spacing:0; text-transform:none; cursor:pointer; white-space:nowrap; }
 .cg-ubbtn:hover, .cg-ubbtn[aria-expanded="true"] { border-color:var(--accent); }
 .cg-ubbtn.is-ok { color:var(--text-muted); border-color:var(--border-strong); background:var(--surface-sunken); }
 .cg-ubbtn.is-diff { color:var(--warning); border-color:var(--warning-soft-border); background:var(--warning-soft); }
@@ -80,9 +62,6 @@
 .cg-num { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--surface); border:1px solid var(--border-strong); font-size:11px; font-weight:800; }
 .cg-cnt b { font-weight:800; font-variant-numeric:tabular-nums; }
 .cg-cnt.is-bad b { color:var(--warning); } .cg-cnt.is-warn b { color:var(--warning); } .cg-cnt.is-info b { color:var(--text-muted); } .cg-cnt.is-zero b { color:var(--text-muted); }
-.cg-bar { display:flex; height:22px; overflow:hidden; border:1px solid var(--border-strong); border-radius:7px; }
-.cg-bar span { display:block; min-width:3px; }
-.cg-bar .is-s1 { background:var(--accent); } .cg-bar .is-s2 { background:var(--text-muted); opacity:.8; } .cg-bar .is-s3 { background:var(--border-strong); }
 .cg-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-size:11.5px; color:var(--text-muted); }
 .cg-legend i { font-style:normal; display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:3px; }
 .cg-legend b { color:var(--text); font-variant-numeric:tabular-nums; }
@@ -123,16 +102,7 @@
 .cg-okmark { font-size:12px; font-weight:700; color:var(--text-muted); }
 .cg-tbl tr.cg-det td { padding:0 10px 12px 34px; background:var(--surface-sunken); }
 .cg-tbl tr.cg-det[hidden] { display:none; }
-.cg-dgrid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1.35fr); gap:14px; padding-top:4px; }
-@media (max-width: 900px) { .cg-dgrid { grid-template-columns:1fr; } }
-.cg-dgrid h3 { margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
-.cg-why { display:flex; flex-direction:column; gap:7px; margin:0; padding:0; list-style:none; }
-.cg-why li { display:flex; align-items:flex-start; gap:8px; font-size:12.5px; }
-.cg-why .cg-cb { flex:none; margin-top:1px; }
-.cg-why .cg-pill { margin-left:4px; vertical-align:1px; }
 .cg-note { font-size:11.5px; color:var(--text-muted); margin-top:4px; }
-.cg-links { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:8px; }
-.cg-swin .cg-links { margin-top:0; padding:0 2px; }
 .cg-link { padding:0; border:0; background:none; color:var(--accent); font:inherit; font-size:12.5px; text-decoration:underline; cursor:pointer; }
 /* Une référence : le N° OPE ou l'acronyme du projet est lui-même le bouton qui ouvre sa modale (règle permanente d'Antoine, 07/12/2026) ; il garde le style du texte qu'il remplace, souligné au survol. */
 .cg-ref { display:inline; max-width:100%; padding:0; border:0; border-radius:3px; background:none; font:inherit; font-weight:inherit; color:inherit; text-align:left; cursor:pointer; }
@@ -251,3 +221,82 @@ small.cg-miss { display:block; }
 .cg-todo:hover, .cg-todo:focus-visible { color:var(--warning); filter:brightness(.8); }
 .cg-tbl table.cg-extra { min-width:640px; font-size:13px; }
 .cg-tbl table.cg-extra td.is-r { white-space:nowrap; }
+
+/* Vue « Montants » (08/12/2026, maquette validée par Antoine : « repartir des anomalies »). Le haut : un bouton « Anomalies » dans la barre (plus de grosses cartes), son panneau à cases, les filtres choisis en puces dans la légende.
+   Le tableau : la chaîne des chiffres, une ligne par OPE, un ✓ ou une pastille orange entre deux colonnes voisines. Orange = un maillon cassé, bleu = ce qui est choisi, gris = le reste ; le vert reste celui de la coche « conforme ». */
+.cg-top { position:relative; }
+.cg-ab { flex:none; display:inline-flex; align-items:center; gap:5px; height:36px; padding:0 6px 0 9px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); font:inherit; font-size:12.5px; font-weight:800; color:var(--text); cursor:pointer; white-space:nowrap; }
+.cg-ab:hover { background:var(--surface-sunken); }
+.cg-ab:focus-visible, .cg-ao:focus-visible, .cg-apb:focus-visible, .cg-chain-t tr:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.cg-ab-n { display:inline-grid; place-items:center; min-width:20px; height:20px; padding:0 6px; border-radius:999px; background:var(--warning-soft); color:var(--warning); font-size:12px; font-weight:800; font-variant-numeric:tabular-nums; }
+.cg-ab.is-sel { border-color:var(--accent-soft-border); background:var(--accent-soft); color:var(--accent-hover); }
+.cg-ab.is-sel .cg-ab-n { background:var(--accent); color:#fff; }
+.cg-ap { position:absolute; z-index:30; top:calc(100% + 6px); right:12px; width:min(400px, calc(100% - 24px)); max-height:min(560px, 80vh); overflow:auto; box-sizing:border-box; padding:6px 0 0; border:1px solid var(--border-strong); border-radius:12px; background:var(--surface); box-shadow:0 14px 32px -8px rgba(9,16,35,.28); }
+.cg-ap-h { margin:0; padding:8px 14px 4px; font-size:11px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--text-muted); }
+.cg-ao { display:grid; grid-template-columns:16px 20px minmax(0, 1fr) auto; align-items:center; gap:10px; width:100%; min-height:32px; padding:6px 14px; border:0; background:transparent; font:inherit; font-size:13px; text-align:left; color:var(--text); cursor:pointer; }
+.cg-ao:hover { background:var(--cg-hover); }
+.cg-ao .cg-gl { width:20px; height:20px; font-size:11px; }
+.cg-ax { display:flex; align-items:center; justify-content:center; width:16px; height:16px; border:1.5px solid var(--border-strong); border-radius:5px; background:var(--surface); font-size:11px; font-weight:800; color:#fff; }
+.cg-ao[aria-checked="true"] .cg-ax { background:var(--accent); border-color:var(--accent); }
+.cg-al { font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cg-an { font-weight:800; font-variant-numeric:tabular-nums; color:var(--warning); }
+.cg-ao.is-zero .cg-al, .cg-ao.is-zero .cg-an { color:var(--text-faint); }
+.cg-apf { display:flex; gap:8px; position:sticky; bottom:0; margin-top:6px; padding:10px 14px; border-top:1px solid var(--border); background:var(--surface); }
+.cg-sp { flex:1; }
+.cg-apb { height:28px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); font:inherit; font-size:12px; font-weight:700; color:var(--text); cursor:pointer; }
+.cg-apb:hover { background:var(--surface-sunken); }
+.cg-apb.is-main { border-color:var(--accent-soft-border); background:var(--accent-soft); color:var(--accent-hover); }
+.cg-gl.is-info { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
+/* La légende du tableau : ce qui est affiché, les filtres choisis (puces bleues retirables), puis la date des données et « Comparer à UB Invest » */
+.cg-capw { position:relative; margin-bottom:8px; }
+.cg-cap { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-height:30px; padding:0 2px; }
+.cg-capl, .cg-capr { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-width:0; }
+.cg-capl { flex:1 1 auto; }
+.cg-capr { flex:none; margin-left:auto; }
+.cg-capt { font-size:11.5px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--text-muted); }
+.cg-cn { font-size:12.5px; color:var(--text-muted); }
+.cg-tag { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 4px 0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12px; font-weight:800; }
+.cg-tag button { width:18px; height:18px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--accent-hover); font:inherit; font-weight:800; line-height:1; cursor:pointer; }
+.cg-tag button:hover { background:var(--accent-soft-border); }
+/* Le tableau : dix colonnes de largeur fixe (nom, puis cinq montants séparés par trois colonnes de ✓ ou d'écarts, puis les taux) ; le nom prend le reste. */
+.cg-tbl > table.cg-chain-t { table-layout:fixed; min-width:940px; font-size:13px; }
+.cg-chain-t col:nth-child(2), .cg-chain-t col:nth-child(4), .cg-chain-t col:nth-child(6), .cg-chain-t col:nth-child(7), .cg-chain-t col:nth-child(9) { width:86px; }
+.cg-chain-t col:nth-child(3) { width:94px; }
+.cg-chain-t col:nth-child(5), .cg-chain-t col:nth-child(8) { width:70px; }
+.cg-chain-t col:nth-child(10) { width:104px; }
+.cg-tbl > table.cg-chain-t > thead > tr > th { padding:8px 6px; white-space:normal; line-height:1.25; letter-spacing:.03em; vertical-align:bottom; }
+.cg-tbl > table.cg-chain-t > thead > tr.cg-bands > th { padding:6px; }
+.cg-tbl > table.cg-chain-t > tbody > tr > td { padding:8px 6px; }
+.cg-chain-t td.cg-lk { padding-inline:2px; text-align:center; }
+.cg-chain-t td.cg-who, .cg-chain-t > thead > tr:last-child > th:first-child { padding-left:12px; }
+.cg-chain-t tr.cg-main > td.cg-who { padding-left:24px; }
+.cg-wh { display:flex; align-items:center; gap:8px; min-width:0; overflow:hidden; }
+.cg-pn { flex:0 1 auto; min-width:56px; font-weight:800; overflow-wrap:anywhere; line-height:1.25; } /* un nom n'est jamais coupé par « … » : s'il est long, il passe à la ligne (Antoine, 08/12/2026) */
+.cg-pn .cg-ref { display:inline; max-width:100%; text-align:left; white-space:normal; }
+.cg-chain-t .cg-code { flex:none; display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.cg-more { flex:none; font-size:12px; }
+.cg-df { display:inline-flex; align-items:center; height:22px; padding:0 7px; border-radius:999px; background:var(--warning-soft); color:var(--warning); font-size:11.5px; font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.cg-df.is-bad { border:1px solid var(--warning-soft-border); }
+.cg-dash { display:inline-block; width:14px; height:1px; background:var(--border-strong); vertical-align:middle; }
+.cg-over { color:var(--warning); font-weight:800; }
+.cg-rate { text-align:right; white-space:nowrap; font-size:12.5px; font-variant-numeric:tabular-nums; }
+.cg-rt.is-over { color:var(--warning); font-weight:800; }
+.cg-rt.is-full { color:var(--success-text); font-weight:700; }
+.cg-rs { color:var(--text-faint); }
+.cg-chain-t tr.cg-tot > td { background:var(--cg-block); font-weight:800; border-bottom:1px solid var(--border-strong); }
+.cg-chain-t tr.cg-prog { cursor:pointer; }
+.cg-chain-t tr.cg-prog > td { background:var(--surface-sunken); font-weight:700; }
+.cg-chain-t tr.cg-prog:hover > td { background:var(--cg-prog-hover); }
+.cg-chain-t tr.cg-prog[aria-expanded="true"] > td { background:var(--cg-prog-open); }
+.cg-chain-t tr.cg-prog[aria-expanded="true"]:hover > td { background:var(--cg-prog-open-hover); }
+.cg-chain-t tr.cg-prog b { font-size:14px; font-weight:800; }
+.cg-chain-t tr.cg-prog small, .cg-chain-t tr.cg-tot small { font-size:12px; font-weight:600; color:var(--text-muted); }
+/* Le détail : « Écart | Où corriger » (même carte que la vue Structure), puis le détail par année seulement en creusant */
+.cg-dm { display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding-top:4px; }
+.cg-dm > .cg-sec, .cg-dm > .cg-yr { align-self:stretch; }
+.cg-okline { display:flex; align-items:center; gap:8px; min-height:40px; margin:0; font-size:13px; color:var(--text-muted); }
+.cg-d { color:var(--warning); font-weight:800; font-variant-numeric:tabular-nums; }
+.cg-yr { display:grid; grid-template-columns:minmax(0, 1.35fr) minmax(0, 1fr); gap:14px; }
+@media (max-width: 900px) { .cg-yr { grid-template-columns:1fr; } }
+.cg-yr h3 { margin:0 0 6px; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
+.cg-yr .cg-fin { margin-top:0; }

@@ -93,6 +93,7 @@ async function main() {
   await loadScript('../js/pages/import-sens-inverse-logic.js');
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
+  await loadScript('../js/pages/anomalies-panel.js');
   await loadScript('../js/pages/page-controle-gestion.js');
   await loadScript('../js/pages/duplicates-ui.js');
   await loadScript('../js/pages/ope-types-logic.js');
@@ -236,6 +237,8 @@ async function main() {
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');
+  await loadScript('suite-import-bo-fichier-reel.js');
+  await loadScript('suite-import-bo-relecture.js');
   await loadScript('suite-access-diagnostic.js');
   await loadScript('suite-performance.js');
   await loadScript('suite-perf-trace.js');
