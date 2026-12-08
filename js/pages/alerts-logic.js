@@ -39,7 +39,7 @@
   const REL_STATUS = 'cloturé avec Reliquat à traiter';
   const BUDGET_YEARS = [2023, 2024, 2025, 2026, 2027, 2028, 2029];
   const REASONS = {
-    none: 'Aucune ligne OPE', rank: 'sans ligne OPE', nonum: 'N° OPE manquant', unknown: 'N° inconnu de l\'export'
+    none: 'Aucune ligne OPE', rank: 'sans ligne OPE', nonum: 'N° OPE manquant', unknown: 'N° inconnu d\'UB Invest'
   };
   const REASON_ORDER = ['none', 'rank', 'nonum', 'unknown'];
   const RISK_ORDER = { late: 0, high: 1, mid: 2, ok: 3 };

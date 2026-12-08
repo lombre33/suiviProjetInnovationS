@@ -955,7 +955,7 @@
       `<button type="button" class="db-abtn is-main" data-db-alert-fix="${esc(item.project.id)}">Compléter la fiche</button></div></div>`).join('');
     return `<div class="db-asum is-ope"><div><div class="db-asl">Attribué sans suivi du consommé</div><div class="db-asv">${esc(L.eur(a.ope.amount))}</div></div><div class="db-asr"><span>Projets à compléter</span><b>${a.ope.items.length}</b></div>` +
       `${inImport ? `<div class="db-asr"><span>Dans l'import</span><b>${inImport}</b></div>` : ''}</div>` +
-      `<p class="db-aleg">Sans ligne OPE reliée à l'export, ni le consommé ni les alertes d'échéance ne se calculent. Projets en cours, en retard ou en attente des fonds ; l'alerte disparaît dès que la fiche est complétée.` +
+      `<p class="db-aleg">Sans ligne OPE reliée à UB Invest, ni le consommé ni les alertes d'échéance ne se calculent. Projets en cours, en retard ou en attente des fonds ; l'alerte disparaît dès que la fiche est complétée.` +
       `${inImport ? ' « Dans l\'import UB Invest » : le projet est déjà dans l\'export, l\'import attend ses corrections (à régler), son retour de « Plus tard » ou le clic sur « Écrire » : la fiche se complète alors toute seule.' : ''}</p>` +
       (cards || '<div class="db-aempty">Toutes les OPE sont renseignées.</div>');
   }
