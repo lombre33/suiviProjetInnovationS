@@ -8,6 +8,8 @@
  *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
+ *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ;
+ *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
  *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
  */
 (function () {
@@ -52,7 +54,7 @@
   }
 
   window.__auditDom = function (options) {
-    const opts = Object.assign({ allowedColors: null, allowedSelector: null }, options || {});
+    const opts = Object.assign({ allowedColors: null, allowedSelector: null, allowedAlerts: null }, options || {});
     const problems = [];
     // `where` sert à regrouper : sans le texte de l'élément (une même classe en défaut cent fois = un seul problème) ; `sample` garde un exemple lisible.
     const add = (kind, el, detail) => problems.push({ kind, where: describe(el).replace(/ « .*$/, ''), sample: describe(el), detail: (detail || '').replace(/« [^»]{0,80} »/g, '« … »') });
@@ -98,6 +100,14 @@
     document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea').forEach(el => {
       if (!visible(el) || accessibleName(el)) return;
       add('nom', el, 'aucun nom accessible (ni texte, ni title, ni aria-label, ni label)');
+    });
+
+    // --- impasses : une alerte sans action qui règle le problème ---
+    const DISMISS = /^(compris|fermer|ok|garder|annuler|non|×|✕|x)$/i;
+    document.querySelectorAll('[role="alert"], [role="alertdialog"]').forEach(el => {
+      if (!visible(el) || !(el.textContent || '').trim() || (opts.allowedAlerts && el.matches(opts.allowedAlerts))) return;
+      const actions = Array.from(el.querySelectorAll('button, [role=button], a[href], input[type=submit]')).filter(b => visible(b) && !DISMISS.test(accessibleName(b).trim()));
+      if (!actions.length) add('impasse', el, 'message sans bouton ni lien qui règle le problème : « ' + (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) + ' »');
     });
 
     // --- identifiants en double ---

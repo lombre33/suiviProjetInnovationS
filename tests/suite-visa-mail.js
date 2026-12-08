@@ -799,6 +799,42 @@
       });
     });
 
+    // Règle d'Antoine (08/12) « zéro impasse » : une erreur propose l'action qui la règle, dans le message lui-même (le parcours l'avait trouvée).
+    it('zéro impasse : tables des modèles illisibles → « Réessayer » dans le message ; une fois la table lisible, le message disparaît et les modèles sont proposés', async function () {
+      await setup([{ Nom: MODEL, Contenu: '<p>Bonjour</p>' }]);
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      const original = window.grist.docApi.fetchTable;
+      let broken = true;
+      window.grist.docApi.fetchTable = async name => { if (broken && (name === 'Publipostage_Modeles' || name === 'Publipostage_Templates')) throw new Error('Table not found "' + name + '"'); return original(name); };
+      try {
+        fireMouse(card.querySelector('.admin-step-mail'), 'click');
+        await waitFor(() => popoverOf()?.querySelector('[data-visa-error]'), 'message d\'erreur');
+        const alert = popoverOf().querySelector('[data-visa-error]');
+        assertTrue(!!alert.querySelector('[data-visa-retry]'), 'le bouton « Réessayer » est dans le message : ' + alert.textContent);
+        assertEqual(alert.querySelector('[data-visa-retry]').textContent.trim(), 'Réessayer');
+        broken = false;
+        fireMouse(alert.querySelector('[data-visa-retry]'), 'click');
+        await waitFor(() => popoverOf()?.querySelector('[data-visa-model]:not([disabled])'), 'liste des modèles après « Réessayer »');
+        assertFalse(!!popoverOf().querySelector('[data-visa-error]'), 'le message d\'erreur disparaît quand la table se lit');
+        assertDeepEqual(Array.from(popoverOf().querySelector('[data-visa-model]').options).map(option => option.value), ['', MODEL]);
+      } finally { window.grist.docApi.fetchTable = original; }
+    });
+
+    it('zéro impasse : un modèle retenu qui n\'existe plus → le message porte « Choisir un modèle » (met le choix en main)', async function () {
+      await setup([{ Nom: 'Autre modèle' }]);
+      await window.loadAdministratifUserPreferences();
+      const row = (await window.CoreGrist.getTable('Preferences_Widget'))[0];
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', row.id, { Mail_visa_modele: 'Ancien nom' }]]);
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      fireMouse(card.querySelector('.admin-step-mail'), 'click');
+      await waitFor(() => popoverOf()?.querySelector('.admin-pop-notice [data-visa-pick]'), 'bouton dans le message');
+      await waitFor(() => popoverOf().querySelector('[data-visa-model]:not([disabled])'), 'liste des modèles');
+      fireMouse(popoverOf().querySelector('[data-visa-pick]'), 'click');
+      assertTrue(document.activeElement === popoverOf().querySelector('[data-visa-model]'), 'le focus va au choix du modèle');
+    });
+
     it('« Ma messagerie est Zimbra » est enregistré par utilisateur et change le lien', async function () {
       await setup([{ Nom: MODEL, Contenu: '<p>Visa</p>', Destinataires: 'vp@example.org' }]);
       await window.loadAdministratifUserPreferences();
