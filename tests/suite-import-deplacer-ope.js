@@ -208,10 +208,10 @@
       const blank = table.querySelector('.ih-ctx-blank .ih-q');
       assertTrue(!!blank, 'la ligne sans numéro a sa bulle d\'aide'); assertIncludes(blank.title, 'pas encore de N° OPE'); assertIncludes(blank.title, 'Lignes_OPE');
       assertDeepEqual(rows[0].cells[1], ['OPE-2025-0024'], 'ce que l\'export dit de ce projet de Grist : la seule ligne d\'export qui le porte (celle de 2025)');
-      assertIncludes(rows[1].who, N24); assertIncludes(rows[1].who, 'Projet de l\'export');
+      assertIncludes(rows[1].who, N24); assertIncludes(rows[1].who, 'Projet d\'UB Invest');
       assertDeepEqual(rows[1].cells, [['—'], ['OPE-2024-0425', 'OPE-2024-0747']], 'ce que l\'export indique pour le projet B, et rien dans Grist (projet à créer)');
       assertDeepEqual(Array.from(table.querySelectorAll('.is-hot')).map(el => el.textContent.trim()), ['OPE-2024-0425', 'OPE-2024-0425'], 'l\'OPE qui pose question est en gras des deux côtés');
-      assertFalse(Array.from(panel.querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'Projet de l\'export'), 'le projet de l\'export n\'est dit qu\'une fois, dans le tableau');
+      assertFalse(Array.from(panel.querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'Projet d\'UB Invest'), 'le projet de l\'export n\'est dit qu\'une fois, dans le tableau');
       assertTrue(panel.querySelector('.ih-edit-problem').textContent.split(/\s+/).length <= 12, 'le constat tient en une courte phrase');
     });
 
@@ -231,7 +231,7 @@
       const panel = await openConflictPanel();
       const heads = Array.from(panel.querySelectorAll('.ih-ctx tbody th')).map(th => th.textContent.replace(/\s+/g, ' ').trim());
       assertEqual(heads[0], TARGET + 'FARE · Projet de Grist', 'le nom ENTIER (jamais « inno… »), puis programme · nature');
-      assertEqual(heads[1], N24 + 'FARE · Projet de l\'export');
+      assertEqual(heads[1], N24 + 'FARE · Projet d\'UB Invest');
       const css = await (await fetch('../css/import-historique.css')).text();
       assertTrue(/\.ih-ctx tbody th \{[^}]*overflow-wrap:\s*anywhere/.test(css), 'la feuille laisse le nom long sauter une ligne');
       const option = Array.from(panel.querySelectorAll('select option')).map(o => o.textContent)[1];

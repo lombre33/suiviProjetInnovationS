@@ -38,7 +38,7 @@
   const join = list => list.join(' ; ');
   const columnDef = () => ({
     id: COLUMN, label: 'Noms UB Invest', type: 'Text', isFormula: false,
-    description: 'Les noms que l\'export UB Invest donne à cet élément, séparés par « ; » (par exemple « SPARK » pour le programme « SPARK-Bordeaux »). Retenus par l\'import financier pour ne plus poser la question ; modifiables ici.'
+    description: 'Les noms qu\'UB Invest donne à cet élément, séparés par « ; » (par exemple « SPARK » pour le programme « SPARK-Bordeaux »). Retenus par l\'import financier pour ne plus poser la question ; modifiables ici.'
   });
 
   // Les trois natures de correspondance : la liste de Grist, ses noms propres (sans les correspondances) et le libellé montré.

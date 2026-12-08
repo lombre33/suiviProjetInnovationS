@@ -223,7 +223,7 @@ small.cg-miss { display:block; }
 .cg-bwhy { font-size:13px; font-weight:600; color:var(--warning); } /* la raison du blocage, dite en toutes lettres à côté de son bouton */
 .cg-act + .cg-link { margin-left:8px; } /* « Pas un doublon » à côté de « Fusionner… » */
 .cg-impbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-height:40px; padding:8px 0; }
-.cg-impbar h4 { margin:0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
+.cg-impbar h4 { margin:0; flex:none; white-space:nowrap; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }
 /* Le bandeau du bas d'un projet déplié (Antoine, 07/12/2026) : UNE ligne sur fond blanc, « Aucun écart » (ou, avec des écarts, leur tableau juste au-dessus), « Dans l'import » + son état, les boutons à droite. */
 .cg-band { padding:0 16px; }

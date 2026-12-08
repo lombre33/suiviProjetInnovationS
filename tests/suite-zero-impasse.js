@@ -82,7 +82,7 @@
 
     // 08/12/2026 14:37 (Antoine : « « Pas écrit » : j'ai fait une modif, elle ne se fait pas, et je n'ai pas de bouton pour la pousser ») : le bouton orange du contrôle de gestion existait mais son attribut
     // `data-cg-blocked` n'était pas dans la liste de l'écouteur de clic : un bouton MUET. Règle générale : tout bouton rendu par une page porte un attribut `data-…` que l'écouteur de la page sait traiter.
-    const MODIFIERS = new Set(['data-cg-bkind', 'data-cg-bedit']); // attributs qui qualifient un bouton déjà géré (ni geste, ni cible de clic)
+    const MODIFIERS = new Set(['data-cg-bkind', 'data-cg-bedit', 'data-cg-side']); // attributs qui qualifient un bouton déjà géré (ni geste, ni cible de clic)
     function silentButtons(text, listenerStart) {
       const listener = text.slice(text.indexOf(listenerStart));
       const closest = /event\.target\.closest\('((?:\[data-cg-[a-z-]+\],?)+)'\)/.exec(listener);

@@ -354,7 +354,7 @@
       await setup({ alias: 'SPARK' });
       openBox();
       const row = document.querySelector('[data-ih-co-row="prog|spark"]');
-      assertTrue(!!row); assertIncludes(row.textContent, 'SPARK'); assertIncludes(row.textContent, 'retenue dans Grist'); assertIncludes(row.textContent, '3 fois dans l\'export');
+      assertTrue(!!row); assertIncludes(row.textContent, 'SPARK'); assertIncludes(row.textContent, 'retenue dans Grist'); assertIncludes(row.textContent, '3 fois dans UB Invest');
       click(row.querySelector('[data-ih-co-forget]'));
       assertTrue(progCells().every(cell => cell.state === 'bad'), 'oubliée : la question est reposée');
       assertEqual(P().state.table.plan.counts.correspondances, 1, 'et le nom sera retiré de Grist à « Écrire »');

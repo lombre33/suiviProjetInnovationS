@@ -13,6 +13,8 @@
  *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
  *   nouvel-onglet : toute entrée de navigation visible (onglet de la barre, entrée du sous-header, onglet ou vue d'une page) est inscrite au registre de js/core/new-tab.js,
  *                donc s'ouvre dans un nouvel onglet au clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : voir __navControls() plus bas ;
+ *   libelle    : un bouton ou une pastille ne dit jamais « Choix à faire », « À la main », « Automatique », « Garder « X » », « Prendre l'import » ni « l'export » comme un côté ; un bouton qui choisit un côté dit
+ *                « Garder Grist : … » ou « Prendre UB Invest : … » (dictionnaire js/core/labels.js, règle d'Antoine du 08/12 : « garder grist : [acronyme], c'est encore le même retour, ce n'est pas clair ») ;
  *   liste-projets : jamais une liste de projets (de références cliquables) en texte à la suite dans un même bloc : au plus 2 boutons séparés par une virgule, au-delà « N projets » puis une ligne par projet
  *                (règle d'Antoine, 07/12 puis 08/12 : « le pâté » de la ligne « Sans N° OPE » du rapprochement avec UB Invest) ;
  *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
@@ -118,13 +120,22 @@
     });
 
     // --- correctifs du contrôle de gestion : jamais « à la main », jamais un correctif sans bouton qui agit (Antoine, 08/12/2026 : « le code dit « à la main », c'est si dur à identifier partout et à corriger ? ») ---
-    // Seul un correctif « automatique » (l'import le règle à « Écrire ») peut se passer de bouton : la bande « Dans l'import » du dossier porte alors ses boutons.
+    // Un correctif n'a plus de mot-pastille : il est ses boutons. Une cellule de correctif sans aucun bouton ni lien est une impasse ; seul un correctif réglé par « Écrire » (étiquette `.is-auto`) peut s'en passer, la bande « Dans l'import » du dossier porte alors ses boutons.
     document.querySelectorAll('.cg-gap .cg-gf').forEach(cell => {
       if (!visible(cell)) return;
-      const tone = cell.querySelector('.cg-fx'), word = tone ? (tone.textContent || '').replace(/\s+/g, ' ').trim() : '';
-      if (/à la main/i.test(word) || /à la main|manuellement/i.test(cell.textContent || '')) add('impasse', cell, '« à la main » : un correctif a toujours un bouton qui agit (ouvrir la fiche, la ligne OPE, l\'import ou créer)');
-      else if (tone && !tone.classList.contains('is-auto') && !cell.querySelector('button, a[href]')) add('impasse', cell, 'correctif « ' + word + ' » sans aucun bouton : « ' + (cell.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) + ' »');
+      const label = (cell.textContent || '').replace(/\s+/g, ' ').trim();
+      if (/à la main|manuellement/i.test(label)) add('impasse', cell, '« à la main » : un correctif a toujours un bouton qui agit (ouvrir la fiche, la ligne OPE, l\'import ou créer)');
+      else if (!cell.querySelector('button, a[href], .is-auto')) add('impasse', cell, 'correctif sans aucun bouton : « ' + label.slice(0, 70) + ' »');
     });
+    // --- libellés ambigus : le dictionnaire commun (CoreLabels) dit ce qui est interdit sur un bouton ou une pastille ---
+    if (window.CoreLabels && typeof window.CoreLabels.lint === 'function') {
+      document.querySelectorAll('button, [role=button], [class*="pill"], [class*="chip"]').forEach(el => {
+        if (!visible(el)) return;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 120) return;
+        window.CoreLabels.lint(text, 'button').forEach(why => add('libelle', el, `libellé ambigu : « ${text.slice(0, 60)} » — ${why}`));
+      });
+    }
 
     // --- une liste de projets en texte : 3 boutons (ou liens) ou plus, séparés par des virgules, dans un même bloc ---
     document.querySelectorAll('td, li, p, div, span, small').forEach(el => {
