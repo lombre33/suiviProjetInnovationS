@@ -185,10 +185,16 @@
       unit.inst = hasLine && unit.hasDispo && unit.hasConso && unit.attO > 0 ? unit.posAE : null;
       unit.programme = unit.projects.length ? unit.projects[0].programme || '' : '';
       unit.detail = { any: unit.keys.some(key => detail.has(key)), ae: sum(unit.keys.map(key => (detail.get(key) || { ae: 0 }).ae)), cp: sum(unit.keys.map(key => (detail.get(key) || { cp: 0 }).cp)) };
+      // Le financeur réel (Antoine, 08/12/2026 : « avec le filtre InnovationS, ça ne devrait même pas apparaître » : OPE-2021-0730 est au MESRI) : celui noté sur la ligne OPE ; à défaut celui de l'export d'UB Invest
+      // (un bailleur non noté ne vaut pas InnovationS quand l'export dit autre chose) ; à défaut celui du projet ; sinon InnovationS (on ne sait rien).
       const rawBailleur = hasLine ? L.bailleurFromLines(unit.keys.map(key => rowByKey.get(key))) : '';
-      unit.bailleur = rawBailleur || unit.entryBailleur || 'InnovationS';
+      const exportBailleur = rawBailleur || !hasLine ? '' : L.bailleurFromExport(financeurs, unit.keys);
+      unit.bailleur = rawBailleur || exportBailleur || unit.entryBailleur || 'InnovationS';
+      unit.bailleurFrom = rawBailleur ? 'ligne' : (exportBailleur ? 'export' : (unit.entryBailleur ? 'projet' : 'defaut'));
       unit.inScope = L.bailleurClass(unit.bailleur) === 'inn' ? includeInn : includeIdx;
       unit.financeurs = L.financeursOfOpe(financeurs, unit.keys);
+      // Ce que l'export d'UB Invest dit de cette OPE (tous financeurs) : sert à ne pas écrire « rien n'est déclaré » quand c'est la ligne OPE de Grist qui n'a pas reçu le montant.
+      unit.exportAtt = financeurs instanceof Map ? sum(Array.from(new Set(unit.keys)).map(key => sum((financeurs.get(key) || []).map(item => item.att)))) : 0;
       unit.cases = casesOf(unit, ctx); unit.aside = asideOf(unit, ctx);
     });
 
