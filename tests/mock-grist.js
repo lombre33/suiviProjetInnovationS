@@ -180,6 +180,8 @@
     }
   };
 
+  // Supprime une table du document (Antoine a supprimé Notifications, 08/12/2026) : fetchTable échoue ensuite comme pour toute table inconnue.
+  global.__mockDropTable = function (name) { delete store[name]; };
   // Installe/remplace une table du magasin (ex. les métadonnées _grist_Tables* du test du pont Grist).
   global.__mockSetTable = function (name, table) { store[name] = JSON.parse(JSON.stringify(table)); };
   global.__mockWidgetOptions = function () { return widgetOptions; };

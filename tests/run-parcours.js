@@ -24,7 +24,7 @@ const arg = (name, fallback) => { const hit = process.argv.find(a => a.startsWit
 const PORT = Number(arg('port', 8571));
 const WIDTH = Number(arg('width', 1100));
 const CLICKS = Number(arg('clicks', 40));
-const PROFILES = arg('profile', 'realiste,hostile,vide').split(',');
+const PROFILES = arg('profile', 'realiste,hostile,vide,sans-notifications').split(',');
 const ONLY = arg('page', '');
 const VERBOSE = process.argv.includes('--verbose');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -91,6 +91,12 @@ async function main() {
     await sleep(1200);
     // Invariant : ce que le widget écrit tout seul au démarrage (création de colonnes, reprise d'anciens statuts…) n'est jamais sur la pile Ctrl+Z.
     if (await page.evaluate(() => !!(window.CoreUndo && window.CoreUndo.canUndo()))) note(profile, '(démarrage)', 'chargement', { kind: 'annulation', where: 'pile Ctrl+Z', sample: 'pile Ctrl+Z', detail: 'un premier Ctrl+Z annulerait une écriture automatique du démarrage' });
+    // Invariant (08/12/2026) : chaque projet de Projets est dans le Kanban, une seule fois, quel que soit son statut (lisible, vide, en erreur, masqué, inconnu) et quelles
+    // que soient les tables que le document n'a plus (profil « sans-notifications ») : rien ne disparaît en silence.
+    const kanbanIds = await page.evaluate(() => Array.from(document.querySelectorAll('#projects-kanban .project-card')).map(card => card.dataset.projectId));
+    const expectedIds = fixtures.Projets.id.map(String);
+    const lost = expectedIds.filter(id => !kanbanIds.includes(id)), twice = kanbanIds.filter((id, i) => kanbanIds.indexOf(id) !== i);
+    if (lost.length || twice.length) note(profile, 'Projets (Kanban)', 'chargement', { kind: 'projet-perdu', where: 'Kanban', sample: 'Kanban', detail: `${lost.length} projet(s) absent(s) du Kanban (ids ${lost.slice(0, 8).join(', ')}) et ${twice.length} affiché(s) deux fois : chaque projet doit apparaître une fois, dans une colonne ou dans la voie « À classer »` });
     if (VERBOSE) console.log(`[${profile}] ${fixtures.Projets.id.length} projets dans le jeu, ${await page.evaluate(() => document.querySelectorAll('#projects-kanban .project-card').length)} cartes au Kanban`);
 
     const audit = async (label, pageName) => {

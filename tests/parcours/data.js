@@ -6,7 +6,10 @@
  *
  *   build(base, 'realiste')  : ~40 projets, une décision d'instance par ligne, un export UB Invest avec des écarts, des séances, des OPE de tous les types ;
  *   build(base, 'hostile')   : le même jeu, auquel on ajoute des projets et des lignes aux valeurs piégées (voir hostile()) ;
- *   build(base, 'vide')      : toutes les tables présentes mais vides (premier lancement du widget).
+ *   build(base, 'vide')      : toutes les tables présentes mais vides (premier lancement du widget) ;
+ *   build(base, 'sans-notifications') : le jeu réaliste dans un document dont la table Notifications a été supprimée (Antoine, 08/12/2026) : la table n'existe plus,
+ *                              la formule Statut_Macro, qui la lit, est en erreur (['E', 'NameError']) pour tous les projets « En attente des dispo des fonds » ;
+ *                              s'y ajoutent un statut vide, un statut masqué (['C']) et des statuts d'un projet terminé : aucun ne doit disparaître du Kanban.
  *
  * Données fictives, déterministes (PRNG à graine fixe) : deux lancements = le même jeu.
  */
@@ -111,9 +114,12 @@ function build(base, profile, options) {
 
   if (profile === 'hostile') hostile(projets, lignes, F);
 
+  if (profile === 'sans-notifications') sansNotifications(projets);
+
   F.Projets = columnar(projets);
   F.Lignes_OPE = columnar(lignes);
   F.Notifications = columnar(projets.slice(0, 20).map((p, i) => ({ id: i + 1, Projet: p.id, notifications_Statut: MACRO[i % 6] })));
+  if (profile === 'sans-notifications') delete F.Notifications;   // la table n'existe plus : fetchTable('Notifications') échoue
 
   // Dépenses (import BO) : quatre lignes par OPE.
   const dep = [];
@@ -142,6 +148,25 @@ function build(base, profile, options) {
       .forEach(name => { const t = F[name] || { id: [] }; Object.keys(t).forEach(k => { t[k] = []; }); F[name] = t; });
   }
   return F;
+}
+
+// Document sans la table Notifications : ce que la formule Statut_Macro (Notifications.lookupRecords…) rend alors, projet par projet.
+function sansNotifications(projets) {
+  const FORMULA_ERROR = ['E', 'NameError', "name 'Notifications' is not defined"];
+  projets.forEach(p => {
+    delete p.remplissage_automatique_Notifications;
+    delete p.Notifications_notifications_Statut;
+    // Seule la branche « En attente des dispo des fonds » lit Notifications : les autres statuts passent tels quels, sans erreur.
+    if (p.Statut_operationnel_projet === 'En attente des dispo des fonds') p.Statut_Macro = FORMULA_ERROR;
+  });
+  const add = extra => projets.push(Object.assign({ id: projets.length + 1, Projet: 'Cas ' + (projets.length + 1), Acronyme: 'CAS' + (projets.length + 1), Programme: 1, Porteur_1: 1, Type_projet: 'Projet', Ligne_OPE: ['L'],
+    Partenaire_s_convention_reversement: ['L'], next_step_responsable: ['L'], Instance_ratachee: 0, Conventions_statut: '', Convention_de_reversement: false }, extra));
+  add({ Acronyme: 'ENATTENTE', Statut_operationnel_projet: 'En attente des dispo des fonds', Statut_Macro: FORMULA_ERROR });
+  add({ Acronyme: 'MACROVIDE', Statut_operationnel_projet: 'En cours', Statut_Macro: '' });
+  add({ Acronyme: 'MACROERREUR-ENCOURS', Statut_operationnel_projet: 'En cours', Statut_Macro: FORMULA_ERROR });
+  add({ Acronyme: 'MACROMASQUE', Statut_operationnel_projet: 'En attente des dispo des fonds', Statut_Macro: ['C'] });
+  add({ Acronyme: 'TERMINE', Statut_operationnel_projet: 'terminé', Statut_Macro: 'terminé' });
+  add({ Acronyme: 'CONVENTION-ERREUR', Statut_operationnel_projet: 'En attente des dispo des fonds', Statut_Macro: FORMULA_ERROR, Convention_de_reversement: true, Conventions_statut: '2) Convention en relecture' });
 }
 
 // Le piège : ce que le vrai Grist a déjà renvoyé, ou pourrait renvoyer, et que les fixtures n'ont jamais contenu.

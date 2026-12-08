@@ -520,6 +520,12 @@
       assertEqual(p.actionCount, 8);
     });
 
+    it('table Notifications supprimée : la colonne remplissage_automatique_Notifications n\'existe plus, l\'import ne l\'écrit pas et la création du projet ne casse pas (08/12/2026)', function () {
+      const created = addOf(plan(Object.assign(settled(), { ctx: { hasColumn: (table, col) => col !== 'remplissage_automatique_Notifications' } })), 'Projets')[0].fields;
+      assertFalse('remplissage_automatique_Notifications' in created, 'une colonne absente n\'est jamais écrite (Grist refuserait toute la création)');
+      assertEqual(created.Projet, FICTIF, 'le projet est créé quand même');
+    });
+
     it('un projet créé porte le nom, l\'acronyme avant « - », les dates min/max, le statut selon la date de fin, une note, et AUCUNE ligne Notifications', function () {
       const created = addOf(plan(settled()), 'Projets')[0].fields;
       assertEqual(created.Projet, FICTIF);

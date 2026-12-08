@@ -93,6 +93,8 @@
         // Un texte coupé doit se retrouver en entier au survol.
         if (!hasTitleAbove(el)) add('coupe', el, `texte coupé sans title (${el.scrollWidth} px dans ${el.clientWidth})`);
       }
+      // Un champ en lecture seule qui montre un texte à copier (formule, code) ne doit jamais le couper à droite : il passe à la ligne (08/12/2026, fenêtre « Formule Grist »).
+      if (el.tagName === 'TEXTAREA' && el.readOnly && el.clientWidth > 8 && el.scrollWidth > el.clientWidth + 1) add('coupe', el, `texte à copier coupé à droite (${el.scrollWidth} px dans ${el.clientWidth}) : le champ doit renvoyer à la ligne`);
     }
 
     // --- boutons grisés, noms accessibles ---

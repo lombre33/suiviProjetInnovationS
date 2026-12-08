@@ -1616,7 +1616,8 @@
     const R = S.ui.rev; R.mail.nonce++; R.doc.nonce++;
     if (global.VisaMail && global.VisaMail.clearCache) global.VisaMail.clearCache(); // les modèles et les projets sont relus
     try {
-      for (const name of ['Projets', 'Notifications']) global.CoreState.setTable(name, await global.CoreGrist.getTable(name));
+      // Notifications : table supprimée du document (08/12/2026) = relue vide, sans faire échouer la relecture de Projets.
+      for (const name of ['Projets', 'Notifications']) global.CoreState.setTable(name, await global.CoreGrist.getTable(name).catch(err => { if (name === 'Notifications' && global.CoreGrist.tableAbsent(name)) return []; throw err; }));
     } catch (err) { console.warn('Relecture des notifications :', err.message); }
     rebuild(); render();
   }
