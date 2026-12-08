@@ -335,7 +335,8 @@
       const summary = drawer().querySelector('summary').textContent;
       assertIncludes(summary, 'Rangs OPE'); assertIncludes(summary, '0 projet');
       assertTrue(drawer().classList.contains('is-ok'), 'ton calme : rien à régler');
-      assertIncludes(drawer().textContent, 'aucune OPE rangée deux fois', 'le volet dit ce qui a été contrôlé');
+      assertIncludes(drawer().textContent, 'Même OPE rangée deux fois', 'le volet dit ce qui a été contrôlé : chaque contrôle, un par un');
+      assertEqual(drawer().querySelectorAll('[data-ih-rangs-control].is-ok').length, 3, 'les trois contrôles sont passés');
       assertFalse(!!drawer().querySelector('[data-ih-rangs-all]'), 'aucun bouton sans rien à ranger');
       const pills = Array.from(document.querySelectorAll('.ih-strip > .ih-vol')).map(box => box.getAttribute('data-ih-box'));
       assertTrue(pills.indexOf('rangs') > pills.indexOf('totals') && pills.indexOf('rangs') < pills.indexOf('legende'), 'entre « Totaux » et « Couleurs » : ' + pills.join(', '));
@@ -428,22 +429,59 @@
       assertEqual(ligne.before.Type_ligne_OPE, '', 'valeur d\'avant gardée');
     });
 
-    it('sans le journal (ligne qui n\'a pas été créée par un import), rien n\'est supposé : une OPE 2 posée à la main n\'est pas fusionnée', function () {
+    it('le repérage ne dépend PAS du journal d\'import (Antoine, 12:29 : la pastille ne voyait rien) : même sans aucune trace, OPE 1 sans N° + OPE réelle en OPE 2 est repérée et réparée', function () {
       const { projets, lignes } = abime(), ctx = mk(projets, lignes);
-      assertEqual(R().analyse(ctx, { created: new Set() }).count, 0);
-      assertEqual(R().analyse(ctx).count, 0);
+      [undefined, { created: new Set() }, { created }].forEach(options => {
+        const found = R().analyse(ctx, options);
+        assertEqual(found.count, 1); assertDeepEqual(found.projects[0].kinds, ['blank']); assertDeepEqual(found.counts, { dup: 0, hole: 0, blank: 1 });
+        const op = R().plan(ctx, null, options).phase2[0];
+        assertDeepEqual(op.fields.Ligne_OPE, ['L', 5]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L']);
+      });
     });
 
-    it('une ligne sans N° OPE que d\'autres projets rangent aussi n\'est pas prise (elle n\'est pas à ce seul projet)', function () {
+    it('une ligne sans N° OPE que d\'autres projets rangent aussi : le rang de CE projet est remis en ordre, mais aucune ligne partagée n\'est modifiée', function () {
       const { projets, lignes } = abime();
       projets.push(baseProject({ id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Ligne_OPE: ['L', 1] }));
-      assertEqual(R().analyse(mk(projets, lignes), { created }).count, 0);
+      const plan = R().plan(mk(projets, lignes), null, { created });
+      assertEqual(plan.phase2.length, 1); assertDeepEqual(plan.phase2[0].fields.Ligne_OPE, ['L', 5]);
+      assertEqual(plan.phase1.length, 0, 'la ligne sans N° est rangée par un autre projet : elle ne reçoit ni ne perd rien');
     });
 
-    it('une ligne créée par l\'import que d\'autres projets rangent aussi n\'est pas déplacée', function () {
+    it('une OPE réelle que d\'autres projets rangent aussi (OPE partagée) est repérée aussi ; aucune ligne partagée n\'est modifiée', function () {
       const { projets, lignes } = abime();
       projets.push(baseProject({ id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Ligne_OPE: ['L', 5] }));
-      assertEqual(R().analyse(mk(projets, lignes), { created }).count, 0);
+      const plan = R().plan(mk(projets, lignes), null, { created });
+      assertEqual(plan.phase2.length, 1); assertEqual(plan.phase2[0].id, 10); assertDeepEqual(plan.phase2[0].fields.Ligne_OPE, ['L', 5]);
+      assertEqual(plan.phase1.length, 0, 'la ligne partagée n\'est pas modifiée');
+    });
+
+    it('plusieurs OPE réelles plus haut : celle que l\'import a créée (journal) est choisie, sinon la plus proche', function () {
+      const lignes = [ligneOf(1, ''), ligneOf(5, 'OPE-A'), ligneOf(6, 'OPE-B')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 5], Ligne_OPE_3: ['L', 6] })];
+      assertDeepEqual(R().plan(mk(projets, lignes), null, { created: new Set([6]) }).phase2[0].fields.Ligne_OPE, ['L', 6], 'créée par l\'import');
+      assertDeepEqual(R().plan(mk(projets, lignes)).phase2[0].fields.Ligne_OPE, ['L', 5], 'sans journal : la plus proche');
+    });
+
+    it('ce qui n\'est PAS ce cas n\'est pas repéré : OPE sans N° seule, OPE sans N° au-dessus d\'une OPE réelle, projet dont toutes les OPE ont un N°', function () {
+      const mkCount = (projets, lignes) => R().analyse(mk(projets, lignes), { created }).count;
+      assertEqual(mkCount([baseProject({ Ligne_OPE: ['L', 1] })], [ligneOf(1, '')]), 0, 'une OPE 1 temporaire seule est normale (le budget attend son numéro)');
+      assertEqual(mkCount([baseProject({ Ligne_OPE: ['L', 5], Ligne_OPE_2: ['L', 1] })], [ligneOf(1, ''), ligneOf(5, 'OPE-A')]), 0, 'la temporaire en OPE 2, l\'OPE réelle en OPE 1 : rien à remonter');
+      assertEqual(mkCount([baseProject({ Ligne_OPE: ['L', 5], Ligne_OPE_2: ['L', 6] })], [ligneOf(5, 'OPE-A'), ligneOf(6, 'OPE-B')]), 0);
+    });
+
+    it('balayage : chaque écriture de « pas de N° » × chaque rang de l\'OPE réelle (2, 3, 4) × avec ou sans journal = repéré, réparé, puis plus rien à ranger', function () {
+      ['', '   ', 'N° à venir', 'N° à venir · ' + 'Service Développement des compétences', 'n° a venir', 'N°A VENIR'].forEach(number => {
+        [2, 3, 4].forEach(rank => [false, true].forEach(journal => {
+          const col = 'Ligne_OPE_' + rank, lignes = [ligneOf(1, number), ligneOf(5, 'OPE-2024-0425', { installe_chez: 2 })];
+          const projets = [baseProject({ Ligne_OPE: ['L', 1], [col]: ['L', 5] })], options = journal ? { created } : undefined;
+          const where = `« ${number} » · OPE ${rank} · ${journal ? 'avec' : 'sans'} journal`;
+          const found = R().analyse(mk(projets, lignes), options);
+          assertEqual(found.count, 1, where); assertDeepEqual(found.projects[0].kinds, ['blank'], where);
+          const after = applyPlan(projets, lignes, R().plan(mk(projets, lignes), null, options));
+          assertDeepEqual(rankKeys(after.projets[0], after.lignes).map(list => list.map(key => (key.startsWith('#') ? '#' : key))), [['OPE-2024-0425'], [], [], []], where);
+          assertEqual(R().analyse(mk(after.projets, after.lignes), options).count, 0, where + ' : plus rien à ranger');
+        }));
+      });
     });
 
     it('une seule paire par ligne sans N° : deux lignes sans N° et deux lignes créées donnent deux paires, dans l\'ordre des rangs', function () {
@@ -494,8 +532,32 @@
         assertEqual(row.querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
       });
 
-      it('sans trace d\'import de cette ligne, le volet reste à 0', async function () {
+      it('sans trace d\'import de cette ligne, le projet est listé quand même (le repérage ne dépend pas du journal)', async function () {
         await setup(false);
+        assertIncludes(drawer().querySelector('summary').textContent, '1 projet');
+        assertEqual(drawer().querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+      });
+
+      it('le volet liste CHAQUE contrôle passé avec son résultat : ⚠ avec le nombre de projets pour ceux qui trouvent, ✓ « aucun » pour les autres', async function () {
+        await setup(false);
+        const items = Array.from(drawer().querySelectorAll('[data-ih-rangs-control]'));
+        assertDeepEqual(items.map(li => li.getAttribute('data-ih-rangs-control')), R().CONTROLS.map(control => control.kind), 'un contrôle par type de problème : aucun n\'est omis');
+        const by = kind => items.find(li => li.getAttribute('data-ih-rangs-control') === kind);
+        assertTrue(by('blank').classList.contains('is-warn')); assertIncludes(by('blank').textContent, '1 projet'); assertIncludes(by('blank').textContent, 'N° à venir');
+        assertTrue(by('dup').classList.contains('is-ok')); assertIncludes(by('dup').textContent, 'aucun');
+        assertTrue(by('hole').classList.contains('is-ok'));
+        assertIncludes(drawer().textContent, 'Contrôlé sur 1 projet de Grist');
+      });
+
+      it('à 0, les trois contrôles sont listés en ✓ (et le nombre de projets contrôlés est dit)', async function () {
+        window.__mockSetTable('Import_Financements', toTable(withIds([line('OPE-2025-0123', 2025)])));
+        window.__mockSetTable('Projets', toTable([baseProject({ Ligne_OPE: ['L', 5] })])); window.__mockSetTable('Lignes_OPE', toTable([ligneOf(5, 'OPE-2025-0123')]));
+        window.__mockSetTable('Programmes', toTable(PROGRAMMES)); window.__mockSetTable('Structures', toTable(STRUCTURES));
+        window.__mockSetTable('Import_Journal', toTable([{ id: 1, Lot: 'LOT-X', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Projets', Ligne: 99, Operation: 'modif', Apres: '{}', Avant: '{}', Annule: false }]));
+        P().resetState(); await P().open();
+        const items = Array.from(drawer().querySelectorAll('[data-ih-rangs-control]'));
+        assertEqual(items.length, R().CONTROLS.length); assertTrue(items.every(li => li.classList.contains('is-ok') && /aucun/.test(li.textContent)), 'tous ✓');
+        assertIncludes(drawer().textContent, 'Contrôlé sur 1 projet de Grist');
         assertIncludes(drawer().querySelector('summary').textContent, '0 projet');
       });
 
@@ -651,6 +713,71 @@
           assertDeepEqual(back.Ligne_OPE, ['L', 1]); assertDeepEqual(back.Ligne_OPE_2, ['L', 5]);
           assertEqual(back.c2026_M10_Fonctionnement, 50000);
         });
+      });
+    });
+
+    // Antoine, 12:29 : « Contrôlé sur 256 projets de Grist : aucune OPE rangée deux fois, aucun rang vide » alors que sa fiche est exactement ce cas.
+    // Le repérage ne doit rien devoir au journal d'import (lot écrit par un autre poste, journal vidé, ligne créée à la main…).
+    describe('sa fiche exacte, sans aucune trace dans le journal, au milieu de 255 projets sains (12:29)', function () {
+      const P = () => window.ImportHistoriquePage;
+      const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const pad = n => String(n).padStart(4, '0');
+      const healthy = () => {
+        const projets = [], lignes = [];
+        for (let i = 1; i <= 255; i++) {
+          projets.push(baseProject({ id: 100 + i, Acronyme: 'SAIN' + i, Projet: 'Projet sain ' + i, Ligne_OPE: ['L', 2000 + i] }));
+          lignes.push(ligneOf(2000 + i, 'OPE-2025-' + pad(i), { installe_chez: 2 }));
+        }
+        return { projets, lignes };
+      };
+      // La fiche : OPE 1 « N° à venir · Service Développement des compétences » (N° vide) + OPE-2024-0425 en OPE 2, budget et action sur l'OPE 1.
+      const fiche = () => ({ projets: [projectWith({ Ligne_OPE_2: ['L', 5] })], lignes: [temp(''), ligneOf(5, OPE, { installe_chez: 2 })] });
+      const state = () => { const a = healthy(), b = fiche(); return { projets: a.projets.concat(b.projets), lignes: a.lignes.concat(b.lignes) }; };
+      const mk = (projets, lignes) => L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCT });
+      const drawer = () => document.querySelector('.ih-vol[data-ih-box="rangs"]');
+
+      it('le module la repère (et elle seule) avec ou sans journal, la répare et plus rien ne reste', function () {
+        const { projets, lignes } = state();
+        [undefined, { created: new Set() }].forEach(options => {
+          const found = R().analyse(mk(projets, lignes), options);
+          assertEqual(found.count, 1, 'une seule fiche sur 256'); assertEqual(found.projects[0].id, 10); assertDeepEqual(found.projects[0].kinds, ['blank']);
+          const after = applyPlan(projets, lignes, R().plan(mk(projets, lignes), null, options));
+          assertDeepEqual(rankKeys(after.projets.find(item => item.id === 10), after.lignes), [[OPE], [], [], []]);
+          assertEqual(after.projets.find(item => item.id === 10).c2026_M10_Fonctionnement, 50000, 'budget gardé');
+          assertEqual(R().analyse(mk(after.projets, after.lignes), options).count, 0);
+        });
+      });
+
+      it('OPE-2024-0425 aussi rangée par un autre projet (ex. « Programmation 2027 ») : repérée quand même, seul le rang de CE projet change', function () {
+        const { projets, lignes } = state();
+        projets.push(baseProject({ id: 999, Acronyme: 'PROG2027', Projet: 'Programmation 2027', Ligne_OPE: ['L', 5] }));
+        const found = R().analyse(mk(projets, lignes));
+        assertEqual(found.count, 1); assertEqual(found.projects[0].id, 10);
+        const plan = R().plan(mk(projets, lignes));
+        assertEqual(plan.phase2.length, 1); assertEqual(plan.phase2[0].id, 10); assertDeepEqual(plan.phase2[0].fields.Ligne_OPE, ['L', 5]);
+        assertEqual(plan.phase1.length, 0, 'la ligne partagée n\'est pas modifiée');
+        assertFalse(plan.phase2.some(op => op.id === 999), 'l\'autre projet n\'est pas touché');
+      });
+
+      it('la page : sans une ligne de journal, la puce passe à « 1 projet », le volet liste ce projet, « Remettre en OPE 1 » le règle, le volet dit alors « Contrôlé sur 256 projets »', async function () {
+        const { projets, lignes } = state();
+        window.__mockSetTable('Import_Financements', toTable(withIds([exportLine()])));
+        window.__mockSetTable('Projets', toTable(projets)); window.__mockSetTable('Lignes_OPE', toTable(lignes));
+        window.__mockSetTable('Programmes', toTable(PROGRAMMES)); window.__mockSetTable('Structures', toTable(STRUCT));
+        window.__mockSetTable('Import_Journal', toTable([{ id: 1, Lot: 'LOT-X', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Projets', Ligne: 999, Operation: 'modif', Apres: '{}', Avant: '{}', Annule: false }]));
+        P().resetState(); await P().open();
+        assertIncludes(drawer().querySelector('summary').textContent, '1 projet');
+        const row = drawer().querySelector('tbody tr');
+        assertIncludes(row.textContent, 'MULTI'); assertIncludes(row.textContent, OPE); assertIncludes(row.textContent, 'n\'a pas de N° OPE');
+        assertEqual(row.querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+        assertTrue(drawer().querySelector('[data-ih-rangs-control="blank"]').classList.contains('is-warn'));
+        click(row.querySelector('[data-ih-rangs]'));
+        await waitFor(() => /remis? en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau de succès');
+        const saved = (await CoreGrist.getTable('Projets')).find(item => item.id === 10);
+        assertDeepEqual(saved.Ligne_OPE, ['L', 5]); assertDeepEqual(saved.Ligne_OPE_2, ['L']);
+        assertIncludes(drawer().querySelector('summary').textContent, '0 projet');
+        assertIncludes(drawer().textContent, 'Contrôlé sur 256 projets de Grist');
+        assertEqual(drawer().querySelectorAll('[data-ih-rangs-control].is-ok').length, 3);
       });
     });
 
