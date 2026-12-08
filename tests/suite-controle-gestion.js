@@ -573,6 +573,11 @@
         assertTrue(ref.getBoundingClientRect().height > line * 1.5, 'il passe sur plusieurs lignes : ' + Math.round(ref.getBoundingClientRect().height) + ' px');
         assertTrue(box.scrollWidth <= box.clientWidth + 1, 'toujours pas de défilement latéral : ' + box.scrollWidth + ' pour ' + box.clientWidth);
         Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent)));
+        Array.from(box.querySelectorAll('td.cg-who, .cg-wm')).forEach(el => assertTrue(el.scrollWidth <= el.clientWidth + 1, 'la cellule du nom ne déborde pas (le N° OPE et les pastilles passent à la ligne, rien n\'est caché : un clic sur une pastille ne la fait pas défiler) : ' + norm(el.textContent).slice(0, 40)));
+        Array.from(box.querySelectorAll('.cg-wh .cg-chev')).forEach(chev => {
+          assertEqual(getComputedStyle(chev).flexShrink, '0', 'le chevron ne rétrécit jamais (un nom long et des pastilles ne l\'écrasent pas)');
+          assertTrue(chev.getBoundingClientRect().width >= 13, 'chevron entier : ' + chev.getBoundingClientRect().width + ' px');
+        });
       }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
       unloadPage();
     });
