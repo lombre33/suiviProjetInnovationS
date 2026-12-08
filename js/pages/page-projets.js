@@ -106,72 +106,21 @@
   const normalized = value => text(value).trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const field = (project, names) => { for (const name of names) if (project[name] != null && project[name] !== '') return project[name]; return ''; };
   // ─────────────────────────────────────────────────────────────────────────────
-  // Kanban column classification — rules from docs/grist_structure (Projets).
+  // Classement en colonnes : js/core/kanban-status.js (règles, raisons, formule à coller dans Grist).
   //
-  // Columns referenced (Grist):
-  //   • Statut_Macro              (Choice, computed server-side)
-  //   • Convention_de_reversement (Bool — flag "Convention cochée")
-  //   • Conventions_statut        (Choice — sub-status of the convention)
-  //
-  // Priority order (a project is placed in the first matching column):
-  //   3) Conventions — PRIME over "Projet en cours" tant que la convention
-  //       n'est pas signée par toutes les parties : c'est une étape bloquante
-  //       avant l'installation des fonds. Cette règle est évaluée EN PREMIER
-  //       afin qu'un projet Convention cochée + "En cours" reste affiché dans
-  //       la colonne Conventions.
-  //   1) Instruction   — Statut_Macro ∈ {1) Information projet saisies,
-  //                                    2) Notification_relecture,
-  //                                    3) Prette pour CTO}
-  //   2) Notifications — Statut_Macro ∈ {4) complète,
-  //                                    5) envoyée pour signature VP,
-  //                                    6) Signée}
-  //   4) Installation des fonds — Statut_Macro contient le mot "Finance"
-  //       (recherche par sous-chaîne, insensible aux accents via normalized()).
-  //   5) Projet en cours        — Statut_Macro ∈ {En cours, En retard}.
-  //
-  // Tout projet ne correspondant à AUCUNE règle n'apparaît dans aucune colonne
-  // (pas de colonne "autre") — classifyStatus() renvoie alors null et le
-  // filtre du render() l'écarte naturellement.
+  // RÈGLE (08/12/2026) : un projet est TOUJOURS dans une colonne. Les cinq colonnes métier (Instruction, Notifications, Conventions, Installation des fonds, Projet
+  // en cours) accueillent ce qui a un statut lisible ; tout le reste va dans la voie « À classer », avec sa raison sur la carte. Avant, un projet sans statut lisible
+  // (formule Statut_Macro en erreur parce que la table Notifications a été supprimée, statut vide ou inconnu) n'apparaissait nulle part, sans un mot.
   // ─────────────────────────────────────────────────────────────────────────────
-  // Libellés de référence normalisés une seule fois (classifyStatus tourne pour chaque projet à
-  // chaque rendu : normalized() = toLowerCase + NFD + regex, inutile de la refaire sur des constantes).
-  const SIGNED_CONVENTION = normalized('Convention signée de toutes les parties');
-  const INSTRUCTION_STATUSES = ['1) Information projet saisies', '2) Notification_relecture', '3) Prette pour CTO', 'En attente statut Notifications'].map(normalized);
-  const NOTIFICATION_STATUSES = ['4) complète', '5) envoyée pour signature VP', '6) Signée'].map(normalized);
-  const RUNNING_STATUSES = ['En cours', 'En retard'].map(normalized);
-  function classifyStatus(project) {
-    // 3) Conventions — règle prioritaire (cf. commentaire ci-dessus).
-    // Comparaison sur le libellé SANS ordinal : la dernière étape est passée de
-    // "5) …" à "4) …" le 29/09/2026 (Conventions_statut redéfini à 4 étapes), et
-    // des lignes Grist peuvent encore porter l'ancien numéro.
-    const conventionSigned = normalized(text(field(project, ['Conventions_statut']))).replace(/^\d+\)\s*/, '') === SIGNED_CONVENTION;
-    const conventionValue = project.Convention_de_reversement;
-    const hasConvention = conventionValue === true || conventionValue === 1 || normalized(conventionValue) === 'true' || normalized(conventionValue) === 'oui' || normalized(conventionValue) === 'cochée' || normalized(conventionValue) === 'cochee';
-    if (hasConvention && !conventionSigned) return 'Conventions';
-
-    const status = normalized(field(project, ['Statut_Macro', 'Statut']));
-    if (!status) return null;
-
-    // 1) Instruction
-    // "En attente statut Notifications" : Statut_Macro avant qu'une ligne
-    // Notifications ne soit liée au projet (cf. projet tout juste créé) —
-    // classé dans Instruction à la demande d'Antoine (01/10/2026).
-    if (INSTRUCTION_STATUSES.includes(status)) return 'Instruction';
-
-    // 2) Notifications
-    if (NOTIFICATION_STATUSES.includes(status)) return 'Notifications';
-
-    // 4) Installation des fonds — sous-chaîne "Finance" (Statut_Financier
-    //    alimente Statut_Macro avec des libellés type "Finance_En Attente
-    //    Gestionnaire" — matchés ici).
-    if (status.includes('finance')) return 'Installation des fonds';
-
-    // 5) Projet en cours
-    if (RUNNING_STATUSES.includes(status)) return 'Projet en cours';
-
-    // Hors règles : pas de colonne "autre".
-    return null;
-  }
+  const KS = window.CoreKanbanStatus;
+  const UNCLASSIFIED = KS.UNCLASSIFIED;
+  // La voie « À classer » n'est pas une colonne comme les autres : elle ne se masque pas (ce serait refaire disparaître les projets), n'existe que si elle a des cartes,
+  // et s'étend sur toute la largeur sous les cinq colonnes (des dizaines de cartes dans une colonne étroite ne se liraient pas).
+  const LANE = { key: UNCLASSIFIED, label: UNCLASSIFIED, color: 'var(--warning)' };
+  columnState[UNCLASSIFIED] = { collapsed: false, hidden: false };
+  // Le document a-t-il encore la table Notifications ? Sinon la raison le dit en clair (et le classement ne la lit jamais).
+  const classifyContext = () => ({ notificationsAbsent: !!(window.CoreGrist && CoreGrist.tableAbsent && CoreGrist.tableAbsent('Notifications')) });
+  function classifyProject(project) { return KS.classify(project, classifyContext()); }
   function getProjects() { return (window.CoreState && CoreState.getTable('Projets')) || []; }
   // Filtres Programme ET Instance : multi-sélection (demande du 02/11/2026,
   // étendue aux instances le 03/11/2026 pour harmoniser les deux champs). Les
@@ -307,15 +256,18 @@
     const searchInput = document.getElementById('filter-search');
     if (searchInput) searchInput.classList.toggle('is-active', !!text(searchInput.value).trim());
     const visibleColumns = COLUMNS.filter(column => !columnState[column.key].hidden);
-    // Une seule classification par projet (avant : une par colonne affichée).
-    const cardsByColumn = new Map(COLUMNS.map(column => [column.key, []]));
-    projects.forEach(p => { const bucket = cardsByColumn.get(classifyStatus(p)); if (bucket) bucket.push(p); });
-    board.innerHTML = visibleColumns.map(column => {
+    // Une seule classification par projet (avant : une par colonne affichée) : chaque projet filtré tombe dans exactement une colonne ou dans la voie « À classer ».
+    const cardsByColumn = new Map(COLUMNS.concat([LANE]).map(column => [column.key, []]));
+    const ctx = classifyContext();
+    const results = new Map();
+    projects.forEach(p => { const result = KS.classify(p, ctx); results.set(p, result); cardsByColumn.get(result.column).push(p); });
+    const columnHtml = column => {
       const cards = cardsByColumn.get(column.key);
       const state = columnState[column.key];
       const collapsedCls = state.collapsed ? ' is-collapsed' : '';
-      return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(card).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
-    }).join('');
+      return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(p => card(p, results.get(p))).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
+    };
+    board.innerHTML = visibleColumns.map(columnHtml).join('') + laneHtml(cardsByColumn.get(UNCLASSIFIED), results);
     board.querySelectorAll('[data-project-id]').forEach(cardEl => cardEl.addEventListener('click', () => {
       const project = getProjects().find(item => String(item.id) === String(cardEl.dataset.projectId));
       if (project && window.ProjectModal?.open) window.ProjectModal.open(project);
@@ -334,7 +286,49 @@
       render();
       saveUserPreferences();
     }));
+    board.querySelectorAll('[data-lane-formula]').forEach(btn => btn.addEventListener('click', openFormulaDialog));
+    board.querySelectorAll('[data-lane-access]').forEach(btn => btn.addEventListener('click', () => { if (window.CoreAccess && CoreAccess.openPanel) CoreAccess.openPanel({ tab: 'access' }); }));
     renderHiddenColumns();
+  }
+  // La voie « À classer » (vide : rien à l'écran). En tête : les causes en puces (un chiffre + 2 à 3 mots), puis à droite ce qui les règle : la formule à coller dans
+  // Grist (statut en erreur, vide ou colonne absente) ou le diagnostic d'accès (statut masqué). Un statut inconnu se règle sur la carte : un clic ouvre le projet.
+  function laneHtml(cards, results) {
+    if (!cards.length) return '';
+    const summary = KS.summary(cards.map(p => results.get(p)));
+    const state = columnState[UNCLASSIFIED];
+    const chips = summary.causes.map(item => `<span class="kanban-cause">${item.count} ${escape(item.label)}</span>`).join('');
+    const formula = summary.causes.some(item => item.fixedByFormula) ? '<button type="button" class="kanban-lane-btn" data-lane-formula>Formule Grist</button>' : '';
+    const access = summary.causes.some(item => item.cause === 'hidden') ? '<button type="button" class="kanban-lane-btn" data-lane-access>Droits d\'accès</button>' : '';
+    return `<section class="kanban-column kanban-lane${state.collapsed ? ' is-collapsed' : ''}" style="--column-accent:${LANE.color}" aria-labelledby="kanban-${normalized(UNCLASSIFIED)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(UNCLASSIFIED)}">${LANE.label}</h3><span class="kanban-causes">${chips}</span><div class="kanban-column-actions">${formula}${access}<span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(UNCLASSIFIED)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la voie ${escape(LANE.label)}">${ICON_CHEVRON}</button></div></header><div class="kanban-cards">${cards.map(p => card(p, results.get(p))).join('')}</div></section>`;
+  }
+  // Fenêtre « Formule Statut_Macro » : la formule à coller dans Grist (Projets > Statut_Macro), prête à copier. Rien n'est écrit dans Grist par le widget : une colonne
+  // formule ne s'écrit pas, et la changer est une décision d'Antoine.
+  function openFormulaDialog() {
+    const old = document.getElementById('cp-macro-formula-modal');
+    if (old) old.remove();
+    const modal = document.createElement('div');
+    modal.id = 'cp-macro-formula-modal';
+    modal.className = 'cp-modal cp-person-modal cp-macro-formula-modal';
+    modal.innerHTML = '<div class="cp-box" role="dialog" aria-modal="true" aria-labelledby="cp-macro-title">' +
+      '<div class="cp-head"><h2 id="cp-macro-title">Formule Statut_Macro</h2><button type="button" data-cp-close aria-label="Fermer">×</button></div>' +
+      '<div class="cp-body"><p class="cp-macro-line">Dans Grist, table Projets, colonne Statut_Macro : collez cette formule.</p>' +
+      `<textarea class="cp-macro-code" readonly rows="8" spellcheck="false" aria-label="Formule Statut_Macro">${escape(KS.MACRO_FORMULA)}</textarea>` +
+      '<p class="cp-macro-line is-muted">Sans la table Notifications, les colonnes Instruction et Notifications restent vides.</p></div>' +
+      '<div class="cp-actions"><span class="cp-macro-status" role="status"></span><button type="button" data-cp-save class="cp-macro-copy">Copier la formule</button></div></div>';
+    document.body.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('[data-cp-close]').addEventListener('click', close);
+    modal.addEventListener('mousedown', event => { if (event.target === modal) close(); });
+    const area = modal.querySelector('.cp-macro-code'), status = modal.querySelector('.cp-macro-status');
+    const done = ok => { status.textContent = ok ? 'Copiée : collez-la dans Grist.' : 'Copie impossible : la formule est sélectionnée, faites Ctrl+C.'; };
+    modal.querySelector('.cp-macro-copy').addEventListener('click', () => {
+      area.focus(); area.select();
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') navigator.clipboard.writeText(area.value).then(() => done(true), () => { let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; } done(ok); });
+        else { let ok = false; try { ok = document.execCommand('copy'); } catch (err) { ok = false; } done(ok); }
+      } catch (err) { done(false); }
+    });
+    modal.querySelector('.cp-macro-copy').focus();
   }
   function renderHiddenColumns() {
     const container = document.getElementById('kanban-hidden-columns'); if (!container) return;
@@ -430,7 +424,7 @@
   // Type de la ligne à côté du nom (Prolongation, Réattribution, Initiale, À qualifier…) : js/core/project-type.js. Sans ce module (page chargée seule), rien.
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
   function matchesType(project, search) { return !!window.CoreProjectType && CoreProjectType.matches(project, search) && !!CoreProjectType.fold(search); }
-  function card(project) {
+  function card(project, info) {
     const holderValue = field(project, ['Porteur_1', 'Porteur', 'porteur_1']);
     const accompanistValue = field(project, ['Accompagnateur']);
     const programmeValue = field(project, ['Programme', 'Programme_Axe_InnovationS']);
@@ -443,34 +437,39 @@
     const programmeTip = tip(refTips(programmeValue, 'Programmes', 'Programme'));
     const substatus = valueLabel(field(project, ['Statut_operationnel_projet', 'Conventions_statut', 'Statut_Financier'])) || 'Statut macro non renseigné';
     const convention = !!project.Convention_de_reversement || !!project.Convention_de_reversement_le_cas_echeant;
-    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span><span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
+    // « À classer » : la raison prend la place de la ligne « Statut macro » (même hauteur de carte) ; le statut d'origine reste dans l'infobulle.
+    const unclassified = info && info.column === UNCLASSIFIED;
+    const statusLine = unclassified
+      ? `<span class="project-substatus is-unclassified" title="${escape((info.detail || info.reason) + (substatus ? ' — statut : ' + substatus : ''))}"><strong>Raison :</strong> ${escape(info.reason)}</span>`
+      : `<span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>`;
+    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span>${statusLine}${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
   }
-  // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets qu'aucune colonne du Kanban n'accueille. Sans Statut_Macro (colonne masquée par une règle
-  // d'accès par colonne, ou renommée) ou avec un statut inconnu, classifyStatus() renvoie null et le projet n'apparaît nulle part, sans erreur.
+  // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets que les cinq colonnes n'accueillent pas et que la voie « À classer » a recueillis. Sans Statut_Macro (colonne
+  // masquée par une règle d'accès par colonne, renommée, ou formule en erreur) ou avec un statut inconnu, le projet reste visible, avec sa raison.
   // Contrôle à la demande, sans appel Grist.
   function accessCheck() {
     const A = window.CoreAccess;
     const projects = getProjects();
-    const lost = projects.filter(project => classifyStatus(project) === null);
+    const ctx = classifyContext();
+    const lost = projects.map(project => KS.classify(project, ctx)).filter(result => result.column === UNCLASSIFIED);
     if (!lost.length) return [];
     const state = A.readState('Projets');
     const received = state ? state.columns : [];
     const noColumn = received.length && !received.includes('Statut_Macro') && !received.includes('Statut');
-    const unknown = new Map();
-    let empty = 0;
-    lost.forEach(project => {
-      const value = text(field(project, ['Statut_Macro', 'Statut'])).trim();
-      if (!value) empty += 1; else unknown.set(value, (unknown.get(value) || 0) + 1);
-    });
-    const unknownList = Array.from(unknown.entries()).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([value, n]) => `« ${value} » (${n})`).join(', ');
+    const counts = KS.summary(lost);
+    const unknownList = counts.statuses.slice(0, 6).map(([value, n]) => `« ${value} » (${n})`).join(', ');
+    const has = cause => counts.causes.find(item => item.cause === cause);
     const why = [];
     if (noColumn) why.push('La colonne Statut_Macro n\'arrive pas au widget : cachée à votre compte par une règle d\'accès par colonne sur Projets, ou renommée. Sans elle aucun projet ne peut être classé.');
-    if (empty && !noColumn) why.push(`${empty} projet${empty > 1 ? 's' : ''} sans Statut_Macro (cellule vide) : les remplir dans Grist, ou vérifier que la colonne n'est pas cachée à votre compte pour certaines lignes (règle d'accès par ligne et colonne).`);
+    if (has('notifications') && !noColumn) why.push(`${has('notifications').count} projet${has('notifications').count > 1 ? 's' : ''} : la formule Statut_Macro lit la table Notifications, qui n'existe plus. Remplacer la formule (bouton « Formule Grist » de la voie « À classer »).`);
+    if (has('error') && !noColumn) why.push(`${has('error').count} projet${has('error').count > 1 ? 's' : ''} : la formule Statut_Macro renvoie une erreur. La corriger dans Grist (bouton « Formule Grist » de la voie « À classer »).`);
+    if (has('empty') && !noColumn) why.push(`${has('empty').count} projet${has('empty').count > 1 ? 's' : ''} sans Statut_Macro (cellule vide) : les remplir dans Grist, ou vérifier que la colonne n'est pas cachée à votre compte pour certaines lignes (règle d'accès par ligne et colonne).`);
+    if (has('hidden') && !noColumn) why.push(`${has('hidden').count} projet${has('hidden').count > 1 ? 's' : ''} : la cellule Statut_Macro est masquée à votre compte par une règle d'accès.`);
     if (unknownList) why.push(`Statut_Macro non reconnu par le widget : ${unknownList}. Libellés attendus : voir docs/grist_structure.`);
     return [{
       table: 'Projets', level: noColumn ? 'denied' : 'warn',
-      headline: `Kanban : ${lost.length} projet${lost.length > 1 ? 's' : ''} sur ${projects.length} n'apparaissent dans aucune colonne`,
-      effect: ['Ces projets restent absents du Kanban, sans message d\'erreur (ils figurent toujours dans Grist).'],
+      headline: `Kanban : ${lost.length} projet${lost.length > 1 ? 's' : ''} sur ${projects.length} dans « À classer »`,
+      effect: ['Ces projets restent visibles dans la voie « À classer » du Kanban, avec la raison sur leur carte.'],
       detail: why.join('\n')
     }];
   }

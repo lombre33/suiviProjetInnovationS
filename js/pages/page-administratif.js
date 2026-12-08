@@ -1501,10 +1501,13 @@
     projects.forEach(p => { const idx = notifStageIndex(p.id); if (idx >= 0) notifByStage[idx].push(p); });
     const convByStage = CONV_PANELS.map(() => []);
     projects.filter(needsConvention).forEach(p => { const idx = convPanelIndex(p); if (idx >= 0) convByStage[idx].push(p); });
-    const notifPanels = buildPanels('notif', NOTIF_STAGES, notifByStage, notifCard);
+    // Table Notifications supprimée du document : pas de volets Notifications (leur état replié / déplié se fixe au premier rendu avec des données : on ne l'initialise pas à vide).
+    const notifAbsent = CoreUtils.tableAbsent('Notifications');
+    const notifPanels = notifAbsent ? [] : buildPanels('notif', NOTIF_STAGES, notifByStage, notifCard);
     const convPanels = buildPanels('conv', CONV_PANELS, convByStage, convCard);
 
-    notifRoot.innerHTML = notifPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
+    // Une ligne et un bouton vers les Conventions, à la place de huit volets vides.
+    notifRoot.innerHTML = notifAbsent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : notifPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
     convRoot.innerHTML = convPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
 
     updateTabUI();
@@ -1527,6 +1530,7 @@
         render();
         saveAdministratifUserPreferences();
       }));
+      root.querySelectorAll('[data-absent-goto]').forEach(btn => btn.addEventListener('click', () => { activeTab = btn.dataset.absentGoto; closePopover(); switchTab(); saveActiveTab(); }));
       root.querySelectorAll('[data-advance-notif]').forEach(btn => btn.addEventListener('click', () => advanceNotif(btn.dataset.advanceNotif, btn.dataset.acronym)));
       root.querySelectorAll('[data-nextstep-project]').forEach(textarea => wireTextareaSave(textarea, value => {
         const project = projectById(textarea.dataset.nextstepProject);

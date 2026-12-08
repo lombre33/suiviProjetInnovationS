@@ -364,8 +364,12 @@
     if (!root) return;
     if (!window.CoreState || !CoreState.getTable('Projets')) return;
     const viewer = resolveViewer();
-    const panels = buildPanels(activeTab, viewer);
-    root.innerHTML = panels.map(p => p.html).join('');
+    // Table Notifications supprimée du document : une ligne et un bouton vers les Conventions, à la place de huit volets vides (leur état replié / déplié se fixe au
+    // premier rendu avec des données : on ne le construit pas à vide).
+    const absent = activeTab === 'notif' && CoreUtils.tableAbsent('Notifications');
+    const panels = absent ? [] : buildPanels(activeTab, viewer);
+    root.innerHTML = absent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : panels.map(p => p.html).join('');
+    root.querySelectorAll('[data-absent-goto]').forEach(btn => btn.addEventListener('click', () => { activeTab = btn.dataset.absentGoto; render(); saveTodoUserPreferences(); }));
     updateTabUI();
     updateCount(panels);
     updateIdentifyNotice();

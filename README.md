@@ -102,13 +102,13 @@ node tests/run-headless.js --only=texte   # ne rejoue que les tests dont le titr
 
 ```bash
 npm run parcours             # = node tests/run-parcours.js : ouvre le VRAI index.html à 1100 px, page par page
-node tests/run-parcours.js --profile=hostile --page=Import --verbose   # un profil (realiste | hostile | vide), une page, le détail
+node tests/run-parcours.js --profile=hostile --page=Import --verbose   # un profil (realiste | hostile | vide | sans-notifications), une page, le détail
 ```
 
 Le **parcours** (`tests/run-parcours.js`, ≈ 5 min) complète la suite : pour chaque page il charge un jeu de données qui ressemble au vrai document
 (`tests/parcours/data.js` : noms de 150 caractères, références cassées, cellules en erreur, document vide…), applique les contrôles génériques de
-`tests/parcours/audit-dom.js` (texte « undefined/NaN », débordement, texte coupé sans `title`, bouton grisé sans explication, couleur hors code orange/bleu/gris,
-id en double…), puis clique chaque bouton, onglet et ligne cliquable à la souris, referme tout à Échap, annule tout à Ctrl+Z et compare les tables.
+`tests/parcours/audit-dom.js` (texte « undefined/NaN », débordement, texte coupé sans `title`, champ en lecture seule dont le texte à copier est coupé à droite, bouton grisé sans explication, couleur hors code orange/bleu/gris,
+id en double, projet absent du Kanban…), puis clique chaque bouton, onglet et ligne cliquable à la souris, referme tout à Échap, annule tout à Ctrl+Z et compare les tables.
 Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
 
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
@@ -121,7 +121,7 @@ Avant de livrer une interface (page, fenêtre, volet, tableau) : lire [`docs/ui-
 ```
 index.html            page unique du widget (un <script> par module, dans l'ordre de dépendance)
 style.css, kanban.css, css/   styles (css/fonts.css : polices hébergées)
-js/core/              accès à Grist, état, outils communs, diagnostic d'accès et de performance
+js/core/              accès à Grist, état, outils communs, diagnostic d'accès et de performance, classement du Kanban (kanban-status.js)
 js/components/        modales (projet, personne, poste, OPE, structure), listes déroulantes, bulles d'aide
 js/pages/             une page par écran (+ la logique pure de chacune, testée à part : *-logic.js)
 signature/            second widget : signature des notifications par le Vice-Président

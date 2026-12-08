@@ -38,6 +38,10 @@
   // Tables dont l'absence n'est pas une anomalie : créées par le widget à la première utilisation (seul l'échec de leur création l'est),
   // ou facultatives (salles, fichiers de GFS : la page Instances s'en passe).
   const AUTO_TABLE = /^(Preferences_Widget|Instance_[A-Za-z0-9_]+|Export_VP|Import_[A-Za-z0-9_]+|Depenses_OPE|Lieux|GFS_Fichiers)$/;
+  // Tables que le document a pu perdre par CHOIX (Antoine a supprimé Notifications le 08/12/2026) : absentes, elles ne sont pas un problème d'accès (rien à vérifier, rien à régler) ;
+  // les écrans qui les lisaient le disent eux-mêmes. Refusées par une règle d'accès, elles restent signalées.
+  const RETIRED_TABLE = /^(Notifications)$/;
+  const isRetiredAbsent = table => RETIRED_TABLE.test(table || '') && !!(global.CoreGrist && typeof global.CoreGrist.tableAbsent === 'function' && global.CoreGrist.tableAbsent(table));
   const isMetadata = table => table.indexOf('_grist_') === 0;
 
   // --- 1. Lecture des actions Grist --------------------------------------------------------------------------------------------------
@@ -476,7 +480,7 @@
       if (isMetadata(table) || state.ok) return;
       const cls = classify(state.error);
       const auto = AUTO_TABLE.test(table) && (cls.kind === 'missing-table');
-      if (auto) return;
+      if (auto || isRetiredAbsent(table)) return;
       const ex = explain(state.error, { op: 'read', table });
       out.push({ id: 'table:' + table, level: isDenial(cls.kind) ? 'denied' : 'missing', scope: 'table', table, pages: pagesOf(table), headline: ex.headline + ` — table ${table}`, effect: effectsOf(table), detail: ex.text });
     });

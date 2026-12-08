@@ -35,6 +35,7 @@ async function main() {
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/kanban-status.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
   await loadScript('../js/core/structure-audit.js');
@@ -129,6 +130,7 @@ async function main() {
   await loadScript('suite-kanban.js');
   await loadScript('suite-kanban-filtres-recherche.js');
   await loadScript('suite-kanban-bailleur.js');
+  await loadScript('suite-kanban-a-classer.js');
   await loadScript('suite-help-tooltip.js');
   await loadScript('suite-date-input.js');
   await loadScript('suite-project-modal.js');

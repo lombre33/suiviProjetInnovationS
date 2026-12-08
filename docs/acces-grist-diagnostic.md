@@ -30,7 +30,7 @@ la table, d'après `js/core/access-expectations.js`), **À vérifier** (où rega
 - **Table absente**, **colonne absente** (renommée, supprimée, ou cachée : le diagnostic distingue « connue du schéma mais non envoyée » de « introuvable »).
 - **Table lue mais vide** (Projets, Annuaire) : vide, ou toutes les lignes cachées.
 - **Référence non résolue** (porteur, programme, ligne OPE, poste, structure, établissement, instance) : ligne cachée par une règle par ligne, ou supprimée.
-- **Contrôles propres à une page** : Kanban (projets qui ne tombent dans aucune colonne : `Statut_Macro` absent, vide ou inconnu), Dashboard (lignes OPE ou
+- **Contrôles propres à une page** : Kanban (projets rangés dans la voie « À classer », avec la cause : `Statut_Macro` absent, masqué, en erreur, vide ou inconnu ; la table `Notifications` retirée n'est pas comptée comme un problème d'accès), Dashboard (lignes OPE ou
   programmes cachés : consommé sous-estimé, projets « Sans programme »), Installation (ligne OPE ou structure illisible : pas de fausse alerte « OPE à compléter »),
   Annuaire (poste illisible : pas de fausse alerte « personne sans poste »).
 - **Identité** (page To Do) : adresse introuvable (ligne-sonde, écriture dans `Preferences_Widget` refusée, formule `user.Email`), adresse sans fiche
