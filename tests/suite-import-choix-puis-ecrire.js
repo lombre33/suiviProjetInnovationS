@@ -217,7 +217,7 @@
       // Étape 2 : la fenêtre de la case Nom propose « Garder Grist » / « Prendre l'export ».
       document.querySelector(`[data-ih-cell="${row.cells.name.id}"]`).click();
       const nameWindow = norm(byId('ih-edit').textContent);
-      assertIncludes(nameWindow, 'Prendre le titre complet de l\'export : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder le titre complet de Grist');
+      assertIncludes(nameWindow, 'Prendre UB Invest : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder Grist');
       P().state.editing = null; P().render();
       await P().applyChoices('nom : prendre l\'import', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.alt); return true; });
       row = rowP();

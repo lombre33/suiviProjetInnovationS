@@ -123,8 +123,8 @@
       assertTrue(node.flags.has('confirm'), 'à confirmer : compté dans les projets à régler');
       const fix = node.fixes.find(item => item.gap === 'projet');
       assertEqual(fix.tone, 'choice');
-      assertEqual(fix.acts[0].label, 'Créer le projet');
-      assertTrue(fix.acts.slice(1).every(act => act.label.startsWith('C\'est « ')), fix.acts.map(act => act.label).join(' | '));
+      assertEqual(fix.acts[0].label, 'Créer dans Grist : Fab Lab Coh@bit');
+      assertTrue(fix.acts.slice(1).every(act => /^(Choisir|Confirmer) Grist : /.test(act.label)), fix.acts.map(act => act.label).join(' | '));
       assertEqual(fix.acts[fix.acts.length - 1].change.patch.projectId, 1, 'le projet pris est le dernier choix');
       assertFalse(fix.acts.some(act => act.tone === 'manual'));
     });
@@ -154,7 +154,7 @@
       assertTrue(!!fix && fix.tone === 'choice', 'un choix à faire (orange)');
       assertTrue(fix.label.includes('déjà pris par « Nouvelles céramiques »'), fix.label);
       const labels = fix.acts.map(act => act.label);
-      assertEqual(labels[0], 'Créer le projet'); assertTrue(labels.some(text => text.includes('NanoVectors')), 'garder le projet reste possible : ' + labels.join(' | '));
+      assertEqual(labels[0], 'Créer dans Grist : NLOptics'); assertTrue(labels.some(text => text.includes('NanoVectors')), 'garder le projet reste possible : ' + labels.join(' | '));
       const create = fix.acts[0].change;
       assertEqual(create.type, 'decision'); assertEqual(create.key, node.key); assertEqual(create.patch.mode, 'new');
       const keep = fix.acts.find(act => act.label.includes('NanoVectors')).change;

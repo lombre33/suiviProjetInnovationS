@@ -239,12 +239,12 @@
     // Une instance créée sans séance n'arrive pas (la séance qui la cite la crée) ; si c'était le cas elle aurait quand même sa ligne : le tableau montre tout ce qui est écrit.
     ops.filter(op => op.kind === 'add' && op.table === 'Instances' && !usedInstances.has(op.tmp)).forEach(op => push(secSeances, [text(op.fields.Instances) || DASH, DASH, cellOf('Instance', { tone: 'add' })]));
     // Grands programmes ajoutés (07/12/2026, « Ajouter MESRI aux Grands programmes ») : le nom, et les lignes OPE écrites qui le citent comme bailleur.
-    const secGrands = section('grandsCrees', 'Grands programmes ajoutés', ['Création', 'Grand programme', 'Lignes OPE'], 'Les financeurs de l\'export que la table Grands programmes ne connaissait pas : ajoutés pour noter le bailleur des lignes OPE écrites.');
+    const secGrands = section('grandsCrees', 'Grands programmes ajoutés', ['Création', 'Grand programme', 'Lignes OPE'], 'Les financeurs d\'UB Invest que la table Grands programmes ne connaissait pas : ajoutés pour noter le bailleur des lignes OPE écrites.');
     ops.filter(op => op.kind === 'add' && op.table === L().BAILLEUR_TABLE).forEach(op => {
       const cites = ops.filter(o => o.table === 'Lignes_OPE' && Array.isArray(o.fields[L().BAILLEUR_COLUMN]) && o.fields[L().BAILLEUR_COLUMN].some(ref => ref && typeof ref === 'object' && ref.tmp === op.tmp)).length;
       push(secGrands, [cellOf('Grand programme', { tone: 'add' }), text(op.fields[ctx.grands && ctx.grands.nameColumn ? ctx.grands.nameColumn : 'Nom']) || DASH, cites ? String(cites) : DASH]);
     });
-    const secCo = section('correspondances', 'Correspondances retenues', ['Nature', 'Nom dans l\'export', 'Élément de Grist', 'Écrit dans Grist'], 'Les noms que l\'export donne à un programme, une structure, une instance ou un financeur : retenus pour les imports suivants.');
+    const secCo = section('correspondances', 'Correspondances retenues', ['Nature', 'Nom dans UB Invest', 'Élément de Grist', 'Écrit dans Grist'], 'Les noms qu\'UB Invest donne à un programme, une structure, une instance ou un financeur : retenus pour les imports suivants.');
     const co = table.correspondances;
     (co ? co.list : []).filter(m => m.source === 'choix' || m.source === 'modifie' || m.source === 'oublie').forEach(m => {
       push(secCo, [m.kindLabel, cellOf('« ' + m.raw + ' »'), cellOf(m.targetLabel, { tone: m.source === 'oublie' ? 'del' : 'add' }), m.source === 'oublie' ? 'nom retiré de la colonne « Noms UB Invest »' : 'nom ajouté à la colonne « Noms UB Invest »']);

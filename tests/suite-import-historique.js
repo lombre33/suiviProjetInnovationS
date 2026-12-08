@@ -188,7 +188,7 @@
       assertEqual(issues[0].ope, 'OPE-2024-0427');
       const message = flat(issues[0].message);
       assertIncludes(message, 'Disponible AE et CP 5 840 ≠ attribué − consommé (0)');
-      assertIncludes(message, 'positionné d\'UB Invest (positionné − consommé)');
+      assertIncludes(message, 'calculé par UB Invest sur le positionné (positionné − consommé)');
       assertIncludes(message, '80 840 positionnés pour 75 000 attribués');
       // AE et CP qui ne s'écartent pas pareil : un écart par ligne.
       const two = L().checkLines([Object.assign({}, base, { Disponible_CP: 100 })]).filter(issue => issue.check === 'disponible').map(issue => flat(issue.message));
@@ -821,7 +821,7 @@
 
     it('journal vide : la page le dit et ne propose pas d\'écrire', async function () {
       await setup({ journal: [] });
-      assertIncludes(byId('ih-root').textContent, 'Charge l\'export Excel');
+      assertIncludes(byId('ih-root').textContent, 'Charge le fichier Excel d\'UB Invest');
       assertFalse(!!byId('ih-write'));
     });
 
@@ -857,7 +857,7 @@
       assertDeepEqual(Array.from(document.querySelectorAll('[data-ih-filter].is-zero')).map(b => b.dataset.ihFilter), ['mod', 'add', 'same', 'skip'], 'un filtre à zéro est marqué (le style le masque tant qu\'il n\'est pas choisi)');
       assertEqual(document.querySelectorAll('.ih-legend .ih-sw').length, 4, 'légende : ajouté, modifié, écart, anomalie');
       const summary = byId('ih-root').querySelector('.ih-summary');
-      assertIncludes(summary.textContent, '5 lignes d\'export'); assertIncludes(summary.textContent, '5 N° OPE'); assertFalse(/projet/.test(summary.textContent), 'le nombre de projets n\'est plus répété ici (puce Tous et pied de page)');
+      assertIncludes(summary.textContent, '5 lignes d\'UB Invest'); assertIncludes(summary.textContent, '5 N° OPE'); assertFalse(/projet/.test(summary.textContent), 'le nombre de projets n\'est plus répété ici (puce Tous et pied de page)');
       assertTrue(summary.title.includes('5 lignes de financement') && summary.title.includes('sur 6 reçues'), 'la phrase complète est dans l\'infobulle');
       assertTrue(!!byId('ih-root').querySelector('.ih-strip [data-ih-box="legende"] .ih-legend'), 'la légende est dans le volet « Couleurs »');
       assertEqual(byId('ih-root').querySelector('[data-ih-box="checks"] summary').textContent.includes('7 sur 7'), true);
@@ -936,7 +936,7 @@
       fixCell(KEY.fictif + '|acr', 'FIC');
       assertEqual(cellEl(KEY.fictif + '|acr').textContent.trim(), 'FIC');
       openCell(KEY.alpha + '|name');
-      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent.slice(0, 40)), ['Garder le titre complet de Grist : Proje', 'Prendre le titre complet de l\'export : P', 'Ce n\'est pas le même projet : créer un n', 'Pas le même projet : nouveau, avec un pr', 'Ce n\'est pas celui-là : choisir un autre']); // 30/11/2026 : deux options de plus ; 03/12/2026 : une troisième, « avec un projet parent » (voir suite-import-type-projet.js)
+      assertDeepEqual(Array.from(inEl(KEY.alpha + '|name').options).map(o => o.textContent.slice(0, 40)), ['Garder Grist : Projet Alpha', 'Prendre UB Invest : Projet Alpha (export', 'Ce n\'est pas le même projet : créer un n', 'Pas le même projet : nouveau, avec un pr', 'Ce n\'est pas celui-là : choisir un autre']); // 30/11/2026 : deux options de plus ; 03/12/2026 : une troisième, « avec un projet parent » (voir suite-import-type-projet.js)
       assertIncludes(byId('ih-edit').querySelector('.ih-edit-problem').textContent, 'laquelle garder');
       pickIn(KEY.alpha + '|name', 'Projet Alpha (export)'); okEdit();
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-fill'), 'valeur de l\'export prise : cellule bleue');
@@ -1050,7 +1050,7 @@
       assertFalse(!!panel.querySelector('.ih-edit-problem'), 'pas de bandeau rouge : ce n\'est pas une erreur de l\'export');
       const ask = panel.querySelector('.ih-edit-ask').textContent;
       assertIncludes(ask, 'Le souci'); assertIncludes(ask, 'À faire'); assertIncludes(ask, 'Projet Gamma');
-      assertIncludes(ask, 'aucun N° OPE ni N° de décision de l\'export n\'est déjà dans ce projet');
+      assertIncludes(ask, 'aucun N° OPE ni N° de décision d\'UB Invest n\'est déjà dans ce projet');
       assertIncludes(ask, 'Créer un nouveau projet');
       const type = panel.querySelector('[data-ih-type="rowtype"]');
       assertFalse(type.hasAttribute('size'), 'le type d\'une ligne est une liste à une ligne, pas 9 lignes');
@@ -1065,7 +1065,7 @@
       const rows = Array.from(table.querySelectorAll('tbody tr')), who = tr => tr.querySelector('th').textContent.replace(/\s+/g, ' ').trim();
       assertTrue(rows.length >= 2, 'au moins un projet de Grist, puis l\'export');
       assertIncludes(who(rows[0]), 'Projet de Grist'); assertIncludes(who(rows[0]), 'Projet Gamma');
-      assertIncludes(who(rows[rows.length - 1]), 'Projet de l\'export'); assertIncludes(who(rows[rows.length - 1]), 'GAMMA - Projet Gamma financé');
+      assertIncludes(who(rows[rows.length - 1]), 'Projet d\'UB Invest'); assertIncludes(who(rows[rows.length - 1]), 'GAMMA - Projet Gamma financé');
       assertFalse(Array.from(byId('ih-edit').querySelectorAll('.ih-edit-fact dt')).some(dt => dt.textContent === 'N° OPE' || dt.textContent === 'Ligne de l\'export'), 'le nom de la ligne et ses N° OPE ne sont dits qu\'une fois, dans le tableau');
     });
 

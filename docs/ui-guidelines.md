@@ -205,8 +205,25 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 Les scripts de mesure (captures + densité : tailles de police, couleurs, pastilles, caractères) sont dans le dossier partagé du projet, `ui-ux/outils/`, à copier hors du dépôt (comme `audit-ux/outils/`). Ils chargent le vrai `index.html` avec le simulateur de Grist des tests (`tests/mock-grist.js`) :
 `node shots.js` (captures) et `STEPS=./metrics.js node shots.js` (chiffres du §2). Mesure sur jeu fictif : les ordres de grandeur comptent, pas les unités.
 
+## 12. Libellés des écarts et des boutons de correctif (Contrôle de gestion, Import)
+
+Règle d'Antoine, 08/12/2026 : « « garder grist : [acronyme] » ou « prendre l'import [acronyme] », c'est encore et encore le même retour, ce n'est pas clair pour l'utilisateur. » Tous les libellés
+vivent dans `js/core/labels.js` (`CoreLabels`) : on n'écrit pas un libellé de ce genre à la main dans une page.
+
+- **Deux côtés, toujours les mêmes mots** : « **Grist** » (ce que le document porte déjà ; le Dashboard le lit) et « **UB Invest** » (ce que le fichier d'UB Invest dit). Jamais « l'export »,
+  jamais « l'import » comme côté (l'import est l'outil), jamais « Dashboard » pour parler du côté gauche d'une phrase.
+- **Un écart = une phrase** qui dit ce qui diffère et de quel côté : « Acronyme différent : « Farm Labs » dans Grist, « Farm Lab » dans UB Invest. » (`CoreLabels.differs`).
+- **Un bouton qui choisit un côté dit d'où vient la valeur** : « **Garder Grist : X** » ou « **Prendre UB Invest : Y** » (`keepGrist`, `takeUb`) ; en masse : « Garder Grist pour 3 projets ».
+  Le verbe d'action vient en premier. La valeur est coupée avec « … » au-delà de 44 signes ; la valeur entière est dans l'infobulle.
+- **Les autres gestes** disent leur objet : « Créer dans Grist : X », « Confirmer Grist : X », « Choisir Grist : X · OPE-… », « Appliquer maintenant : X » (`CoreLabels.verbs`).
+- **Aucun correctif sans bouton qui agit.** Interdits : « Choix à faire » seul, « À la main », « Automatique », « Posé au brouillon », « Compris » (zéro impasse, §8). Un correctif réglé par
+  « Écrire » est un bouton qui dit son geste (« Relier OPE-… à ce projet ») et ouvre la fenêtre « Écrire » ; un correctif choisi se dit « ✓ … » avec « Écrire maintenant ».
+- **Aucun code interne à l'écran** : ni nom de table ou de colonne (Lignes_OPE, Import_Financements…), ni identifiant de lot.
+- Garde-fous : `tests/suite-libelles-clairs.js` (rendu réel + balayage du code, vérifié par mutation) et la règle `libelle` du parcours (`tests/parcours/audit-dom.js`).
+
 ## Historique
 
+- 08/12/2026 : §12 libellés des écarts et des boutons de correctif (« Garder Grist : X » / « Prendre UB Invest : Y »), dictionnaire `CoreLabels`, garde-fous `suite-libelles-clairs` et règle `libelle` du parcours.
 - 08/12/2026 : règle « clic molette / Ctrl+clic sur tout onglet » (§8 et checklist §10) : oubliée sur le sous-header Finance et les onglets de l'import et du contrôle (« On n'oublie ENCORE des consignes, c'est maladif ») ; désormais gardée par un balayage du code et du vrai écran.
 - 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (la version livrée par le fil Dashboard, `a6fbe2f`, a été retenue par Antoine). Même jour : maquettes **interactives** uniquement ; pas de refonte d'une version live validée.
 - 07/12/2026 (21:27) : le vert est le quatrième sens du code couleur, « validé » (coche d'équivalence, 100 % exact, enregistré, prêt) ; garde-fou `tests/suite-da-vert-valide.js` et audit du parcours.

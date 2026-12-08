@@ -117,13 +117,13 @@
       assertIncludes(norm(bailleur.textContent), 'sera complété : IdEx'); assertFalse(/sera complété : InnovationS/.test(norm(bailleur.textContent)), norm(bailleur.textContent));
     });
 
-    it('Grist et l\'export disent la même chose : UNE ligne « Grist et export », pas deux lignes identiques', async function () {
+    it('Grist et l\'export disent la même chose : UNE ligne « Grist et UB Invest », pas deux lignes identiques', async function () {
       await setup();
       const row = P().state.table.rows.find(item => item.entry.name === SPEC[4][0]);
       document.querySelector(`[data-ih-cell="${row.cells.prog.id}"]`).click();
       const labels = Array.from(document.querySelectorAll('#ih-edit .ih-edit-fact dt')).map(dt => norm(dt.textContent));
       assertEqual(labels.filter(label => /Grist/.test(label)).length, 1, labels.join(' | '));
-      assertIncludes(labels.join('|'), 'Grist et export');
+      assertIncludes(labels.join('|'), 'Grist et UB Invest');
     });
 
     it('TOUTES les cases du tableau : aucune ligne « Projet », aucune ligne en double, le nom du projet de l\'export au plus une fois dans l\'en-tête et les lignes', async function () {

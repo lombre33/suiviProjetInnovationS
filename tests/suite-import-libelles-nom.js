@@ -103,8 +103,8 @@
           assertEqual(title, 'Titre complet', 'la fenêtre de la case Titre complet');
           const options = Array.from(panel.querySelectorAll('select option')).map(option => norm(option.textContent));
           if (options.length && /Garder|Prendre/.test(options.join(' '))) {
-            assertTrue(options.some(text => text.startsWith('Garder le titre complet de Grist')), 'garder : ' + options.join(' | '));
-            assertTrue(options.some(text => text.startsWith('Prendre le titre complet de l\'export')), 'prendre : ' + options.join(' | '));
+            assertTrue(options.some(text => text.startsWith('Garder Grist : ')), 'garder : ' + options.join(' | '));
+            assertTrue(options.some(text => text.startsWith('Prendre UB Invest : ')), 'prendre : ' + options.join(' | '));
             options.forEach(text => assertTrue(text.length <= 70, `libellé trop long pour la liste : « ${text} »`));
           }
         }
@@ -126,7 +126,7 @@
       assertEqual(text.split('titre complet (acronyme)').length - 1, 1, 'dite une seule fois');
       const options = Array.from(panel.querySelectorAll('select[data-ih-type="status"] option')).map(option => norm(option.textContent));
       assertTrue(options.some(item => item.startsWith('→ Cartographie et caractérisation du portefeuille brevet de l\'UB (CARTO)')), 'titre complet puis acronyme : ' + options.join(' | '));
-      assertIncludes(text, 'le titre complet de l\'export ne permet pas de choisir', 'la phrase dit « titre complet », pas « nom »');
+      assertIncludes(text, 'le titre complet d\'UB Invest ne permet pas de choisir', 'la phrase dit « titre complet », pas « nom »');
       const others = Array.from(panel.querySelectorAll('select[data-ih-type="other"] option')).map(option => norm(option.textContent));
       assertTrue(others.some(item => item.startsWith('Cartographie et caractérisation du portefeuille brevet de l\'UB (CARTO)')), 'même ordre dans « Tous les projets de Grist » : ' + others.join(' | '));
       closeWindow();
@@ -139,9 +139,10 @@
       const panel = byId('ih-edit');
       assertDeepEqual(heads(panel), ['Titre complet', 'OPE Grist', 'OPE UB Invest']);
       const text = norm(panel.textContent);
-      assertIncludes(text, 'Garder le titre complet de Grist : Plateforme Imagerie et Santé');
-      assertIncludes(text, 'Prendre le titre complet de l\'export : Plateforme Imagerie Santé');
-      assertFalse(/Garder Grist|Prendre l'export :/.test(text), 'plus de « Garder Grist » ni « Prendre l\'export » tout court sur un titre');
+      assertIncludes(text, 'Garder Grist : Plateforme Imagerie et Santé');
+      assertIncludes(text, 'Prendre UB Invest : Plateforme Imagerie Santé');
+      assertEqual(norm(panel.querySelector('.ih-edit-title').firstChild.textContent), 'Titre complet', 'les choix « Garder Grist » / « Prendre UB Invest » portent sur le champ que le titre de la fenêtre nomme');
+      assertFalse(/Prendre l'export|Garder l'export/.test(text), 'jamais « l\'export » comme côté');
       closeWindow();
     });
 

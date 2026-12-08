@@ -73,47 +73,56 @@
   }
 
   const names = list => (list.length ? '<ul class="names">' + list.map(n => '<li>' + esc(n) + '</li>').join('') + '</ul>' : '<span class="none">' + DASH + '</span>');
+  // Une ligne : Horaire · Type · Sujet · Projet · Présenté par · Invités (Antoine, 08/12/2026 : « heure, type, nom »). Le type colore aussi la barre de gauche de la ligne.
   function rowHtml(r) {
     const sub = r.kind === 'sub' || r.kind === 'option-sub', option = r.kind === 'option' || r.kind === 'option-sub';
     const time = option ? '<span class="none">' + DASH + '</span>'
       : '<b>' + esc(r.start) + '</b>' + (r.end ? '<span class="to">→ ' + esc(r.end) + '</span><span class="dur">' + esc(r.duree) + '</span>' : '');
-    return '<tr class="' + (sub ? 'sub' : 'pt') + '"><td class="time">' + time + '</td><td class="subj"><span class="ttl">' + esc(r.titre) + '</span></td>'
+    const nat = esc(r.type.toLowerCase());
+    return '<tr class="' + (sub ? 'sub' : 'pt') + ' t-' + nat + '"><td class="time">' + time + '</td>'
+      + '<td class="type"><span class="nat n-' + nat + '">' + esc(r.type) + '</span></td>'
+      + '<td class="subj"><span class="ttl">' + esc(r.titre) + '</span></td>'
       + '<td class="proj">' + (r.projets.length ? r.projets.map(p => '<span class="pj">' + esc(p) + '</span>').join('') : '<span class="none">' + DASH + '</span>') + '</td>'
-      + '<td class="type"><span class="nat n-' + esc(r.type.toLowerCase()) + '">' + esc(r.type) + '</span></td>'
       + '<td class="pres">' + names(r.presentateurs) + '</td><td class="inv">' + names(r.invites) + '</td></tr>';
   }
 
+  // Habillage : les couleurs de la page Instances (validation bleu, discussion violet, information gris), sobre à l'impression ; l'étiquette de type reste lisible en noir et blanc.
   const CSS = '@page{size:A4 landscape;margin:12mm}*{box-sizing:border-box}'
     + 'html{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
     + 'body{margin:0;padding:12mm;font:9.5pt/1.4 "Helvetica Neue",Arial,"Liberation Sans",sans-serif;color:#1b2430;background:#fff}'
     + '@media print{body{padding:0}}'
-    + '.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16pt;padding-bottom:8pt;border-bottom:2pt solid #1b2430}'
-    + 'h1{margin:0;font-size:20pt;line-height:1.1;letter-spacing:-.01em}'
-    + '.inst{margin:3pt 0 0;font-size:12pt;font-weight:700}'
-    + '.meta{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2pt 14pt;margin:0;padding:0;list-style:none;font-size:11pt;font-weight:700;text-align:right}'
-    + '.sum{margin:6pt 0 10pt;color:#5d6779;font-size:9.5pt}'
+    + '.head{display:flex;justify-content:space-between;align-items:flex-end;gap:16pt;padding-bottom:10pt;border-bottom:3pt solid #2f6fed}'
+    + '.kicker{margin:0 0 3pt;font-size:8.5pt;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#2f6fed}'
+    + 'h1{margin:0;font-size:22pt;line-height:1.1;letter-spacing:-.01em}h1 span{font-weight:500;color:#5d6779}'
+    + '.meta{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5pt;margin:0;padding:0;list-style:none}'
+    + '.meta li{padding:3pt 10pt;border-radius:99pt;background:#eef1f6;font-size:10pt;font-weight:700;max-width:100%;overflow-wrap:anywhere}'
+    + '.sum{margin:8pt 0 12pt;color:#5d6779;font-size:9.5pt}'
     + 'table{width:100%;border-collapse:collapse;table-layout:fixed}'
     + 'thead{display:table-header-group}'
-    + 'th{padding:0 5pt 5pt;border-bottom:1pt solid #1b2430;text-align:left;font-size:8pt;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#5d6779}'
-    + 'td{padding:6pt 5pt;border-bottom:.5pt solid #c9d0db;vertical-align:top;overflow-wrap:anywhere}'
+    + 'th{padding:5pt;background:#f1f4f9;text-align:left;font-size:7.5pt;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#5d6779}'
+    + 'th:first-child{border-radius:6pt 0 0 6pt;padding-left:9pt}th:last-child{border-radius:0 6pt 6pt 0}'
+    + 'td{padding:8pt 5pt;border-bottom:.5pt solid #dfe4ec;vertical-align:top;overflow-wrap:anywhere}'
     + 'tr{break-inside:avoid;page-break-inside:avoid}'
-    + 'th.c-time,td.time{width:24mm}th.c-subj{width:54mm}th.c-proj,td.proj{width:32mm}th.c-type,td.type{width:26mm}th.c-pres,td.pres{width:40mm}'
+    + 'th.c-time,td.time{width:23mm}th.c-type,td.type{width:30mm}th.c-subj{width:54mm}th.c-proj,td.proj{width:30mm}th.c-pres,td.pres{width:38mm}'
+    + 'td.time{padding-left:9pt;border-left:3pt solid #c9d0db}tr.t-validation td.time{border-left-color:#2f6fed}tr.t-discussion td.time{border-left-color:#8a6bdc}'
     + 'td.time b{display:block;font-size:11pt;line-height:1.2}td.time .to,td.time .dur{display:block;color:#5d6779;font-size:8.5pt}'
     + '.ttl{font-weight:700;font-size:10.5pt}'
-    + 'tr.sub td{border-bottom-style:dotted}tr.sub td.subj{padding-left:20pt;position:relative}'
+    + 'tr.sub td{border-bottom-style:dotted;background:#fafbfd}tr.sub td.subj{padding-left:20pt;position:relative}'
     + 'tr.sub td.subj::before{content:"";position:absolute;left:8pt;top:3pt;height:8pt;width:7pt;border-left:1pt solid #8b95a5;border-bottom:1pt solid #8b95a5}'
     + 'tr.sub .ttl{font-weight:600;font-size:9.5pt}tr.sub td.time b{font-size:9.5pt}'
-    + '.pj{display:inline-block;max-width:100%;overflow-wrap:break-word;margin:0 3pt 2pt 0;padding:1pt 6pt;border:.75pt solid #8b95a5;border-radius:99pt;font-weight:700;font-size:8.5pt}'
-    + '.nat{font-weight:800;font-size:9pt;overflow-wrap:break-word}.nat.n-validation{text-decoration:underline;text-decoration-thickness:1.5pt;text-underline-offset:2pt}'
+    + '.nat{display:inline-block;max-width:100%;padding:1.5pt 6pt;border:.75pt solid #d3d9e3;border-radius:99pt;background:#eef1f6;color:#5d6779;font-weight:800;font-size:8pt;white-space:nowrap}'
+    + '.nat.n-validation{background:#e8f0fe;border-color:#c7dbfd;color:#2558c4}.nat.n-discussion{background:#f0eafe;border-color:#d9ccf8;color:#5b3cc4}'
+    + '.pj{display:inline-block;max-width:100%;overflow-wrap:break-word;margin:0 3pt 3pt 0;padding:1.5pt 7pt;border-radius:99pt;background:#e8f0fe;color:#2558c4;font-weight:700;font-size:8.5pt}'
     + 'ul.names{margin:0;padding:0;list-style:none;font-size:9pt;line-height:1.35}ul.names li{display:inline-block;max-width:100%}ul.names li:not(:last-child)::after{content:";\\00a0 ";white-space:pre}'
-    + '.none{color:#8b95a5}'
-    + 'tr.optgh td{padding:12pt 6pt 4pt;border-bottom:1pt solid #1b2430;font-size:8pt;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#5d6779}'
-    + '.foot{margin-top:12pt;color:#8b95a5;font-size:8pt;text-align:right}';
+    + 'td.pres ul.names{font-weight:600}'
+    + '.none{color:#a2abb9}'
+    + 'tr.optgh td{padding:16pt 9pt 6pt;border-bottom:1pt solid #c9d0db;background:none;font-size:7.5pt;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#5d6779}'
+    + '.foot{margin-top:14pt;padding-top:6pt;border-top:.5pt solid #dfe4ec;color:#8b95a5;font-size:8pt;text-align:right}';
 
   function sheetHtml(sheet) {
-    const head = '<header class="head"><div><h1>' + esc(sheet.title) + '</h1><p class="inst">' + esc(sheet.instance) + ' · ' + esc(sheet.seance) + '</p></div>'
+    const head = '<header class="head"><div><p class="kicker">' + esc(sheet.title) + '</p><h1>' + esc(sheet.instance) + ' <span>· ' + esc(sheet.seance) + '</span></h1></div>'
       + '<ul class="meta">' + sheet.meta.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></header><p class="sum">' + esc(sheet.summary) + '</p>';
-    const cols = '<thead><tr><th class="c-time">Horaire</th><th class="c-subj">Sujet</th><th class="c-proj">Projet</th><th class="c-type">Type</th><th class="c-pres">Présenté par</th><th class="c-inv">Invités</th></tr></thead>';
+    const cols = '<thead><tr><th class="c-time">Horaire</th><th class="c-type">Type</th><th class="c-subj">Sujet</th><th class="c-proj">Projet</th><th class="c-pres">Présenté par</th><th class="c-inv">Invités</th></tr></thead>';
     const body = sheet.rows.map(rowHtml).join('')
       + (sheet.options.length ? '<tr class="optgh"><td colspan="6">En option · sans horaire</td></tr>' + sheet.options.map(rowHtml).join('') : '');
     return '<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>' + esc(sheet.fileTitle) + '</title><style>' + CSS + '</style></head><body>' + head
