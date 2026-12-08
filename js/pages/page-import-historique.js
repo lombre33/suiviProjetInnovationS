@@ -2799,7 +2799,7 @@
     // Chaque contrôle passé est listé avec son résultat (Antoine, 08/12 12:29 : « Contrôlé sur 256 projets : aucune… » ne disait pas ce qui avait été regardé) : ✓ rien trouvé, ⚠ N projets.
     const controls = `<ul class="ih-checks" aria-label="Contrôles passés sur ${plural(total, 'projet', 'projets')} de Grist">${global.ImportRangs.CONTROLS.map(control => {
       const n = found.counts ? found.counts[control.kind] || 0 : 0;
-      return `<li class="${n ? 'is-warn' : 'is-ok'}" data-ih-rangs-control="${control.kind}"><span aria-hidden="true">${n ? '⚠' : '✓'}</span> ${esc(control.label)} <strong>${n ? plural(n, 'projet', 'projets') : 'aucun'}</strong></li>`;
+      return `<li class="${n ? 'is-warn' : 'is-ok'}" data-ih-rangs-control="${control.kind}"><span aria-hidden="true">${n ? '⚠' : '✓'}</span> ${esc(control.label)} : <strong>${n ? plural(n, 'projet', 'projets') : 'aucun'}</strong></li>`;
     }).join('')}</ul><p class="ih-muted ih-rg-scope">Contrôlé sur ${plural(total, 'projet', 'projets')} de Grist.</p>`;
     if (!found.count) return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(0, 'projet', 'projets'), controls, false);
     const label = item => (!item.kinds.includes('dup') ? `Remettre en OPE ${item.fillRank}` : item.kinds.length > 1 ? 'Remettre en ordre' : 'Retirer le doublon');
