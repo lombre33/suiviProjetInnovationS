@@ -98,6 +98,17 @@
 .opg-pn { scroll-margin-bottom:96px; }
 .opg-pb { display:flex; gap:8px; flex-wrap:wrap; }
 .opg-state .opg-btn { margin-top:8px; }
+.opg-pna { display:flex; align-items:flex-start; gap:16px; }
+.opg-pnf { margin-left:auto; flex:none; }
+.opg-yt { width:680px; max-width:100%; border-collapse:collapse; font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
+.opg-yt th { padding:4px 8px; text-align:right; color:var(--text-muted); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
+.opg-yt td { padding:6px 8px; text-align:right; border-top:1px solid var(--border); }
+.opg-yt th:first-child, .opg-yt td:first-child { width:170px; text-align:left; }
+.opg-yt .is-total td { border-top:2px solid var(--border-strong); font-weight:800; }
+.opg-yd, .opg-yl { color:var(--text-muted); cursor:help; border-bottom:1px dotted var(--text-muted); }
+.opg-y0 { color:var(--text-muted); }
+.opg-yo { color:var(--warning); font-weight:800; }
+.opg-pn .opg-pill { margin-left:6px; color:var(--warning); font-size:11px; font-weight:800; }
 .opg-pn ul { display:grid; flex:1 1 300px; gap:4px; margin:0; padding:0; list-style:none; }
 .opg-pn li { display:flex; gap:8px; font-size:12.5px; font-weight:600; }
 .opg-pn li > span:first-child { flex:none; width:76px; color:var(--text-muted); }

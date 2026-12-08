@@ -15,7 +15,7 @@
  *  - Programme : colonne triable (clic sur l'en-tête) et filtrable (entonnoir), le ou les programmes des projets qui portent la ligne ;
  *  - Financeur : la même bascule que le Dashboard et le contrôle de gestion (InnovationS / Idex / Les deux, `DashboardPage.bailleurMode()` / `setBailleurs()`, retenue avec eux) dans la barre ;
  *  - « Reversé à » : sous « Pourquoi », les établissements d'une ligne de reversement, lus UNIQUEMENT par `OpeReversement.targetsOf` (une Structure ouvre sa fiche, un établissement n'en a pas) ;
- *  - « % consommé » : règle du Dashboard (`DashboardLogic.pctText`, jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), un clic montre CP / AE / disponible ;
+ *  - « % consommé » : règle du Dashboard (`DashboardLogic.pctText`, jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), un clic montre un tableau CP / AE / disponible PAR ANNÉE depuis l'ouverture de la ligne (OpeTypesLogic.yearsOf : import BO pour le consommé daté, import UB Invest pour l'attribué et les cumuls) ;
  *  - suppression d'une ligne OPE (vraie suppression, tout passe par `DeletionHistory` : historique commun, « Annuler » / Ctrl+Z la remet avec ses références) : poubelle sur chaque ligne,
  *    confirmation en bouton rouge qui dit d'où la ligne est retirée, refus expliqué quand la ligne porte des montants, des dépenses ou figure dans l'import ; filtre « Lignes vides » pour
  *    retrouver et supprimer d'un coup les lignes que la fenêtre de création de projet crée par défaut ;
@@ -185,11 +185,25 @@
     const over = D.exceeds(row.cp, row.att), width = Math.min(100, Math.max(row.cp > 0 ? 3 : 0, Math.round((row.cp / row.att) * 100)));
     return `<button type="button" class="opg-pc${over ? ' is-over' : ''}" data-opg-amt="${row.id}" aria-expanded="${state.amt === row.id}" title="Voir les montants"><span>${esc(D.pctText(row.cp, row.att))}</span><span class="opg-tk"><i style="width:${width}%"></i></span></button>`;
   }
+  // Montants par année (demande d'Antoine, 08/12) : une ligne par année depuis l'ouverture de la ligne, puis « Non réparti » (ce qu'aucune année n'explique) et le total d'UB Invest.
+  // Une cellule sans donnée est un « — » dont la bulle dit pourquoi (OpeTypesLogic.yearsOf : jamais de valeur inventée).
+  function yearCell(cell, over) {
+    if (cell.value == null) return `<td><span class="opg-yd" tabindex="0" title="${esc(cell.why)}" aria-label="${esc(`Pas de valeur : ${cell.why}`)}">—</span></td>`;
+    const cls = over ? ' class="opg-yo"' : (cell.value === 0 ? ' class="opg-y0"' : '');
+    return `<td><span${cls}>${esc(cell.value < 0 ? `−${eur(-cell.value)}` : eur(cell.value))}</span></td>`;
+  }
   function amountsPanel(row) {
     const D = global.DashboardLogic, over = D.exceeds(row.cp, row.att);
-    const cp = row.att > 0 ? `${eur(row.cp)} consommés sur ${eur(row.att)} attribués (${D.pctText(row.cp, row.att)})${over ? ' : le consommé dépasse l\'attribué' : ''}` : `${eur(row.cp)} consommés, aucun montant attribué`;
-    const ae = `${eur(row.ae)} consommés${row.att > 0 ? ` (${D.pctText(row.ae, row.att)})` : ''}`;
-    return `<div class="opg-pn${over ? ' is-warn' : ' is-grey'}" role="region" aria-label="Montants de ${esc(row.code || 'la ligne')}"><ul><li><span>CP</span><span>${esc(cp)}</span></li><li><span>AE</span><span>${esc(ae)}</span></li><li><span>Dispo</span><span>${esc(`${eur(Math.max(0, row.att - row.ae))} disponibles en AE`)}</span></li></ul><button type="button" class="opg-btn" data-opg-amt-close>Fermer</button></div>`;
+    const ligne = table('Lignes_OPE').find(item => Number(item.id) === row.id) || {};
+    const data = global.OpeTypesLogic.yearsOf({ ligne, created: row.created, depenses: state.depenses });
+    const line = item => `<tr><td>${esc(String(item.year))}</td>${yearCell(item.att)}${yearCell(item.cp)}${yearCell(item.ae)}${yearCell(item.dispo, item.dispo.over)}</tr>`;
+    const rest = data.rest ? `<tr><td><span class="opg-yl" title="${esc(data.rest.why)}">Non réparti</span></td>${yearCell(data.rest.att)}${yearCell(data.rest.cp)}${yearCell(data.rest.ae)}${yearCell(data.rest.dispo)}</tr>` : '';
+    const total = data.total;
+    const flag = over ? `<span class="opg-pill" title="${esc(`Le consommé dépasse l'attribué de ${eur(total.overBy)}`)}">Dépasse l'attribué</span>` : '';
+    const totalRow = `<tr class="is-total"><td>Total ${flag}</td>${yearCell({ value: total.att })}${yearCell({ value: total.cp }, over)}${yearCell({ value: total.ae })}${yearCell({ value: total.dispo })}</tr>`;
+    return `<div class="opg-pn opg-pna${over ? ' is-warn' : ' is-grey'}" role="region" aria-label="Montants de ${esc(row.code || 'la ligne')} par année">`
+      + `<table class="opg-yt"><thead><tr><th scope="col">Année</th><th scope="col">Attribué</th><th scope="col">CP</th><th scope="col">AE</th><th scope="col">Dispo (AE)</th></tr></thead><tbody>${data.rows.map(line).join('')}${rest}${totalRow}</tbody></table>`
+      + `<div class="opg-pnf"><button type="button" class="opg-btn" data-opg-amt-close>Fermer</button></div></div>`;
   }
   // Un nom d'établissement : une structure s'ouvre, un établissement n'a pas de fiche (le nom seul).
   function targetHtml(item) {
