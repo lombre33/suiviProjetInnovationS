@@ -225,6 +225,20 @@
       unload();
     });
 
+    // Relecture indépendante n°3 (08/12) : « 5 projets dont toutes les OPE sont Idex ne sont pas comptés (bouton « Idex » en haut à droite) » était une alerte sans remède sous la main (zéro impasse) : la note porte son bouton.
+    it('la note « projets Idex non comptés » porte son bouton « Ajouter Idex » : un clic ajoute Idex (sous-header compris) et la note disparaît', async function () {
+      await load();
+      const note = () => view().querySelector('.db-foot');
+      assertTrue(!!note() && /toutes les OPE sont Idex/.test(norm(note().textContent)), 'garde-fou : la note est là tant qu\'Idex n\'est pas compté');
+      const button = note().querySelector('button[data-db-fin-both]');
+      assertTrue(!!button && norm(button.textContent) === 'Ajouter Idex', 'la note porte un bouton qui règle le problème');
+      click(button);
+      assertEqual(chip('both').getAttribute('aria-pressed'), 'true', 'le sous-header montre « Les deux »');
+      assertTrue(!note() || !/toutes les OPE sont Idex/.test(norm(note().textContent)), 'la note disparaît : plus aucun projet Idex non compté');
+      assertDeepEqual(listed(), ['ANR', 'DUO', 'IDEXONLY', 'INNO', 'MIXTE'], 'les projets Idex sont comptés');
+      unload();
+    });
+
     it('un projet dont une OPE Idex n\'est pas comptée porte « + Idex » ; les autres n\'ont rien', async function () {
       await load();
       assertEqual(prow('MIXTE').querySelectorAll('.db-idex').length, 1);

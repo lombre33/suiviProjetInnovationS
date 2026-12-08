@@ -85,7 +85,7 @@
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
     return {
       units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
-      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)),
+      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };
   }

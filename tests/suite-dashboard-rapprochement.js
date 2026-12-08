@@ -323,6 +323,39 @@
       assertDeepEqual(subRows().map(labelOf), ['POSTE-06', 'POSTE-11', 'POSTE-04', 'POSTE-09', 'POSTE-02'], 'du plus gros montant (12 000, 11 000, 10 000…) au plus petit');
     });
 
+    // Relecture indépendante des captures (08/12/2026) : la cause « Saisi dans Projets » disait « OPE : 1 » et, dépliée, « Sans N° OPE · 50 projets » : deux unités pour le même fait. Règle : le nombre de chaque cause porte son unité
+    // (OPE, ou projets pour un montant saisi) et recoupe ce que la cause déplie.
+    // Relecture indépendante n°3 (08/12) : avec une année décochée, la pastille « UB Invest +… » collée au Total filtré ne recoupait pas la ligne (écart calculé sur toutes les années) : son survol le dit.
+    it('la pastille d\'écart dit, au survol, qu\'elle porte sur toutes les années dès que le total affiché ne compte plus que les années cochées', async function () {
+      const data = COFIN();
+      await load(data.projets, data.lignes, data.rows);
+      const shown = () => norm(byId('db-total-att').textContent);
+      const before = shown();
+      assertTrue(!/toutes les années, pas sur celles cochées/.test(pill().getAttribute('title')), 'toutes les années cochées : rien à préciser');
+      click(byId('view-dashboard').querySelector('[data-db-year="2026"]'));
+      assertTrue(shown() !== before, 'garde-fou : décocher 2026 change le total affiché (' + before + ' → ' + shown() + ')');
+      assertIncludes(pill().getAttribute('title'), 'toutes les années, pas sur celles cochées', 'le survol dit que l\'écart ne suit pas les années cochées');
+      unload();
+    });
+
+    it('le nombre de chaque cause dit son unité et recoupe ce qu\'elle déplie (des OPE ; des projets pour un montant saisi)', async function () {
+      const data = withSaisis(12);
+      await load(data.projets, data.lignes, data.rows);
+      click(pill());
+      Array.from(panel().querySelectorAll('tr.db-rc-cause')).map(row => row.dataset.dbReconCause).forEach(kind => click(panel().querySelector(`tr[data-db-recon-cause="${kind}"]`)));   // le panneau se redessine à chaque clic : on reprend chaque ligne
+      const causes = Array.from(panel().querySelectorAll('tr.db-rc-cause'));
+      assertTrue(causes.length >= 2, 'garde-fou : plusieurs causes');
+      causes.forEach(row => {
+        const kind = row.dataset.dbReconCause, text = norm(row.querySelectorAll('td')[1].textContent);
+        let n = 0; for (let next = row.nextElementSibling; next && !next.classList.contains('db-rc-cause') && !next.classList.contains('db-rc-sum'); next = next.nextElementSibling) {
+          if (next.classList.contains('db-rc-sub')) n += kind === 'saisi' ? Number((norm(next.firstElementChild.textContent).match(/(\d+) projets?/) || [0, 1])[1]) : 1;
+        }
+        assertEqual(text, kind === 'saisi' ? `${n} projets` : `${n} OPE`, `${kind} : « ${text} » doit recouper les lignes dépliées (${n})`);
+      });
+      assertTrue(norm(panel().querySelector('thead').textContent).indexOf('Nombre') >= 0 && !/\bOPE\b/.test(norm(panel().querySelector('thead').textContent)), 'l\'en-tête ne dit plus « OPE » : l\'unité est dans la cellule');
+      unload();
+    });
+
     it('« Voir les 7 autres » montre tous les projets (toujours triés) et « Replier la liste » revient aux 5 ; le montant de chaque ligne recoupe le total ; chaque acronyme et chaque « Ouvrir » ouvre la fiche', async function () {
       const data = withSaisis(12);
       await load(data.projets, data.lignes, data.rows);
@@ -377,7 +410,8 @@
       assertTrue(!!src, 'le bloc « source » est dans le panneau');
       const text = norm(src.textContent);
       assertIncludes(text, 'Export UB Invest du 04/12/2026'); assertIncludes(text, '2 lignes reçues, 2 comptées');
-      assertIncludes(text, 'Financeur compté : InnovationS 158 000 €'); assertIncludes(text, 'tous financeurs : 332 000 €');
+      assertIncludes(text, 'Financeur compté : InnovationS'); assertIncludes(text, 'autres financeurs : +174 000 €, soit 332 000 €'); // 158 000 + 174 000 = 332 000 : la différence avec le total d'UB Invest est nommée, pas seulement le total
+      assertTrue(!/158 000/.test(text), 'le montant du périmètre est dans la carte « UB Invest », pas redit ici : ' + text);
       assertEqual(src.querySelectorAll('button').length, 0, 'rien de non compté : aucun bouton');
       assertTrue(!/non comptées/.test(text), 'ni « non comptées » quand tout est compté');
       unload();

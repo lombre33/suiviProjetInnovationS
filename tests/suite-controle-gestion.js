@@ -89,6 +89,7 @@
       assertEqual(t.ae, 845000); assertEqual(t.cp, 725000);
       assertEqual(t.inst, 1246400, 'installé = positionné AE (engagé + disponible AE), OPE par OPE');
       assertEqual(t.instBase, 1240000, 'le déclaré de ces mêmes OPE (OPE-F, déclarée à 0, n\'a pas d\'installé)');
+      assertTrue(t.instN > 0 && t.instN < t.units, 'le nombre d\'OPE où l\'installé est connu (' + t.instN + ') est dit avec le total : il est inférieur au nombre d\'OPE (' + t.units + ')');
     });
 
     it('les totaux se somment : ceux des programmes font le total, une OPE est dans UN seul programme, quel que soit le jeu', function () {
@@ -309,6 +310,22 @@
       click(byId('cg-root').querySelector('[data-subnav-fin="inn"]'));
       assertEqual(rowsShown().length, 7);
       assertEqual(byId('cg-root').querySelector('[data-subnav-fin="inn"]').getAttribute('aria-pressed'), 'true');
+      unloadPage();
+    });
+
+    // Relecture indépendante n°3 (08/12) : la pastille « Installé − déclaré » d'un total ne recoupait pas les colonnes voisines (Total 4 009 382 → 3 500 500 affichait −394 500, pas −508 882) : elle ne compte, volontairement,
+    // que les OPE dont l'installé est connu. Règle générale : une pastille qui ne porte pas sur toutes les lignes le DIT à l'écran (légende) et au survol (combien d'OPE, quels montants), jamais seulement dans le code.
+    it('la pastille « installé » d\'un total dit sur combien d\'OPE elle porte (survol + légende) : l\'installé n\'est pas connu partout', async function () {
+      await loadPage();
+      const legend = norm(byId('cg-root').querySelector('.cg-foot p').textContent);
+      assertIncludes(legend, 'seulement les OPE où il est connu', 'la légende dit sur quelles OPE porte l\'écart « installé »');
+      const cells = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog')).map(row => row.querySelectorAll('td.cg-lk')[1]).filter(cell => cell && cell.querySelector('.cg-df'));
+      assertTrue(cells.length >= 1, 'garde-fou : au moins un total porte une pastille d\'écart « installé »');
+      cells.forEach(cell => {
+        const title = cell.querySelector('.cg-df').getAttribute('title');
+        assertTrue(/sur les \d+ OPE où l'installé est connu/.test(title), 'le survol dit sur combien d\'OPE : ' + title);
+        assertTrue(/ installés pour .* déclarés/.test(title), 'le survol donne les deux montants comparés : ' + title);
+      });
       unloadPage();
     });
 
