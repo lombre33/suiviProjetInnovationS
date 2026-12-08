@@ -331,6 +331,7 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-vol[data-ih-box="envois"] { --vol-w:580px; }
 .ih-vol[data-ih-box="checks"] { --vol-w:640px; }
 .ih-vol[data-ih-box="montants"], .ih-vol[data-ih-box="totals"] { --vol-w:780px; }
+.ih-vol[data-ih-box="rangs"] { --vol-w:840px; }
 .ih-vol .ih-box-body > * { min-width:0; max-width:100%; }
 .ih-vol .ih-box-body > .ih-drawer-head { max-width:none; }
 .ih-vol .ih-box-body p { margin:0 0 12px; }
@@ -680,3 +681,11 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-fd-cin { flex:1 1 320px; width:auto; height:30px; margin:0; }
 .ih-fd-search { display:flex; gap:12px; align-items:center; margin:8px 0; }
 .ih-fd-search .ih-in { max-width:420px; height:32px; margin:0; }
+
+/* Rangs OPE (08/12/2026) : une ligne = un projet, ce qui est mal rangé à gauche (liste N° OPE · constat · action), son bouton à droite. */
+.ih-rg-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 10px; }
+.ih-rg-list { margin:0; padding:0; list-style:none; display:grid; gap:4px; }
+.ih-rg-list li { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; }
+.ih-vol[data-ih-box="rangs"] td:last-child { text-align:right; white-space:nowrap; vertical-align:top; }
+.ih-vol[data-ih-box="rangs"] th:first-child, .ih-vol[data-ih-box="rangs"] td:first-child { width:190px; }
+.ih-vol[data-ih-box="rangs"] th:last-child, .ih-vol[data-ih-box="rangs"] td:last-child { width:150px; }

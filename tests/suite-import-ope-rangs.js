@@ -1,0 +1,374 @@
+/**
+ * Non-regression suite : l'import UB Invest range chaque N° OPE dans le BON rang du projet (08/12/2026).
+ *
+ * Antoine (08/12, 09:02) : « l'import des OPE UB Invest semble avoir fait n'importe quoi, genre créer des OPE 2 sur des projets au lieu de prendre leur
+ * OPE 1, du coup ça me met le bazar partout ». Règles (générales, vérifiées sur tous les états de départ d'un projet) :
+ *  - une OPE (même N° OPE) n'est JAMAIS rangée deux fois sur un projet, même quand Lignes_OPE a deux lignes de ce N° OPE (c'est celle que le projet
+ *    range déjà qui compte) ;
+ *  - un rang vide se remplit AVANT un rang plus haut : l'OPE 1 vide est remplie en premier ;
+ *  - une OPE qui ne sera pas écrite (« N° OPE déjà utilisé » non réglé) ne prend aucun rang avant celles qui sont écrites ;
+ *  - une ligne OPE du projet SANS N° OPE (OPE 1 créée à la main) reçoit le N° OPE de l'export au lieu de voir naître une nouvelle ligne en OPE 2 ;
+ *  - le réglage d'un projet déjà abîmé (même OPE deux fois, trou) : détecté, listé, remis en ordre en UN lot annulable (module ImportRangs).
+ */
+(function () {
+  'use strict';
+
+  const L = () => window.ImportHistoriqueLogic;
+  const R = () => window.ImportRangs;
+  const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+
+  const columnar = (rows, columns) => {
+    const out = { id: rows.map(row => row.id) };
+    columns.forEach(col => { out[col] = rows.map(row => (row[col] === undefined ? null : row[col])); });
+    return out;
+  };
+  const toTable = rows => columnar(rows, Array.from(new Set(rows.flatMap(row => Object.keys(row)).filter(key => key !== 'id'))));
+
+  const line = (ope, start, project = 'Projet Multi') => ({
+    Programme: 'FARE', Projet: project, Financeur: 'InnovationS', Financeurs_du_projet: 'InnovationS', N_OPE: ope, Ligne_budgetaire: 'CRB / SO',
+    Date_debut: UTC(start, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1'
+  });
+  const withIds = rows => rows.map((row, i) => Object.assign({ id: i + 1 }, row));
+  const link = projectId => () => ({ mode: 'project', projectId, confirmed: true }); // la ligne de l'export est reliée au projet de Grist
+  const PROGRAMMES = [{ id: 1, Programme: 'FARE' }];
+  const STRUCTURES = [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire fictif' }];
+  const NOW = Date.UTC(2026, 10, 24);
+  const norm = value => String(value == null ? '' : value).toUpperCase().replace(/\s+/g, '');
+
+  function build({ journal, projets = [], lignes = [], decide = link(10) }) {
+    const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+    const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES });
+    const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
+    const decisions = new Map();
+    if (decide) grouped.entries.forEach(entry => { const d = decide(entry); if (d) decisions.set(entry.key, d); });
+    return { ctx, entries: grouped.entries, matches, table: L().buildTable({ entries: grouped.entries, matches, decisions, edits: new Map(), ctx, now: NOW }) };
+  }
+
+  // L'état de Grist APRÈS le plan : les lignes OPE créées reçoivent un id, les modifications de Lignes_OPE et de Projets sont appliquées.
+  function applyPlan(projets, lignes, plan) {
+    const ids = new Map(); let next = 1000;
+    const ls = lignes.map(item => Object.assign({}, item)), ps = projets.map(item => Object.assign({}, item));
+    const resolve = value => (Array.isArray(value) ? value.map(item => (item && item.tmp ? ids.get(item.tmp) : item)) : value);
+    plan.phase0.concat(plan.phase1, plan.phase2).forEach(op => {
+      const fields = {}; Object.keys(op.fields).forEach(col => { fields[col] = resolve(op.fields[col]); });
+      if (op.table === 'Lignes_OPE') {
+        if (op.kind === 'add') { next++; ids.set(op.tmp, next); ls.push(Object.assign({ id: next }, fields)); }
+        else Object.assign(ls.find(item => item.id === op.id), fields);
+      } else if (op.table === 'Projets') {
+        if (op.kind === 'add') { next++; ids.set(op.tmp, next); ps.push(Object.assign({ id: next }, fields)); }
+        else Object.assign(ps.find(item => item.id === op.id), fields);
+      }
+    });
+    return { projets: ps, lignes: ls };
+  }
+  // Pour chaque rang (1 à 4), les clés OPE rangées par le projet.
+  const rankKeys = (project, lignes) => [1, 2, 3, 4].map(rank => {
+    const column = rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE';
+    return L().refListIds(project[column]).map(id => { const ligne = lignes.find(item => item.id === id); return ligne ? (norm(ligne.N_OPE) || '#' + id) : '?' + id; });
+  });
+  const flat = ranks => ranks.reduce((all, list) => all.concat(list), []);
+  const dupKeys = ranks => { const seen = new Set(), dups = new Set(); flat(ranks).forEach(key => { if (seen.has(key) && !key.startsWith('#')) dups.add(key); seen.add(key); }); return Array.from(dups); };
+  const holes = ranks => { let last = 0; ranks.forEach((list, i) => { if (list.length) last = i + 1; }); return ranks.slice(0, last).filter(list => !list.length).length; };
+  const baseProject = extra => Object.assign({ id: 10, Acronyme: 'MULTI', Projet: 'Projet Multi', Programme: 1, Date_debut_Projet: UTC(2022, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }, extra);
+  const ligneOf = (id, ope, extra) => Object.assign({ id, N_OPE: ope, installe_chez: 1 }, extra || {});
+
+  // ===========================================================================================================
+  describe('Import UB Invest : une OPE n\'est jamais rangée deux fois sur un projet (08/12/2026)', function () {
+    it('deux lignes OPE portent le même N° OPE et le projet range la SECONDE : rien n\'est rangé en OPE 2', function () {
+      const lignes = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 2] })];
+      const { table } = build({ journal: [line('OPE-A', 2023)], projets, lignes });
+      const l = table.rows[0].lines[0];
+      assertEqual(l.existingId, 2, 'la ligne que le projet range déjà est celle qui compte');
+      assertEqual(l.rank, 1); assertFalse(l.needsLink, 'rien à rattacher : le projet porte déjà cette OPE');
+      const op = table.plan.phase2.find(item => item.table === 'Projets');
+      assertFalse(!!op && Object.keys(op.fields).some(col => /^Ligne_OPE/.test(col)), 'aucun rang écrit');
+    });
+
+    it('le projet range la PREMIÈRE ligne du doublon dans l\'OPE 2 : elle garde son rang (pas de troisième ligne)', function () {
+      const lignes = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A'), ligneOf(3, 'OPE-Z')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 3], Ligne_OPE_2: ['L', 2] })];
+      const { table } = build({ journal: [line('OPE-A', 2023), line('OPE-Z', 2022)], projets, lignes });
+      assertDeepEqual(table.rows[0].lines.map(item => [item.ope, item.existingId, item.rank]).sort(), [['OPE-A', 2, 2], ['OPE-Z', 3, 1]]);
+    });
+
+    it('un projet déjà abîmé (même OPE en OPE 1 et en OPE 2) : l\'import n\'en range pas une troisième fois', function () {
+      const lignes = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })];
+      const { table } = build({ journal: [line('OPE-A', 2023)], projets, lignes });
+      const after = applyPlan(projets, lignes, table.plan);
+      assertDeepEqual(rankKeys(after.projets[0], after.lignes), rankKeys(projets[0], lignes), 'rien ne bouge : la remise en ordre est à part');
+    });
+
+    it('un trou (OPE 1 vide, OPE 2 remplie) : une nouvelle OPE prend l\'OPE 1', function () {
+      const lignes = [ligneOf(1, 'OPE-A')];
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 1] })];
+      const { table } = build({ journal: [line('OPE-A', 2023), line('OPE-B', 2024)], projets, lignes });
+      const b = table.rows[0].lines.find(item => item.ope === 'OPE-B');
+      assertEqual(b.rank, 1, 'OPE-B comble l\'OPE 1 vide, elle ne prend pas l\'OPE 3');
+    });
+
+    it('une OPE bloquée (« N° OPE déjà utilisé » non réglé) ne prend pas l\'OPE 1 devant celle qui est écrite', function () {
+      const lignes = [ligneOf(5, 'OPE-X')];
+      const projets = [baseProject({ Ligne_OPE: ['L'] }), { id: 11, Acronyme: 'AUTRE', Projet: 'Autre projet', Programme: 1, Ligne_OPE: ['L', 5] }];
+      const { table } = build({ journal: [line('OPE-X', 2022), line('OPE-Y', 2024)], projets, lignes });
+      const row = table.rows.find(item => item.target && item.target.id === 10);
+      assertTrue(row, 'la ligne de l\'export est reliée au projet 10');
+      const x = row.lines.find(item => item.ope === 'OPE-X'), y = row.lines.find(item => item.ope === 'OPE-Y');
+      assertTrue(x.conflict && !x.conflict.resolved, 'OPE-X est bloquée : elle appartient à un autre projet');
+      assertEqual(y.rank, 1, 'OPE-Y, la seule qui sera écrite, prend l\'OPE 1 (plus ancienne OPE bloquée mise à part)');
+      assertTrue(x.rank > y.rank, 'la bloquée vient après');
+    });
+
+    it('une ligne OPE sans N° OPE dans l\'OPE 1 reçoit le N° de l\'export : aucune nouvelle ligne en OPE 2', function () {
+      const lignes = [ligneOf(1, '')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1] })];
+      const { table } = build({ journal: [line('OPE-B', 2024)], projets, lignes });
+      const l = table.rows[0].lines[0];
+      assertEqual(l.existingId, 1, 'la ligne sans N° OPE est reprise');
+      assertEqual(l.rank, 1);
+      assertEqual(table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add').length, 0, 'aucune ligne OPE créée');
+      const op = table.plan.phase1.find(item => item.table === 'Lignes_OPE' && item.kind === 'update' && item.id === 1);
+      assertEqual(op.fields.N_OPE, 'OPE-B'); assertEqual(op.before.N_OPE, '', 'valeur d\'avant gardée : le lot est annulable');
+      const after = applyPlan(projets, lignes, table.plan);
+      assertDeepEqual(rankKeys(after.projets[0], after.lignes), [['OPE-B'], [], [], []]);
+    });
+
+    it('la ligne sans N° OPE n\'est reprise que par UNE OPE (la plus ancienne) ; l\'autre prend l\'OPE 2', function () {
+      const lignes = [ligneOf(1, '')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1] })];
+      const { table } = build({ journal: [line('OPE-B', 2024), line('OPE-C', 2023)], projets, lignes });
+      const after = applyPlan(projets, lignes, table.plan);
+      assertDeepEqual(rankKeys(after.projets[0], after.lignes), [['OPE-C'], ['OPE-B'], [], []]);
+    });
+
+    it('une ligne sans N° OPE que ARRIVE un autre projet n\'est pas reprise (elle n\'est pas à ce seul projet)', function () {
+      const lignes = [ligneOf(1, '')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1] }), { id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Programme: 1, Ligne_OPE: ['L', 1] }];
+      const { table } = build({ journal: [line('OPE-B', 2024)], projets, lignes });
+      assertEqual(table.rows[0].lines[0].isNew, true, 'ligne partagée : l\'OPE est créée à côté');
+    });
+  });
+
+  // ===========================================================================================================
+  describe('Import UB Invest : tous les états de départ d\'un projet (balayage)', function () {
+    // États de Grist avant l'import : id 1 = OPE-A, id 2 = second exemplaire d'OPE-A (doublon), id 3 = OPE-Y (absente de l'export), id 4 = ligne sans N° OPE.
+    const LIGNES = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A'), ligneOf(3, 'OPE-Y'), ligneOf(4, '')];
+    const STARTS = {
+      vide: {},
+      'A en OPE 1': { Ligne_OPE: ['L', 1] },
+      'A en OPE 2 (OPE 1 vide)': { Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 1] },
+      'Y en OPE 1': { Ligne_OPE: ['L', 3] },
+      'ligne sans N° en OPE 1': { Ligne_OPE: ['L', 4] },
+      'doublon de A rangé (seconde ligne)': { Ligne_OPE: ['L', 2] },
+      'A deux fois (OPE 1 et OPE 2)': { Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] },
+      'Y en OPE 1, A en OPE 3': { Ligne_OPE: ['L', 3], Ligne_OPE_3: ['L', 1] }
+    };
+    const EXPORTS = { 'A': ['A'], 'A + B': ['A', 'B'], 'B': ['B'], 'B + C': ['B', 'C'], 'A + B + C': ['A', 'B', 'C'] };
+    const dates = { A: 2023, B: 2024, C: 2022 };
+
+    Object.keys(STARTS).forEach(start => Object.keys(EXPORTS).forEach(exp => {
+      it(`départ « ${start} », export ${exp} : jamais deux fois la même OPE, jamais plus de trous qu'avant, un trou comblé d'abord`, function () {
+        const projets = [baseProject(STARTS[start])];
+        const { table } = build({ journal: EXPORTS[exp].map(k => line('OPE-' + k, dates[k])), projets, lignes: LIGNES });
+        assertEqual(table.rows.length, 1);
+        assertTrue(table.rows[0].state !== 'tbd', 'projet relié sans question : ' + table.rows[0].state);
+        const before = rankKeys(projets[0], LIGNES), after = applyPlan(projets, LIGNES, table.plan);
+        const ranks = rankKeys(after.projets.find(item => item.id === 10), after.lignes);
+        const dupBefore = dupKeys(before), dupAfter = dupKeys(ranks);
+        assertDeepEqual(dupAfter.sort(), dupBefore.sort(), `aucune OPE de plus rangée deux fois (avant : ${JSON.stringify(before)}, après : ${JSON.stringify(ranks)})`);
+        assertTrue(holes(ranks) <= holes(before), `aucun trou de plus (avant : ${JSON.stringify(before)}, après : ${JSON.stringify(ranks)})`);
+        // Chaque N° OPE de l'export est rangé dans le projet.
+        EXPORTS[exp].forEach(k => assertTrue(flat(ranks).includes('OPE-' + k), `OPE-${k} est rangée (${JSON.stringify(ranks)})`));
+        // Les lignes que le projet rangeait déjà ne bougent pas de rang (jamais déplacées).
+        before.forEach((keys, i) => keys.forEach(key => { if (!key.startsWith('#')) assertTrue(ranks[i].includes(key), `${key} reste en OPE ${i + 1}`); }));
+        // Un trou de départ est comblé par la première OPE rangée en plus.
+        const added = flat(ranks).length - flat(before).length;
+        if (holes(before) > 0 && added > 0) assertTrue(holes(ranks) < holes(before), 'une OPE nouvelle comble le trou');
+      });
+    }));
+  });
+
+  // ===========================================================================================================
+  describe('Import UB Invest : remettre en ordre les projets déjà abîmés (ImportRangs)', function () {
+    const mk = (projets, lignes) => L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES });
+    const LIGNES = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A'), ligneOf(3, 'OPE-B'), ligneOf(4, 'OPE-C')];
+
+    it('un projet sain n\'est pas listé', function () {
+      const ctx = mk([baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 3] })], LIGNES);
+      assertEqual(R().analyse(ctx).projects.length, 0);
+    });
+
+    it('la même OPE en OPE 1 et en OPE 2 : listée, le doublon de l\'OPE 2 est retiré du projet', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })];
+      const found = R().analyse(mk(projets, LIGNES));
+      assertEqual(found.projects.length, 1);
+      assertDeepEqual(found.projects[0].kinds, ['dup']);
+      const plan = R().plan(mk(projets, LIGNES), [10]);
+      assertEqual(plan.phase2.length, 1);
+      const op = plan.phase2[0];
+      assertEqual(op.table, 'Projets'); assertEqual(op.kind, 'update'); assertEqual(op.id, 10);
+      assertDeepEqual(op.fields.Ligne_OPE_2, ['L']); assertDeepEqual(op.before.Ligne_OPE_2, ['L', 2], 'avant gardé pour annuler');
+      assertFalse('Ligne_OPE' in op.fields, 'l\'OPE 1 n\'est pas touchée');
+    });
+
+    it('OPE 1 vide, OPE 2 remplie : l\'OPE 2 revient en OPE 1 avec TOUT ce qu\'elle porte (commentaire, bailleur, montants)', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 3], Commentaire_ligne_OPE_2: 'à suivre', Bailleur_2: 'Idex', c2026_M10_Fonctionnement_2: 1500, Action_Ligne_OPE_a_faire_2: 'Prolongation de ligne',
+        Commentaire_ligne_OPE: '', Bailleur: '', c2026_M10_Fonctionnement: 0, Action_Ligne_OPE_a_faire: '' })];
+      const ctx = mk(projets, LIGNES);
+      const found = R().analyse(ctx);
+      assertDeepEqual(found.projects[0].kinds, ['hole']);
+      const op = R().plan(ctx, [10]).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE, ['L', 3]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L']);
+      assertEqual(op.fields.Commentaire_ligne_OPE, 'à suivre'); assertEqual(op.fields.Commentaire_ligne_OPE_2, '');
+      assertEqual(op.fields.Bailleur, 'Idex'); assertEqual(op.fields.c2026_M10_Fonctionnement, 1500); assertEqual(op.fields.Action_Ligne_OPE_a_faire, 'Prolongation de ligne');
+      assertEqual(op.before.Commentaire_ligne_OPE_2, 'à suivre', 'chaque valeur d\'avant est gardée');
+      assertEqual(op.before.c2026_M10_Fonctionnement_2, 1500);
+    });
+
+    it('OPE 1 vide, OPE 2 et OPE 3 remplies : elles descendent d\'un rang chacune, dans l\'ordre', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 1], Ligne_OPE_3: ['L', 3] })];
+      const ctx = mk(projets, LIGNES);
+      const op = R().plan(ctx, [10]).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE, ['L', 1]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L', 3]); assertDeepEqual(op.fields.Ligne_OPE_3, ['L']);
+    });
+
+    it('le résultat de la remise en ordre est un projet sain (plus rien à lister), et refaire ne change rien', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 1], Ligne_OPE_3: ['L', 2], Ligne_OPE_4: ['L', 3] })];
+      const ctx = mk(projets, LIGNES);
+      const plan = R().plan(ctx, [10]);
+      const fixed = Object.assign({}, projets[0], plan.phase2[0].fields);
+      const again = mk([fixed], LIGNES);
+      assertEqual(R().analyse(again).projects.length, 0, 'plus rien à ranger');
+      assertEqual(R().plan(again, [10]).actionCount, 0);
+    });
+
+    it('doublon ET trou ensemble : une seule modification du projet', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Ligne_OPE_3: ['L', 3] })];
+      const ctx = mk(projets, LIGNES);
+      const found = R().analyse(ctx).projects[0];
+      assertDeepEqual(found.kinds, ['dup', 'hole']);
+      const plan = R().plan(ctx, [10]);
+      assertEqual(plan.phase2.length, 1);
+      assertFalse('Ligne_OPE' in plan.phase2[0].fields, 'l\'OPE 1 (OPE-A) ne bouge pas');
+      assertDeepEqual(plan.phase2[0].fields.Ligne_OPE_2, ['L', 3], 'OPE-B descend dans l\'OPE 2 libérée par le doublon'); assertDeepEqual(plan.phase2[0].fields.Ligne_OPE_3, ['L']);
+    });
+
+    it('un rang vide qui porte un commentaire n\'est pas écrasé ; seul le doublon est retiré', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Commentaire_ligne_OPE_2: 'note de la personne' })];
+      const op = R().plan(mk(projets, LIGNES), [10]).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE_2, ['L']);
+      assertFalse('Commentaire_ligne_OPE_2' in op.fields, 'le commentaire reste où il est');
+    });
+
+    it('une ligne OPE sans N° OPE n\'est jamais prise pour un doublon', function () {
+      const lignes = [ligneOf(1, ''), ligneOf(2, '')];
+      const ctx = mk([baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })], lignes);
+      assertEqual(R().analyse(ctx).projects.length, 0);
+    });
+
+    it('ne touche que les projets demandés', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] }), baseProject({ id: 11, Acronyme: 'DEUX', Projet: 'Deux', Ligne_OPE: ['L', 3], Ligne_OPE_2: ['L', 3] })];
+      const ctx = mk(projets, LIGNES);
+      assertEqual(R().analyse(ctx).projects.length, 2);
+      const plan = R().plan(ctx, [11]);
+      assertEqual(plan.phase2.length, 1); assertEqual(plan.phase2[0].id, 11);
+    });
+  });
+
+  // ===========================================================================================================
+  describe('Import UB Invest : le volet « Rangs OPE » de la page (remise en ordre en un lot annulable)', function () {
+    const P = () => window.ImportHistoriquePage;
+    const byId = id => document.getElementById(id);
+    const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const LIGNES = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-A'), ligneOf(3, 'OPE-B'), ligneOf(4, 'OPE-C')];
+    const PROJETS = () => [
+      baseProject({ id: 10, Acronyme: 'DOUBLE', Projet: 'Projet Doublon', Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] }),
+      baseProject({ id: 11, Acronyme: 'TROU', Projet: 'Projet Trou', Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 3], Commentaire_ligne_OPE: '', Commentaire_ligne_OPE_2: 'à suivre' }),
+      baseProject({ id: 12, Acronyme: 'SAIN', Projet: 'Projet Sain', Ligne_OPE: ['L', 4], Ligne_OPE_2: ['L'] })
+    ];
+    async function setup(projets) {
+      window.__mockSetTable('Import_Financements', toTable(withIds([line('OPE-A', 2023, 'Projet Doublon')])));
+      window.__mockSetTable('Projets', toTable(projets || PROJETS()));
+      window.__mockSetTable('Lignes_OPE', toTable(LIGNES));
+      window.__mockSetTable('Programmes', toTable(PROGRAMMES));
+      window.__mockSetTable('Structures', toTable(STRUCTURES));
+      P().resetState();
+      await P().open();
+    }
+    const drawer = () => document.querySelector('.ih-vol[data-ih-box="rangs"]');
+    const projet = async id => (await CoreGrist.getTable('Projets')).find(item => item.id === id);
+
+    it('le volet liste les projets mal rangés (pas le projet sain), un bouton par ligne, projet et OPE cliquables', async function () {
+      await setup();
+      assertTrue(!!drawer(), 'puce « Rangs OPE »');
+      assertIncludes(drawer().querySelector('summary').textContent, 'Rangs OPE'); assertIncludes(drawer().querySelector('summary').textContent, '2 projets');
+      const rows = drawer().querySelectorAll('tbody tr');
+      assertEqual(rows.length, 2);
+      assertIncludes(rows[0].textContent, 'DOUBLE'); assertIncludes(rows[1].textContent, 'TROU');
+      assertFalse(drawer().textContent.includes('SAIN'));
+      assertEqual(rows[0].querySelector('button[data-ih-rangs]').textContent.trim(), 'Retirer le doublon');
+      assertEqual(rows[1].querySelector('button[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+      assertTrue(!!rows[0].querySelector('[data-ih-open-project="10"]'), 'le projet ouvre sa fiche');
+      assertTrue(!!rows[0].querySelector('[data-ih-open-ope="2"]'), 'l\'OPE ouvre sa ligne');
+    });
+
+    it('aucun projet mal rangé : pas de puce', async function () {
+      await setup([PROJETS()[2]]);
+      assertFalse(!!drawer());
+    });
+
+    it('« Remettre en OPE 1 » : le projet est rangé, tout ce que porte le rang descend avec lui, le lot est au journal avec les valeurs d\'avant', async function () {
+      await setup();
+      click(drawer().querySelector('[data-ih-rangs="11"]'));
+      await waitFor(() => /remis? en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau de succès');
+      const after = await projet(11);
+      assertDeepEqual(after.Ligne_OPE, ['L', 3]); assertDeepEqual(after.Ligne_OPE_2, ['L']);
+      assertEqual(after.Commentaire_ligne_OPE, 'à suivre'); assertEqual(after.Commentaire_ligne_OPE_2, '');
+      assertEqual((await projet(10)).Ligne_OPE_2[1], 2, 'l\'autre projet n\'est pas touché');
+      const journal = (await CoreGrist.getTable('Import_Journal')).filter(row => row.Table_modifiee === 'Projets');
+      assertEqual(journal.length, 1);
+      assertEqual(journal[0].Operation, 'modif'); assertEqual(journal[0].Ligne, 11);
+      assertDeepEqual(JSON.parse(journal[0].Avant).Ligne_OPE_2, ['L', 3], 'valeur d\'avant gardée');
+      assertFalse(!!drawer() && drawer().textContent.includes('TROU'), 'le projet n\'est plus listé');
+    });
+
+    it('annuler le lot rend le projet comme il était (et le volet le liste de nouveau)', async function () {
+      await setup();
+      click(drawer().querySelector('[data-ih-rangs="10"]'));
+      await waitFor(() => /remis? en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau de succès');
+      assertDeepEqual((await projet(10)).Ligne_OPE_2, ['L']);
+      click(document.querySelector('[data-ih-undo]'));
+      await waitFor(() => document.querySelector('[data-ih-undo-confirm]'), 'confirmation');
+      click(document.querySelector('[data-ih-undo-confirm]'));
+      await waitFor(() => /Lot annulé/.test(document.querySelector('.ih-banner').textContent), 'annulation');
+      assertDeepEqual((await projet(10)).Ligne_OPE_2, ['L', 2], 'le doublon est de retour');
+      await waitFor(() => !!drawer(), 'le volet revient');
+    });
+
+    it('« Tout ranger » remet tous les projets en UN seul lot', async function () {
+      await setup();
+      click(drawer().querySelector('[data-ih-rangs-all]'));
+      await waitFor(() => /2 projets remis en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau');
+      const journal = (await CoreGrist.getTable('Import_Journal')).filter(row => row.Table_modifiee === 'Projets');
+      assertEqual(journal.length, 2); assertEqual(new Set(journal.map(row => row.Lot)).size, 1, 'un seul lot');
+      assertFalse(!!drawer(), 'plus rien à ranger : la puce disparaît');
+    });
+
+    it('Grist refuse : le message dit pourquoi et propose « Relire Grist », le projet n\'est pas annoncé rangé', async function () {
+      await setup();
+      const original = window.grist.docApi.applyUserActions;
+      window.grist.docApi.applyUserActions = async function (actions) {
+        if (actions.some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets')) throw new Error('Grist refuse (test)');
+        return original.call(this, actions);
+      };
+      try {
+        click(drawer().querySelector('[data-ih-rangs="10"]'));
+        await waitFor(() => /impossible/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'message d\'échec');
+      } finally { window.grist.docApi.applyUserActions = original; }
+      assertIncludes(document.querySelector('.ih-banner').textContent, 'Remise en ordre impossible');
+      assertTrue(!!document.querySelector('.ih-banner [data-ih-refresh]'), 'bouton qui règle : Relire Grist');
+      assertDeepEqual((await projet(10)).Ligne_OPE_2, ['L', 2], 'rien n\'a changé dans Grist');
+    });
+  });
+})();
