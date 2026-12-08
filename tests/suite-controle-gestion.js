@@ -301,7 +301,7 @@
       await loadPage();
       assertTrue(!rowsShown().includes('OPE-G'));
       assertEqual(rowsShown().length, 7);
-      assertIncludes(byId('cg-root').textContent, '1 OPE masquée');
+      assertIncludes(norm(byId('cg-sum').textContent), '7 sur 7 OPE · 1 masquée', 'le compte dit son unité (OPE) et ce qui est masqué par le financeur choisi');
       click(byId('cg-root').querySelector('[data-subnav-fin="idex"]'));
       assertDeepEqual(rowsShown(), ['OPE-G']);
       assertEqual(P().bailleurMode(), 'idex', 'le financeur du sous-header est celui du Dashboard');
@@ -356,7 +356,7 @@
       assertTrue(!!byId('cg-apop'), 'le panneau reste ouvert pour cocher la suivante');
       assertEqual(norm(anomalyBtn().textContent), 'Anomalies 1', 'une anomalie choisie : le bouton le dit (en bleu)');
       assertEqual(anomalyBtn().classList.contains('is-sel'), true);
-      assertIncludes(byId('cg-sum').textContent, '2 sur 7');
+      assertIncludes(byId('cg-sum').textContent, '2 sur 7 OPE');
       const tag = byId('cg-capl').querySelector('.cg-tag');
       assertIncludes(norm(tag.textContent), 'Budget du projet ≠ UB Invest');
       click(option('install'));
