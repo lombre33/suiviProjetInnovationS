@@ -1714,11 +1714,12 @@
               assertTrue(name.scrollHeight <= name.clientHeight + 1, `${selector} : le nom tient dans sa case, sans « … » (${name.scrollHeight} px de texte pour ${name.clientHeight} px)`);
               // MARGE (CI du 08/12 : 4 lignes au lieu de 3 sous la police de la CI alors que le test local passait avec 4 px de reste sur la case de Grist) : le nom doit encore tenir quand la case perd 12 px,
               // sinon un rendu à peine plus large (autre machine, autre version du navigateur) le coupe par « … ».
-              const before = name.style.width;
-              name.style.width = (name.clientWidth - 12) + 'px';
-              const narrowed = name.scrollHeight <= name.clientHeight + 1;
+              const before = name.style.width, fits = width => { name.style.width = width + 'px'; return name.scrollHeight <= name.clientHeight + 1; };
+              const room = name.clientWidth;
+              let low = 60, high = room;   // plus petite largeur de case où le nom tient encore sur 3 lignes (dichotomie)
+              while (high - low > 1) { const mid = Math.floor((low + high) / 2); if (fits(mid)) high = mid; else low = mid; }
               name.style.width = before;
-              assertTrue(narrowed, `${selector} : le nom garde 12 px de marge (sans elle, un rendu à peine plus large le coupe par « … »)`);
+              assertTrue(room - high >= 12, `${selector} : le nom garde 12 px de marge (la case fait ${room} px, le nom tient dès ${high} px : ${room - high} px de reste ; sans marge, un rendu à peine plus large le coupe par « … ») — ${navigator.userAgent.replace(/^.*(Chrome\/[\d.]+).*$/, '$1')}`);
             });
             unloadPage();
           }, null);
