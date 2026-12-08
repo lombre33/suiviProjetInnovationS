@@ -81,6 +81,7 @@ async function main() {
   await loadScript('../js/pages/instances-links.js');
   await loadScript('../js/pages/instances-move.js');
   await loadScript('../js/pages/instances-recap.js');
+  await loadScript('../js/pages/instances-print.js');
   await loadScript('../js/pages/page-instances.js');
   await loadScript('../js/pages/page-annuaire.js');
   await loadScript('../js/pages/dashboard-logic.js');
@@ -169,6 +170,7 @@ async function main() {
   await loadScript('suite-instances-heure-fin.js');
   await loadScript('suite-instances-schema-gel.js');
   await loadScript('suite-instances-cellule-general.js');
+  await loadScript('suite-instances-print.js');
   await loadScript('suite-instances-relecture.js');
   await loadScript('suite-instances-invitation.js');
   await loadScript('suite-instances-recap.js');
