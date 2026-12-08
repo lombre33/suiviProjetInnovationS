@@ -530,4 +530,41 @@
       } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); }
     }));
   });
+  // Test final de la chaîne (Antoine, 04/12 : « je vais relancer un export complet UB Invest ») : une fois la structure propre, relancer l'export complet n'écrit que ce qui a changé.
+  describe('Import — rattachements : export complet relancé sur une structure propre', function () {
+    const clean = () => fabLab().map(p => (p.id === 3 || p.id === 4 ? Object.assign({}, p, { Projet_Parent_le_cas_echeant_: 1, Type_projet: 'Ingenierie_creation' }) : p));
+    const ligneAJour = (extra = {}) => [Object.assign({ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 90000, totalCPConsomme: 1000, Date_fin_OPE: UTC(2027, 12, 31), Date_ouverture_OPE: UTC(2023, 1, 1) }, extra)];
+    const rerun = ({ consomme = 1000, projets = clean(), ligne = ligneAJour() } = {}) => {
+      // L'ancien lot, puis l'export complet relancé (nouveau lot, mêmes lignes) : seule la dernière version de chaque ligne compte.
+      const old = Object.assign({}, journal()[0], { id: 1, Lot: '2026-11-20T09:00:00Z', Consomme_CP: 1000 });
+      const again = Object.assign({}, journal()[0], { id: 2, Lot: '2026-12-05T09:00:00Z', Consomme_CP: consomme });
+      const lines = L().latestVersions([old, again]).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+      const ctx = L().buildContext({ projets, lignes: ligne, programmes: PROGRAMMES, structures: STRUCTURES, withAmounts: true });
+      const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
+      return L().buildTable({ entries: grouped.entries, matches, decisions: new Map(), edits: new Map(), ctx, now: NOW });
+    };
+
+    it('structure propre, rien n\'a bougé : l\'export complet relancé n\'a rien à écrire (ni parent, ni Type, ni montant)', function () {
+      const table = rerun();
+      assertEqual(table.plan.actionCount, 0, JSON.stringify(table.plan.phase1.concat(table.plan.phase2)));
+      assertEqual(table.rows[0].state, 'same'); assertEqual(table.rows[0].rattach.pending, 0); assertEqual(table.rows[0].rattach.toAttach, 0);
+      assertEqual(table.plan.counts.rattaches, 0); assertEqual(table.plan.counts.typesQualifies, 0);
+    });
+
+    it('structure propre, un consommé a changé : une seule écriture, sur la ligne OPE, et rien dans Projets (ni parent ni Type)', function () {
+      const table = rerun({ consomme: 1500 });
+      const writes = table.plan.phase1.concat(table.plan.phase2);
+      assertEqual(writes.length, 1, JSON.stringify(writes));
+      assertEqual(writes[0].table, 'Lignes_OPE'); assertEqual(writes[0].fields.totalCPConsomme, 1500); assertEqual(writes[0].before.totalCPConsomme, 1000);
+      assertDeepEqual(Object.keys(writes[0].fields).sort(), ['Date_maj_conso', 'totalCPConsomme'], 'seul le consommé (et sa date de mise à jour) est écrit');
+      assertEqual(writes.filter(op => op.table === 'Projets').length, 0); assertEqual(table.plan.counts.rattaches, 0); assertEqual(table.plan.counts.typesQualifies, 0);
+    });
+
+    it('structure encore à nettoyer : l\'export complet ne propose que les rattachements, jamais de projet « nouveau » pour une ligne de Grist déjà là', function () {
+      const table = rerun({ projets: fabLab() });
+      assertEqual(table.rows.length, 1, 'un seul projet d\'export : les lignes de Grist ne deviennent pas des projets nouveaux');
+      assertTrue(table.plan.phase2.every(op => op.table === 'Projets' && op.kind === 'update'), 'que des mises à jour de Projets');
+      assertDeepEqual(table.plan.phase2.map(op => op.id).sort(), [3, 4]); assertEqual(table.plan.counts.projetsCrees, 0);
+    });
+  });
 })();

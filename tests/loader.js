@@ -262,6 +262,7 @@ async function main() {
   await loadScript('suite-echap-ferme.js');
   await loadScript('suite-nom-projet.js');
   await loadScript('suite-da-vert-valide.js');
+  await loadScript('suite-zero-impasse.js');
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
