@@ -1712,14 +1712,14 @@
               const name = row.querySelector(selector);
               assertTrue(!!name, 'garde-fou : le nom est là (' + selector + ')');
               assertTrue(name.scrollHeight <= name.clientHeight + 1, `${selector} : le nom tient dans sa case, sans « … » (${name.scrollHeight} px de texte pour ${name.clientHeight} px)`);
-              // MARGE (CI du 08/12 : 4 lignes au lieu de 3 sous la police de la CI alors que le test local passait avec 4 px de reste sur la case de Grist) : le nom doit encore tenir quand la case perd 12 px,
-              // sinon un rendu à peine plus large (autre machine, autre version du navigateur) le coupe par « … ».
+              // MARGE (CI du 08/12) : le même acronyme a besoin de 173 px dans Chromium 158 (mon bac à sable) mais de 177 px dans Chromium 141 (celui de la CI, Playwright 1.56) ; la colonne de Grist n'avait que 4 px de reste,
+              // d'où 4 lignes et un « … » sur la CI seulement. Le nom doit donc tenir avec au moins 8 px de reste, le double de l'écart vu entre deux versions du navigateur (mesuré par dichotomie, sans dépendre de la version).
               const before = name.style.width, fits = width => { name.style.width = width + 'px'; return name.scrollHeight <= name.clientHeight + 1; };
               const room = name.clientWidth;
               let low = 60, high = room;   // plus petite largeur de case où le nom tient encore sur 3 lignes (dichotomie)
               while (high - low > 1) { const mid = Math.floor((low + high) / 2); if (fits(mid)) high = mid; else low = mid; }
               name.style.width = before;
-              assertTrue(room - high >= 12, `${selector} : le nom garde 12 px de marge (la case fait ${room} px, le nom tient dès ${high} px : ${room - high} px de reste ; sans marge, un rendu à peine plus large le coupe par « … ») — ${navigator.userAgent.replace(/^.*(Chrome\/[\d.]+).*$/, '$1')}`);
+              assertTrue(room - high >= 8, `${selector} : le nom garde 8 px de marge (la case fait ${room} px, le nom tient dès ${high} px : ${room - high} px de reste ; sans marge, un rendu à peine plus large le coupe par « … ») — ${navigator.userAgent.replace(/^.*(Chrome\/[\d.]+).*$/, '$1')}`);
             });
             unloadPage();
           }, null);
