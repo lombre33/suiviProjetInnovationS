@@ -17,7 +17,7 @@
   const DETTE = {
     'js/pages/page-import-historique.js': 5,   // « non enregistré dans Grist » (ligne 233), « Écriture interrompue » (×2), message d'écriture en erreur, page en erreur de lecture : proposer de réécrire / de relire
     'js/pages/page-controle-gestion.js': 1,    // « Lecture impossible » : proposer « Réessayer »
-    'js/pages/page-administratif.js': 3        // notices du courrier de visa (modèle absent, points à compléter, erreur) : proposer l'action qui règle (choisir un modèle, Réessayer)
+    'js/pages/page-administratif.js': 1        // notice « points à compléter » du courrier de visa : l'action (« Ouvrir quand même ») est à côté, pas dedans (modèle absent : « Choisir un modèle », illisible : « Réessayer » sont faits)
   };
   const ACTION = /<button|<a\s|\bpick\(|\bagain\b/;
   const ALERT = /role=\\?["'](alert|alertdialog)\\?["']/g;
