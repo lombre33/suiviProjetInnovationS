@@ -31,6 +31,7 @@ async function main() {
   // init would race with per-test setup — tests call window.SuiviApp.initializeApp()
   // (or CoreGrist.ready()/loadAllTables()) explicitly.
   await loadScript('../js/core/utils.js');
+  await loadScript('../js/core/labels.js');
   await loadScript('../js/core/program-years.js');
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
