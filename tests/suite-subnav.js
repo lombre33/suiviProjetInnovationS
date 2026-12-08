@@ -282,6 +282,13 @@
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
           assertEqual(byId('cg-root').querySelectorAll('.cg-top [data-subnav-fin]').length, 3, 'vue Structure : le financeur est là aussi (il s\'y applique)');
+          // Le texte d'invite du champ de recherche se lit EN ENTIER (relecture indépendante du 08/12 : « N° OPE, a… » coupé au milieu d'un mot) : sa largeur, dans la police réelle du champ, tient dans le champ.
+          const placeholderFits = label => {
+            const input = byId('cg-search'), css = getComputedStyle(input), ctx = document.createElement('canvas').getContext('2d');
+            ctx.font = `${css.fontStyle} ${css.fontWeight} ${css.fontSize} ${css.fontFamily}`;
+            const need = ctx.measureText(input.getAttribute('placeholder')).width, room = input.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+            assertTrue(need <= room, `${label} : l'invite « ${input.getAttribute('placeholder')} » (${Math.round(need)} px) tient dans le champ (${Math.round(room)} px)`);
+          };
           // La largeur de travail d'Antoine (capture à 1 100 px, guide d'interface) : avec la 4e entrée « OPE », la recherche passait à la ligne (102 px) ; elle doit tenir, entrées comprises.
           // Largeur de la barre = celle qu'elle a dans une fenêtre de 1 100 px (1 052 px : la fenêtre moins les marges de la page), quelle que soit la mise en page du squelette de test.
           byId('app-dom').style.width = '1100px';
@@ -295,6 +302,7 @@
           assertTrue(search.width >= 96, 'et la recherche reste utilisable, bouton « Anomalies » et filtre Financeur compris (' + Math.round(search.width) + ' px)');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
+          placeholderFits('vue Montants');
           // La vue Structure a le même bouton « Anomalies » (variante A d'Antoine, 08/12) : la barre reste sur UNE ligne, la recherche aussi large qu'en Montants.
           click(byId('cg-root').querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on') && !!byId('cg-abtn'), 'vue Structure avec son bouton « Anomalies »');
@@ -303,6 +311,7 @@
           assertTrue(ssearch.width >= 96, 'la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(ssearch.width) + ' px)');
           assertEqual(Math.round(ssearch.top), Math.round(sbar.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(sbar.scrollWidth <= sbar.clientWidth, 'rien ne déborde de la barre (Structure)');
+          placeholderFits('vue Structure');
         }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
         window.ControlGestionPage.resetState();
       } finally { restore(); }

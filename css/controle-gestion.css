@@ -236,13 +236,16 @@ small.cg-miss { display:block; }
 
 /* « Partagée ×N » (Antoine, 08/12/2026) : une pastille grise cliquable ouvre la liste des projets qui partagent l'OPE, avec la part de chacun ; la liste défile (hauteur bornée), la ligne du tableau ne grandit jamais. */
 .cg-split td.cg-spc { position:relative; overflow:visible; }
-.cg-pill.cg-shared { cursor:pointer; font:inherit; }
+.cg-pill.cg-shared { cursor:pointer; font:inherit; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:2px; } /* une pastille qui s'ouvre se reconnaît : soulignée, comme un lien */
 .cg-pill.cg-shared:hover { filter:brightness(.97); text-decoration:underline; }
 .cg-shp { position:absolute; z-index:40; right:6px; top:100%; width:380px; max-width:80vw; padding:10px 12px; border:1px solid var(--border-strong); border-radius:10px; background:var(--surface); box-shadow:var(--shadow-float); font-size:12.5px; font-weight:400; text-align:left; white-space:normal; }
 .cg-shp[hidden] { display:none; }
 .cg-shp-h { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; }
 .cg-shp-x { border:0; background:none; font:inherit; font-size:18px; line-height:1; color:var(--text-muted); cursor:pointer; padding:0 2px; }
-.cg-shp-b { max-height:210px; overflow:auto; }
+.cg-shp-b { max-height:210px; overflow:auto; scrollbar-width:thin;
+  /* Un indice visible quand la liste défile (ombre en haut / en bas là où il reste des lignes) : sans lui, la 6e ligne coupée net se lisait comme la fin de la liste (relecture du 08/12). */
+  background:linear-gradient(var(--surface) 30%, rgba(255,255,255,0)) 0 0 / 100% 22px no-repeat local, linear-gradient(rgba(255,255,255,0), var(--surface) 70%) 0 100% / 100% 22px no-repeat local,
+    linear-gradient(rgba(20,33,61,.22), rgba(20,33,61,0)) 0 0 / 100% 8px no-repeat scroll, linear-gradient(rgba(20,33,61,0), rgba(20,33,61,.22)) 0 100% / 100% 8px no-repeat scroll; }
 .cg-shp h5 { margin:6px 0 2px; font-size:11.5px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 .cg-shp ul { margin:0; padding:0; list-style:none; }
 .cg-shp li { display:flex; justify-content:space-between; gap:10px; padding:2px 0; }
@@ -254,6 +257,7 @@ small.cg-miss { display:block; }
 .cg-shp-t { margin:8px 0 0; padding-top:6px; border-top:1px solid var(--border); color:var(--text-muted); font-size:12px; }
 /* Une cellule de la colonne Grist ne grandit jamais avec son contenu (Antoine, 08/12 : « un grand vide entre les deux lignes d'UB Invest ») : deux lignes au plus, le reste est au survol. */
 .cg-split td.cg-lc small .cg-cand { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cg-split td.cg-lc small .cg-cand .cg-ref { white-space:normal; } /* un acronyme de candidat sans espace (BIOMED-SUD-OUEST-VALOR-2026) passe à la ligne : jamais un dernier caractère coupé (revue du 08/12) */
 .cg-split td.cg-lc small { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.3; }
 /* Vue « Montants » (08/12/2026, maquette validée par Antoine : « repartir des anomalies »). Le haut : un bouton « Anomalies » dans la barre (plus de grosses cartes), son panneau à cases, les filtres choisis en puces dans la légende.
    Le tableau : la chaîne des chiffres, une ligne par OPE, un ✓ ou une pastille orange entre deux colonnes voisines. Orange = un maillon cassé, bleu = ce qui est choisi, gris = le reste ; le vert reste celui de la coche « conforme ». */
