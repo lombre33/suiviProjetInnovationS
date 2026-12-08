@@ -163,7 +163,7 @@
     const code = unit.codes.length ? `<span class="cg-code">${unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ')}</span>` : '<span class="cg-none cg-code">sans OPE</span>';
     const dupFlagHtml = DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '';
     const money = (value, over, why) => `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`;
-    return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span>${name}${code}${dupFlagHtml}</div></td>`
+    return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}</div></div></td>`
       + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${cell(unit.inst)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
       + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
@@ -172,8 +172,8 @@
   const filtering = () => state.filter.size > 0 || !!String(state.search || '').trim();
   const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
   function groupRowHtml(group, open) {
-    return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><b>${esc(group.name)}</b>`
-      + `<small>${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'}</small></div></td>${totalCells(group.totals)}</tr>`;
+    return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><b>${esc(group.name)}</b>`
+      + `<small>${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'}</small></div></div></td>${totalCells(group.totals)}</tr>`;
   }
   function tableHtml(units) {
     const groups = C.groupByProgramme(units);
