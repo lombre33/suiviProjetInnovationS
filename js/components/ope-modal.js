@@ -141,6 +141,67 @@
     return box;
   }
 
+  // Le budget saisi dans la fiche projet (Antoine, 08/12/2026 : « quand on a l'info, via les infos saisies sur la modale projet, ça serait bien que la modale OPE reprenne le tableau de répartition des
+  // masses par années »). Lecture seule, sous les montants d'UB Invest : le tableau Fonctionnement / Investissement / Personnel × années de CHAQUE projet qui porte la ligne, lu par la règle commune
+  // `CoreOpes.typedShare` (la même que la part du projet dans le contrôle de gestion). Sans budget saisi : une ligne grise et le bouton qui ouvre la fiche. L'écart entre le total saisi et l'attribué
+  // d'UB Invest est en orange avec son montant. `options.projectId` : la modale vient de la fiche de ce projet : seule sa part est montrée (rien à rouvrir, la fiche est dessous).
+  const signedEur = n => `${n > 0 ? '+' : '−'}${eur(Math.abs(n))}`;
+  function budgetSection(existing, options, actions) {
+    const O = global.CoreOpes;
+    if (!O || typeof O.typedShare !== 'function') return null;
+    const id = Number(existing.id);
+    const all = rows('Projets').map(project => ({ project, share: O.typedShare(project, id) })).filter(item => item.share.held);
+    const fromProject = options && options.projectId ? Number(options.projectId) : 0;
+    const shown = fromProject ? all.filter(item => Number(item.project.id) === fromProject) : all;
+    if (!shown.length) return null;
+    const box = document.createElement('div');
+    box.className = 'cp-full cp-bud';
+    box.setAttribute('data-ope-budget', '');
+    const name = project => global.CoreUtils.projectName(project) || `Projet #${project.id}`;
+    const link = project => (fromProject ? '' : `<button type="button" class="cp-bud-link" data-bud-open="${esc(project.id)}">Modifier dans la fiche projet</button>`);
+    const money = value => (value ? esc(eur(value)) : '—');
+    const block = ({ project, share }) => {
+      const rank = share.ranks.length === 1 && (share.ranks[0] > 1 || O.count(project) > 1) ? ` <span class="cp-bud-rank">OPE ${share.ranks[0]}</span>` : '';
+      const head = withLink => `<div class="cp-bud-head"><b>${esc(name(project))}</b>${rank}${withLink ? link(project) : ''}</div>`;
+      if (!share.total) {
+        const open = fromProject ? '' : `<button type="button" class="cp-bud-link" data-bud-open="${esc(project.id)}">Ouvrir la fiche projet</button>`;
+        return `<div class="cp-bud-proj" data-bud-project="${esc(project.id)}">${head(false)}<p class="cp-bud-none" data-bud-none>Budget non saisi dans la fiche projet.${open ? ` ${open}` : ''}</p></div>`;
+      }
+      const lines = O.NATURES.map(nature => {
+        const by = share.byNature[nature.key], sum = share.years.reduce((total, year) => total + (by[year] || 0), 0);
+        return `<tr data-bud-nature="${nature.key}"><th scope="row">${esc(nature.label)}</th>${share.years.map(year => `<td${by[year] ? '' : ' class="is-na"'}>${money(by[year])}</td>`).join('')}<td class="cp-bud-sum">${money(sum)}</td></tr>`;
+      }).join('');
+      const foot = `<tr class="cp-bud-foot" data-bud-total><th scope="row">Total</th>${share.years.map(year => `<td>${money(share.byYear[year])}</td>`).join('')}<td class="cp-bud-sum" data-bud-grand>${money(share.total)}</td></tr>`;
+      const note = share.divisible ? '' : `<small class="cp-hint">Montant du rang, commun à ${esc(share.covers)} lignes OPE : il ne se découpe pas par ligne.</small>`;
+      return `<div class="cp-bud-proj" data-bud-project="${esc(project.id)}">${head(true)}<table class="cp-bud-table"><thead><tr><th scope="col"></th>${share.years.map(year => `<th scope="col">${year}</th>`).join('')}<th scope="col">Total</th></tr></thead><tbody>${lines}${foot}</tbody></table>${note}</div>`;
+    };
+    // L'écart avec l'attribué d'UB Invest : seulement quand on peut comparer le même périmètre (tous les projets qui portent la ligne, chacun découpable, l'import a donné un attribué).
+    const att = num(existing.Montant_attribue);
+    const imported = hasCol(existing, 'Montant_attribue') && att != null && (att !== 0 || !isEmpty(existing.Date_maj_conso));
+    const othersHidden = !!fromProject && all.length > shown.length;
+    const comparable = imported && !othersHidden && shown.every(item => item.share.divisible);
+    const sum = shown.reduce((total, item) => total + item.share.total, 0);
+    let gapHtml = '';
+    if (comparable && sum > 0 && Math.abs(sum - att) > 0.5) {
+      const gap = sum - att;
+      const detail = `Budget saisi dans la fiche projet : ${eur(sum)}. Attribué UB Invest : ${eur(att)}. Écart : ${signedEur(gap)}.`;
+      gapHtml = `<p class="cp-bud-gap" data-bud-gap title="${esc(detail)}">${shown.length > 1 ? `Total des projets : ${esc(eur(sum))} · ` : ''}Écart avec l'attribué UB Invest : <b>${esc(signedEur(gap))}</b></p>`;
+    } else if (comparable && sum > 0 && shown.length > 1) {
+      // Plusieurs projets qui s'accordent avec UB Invest : le total est dit quand même (une ligne grise), sinon on ne saurait pas que la somme a été vérifiée.
+      gapHtml = `<p class="cp-bud-total" data-bud-total-all>Total des projets : ${esc(eur(sum))}, égal à l'attribué UB Invest.</p>`;
+    }
+    const hidden = othersHidden ? `<small class="cp-hint">Part de ce projet ; l'OPE est partagée avec ${all.length - shown.length} autre${all.length - shown.length > 1 ? 's' : ''} projet${all.length - shown.length > 1 ? 's' : ''}.</small>` : '';
+    box.innerHTML = `<h3 class="cp-ro-title">Budget saisi dans la fiche projet</h3><small class="cp-hint">Lecture seule : les masses par année saisies dans la fiche, à modifier là-bas.</small>${gapHtml}${shown.map(block).join('')}${hidden}`;
+    if (gapHtml && shown.length === 1) { const cell = box.querySelector('[data-bud-grand]'); if (cell) { cell.classList.add('is-budget-gap'); cell.title = box.querySelector('[data-bud-gap]').title; } }
+    box.onclick = event => {
+      const button = event.target.closest && event.target.closest('[data-bud-open]');
+      if (!button) return;
+      const project = rows('Projets').find(row => String(row.id) === button.dataset.budOpen);
+      if (project) actions.openProject(project);
+    };
+    return box;
+  }
+
   function addRecord(fields) {
     return api().docApi.applyUserActions([['AddRecord', 'Lignes_OPE', null, fields]]);
   }
@@ -152,7 +213,7 @@
   // `existing` : ligne à modifier (mode modification) ; sinon création, avec le texte tapé pour numéro.
   // `defaultInstalleChez` : structure proposée d'office à la création d'une ligne SANS numéro (celle du porteur 1 du projet, demande
   // d'Antoine du 24/11/2026) ; sans effet si un numéro est déjà tapé ou en modification.
-  function openOpeModal({ initialName = '', originInput, existing = null, onSaved, defaultInstalleChez = 0 } = {}) {
+  function openOpeModal({ initialName = '', originInput, existing = null, onSaved, defaultInstalleChez = 0, projectId = 0 } = {}) {
     const old = document.getElementById('cp-ope-modal');
     if (old) old.remove();
     const modal = document.createElement('div');
@@ -212,6 +273,21 @@
     // Les montants et dates de l'import (lecture seule), seulement pour une ligne existante.
     const ub = existing ? ubSection(existing) : null;
     if (ub) { form.appendChild(ub); modal.classList.add('cp-ope-wide'); } // plus large : les montants sont en tableaux
+
+    // Le budget saisi dans la fiche projet (lecture seule). « Modifier dans la fiche projet » ferme cette fenêtre : jamais avec des changements non enregistrés (le bouton Enregistrer règle).
+    const isDirty = () => {
+      if (!existing) return false;
+      const chez = existing.installe_chez && typeof existing.installe_chez === 'object' ? existing.installe_chez.id : existing.installe_chez;
+      return opeInput.value.trim() !== text(existing.N_OPE).trim() || (Number(structureSelect.value) || 0) !== (Number(chez) || 0) || typeSelect.value !== text(existing[global.CoreOpes.LINE_TYPE_COLUMN]);
+    };
+    const budget = existing ? budgetSection(existing, { projectId }, {
+      openProject: project => {
+        if (isDirty()) { modal.querySelector('.cp-error').textContent = 'Enregistrez ou annulez vos changements avant d\'ouvrir la fiche du projet.'; return; }
+        modal.remove();
+        if (global.ProjectModal && typeof global.ProjectModal.open === 'function') global.ProjectModal.open(project, { tab: 'budget' });
+      }
+    }) : null;
+    if (budget) { form.appendChild(budget); modal.classList.add('cp-ope-wide'); }
 
     const close = () => modal.remove();
     modal.querySelector('[data-cp-close]').onclick = close;
@@ -282,13 +358,14 @@
   }
 
   // Ouvre la ligne OPE `ligneId` en modification ; `onSaved(ligne)` est appelé une fois enregistrée.
-  function openEditOpeModal(ligneId, onSaved) {
+  // `options.projectId` : la modale s'ouvre depuis la fiche de ce projet (seule sa part du budget est montrée).
+  function openEditOpeModal(ligneId, onSaved, options) {
     const existing = global.CoreUtils.findById(rows('Lignes_OPE'), ligneId);
     if (!existing) {
       global.CoreUtils.showToast('Ligne OPE introuvable', true);
       return null;
     }
-    return openOpeModal({ existing, onSaved });
+    return openOpeModal({ existing, onSaved, projectId: options && options.projectId });
   }
 
   global.openCreateOpeModal = openCreateOpeModal;

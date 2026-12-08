@@ -113,6 +113,25 @@
 .cp-ub-table td.is-na { color:var(--text-faint,#98a2b3); font-weight:500; }
 .cp-ub-table td.is-gap { background:#fff7ed; cursor:help; }
 .cp-ub-gap { display:inline-block; margin-left:4px; color:#c2410c; font-weight:800; }
+/* Budget saisi dans la fiche projet (modale de la ligne OPE) : le tableau Fonctionnement / Investissement / Personnel × années de chaque projet porteur, lecture seule. */
+.cp-bud-proj { margin-top:10px; }
+.cp-bud-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; font-size:13.5px; }
+.cp-bud-rank { color:var(--text-muted,#667085); font-size:12px; font-weight:700; }
+.cp-bud-link { margin-left:auto; padding:0; border:0; background:transparent; color:var(--accent,#2563eb); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.cp-bud-link:hover { text-decoration:underline; }
+.cp-bud-none { margin:6px 0 0; padding:8px 12px; border-radius:8px; background:var(--surface-sunken,#f6f8fb); color:var(--text-muted,#667085); font-size:13px; font-weight:600; display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; }
+.cp-bud-none .cp-bud-link { margin-left:0; }
+.cp-bud-table { width:100%; border-collapse:collapse; margin-top:6px; font-size:13.5px; font-variant-numeric:tabular-nums; }
+.cp-bud-table th, .cp-bud-table td { padding:7px 12px; border:1px solid var(--border,#e4e7ec); text-align:right; }
+.cp-bud-table thead th { background:var(--surface-sunken,#f6f8fb); color:var(--text-muted,#667085); font-size:12px; font-weight:700; }
+.cp-bud-table tbody th { background:var(--surface-sunken,#f6f8fb); color:var(--text-muted,#667085); font-size:12px; font-weight:700; text-align:left; width:1%; white-space:nowrap; }
+.cp-bud-table thead th:first-child { text-align:left; }
+.cp-bud-table td { font-weight:600; color:var(--text,#101828); }
+.cp-bud-table td.is-na { color:var(--text-faint,#98a2b3); font-weight:500; }
+.cp-bud-table .cp-bud-sum, .cp-bud-table .cp-bud-foot td, .cp-bud-table .cp-bud-foot th { font-weight:800; }
+.cp-bud-table td.is-budget-gap { background:#fff7ed; color:#c2410c; cursor:help; }
+.cp-bud-total { margin:8px 0 0; color:var(--text-muted,#667085); font-size:13px; font-weight:600; }
+.cp-bud-gap { margin:8px 0 0; padding:8px 12px; border-radius:8px; border:1px solid #fed7aa; background:#fff7ed; color:#c2410c; font-size:13px; font-weight:700; cursor:help; }
 @media (max-width:700px) { .cp-ub-meta { grid-template-columns:1fr 1fr; } }
 .cp-hint { display:block; margin-top:4px; font-size:11.5px; font-weight:500; color:var(--text-muted,#667085); }
 .cp-switch-hint { font-size:11.5px; color:var(--text-faint,#98a2b3); }

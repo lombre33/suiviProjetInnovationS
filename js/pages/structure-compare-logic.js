@@ -330,21 +330,12 @@
     // OPE (`ope.att`) ; côté Grist, la part du projet = le montant attribué à CE projet dans ses colonnes budget (`c{année}_{masse}[_rang]` de Projets, par rang d'OPE). Le total de l'OPE (72 382…) n'est
     // plus jamais comparé ni affiché sur une ligne de projet ou d'OPE : il reste en gris dans la fenêtre « Partagée ×N ». Une OPE non partagée garde sa règle (montant de la ligne OPE = total d'UB Invest).
     // Une case de rang qui porte PLUSIEURS lignes OPE ne se découpe pas (son montant couvre toutes les lignes) : on revient alors à la règle du total pour cette OPE seulement (`part` = null).
-    const TYPED_COLUMN = /^c(\d{4})_(?:M10_Fonctionnement|M20_Investissement|M30_Personnel)(?:_([2-4]))?$/;
-    const typedOfSlot = (projectId, rank) => {
-      const raw = ctx.projectById.get(projectId) || {};
-      return Object.keys(raw).reduce((sum, column) => { const match = TYPED_COLUMN.exec(column); return match && (match[2] ? Number(match[2]) : 1) === rank ? sum + num(raw[column]) : sum; }, 0);
-    };
     // La part saisie d'un projet de Grist sur une ligne OPE : la somme des cases de rang qui portent cette ligne seule ; null quand une case porte plusieurs lignes (non découpable).
     const holdsLigne = (projectId, ligneId) => (ctx.slotsByProject.get(projectId) || []).some(slot => slot.ids.includes(ligneId));
+    // La lecture est celle de la modale de la ligne OPE (CoreOpes.typedShare, une seule règle) : le total saisi sur les rangs qui portent la ligne.
     const typedShareOf = (projectId, ligneId) => {
-      let total = 0;
-      for (const slot of (ctx.slotsByProject.get(projectId) || [])) {
-        if (!slot.ids.includes(ligneId)) continue;
-        if (slot.ids.length > 1) return null;
-        total += typedOfSlot(projectId, slot.rank);
-      }
-      return total;
+      const share = global.CoreOpes.typedShare(ctx.projectById.get(projectId), ligneId);
+      return share.divisible ? share.total : null;
     };
     // « Prendre UB Invest : X € » : ce que le bouton écrirait dans la fiche du projet qui porte la ligne (cases du rang de cette OPE : une masse, année par année, d'après l'« Attribué AAAA » de l'export).
     // Rend { take } (cellules { column, value, before }, dites une à une au retour) ou { takeWhy } (la raison pour laquelle rien ne s'écrit seul). Prudence : jamais sur une case de rang qui porte plusieurs OPE,
