@@ -41,6 +41,7 @@
   // --- Les boutons qui ne choisissent pas un côté : verbe d'abord, l'objet dit (jamais un code) ---
   const verbs = {
     create: what => `Créer dans ${GRIST} : ${clip(what)}`,
+    apply: what => `Appliquer maintenant : ${clip(what)}`,
     confirm: what => `Confirmer ${GRIST} : ${clip(what)}`,
     pick: what => `Choisir ${GRIST} : ${clip(what)}`,
     open: what => `Ouvrir ${clip(what)}`,

@@ -120,8 +120,8 @@
     it('chaque projet « à régler » dit son souci précis (la structure qui diffère, avec les deux valeurs) et la ligne du tableau d\'import où le retrouver', function () {
       const result = compute([exp(1, 'Projet Alpha', 'OPE-ALPHA', { Structure: 'LAB2' }), exp(2, 'Projet Beta', 'OPE-BETA')]);
       const alpha = result.byProject.get(30);
-      assertDeepEqual(alpha.causes, ['structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »'], 'les deux valeurs en clair');
-      assertDeepEqual(alpha.opeCauses, { 'OPE-ALPHA': ['structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »'] }, 'le souci est aussi rangé par N° OPE : la ligne OPE du Dashboard ne montre que le sien');
+      assertDeepEqual(alpha.causes, ['structure de OPE-ALPHA : Grist « LAB1 » ≠ UB Invest « LAB2 »'], 'les deux valeurs en clair');
+      assertDeepEqual(alpha.opeCauses, { 'OPE-ALPHA': ['structure de OPE-ALPHA : Grist « LAB1 » ≠ UB Invest « LAB2 »'] }, 'le souci est aussi rangé par N° OPE : la ligne OPE du Dashboard ne montre que le sien');
       assertEqual(alpha.key, 'projet alpha', 'l\'ancre : la ligne du projet dans le tableau d\'import');
       assertDeepEqual(alpha.keys, ['projet alpha']);
       const beta = result.byProject.get(31);
@@ -283,12 +283,12 @@
       const mark = prow('ALPHA').querySelector('.db-todo');
       const lines = mark.title.split('\n');
       assertEqual(lines[0], 'ALPHA : à régler dans l\'import UB Invest');
-      assertEqual(lines[1], '• structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »');
+      assertEqual(lines[1], '• structure de OPE-ALPHA : Grist « LAB1 » ≠ UB Invest « LAB2 »');
       assertIncludes(lines[lines.length - 1], 'ouvrir l\'import sur ce projet');
       assertEqual(lines.length, 3, 'une cause, pas de bruit');
       assertDeepEqual(JSON.parse(mark.getAttribute('data-db-import-keys')), ['projet alpha'], 'l\'ancre du projet dans l\'import');
       const orowMark = orowsOf('ALPHA')[0].querySelector('.db-todo');
-      assertIncludes(orowMark.title, '• structure de OPE-ALPHA : Grist « LAB1 » ≠ export « LAB2 »');
+      assertIncludes(orowMark.title, '• structure de OPE-ALPHA : Grist « LAB1 » ≠ UB Invest « LAB2 »');
       assertIncludes(orowMark.title, 'OPE OPE-ALPHA : à régler');
       unloadPage();
     });

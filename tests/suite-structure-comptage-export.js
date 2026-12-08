@@ -157,9 +157,9 @@
       assertIncludes(text(detail.textContent), 'Hors import');
       assertIncludes(text(detail.textContent), 'aucun N° OPE');
       assertEqual(detail.querySelectorAll('[data-cg-sembed], [data-cg-simport], [data-cg-fix], [data-cg-write]').length, 0, 'aucun bouton qui mènerait à une ligne d\'import qui n\'existe pas');
-      assertIncludes(text(detail.textContent), 'Projet absent du Dashboard', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
+      assertIncludes(text(detail.textContent), 'Projet absent de Grist', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
       assertIncludes(text(detail.textContent), 'Créer le projet dans Grist', 'ce qu\'il y a à faire est dit');
-      assertIncludes(text(detail.textContent), 'À la main');
+      assertFalse(/À la main|Choix à faire/.test(text(detail.textContent)), 'plus de pastille « À la main » : le correctif est dit en toutes lettres');
       K().unloadPage();
     });
 
@@ -198,7 +198,7 @@
       await K().loadPage(make());
       K().toStructureOpen();
       K().click(byId('cg-abtn'));
-      const legends = Array.from(byId('cg-apop').querySelectorAll('.cg-legend')).filter(el => /:/.test(el.textContent) && /dossiers dans UB Invest|lignes d'export/.test(el.textContent));
+      const legends = Array.from(byId('cg-apop').querySelectorAll('.cg-legend')).filter(el => /:/.test(el.textContent) && /dossiers dans UB Invest|lignes d'UB Invest/.test(el.textContent));
       assertEqual(legends.length, 2, 'les deux bilans (dossiers, lignes) sont là');
       legends.forEach(legend => {
         const numbers = Array.from(legend.querySelector('span').querySelectorAll('b')).map(b => Number(b.textContent.replace(/\D+/g, ''))); // la 1re phrase du bilan ; la 2e (prêts à écrire / à jour) est un autre découpage

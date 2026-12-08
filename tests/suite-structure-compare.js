@@ -177,7 +177,7 @@
       const epsilon = nodeOf(model, 'Projet Epsilon').fixes;
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
-      assertEqual(epsilon[1].acts[0].label, 'Ajouter « Programmation inconnue »');
+      assertEqual(epsilon[1].acts[0].label, 'Créer dans Grist : Programmation inconnue');
       assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
       assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, manual: 0, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
     });
@@ -214,7 +214,7 @@
       const chosen = S().compute(input({ draftJson: draftOf(decisions, new Map()) }));
       const done = fixOf(chosen, 'Projet Epsilon', 'projet');
       assertEqual(done.tone, 'done');
-      assertIncludes(done.done, 'Création prévue');
+      assertIncludes(done.done, 'Projet à créer dans Grist');
       assertEqual(nodeOf(chosen, 'Projet Epsilon').planned, 'chosen');
       assertEqual(chosen.counts.fixes.done, 1);
       assertEqual(chosen.counts.fixes.auto, before.counts.fixes.auto - 1);
@@ -255,7 +255,7 @@
       const renamed = S().compute(input({ draftJson: draftOf(decisions, edits) }));
       const gap = nodeOf(renamed, 'Projet Epsilon').programmeGap;
       assertDeepEqual([gap.kind, gap.planned, gap.g, gap.e], ['ecriture', true, 'ORPH', 'Programmation inconnue'], 'le renommage est prévu : le dossier le dit, un bouton l\'applique');
-      assertEqual(nodeOf(renamed, 'Projet Epsilon').fixes.find(item => item.gap === 'programme').acts[0].label, 'Appliquer le renommage');
+      assertTrue(nodeOf(renamed, 'Projet Epsilon').fixes.find(item => item.gap === 'programme').acts[0].label.startsWith('Appliquer maintenant : '), 'le renommage posé se règle par « Appliquer maintenant : … »');
     });
 
     // 07/12/2026 (Antoine, point 11 : « KIC Raw Materials » dans l'export, « KIC RawMaterials » dans Grist, dit de trois façons différentes) : un seul vocabulaire, un seul bouton (jeu d'essai KIC en tête de fichier).
@@ -270,7 +270,7 @@
       assertEqual(view.why, '« KIC RawMaterials » dans Grist, « KIC Raw Materials » dans UB Invest. Projet bien rattaché.', 'les deux échelles : le projet est au bon endroit, seul le nom diffère');
       assertEqual(view.scale, 'Nom du programme');
       const fix = kic.fixes.find(item => item.gap === 'programme');
-      assertDeepEqual(fix.acts.map(act => act.label), ['Renommer en « KIC Raw Materials »', 'Garder « KIC RawMaterials »']);
+      assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : KIC Raw Materials', 'Garder Grist : KIC RawMaterials']);
       const group = model.programmes.find(item => item.name === 'KIC Raw Materials');
       assertTrue(group.known && group.mismatch && !!group.spelling, 'la ligne du programme porte le même constat (connu de Grist, écrit autrement)');
       assertDeepEqual(group.programmeFix.acts.map(act => act.label), fix.acts.map(act => act.label), 'les mêmes boutons sur la ligne du programme et dans le détail');
@@ -300,9 +300,9 @@
         assertIncludes(view.why, `« ${gristName} » dans Grist, « ${exportName} » dans UB Invest`);
         assertEqual(model.programmes.find(item => item.name === exportName).known, true, label + ' : la ligne du programme ne dit pas « inconnu »');
         const labels = KIC_NODE(model).fixes.find(item => item.gap === 'programme').acts.map(act => act.label);
-        assertEqual(labels[0], `Renommer en « ${exportName} »`, label);
+        assertEqual(labels[0], `Prendre UB Invest : ${exportName}`, label);
         assertEqual(labels.length, keepable ? 2 : 1, label + ' : ' + labels.join(' | '));
-        if (keepable) assertEqual(labels[1], `Garder « ${gristName} »`, label);
+        if (keepable) assertEqual(labels[1], `Garder Grist : ${gristName}`, label);
         assertFalse(KIC_NODE(model).fixes.some(item => item.tone === 'manual' && item.gap === 'programme'), label + ' : plus de « à la main »');
       });
     });
@@ -352,7 +352,7 @@
       assertEqual(nodeOf(model, 'Projet Kappa').programmeGap.kind, 'ecriture');
       const lambda = nodeOf(model, 'Projet Lambda').programmeGap;
       assertDeepEqual([lambda.kind, lambda.e, lambda.g], ['different', 'SPARK-Bordeaux', 'SAT']);
-      assertEqual(nodeOf(model, 'Projet Lambda').fixes.find(item => item.gap === 'programme').acts[0].label, 'Mettre dans « SPARK-Bordeaux »');
+      assertEqual(nodeOf(model, 'Projet Lambda').fixes.find(item => item.gap === 'programme').acts[0].label, 'Prendre UB Invest : SPARK-Bordeaux');
     });
 
     // 07/12/2026 (Antoine, point 5, relayé : « À la main doit disparaître partout où une action est possible ») : un bouton pour chaque action que le widget peut faire ; « à la main » seulement quand rien n'est possible, avec la raison.
@@ -361,7 +361,7 @@
       const create = nodeOf(model, 'Projet Epsilon').fixes.find(item => item.gap === 'programme');
       assertDeepEqual([create.tone, create.acts[0].act, create.acts[0].now, create.acts[0].immediate, create.acts[0].exportName], ['choice', 'create-programme', 'create', true, 'Programmation inconnue']);
       const drop = nodeOf(model, 'Projet Beta').fixes.find(item => item.gap === 'financeur');
-      assertDeepEqual([drop.tone, drop.acts[0].label, drop.acts[0].now, drop.acts[0].ligneId, drop.acts[0].removeIds], ['choice', 'Retirer IdEx', 'bailleur', 2, [2]]);
+      assertDeepEqual([drop.tone, drop.acts[0].label, drop.acts[0].now, drop.acts[0].ligneId, drop.acts[0].removeIds], ['choice', 'Prendre UB Invest : retirer IdEx', 'bailleur', 2, [2]]);
       assertEqual(model.counts.fixes.manual, 0);
       // Colonnes en formule : le widget n'y écrit pas, à la main avec la raison dite.
       const blocked = S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' }));
@@ -406,7 +406,7 @@
       assertEqual(kic.programmeGap.kind, 'inconnu');
       assertEqual(S().programmeGapView(kic).pill, 'Programme inconnu');
       assertIncludes(S().programmeGapView(kic).why, 'proche : « KIC RawMaterials »');
-      assertEqual(kic.fixes.find(item => item.gap === 'programme').acts[0].label, 'Renommer en « KIC Raw Materials »', 'le même bouton que pour une écriture différente');
+      assertEqual(kic.fixes.find(item => item.gap === 'programme').acts[0].label, 'Prendre UB Invest : KIC Raw Materials', 'le même bouton que pour une écriture différente');
     });
 
     it('une correspondance retenue (colonne Noms_UB_Invest de Grist, ou choisie dans la cellule Programme de l\'import) n\'est pas un écart de nom : plus de pastille ni de bouton', function () {
@@ -424,7 +424,7 @@
       const before = S().compute(input());
       const fix = fixOf(before, 'Projet Beta', 'extra', 'OPE-BETA-X');
       assertEqual(fix.tone, 'choice', 'un choix, plus « à la main »');
-      assertDeepEqual(fix.acts.map(act => act.label), ['Retirer de ce projet', 'Elle est bien ici']);
+      assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : retirer OPE-BETA-X de ce projet', 'Garder Grist : OPE-BETA-X reste dans ce projet']);
       assertIncludes(fix.how, 'annulable');
       const removed = place({}, 'Projet Beta', 'extra', 'remove', 'OPE-BETA-X');
       assertIncludes(fixOf(removed, 'Projet Beta', 'extra', 'OPE-BETA-X').done, 'sera retirée de ce projet');
@@ -441,7 +441,7 @@
     // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
     const SPELLING_ROWS = () => ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
 
-    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; le bouton l\'applique tout de suite ; posé au brouillon, un bouton « Appliquer le renommage » reste', function () {
+    it('même programme écrit autrement (« Fare » dans l\'export, « FARE » dans Grist) : un écart expliqué, avec son correctif « renommer comme l\'export » ; le bouton l\'applique tout de suite ; posé au brouillon, un bouton « Appliquer maintenant : Fare » reste', function () {
       const model = S().compute(input({ rows: SPELLING_ROWS() }));
       const alpha = nodeOf(model, 'Projet Alpha');
       assertDeepEqual([alpha.programmeGap.kind, alpha.programmeGap.e, alpha.programmeGap.g, alpha.programmeGap.programmeId], ['ecriture', 'Fare', 'FARE', 1]);
@@ -451,7 +451,7 @@
       assertEqual(model.counts.programmes.spelling, 1);
       const fix = alpha.fixes.find(item => item.gap === 'programme');
       assertEqual(fix.tone, 'choice');
-      assertIncludes(fix.label, 'Renommer « FARE » en « Fare »');
+      assertIncludes(fix.label, '« FARE » dans Grist, « Fare » dans UB Invest');
       assertEqual(fix.acts.length, 1, 'un bouton : plus de « à la main »');
       assertEqual(fix.acts[0].change.to, 'Fare', 'le nom de l\'export tel qu\'il est écrit');
       assertEqual(group.programmeFix.key, alpha.key, 'le correctif se montre aussi sur la ligne du programme');
@@ -467,7 +467,7 @@
         assertTrue(gap.planned, 'renommage prévu');
         const planned = after.fixes.find(item => item.gap === 'programme');
         assertIncludes(planned.label, 'Renommage prévu');
-        assertDeepEqual([planned.acts.length, planned.acts[0].label, planned.acts[0].applyOnly, planned.acts[0].immediate], [1, 'Appliquer le renommage', true, true], 'déjà au brouillon : un bouton l\'applique tout de suite');
+        assertDeepEqual([planned.acts.length, planned.acts[0].label.startsWith('Appliquer maintenant : '), planned.acts[0].applyOnly, planned.acts[0].immediate], [1, true, true, true], 'déjà au brouillon : un bouton l\'applique tout de suite');
       }
     });
 
@@ -511,7 +511,7 @@
       assertEqual(imp('Projet Epsilon').anomalies, 1);
       assertDeepEqual(imp('Projet Epsilon').causes, ['programme « Programmation inconnue » : Programme inconnu dans Grist']);
       assertEqual(imp('Projet Beta').status, 'todo');
-      assertDeepEqual(imp('Projet Beta').causes, ['programme : Grist « FARE » ≠ export « SAT »']);
+      assertDeepEqual(imp('Projet Beta').causes, ['programme : Grist « FARE » ≠ UB Invest « SAT »']);
       assertEqual(imp('Projet Alpha').status, 'ready', 'plus rien à trancher : il ne reste que « Écrire »');
       assertDeepEqual(imp('Projet Alpha').causes, []);
       assertEqual(imp('Projet Epsilon').creates, true, 'un dossier sans projet de Grist serait créé');
@@ -570,7 +570,7 @@
       assertEqual(coup.status, 'found');
       assertEqual(coup.project.programme, 'Labcom\'UP');
       assertDeepEqual([coup.programmeGap.kind, coup.programmeGap.e, coup.programmeGap.g], ['different', 'Attractivité des carrières', 'Labcom\'UP'], 'l\'écart : le projet est dans un autre programme');
-      assertEqual(coup.fixes.find(item => item.gap === 'programme').acts[0].label, 'Mettre dans « Attractivité des carrières »');
+      assertEqual(coup.fixes.find(item => item.gap === 'programme').acts[0].label, 'Prendre UB Invest : Attractivité des carrières');
       assertEqual(nodeOf(model, 'Attractivité des carrières').programmeGap, null, 'le projet du même nom est bien dans son programme');
       assertEqual(model.programmes.length, 1, 'un seul programme d\'export : Labcom\'UP n\'en devient pas un');
     });
@@ -655,7 +655,7 @@
         const fix = node.fixes.find(item => item.gap === 'nom');
         assertTrue(!!fix && fix.tone === 'choice', 'le correctif : un choix dans l\'import');
         assertDeepEqual(fix.acts.map(act => act.change)[0], { type: 'edit', id: `${node.key}|acr`, value: 'Science et formation Rencontre' }, 'le bouton pose l\'acronyme de l\'export dans la case « Acronyme » de l\'import');
-        assertDeepEqual(fix.acts.map(act => act.label), ['Acronyme : « Science et formation Rencontre »', 'Garder « Science et formation »'], 'deux gestes : prendre le nom de l\'export, ou garder celui de Grist');
+        assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : Science et formation Rencontre', 'Garder Grist : Science et formation'], 'deux gestes : prendre le nom de l\'export, ou garder celui de Grist');
         // Le titre complet de Grist est celui de l'export mais l'acronyme est un code : l'acronyme est ce qu'on compare.
         const code = S().compute(input({ projets: [proj(1, 'Science et formation', { Acronyme: 'SEF', Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-SEF')], rows: [exp(1, 'Science et formation', 'OPE-SEF', 'InnovationS')] }));
         assertTrue(!!sole(code).nameGap, 'acronyme « SEF » ≠ « Science et formation » : écart');
@@ -1011,7 +1011,7 @@
       toStructureOpen();
       const table = byId('cg-stbl').querySelector('table.cg-split');
       assertTrue(!!table, 'tableau à deux côtés');
-      assertDeepEqual(Array.from(table.querySelectorAll('thead tr:first-child th')).map(th => norm(th.textContent)).filter(Boolean), ['Dashboard (Grist)', 'UB Invest (export)']);
+      assertDeepEqual(Array.from(table.querySelectorAll('thead tr:first-child th')).map(th => norm(th.textContent)).filter(Boolean), ['Grist', 'UB Invest']);
       assertEqual(table.querySelectorAll('colgroup col').length, 7, 'sept colonnes de largeur fixe');
       const mains = Array.from(table.querySelectorAll('tr.cg-main'));
       assertEqual(mains.length, 4);
@@ -1024,7 +1024,7 @@
       assertEqual(norm(gamma.children[5].textContent).replace(/\s/g, ''), '4000', 'attribué côté UB Invest (quatre financements)');
       assertEqual(norm(gamma.children[2].textContent), '≠', 'écart entre les deux côtés');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
-      assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent du Dashboard'), true);
+      assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent de Grist'), true);
       const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
       assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
       assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Programme inconnu');
@@ -1089,7 +1089,7 @@
       assertTrue(!!extra, 'une ligne « seulement dans le Dashboard »');
       assertIncludes(norm(extra.querySelector('.cg-lc').textContent), 'OPE-BETA-X');
       assertEqual(norm(extra.querySelector('.cg-mid').textContent), '+');
-      assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente de l\'export d\'UB Invest');
+      assertIncludes(norm(extra.querySelector('.cg-rc').textContent), 'absente d\'UB Invest');
       assertEqual(rows.indexOf(extra), rows.length - 1, 'en dernier, sous les financements d\'UB Invest');
       assertTrue(all[all.length - 1].classList.contains('cg-sw'), 'puis le bandeau');
       const why = norm(all[all.length - 1].textContent);
@@ -1099,24 +1099,25 @@
       unloadPage();
     });
 
-    it('le détail d\'un projet propose les correctifs (automatique / choix / à la main) et le bandeau les compte', async function () {
+    it('le détail d\'un projet propose ses correctifs, tous avec un bouton (réglé par « Écrire » / à choisir), et le bandeau les compte', async function () {
       await loadPage();
       toStructureOpen();
       if (!byId('cg-apop')) click(byId('cg-abtn')); // le bilan des correctifs est dans le panneau « Anomalies »
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4', '0'], 'automatiques, choix, à la main : plus rien à la main, chaque écart a son bouton');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4'], 'réglés par « Écrire », à choisir : plus rien à la main, chaque écart a son bouton');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
-      const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => [norm(row.querySelector('.cg-fx').textContent), norm(row.querySelector('.cg-flabel').textContent)]);
-      assertDeepEqual(items, [['Automatique', 'Créer la ligne OPE OPE-GAMMA2'], ['Automatique', 'Relier OPE-FREE au projet'], ['Automatique', 'Rattacher OPE-RH aussi à ce projet']]);
-      assertIncludes(band.querySelectorAll('.cg-gap .cg-fx')[2].getAttribute('title'), 'OPE partagée : « Écrire » dans l\'import la rattache');
+      const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => norm(row.querySelector('.cg-gf button.cg-act').textContent));
+      assertDeepEqual(items, ['Créer dans Grist : OPE-GAMMA2', 'Relier OPE-FREE à ce projet', 'Rattacher OPE-RH aussi à ce projet'], 'chaque correctif réglé par « Écrire » est un bouton qui dit le geste, jamais « Automatique »');
+      assertIncludes(band.querySelectorAll('.cg-gap .cg-gf button.cg-act')[2].getAttribute('title'), 'OPE partagée : « Écrire » dans l\'import la rattache');
       assertEqual(Array.from(band.querySelectorAll('.cg-gap')).every(row => row.querySelector('.cg-gt b')), true, 'chaque correctif est en face de son écart');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet beta"]'));
       const beta = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] tr.cg-sw');
-      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap .cg-fx')).map(item => norm(item.textContent)), ['Choix à faire', 'Choix à faire', 'Choix à faire'], 'l\'OPE en trop a ses boutons même quand la review de l\'import ne la propose pas (plus de « À la main » quand une action existe)');
+      assertDeepEqual(Array.from(beta.querySelectorAll('.cg-gap')).map(row => row.querySelectorAll('.cg-gf button.cg-act').length > 0), [true, true, true], 'chaque écart de Beta a son bouton, même quand la review de l\'import ne propose rien (plus de « À la main » ni de « Choix à faire » sans bouton)');
+      assertFalse(/Choix à faire|À la main|Automatique/.test(norm(beta.textContent)), 'aucune pastille ambiguë');
       const extra = Array.from(beta.querySelectorAll('.cg-gap')).find(row => /OPE-BETA-X/.test(row.textContent));
-      assertEqual(Array.from(extra.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)).join(' | '), 'Retirer de ce projet | Elle est bien ici');
-      assertIncludes(extra.querySelector('.cg-fx').getAttribute('title'), 'annulable avec le lot');
+      assertEqual(Array.from(extra.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)).join(' | '), 'Prendre UB Invest : retirer OPE-BETA-X de ce projet | Garder Grist : OPE-BETA-X reste dans ce projet');
+      assertIncludes(extra.querySelector('.cg-gf button.cg-act').getAttribute('title'), 'annulable');
       unloadPage();
     });
 
@@ -1126,17 +1127,17 @@
       toStructureOpen();
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const buttons = () => Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]'));
-      assertDeepEqual(buttons().map(button => norm(button.textContent)), ['Déplacer ici', 'Garder aux deux'], 'les deux réponses à « N° OPE déjà utilisé »');
+      assertDeepEqual(buttons().map(button => norm(button.textContent)), ['Déplacer OPE-OTHER ici', 'Laisser OPE-OTHER dans les deux projets'], 'les deux réponses à « N° OPE déjà utilisé »');
       const writes = window.__TEST_CALLS__.length;
       click(buttons()[0]);
       await waitFor(() => !buttons().length, 'bouton remplacé par « posé au brouillon »');
       const band = norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw .cg-gaps').textContent);
-      assertIncludes(band, 'Posé au brouillon');
       assertIncludes(band, 'OPE-OTHER sera déplacée ici');
+      assertFalse(/Posé au brouillon|Choix à faire/.test(band), 'plus de mot-pastille : le correctif dit ce qui sera fait');
       assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Import_Brouillon|Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
       if (!byId('cg-apop')) click(byId('cg-abtn')); // le bilan des correctifs est dans le panneau « Anomalies »
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertIncludes(norm(legend.textContent), 'posé au brouillon');
+      assertIncludes(norm(legend.textContent), 'choisi, à écrire');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-main').getAttribute('aria-expanded'), 'true', 'le projet reste ouvert');
       unloadPage();
     });
@@ -1223,7 +1224,7 @@
       const mark = row('projet beta').querySelector('.cg-todo');
       assertTrue(!!mark, 'triangle sur Beta, à régler');
       assertIncludes(mark.getAttribute('title'), 'À régler dans l\'import');
-      assertIncludes(mark.getAttribute('title'), 'Grist « FARE » ≠ export « SAT »');
+      assertIncludes(mark.getAttribute('title'), 'Grist « FARE » ≠ UB Invest « SAT »');
       assertEqual(row('projet alpha').querySelector('.cg-todo'), null, 'rien sur Alpha, prêt à écrire');
       click(row('projet beta'));
       click(row('projet alpha'));
@@ -1279,9 +1280,9 @@
       assertTrue(!!row, 'le programme « Fare » de l\'export');
       assertEqual(norm(row.querySelector('.cg-mid').textContent), '≠', 'écart');
       assertIncludes(norm(row.querySelector('.cg-rc').textContent), 'Écriture différente');
-      assertIncludes(row.querySelector('.cg-pill.is-w').getAttribute('title'), '« FARE » dans Grist, « Fare » dans l\'export');
+      assertIncludes(row.querySelector('.cg-pill.is-w').getAttribute('title'), '« FARE » dans Grist, « Fare » dans UB Invest');
       const button = row.querySelector('button.cg-act');
-      assertEqual(norm(button.textContent), 'Renommer en « Fare »');
+      assertEqual(norm(button.textContent), 'Prendre UB Invest : Fare');
       assertEqual(row.getAttribute('aria-expanded'), 'false', 'le programme reste replié');
       assertIncludes(norm(pgOf('SAT').querySelector('.cg-rc').textContent), 'Autre programme', 'un « ≠ » dû à l\'écart d\'un projet le dit aussi sur la ligne du programme');
       assertIncludes(pgOf('SAT').querySelector('.cg-pill.is-w').getAttribute('title'), 'Projet Beta : « FARE » dans Grist');
@@ -1304,16 +1305,16 @@
       unloadPage();
     });
 
-    it('un renommage déjà posé au brouillon (cellule Programme de l\'import) : le bouton « Appliquer le renommage » l\'écrit tout de suite, au lieu d\'attendre « Écrire »', async function () {
+    it('un renommage déjà posé au brouillon (cellule Programme de l\'import) : le bouton « Appliquer maintenant : Fare » l\'écrit tout de suite, au lieu d\'attendre « Écrire »', async function () {
       const rows = ROWS().map(row => (row.Programme === 'FARE' ? Object.assign({}, row, { Programme: 'Fare' }) : row));
       await loadPage({ Import_Financements: rows });
       toStructure();
       const page = window.ImportHistoriquePage;
       await page.applyChoices('renommer FARE', stores => stores.edits.set('rename-programme|1', 'Fare') && true);
       CG().render(); // dans l'application, la ligne d'import prêtée le fait elle-même (onChange)
-      await waitFor(() => { const row = pgOf('Fare'); return !!row && /Appliquer le renommage/.test(row.textContent); }, 'le bouton d\'application, sur la ligne du programme');
+      await waitFor(() => { const row = pgOf('Fare'); return !!row && /Appliquer maintenant/.test(row.textContent); }, 'le bouton d\'application, sur la ligne du programme');
       const button = pgOf('Fare').querySelector('button.cg-act');
-      assertEqual(norm(button.textContent), 'Appliquer le renommage');
+      assertEqual(norm(button.textContent), 'Appliquer maintenant : Fare');
       window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
       try {
         click(button);
@@ -1333,7 +1334,7 @@
       }, extra || {});
     };
 
-    it('« SPARK » (export) / « SPARK-Bordeaux » (Grist), dossiers retrouvés : la ligne du programme et le détail disent « Écriture différente » avec « Renommer en … » et « Garder … » ; « Garder » retient la correspondance tout de suite (Noms_UB_Invest, lot annulable), rien d\'autre n\'est écrit', async function () {
+    it('« SPARK » (export) / « SPARK-Bordeaux » (Grist), dossiers retrouvés : la ligne du programme et le détail disent « Écriture différente » avec « Prendre UB Invest : … » et « Garder Grist : … » ; « Garder » retient la correspondance tout de suite (Noms_UB_Invest, lot annulable), rien d\'autre n\'est écrit', async function () {
       const rows = ROWS().map(row => (row.Programme === 'FARE' ? Object.assign({}, row, { Programme: 'SPARK' }) : row));
       await loadPage({ Import_Financements: rows, Programmes: [{ id: 1, Programme: 'SPARK-Bordeaux' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }] }, { schema: true });
       toStructure();
@@ -1341,12 +1342,12 @@
       assertEqual(norm(row.querySelector('.cg-mid').textContent), '≠', 'écart');
       assertIncludes(norm(row.querySelector('.cg-rc').textContent), 'Écriture différente');
       assertFalse(/inconnu/i.test(norm(row.querySelector('.cg-rc').textContent)), 'jamais « inconnu » pour un programme aligné');
-      assertDeepEqual(Array.from(row.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)), ['Renommer en « SPARK »', 'Garder « SPARK-Bordeaux »']);
+      assertDeepEqual(Array.from(row.querySelectorAll('button.cg-act')).map(button => norm(button.textContent)), ['Prendre UB Invest : SPARK', 'Garder Grist : SPARK-Bordeaux']);
       assertIncludes(row.querySelector('button.cg-act').getAttribute('title'), 'Écrit tout de suite', 'le titre dit vrai : écrit tout de suite, pas au brouillon');
       click(row);
       click(srow('projet alpha'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet alpha"]');
-      assertDeepEqual(Array.from(band.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)).slice(0, 2), ['Renommer en « SPARK »', 'Garder « SPARK-Bordeaux »'], 'les mêmes boutons dans le détail');
+      assertDeepEqual(Array.from(band.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)).slice(0, 2), ['Prendre UB Invest : SPARK', 'Garder Grist : SPARK-Bordeaux'], 'les mêmes boutons dans le détail');
       window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
       const writes = window.__TEST_CALLS__.length;
       try {
@@ -1369,7 +1370,7 @@
     // après chaque choix posé au brouillon, la fenêtre « Écrire dans Grist » de l'import s'ouvre ; « Retour » le laisse au brouillon, avec « Écrire maintenant » à côté du correctif.
     const writeModal = () => byId('cg-root').querySelector('#ih-write-modal');
     const modalOpen = () => { const modal = writeModal(); return !!modal && !modal.hidden; };
-    const writeButtons = () => Array.from(byId('cg-root').querySelectorAll('button[data-cg-write]'));
+    const writeButtons = () => Array.from(byId('cg-root').querySelectorAll('button[data-cg-write]')).filter(button => norm(button.textContent) === 'Écrire maintenant'); // les correctifs réglés par « Écrire » sont aussi des boutons data-cg-write, qui disent leur geste
     const dataWritesNow = from => window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord|BulkUpdateRecord|RemoveRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots|_grist_Tables_column/.test(JSON.stringify(call)));
 
     it('un choix posé au brouillon ouvre tout de suite la fenêtre « Écrire » (récap, case « J\'ai relu ») ; « Retour » le laisse au brouillon avec « Écrire maintenant » à côté ; valider écrit', async function () {
@@ -1379,7 +1380,7 @@
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const from = window.__TEST_CALLS__.length;
       assertEqual(writeButtons().length, 0, 'rien n\'est posé : pas de « Écrire maintenant »');
-      click(Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]')).find(button => /Déplacer ici/.test(button.textContent)));
+      click(Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet gamma"] [data-cg-fix]')).find(button => /Déplacer OPE-OTHER ici/.test(button.textContent)));
       await waitFor(modalOpen, 'la fenêtre « Écrire » s\'ouvre toute seule après le choix', 8000);
       const modal = writeModal();
       assertIncludes(norm(modal.textContent), 'Écrire dans Grist');
@@ -1390,7 +1391,7 @@
       click(modal.querySelector('[data-ih-write-cancel]'));
       assertFalse(modalOpen(), 'la fenêtre est fermée');
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
-      assertIncludes(norm(band.textContent), 'Posé au brouillon');
+      assertIncludes(norm(band.textContent), 'OPE-OTHER sera déplacée ici');
       assertEqual(writeButtons().length, 1, 'un « Écrire maintenant » à côté du correctif posé');
       assertEqual(norm(writeButtons()[0].textContent), 'Écrire maintenant');
       assertTrue(!!writeButtons()[0].closest('.cg-gap') && /OPE-OTHER/.test(writeButtons()[0].closest('.cg-gap').textContent), 'dans la ligne du correctif, face à son écart');
@@ -1410,9 +1411,9 @@
     // (« Écrire » ne l'écrirait pas), « À régler d'abord » qui dit lequel. Jamais un « Écrire maintenant » qui n'écrit rien (le cas d'Antoine, 08/12), jamais un correctif posé sans rien à cliquer ensuite.
     it('général : tout correctif qui se pose au brouillon (programme, OPE déplacée, OPE en trop, création) ouvre la fenêtre « Écrire », ou garde « Écrire maintenant » si le dossier s\'écrira, ou dit « À régler d\'abord » avec ce qui reste ; jamais un correctif posé sans chemin vers l\'écriture', async function () {
       const cases = [
-        ['projet beta', /Retirer de ce projet/],
-        ['projet beta', /Elle est bien ici/],
-        ['projet beta', /Mettre dans « SAT »/]
+        ['projet beta', /retirer OPE-BETA-X de ce projet/],
+        ['projet beta', /OPE-BETA-X reste dans ce projet/],
+        ['projet beta', /Prendre UB Invest : SAT/]
       ];
       for (const [key, label] of cases) {
         await loadPage({}, { schema: true });
@@ -1443,7 +1444,7 @@
       await loadPage({}, { schema: true });
       toStructure();
       const button = pgOf('Programmation inconnue').querySelector('button.cg-act');
-      assertEqual(norm(button.textContent), 'Ajouter « Programmation inconnue »');
+      assertEqual(norm(button.textContent), 'Créer dans Grist : Programmation inconnue');
       assertEqual(pgOf('Programmation inconnue').querySelector('.cg-pill.is-w').textContent, 'Programme inconnu');
       const from = window.__TEST_CALLS__.length;
       try { await clickAndWait(button, () => !!pgOf('Programmation inconnue') && !pgOf('Programmation inconnue').querySelector('.cg-pill.is-w'), 'programme créé : plus « inconnu »'); }
@@ -1461,7 +1462,7 @@
       toStructureOpen();
       click(srow('projet beta'));
       const band = () => byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"]');
-      const button = Array.from(band().querySelectorAll('[data-cg-fix]')).find(item => /Retirer IdEx/.test(item.textContent));
+      const button = Array.from(band().querySelectorAll('[data-cg-fix]')).find(item => /retirer IdEx/.test(item.textContent));
       assertTrue(!!button, 'le bouton « Retirer IdEx » est dans la bande de Projet Beta');
       const from = window.__TEST_CALLS__.length;
       await clickAndWait(button, () => dataWrites(from).length >= 1 && !Array.from(band().querySelectorAll('[data-cg-fix]')).some(item => /Retir(er IdEx|ait)/.test(item.textContent)), 'bailleur retiré');
@@ -1494,9 +1495,9 @@
       assertIncludes(bandOf('projet kic'), 'Nom du programme : « KIC RawMaterials » dans Grist, « KIC Raw Materials » dans UB Invest. Projet bien rattaché.');
       assertIncludes(bandOf('projet alpha'), 'Nom du programme : « FARE » dans Grist, « Fare » dans UB Invest.');
       const bandButton = key => norm(sgrp(key).querySelector('tr.cg-sw [data-cg-fix]').textContent);
-      assertEqual(bandButton('projet kic'), 'Renommer en « KIC Raw Materials »');
+      assertEqual(bandButton('projet kic'), 'Prendre UB Invest : KIC Raw Materials');
       assertEqual(norm(programmeRowOf('projet kic').querySelector('button.cg-act').textContent), bandButton('projet kic'), 'même bouton sur la ligne du programme et dans la bande');
-      assertEqual(norm(programmeRowOf('projet alpha').querySelector('button.cg-act').textContent), 'Renommer en « Fare »');
+      assertEqual(norm(programmeRowOf('projet alpha').querySelector('button.cg-act').textContent), 'Prendre UB Invest : Fare');
       assertEqual(srow('projet kic').querySelector('.cg-pill.is-w').textContent.trim(), 'Écriture différente');
       unloadPage();
     });
@@ -1572,9 +1573,9 @@
         assertEqual(sChip('missing').getAttribute('aria-checked'), 'true');
         assertTrue(!!byId('cg-apop'), 'le panneau reste ouvert pour cocher la suivante');
         assertEqual(norm(byId('cg-abtn').textContent), 'Anomalies 1', 'une anomalie choisie : le bouton le dit');
-        assertEqual(norm(byId('cg-ssum').textContent), `1 projet sur ${all}Projets absents du Dashboard×`.replace(`sur ${all}`, `sur ${S_UB(all)}`), 'la légende : combien sur combien, puis la puce');
+        assertEqual(norm(byId('cg-ssum').textContent), `1 projet sur ${all}Projets absents de Grist×`.replace(`sur ${all}`, `sur ${S_UB(all)}`), 'la légende : combien sur combien, puis la puce');
         const tag = byId('cg-ssum').querySelector('.cg-tag');
-        assertTrue(!!tag && /Projets absents du Dashboard/.test(tag.textContent), 'la puce nomme l\'anomalie');
+        assertTrue(!!tag && /Projets absents de Grist/.test(tag.textContent), 'la puce nomme l\'anomalie');
         click(tag.querySelector('[data-cg-aun]'));
         assertEqual(nodesShown(), all, 'la croix de la puce retire le filtre');
         assertEqual(byId('cg-ssum').querySelector('.cg-tag'), null);
@@ -1768,7 +1769,7 @@
         const cut = byId('cg-stbl').querySelector('tbody[data-cg-sgrp^="2025 institut evering"]'), long = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="accompagnement regional des porteurs de projet innovants"]');
         assertTrue(!!cut && !!long, 'garde-fou : les deux dossiers sont affichés');
         const band = norm(cut.querySelector('tr.cg-sw').textContent);
-        assertIncludes(band, 'Nom coupé'); assertIncludes(band, 'Rétablir le nom complet');
+        assertIncludes(band, 'Nom coupé'); assertIncludes(band, 'Prendre UB Invest');
         assertTrue(!/Aucun écart/.test(band), 'jamais « Aucun écart » quand le nom est coupé : ' + band);
         assertTrue(!/Acronyme (différent|identique)/.test(norm(cut.textContent)), 'un nom coupé n\'est pas un écart de nom');
         assertEqual(norm(cut.querySelector('tr.cg-main .cg-mid').textContent), '≈');
@@ -1826,10 +1827,10 @@
         click(byId('cg-spall'));
         problems.push(...overflowing('programmes dépliés'));
         ['projet kic', 'projet alpha', 'projet beta', 'projet epsilon'].forEach(key => { click(srow(key)); problems.push(...overflowing(`détail de ${key}`)); });
-        // Renommage posé au brouillon : le bouton « Appliquer le renommage ».
+        // Renommage posé au brouillon : le bouton « Appliquer maintenant : Fare ».
         await window.ImportHistoriquePage.applyChoices('renommer KIC RawMaterials', stores => stores.edits.set('rename-programme|4', 'KIC Raw Materials') && true);
         CG().render();
-        await waitFor(() => /Appliquer le renommage/.test(byId('cg-stbl').textContent), 'renommage posé au brouillon');
+        await waitFor(() => /Appliquer maintenant/.test(byId('cg-stbl').textContent), 'renommage posé au brouillon');
         problems.push(...overflowing('renommage posé'));
         assertDeepEqual(problems, [], 'rien ne déborde à 1100 px');
         unloadPage();
@@ -2052,13 +2053,13 @@
       assertTrue(structure.includes('Titre complet · N° OPE'), 'Structure, côté export : « Titre complet · N° OPE »');
       assertDeepEqual(structure.filter(bareProject), [], 'Structure : aucun en-tête « Projet » nu');
       const head = Array.from(byId('cg-stbl').querySelectorAll('table.cg-split thead th')).find(th => /Titre complet/.test(th.textContent));
-      assertIncludes(head.getAttribute('title'), 'export', 'l\'infobulle dit d\'où vient le titre complet');
+      assertIncludes(head.getAttribute('title'), 'UB Invest', 'l\'infobulle dit d\'où vient le titre complet');
       assertIncludes(byId('cg-search').getAttribute('title'), 'Acronyme');
       assertIncludes(byId('cg-search').getAttribute('title'), 'titre complet');
       const extra = byId('cg-root').querySelector('table.cg-extra');
       assertTrue(!!extra, 'garde-fou : la section « Seulement dans le Dashboard » est à l\'écran');
       assertDeepEqual(heads(extra).filter(bareProject), [], 'Seulement dans le Dashboard : aucun en-tête « Projet » nu');
-      assertTrue(heads(extra).includes('Acronyme (Dashboard)'), 'Seulement dans le Dashboard : « Acronyme (Dashboard) »');
+      assertTrue(heads(extra).includes('Acronyme (Grist)'), 'Seulement dans le Dashboard : « Acronyme (Grist) »');
       unloadPage();
     });
 
@@ -2100,8 +2101,8 @@
         problems.push(...colourOffenders(byId('cg-root')).map(item => 'Structure · ' + item));
         // Les états qui ne se voient que sur action : un clic sur « Totaux d'UB Invest » ouvre la fenêtre de saisie.
         const ub = byId('cg-root').querySelector('.cg-ubbtn');
-        assertTrue(!!byId('cg-stbl').querySelector('.cg-pill.is-w') && !!byId('cg-stbl').querySelector('.cg-fx.is-choice') && !!byId('cg-stbl').querySelector('.cg-gl.is-bad'), 'garde-fou : la page montre bien des écarts (orange)');
-        assertTrue(!!byId('cg-stbl').querySelector('.cg-fx.is-auto'), 'garde-fou : un correctif automatique (bleu) est à l\'écran');
+        assertTrue(!!byId('cg-stbl').querySelector('.cg-pill.is-w') && !!byId('cg-stbl').querySelector('[data-cg-fix]') && !!byId('cg-stbl').querySelector('.cg-gl.is-bad'), 'garde-fou : la page montre bien des écarts (orange)');
+        assertTrue(!!byId('cg-stbl').querySelector('[data-cg-write], [data-cg-blocked]'), 'garde-fou : un correctif réglé par « Écrire » (bouton qui ouvre la fenêtre) est à l\'écran');
         assertDeepEqual(problems, [], 'hors code couleur');
         unloadPage();
         const sheet = (await (await fetch('../css/controle-gestion.css', { cache: 'no-store' })).text()).replace(/\/\*[\s\S]*?\*\//g, ''); // sans les commentaires
@@ -2134,7 +2135,7 @@
         toStructure();
         const button = pgOf('KIC Raw Materials').querySelector('button.cg-act');
         button.style.maxWidth = '80px'; button.style.overflow = 'hidden'; button.style.display = 'inline-block'; button.style.whiteSpace = 'nowrap';
-        assertTrue(overflowing('forcé').some(line => /texte coupé/.test(line) && /Renommer en/.test(line)), 'le bouton coupé est signalé');
+        assertTrue(overflowing('forcé').some(line => /texte coupé/.test(line) && /Prendre UB Invest/.test(line)), 'le bouton coupé est signalé');
         unloadPage();
       });
     });
@@ -2569,7 +2570,7 @@
           writeFromBar();
           await waitFor(() => !!stripOf(), 'retour de l\'écriture');
           await waitFor(() => refreshed > 0, 'relecture des tables de Grist', 6000);
-          await waitFor(() => !byId('cg-stbl').querySelector('.cg-pill.is-b') || !/Absent du Dashboard/.test(byId('cg-stbl').textContent), 'comparaison recalculée', 4000);
+          await waitFor(() => !byId('cg-stbl').querySelector('.cg-pill.is-b') || !/Absent de Grist/.test(byId('cg-stbl').textContent), 'comparaison recalculée', 4000);
         } finally { W.readLocalDraft = realLocal; window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); window.removeEventListener('tables-refreshed', count); }
         const model = CG().state.sLast, after = gapsOf(model);
         assertIncludes(norm(stripOf().textContent), '5 projets écrits');
@@ -2588,7 +2589,7 @@
         // Ce que l'écran montre : côté Dashboard (projet retrouvé, attribué) et côté UB Invest, ligne du projet comme ligne du programme.
         const table = byId('cg-stbl');
         if (srow('projet beta').getAttribute('aria-expanded') !== 'true') click(srow('projet beta'));
-        assertDeepEqual(Array.from(table.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)), ['Retirer IdEx'], 'un seul bouton à l\'écran : le bailleur en trop');
+        assertDeepEqual(Array.from(table.querySelectorAll('[data-cg-fix]')).map(button => norm(button.textContent)), ['Prendre UB Invest : retirer IdEx'], 'un seul bouton à l\'écran : le bailleur en trop');
         // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : un bouton le retire (le widget ne le retire jamais sans qu'on le demande).
         assertDeepEqual(Array.from(table.querySelectorAll('.cg-pill.is-w, .cg-pill.is-b')).map(item => [item.closest('tr').getAttribute('data-cg-srow'), norm(item.textContent)]), [['projet beta', '1 en trop']], 'aucune pastille d\'écart ni d\'absence, sauf le bailleur en trop de Beta');
         assertEqual(table.querySelectorAll('.cg-todo').length, 0, 'aucun triangle « à régler dans l\'import »');
@@ -2750,9 +2751,9 @@
       await loadPage();
       toStructureOpen();
       const row = byId('cg-stbl').querySelector('[data-cg-srow="projet epsilon"]');
-      assertIncludes(norm(row.textContent), 'Absent du Dashboard');
+      assertIncludes(norm(row.textContent), 'Absent de Grist');
       click(row);
-      assertIncludes(norm(byId('cg-stbl').querySelector('tr.cg-sw[data-cg-sd="projet epsilon"]').textContent), 'Projet absent du Dashboard');
+      assertIncludes(norm(byId('cg-stbl').querySelector('tr.cg-sw[data-cg-sd="projet epsilon"]').textContent), 'Projet absent de Grist');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet epsilon"]').querySelector('[data-cg-project]'), null, 'pas de projet à ouvrir');
       const opeRow = byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="projet epsilon"] tr.cg-sd')[0];
       assertIncludes(norm(opeRow.querySelector('.cg-rc').textContent), 'OPE-NEW', 'le financement d\'UB Invest est là, à droite');
@@ -2809,7 +2810,7 @@
       unloadPage();
       await loadPage({ Import_Financements: [] });
       toStructureOpen();
-      assertIncludes(norm(byId('cg-root').textContent), 'Aucun export UB Invest dans Grist');
+      assertIncludes(norm(byId('cg-root').textContent), 'Aucun fichier d\'UB Invest dans Grist');
       assertEqual(byId('cg-stbl'), null);
       unloadPage();
     });
@@ -2892,7 +2893,7 @@
         assertEqual(got.project, '≈', 'un signe gris, pas ✓ ni ≠'); assertTrue(/is-mute/.test(got.projectTone) && !/is-ok|is-warn/.test(got.projectTone), got.projectTone);
         assertTrue(got.pills.includes('Nom coupé'), 'la pastille le dit : ' + got.pills.join(' | '));
         assertTrue(!got.pills.some(text => /Acronyme/.test(text)), 'jamais « Acronyme différent » : ' + got.pills.join(' | '));
-        assertTrue(Array.from(byId('cg-stbl').querySelectorAll('[data-cg-fix]')).some(item => /Rétablir le nom complet/.test(norm(item.textContent))), 'le nom complet est à rétablir en un clic');
+        assertTrue(Array.from(byId('cg-stbl').querySelectorAll('[data-cg-fix]')).some(item => /Prendre UB Invest/.test(norm(item.textContent))), 'le nom complet est à rétablir en un clic');
         assertEqual(String(sCount('valeurs')), '0', 'pas compté dans « Acronyme ou montant différent »');
         unloadPage();
       });
@@ -2920,7 +2921,7 @@
         click(rows[0]);
         const detail = norm(byId('cg-stbl').textContent);
         assertIncludes(detail, 'Acronyme identique, à distinguer');
-        assertIncludes(detail, 'Acronyme : « 2025_SCIENCE DE LEDUCATION ET FORMATION_DIPLOMES »', 'le bouton propose l\'acronyme du dossier');
+        assertIncludes(detail, 'Prendre UB Invest : 2025_SCIENCE DE LEDUCATION ET FORMATION_DIP…', 'le bouton propose l\'acronyme du dossier, avec son côté');
         assertEqual(String(sCount('valeurs')), '3', 'la puce compte les trois');
         unloadPage();
       });
@@ -2953,7 +2954,7 @@
         assertTrue(!!detail, 'détail déplié');
         const gap = Array.from(detail.querySelectorAll('.cg-gap')).find(item => /Doublon/.test(item.textContent));
         assertTrue(!!gap, 'une ligne « Doublon » dans les écarts : ' + norm(detail.textContent));
-        assertTrue(norm(gap.textContent).includes('Choix à faire') && !!gap.querySelector('[data-dup-open]'), 'son correctif : « Fusionner… » sur place');
+        assertTrue(!/Choix à faire/.test(norm(gap.textContent)) && !!gap.querySelector('[data-dup-open]'), 'son correctif : « Fusionner… » sur place, sans pastille « Choix à faire »');
         click(gap.querySelector('[data-dup-open]'));
         await waitFor(() => !!document.querySelector('#dup-layer .dup-dlg'), 'fenêtre de fusion');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -2978,7 +2979,7 @@
       const node = alpha(withAcronym());
       assertTrue(!!node.nameGap && node.keptName === '', 'un écart, rien de gardé');
       const fix = node.fixes.find(item => item.gap === 'nom');
-      assertDeepEqual(fix.acts.map(act => act.label), [`Acronyme : « ${KEPT_EXPORT} »`, `Garder « ${GIST} »`]);
+      assertDeepEqual(fix.acts.map(act => act.label), [`Prendre UB Invest : ${KEPT_EXPORT}`, `Garder Grist : ${GIST}`]);
       const keep = fix.acts[1];
       assertDeepEqual([keep.immediate, keep.now, keep.kind, keep.projectId, keep.exportName], [true, 'keep', 'proj', 1, KEPT_EXPORT]);
       assertDeepEqual([keep.change.type, keep.change.id, keep.change.value], ['edit', 'alias|proj|projet alpha intitule complet ub invest', '1']);
@@ -3033,7 +3034,7 @@
 
     describe('page', function () {
       const CAPTION = () => { const row = byId('cg-stbl').querySelector(`[data-cg-srow="${KEPT_EXPORT.toLowerCase().replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim()}"]`) || Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).find(item => /Chargés de projets/.test(item.textContent)); return row; };
-      const keepButtons = () => Array.from(byId('cg-root').querySelectorAll('[data-cg-fix]')).filter(button => /^Garder «/.test(norm(button.textContent))); // « Garder « acronyme » » ; « Garder celui de Grist » règle un autre écart (le titre complet)
+      const keepButtons = () => Array.from(byId('cg-root').querySelectorAll('[data-cg-fix]')).filter(button => /^Garder Grist/.test(norm(button.textContent)) && /Acronyme/.test(norm((button.closest('.cg-gap') || button).textContent))); // « Garder Grist : acronyme » sur la ligne de l'écart d'acronyme (« Garder Grist : titre » règle un autre écart)
       it('le nom d\'UB Invest apparaît en petit, en gris, sous le nom de Grist d\'un acronyme gardé (jamais de pastille ni d\'orange) ; la ligne ne grandit pas pour les autres projets', async function () {
         await loadPage(tablesOf(KEPT_EXPORT), { schema: true });
         toStructureOpen();

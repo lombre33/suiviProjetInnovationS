@@ -64,11 +64,11 @@
   const colsHtml = (labels, cls) => `<div class="ih-ra-cols ${cls || ''}">${labels.map(([text, mod]) => `<span class="${mod}">${esc(text)}</span>`).join('')}</div>`;
   function lineHtml(row, info, line) {
     const key = esc(row.key);
-    const first = line.role === 'chief' ? `<input type="radio" checked disabled name="ih-ra-chief-${key}" aria-label="Chef de file : ${esc(line.name)}" title="Chef de file : la ligne qui porte le projet de l'export">`
+    const first = line.role === 'chief' ? `<input type="radio" checked disabled name="ih-ra-chief-${key}" aria-label="Chef de file : ${esc(line.name)}" title="Chef de file : la ligne qui porte le projet d'UB Invest">`
       : (line.role === 'attached' || line.role === 'toAttach' || line.role === 'qualify') ? `<input type="radio" name="ih-ra-chief-${key}" data-ih-ra-chief="${key}|${line.id}" aria-label="Prendre « ${esc(line.name)} » comme chef de file" title="Prendre cette ligne comme chef de file du projet">`
         : '<span></span>';
     let state$ = '', cls = '';
-    if (line.role === 'chief') state$ = '<span class="ih-ra-chip is-acc">chef de file · porte l\'export</span>';
+    if (line.role === 'chief') state$ = '<span class="ih-ra-chip is-acc">chef de file · porte le dossier</span>';
     else if (line.role === 'attached') state$ = `<span class="ih-ra-chip is-ok">✓ déjà rattachée${line.parentId && line.parentId !== info.chiefId && line.parentName ? ' à ' + esc(short(line.parentName)) : ''}</span>`;
     else if (line.role === 'above') state$ = '<span class="ih-ra-chip">projet parent du chef de file</span>';
     else if (line.role === 'elsewhere') state$ = `<span class="ih-ra-chip is-warn" title="Cette ligne est déjà rattachée à un autre projet : rien n'est proposé.">rattachée ailleurs${line.parentName ? ' : ' + esc(short(line.parentName)) : ''}</span>`;
@@ -95,7 +95,7 @@
     if (!info || !isOpen(row)) return '';
     const key = esc(row.key), left = info.lines.filter(line => line.role === 'toAttach' && !line.blocked);
     const all = left.length > 1 ? `<button type="button" class="ih-ra-all" data-ih-ra-all="${key}">${left.every(line => line.checked) ? 'Tout décocher' : 'Tout cocher'}</button>` : '';
-    return `<tr class="ih-tr ih-ra-tr" data-ih-ra="${key}"><td class="s1 ih-ra-gutter"></td><td colspan="${colspan}" class="ih-ra-wrap"><div class="ih-ra-block"><div class="ih-ra-head"><b>Dans Grist · ${plural(info.lines.length, 'ligne', 'lignes')}</b><span class="ih-ra-why">La ligne qui porte le projet de l'export est le chef de file ; les autres lignes qui ont ses N° OPE lui sont rattachées (Projet parent). Rien n'est écrit avant « Écrire ».</span>${all}</div>${colsHtml([['', 'ih-ra-c-first'], [nameLabel(), ''], ['Type', 'ih-ra-c-type'], ['Rattachement', ''], ['OPE', 'ih-ra-c-opes']])}${info.lines.map(line => lineHtml(row, info, line)).join('')}</div></td></tr>`;
+    return `<tr class="ih-tr ih-ra-tr" data-ih-ra="${key}"><td class="s1 ih-ra-gutter"></td><td colspan="${colspan}" class="ih-ra-wrap"><div class="ih-ra-block"><div class="ih-ra-head"><b>Dans Grist · ${plural(info.lines.length, 'ligne', 'lignes')}</b><span class="ih-ra-why">La ligne qui porte le projet d'UB Invest est le chef de file ; les autres lignes qui ont ses N° OPE lui sont rattachées (Projet parent). Rien n'est écrit avant « Écrire ».</span>${all}</div>${colsHtml([['', 'ih-ra-c-first'], [nameLabel(), ''], ['Type', 'ih-ra-c-type'], ['Rattachement', ''], ['OPE', 'ih-ra-c-opes']])}${info.lines.map(line => lineHtml(row, info, line)).join('')}</div></td></tr>`;
   }
 
   // « Sans dossier » : sous le tableau, les lignes de Grist que l'export ne cite pas et que rien ne rattache (poste, réattribution, prolongation sans OPE ni parent). Une liste de recherche par ligne : le dossier.
@@ -129,7 +129,7 @@
     if (!orphansShown()) return '';
     const info = orphanInfo(), main = matching(info.main), more = matching(info.more), open = orphansOpen();
     if (!main.length && !more.length) return '';
-    const title = info.main.length ? `<b>${plural(main.length, 'ligne que l\'export ne cite pas', 'lignes que l\'export ne cite pas')}</b>` : '<b>Aucun poste ni réattribution sans dossier</b>';
+    const title = info.main.length ? `<b>${plural(main.length, 'ligne qu\'UB Invest ne cite pas', 'lignes qu\'UB Invest ne cite pas')}</b>` : '<b>Aucun poste ni réattribution sans dossier</b>';
     const head = `<button type="button" class="ih-ra-orph-head" data-ih-ra-orph-toggle aria-expanded="${open}"><span class="ih-ra-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-ra-chip">Sans dossier</span> ${title}${info.pending ? ` <span class="ih-ra-chip is-acc">${plural(info.pending, 'rattachement à écrire', 'rattachements à écrire')}</span>` : ''}</button>`;
     let body = '';
     if (open) {
