@@ -197,12 +197,13 @@
   // on le relit ici (Import_Financements, dernières versions) pour dire QUI a attribué quoi. Le consommé (AE, CP) vaut pour toute l'OPE et ne se répartit pas par financeur : les pourcentages
   // restent ceux de l'OPE entière.
   // lines : lignes d'export (N_OPE, Financeur, Montant_attribue, Attribue_2022…2026) ; renvoie Map(code OPE normalisé → [{ name, inn, att, years }]), InnovationS d'abord puis par montant.
+  const NO_FINANCEUR = 'Financeur non précisé'; // nom donné à une ligne d'export sans financeur : ce n'est PAS un autre financeur, juste un financeur inconnu
   function financeurSplit(lines) {
     const byOpe = new Map();
     (lines || []).forEach(line => {
       const key = opeKey(line.N_OPE);
       if (!key) return;
-      const name = text(line.Financeur) || 'Financeur non précisé';
+      const name = text(line.Financeur) || NO_FINANCEUR;
       const group = byOpe.get(key) || new Map();
       const item = group.get(fold(name)) || { name, inn: !!text(line.Financeur) && bailleurClass(name) === 'inn', att: 0, years: {} };
       item.att += num(line.Montant_attribue);
@@ -230,6 +231,24 @@
     }));
     const list = Array.from(merged.values()).filter(item => item.att > 0 || OPE_YEARS.some(year => item.years[year] > 0));
     return list.length > 1 ? list.sort((a, b) => (a.inn === b.inn ? b.att - a.att : (a.inn ? -1 : 1))) : [];
+  }
+  // Bailleur RÉEL d'une OPE d'après l'export d'UB Invest (Antoine, 08/12/2026 : « avec le filtre InnovationS, ça ne devrait même pas apparaître » : OPE-2021-0730 est financée par le MESRI, OPE-2021-0430 par l'IDEX).
+  // Une ligne OPE dont le bailleur n'est pas noté (l'import n'a pas pu le noter : financeur absent de Grands programmes, ou ligne jamais réécrite) valait « InnovationS » par défaut ; or l'export, déjà dans Grist, dit
+  // qui finance. Même règle que `bailleurFromLines` : InnovationS dès qu'il fait partie des financeurs, sinon le plus gros. Une ligne d'export sans financeur ne dit rien (jamais « un autre financeur »), une OPE absente de
+  // l'export non plus : '' = on ne sait pas (le repli reste le projet, puis InnovationS).
+  // split : `financeurSplit` ; keys : N° OPE normalisés (les lignes OPE d'un même rang de projet).
+  function bailleurFromExport(split, keys) {
+    if (!(split instanceof Map)) return '';
+    const merged = new Map();
+    Array.from(new Set((keys || []).filter(Boolean))).forEach(key => (split.get(key) || []).forEach(item => {
+      if (item.name === NO_FINANCEUR) return;
+      const mine = merged.get(fold(item.name)) || { name: item.name, inn: item.inn, att: 0 };
+      mine.att += item.att;
+      merged.set(fold(item.name), mine);
+    }));
+    const list = Array.from(merged.values());
+    if (!list.length) return '';
+    return (list.find(item => item.inn) || list.sort((a, b) => b.att - a.att || a.name.localeCompare(b.name, 'fr'))[0]).name;
   }
   // Décisions d'UB Invest d'une OPE (Antoine, 04/12/2026 : « OPE-2024-0020 a deux lignes sur UB Invest (2023 et 2026, une réattribution) ; sur mon Dashboard j'ai la somme fusionnée des deux et pas de tag »).
   // La ligne OPE additionne toutes les décisions : l'export réunit les décisions d'une ligne de financement en une seule (N° décision et Montant attribué), et garde le détail dans sa colonne
@@ -330,7 +349,8 @@
       const lines = ids.map(id => ligneById.get(id)).filter(Boolean);
       return {
         rank, ligneIds: ids, att, attMasse, budget: BUDGET_YEARS.reduce((sum, year) => sum + rankAmount(row, year, rank, opes), 0),
-        bailleur: bailleurFromLines(lines) || bailleurLabel(read ? read.bailleur : ''),
+        // Le financeur : celui noté sur la ligne OPE ; à défaut (buildDataset, plus bas) celui de l'export d'UB Invest ; à défaut celui du projet, puis InnovationS.
+        bailleur: bailleurFromLines(lines) || bailleurLabel(read ? read.bailleur : ''), bailleurFrom: bailleurFromLines(lines) ? 'ligne' : 'projet',
         lines: lines.map(lineInfo),
         cons: null, keys: new Set(), expenses: []
       };
@@ -518,6 +538,10 @@
     resolveOpeAmounts(projects, opeOwner);
     projects.forEach(project => project.opes.forEach(entry => {
       entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key));
+      if (entry.bailleurFrom === 'projet') { // bailleur non noté sur la ligne OPE : l'export d'UB Invest dit qui finance (jamais InnovationS « par défaut » quand on sait que c'est le MESRI)
+        const real = bailleurFromExport(financeurs, entry.lines.map(line => line.key));
+        if (real) { entry.bailleur = real; entry.bailleurFrom = 'export'; }
+      }
       entry.decisions = entry.shared ? [] : decisionsOfOpe(decisions, entry.lines.map(line => line.key)); // une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué
       entry.exportDates = datesOfOpe(opeDates, entry.lines.map(line => line.key)); // les dates sont celles de l'OPE : elles se lisent aussi sur le projet qui la partage
     }));
@@ -970,7 +994,7 @@
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
+    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);
