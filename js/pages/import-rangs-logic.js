@@ -110,7 +110,7 @@
     if (moves.length) kinds.push('hole');
     const notes = [];
     // « Installée chez » : la ligne créée garde la structure de l'export ; quand elle diffère de celle que l'OPE temporaire annonçait, le changement est dit (bleu dans le volet).
-    pairs.forEach(pair => notes.push({ kind: 'blank', opes: [opeOf(pair.ope)], text: `en OPE ${pair.from}, l'OPE ${pair.rank} n'a pas de N° OPE (${opeLabel(pair.blank)})`, action: `passe en OPE ${pair.rank}`,
+    pairs.forEach(pair => notes.push({ kind: 'blank', opes: [opeOf(pair.ope)], text: `en OPE ${pair.from}, l'OPE ${pair.rank} n'a pas de N° OPE`, action: `passe en OPE ${pair.rank}`,
       change: pair.was && pair.now && pair.was !== pair.now ? { label: 'Installée chez', before: pair.was, after: pair.now } : null }));
     removed.forEach(item => notes.push({ kind: 'dup', opes: [item.ope], text: item.first === item.rank ? `deux fois en OPE ${item.rank}` : `en OPE ${item.first} et OPE ${item.rank}`, action: `retirée de l'OPE ${item.rank}` }));
     moves.forEach(move => notes.push({ kind: 'hole', opes: move.opes, text: `en OPE ${move.from}, OPE ${move.to} vide`, action: `passe en OPE ${move.to}` }));
