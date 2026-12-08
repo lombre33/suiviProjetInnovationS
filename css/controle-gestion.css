@@ -214,6 +214,9 @@ small.cg-miss { display:block; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
 .cg-act:disabled { opacity:.6; cursor:default; }
+.cg-act.is-warn { border-color:var(--warning); background:var(--warning-soft); color:var(--warning); } /* correctif qui ne s'écrit pas : orange = souci, le bouton règle ce qui bloque */
+.cg-act.is-warn:hover { background:var(--surface); }
+.cg-bwhy { font-size:13px; font-weight:600; color:var(--warning); } /* la raison du blocage, dite en toutes lettres à côté de son bouton */
 .cg-act + .cg-link { margin-left:8px; } /* « Pas un doublon » à côté de « Fusionner… » */
 .cg-impbar { display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; min-height:40px; padding:8px 0; }
 .cg-impbar h4 { margin:0; font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); }
