@@ -225,9 +225,14 @@
     return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(order)]));
   }
   // Lignes de l'export UB Invest qui comptent : les envois valides (ni refusés, ni annulés, ni essais), dernière version de chaque ligne — mêmes règles que la page d'import.
-  function exportLines(rows, lots) {
+  function exportLinesRaw(rows, lots) {
     const active = global.ImportLotsLogic ? global.ImportLotsLogic.activeRows(rows || [], lots || []) : (rows || []);
     return global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.latestVersions(active).lines : active;
+  }
+  // Les mêmes lignes, lues selon le réglage « Montants négatifs » (NegativeAmounts : un montant négatif y vaut 0 tant qu'il n'est pas « inclus »). Toute page qui additionne l'export passe par ici.
+  function exportLines(rows, lots) {
+    const lines = exportLinesRaw(rows, lots);
+    return global.NegativeAmounts ? global.NegativeAmounts.apply('export', lines) : lines;
   }
   // Les financeurs d'une OPE de projet (ses lignes OPE) : fusionnés par nom ; vide quand un seul financeur apporte de l'argent (rien à signaler).
   function financeursOfOpe(split, keys) {
@@ -744,7 +749,8 @@
     add('sans-numero', 'sans N° OPE (aucun montant)', latest.ignored);
     add('ancienne', 'remplacées par une version plus récente', active.length - latest.ignored - latest.lines.length);
     const times = Array.from(K.lotGroups(active).values()).map(group => group.time).filter(Boolean);
-    return { total: all.length, read: latest.lines.length, date: times.length ? Math.max(...times) : 0, amount: Math.round(latest.lines.reduce((sum, line) => sum + num(line.Montant_attribue), 0) * 100) / 100, skipped };
+    const counted = global.NegativeAmounts ? global.NegativeAmounts.apply('export', latest.lines) : latest.lines; // le total du panneau lit les montants comme le reste (négatifs écartés par défaut)
+    return { total: all.length, read: latest.lines.length, date: times.length ? Math.max(...times) : 0, amount: Math.round(counted.reduce((sum, line) => sum + num(line.Montant_attribue), 0) * 100) / 100, skipped };
   }
 
   // --- Filtres et calcul --------------------------------------------------------------------------
@@ -1036,7 +1042,7 @@
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, scopeOf, financeurScope, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
+    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, financeurSplit, financeursOfOpe, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

@@ -30,11 +30,13 @@
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const cell = value => (value === null || value === undefined ? '<span class="cg-none">—</span>' : esc(plain(value)));
 
+  // Montants négatifs (filtre macro des pages Finance, 08/12/2026) : lignes OPE et dépenses se lisent par NegativeAmounts, comme le Dashboard (le financeur et l'export viennent de P.state, déjà lus).
+  const negatives = (source, rows) => (global.NegativeAmounts ? global.NegativeAmounts.apply(source, rows) : rows);
   function buildModel() {
     const P = global.DashboardPage;
     if (!P || !C) return null;
     return C.compute({
-      dataset: P.getDataset(), lignes: table('Lignes_OPE'), grands: P.state.grands, depenses: P.state.expenses, financeurs: P.state.financeurs,
+      dataset: P.getDataset(), lignes: negatives('lignes', table('Lignes_OPE')), grands: P.state.grands, depenses: negatives('depenses', P.state.expenses), financeurs: P.state.financeurs,
       bailleur: { innovations: P.state.innovations !== false, idex: !!P.state.idex }
     });
   }
@@ -210,7 +212,8 @@
   }
   function capRightHtml() {
     const lots = global.DashboardPage && global.DashboardPage.state ? global.DashboardPage.state.importLots : null, day = frDate(C.lastImportDate(lots));
-    return `${day ? `<span class="cg-cn" title="Date des dernières données UB Invest chargées dans l'import">Données UB Invest au ${esc(day)}</span>` : ''}${ubButtonHtml()}`;
+    const negatifs = global.SubNav && typeof global.SubNav.negHtml === 'function' ? global.SubNav.negHtml() : ''; // la barre de cette page cache le sous-header : la puce « Montants négatifs » est ici
+    return `${negatifs}${day ? `<span class="cg-cn" title="Date des dernières données UB Invest chargées dans l'import">Données UB Invest au ${esc(day)}</span>` : ''}${ubButtonHtml()}`;
   }
   function renderTable() {
     const m = state.model, host = $('cg-tbl');
@@ -1116,5 +1119,6 @@
 
   // Le financeur du sous-header a changé : le tableau (Montants) et la structure se recalculent pour le nouveau financeur.
   const onFinanceurChanged = () => { state.structure = null; if (state.model) refresh(); else render(); };
-  global.ControlGestionPage = { open, load, render, refresh, state, resetState, back, onFinanceurChanged };
+  const onNegativesChanged = onFinanceurChanged; // même relecture : le modèle se refait avec les lignes lues par le réglage
+  global.ControlGestionPage = { open, load, render, refresh, state, resetState, back, onFinanceurChanged, onNegativesChanged };
 })(window);

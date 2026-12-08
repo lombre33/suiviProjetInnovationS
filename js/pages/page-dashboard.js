@@ -20,7 +20,7 @@
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   const PREFS_COLUMNS = [
     { id: 'Dash_annees', type: 'Text' }, { id: 'Dash_programmes', type: 'Text' }, { id: 'Dash_statuts', type: 'Text' },
-    { id: 'Dash_recherche', type: 'Text' }, { id: 'Dash_mesure', type: 'Text' }, { id: 'Dash_graphiques', type: 'Text' }, { id: 'Dash_moteur', type: 'Text' }, { id: 'Dash_bailleurs', type: 'Text' }, { id: 'Dash_ub_totaux', type: 'Text' }, { id: 'Dash_regroupement', type: 'Text' }, { id: 'Dash_reattributions', type: 'Text' }, { id: 'Dash_horizon', type: 'Text' }
+    { id: 'Dash_recherche', type: 'Text' }, { id: 'Dash_mesure', type: 'Text' }, { id: 'Dash_graphiques', type: 'Text' }, { id: 'Dash_moteur', type: 'Text' }, { id: 'Dash_bailleurs', type: 'Text' }, { id: 'Dash_negatifs', type: 'Text' }, { id: 'Dash_ub_totaux', type: 'Text' }, { id: 'Dash_regroupement', type: 'Text' }, { id: 'Dash_reattributions', type: 'Text' }, { id: 'Dash_horizon', type: 'Text' }
   ];
   const EXPENSES_TABLE = 'Depenses_OPE';
   // Export FD02 « Consommation détaillée des AE », une ligne par objet de gestion. Code_operation = Lignes_OPE.N_OPE.
@@ -47,7 +47,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), reconMore: new Set(), // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), opeDates: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), opeDates: new Map(), exportRaw: [], importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
     ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
   });
@@ -69,8 +69,11 @@
   const isVisible = () => { const view = $('view-dashboard'); return !!view && !view.classList.contains('hidden'); };
 
   // --- Données ----------------------------------------------------------------------------------------
+  // Montants négatifs (filtre macro, 08/12/2026) : les lignes OPE, les dépenses et l'export se lisent par NegativeAmounts (écartés par défaut), jamais en brut.
+  const NA = global.NegativeAmounts;
+  const negatives = (source, rows) => (NA ? NA.apply(source, rows) : rows);
   function getDataset() {
-    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: state.expenses, grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs, decisions: state.decisions, opeDates: state.opeDates };
+    const source = { projets: table('Projets'), programmes: table('Programmes'), lignes: negatives('lignes', table('Lignes_OPE')), depenses: negatives('depenses', state.expenses), grandsProgrammes: state.grands, refNames: state.refNames, financeurs: state.financeurs, decisions: state.decisions, opeDates: state.opeDates };
     if (datasetCache && Object.keys(source).every(key => datasetCache.source[key] === source[key])) return datasetCache.dataset;
     const dataset = L.buildDataset(source);
     datasetCache = { source, dataset };
@@ -108,7 +111,12 @@
       aux.instanceTypes = (await read('Instances')) || [];
     }
     state.importRows = rows; state.importLots = lots; state.importAux = aux; waitingCache = null;
-    const active = L.exportLines(rows, lots);
+    state.exportRaw = L.exportLinesRaw(rows, lots);
+    deriveExport();
+  }
+  // Ce que le Dashboard tire de l'export, lu selon le réglage « Montants négatifs » (relu quand le réglage change : la même lecture que les lignes OPE et les dépenses).
+  function deriveExport() {
+    const active = negatives('export', state.exportRaw);
     state.financeurs = L.financeurSplit(active);
     state.decisions = L.decisionSplit(active);
     state.opeDates = L.opeDatesSplit(active);
@@ -138,7 +146,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
-      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.importRows = []; state.importAux = {}; waitingCache = null; }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.exportRaw = []; state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -824,6 +832,7 @@
     if (list) list.innerHTML = listHtml(model);
     renderAlerts();
     refreshWaitingMarks();
+    if (global.NegativePanel) global.NegativePanel.refresh(); // la puce « Montants négatifs » suit les données lues
     if (isVisible() && state.expensesState === 'idle') loadExpenses(false);
   }
 
@@ -1217,6 +1226,17 @@
     state.innovations = mode !== 'idex'; state.idex = mode === 'idex' || mode === 'both';
     render(); persist();
   }
+  // Montants négatifs de TOUTES les pages Finance (puce du sous-header, panneau « Montants négatifs ») : le réglage vit dans NegativeAmounts, retenu par personne (Dash_negatifs) ;
+  // un changement relit l'export (financeurs, décisions, dates) et redessine. `negativesReport()` : ce qui est écarté / à part / inclus, table par table, jamais perdu en silence.
+  const negativesMode = () => (NA ? NA.mode() : 'ecartes');
+  function setNegatifs(mode) {
+    if (!NA || !NA.setMode(mode)) return false; // l'abonné de l'init a relu l'export
+    render(); persist();
+    return true;
+  }
+  // `pending` : les dépenses ne sont pas encore lues (la puce ne dit pas « aucun négatif » avant d'avoir regardé).
+  const negativesReport = () => Object.assign(NA ? NA.report({ depenses: state.expenses, lignes: table('Lignes_OPE'), export: state.exportRaw }) : { mode: 'ecartes', count: 0, total: 0, bySource: [], list: [] }, { pending: state.expensesState !== 'ready' && state.expensesState !== 'error' });
+  if (NA) NA.onChange(() => { deriveExport(); });
   // Totaux d'UB Invest saisis dans le contrôle de gestion : { inn: { année: montant }, idex: { … } }, un montant null efface l'année. Rien n'est redessiné ici.
   const getUbTotals = () => state.ubTotals;
   function setUbTotal(who, year, value) {
@@ -1257,6 +1277,7 @@
     state.engine = text(row.Dash_moteur) === 'maison' ? 'maison' : 'bi'; // Grist-BI par défaut ; seul « maison » est retenu
     const bailleurs = text(row.Dash_bailleurs); // vide = InnovationS seul ; « idex » = Idex seul ; « les-deux » = les deux
     state.innovations = bailleurs !== 'idex'; state.idex = bailleurs === 'idex' || bailleurs === 'les-deux';
+    if (NA) NA.setMode(NA.fromPref(row.Dash_negatifs)); // montants négatifs : écartés par défaut (le réglage relit l'export par l'abonné de l'init)
     state.groupBy = text(row.Dash_regroupement) === 'programme' ? 'programme' : 'axe'; // axe › action › projet par défaut
     state.reattrib = text(row.Dash_reattributions) === 'flat' ? 'flat' : 'group';  // réattributions sous leur projet par défaut
     state.alertsHorizon = [3, 12].includes(Number(text(row.Dash_horizon))) ? Number(text(row.Dash_horizon)) : 6; // échéances : 6 mois par défaut
@@ -1288,6 +1309,7 @@
       Dash_annees: Array.isArray(state.years) ? encodeList(state.years.map(String)) : '', Dash_programmes: encodeList(state.programmes), Dash_statuts: encodeList(state.statuts),
       Dash_recherche: state.search, Dash_mesure: state.measure, Dash_graphiques: state.charts ? '1' : '', Dash_moteur: state.engine === 'maison' ? 'maison' : '',
       Dash_bailleurs: state.idex ? (state.innovations !== false ? 'les-deux' : 'idex') : '',
+      Dash_negatifs: NA ? NA.toPref(NA.mode()) : '',
       Dash_regroupement: state.groupBy === 'programme' ? 'programme' : '', Dash_reattributions: state.reattrib === 'flat' ? 'flat' : '',
       Dash_horizon: state.alertsHorizon === 6 ? '' : String(state.alertsHorizon),
       Dash_ub_totaux: global.ControlGestionLogic && global.ControlGestionLogic.hasUbTotals(state.ubTotals) ? JSON.stringify(state.ubTotals) : ''
@@ -1376,6 +1398,6 @@
 
   global.renderDashboard = render;
   global.loadDashboardUserPreferences = loadDashboardUserPreferences;
-  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, getUbTotals, setUbTotal, todoMarkHtml, importInputs, reloadImportData, openImportOn, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
+  global.DashboardPage = { state, render, loadExpenses, resetState, getDataset, bailleurMode, setBailleurs, negativesMode, setNegatifs, negativesReport, getUbTotals, setUbTotal, todoMarkHtml, importInputs, reloadImportData, openImportOn, getModel: () => model, resetPrefsRow: () => { prefsRowId = null; }, EXPENSES_TABLE, EXPENSES_COLUMNS, savePreferences };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })(window);

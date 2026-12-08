@@ -46,7 +46,7 @@
   const eur = value => (global.DashboardLogic ? DashboardLogic.eur(value) : `${Math.round(Number(value) || 0)} €`);
   const icon = (path, size, style) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${style ? ` style="${style}"` : ''}><path d="${path}"></path></svg>`;
   const freshState = () => ({
-    status: 'idle', error: '', model: null, exportDates: null, exportKeys: null, exportFinanceurs: null, depenses: [], grands: [], filter: '', search: '',
+    status: 'idle', error: '', model: null, exportDates: null, exportKeys: null, exportFinanceurs: null, exportRaw: null, depenses: [], grands: [], filter: '', search: '',
     progSort: '', progOff: [], // tri du Programme ('', 'asc', 'desc') et programmes masqués par l'entonnoir ('' = lignes sans programme)
     emptyMode: false, // le filtre « Lignes vides » (les lignes sans N° OPE ni usage), à part des types
     sel: new Map(), // cases cochées ou décochées à la main : id → booléen (sans entrée : coché quand le type deviné est sûr)
@@ -59,10 +59,12 @@
   let targetsCache = new Map();
 
   // --- Modèle ------------------------------------------------------------------------------------------------------
+  // Montants négatifs (filtre macro des pages Finance, 08/12/2026) : les lignes OPE, les dépenses et l'export se lisent par NegativeAmounts, jamais en brut.
+  const negatives = (source, rows) => (global.NegativeAmounts ? global.NegativeAmounts.apply(source, rows) : rows);
   function recompute() {
     const L = global.OpeTypesLogic;
     state.model = L.compute({
-      lignes: table('Lignes_OPE'), projets: table('Projets'), structures: table('Structures'), depenses: state.depenses, exportDates: state.exportDates,
+      lignes: negatives('lignes', table('Lignes_OPE')), projets: table('Projets'), structures: table('Structures'), depenses: negatives('depenses', state.depenses), exportDates: state.exportDates,
       programmes: table('Programmes'), grandsProgrammes: state.grands, exportKeys: state.exportKeys, exportFinanceurs: state.exportFinanceurs
     });
     targetsCache = new Map();
@@ -210,8 +212,8 @@
   }
   function amountsPanel(row) {
     const D = global.DashboardLogic, over = D.exceeds(row.cp, row.att);
-    const ligne = table('Lignes_OPE').find(item => Number(item.id) === row.id) || {};
-    const data = global.OpeTypesLogic.yearsOf({ ligne, created: row.created, depenses: state.depenses });
+    const ligne = negatives('lignes', table('Lignes_OPE')).find(item => Number(item.id) === row.id) || {}; // le tableau par année lit les montants comme la liste (négatifs selon le réglage)
+    const data = global.OpeTypesLogic.yearsOf({ ligne, created: row.created, depenses: negatives('depenses', state.depenses) });
     const line = item => `<tr><td>${esc(String(item.year))}</td>${yearCell(item.att)}${yearCell(item.cp)}${yearCell(item.ae)}${yearCell(item.dispo, item.dispo.over)}</tr>`;
     const rest = data.rest ? `<tr><td><span class="opg-yl" title="${esc(data.rest.why)}">Non réparti</span></td>${yearCell(data.rest.att)}${yearCell(data.rest.cp)}${yearCell(data.rest.ae)}${yearCell(data.rest.dispo)}</tr>` : '';
     const total = data.total;
@@ -542,17 +544,23 @@
   // L'export UB Invest : les dates « Début / Fin » (complément : ouverture et fin de l'OPE quand la ligne ne les porte pas encore) et les N° OPE qu'il contient (une ligne qui y figure ne se
   // supprime pas d'ici). Lecture seule, au mieux.
   async function loadExportDates() {
-    state.exportDates = null; state.exportKeys = null; state.exportFinanceurs = null;
+    state.exportDates = null; state.exportKeys = null; state.exportFinanceurs = null; state.exportRaw = null;
     try {
       ['Import_Financements', 'Import_Lots'].forEach(name => CoreGrist.invalidateTable && CoreGrist.invalidateTable(name));
       const rows = (await CoreGrist.getTable('Import_Financements').catch(() => [])) || [];
       if (!rows.length) return;
       const lots = (await CoreGrist.getTable('Import_Lots').catch(() => [])) || [];
-      const lines = DashboardLogic.exportLines(rows, lots);
-      state.exportKeys = new Set(lines.map(line => DashboardLogic.opeKey(line.N_OPE)).filter(Boolean));
-      state.exportDates = DashboardLogic.opeDatesSplit(lines);
-      state.exportFinanceurs = DashboardLogic.financeurSplit(lines);
+      state.exportRaw = DashboardLogic.exportLinesRaw(rows, lots);
+      deriveExport();
     } catch (err) { state.exportDates = null; }
+  }
+  // Ce que la page tire des lignes d'export, lues selon le réglage « Montants négatifs » (relu quand le réglage change).
+  function deriveExport() {
+    if (!Array.isArray(state.exportRaw)) return;
+    const lines = negatives('export', state.exportRaw);
+    state.exportKeys = new Set(lines.map(line => DashboardLogic.opeKey(line.N_OPE)).filter(Boolean));
+    state.exportDates = DashboardLogic.opeDatesSplit(lines);
+    state.exportFinanceurs = DashboardLogic.financeurSplit(lines);
   }
   // Les dépenses détaillées (Depenses_OPE, import BO) : repérer les OPE de personnel (M30) et refuser de supprimer une ligne qui en porte. Lecture seule, au mieux : illisible ou vide = pas d'indice.
   async function loadDepenses() {
@@ -695,5 +703,5 @@
   global.addEventListener('project-created', () => setTimeout(refreshIfShown, 900));
   global.addEventListener('tables-refreshed', refreshIfShown);
 
-  global.OpePage = { open, load, render, state: () => state, resetState, undo, onFinanceurChanged: () => render() };
+  global.OpePage = { open, load, render, state: () => state, resetState, undo, onFinanceurChanged: () => render(), onNegativesChanged: () => { deriveExport(); if (state.status === 'ready') recompute(); render(); } };
 })(window);
