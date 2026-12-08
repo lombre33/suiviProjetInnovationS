@@ -36,6 +36,9 @@
     rows: ROWS(), lots: [], projets: PROJETS(), lignes: LIGNES(), programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }],
     structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], grandsProgrammes: [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }], now: Date.UTC(2026, 11, 4)
   }, extra);
+  // Les écarts de montant portent aussi ce qu'il faut aux boutons (ligneId, « Prendre UB Invest ») : ces tests ne comparent que les champs du constat.
+  const GAP_FACTS = ['code', 'g', 'e', 'part', 'others', 'byPart', 'shared', 'sharedN', 'total', 'ligneTotal'];
+  const factsOf = gap => GAP_FACTS.reduce((out, key) => (key in gap ? Object.assign(out, { [key]: gap[key] }) : out), {});
   const nodeOf = (model, name) => model.programmes.flatMap(group => group.projects).find(node => node.name === name);
   const opeOf = (node, code) => node.opes.find(ope => ope.code === code);
   // Gamma cite une OPE que Grist porte chez Projet Orphelin, déjà rattaché à un autre projet (« rattachée ailleurs », donc pas à rattacher à Gamma) : « N° OPE déjà utilisé ».
@@ -167,7 +170,7 @@
       assertDeepEqual(beta.extraOpes.map(item => [item.code, item.att, item.bailleurs]), [['OPE-BETA-X', 5000, ['InnovationS']]], 'l\'OPE en trop garde son attribué et son bailleur');
     });
 
-    it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), « manual » (à la main dans Grist)', function () {
+    it('chaque écart propose son correctif : « auto » (l\'import le règle à « Écrire »), « choice » (un choix à faire dans l\'import), plus aucun « manual » : un bouton agit toujours', function () {
       const model = S().compute(input());
       const fixes = name => nodeOf(model, name).fixes.map(fix => [fix.gap, fix.tone, fix.code]);
       assertDeepEqual(fixes('Projet Gamma'), [['ope', 'auto', 'OPE-GAMMA2'], ['ope', 'auto', 'OPE-FREE'], ['ope', 'auto', 'OPE-RH']], 'OPE absente ou à relier : l\'import s\'en charge ; OPE partagée (RH) : rattachée aussi, sans la retirer de l\'autre');
@@ -178,14 +181,14 @@
       assertIncludes(epsilon[0].how, 'Rien à décider');
       assertIncludes(epsilon[1].label, 'Programmation inconnue');
       assertEqual(epsilon[1].acts[0].label, 'Ajouter « Programmation inconnue »');
-      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.manual + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
-      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, manual: 0, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
+      assertEqual(model.counts.fixes.auto + model.counts.fixes.choice + model.counts.fixes.done, model.programmes.reduce((sum, group) => sum + group.projects.reduce((n, node) => n + node.fixes.length, 0), 0), 'les compteurs recoupent les correctifs');
+      assertDeepEqual(model.counts.fixes, { auto: 5, choice: 4, done: 0 }, 'plus rien « à la main » : chaque écart a son bouton');
     });
 
     it('un projet sans écart n\'a aucun correctif ; un rapprochement à confirmer propose de le confirmer, des candidats multiples de choisir', function () {
       const clean = S().compute(input({ rows: [exp(5, 'Projet Gamma', 'OPE-GAMMA', 'InnovationS')] }));
       assertDeepEqual(nodeOf(clean, 'Projet Gamma').fixes, []);
-      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, manual: 0, done: 0 });
+      assertDeepEqual(clean.counts.fixes, { auto: 0, choice: 0, done: 0 });
       const dup = S().compute(input({ projets: PROJETS().concat([proj(9, 'Projet Epsilon', { Programme: 1 }), proj(10, 'Projet Epsilon', { Programme: 1 })]), rows: [exp(9, 'Projet Epsilon', 'OPE-NEW', 'InnovationS')] }));
       const node = nodeOf(dup, 'Projet Epsilon');
       assertEqual(node.status, 'ambiguous');
@@ -362,11 +365,11 @@
       assertDeepEqual([create.tone, create.acts[0].act, create.acts[0].now, create.acts[0].immediate, create.acts[0].exportName], ['choice', 'create-programme', 'create', true, 'Programmation inconnue']);
       const drop = nodeOf(model, 'Projet Beta').fixes.find(item => item.gap === 'financeur');
       assertDeepEqual([drop.tone, drop.acts[0].label, drop.acts[0].now, drop.acts[0].ligneId, drop.acts[0].removeIds], ['choice', 'Retirer IdEx', 'bailleur', 2, [2]]);
-      assertEqual(model.counts.fixes.manual, 0);
-      // Colonnes en formule : le widget n'y écrit pas, à la main avec la raison dite.
+      assertEqual(model.counts.fixes.manual, undefined, 'plus de compteur « à la main »');
+      // Colonnes en formule : le widget n'y écrit pas ; la raison est dite ET un bouton agit (08/12/2026, Antoine : « « à la main », c'est si dur à identifier partout et à corriger ? ») : ici le dossier s'ouvre dans l'import.
       const blocked = S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' }));
       const manual = nodeOf(blocked, 'Projet Epsilon').fixes.find(item => item.gap === 'programme');
-      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0]);
+      assertDeepEqual([manual.tone, manual.acts.map(act => act.act)], ['choice', ['open-import']]);
       assertIncludes(manual.how, 'formule');
     });
 
@@ -433,9 +436,9 @@
       assertIncludes(fixOf(kept, 'Projet Beta', 'extra', 'OPE-BETA-X').done, 'confirmée dans ce projet');
       const blocked = S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' }));
       const manual = fixOf(blocked, 'Projet Beta', 'extra', 'OPE-BETA-X');
-      assertDeepEqual([manual.tone, manual.acts.length], ['manual', 0], 'la colonne de Projets est une formule : rien ne peut s\'écrire, le correctif le dit');
+      assertDeepEqual([manual.tone, manual.acts.map(act => act.act)], ['choice', ['open-project']], 'la colonne de Projets est une formule : rien ne peut s\'écrire, le correctif le dit ET le bouton ouvre la fiche du projet');
       assertIncludes(manual.how, 'Ligne_OPE_2');
-      assertEqual(S().compute(input({ isFormula: () => false })).counts.fixes.manual, before.counts.fixes.manual, 'sans formule, rien ne passe « à la main » de plus');
+      assertEqual(Object.keys(S().compute(input({ isFormula: () => false })).counts.fixes).join(','), 'auto,choice,done', 'plus de compteur « à la main »');
     });
 
     // 07/12/2026 (Antoine : « « boosters » / « Boosters » : le retour est « écart » mais aucune explication, aucun bouton de correction ») : un « ≠ » dit toujours ce qui ne correspond pas et propose un correctif.
@@ -483,7 +486,7 @@
           const fixes = node.fixes.filter(fix => fix.gap === 'programme');
           assertEqual(fixes.length, 1, `${node.name} : un correctif de programme`);
           assertTrue(!!fixes[0].label && !!fixes[0].how, `${node.name} : le correctif dit quoi faire`);
-          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'manual' || fixes[0].tone === 'done', `${node.name} : un bouton, ou le geste à la main quand rien n'est possible`);
+          assertTrue(fixes[0].acts.length > 0 || fixes[0].tone === 'done', `${node.name} : toujours un bouton qui agit`);
         });
         if (!group.mismatch) assertEqual(gapped.length, 0, `programme « ${group.name} » sans écart : aucun dossier en écart de programme`);
       });
@@ -716,8 +719,8 @@
       it('le montant n\'est pas celui d\'UB Invest (4 397 contre 555) : écart de montant sur l\'OPE, jamais conforme', function () {
         const model = single('Science et formation', 4397, 555), node = sole(model);
         assertEqual(node.nameGap, null, 'le nom est le même');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }]);
-        assertDeepEqual(opeOf(node, 'OPE-SEF').amountGap, { g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
+        assertDeepEqual(node.amountGaps.map(factsOf), [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }]);
+        assertDeepEqual(factsOf(opeOf(node, 'OPE-SEF').amountGap), { g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
         assertTrue(!conforme(node) && node.gaps >= 1);
         assertTrue(node.flags.has('valeurs') && model.counts.byFilter.valeurs === 1, 'filtre et compteur');
         assertTrue(node.fixes.some(fix => fix.gap === 'montant' && fix.code === 'OPE-SEF'), 'le correctif nomme l\'OPE');
@@ -764,7 +767,7 @@
       });
       it('OPE partagée dont la part du projet n\'est pas celle d\'UB Invest (12 000 saisis dans Grist contre 14 000) : écart, jamais conforme, la part des deux côtés et le nombre de projets qui partagent', function () {
         const model = sharedModel(12000, 8000, 8000), node = nodeOf(model, 'Science et formation');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-PART', g: 12000, e: 14000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], byPart: true, shared: true, sharedN: 2, total: 22000, ligneTotal: 22000 }]);
+        assertDeepEqual(node.amountGaps.map(factsOf), [{ code: 'OPE-PART', g: 12000, e: 14000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], byPart: true, shared: true, sharedN: 2, total: 22000, ligneTotal: 22000 }]);
         assertTrue(!conforme(node) && node.flags.has('valeurs'));
         assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier, lui, concorde : le même écart ne se répète pas chez lui');
       });
@@ -1122,12 +1125,12 @@
       unloadPage();
     });
 
-    it('le détail d\'un projet propose les correctifs (automatique / choix / à la main) et le bandeau les compte', async function () {
+    it('le détail d\'un projet propose les correctifs (automatique / choix) et le bandeau les compte', async function () {
       await loadPage();
       toStructureOpen();
       if (!byId('cg-apop')) click(byId('cg-abtn')); // le bilan des correctifs est dans le panneau « Anomalies »
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
-      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4', '0'], 'automatiques, choix, à la main : plus rien à la main, chaque écart a son bouton');
+      assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4'], 'automatiques, choix : plus de compteur « à la main », chaque écart a son bouton');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
       const band = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-sw');
       const items = Array.from(band.querySelectorAll('.cg-gap')).map(row => [norm(row.querySelector('.cg-fx').textContent), norm(row.querySelector('.cg-flabel').textContent)]);
@@ -2721,7 +2724,7 @@
         });
         assertEqual(after.length, 5);
         assertDeepEqual([model.counts.projects.missing, model.counts.projects.programmeGap, model.counts.financements.missing, model.counts.financements.extraOpes, model.counts.imp.todo], [0, 0, 0, 0, 0], 'les cartes sont recalculées');
-        assertDeepEqual([model.counts.fixes.auto, model.counts.fixes.choice, model.counts.fixes.done, model.counts.fixes.manual], [0, 1, 0, 0], 'plus de correctif auto ou posé ; reste « Retirer IdEx » à choisir, rien à la main');
+        assertDeepEqual([model.counts.fixes.auto, model.counts.fixes.choice, model.counts.fixes.done], [0, 1, 0], 'plus de correctif auto ou posé ; reste « Retirer IdEx » à choisir, rien à la main');
         // Ce que l'écran montre : côté Dashboard (projet retrouvé, attribué) et côté UB Invest, ligne du projet comme ligne du programme.
         const table = byId('cg-stbl');
         if (srow('projet beta').getAttribute('aria-expanded') !== 'true') click(srow('projet beta'));

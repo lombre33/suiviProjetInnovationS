@@ -365,7 +365,7 @@
     // Les parties font le TOTAL (relecture indépendante du 08/12 : « 38 dossiers · 32 + 1 + 1 = 34 » : les 4 absents du Dashboard manquaient à la phrase) : retrouvés + à confirmer + absents + non affichés = dossiers.
     return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest : <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.missing ? ` · <b>${c.projects.missing}</b> absent${c.projects.missing > 1 ? 's' : ''} du Dashboard` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
       + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export : <b>${c.financements.ok}</b> dans le Dashboard${c.financements.missing ? ` · <b>${c.financements.missing}</b> manquante${c.financements.missing > 1 ? 's' : ''}` : ''}${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}${linesRest ? ` · <b>${linesRest}</b> autre${linesRest > 1 ? 's' : ''} (à confirmer)` : ''}</span></div>`
-      + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
+      + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
   const ICON_TODO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 1.6 15 14H1z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#fff"/></svg>';
@@ -461,8 +461,8 @@
       + `<td class="cg-proj cg-rc"><b>${title}</b></td><td class="is-r cg-rc">${codes ? `${plural(codes, 'OPE', 'OPE')} · ${plural(lines, 'ligne', 'lignes')}` : '<span class="cg-none">sans N° OPE</span>'}</td>`
       + `<td class="is-r cg-rc">${codes ? esc(plain(node.ubAtt)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`;
   }
-  // Les trois sortes de correctif : réglé tout seul à « Écrire », un choix à faire dans l'import, ou à faire à la main dans Grist.
-  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], manual: ['À la main', 'Hors de l\'import : à faire dans Grist'], done: ['Posé au brouillon', 'Le choix est dans le brouillon de l\'import : il reste à « Écrire » (Ctrl+Z dans l\'import l\'annule)'] };
+  // Les sortes de correctif : réglé tout seul à « Écrire », un choix à faire (toujours un bouton qui agit : poser le choix, écrire tout de suite, ou ouvrir la fiche / la ligne OPE / l'import), ou déjà posé au brouillon. Jamais « à la main » sans bouton.
+  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], done: ['Posé au brouillon', 'Le choix est dans le brouillon de l\'import : il reste à « Écrire » (Ctrl+Z dans l\'import l\'annule)'] };
   const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
   // La bande d'un projet déplié (Antoine, 07/12/2026 : « tout est fouillis ») : UN tableau « Écart | Correctif » (chaque écart face à son correctif, un seul endroit), puis
   // « Dans l'import » (l'état du dossier dans la review, et le bouton pour l'y ouvrir), puis les liens vers les fiches. Le détail de chaque correctif est dans son infobulle.
@@ -858,7 +858,10 @@
   async function applyLocal(act, node) {
     if (act.local === 'budget') { const row = table('Projets').find(item => item.id === act.projectId); if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'budget' }); return; }
     if (act.local === 'ope') { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(act.ligneId), () => refresh()); return; }
-    if (act.local === 'write') { await askWrite(findNode(structureModel(), node.key) || node, true); }
+    if (act.local === 'write') { await askWrite(findNode(structureModel(), node.key) || node, true); return; }
+    if (act.local === 'project') { const row = table('Projets').find(item => item.id === act.projectId); if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'general' }); return; }
+    if (act.local === 'import') { openInImport(node.key); return; }
+    if (act.local === 'create') { if (global.ProjectModal && ProjectModal.open) ProjectModal.open(null, { prefill: act.prefill }); }
   }
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).
   let awaitingTables = null;
