@@ -189,8 +189,8 @@
   // La légende au-dessus du tableau : ce qui est affiché, les anomalies choisies (retirables), « Tout afficher » / « Tout déplier », puis la date des données et « Comparer à UB Invest ».
   function capLeftHtml(m, units) {
     const names = C.groupByProgramme(units).map(group => group.name), all = names.length > 0 && names.every(groupOpen);
-    const hidden = m.outOfScope.count ? ` · ${plural(m.outOfScope.count, 'OPE masquée', 'OPE masquées')}` : '';
-    return `<span class="cg-cn" id="cg-sum"${m.outOfScope.count ? ' title="Masquée(s) par le financeur choisi"' : ''}>${units.length} sur ${m.units.length}${esc(hidden)}</span>${AnomaliesPanel.tagsHtml(anomalyGroups(m), state.filter)}`
+    const hidden = m.outOfScope.count ? ` · ${plural(m.outOfScope.count, 'masquée', 'masquées')}` : '';
+    return `<span class="cg-cn" id="cg-sum"${m.outOfScope.count ? ' title="Masquée(s) par le financeur choisi"' : ''}>${units.length} sur ${m.units.length} OPE${esc(hidden)}</span>${AnomaliesPanel.tagsHtml(anomalyGroups(m), state.filter)}`
       + `${filtering() ? '<button type="button" class="cg-reset" id="cg-reset" data-cg-reset>Tout afficher</button>' : ''}${names.length ? `<button type="button" class="cg-reset" data-cg-pgall>${all ? 'Tout replier' : 'Tout déplier'}</button>` : ''}`;
   }
   function capRightHtml() {
