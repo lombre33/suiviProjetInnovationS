@@ -153,13 +153,13 @@
 
     it('un projet et sa réattribution ou sa prolongation sont UNE famille : ce n\'est pas un projet de plus (sinon le Projet passerait pour une OPE à deux projets)', function () {
       const same = rowFor(compute(), 'OPE-FAM');
-      assertEqual(same.guess, 'Projet'); assertEqual(same.why, 'Projet unique', 'même nom : la réattribution est de la famille');
+      assertEqual(same.guess, 'Projet'); assertEqual(same.why, 'Même projet', 'même nom : la réattribution est de la famille (deux lignes de projet, un seul projet pour le type)');
       assertEqual(same.projects.length, 2, 'mais les deux lignes de projet restent listées');
       assertEqual(same.families, 1, 'une famille');
       assertDeepEqual(same.projects.map(item => item.kind), ['Initiale', 'Réattribution'], 'chaque ligne dit ce qu\'elle est');
       assertEqual(rowFor(compute(), 'OPE-POOL').families, 3);
       const child = rowFor(compute(), 'OPE-PROL');
-      assertEqual(child.guess, 'Projet'); assertEqual(child.why, 'Projet unique', 'prolongation rattachée à son parent (Projet_Parent_le_cas_echeant_)');
+      assertEqual(child.guess, 'Projet'); assertEqual(child.why, 'Même projet', 'prolongation rattachée à son parent (Projet_Parent_le_cas_echeant_)');
     });
 
     it('sans projet : rien de deviné, rien à dire ; déjà typée : on n\'y touche pas (ni devinette ni motif) ; type inconnu = pas typée', function () {
@@ -313,7 +313,7 @@
   // Les actions envoyées à Grist (le mock transforme BulkUpdateRecord en une mise à jour par ligne : on compte ici les envois).
   async function recording(run) {
     const original = window.grist.docApi.applyUserActions, sent = [];
-    window.grist.docApi.applyUserActions = async function (actions) { sent.push(actions.map(action => action[0])); return original.apply(this, arguments); };
+    window.grist.docApi.applyUserActions = async function (actions) { if (!actions.every(action => action[1] === 'Preferences_Widget')) sent.push(actions.map(action => action[0])); return original.apply(this, arguments); }; // les préférences (écrites après un délai) ne comptent pas
     try { await run(); } finally { window.grist.docApi.applyUserActions = original; }
     return sent;
   }
@@ -432,14 +432,42 @@
       assertEqual(rowEl('OPE-POOL').querySelector('[data-opg-toggle]').getAttribute('aria-expanded'), 'true');
       click(rowEl('OPE-POOL').querySelector('[data-opg-toggle]'));
       assertEqual(rowEl('OPE-POOL').querySelector('.opg-det'), null, 'se replie');
-      // un projet et sa réattribution : le nombre ne dit pas « 2 projets » (« Pourquoi » dit « Projet unique »), le bouton porte le nom du projet et déplie ses lignes
+      // un projet et sa réattribution : deux lignes de Projets portent l'OPE → « 2 projets » (jamais le nom du projet en tête, puis encore dans la liste), la liste nomme chacune une fois avec son type ;
+      // « Pourquoi » dit « Même projet » (le type se déduit d'un seul projet)
       const family = rowEl('OPE-FAM');
-      assertEqual(norm(family.querySelector('[data-opg-toggle]').textContent), 'MU');
+      assertEqual(norm(family.querySelector('[data-opg-toggle]').textContent), '2 projets');
       click(family.querySelector('[data-opg-toggle]'));
       assertDeepEqual(Array.from(rowEl('OPE-FAM').querySelectorAll('.opg-det > div')).map(el => parts(el)), ['MU | Initiale', 'MU | Réattribution']);
-      assertEqual(norm(rowEl('OPE-FAM').querySelector('.opg-why').textContent), 'Projet unique');
+      assertEqual(norm(rowEl('OPE-FAM').querySelector('.opg-why').textContent), 'Même projet');
       assertEqual(norm(rowEl('OPE-UNE').querySelector('[data-opg-project]').textContent), 'ALPHA');
       assertEqual(norm(rowEl('OPE-ORPH').querySelector('.opg-pj').textContent), 'Aucun projet');
+      unloadPage();
+    });
+
+    // Règle d'Antoine (08/12) : « un projet ne doit jamais apparaître deux fois » sur une ligne (« Dispositif coup de pousse ^ » puis, dépliée, « Dispositif coup de pousse » encore).
+    it('aucun projet n\'est listé deux fois sur une ligne : l\'en-tête dit « N projets » (jamais le nom d\'un projet de la liste), la liste nomme chaque projet une fois ; une OPE portée dans deux colonnes du même projet ne le compte qu\'une fois', async function () {
+      await loadPage({ Projets: LOGIC_PROJETS().concat([proj(30, 'DOUBLE', { Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 1] }), proj(31, 'PROLONG', { Ligne_OPE: ['L', 1], Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 30 })]) });
+      const logicRows = window.OpeTypesLogic.compute({ lignes: window.CoreState.getTable('Lignes_OPE'), projets: window.CoreState.getTable('Projets') }).rows;
+      logicRows.forEach(row => assertEqual(new Set(row.projects.map(item => item.id)).size, row.projects.length, `${row.code || row.id} : un projet est listé deux fois dans les données de la ligne`));
+      const mixed = logicRows.find(row => row.projects.some(item => item.id === 30));
+      assertEqual(mixed.projects.filter(item => item.id === 30).length, 1, 'DOUBLE porte la ligne dans OPE 1 et OPE 2 : une seule fois');
+      click(chip('all'));
+      Array.from(root().querySelectorAll('[data-opg-row]')).forEach(el => {
+        const code = el.querySelector('[data-opg-ope-open]').textContent;
+        const toggle = el.querySelector('[data-opg-toggle]');
+        if (toggle) {
+          assertTrue(/^\d+ projets$/.test(norm(toggle.textContent)), `${code} : plusieurs projets → « N projets », pas le nom d'un projet : « ${norm(toggle.textContent)} »`);
+          click(toggle);
+        }
+        const open = rowEl(code);
+        const shown = Array.from(open.querySelectorAll('[data-opg-project]')).map(item => item.getAttribute('data-opg-project'));
+        assertEqual(new Set(shown).size, shown.length, `${code} : un projet est affiché deux fois à l'écran (${shown.join(', ')})`);
+        const header = open.querySelector('.opg-pj'), list = open.querySelector('.opg-det');
+        if (list) assertTrue(!Array.from(list.querySelectorAll('[data-opg-project]')).some(item => norm(header.textContent) === norm(item.textContent)), `${code} : l'en-tête répète le nom d'un projet de la liste`);
+      });
+      const trois = rowEl('OPE-UNE');
+      assertEqual(norm(trois.querySelector('[data-opg-toggle]').textContent), '3 projets', 'ALPHA + DOUBLE (porté deux fois) + PROLONG = 3 projets, pas 4');
+      assertEqual(trois.querySelectorAll('.opg-det [data-opg-project]').length, 3);
       unloadPage();
     });
 
@@ -575,7 +603,9 @@
           const name = rowEl('OPE-DEUX').querySelector('.opg-pg > span');
           assertTrue(!!name, 'le programme est dans sa colonne');
           const long = Array.from(root().querySelectorAll('.opg-pg .opg-nm')).find(el => el.textContent === longProg);
-          assertTrue(!!long && long.scrollWidth > long.clientWidth && long.title === longProg, 'un nom de programme très long est coupé… et dit en entier au survol');
+          assertTrue(!!long && long.title === longProg, 'un nom de programme très long garde son nom en entier au survol');
+          assertTrue(long.scrollWidth <= long.clientWidth + 1 && getComputedStyle(long).textOverflow !== 'ellipsis' && getComputedStyle(long).whiteSpace === 'normal', 'et se lit en entier : il passe à la ligne, il n\'est pas coupé (' + long.scrollWidth + ' > ' + long.clientWidth + ')');
+          assertTrue(long.getBoundingClientRect().height > 30, 'sur plusieurs lignes : ' + Math.round(long.getBoundingClientRect().height) + ' px');
           const rev = rowEl('OPE-FARE').querySelector('.opg-rv');
           assertTrue(!!rev && rev.getBoundingClientRect().right <= rowEl('OPE-FARE').querySelector('.opg-act').getBoundingClientRect().left + 0.5, 'les établissements restent dans leur colonne, sans mordre sur les actions');
           // panneaux : montants, refus, confirmation

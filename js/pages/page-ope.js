@@ -238,14 +238,14 @@
     const typeIcon = row.type ? SEG_ICON(row.type) : '<span class="ope-ty opg-unt" role="img" aria-label="OPE sans type" title="Type à choisir"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3 M12 17h.01"></path></svg></span>';
     const code = `<span class="opg-code">${typeIcon}<button type="button" class="opg-lk" data-opg-ope-open="${row.id}" title="${esc(`Ouvrir la ligne OPE${row.where ? ` · installée chez ${row.where}` : ''}`)}">${esc(row.code || 'N° à venir')}</button></span>`;
     let projects;
-    // Le nombre dit des PROJETS (un projet et ses prolongations ou réattributions n'en font qu'un, comme dans « Pourquoi ») ; un projet à plusieurs lignes montre son nom.
-    const lead = (row.projects.find(item => !item.derived) || row.projects[0] || {}).name;
-    const label = row.families > 1 ? plural(row.families, 'projet', 'projets') : lead;
+    // Un projet n'apparaît JAMAIS deux fois sur une ligne : le seul projet porte son nom ; plusieurs projets (une prolongation ou une réattribution compte) disent leur nombre, la liste dépliée
+    // nomme chacun une fois, cliquable, avec son type.
+    const label = plural(n, 'projet', 'projets');
     if (!n) projects = '<span class="opg-dim">Aucun projet</span>';
     else if (n === 1) projects = `<button type="button" class="opg-lk opg-nm" data-opg-project="${row.projects[0].id}" title="${esc(row.projects[0].name)}">${esc(row.projects[0].name)}</button>`;
     else projects = `<button type="button" class="opg-lk" data-opg-toggle="${row.id}" aria-expanded="${open}">${esc(label)}${icon(PATH.down, 14, open ? 'transform:rotate(180deg)' : '')}</button>`;
     const programme = `<span class="opg-pg">${row.programmes.length ? row.programmes.map(name => `<span class="opg-nm" title="${esc(name)}">${esc(name)}</span>`).join('') : '<span class="opg-dim">—</span>'}</span>`;
-    const detail = open && n > 1 ? `<div class="opg-det">${row.projects.map(p => `<div><button type="button" class="opg-lk" data-opg-project="${p.id}">${esc(p.name)}</button><span class="opg-dim">${esc(p.kind)}</span></div>`).join('')}</div>` : '';
+    const detail = open && n > 1 ? `<div class="opg-det">${row.projects.map(p => `<div><button type="button" class="opg-lk" data-opg-project="${p.id}">${esc(p.name)}</button><span class="opg-dim">${esc(p.kind || 'Projet')}</span></div>`).join('')}</div>` : '';
     const check = `<input type="checkbox" data-opg-check="${row.id}"${isChecked(row) ? ' checked' : ''}${state.emptyMode || want ? '' : ' disabled'} aria-label="Cocher ${esc(row.code || 'la ligne')}">`;
     const trash = `<button type="button" class="opg-tr${row.empty ? ' is-show' : ''}" data-opg-del="${row.id}" aria-label="Supprimer ${esc(row.code || 'la ligne')}" title="Supprimer cette ligne OPE">${icon(PATH.trash, 14)}</button>`;
     const act = `<span class="opg-act">${want ? `<button type="button" class="opg-ok" data-opg-ok="${row.id}">Valider</button>` : ''}${trash}</span>`;

@@ -35,7 +35,7 @@
 .opg-chip:focus-visible, .opg-tab:focus-visible, .opg-q:focus-visible, .opg-bulk:focus-visible, .opg-btn:focus-visible, .opg-sg:focus-visible, .opg-ok:focus-visible, .opg-lk:focus-visible, .opg-hb:focus-visible, .opg-pc:focus-visible, .opg-tr:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .opg-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-lg); overflow-x:auto; overflow-y:hidden; box-shadow:var(--shadow-card); }
 /* Colonnes : case · N° OPE · Projets (la seule qui s'étire) · Programme · Début · Fin · % consommé · Type (3 pictogrammes) · Pourquoi / Reversé à · actions. */
-.opg-rg { display:grid; grid-template-columns:24px 136px minmax(128px,1fr) 108px 88px 80px 76px 100px 100px 96px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
+.opg-rg { display:grid; grid-template-columns:24px 136px minmax(112px,1fr) 124px 88px 80px 76px 100px 100px 96px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
 .opg-hd, .opg-rw { min-width:1040px; }
 .opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
 .opg-hc { display:inline-flex; align-items:center; gap:2px; position:relative; }
@@ -54,6 +54,7 @@
 .opg-nm { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .opg-pj { min-width:0; }
 .opg-pg { display:flex; flex-direction:column; min-width:0; color:var(--text-muted); font-size:12px; font-weight:600; line-height:1.3; }
+.opg-pg .opg-nm { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; } /* le programme se lit en entier : il passe à la ligne au lieu d'être coupé */
 .opg-dim { color:var(--text-muted); font-size:12px; font-weight:600; }
 .opg-dt { display:flex; flex-direction:column; justify-content:center; font-size:13px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.3; }
 .opg-dt small { color:var(--text-muted); font-size:12px; font-weight:600; }
