@@ -227,7 +227,8 @@
       try {
         host.innerHTML = P().html(report('ecartes'), {});
         assertEqual(host.querySelectorAll('.neg-list').length, 0, 'Écartés : pas de liste');
-        assertEqual(host.querySelectorAll('[data-neg-mode]').length, 3); assertEqual(host.querySelector('[data-neg-mode="ecartes"]').getAttribute('aria-pressed'), 'true');
+        assertEqual(host.querySelectorAll('.neg-modes [data-neg-mode]').length, 3); assertEqual(host.querySelector('[data-neg-mode="ecartes"]').getAttribute('aria-pressed'), 'true');
+        assertEqual(host.querySelector('.neg-hint [data-neg-mode="a-part"]').textContent.trim(), 'Afficher à part', 'zéro impasse : « Écartés » propose le geste qui les montre, pas une phrase');
         assertDeepEqual(Array.from(host.querySelectorAll('.neg-t tbody tr')).map(tr => tr.firstElementChild.textContent), ['Dépenses BO', 'Lignes OPE', 'Export UB Invest', 'Total']);
         host.innerHTML = P().html(report('a-part'), {});
         const rows = Array.from(host.querySelectorAll('.neg-list tbody tr'));
@@ -349,7 +350,7 @@
         const panel = byId('neg-panel');
         assertTrue(!!panel && !panel.hidden, 'panneau ouvert'); assertEqual(panel.getAttribute('role'), 'dialog');
         assertEqual(visibleChips(VIEWS[0])[0].getAttribute('aria-expanded'), 'true', 'aria-expanded suit');
-        assertDeepEqual(Array.from(panel.querySelectorAll('[data-neg-mode]')).map(button => button.textContent.trim()), ['Écartés', 'À part', 'Inclus']);
+        assertDeepEqual(Array.from(panel.querySelectorAll('.neg-modes [data-neg-mode]')).map(button => button.textContent.trim()), ['Écartés', 'À part', 'Inclus']);
         assertEqual(panel.querySelector('.neg-list'), null, 'Écartés : pas de liste');
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         assertTrue(panel.hidden, 'Échap ferme');
