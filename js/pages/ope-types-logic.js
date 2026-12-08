@@ -38,7 +38,7 @@
   const typeOf = value => (global.OpeType ? global.OpeType.normalize(value) : (TYPES.find(type => type.toLowerCase() === text(value).toLowerCase()) || ''));
   const isIngenierie = row => /^ingenierie/.test(fold(row && row.Type_projet));
   const isDerived = row => (global.CoreProjectType ? global.CoreProjectType.isDerived(row && row.Type_projet) : /^(reattribution|prolongation)$/.test(fold(row && row.Type_projet)));
-  const nameOf = row => text(row && (row.Acronyme || row.Projet)) || `#${row && row.id}`;
+  const nameOf = row => (global.CoreUtils ? global.CoreUtils.projectName(row, '') : text(row && (row.Acronyme || row.Projet))) || `#${row && row.id}`;
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const tagOf = (row, pool) => (global.CoreProjectType ? global.CoreProjectType.tagOf(row, pool) : '');
 
@@ -125,7 +125,7 @@
     if (n >= 3) return { type: 'RH', sure: true, why: 'Partagée' };
     if (rh) return { type: 'RH', sure: false, why: rh };
     if (n === 2) return { type: '', sure: false, why: 'À choisir' };
-    if (n === 1) return { type: 'Projet', sure: true, why: 'Projet unique' };
+    if (n === 1) return { type: 'Projet', sure: true, why: projects.length > 1 ? 'Même projet' : 'Projet unique' }; // un projet et sa prolongation / réattribution : « 2 projets » dans la colonne, un seul projet pour le type
     return { type: '', sure: false, why: '' };
   }
 
@@ -144,7 +144,7 @@
     const projectsOf = new Map();
     projets.forEach(row => {
       const ids = CoreOpes ? CoreOpes.ligneIds(row) : [];
-      ids.forEach(id => { if (!projectsOf.has(id)) projectsOf.set(id, []); projectsOf.get(id).push(row); });
+      ids.forEach(id => { if (!projectsOf.has(id)) projectsOf.set(id, []); projectsOf.get(id).push(row); }); // ligneIds ne rend chaque ligne qu'une fois par projet (OPE 1 et OPE 2 identiques = un seul rattachement)
     });
     const structureById = new Map(structures.map(row => [Number(row.id), row]));
     const opeKey = code => (global.DashboardLogic ? global.DashboardLogic.opeKey(code) : text(code).toUpperCase());

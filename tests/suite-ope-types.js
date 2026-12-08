@@ -153,13 +153,13 @@
 
     it('un projet et sa réattribution ou sa prolongation sont UNE famille : ce n\'est pas un projet de plus (sinon le Projet passerait pour une OPE à deux projets)', function () {
       const same = rowFor(compute(), 'OPE-FAM');
-      assertEqual(same.guess, 'Projet'); assertEqual(same.why, 'Projet unique', 'même nom : la réattribution est de la famille');
+      assertEqual(same.guess, 'Projet'); assertEqual(same.why, 'Même projet', 'même nom : la réattribution est de la famille (deux lignes de projet, un seul projet pour le type)');
       assertEqual(same.projects.length, 2, 'mais les deux lignes de projet restent listées');
       assertEqual(same.families, 1, 'une famille');
       assertDeepEqual(same.projects.map(item => item.kind), ['Initiale', 'Réattribution'], 'chaque ligne dit ce qu\'elle est');
       assertEqual(rowFor(compute(), 'OPE-POOL').families, 3);
       const child = rowFor(compute(), 'OPE-PROL');
-      assertEqual(child.guess, 'Projet'); assertEqual(child.why, 'Projet unique', 'prolongation rattachée à son parent (Projet_Parent_le_cas_echeant_)');
+      assertEqual(child.guess, 'Projet'); assertEqual(child.why, 'Même projet', 'prolongation rattachée à son parent (Projet_Parent_le_cas_echeant_)');
     });
 
     it('sans projet : rien de deviné, rien à dire ; déjà typée : on n\'y touche pas (ni devinette ni motif) ; type inconnu = pas typée', function () {
@@ -313,7 +313,7 @@
   // Les actions envoyées à Grist (le mock transforme BulkUpdateRecord en une mise à jour par ligne : on compte ici les envois).
   async function recording(run) {
     const original = window.grist.docApi.applyUserActions, sent = [];
-    window.grist.docApi.applyUserActions = async function (actions) { sent.push(actions.map(action => action[0])); return original.apply(this, arguments); };
+    window.grist.docApi.applyUserActions = async function (actions) { if (!actions.every(action => action[1] === 'Preferences_Widget')) sent.push(actions.map(action => action[0])); return original.apply(this, arguments); }; // les préférences (écrites après un délai) ne comptent pas
     try { await run(); } finally { window.grist.docApi.applyUserActions = original; }
     return sent;
   }
@@ -432,14 +432,42 @@
       assertEqual(rowEl('OPE-POOL').querySelector('[data-opg-toggle]').getAttribute('aria-expanded'), 'true');
       click(rowEl('OPE-POOL').querySelector('[data-opg-toggle]'));
       assertEqual(rowEl('OPE-POOL').querySelector('.opg-det'), null, 'se replie');
-      // un projet et sa réattribution : le nombre ne dit pas « 2 projets » (« Pourquoi » dit « Projet unique »), le bouton porte le nom du projet et déplie ses lignes
+      // un projet et sa réattribution : deux lignes de Projets portent l'OPE → « 2 projets » (jamais le nom du projet en tête, puis encore dans la liste), la liste nomme chacune une fois avec son type ;
+      // « Pourquoi » dit « Même projet » (le type se déduit d'un seul projet)
       const family = rowEl('OPE-FAM');
-      assertEqual(norm(family.querySelector('[data-opg-toggle]').textContent), 'MU');
+      assertEqual(norm(family.querySelector('[data-opg-toggle]').textContent), '2 projets');
       click(family.querySelector('[data-opg-toggle]'));
       assertDeepEqual(Array.from(rowEl('OPE-FAM').querySelectorAll('.opg-det > div')).map(el => parts(el)), ['MU | Initiale', 'MU | Réattribution']);
-      assertEqual(norm(rowEl('OPE-FAM').querySelector('.opg-why').textContent), 'Projet unique');
+      assertEqual(norm(rowEl('OPE-FAM').querySelector('.opg-why').textContent), 'Même projet');
       assertEqual(norm(rowEl('OPE-UNE').querySelector('[data-opg-project]').textContent), 'ALPHA');
       assertEqual(norm(rowEl('OPE-ORPH').querySelector('.opg-pj').textContent), 'Aucun projet');
+      unloadPage();
+    });
+
+    // Règle d'Antoine (08/12) : « un projet ne doit jamais apparaître deux fois » sur une ligne (« Dispositif coup de pousse ^ » puis, dépliée, « Dispositif coup de pousse » encore).
+    it('aucun projet n\'est listé deux fois sur une ligne : l\'en-tête dit « N projets » (jamais le nom d\'un projet de la liste), la liste nomme chaque projet une fois ; une OPE portée dans deux colonnes du même projet ne le compte qu\'une fois', async function () {
+      await loadPage({ Projets: LOGIC_PROJETS().concat([proj(30, 'DOUBLE', { Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 1] }), proj(31, 'PROLONG', { Ligne_OPE: ['L', 1], Type_projet: 'prolongation', Projet_Parent_le_cas_echeant_: 30 })]) });
+      const logicRows = window.OpeTypesLogic.compute({ lignes: window.CoreState.getTable('Lignes_OPE'), projets: window.CoreState.getTable('Projets') }).rows;
+      logicRows.forEach(row => assertEqual(new Set(row.projects.map(item => item.id)).size, row.projects.length, `${row.code || row.id} : un projet est listé deux fois dans les données de la ligne`));
+      const mixed = logicRows.find(row => row.projects.some(item => item.id === 30));
+      assertEqual(mixed.projects.filter(item => item.id === 30).length, 1, 'DOUBLE porte la ligne dans OPE 1 et OPE 2 : une seule fois');
+      click(chip('all'));
+      Array.from(root().querySelectorAll('[data-opg-row]')).forEach(el => {
+        const code = el.querySelector('[data-opg-ope-open]').textContent;
+        const toggle = el.querySelector('[data-opg-toggle]');
+        if (toggle) {
+          assertTrue(/^\d+ projets$/.test(norm(toggle.textContent)), `${code} : plusieurs projets → « N projets », pas le nom d'un projet : « ${norm(toggle.textContent)} »`);
+          click(toggle);
+        }
+        const open = rowEl(code);
+        const shown = Array.from(open.querySelectorAll('[data-opg-project]')).map(item => item.getAttribute('data-opg-project'));
+        assertEqual(new Set(shown).size, shown.length, `${code} : un projet est affiché deux fois à l'écran (${shown.join(', ')})`);
+        const header = open.querySelector('.opg-pj'), list = open.querySelector('.opg-det');
+        if (list) assertTrue(!Array.from(list.querySelectorAll('[data-opg-project]')).some(item => norm(header.textContent) === norm(item.textContent)), `${code} : l'en-tête répète le nom d'un projet de la liste`);
+      });
+      const trois = rowEl('OPE-UNE');
+      assertEqual(norm(trois.querySelector('[data-opg-toggle]').textContent), '3 projets', 'ALPHA + DOUBLE (porté deux fois) + PROLONG = 3 projets, pas 4');
+      assertEqual(trois.querySelectorAll('.opg-det [data-opg-project]').length, 3);
       unloadPage();
     });
 
@@ -546,6 +574,7 @@
           Projets: COL_PROJETS().concat([proj(8, 'THETA', { Programme: 3, Ligne_OPE: ['L', 3] })]),
           Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : (item.id === 9 ? Object.assign({}, item, { Date_fin_OPE: UTC(2027, 8, 31) }) : item)))
         });
+        installDeletionMeta();
         window.DashboardPage.setBailleurs('both'); P().render();
         await atWidth1100(async () => {
           const card = () => root().querySelector('.opg-card');
@@ -574,7 +603,9 @@
           const name = rowEl('OPE-DEUX').querySelector('.opg-pg > span');
           assertTrue(!!name, 'le programme est dans sa colonne');
           const long = Array.from(root().querySelectorAll('.opg-pg .opg-nm')).find(el => el.textContent === longProg);
-          assertTrue(!!long && long.scrollWidth > long.clientWidth && long.title === longProg, 'un nom de programme très long est coupé… et dit en entier au survol');
+          assertTrue(!!long && long.title === longProg, 'un nom de programme très long garde son nom en entier au survol');
+          assertTrue(long.scrollWidth <= long.clientWidth + 1 && getComputedStyle(long).textOverflow !== 'ellipsis' && getComputedStyle(long).whiteSpace === 'normal', 'et se lit en entier : il passe à la ligne, il n\'est pas coupé (' + long.scrollWidth + ' > ' + long.clientWidth + ')');
+          assertTrue(long.getBoundingClientRect().height > 30, 'sur plusieurs lignes : ' + Math.round(long.getBoundingClientRect().height) + ' px');
           const rev = rowEl('OPE-FARE').querySelector('.opg-rv');
           assertTrue(!!rev && rev.getBoundingClientRect().right <= rowEl('OPE-FARE').querySelector('.opg-act').getBoundingClientRect().left + 0.5, 'les établissements restent dans leur colonne, sans mordre sur les actions');
           // panneaux : montants, refus, confirmation
@@ -583,8 +614,10 @@
           const inside = el => { const r = el.getBoundingClientRect(), c = card().getBoundingClientRect(); return r.left >= c.left - 0.5 && r.right <= c.right + 0.5; };
           assertTrue(!!pn && inside(pn) && pn.scrollWidth <= pn.clientWidth + 1, 'panneau des montants dans la carte');
           click(rowEl('OPE-FARE').querySelector('[data-opg-del]'));
+          await waitFor(() => rowEl('OPE-FARE').querySelector('[data-opg-del-ok]'), 'confirmation de suppression');
           pn = rowEl('OPE-FARE').querySelector('.opg-pn');
-          assertTrue(!!pn && inside(pn) && pn.scrollWidth <= pn.clientWidth + 1, 'panneau de refus dans la carte');
+          assertTrue(!!pn && inside(pn) && pn.scrollWidth <= pn.clientWidth + 1, 'panneau de confirmation (montants rappelés) dans la carte');
+          assertEqual(Array.from(pn.querySelectorAll('button')).length, 3, 'supprimer, retirer du projet, garder');
           assertTrue(Array.from(pn.querySelectorAll('button')).every(inside), 'ses boutons aussi');
           click(pn.querySelector('[data-opg-del-no]'));
           // barre du bas, accrochée au bas de l'écran
@@ -1339,7 +1372,7 @@
 
   // Suppression : le document tel que Grist le décrit (colonnes qui pointent vers Lignes_OPE) et l'historique commun.
   function installDeletionMeta() {
-    const cols = [[1, 'Ligne_OPE', 'RefList:Lignes_OPE'], [1, 'Ligne_OPE_2', 'RefList:Lignes_OPE'], [1, 'Acronyme', 'Text'], [2, 'N_OPE', 'Text'], [2, 'Type_ligne_OPE', 'Choice'], [2, 'Montant_attribue', 'Numeric']];
+    const cols = [[1, 'Ligne_OPE', 'RefList:Lignes_OPE'], [1, 'Ligne_OPE_2', 'RefList:Lignes_OPE'], [1, 'Acronyme', 'Text'], [2, 'N_OPE', 'Text'], [2, 'Type_ligne_OPE', 'Choice'], [2, 'Montant_attribue', 'Numeric'], [2, 'totalCPConsomme', 'Numeric'], [2, 'Consomme_AE', 'Numeric']];
     window.__mockSetTable('_grist_Tables', { id: [1, 2], tableId: ['Projets', 'Lignes_OPE'] });
     window.__mockSetTable('_grist_Tables_column', {
       id: cols.map((item, at) => at + 1), parentId: cols.map(item => item[0]), colId: cols.map(item => item[1]), type: cols.map(item => item[2]), isFormula: cols.map(() => false),
@@ -1503,30 +1536,165 @@
       unloadPage();
     });
 
-    it('une ligne qui porte des montants, des dépenses ou figure dans l\'import ne se supprime pas : le refus dit pourquoi et quoi faire, sans rien écrire', async function () {
+    // Règle d'Antoine (08/12) : « zéro impasse ». La corbeille SUPPRIME, même une ligne qui sert ; la confirmation rappelle ce qu'elle porte.
+    it('une ligne qui porte des montants, des dépenses ou figure dans l\'import se supprime aussi : la confirmation rouge rappelle ce qu\'elle porte, rien n\'est refusé', async function () {
       await loadColPage(); installDeletionMeta();
       const sent = await recording(async () => {
         const trash = code => colRow(code).querySelector('[data-opg-del]');
         click(trash('OPE-FARE'));
+        await waitPanel('confirmation');
         let panel = askPanel();
-        assertEqual(panel.getAttribute('role'), 'alert');
-        assertTrue(panel.classList.contains('is-warn'), 'orange : un problème');
+        assertEqual(panel.getAttribute('role'), 'alertdialog');
+        assertTrue(panel.classList.contains('is-danger'), 'rouge : on supprime');
         const lines = Array.from(panel.querySelectorAll('li')).map(li => Array.from(li.children).map(el => norm(el.textContent)));
-        assertEqual(lines[0][1], 'OPE-FARE ne peut pas être supprimée ici');
-        assertEqual(lines[1][0], 'Pourquoi'); assertIncludes(lines[1][1], '100 000 € attribués'); assertIncludes(lines[1][1], '23 000 € consommés');
-        assertEqual(lines[2][0], 'À faire'); assertIncludes(lines[2][1], 'Retirez-la du projet depuis sa fiche');
-        assertEqual(panel.querySelector('[data-opg-del-ok]'), null, 'aucun bouton de suppression');
+        assertDeepEqual(lines.map(line => line[0]), ['Ligne', 'Elle porte', 'Retirée de', 'Ensuite']);
+        assertIncludes(lines[1][1], '100 000 € attribués'); assertIncludes(lines[1][1], '23 000 € consommés (CP)');
+        assertEqual(lines[2][1], 'ALPHA : OPE 1');
+        assertIncludes(lines[3][1], 'avec ses références et ses montants');
+        assertTrue(!!panel.querySelector('[data-opg-del-ok].is-danger'), 'bouton rouge « Supprimer la ligne »');
+        assertEqual(norm(panel.querySelector('[data-opg-del-ok]').textContent), 'Supprimer la ligne');
+        assertEqual(norm(panel.querySelector('[data-opg-detach]').textContent), 'Retirer du projet', 'un projet la porte : « Retirer du projet » en un clic');
         click(panel.querySelector('[data-opg-del-no]'));
-        assertEqual(askPanel(), null, '« Compris » referme');
+        assertEqual(askPanel(), null, '« Garder » referme');
         click(trash('OPE-DEPENSES'));
+        await waitPanel('confirmation');
         assertIncludes(norm(askPanel().textContent), '1 dépense détaillée');
+        assertTrue(!!askPanel().querySelector('[data-opg-del-ok]'));
         click(trash('OPE-EXPORTEE'));
+        await waitPanel('confirmation');
         assertIncludes(norm(askPanel().textContent), 'dans l\'import UB Invest');
-        assertEqual(root().querySelectorAll('.opg-pn[role="alert"]').length, 1, 'un seul panneau à la fois');
+        assertTrue(!!askPanel().querySelector('[data-opg-del-ok]'));
+        assertEqual(askPanel().querySelector('[data-opg-detach]'), null, 'aucun projet : pas de « Retirer du projet »');
+        assertEqual(root().querySelectorAll('.opg-pn[role="alertdialog"]').length, 1, 'un seul panneau à la fois');
       });
-      assertEqual(removals(sent).length, 0);
-      const ids = await mockIds('Lignes_OPE');
-      assertTrue(ids.includes(1) && ids.includes(9) && ids.includes(10), 'rien n\'a été supprimé');
+      assertEqual(removals(sent).length, 0, 'tant qu\'on ne confirme pas, rien n\'est écrit');
+      unloadPage();
+    });
+
+    it('le cas d\'Antoine : une ligne « Aucun projet » avec 3 500 € consommés se supprime depuis la corbeille, Annuler la remet avec ses montants', async function () {
+      const lines = COL_LIGNES().concat([ligne(11, 'OPE-20xx-xxx1', { Montant_attribue: 0, totalCPConsomme: 3500, Consomme_AE: 0 })]);
+      await loadColPage({ Lignes_OPE: lines }); installDeletionMeta();
+      assertIncludes(norm(colRow('OPE-20xx-xxx1').textContent), 'Aucun projet');
+      click(colRow('OPE-20xx-xxx1').querySelector('[data-opg-del]'));
+      await waitPanel('confirmation');
+      const panel = askPanel(), text = norm(panel.textContent);
+      assertIncludes(text, '3 500 € consommés (CP)');
+      assertIncludes(text, 'aucun projet');
+      assertTrue(!/depuis sa fiche|ne peut pas être supprimée|ne se supprime pas/.test(text), 'aucun refus, aucun renvoi vers une fiche de projet inexistante');
+      assertEqual(panel.querySelector('[data-opg-detach]'), null, 'aucun projet : rien à retirer');
+      const sent = await recording(async () => { click(panel.querySelector('[data-opg-del-ok]')); await waitFor(() => root().querySelector('[data-opg-undo]'), 'bulle avec Annuler'); });
+      assertEqual(removals(sent).length, 1, 'UNE écriture groupée');
+      assertFalse((await mockIds('Lignes_OPE')).includes(11), 'la ligne est supprimée');
+      const history = await mockTable('Historique_Suppressions');
+      assertEqual(history.Motif[0], 'suppression');
+      assertEqual(JSON.parse(history.Lignes[0])[0].fields.totalCPConsomme, 3500, 'ses montants sont gardés dans l\'historique');
+      assertEqual(P().state().hist.length, 1);
+      click(root().querySelector('[data-opg-undo]'));
+      await untilAsync(async () => (await mockIds('Lignes_OPE')).includes(11), 'ligne remise');
+      const back = await mockTable('Lignes_OPE');
+      assertEqual(back.totalCPConsomme[back.id.indexOf(11)], 3500, 'avec ses montants');
+      assertEqual((await mockTable('Historique_Suppressions')).Statut[0], 'Annulée');
+      unloadPage();
+    });
+
+    it('« Retirer du projet » : la ligne reste, seules les références des projets sont retirées, en un envoi ; Annuler les rétablit (même historique, motif « retrait »)', async function () {
+      await loadColPage(); installDeletionMeta();
+      // OPE-DEUX est portée par deux projets (GAMMA, DELTA) : le bouton le dit.
+      click(colRow('OPE-DEUX').querySelector('[data-opg-del]'));
+      await waitPanel('confirmation');
+      assertEqual(norm(askPanel().querySelector('[data-opg-detach]').textContent), 'Retirer des projets');
+      click(askPanel().querySelector('[data-opg-del-no]'));
+      click(colRow('OPE-FARE').querySelector('[data-opg-del]'));
+      await waitPanel('confirmation');
+      const sent = await recording(async () => { click(askPanel().querySelector('[data-opg-detach]')); await waitFor(() => root().querySelector('[data-opg-undo]'), 'bulle avec Annuler'); });
+      assertEqual(removals(sent).length, 0, 'la ligne n\'est PAS supprimée');
+      assertDeepEqual(sent.map(actions => actions.join('+')), ['AddRecord+BulkUpdateRecord'], 'un seul envoi : l\'historique et la référence du projet');
+      assertTrue((await mockIds('Lignes_OPE')).includes(1), 'la ligne OPE est toujours là');
+      let projets = await mockTable('Projets');
+      assertDeepEqual(projets.Ligne_OPE[projets.id.indexOf(1)], ['L'], 'ALPHA ne porte plus la ligne');
+      const history = await mockTable('Historique_Suppressions');
+      assertEqual(history.Motif[0], 'retrait'); assertEqual(JSON.parse(history.Lignes[0]).length, 0, 'aucune ligne supprimée dans l\'historique');
+      assertIncludes(norm(colRow('OPE-FARE').textContent), 'Aucun projet', 'la page est à jour tout de suite');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'OPE-FARE retirée de 1 projet (la ligne est gardée)');
+      assertEqual(askPanel(), null);
+      click(root().querySelector('[data-opg-undo]'));
+      await untilAsync(async () => { const t = await mockTable('Projets'); return JSON.stringify(t.Ligne_OPE[t.id.indexOf(1)]) === JSON.stringify(['L', 1]); }, 'référence rétablie');
+      assertEqual((await mockTable('Historique_Suppressions')).Statut[0], 'Annulée');
+      await waitFor(() => !colRow('OPE-FARE').textContent.includes('Aucun projet'), 'page à jour après annulation');
+      unloadPage();
+    });
+
+    it('une panne de Grist ne laisse jamais un message seul : « Réessayer » refait la suppression, le retrait, l\'écriture d\'un type', async function () {
+      await loadColPage(); installDeletionMeta();
+      const original = window.grist.docApi.applyUserActions;
+      let failures = 0;
+      const flaky = times => { failures = times; window.grist.docApi.applyUserActions = async function () { if (failures > 0) { failures -= 1; throw new Error('Grist injoignable'); } return original.apply(this, arguments); }; };
+      try {
+        // suppression
+        click(colRow('OPE-FARE').querySelector('[data-opg-del]'));
+        await waitPanel('confirmation');
+        flaky(1);
+        click(askPanel().querySelector('[data-opg-del-ok]'));
+        await waitFor(() => root().querySelector('[data-opg-retry]'), 'bouton Réessayer');
+        assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'Suppression impossible');
+        assertTrue((await mockIds('Lignes_OPE')).includes(1), 'rien n\'est supprimé tant que Grist ne répond pas');
+        click(root().querySelector('[data-opg-retry]'));
+        await untilAsync(async () => !(await mockIds('Lignes_OPE')).includes(1), 'suppression refaite');
+        // retrait du projet
+        window.grist.docApi.applyUserActions = original;
+        click(colRow('OPE-SAT').querySelector('[data-opg-del]'));
+        await waitPanel('confirmation');
+        flaky(1);
+        click(askPanel().querySelector('[data-opg-detach]'));
+        await waitFor(() => root().querySelector('[data-opg-retry]') && /Retrait impossible/.test(root().querySelector('.opg-toast span').textContent), 'retrait en panne');
+        click(root().querySelector('[data-opg-retry]'));
+        await untilAsync(async () => { const t = await mockTable('Projets'); return JSON.stringify(t.Ligne_OPE[t.id.indexOf(2)]) === JSON.stringify(['L']); }, 'retrait refait');
+      } finally { window.grist.docApi.applyUserActions = original; }
+      unloadPage();
+    });
+
+    // Le garde-fou général : aucun panneau, aucun message d'alerte de la page n'est une impasse (un bouton qui règle le problème, pas seulement « Compris »).
+    it('aucun message de la page OPE n\'est une impasse : confirmation, lecture refusée, panne de lecture, page en erreur — chacun a son bouton d\'action', async function () {
+      const DISMISS = /^(compris|fermer|ok|garder|annuler|non|×|✕|x)$/i;
+      const actions = el => Array.from(el.querySelectorAll('button, a[href]')).filter(b => !DISMISS.test(norm(b.textContent)));
+      await loadColPage(); installDeletionMeta();
+      // 1. confirmations de chaque sorte de ligne (qui sert, vide, sans projet, partagée)
+      for (const code of ['OPE-FARE', 'OPE-DEPENSES', 'OPE-EXPORTEE', 'OPE-DEUX', 'OPE-ESSAI1']) {
+        click(colRow(code).querySelector('[data-opg-del]'));
+        await waitPanel('confirmation');
+        assertTrue(actions(askPanel()).length >= 1, `${code} : la confirmation propose d'agir`);
+        click(askPanel().querySelector('[data-opg-del-no]'));
+      }
+      // 2. lecture refusée : une table qui pointe vers la ligne est illisible
+      const meta = await mockTable('_grist_Tables_column');
+      window.__mockSetTable('_grist_Tables', { id: [1, 2, 3], tableId: ['Projets', 'Lignes_OPE', 'Illisible'] });
+      window.__mockSetTable('_grist_Tables_column', {
+        id: meta.id.concat([99]), parentId: meta.parentId.concat([3]), colId: meta.colId.concat(['Ligne']), type: meta.type.concat(['Ref:Lignes_OPE']), isFormula: meta.isFormula.concat([false]),
+        formula: meta.formula.concat(['']), visibleCol: meta.visibleCol.concat([0]), label: meta.label.concat(['Ligne']), widgetOptions: meta.widgetOptions.concat(['']), description: meta.description.concat([''])
+      });
+      click(colRow('OPE-FARE').querySelector('[data-opg-del]'));
+      await waitPanel('refus');
+      assertEqual(askPanel().getAttribute('role'), 'alert');
+      assertTrue(actions(askPanel()).length >= 1, 'le refus de lecture propose « Réessayer »');
+      assertEqual(norm(askPanel().querySelector('[data-opg-del-retry]').textContent), 'Réessayer');
+      assertIncludes(norm(askPanel().textContent), 'Réessayer', 'et le dit dans « À faire »');
+      // « Réessayer » relit : la table est de nouveau lisible → la confirmation apparaît
+      installDeletionMeta();
+      click(askPanel().querySelector('[data-opg-del-retry]'));
+      await waitFor(() => askPanel() && askPanel().querySelector('[data-opg-del-ok]'), 'confirmation après « Réessayer »');
+      click(askPanel().querySelector('[data-opg-del-no]'));
+      // 3. page en erreur de lecture
+      P().state().status = 'error'; P().state().error = 'Grist injoignable'; P().render();
+      const alert = root().querySelector('[role="alert"]');
+      assertTrue(!!alert && actions(alert).length >= 1, 'la page en erreur propose « Réessayer »');
+      assertEqual(norm(alert.querySelector('[data-opg-reload]').textContent), 'Réessayer');
+      click(alert.querySelector('[data-opg-reload]'));
+      await waitFor(() => P().state().status === 'ready', 'page relue');
+      // 4. dans tout le code de la page : un message d'alerte écrit à la main sans bouton serait relevé ici
+      const source = await (await fetch('../js/pages/page-ope.js', { cache: 'no-store' })).text();
+      const alerts = source.split('\n').filter(line => /role="alert(dialog)?"/.test(line));
+      assertTrue(alerts.length >= 2);
+      alerts.forEach(line => assertTrue(/<button/.test(line), 'un message role="alert" de page-ope.js sans <button> sur sa ligne : ' + line.trim().slice(0, 90)));
       unloadPage();
     });
 
@@ -1555,7 +1723,8 @@
       });
       assertEqual(askPanel().getAttribute('role'), 'alert');
       assertIncludes(norm(askPanel().textContent), 'Illisible');
-      assertEqual(askPanel().querySelector('[data-opg-del-ok]'), null);
+      assertEqual(askPanel().querySelector('[data-opg-del-ok]'), null, 'pas de suppression à l\'aveugle');
+      assertTrue(!!askPanel().querySelector('[data-opg-del-retry]'), 'mais « Réessayer » : jamais d\'impasse');
       assertEqual(removals(sent).length, 0);
       unloadPage();
     });

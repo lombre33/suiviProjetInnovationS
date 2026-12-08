@@ -141,6 +141,28 @@
       assertEqual(history.Statut[0], 'Faite');
     });
 
+    it('« retirer des références » (detachOnly) : la ligne reste, seules les références sont retirées en un lot, l\'historique n\'a aucune ligne supprimée, annuler les rétablit', async function () {
+      install();
+      const prep = await prepare('Lignes_OPE', [10]);
+      const built = DH().plan(Object.assign({}, prep, { label: 'OPE-1 retirée du projet', motif: 'retrait', detachOnly: true, refs: prep.refs.filter(ref => ref.table === 'Projets') }));
+      assertTrue(built.ok);
+      assertFalse(built.actions.some(action => action[0] === 'BulkRemoveRecord'), 'aucune suppression de ligne');
+      assertEqual(built.counts.deleted, 0);
+      assertEqual(JSON.parse(built.entry.Lignes).length, 0);
+      assertEqual(built.entry.Motif, 'retrait');
+      const result = await DH().apply(io(), built);
+      assertTrue((await table('Lignes_OPE')).id.includes(10), 'la ligne #10 est toujours là');
+      const projets = await table('Projets');
+      assertEqual(JSON.stringify(projets.Ligne_OPE[0]), JSON.stringify(['L']), 'ALPHA ne porte plus la ligne #10');
+      assertEqual(JSON.stringify(projets.Ligne_OPE[1]), JSON.stringify(['L', 20]), 'ALPHA (2) la perd aussi, garde #20');
+      const undone = await DH().undo(io(), result.entryId);
+      assertEqual(undone.counts.restored, 0); assertEqual(undone.counts.references, 2);
+      const back = await table('Projets');
+      assertEqual(JSON.stringify(back.Ligne_OPE[0]), JSON.stringify(['L', 10]));
+      assertEqual(JSON.stringify(back.Ligne_OPE[1]), JSON.stringify(['L', 10, 20]));
+      assertEqual((await table('Historique_Suppressions')).Statut[0], 'Annulée');
+    });
+
     it('annuler recrée la ligne sous son identifiant, remet les références et les champs, marque l\'entrée « Annulée »', async function () {
       install();
       const before = JSON.stringify([await table('Projets'), await table('Notifications')]);
