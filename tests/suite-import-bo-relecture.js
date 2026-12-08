@@ -69,7 +69,7 @@
       await open();
       await pick(FILE());
       const heads = Array.from(box().querySelectorAll('.ih-fd-table thead th')).map(th => th.textContent.trim());
-      assertDeepEqual(heads, ['N° OPE', 'Projets', 'Programme', 'Objet de gestion', 'AE engagé', 'AE consommé', 'CP consommé', '']);
+      assertDeepEqual(heads, ['N° OPE', 'Projets', 'Programme', 'Objet de gestion', 'Masse', 'AE engagé', 'AE consommé', 'CP consommé', '']);
       assertEqual(rowsOf().length, 4);
       const a = cells(rowFor('A1'));
       assertEqual(a.ope.textContent.trim(), 'OPE-001'); assertEqual(a.programme.textContent.trim(), 'FARE'); assertIncludes(a.objet.textContent, 'Achat A1'); assertIncludes(a.objet.textContent, 'EJ A1');

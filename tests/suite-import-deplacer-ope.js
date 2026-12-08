@@ -122,6 +122,7 @@
         line({ Projet: N25, N_OPE: 'OPE-2025-0024' })
       ];
       const lignes = LIGNES.slice();
+      lignes[0] = { id: 1, N_OPE: 'OPE-2027-OLD', installe_chez: 1 }; // l'OPE 1 porte un N° OPE : la nouvelle OPE s'ajoute (sans N° OPE, elle reprendrait cette ligne : voir suite-import-ope-rangs)
       const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
       const ctx = L().buildContext({ projets: [wrongProject()], lignes, programmes: PROGRAMMES, structures: STRUCTURES });
       const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));

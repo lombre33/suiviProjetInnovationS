@@ -35,6 +35,7 @@ async function main() {
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/kanban-status.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
   await loadScript('../js/core/structure-audit.js');
@@ -91,6 +92,7 @@ async function main() {
   await loadScript('../js/pages/page-dashboard.js');
   await loadScript('../js/pages/import-rattachements-logic.js');
   await loadScript('../js/pages/import-sens-inverse-logic.js');
+  await loadScript('../js/pages/import-rangs-logic.js');
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
   await loadScript('../js/pages/anomalies-panel.js');
@@ -129,6 +131,7 @@ async function main() {
   await loadScript('suite-kanban.js');
   await loadScript('suite-kanban-filtres-recherche.js');
   await loadScript('suite-kanban-bailleur.js');
+  await loadScript('suite-kanban-a-classer.js');
   await loadScript('suite-help-tooltip.js');
   await loadScript('suite-date-input.js');
   await loadScript('suite-project-modal.js');
@@ -202,6 +205,7 @@ async function main() {
   await loadScript('suite-xlsx-reader.js');
   await loadScript('suite-import-historique.js');
   await loadScript('suite-import-historique-ope-multiples.js');
+  await loadScript('suite-import-ope-rangs.js');
   await loadScript('suite-import-textes.js');
   await loadScript('suite-import-type-projet.js');
   await loadScript('suite-type-projet-partout.js');
@@ -242,6 +246,7 @@ async function main() {
   await loadScript('suite-import-detail.js');
   await loadScript('suite-import-bo-fichier-reel.js');
   await loadScript('suite-import-bo-relecture.js');
+  await loadScript('suite-import-bo-masse.js');
   await loadScript('suite-access-diagnostic.js');
   await loadScript('suite-performance.js');
   await loadScript('suite-perf-trace.js');

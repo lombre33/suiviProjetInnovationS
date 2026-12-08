@@ -327,10 +327,12 @@ p.ih-edit-bail { margin:0 0 10px; }
 
 /* Volet : une carte flottante à droite, de la hauteur de son contenu (défilement dedans si besoin), jamais plus large que l'écran ;
    le texte passe à la ligne, les chemins et les identifiants se coupent plutôt que de déborder. */
+.ih-vol:not([open]) > .ih-box-body { display:none; } /* un volet fermé ne montre rien (ni son ✕ : il sortait de la fenêtre à 1100 px, parcours) */
 .ih-vol[open] > .ih-box-body { position:fixed; top:12px; right:12px; z-index:130; box-sizing:border-box; width:min(var(--vol-w,460px),calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-x:hidden; overflow-y:auto; padding:0 20px 20px; border:1px solid var(--border); border-radius:14px; background:var(--surface); box-shadow:0 14px 44px rgba(20,28,46,.26); font-size:13.5px; font-weight:500; line-height:1.55; color:var(--text); overflow-wrap:anywhere; }
 .ih-vol[data-ih-box="envois"] { --vol-w:580px; }
 .ih-vol[data-ih-box="checks"] { --vol-w:640px; }
 .ih-vol[data-ih-box="montants"], .ih-vol[data-ih-box="totals"] { --vol-w:780px; }
+.ih-vol[data-ih-box="rangs"] { --vol-w:840px; }
 .ih-vol .ih-box-body > * { min-width:0; max-width:100%; }
 .ih-vol .ih-box-body > .ih-drawer-head { max-width:none; }
 .ih-vol .ih-box-body p { margin:0 0 12px; }
@@ -651,6 +653,15 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-fd-in { width:150px; margin:0; height:28px; }
 .ih-fd-bad { display:block; margin-top:2px; font-size:12px; }
 .ih-fd-act { text-align:right; white-space:nowrap; width:1%; }
+.ih-fd-ms { white-space:nowrap; color:var(--text-muted); }
+.ih-fd-gaps { margin:8px 0; }
+.ih-fd-gaps .ih-warn { margin:0 0 4px; }
+.ih-fd-gaps .ih-money { display:inline-block; max-width:100%; vertical-align:top; }
+.ih-fd-gaps .ih-table { width:auto; }
+.ih-fd-gaps th.ih-fd-num { text-align:right; }
+.ih-fd-gaps th.ih-fd-num, .ih-fd-gaps td.ih-fd-num { padding-left:24px; padding-right:24px; }
+.ih-fd-masses { margin:8px 0 2px; font-size:13px; }
+.ih-fd-masses b { font-variant-numeric:tabular-nums; }
 .ih-fd-btn { height:28px; padding:0 10px; font-size:12.5px; }
 .ih-fd-note { margin:4px 0 8px; }
 /* relecture : une ligne = une ligne de dépenses ; la ligne de détail dessous (commentaire, clé partagée) seulement quand elle a quelque chose à dire */
@@ -677,3 +688,12 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-fd-cin { flex:1 1 320px; width:auto; height:30px; margin:0; }
 .ih-fd-search { display:flex; gap:12px; align-items:center; margin:8px 0; }
 .ih-fd-search .ih-in { max-width:420px; height:32px; margin:0; }
+
+/* Rangs OPE (08/12/2026) : une ligne = un projet, ce qui est mal rangé à gauche (liste N° OPE · constat · action), son bouton à droite. */
+.ih-rg-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 10px; }
+.ih-rg-list { margin:0; padding:0; list-style:none; display:grid; gap:4px; }
+.ih-rg-list li { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; }
+.ih-rg-list .ih-chg { flex-basis:100%; white-space:normal; }
+.ih-vol[data-ih-box="rangs"] td:last-child { text-align:right; white-space:nowrap; vertical-align:top; }
+.ih-vol[data-ih-box="rangs"] th:first-child, .ih-vol[data-ih-box="rangs"] td:first-child { width:190px; }
+.ih-vol[data-ih-box="rangs"] th:last-child, .ih-vol[data-ih-box="rangs"] td:last-child { width:150px; }

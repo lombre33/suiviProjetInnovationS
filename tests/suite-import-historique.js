@@ -520,6 +520,12 @@
       assertEqual(p.actionCount, 8);
     });
 
+    it('table Notifications supprimée : la colonne remplissage_automatique_Notifications n\'existe plus, l\'import ne l\'écrit pas et la création du projet ne casse pas (08/12/2026)', function () {
+      const created = addOf(plan(Object.assign(settled(), { ctx: { hasColumn: (table, col) => col !== 'remplissage_automatique_Notifications' } })), 'Projets')[0].fields;
+      assertFalse('remplissage_automatique_Notifications' in created, 'une colonne absente n\'est jamais écrite (Grist refuserait toute la création)');
+      assertEqual(created.Projet, FICTIF, 'le projet est créé quand même');
+    });
+
     it('un projet créé porte le nom, l\'acronyme avant « - », les dates min/max, le statut selon la date de fin, une note, et AUCUNE ligne Notifications', function () {
       const created = addOf(plan(settled()), 'Projets')[0].fields;
       assertEqual(created.Projet, FICTIF);
@@ -1264,7 +1270,7 @@
       assertTrue(byId('ih-tools-menu').hidden, 'le menu est fermé au départ');
       fixCell(KEY.alpha + '|name', 'Projet Alpha'); // la puce « Montants » n'existe que s'il y a des montants à écrire : il faut un projet prêt (ALPHA, écart de nom tranché)
       const pills = Array.from(root.querySelectorAll('.ih-strip > .ih-vol')).map(el => el.getAttribute('data-ih-box'));
-      assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire', 'correspondances'], 'puces : envois, montants, contrôles, totaux, couleurs ; « formulaire » et « correspondances » n\'ont pas de puce (leur résumé est caché par le style, ils s\'ouvrent depuis Outils)');
+      assertDeepEqual(pills, ['envois', 'montants', 'checks', 'totals', 'rangs', 'legende', 'formulaire', 'correspondances'], 'puces : envois, montants, contrôles, totaux, rangs OPE (toujours là, même à 0), couleurs ; « formulaire » et « correspondances » n\'ont pas de puce (leur résumé est caché par le style, ils s\'ouvrent depuis Outils)');
       assertFalse(root.querySelector('.ih-vol[open]') !== null, 'aucun volet ouvert d\'office : rien ne pousse le tableau');
       assertTrue(!!byId('ih-write').closest('#ih-write-modal'), 'le bouton final de l\'écriture est dans la fenêtre de confirmation, pas dans la barre');
       assertTrue(byId('ih-write-modal').hidden, 'fenêtre fermée au départ');

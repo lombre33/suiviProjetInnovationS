@@ -221,6 +221,15 @@
     },
     // Message d'erreur de la dernière lecture ratée de cette table ('' si elle a été lue).
     readFailure(name) { return readFailures.get(name) || ''; },
+    // true quand la table n'existe PLUS dans le document (supprimée : Antoine, table Notifications, 08/12/2026), par opposition à une table qu'une règle d'accès refuse ou
+    // dont la lecture a échoué. Preuve : la lecture a échoué ET soit le schéma lu dans les métadonnées ne la liste pas, soit le message de Grist dit « table inconnue ».
+    // Une table absente se traite comme vide, sans alerte : le widget ne la recrée JAMAIS (c'est un choix d'Antoine, pas une panne).
+    tableAbsent(name) {
+      const failure = readFailures.get(name);
+      if (!failure) return false;
+      if (knownSchema.size) return !knownSchema.has(name);
+      return /table[^.]{0,40}(not found|does not exist|unknown)|unknown table|no such table|KeyError/i.test(failure) && !/blocked|access|denied|forbidden/i.test(failure);
+    },
     // Tables lues au démarrage (le « Tester les accès » du diagnostic les relit).
     tableNames() { return TABLE_NAMES.slice(); },
     openSharedWindow() { sharedWindowOpen = true; },

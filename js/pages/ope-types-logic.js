@@ -77,7 +77,7 @@
   const RH_WORDS = /(^|[^a-z])rh([^a-z]|$)|ressources humaines|personnel|(^|[^a-z])postes?([^a-z]|$)|salari/;
   const amountOf = row => { const cp = Number(row.CP_consomme), ae = Number(row.AE_consomme); return Math.abs(Number.isFinite(cp) && cp !== 0 ? cp : (Number.isFinite(ae) ? ae : 0)); };
   function personnelShares(depenses) {
-    const masseOf = global.DashboardLogic && global.DashboardLogic.masseOf, opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
+    const masseOf = global.DashboardLogic && global.DashboardLogic.masseOfLine, opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
     const byOpe = new Map();
     (depenses || []).forEach(row => {
       const key = opeKey(row.Code_operation);
@@ -85,7 +85,7 @@
       const item = byOpe.get(key) || { total: 0, personnel: 0 };
       const amount = amountOf(row);
       item.total += amount;
-      if (masseOf && masseOf(row.Nature_depense) === 'M30_Personnel') item.personnel += amount;
+      if (masseOf && masseOf(row) === 'M30_Personnel') item.personnel += amount;
       byOpe.set(key, item);
     });
     return byOpe;
@@ -200,9 +200,11 @@
     const code = text(ligne.N_OPE), key = code ? opeKeyOf(code) : '';
     const att = num(ligne.Montant_attribue), cp = num(ligne.totalCPConsomme), ae = num(ligne.Consomme_AE);
     const detail = new Map();
-    let detailed = 0;
-    (depenses || []).forEach(item => {
+    let detailed = 0, mine = 0;
+    const everything = depenses || [];
+    everything.forEach(item => {
       if (!key || opeKeyOf(item.Code_operation) !== key) return;
+      mine += 1;
       const year = Math.trunc(Number(item.Exercice));
       if (!Number.isFinite(year) || year < 1990 || year > 2100) return;
       const entry = detail.get(year) || { cp: 0, ae: 0 };
@@ -222,13 +224,30 @@
     // « Non réparti » n'est une ligne que s'il dit autre chose que le total (aucune année expliquée : seul le total existe, il n'est pas dit deux fois).
     const hasRest = (restAtt > 0 || restCP > 0 || restAE > 0) && !(restAtt === att && restCP === cp && restAE === ae);
     const where = hasRest ? 'la ligne « Non réparti »' : 'le total';
+    // Où en est l'import BO pour CETTE OPE (demande d'Antoine, 08/12/2026, OPE-2025-0477 : tout le consommé en « Non réparti » alors que l'import BO venait d'être chargé) :
+    //  - 'empty' : Depenses_OPE est vide (import BO pas encore écrit dans Grist, ou table illisible) ;
+    //  - 'other' : la table a des dépenses, aucune pour ce N° OPE ;
+    //  - 'undated' : des dépenses de cette OPE, sans exercice utilisable (elles ne peuvent pas être rangées dans une année) ;
+    //  - 'ok' : le détail de cette OPE est daté.
+    const undatedCount = mine - detailed;
+    const source = !everything.length ? 'empty' : !mine ? 'other' : (undatedCount > 0 ? 'undated' : 'ok');
+    const spent = cp > 0 || ae > 0;
+    // `note` : ce que la page dit sous le tableau (une ligne) avec le bouton « Ouvrir l'import BO » ; seulement quand il y a du consommé qu'aucune date n'explique.
+    const note = !spent ? null
+      : source === 'empty' ? { text: 'Import BO pas encore écrit : le consommé n\'est pas daté.' }
+      : source === 'other' ? { text: 'Aucune dépense de cette OPE dans l\'import BO.' }
+      : source === 'undated' ? { text: `${undatedCount} dépense${undatedCount > 1 ? 's' : ''} de l'import BO sans exercice : ${undatedCount > 1 ? 'elles restent' : 'elle reste'} non réparti${undatedCount > 1 ? 'es' : 'e'}.` }
+      : null;
     const cell = (value, why) => (value == null ? { value: null, why } : { value, why: '' });
     const noAtt = att > 0 ? `UB Invest ne détaille pas l'attribué par année pour cette OPE : il n'est que dans ${where}.` : 'Aucun montant attribué sur cette OPE.';
     const rows = years.map(year => {
       const inside = ATTRIBUE_YEARS.includes(year);
       const attCell = breakdown ? (inside ? cell(attByYear.get(year), '') : cell(null, 'UB Invest ne donne l\'attribué par année que de 2022 à 2026.')) : cell(null, noAtt);
       const spent = detail.get(year);
-      const none = detailed ? `Aucune dépense détaillée en ${year} dans l'import BO pour cette OPE.` : `Aucune dépense détaillée importée (import BO) pour cette OPE : UB Invest ne donne que le cumul, dans ${where}.`;
+      const noDetail = source === 'empty' ? 'L\'import BO n\'est pas encore écrit dans Grist'
+        : source === 'other' ? 'L\'import BO ne contient aucune dépense pour cette OPE'
+        : 'Les dépenses de l\'import BO pour cette OPE n\'ont pas d\'exercice';
+      const none = detailed ? `Aucune dépense détaillée en ${year} dans l'import BO pour cette OPE.` : `${noDetail} : UB Invest ne donne que le cumul, dans ${where}.`;
       const cpCell = spent ? cell(spent.cp, '') : cell(null, none), aeCell = spent ? cell(spent.ae, '') : cell(null, none);
       let dispo = cell(null, attCell.value == null ? 'Pas d\'attribué pour cette année : pas de disponible.' : 'Pas de consommé AE daté pour cette année : pas de disponible.');
       if (attCell.value != null && aeCell.value != null) dispo = { value: attCell.value - aeCell.value, why: '', over: aeCell.value > attCell.value };
@@ -236,9 +255,11 @@
     });
     const rest = hasRest
       ? { att: cell(restAtt, ''), cp: cell(restCP, ''), ae: cell(restAE, ''), dispo: cell(null, 'Le disponible se calcule année par année.'),
-          why: 'Montants d\'UB Invest qu\'aucune année n\'explique : le cumul consommé n\'est pas daté (seul l\'import BO le détaille), l\'attribué n\'est pas détaillé par année.' }
+          why: source === 'ok' ? 'Consommé qu\'UB Invest compte et que le détail daté de l\'import BO ne retrouve pas, ou attribué qu\'UB Invest ne détaille pas par année.'
+            : source === 'undated' ? 'Montants d\'UB Invest qu\'aucune année n\'explique : des dépenses de l\'import BO n\'ont pas d\'exercice, et l\'attribué n\'est pas détaillé par année.'
+            : `Montants d'UB Invest qu'aucune année n'explique : ${source === 'empty' ? 'l\'import BO n\'est pas encore écrit' : 'l\'import BO n\'a rien pour cette OPE'}, le cumul consommé n'est pas daté.` }
       : null;
-    return { rows, rest, hasDetail: detailed > 0, breakdown, total: { att, cp, ae, dispo: Math.max(0, att - ae), overBy: Math.max(0, cp - att) } };
+    return { rows, rest, hasDetail: detailed > 0, source, note, breakdown, total: { att, cp, ae, dispo: Math.max(0, att - ae), overBy: Math.max(0, cp - att) } };
   }
   const opeKeyOf = value => (global.DashboardLogic ? global.DashboardLogic.opeKey(value) : text(value).replace(/\s+/g, '').toUpperCase());
 
