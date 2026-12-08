@@ -18,7 +18,8 @@
   };
   const recon = (input, state) => L().reconcileAttribue(input.dataset, input.split, state);
   const kinds = result => result.causes.map(cause => [cause.kind, cause.amount]);
-  const listTotal = (input, state) => L().compute(input.dataset, Object.assign({ years: ALL_YEARS() }, state)).kpi.att;
+  // Le total que la LISTE affiche sous ces filtres (années, financeur, programme, statut, recherche) : celui que le rapprochement doit redire, toujours (Antoine, 08/12/2026 : « ça ne devrait pas être différent »).
+  const listTotal = (input, state) => L().compute(input.dataset, state).kpi.att;
 
   describe('Dashboard — rapprochement du total attribué avec UB Invest', function () {
     it('OPE co-financée : la ligne porte le total de l\'OPE (332 000 €), UB Invest ne compte que la part InnovationS (158 000 €) : l\'écart est la part de l\'autre financeur', function () {
@@ -80,7 +81,7 @@
       assertEqual(L().reconcileAttribue(null, new Map([['x', []]])), null);
     });
 
-    it('le total du Dashboard du rapprochement est celui de la liste (toutes années, sans filtre) quel que soit le financeur choisi', function () {
+    it('le total du Dashboard du rapprochement est celui de la liste (mêmes années, mêmes filtres) quel que soit le financeur choisi', function () {
       const input = setup({
         projets: [project(1, 'A', { Ligne_OPE: ['L', 1] }), project(2, 'B', { Ligne_OPE: ['L', 2] }), project(3, 'C', { c2026_M10_Fonctionnement: 800 })],
         lignes: [line(1, 'OPE-A', { Montant_attribue: 10000, Attribue_2025: 4000, Bailleur: ['L', 'InnovationS', 'IdEx'] }), line(2, 'OPE-B', { Montant_attribue: 6000, Bailleur: ['L', 'IdEx'] })],
@@ -126,6 +127,77 @@
         });
       }
       assertDeepEqual(bad.slice(0, 5), [], 'toujours exact, toujours le total de la liste');
+    });
+  });
+
+  // Antoine (08/12/2026, 14:20) : « pourquoi les montants diffèrent ? … ça ne devrait pas être différent ; les filtres valent PARTOUT ». Le « Dashboard » du panneau est le Total Attribué AFFICHÉ, sous les mêmes années, le
+  // même financeur et les mêmes filtres de liste ; le côté UB Invest est compté sur le MÊME périmètre ; ce qui en sort est dit en lignes numérotées « hors filtres », et tout se recoupe à l'euro près.
+  describe('Dashboard — rapprochement : le même périmètre que le total affiché, sous n\'importe quels filtres', function () {
+    const PROGS = [{ id: 1, Programme: 'Programme fictif' }, { id: 2, Programme: 'Autre programme' }];
+    const setupWide = ({ projets, lignes, rows }) => ({ dataset: L().buildDataset({ projets, programmes: PROGS, lignes, depenses: [] }), split: L().financeurSplit(rows) });
+    const expY = (id, code, financeur, years) => Object.assign({ id, N_OPE: code, Financeur: financeur, Montant_attribue: Object.values(years).reduce((a, b) => a + b, 0) }, Object.keys(years).reduce((out, y) => Object.assign(out, { [`Attribue_${y}`]: years[y] }), {}));
+    // Un jeu fixe qui a un peu de tout : deux programmes, deux statuts, trois financeurs, des années, une OPE sans projet, un montant saisi.
+    const world = () => setupWide({
+      projets: [
+        project(1, 'ALPHA', { Ligne_OPE: ['L', 1] }), project(2, 'BETA', { Ligne_OPE: ['L', 2], Programme: 2, Statut_operationnel_projet: 'terminé' }),
+        project(3, 'GAMMA', { c2026_M10_Fonctionnement: 800 }), project(4, 'DELTA', { Ligne_OPE: ['L', 4], Programme: 2 })
+      ],
+      lignes: [
+        line(1, 'OPE-A', { Montant_attribue: 10000, Attribue_2024: 4000, Attribue_2025: 6000, Bailleur: ['L', 'InnovationS', 'IdEx'] }),
+        line(2, 'OPE-B', { Montant_attribue: 6000, Attribue_2023: 6000, Bailleur: ['L', 'IdEx'] }), line(4, 'OPE-D', { Montant_attribue: 9000, Attribue_2026: 9000 })
+      ],
+      rows: [expY(1, 'OPE-A', 'InnovationS', { 2024: 4000, 2025: 3000 }), expY(2, 'OPE-A', 'IdEx', { 2025: 3000 }), expY(3, 'OPE-B', 'IdEx', { 2023: 6000 }), expY(4, 'OPE-D', 'InnovationS', { 2026: 9000 }),
+        expY(5, 'OPE-SEULE', 'InnovationS', { 2025: 2500 }), expY(6, 'OPE-MESRI', 'MESRI', { 2022: 1500 })]
+    });
+    const STATES = () => {
+      const years = [undefined, [2025], [2024, 2025], [2026], [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, L().NO_YEAR], [L().NO_YEAR]];
+      const out = [];
+      years.forEach(y => [{}, { innovations: false, idex: true }, { innovations: true, idex: true }].forEach(f => [{}, { programmes: ['Autre programme'] }, { statuts: ['terminé'] }, { search: 'alpha' }, { programmes: ['Programme fictif'], search: 'zzz' }].forEach(list => out.push(Object.assign({ years: y }, f, list)))));
+      return out;
+    };
+    const label = state => JSON.stringify(state);
+
+    it('règle générale : sous chaque combinaison d\'années, de financeur et de filtres de liste, le « Dashboard » du panneau EST le Total Attribué affiché, et la décomposition est exacte', function () {
+      const input = world();
+      let checked = 0;
+      STATES().forEach(state => {
+        const r = recon(input, state), shown = L().compute(input.dataset, state).kpi.att;
+        assertTrue(Math.abs(r.dashboard - shown) <= 0.005, `${label(state)} : panneau ${r.dashboard} ≠ total affiché ${shown}`);
+        assertTrue(r.exact, `${label(state)} : écart ${r.gap} ≠ causes ${r.total}`);
+        checked += 1;
+      });
+      assertTrue(checked >= 90, `${checked} combinaisons`);
+    });
+
+    it('les lignes « hors filtres » recoupent tout : UB Invest (export complet) − autres financeurs − années non cochées − hors filtres de liste = UB Invest dans le périmètre, à l\'euro près', function () {
+      const input = world();
+      STATES().forEach(state => {
+        const r = recon(input, state), o = r.outside;
+        assertTrue(Math.abs(r.ubExport - o.autres - o.annees - o.liste - r.ub) <= 0.005, `${label(state)} : ${r.ubExport} − ${o.autres} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
+      });
+      // Les nombres de l'export complet : 4 000 + 3 000 + 3 000 + 6 000 + 9 000 + 2 500 + 1 500 = 29 000, tous financeurs, toutes années.
+      assertEqual(recon(input, {}).ubExport, 29000);
+    });
+
+    it('chaque filtre fait sortir son montant sur SA ligne : financeur → ①, années → ②, programme / statut / recherche → ③ ; sans filtre ces lignes valent 0', function () {
+      const input = world();
+      const plain = recon(input, { years: [2022, 2023, 2024, 2025, 2026], innovations: true, idex: true });
+      assertDeepEqual([plain.outside.autres, plain.outside.annees, plain.outside.liste], [0, 0, 0], 'tout est compté : rien n\'est hors filtres');
+      const onlyInn = recon(input, { years: [2022, 2023, 2024, 2025, 2026] });
+      assertEqual(onlyInn.outside.autres, 3000 + 6000 + 1500, 'IdEx (OPE-A 3 000, OPE-B 6 000) et MESRI (1 500) sortent sous InnovationS');
+      const oneYear = recon(input, { years: [2025], innovations: true, idex: true });
+      assertEqual(oneYear.outside.annees, 4000 + 6000 + 9000 + 1500, 'les années décochées sortent : 2024 (4 000), 2023 (6 000), 2026 (9 000), 2022 (1 500)');
+      const prog = recon(input, { years: [2022, 2023, 2024, 2025, 2026], innovations: true, idex: true, programmes: ['Autre programme'] });
+      assertTrue(prog.outside.liste > 0 && prog.outside.listeN > 0, 'un filtre de programme met hors périmètre les OPE d\'un autre programme, et l\'OPE sans projet');
+    });
+
+    it('un filtre de liste n\'est jamais appliqué à un seul des deux côtés : programme « Autre programme » → UB Invest ne compte que les OPE de ses projets', function () {
+      const input = world();
+      const r = recon(input, { years: [2022, 2023, 2024, 2025, 2026], innovations: true, idex: true, programmes: ['Autre programme'] });
+      // BETA (OPE-B 6 000, IdEx) et DELTA (OPE-D 9 000) : 15 000 des deux côtés.
+      assertEqual(r.dashboard, 15000, 'le Dashboard : BETA et DELTA');
+      assertEqual(r.ub, 15000, 'UB Invest, même périmètre : les mêmes deux OPE');
+      assertTrue(r.exact && Math.abs(r.gap) <= 0.5, 'plus aucun écart : les deux côtés sont filtrés pareil');
     });
   });
 
@@ -187,7 +259,7 @@
         if (Math.abs(all - r.amount) > 0.005) bad.push(`jeu ${n} : total lu ${r.amount} ≠ ${all}`);
         const input = { dataset: L().buildDataset({ projets: [project(1, 'P', { c2026_M10_Fonctionnement: 1 })], programmes: PROGRAMMES, lignes: [], depenses: [] }), split };
         const recon = split.size ? L().reconcileAttribue(input.dataset, input.split, { innovations: true, idex: true }) : null;
-        if (recon && Math.abs(recon.ubAll - r.amount) > 0.005) bad.push(`jeu ${n} : rapprochement ${recon.ubAll} ≠ ${r.amount}`);
+        if (recon && Math.abs(recon.ubExport - r.amount) > 0.005) bad.push(`jeu ${n} : rapprochement ${recon.ubExport} ≠ ${r.amount}`);
       }
       assertDeepEqual(bad.slice(0, 5), [], 'jamais une ligne perdue sans raison, jamais un total différent de celui du rapprochement');
     });
@@ -325,16 +397,65 @@
 
     // Relecture indépendante des captures (08/12/2026) : la cause « Saisi dans Projets » disait « OPE : 1 » et, dépliée, « Sans N° OPE · 50 projets » : deux unités pour le même fait. Règle : le nombre de chaque cause porte son unité
     // (OPE, ou projets pour un montant saisi) et recoupe ce que la cause déplie.
-    // Relecture indépendante n°3 (08/12) : avec une année décochée, la pastille « UB Invest +… » collée au Total filtré ne recoupait pas la ligne (écart calculé sur toutes les années) : son survol le dit.
-    it('la pastille d\'écart dit, au survol, qu\'elle porte sur toutes les années dès que le total affiché ne compte plus que les années cochées', async function () {
+    // Antoine (08/12/2026, 14:20) : « pourquoi les montants diffèrent ? ça ne devrait pas être différent ». Avec une année décochée, le « Dashboard » du panneau est le Total Attribué affiché (plus « toutes les années » à
+    // côté) ; ce qu'UB Invest a en plus sort sur des lignes numérotées « hors filtres », chacune avec le bouton qui le remet dans le périmètre.
+    const COFIN_YEARS = () => {
       const data = COFIN();
-      await load(data.projets, data.lignes, data.rows);
-      const shown = () => norm(byId('db-total-att').textContent);
-      const before = shown();
-      assertTrue(!/toutes les années, pas sur celles cochées/.test(pill().getAttribute('title')), 'toutes les années cochées : rien à préciser');
-      click(byId('view-dashboard').querySelector('[data-db-year="2026"]'));
-      assertTrue(shown() !== before, 'garde-fou : décocher 2026 change le total affiché (' + before + ' → ' + shown() + ')');
-      assertIncludes(pill().getAttribute('title'), 'toutes les années, pas sur celles cochées', 'le survol dit que l\'écart ne suit pas les années cochées');
+      data.rows = [Object.assign(exp(1, 'OPE-2023-0015', 'InnovationS', 158000), { Attribue_2022: 80000, Attribue_2024: 18000, Attribue_2025: 30000, Attribue_2026: 30000 }),
+        Object.assign(exp(2, 'OPE-2023-0015', 'IdEx', 174000), { Attribue_2022: 94000, Attribue_2025: 36000, Attribue_2026: 44000 })];
+      return data;
+    };
+    const outRows = () => Array.from(panel().querySelectorAll('.db-rc-out tr.db-rc-offs')).map(row => norm(row.textContent));
+    const boxes = () => Array.from(panel().querySelectorAll('.db-rc-eq b')).map(el => norm(el.textContent));
+    it('une année décochée : le « Dashboard » du panneau est le total affiché ; UB Invest est compté sur la même année ; ① autres financeurs et ② années non cochées sont dites « hors filtres »', async function () {
+      const data = COFIN_YEARS();
+      await load(data.projets, data.lignes, data.rows, [2026]);
+      const shown = norm(byId('db-total-att').textContent);
+      assertEqual(shown, '79 000 €', 'garde-fou : 74 000 (ligne OPE 2026) + 5 000 (saisi)');
+      click(pill());
+      assertDeepEqual(boxes(), [shown, '30 000 €', '+49 000 €'], 'Dashboard (= total affiché) − UB Invest (2026, InnovationS) = écart');
+      const lines = outRows();
+      assertEqual(lines.length, 2, 'deux lignes hors filtres : ' + lines.join(' | '));
+      assertTrue(/^①/.test(lines[0]) && /Autres financeurs/.test(lines[0]) && /174 000/.test(lines[0]) && /hors filtres/.test(lines[0]), lines[0]);
+      assertTrue(/^②/.test(lines[1]) && /Années non cochées/.test(lines[1]) && /128 000/.test(lines[1]) && /hors filtres/.test(lines[1]), lines[1]);
+      const sums = Array.from(panel().querySelectorAll('.db-rc-out tr')).map(row => norm(row.textContent));
+      assertIncludes(sums[0], '332 000', 'le total d\'UB Invest, celui qu\'UB Invest affiche');
+      assertIncludes(sums[sums.length - 1], '30 000', 'UB Invest dans ce périmètre = le chiffre de l\'équation');
+      assertTrue(!panel().querySelector('.db-rc-note'), 'plus de note « ne compte que les années choisies » : les deux côtés comptent pareil');
+      assertTrue(!/toutes les années, pas sur celles cochées/.test(pill().getAttribute('title')), 'la pastille ne dit plus « toutes les années »');
+      unload();
+    });
+
+    it('« Cocher toutes les années » remet l\'année dans le périmètre : la ligne ② disparaît, le total affiché et le « Dashboard » du panneau bougent ENSEMBLE ; « Compter les deux » fait disparaître ①', async function () {
+      const data = COFIN_YEARS();
+      await load(data.projets, data.lignes, data.rows, [2026]);
+      click(pill());
+      click(panel().querySelector('[data-db-years-all]'));
+      assertTrue(!!panel(), 'le panneau reste ouvert');
+      assertEqual(boxes()[0], norm(byId('db-total-att').textContent), 'même total des deux côtés');
+      assertTrue(!outRows().some(line => /^②/.test(line)), 'plus d\'années non cochées : ' + outRows().join(' | '));
+      assertTrue(outRows().some(line => /^①/.test(line)), 'les autres financeurs restent hors filtres');
+      click(panel().querySelector('[data-db-fin-both]'));
+      assertEqual(outRows().length, 0, 'tout est compté : aucune ligne « hors filtres »');
+      assertEqual(boxes()[0], norm(byId('db-total-att').textContent), 'toujours le total affiché');
+      unload();
+    });
+
+    it('un filtre de liste (recherche) : la ligne ③ dit les OPE hors des filtres, « Retirer les filtres » les remet', async function () {
+      const data = COFIN_YEARS();
+      data.projets = data.projets.concat([project(3, 'AUTRE', { Ligne_OPE: ['L', 2] })]);
+      data.lignes = data.lignes.concat([line(2, 'OPE-AUTRE', { Montant_attribue: 7000, Attribue_2026: 7000 })]);
+      data.rows = data.rows.concat([Object.assign(exp(3, 'OPE-AUTRE', 'InnovationS', 7000), { Attribue_2026: 7000 })]);
+      await load(data.projets, data.lignes, data.rows, [2026]);
+      P().state.search = 'technicien';
+      window.renderDashboard();
+      click(pill());
+      assertEqual(boxes()[0], norm(byId('db-total-att').textContent), 'la recherche s\'applique aux deux côtés');
+      const third = outRows().find(line => /^③/.test(line));
+      assertTrue(!!third && /7 000/.test(third) && /hors filtres/.test(third), 'la ligne ③ : ' + outRows().join(' | '));
+      click(panel().querySelector('[data-db-list-reset]'));
+      assertTrue(!outRows().some(line => /^③/.test(line)), 'filtres retirés : plus de ligne ③');
+      assertEqual(boxes()[0], norm(byId('db-total-att').textContent));
       unload();
     });
 
@@ -410,7 +531,9 @@
       assertTrue(!!src, 'le bloc « source » est dans le panneau');
       const text = norm(src.textContent);
       assertIncludes(text, 'Export UB Invest du 04/12/2026'); assertIncludes(text, '2 lignes reçues, 2 comptées');
-      assertIncludes(text, 'Financeur compté : InnovationS'); assertIncludes(text, 'autres financeurs : +174 000 €, soit 332 000 €'); // 158 000 + 174 000 = 332 000 : la différence avec le total d'UB Invest est nommée, pas seulement le total
+      assertIncludes(text, 'Périmètre : InnovationS');
+      const outText = norm(panel().querySelector('.db-rc-out').textContent); // 158 000 + 174 000 = 332 000 : la différence avec le total d'UB Invest est nommée, ligne « hors filtres » ①, pas seulement le total
+      assertIncludes(outText, '332 000'); assertIncludes(outText, 'Autres financeurs'); assertIncludes(outText, '174 000'); assertIncludes(outText, 'hors filtres');
       assertTrue(!/158 000/.test(text), 'le montant du périmètre est dans la carte « UB Invest », pas redit ici : ' + text);
       assertEqual(src.querySelectorAll('button').length, 0, 'rien de non compté : aucun bouton');
       assertTrue(!/non comptées/.test(text), 'ni « non comptées » quand tout est compté');
@@ -465,13 +588,5 @@
       unload();
     });
 
-    it('quand des années ou des filtres réduisent le total affiché, le panneau le dit une fois et compte toutes les années comme UB Invest', async function () {
-      const data = COFIN();
-      await load(data.projets, data.lignes, data.rows, [2026]);
-      click(pill());
-      assertIncludes(norm(panel().querySelector('.db-rc-note').textContent), 'ne compte que les années et filtres choisis');
-      assertEqual(norm(panel().querySelector('.db-rc-eq b').textContent), '337 000 €', 'toutes les années dans le rapprochement, quelle que soit la sélection');
-      unload();
-    });
   });
 })();

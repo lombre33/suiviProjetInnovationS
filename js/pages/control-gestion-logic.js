@@ -114,7 +114,7 @@
     const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, bailleur = {} } = input || {};
     const blank = { available: false, units: [], counts: {}, totals: null, bar: null, outOfScope: { count: 0, amount: 0 }, hasDetail: false, scope: { innovations: true, idex: false } };
     if (!dataset || !dataset.hasOpeAmounts || !L) return blank;
-    const includeIdx = !!bailleur.idex, includeInn = bailleur.innovations !== false || !includeIdx;
+    const finScope = L.financeurScope(bailleur), { includeIdx, includeInn } = finScope; // la même lecture du filtre Financeur que la liste du Dashboard
     const withAE = !!dataset.withAE;
     const rows = L.withBailleurNames(lignes, grands);
 
@@ -191,7 +191,7 @@
       const exportBailleur = rawBailleur || !hasLine ? '' : L.bailleurFromExport(financeurs, unit.keys);
       unit.bailleur = rawBailleur || exportBailleur || unit.entryBailleur || 'InnovationS';
       unit.bailleurFrom = rawBailleur ? 'ligne' : (exportBailleur ? 'export' : (unit.entryBailleur ? 'projet' : 'defaut'));
-      unit.inScope = L.bailleurClass(unit.bailleur) === 'inn' ? includeInn : includeIdx;
+      unit.inScope = finScope.counted({ bailleur: unit.bailleur });
       unit.financeurs = L.financeursOfOpe(financeurs, unit.keys);
       // Ce que l'export d'UB Invest dit de cette OPE (tous financeurs) : sert à ne pas écrire « rien n'est déclaré » quand c'est la ligne OPE de Grist qui n'a pas reçu le montant.
       unit.exportAtt = financeurs instanceof Map ? sum(Array.from(new Set(unit.keys)).map(key => sum((financeurs.get(key) || []).map(item => item.att)))) : 0;

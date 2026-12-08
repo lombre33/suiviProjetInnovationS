@@ -153,9 +153,10 @@
     // Sous un filtre Financeur (InnovationS ou Idex), une ligne d'export d'un autre financeur n'est ni affichée ni comptée, des deux côtés : l'OPE qui n'a plus aucune ligne du financeur choisi disparaît avec ses écarts
     // et ses correctifs, un projet qui n'a plus rien disparaît. Même classement que le Dashboard : un nom de financeur vide ou « InnovationS » = 'inn', tout autre = 'idex'. « Les deux » garde tout.
     const finMode = input.fin === 'inn' || input.fin === 'idex' ? input.fin : 'both';
-    const finClassOf = name => { const folded = IH.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
-    const finClassesOf = names => { const classes = new Set(names.map(finClassOf)); if (!classes.size) classes.add('inn'); return classes; };
-    const finKeeps = name => finMode === 'both' || finClassOf(name) === finMode;
+    // La règle du filtre vit à UN seul endroit (DashboardLogic.financeurScope : liste du Dashboard, alertes, contrôle des montants, structure) ; ici seulement l'application à un nom de financeur d'export.
+    const finScope = global.DashboardLogic.financeurScope(finMode);
+    const finClassesOf = names => { const classes = new Set(names.map(name => (global.DashboardLogic.bailleurClass(name) === 'inn' ? 'inn' : 'idex'))); if (!classes.size) classes.add('inn'); return classes; };
+    const finKeeps = name => finScope.counted({ bailleur: name });
     // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
     const nodes = [], rootsMapped = new Map(); // id de la racine → { keys: Set des N° OPE cités par l'export, nodes }
     table.rows.forEach(row => {
