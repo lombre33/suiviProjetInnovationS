@@ -54,7 +54,7 @@
 
   describe('Libellés clairs — le Contrôle de gestion (vue Structure, jeu commun, tout déplié)', function () {
     // Les seuls écarts qui n'ont pas encore de bouton : le fil « Alertes et dashboard financiers » les pose (projet sans N° OPE, programme dans une formule, montant) ; chacun est dit ici.
-    const WITHOUT_BUTTON = ['manual', 'montant'];
+    const WITHOUT_BUTTON = []; // plus aucune exception : « manual » et « montant » ont leurs boutons depuis le 08/12 (chaque correctif agit)
     const nodesOf = model => model.programmes.flatMap(group => group.projects);
 
     const openAll = async name => {
@@ -108,7 +108,7 @@
       K().unloadPage();
     }));
 
-    ['stress', 'defaut'].forEach(name => it(`jeu « ${name} » (modèle) : tout correctif a un bouton qui agit, sauf ${WITHOUT_BUTTON.join(' / ')} (écarts que le fil Dashboard dote de boutons)`, async function () {
+    ['stress', 'defaut'].forEach(name => it(`jeu « ${name} » (modèle) : tout correctif a un bouton qui agit, un bouton qui écrit la valeur d'UB Invest le dit `, async function () {
       await K().loadPage(name === 'stress' ? K().stressTables() : undefined);
       K().toStructure();
       const model = window.ControlGestionPage.state.structure && window.ControlGestionPage.state.structure.model;
@@ -116,8 +116,8 @@
       const lacking = [];
       nodesOf(model).forEach(node => node.fixes.forEach(fix => {
         const hasButton = fix.acts.length > 0 || !!fix.done || !!fix.btn;
-        if (!hasButton && !WITHOUT_BUTTON.includes(fix.tone) && fix.gap !== 'montant') lacking.push(`${node.name} · ${fix.gap} : ${fix.label}`);
-        fix.acts.forEach(act => { if (act.side === 'grist' && !/^Garder Grist\b/.test(act.label)) lacking.push(`${node.name} : « ${act.label} » devrait commencer par « Garder Grist »`); if (act.side === 'ub' && !/^Prendre UB Invest\b/.test(act.label)) lacking.push(`${node.name} : « ${act.label} » devrait commencer par « Prendre UB Invest »`); });
+        if (!hasButton && !WITHOUT_BUTTON.includes(fix.tone)) lacking.push(`${node.name} · ${fix.gap} : ${fix.label}`);
+        fix.acts.forEach(act => { if (/UB Invest/.test(act.label) && !act.side && !/^Ouvrir\b/.test(act.label)) lacking.push(`${node.name} : « ${act.label} » parle d'UB Invest sans dire s'il prend ou garde une valeur (side manquant)`); if (act.act === 'write' && (act.side !== 'ub' || !/^Prendre UB Invest : /.test(act.label))) lacking.push(`${node.name} : le bouton qui écrit à « Écrire » dit « Prendre UB Invest : valeur » (« ${act.label} »)`); if (act.side === 'grist' && !/^Garder Grist\b/.test(act.label)) lacking.push(`${node.name} : « ${act.label} » devrait commencer par « Garder Grist »`); if (act.side === 'ub' && !/^Prendre UB Invest\b/.test(act.label)) lacking.push(`${node.name} : « ${act.label} » devrait commencer par « Prendre UB Invest »`); });
       }));
       assertDeepEqual(lacking, [], 'correctifs sans bouton ou mal libellés');
       K().unloadPage();
@@ -149,7 +149,9 @@
       [/Prendre l\\?['’]import\b/i, '« Prendre l\'import » : « Prendre UB Invest »'],
       [/['"`]Garder « /, 'un bouton « Garder « X » » ne dit pas son côté : « Garder Grist : X »'],
       [/['"`>]Choix à faire['"`<]/, '« Choix à faire » n\'est pas une pastille : un bouton par choix'],
-      [/['"`>]À la main['"`<]/, '« À la main » est une impasse : un bouton qui agit']
+      [/['"`>]À la main['"`<]/, '« À la main » est une impasse : un bouton qui agit'],
+      [/>export : |\(export \/ /, '« export » seul n\'est pas un côté : « UB Invest : valeur »'],
+      [/act: 'write'(?!.*side: 'ub')/, 'un bouton qui écrit la valeur d\'UB Invest à « Écrire » dit son côté : side \'ub\' et « Prendre UB Invest : valeur »']
     ];
     it('aucune chaîne affichée ne dit « l\'export » comme un côté, « Prendre l\'import », « Garder « X » », « Choix à faire » ni « À la main »', async function () {
       const offenders = [];

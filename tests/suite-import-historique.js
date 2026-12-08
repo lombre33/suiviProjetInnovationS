@@ -849,7 +849,7 @@
       assertTrue(cellEl(KEY.fictif + '|name').classList.contains('c-add'), 'projet créé : cellule verte');
       assertEqual(cellEl(KEY.alpha + '|start'), null, '07/12/2026 : le début est la date de l\'instance, une information : aucune case à cliquer, aucune couleur d\'écart');
       assertTrue(cellEl(KEY.alpha + '|name').classList.contains('c-conf'), 'nom différent de celui de Grist : cellule orange, Grist garde');
-      assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'export : Projet Alpha (export)');
+      assertIncludes(cellEl(KEY.alpha + '|name').textContent, 'UB Invest : Projet Alpha (export)');
       assertIncludes(cellEl(KEY.fictif + '|prog').textContent, 'Programme inconnu dans Grist');
       const counts = Array.from(document.querySelectorAll('[data-ih-filter]')).reduce((acc, b) => Object.assign(acc, { [b.dataset.ihFilter]: b.querySelector('.kanban-count').textContent }), {});
       assertDeepEqual(counts, { all: '4', todo: '4', mod: '0', add: '0', same: '0', skip: '0' }, 'chaque projet est dans une seule case : 01/12/2026, une case orange (écart de nom d\'ALPHA et de DELTA) est à régler comme une rouge : 4 à régler, 0 prêt');
