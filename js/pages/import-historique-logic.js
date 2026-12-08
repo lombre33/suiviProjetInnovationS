@@ -265,6 +265,9 @@
   };
   // Même règle que le Dashboard (DashboardLogic.opeKey) : « OPE 001 », « ope001 » et « OPE001 » désignent la même ligne.
   const opeKey = value => text(value).toUpperCase().replace(/\s+/g, '');
+  // Une ligne OPE « sans numéro » : N° OPE vide, ou le libellé d'attente que le widget montre à sa place (« N° à venir · structure », voir CoreUtils.opeLabel ; 08/12/2026, Antoine : l'OPE 1 temporaire
+  // d'un nouveau projet, créée pour définir le budget, est « N° à venir · Service … »). Écrit tel quel dans N_OPE, ce libellé n'est pas un numéro non plus.
+  const noOpeNumber = value => !opeKey(value) || /^n\s*[°º˚]?\s*a\s*venir\b/.test(text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase());
   const near = (a, b, tolerance = MONEY_TOLERANCE) => Math.abs(a - b) <= tolerance;
   const refListIds = value => (Array.isArray(value) ? value.filter(item => typeof item === 'number' || (typeof item === 'string' && item !== 'L' && item !== '')).map(Number) : []);
   const isEmptyRef = value => !value || value === 0 || (Array.isArray(value) && refListIds(value).length === 0);
@@ -1060,7 +1063,7 @@
       ? (ctx.projectsByLigne.get(id) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid) && edits.get(`gv|${pid}|${id}`) !== 'remove') : []);
     const isBlocked = ope => { if (!ownersOf(ope, lineIdFor(ope.key)).length) return false; const answer = edits.get(key + '|c|' + ope.key); return answer !== 'keep' && answer !== 'move'; };
     const adopted = new Map(); // N° OPE (clé) -> ligne du projet sans N° OPE qui le reçoit
-    const blanks = unique(current.filter(id => { const l = ctx.ligneById.get(id); return !!l && !opeKey(l.N_OPE) && (ctx.projectsByLigne.get(id) || []).every(pid => shownProject && pid === shownProject.id); }));
+    const blanks = unique(current.filter(id => { const l = ctx.ligneById.get(id); return !!l && noOpeNumber(l.N_OPE) && (ctx.projectsByLigne.get(id) || []).every(pid => shownProject && pid === shownProject.id); }));
     if (blanks.length) orderOpes(entry.opes.filter(ope => !lineIdFor(ope.key) && !isBlocked(ope)), ctx.rankMode || DEFAULT_RANK_MODE).slice(0, blanks.length).forEach((ope, i) => adopted.set(ope.key, blanks[i]));
     const idFor = ope => adopted.get(ope.key) || lineIdFor(ope.key);
     const rankOfExisting = ope => { const id = idFor(ope), slot = id ? slots.find(item => item.ids.includes(id)) : null; return slot ? slot.rank : 0; };
@@ -1084,6 +1087,9 @@
         neu: !existingId, edits, check: structureCheck,
         same: reverseLike ? (base, cur) => cur === base || cur === reverseLabel || (proposeReverse && cur === exportLabel) : undefined
       });
+      // La ligne sans N° OPE qui reçoit celui de l'export (OPE 1 temporaire « N° à venir · structure ») : sa structure n'était qu'un prévu. Si l'export en donne une autre, ce n'est pas une raison de créer une
+      // ligne ni un conflit orange : la structure de l'export est proposée en BLEU (« avant : … » montre l'ancienne) ; la personne peut garder celle de Grist en la choisissant dans la case.
+      if (adopt && structure.state === 'conf') { structure.state = 'fill'; structure.v = structure.alt; structure.replaces = true; }
       if (ope.structure && ctx.structureList.some(item => (item.aliasN || []).includes(normalize(ope.structure)) && !(item.own || []).includes(normalize(ope.structure)))) structure.via = text(ope.structure); // nom d'export retenu pour cette structure
       const reverse = { column: REVERSE_COLUMN, like: reverseLike, g: reverseLabel, e: proposeReverse ? exportLabel : null, write: proposeReverse && structure.state === 'same' };
       // Bailleur de l'OPE : les grands programmes de l'export qui manquent à la ligne de Grist s'ajoutent (jamais retirés). Une ligne à créer reçoit tous ceux de l'export ; un financeur absent de la table
@@ -2260,7 +2266,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
