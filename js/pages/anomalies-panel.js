@@ -10,7 +10,7 @@
  *   data-cg-aclear          « Tout effacer » (anomalies et recherche)
  *   data-cg-aclose          « Voir N lignes » (ferme le panneau)
  * Une vue qui veut le même panneau (la vue Structure) lui donne ses groupes :
- *   groups : [{ label, items: [{ key, label, glyph, tone ('bad' | 'warn' | 'info'), count, help }] }]
+ *   groups : [{ label, items: [{ key, label, glyph, tone ('bad' | 'warn' | 'info'), count, help }] }] ; notes : du HTML facultatif (lignes d'information grises sous les cases)
  */
 (function (global) {
   'use strict';
@@ -28,14 +28,15 @@
   }
 
   // Le panneau : une section par groupe, une case par anomalie avec son nombre de lignes ; « Voir N lignes » le referme.
-  function popHtml({ groups, selected, shown, noun }) {
+  function popHtml({ groups, selected, shown, noun, notes }) {
     const word = noun || ['ligne', 'lignes'];
     const body = groups.map(group => `<h4 class="cg-ap-h">${esc(group.label)}</h4>${group.items.map(item => {
       const on = !!(selected && selected.has(item.key));
       return `<button type="button" class="cg-ao${item.count ? '' : ' is-zero'}" role="checkbox" aria-checked="${on}" data-cg-afilter="${esc(item.key)}" title="${esc(item.help || item.label)}">`
         + `<span class="cg-ax" aria-hidden="true">${on ? '✓' : ''}</span>${glyph(item)}<span class="cg-al">${esc(item.label)}</span><span class="cg-an">${item.count}</span></button>`;
     }).join('')}`).join('');
-    return `<div class="cg-ap" id="cg-apop" role="dialog" aria-label="Filtrer par anomalie">${body}`
+    // `notes` (facultatif) : des lignes d'information en gris sous les cases, sans case à cocher (la vue Structure y range ses bilans : dossiers retrouvés, prêts à écrire, correctifs).
+    return `<div class="cg-ap" id="cg-apop" role="dialog" aria-label="Filtrer par anomalie">${body}${notes ? `<div class="cg-apn">${notes}</div>` : ''}`
       + `<div class="cg-apf"><button type="button" class="cg-apb" data-cg-aclear>Tout effacer</button><span class="cg-sp"></span><button type="button" class="cg-apb is-main" data-cg-aclose>Voir ${esc(plural(shown, word[0], word[1]))}</button></div></div>`;
   }
 
