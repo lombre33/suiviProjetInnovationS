@@ -111,6 +111,9 @@ Le **parcours** (`tests/run-parcours.js`, ≈ 5 min) complète la suite : pour c
 id en double, projet absent du Kanban…), puis clique chaque bouton, onglet et ligne cliquable à la souris, referme tout à Échap, annule tout à Ctrl+Z et compare les tables.
 Il vérifie aussi la règle du **clic molette / Ctrl+clic** : chaque onglet, sous-onglet ou entrée de navigation affiché s'ouvre dans un nouvel onglet sans rien changer ici,
 et, en profil « realiste », une entrée de chaque sorte est suivie jusqu'au nouvel onglet (même page, même onglet) ; `tests/suite-new-tab-balayage.js` fait la même chose sur le code.
+Ce contrôle ne regarde que la navigation (page affichée, onglet de la barre, entrées affichées reconnues par leurs attributs) et attend avant chaque mesure que l'application ait fini son travail de fond :
+`js/app.js` pré-rend les pages cachées « à refaire » pendant les temps morts, à n'importe quel moment d'un parcours (c'était la cause d'un échec intermittent du 08/12/2026, voir `tests/suite-parcours-mesure-nouvel-onglet.js`).
+En cas d'échec, le message dit ce qui a changé et à quelle heure ; `--cpu=N` ralentit le processeur N fois pour chercher une panne qui dépend du temps.
 Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
 
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
