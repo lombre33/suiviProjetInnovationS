@@ -721,6 +721,13 @@ la séance (code couleur : bleu = modifiée). La fin de la séance (`L.seanceDur
 des invités, jauge et plage du Récap ; la durée du paramétrage reste celle des **nouvelles** séances et de celles qui n'ont pas la leur. Code : `endMenu` / `writeEnd` de `page-instances.js`,
 `seanceDuree` / `durationUntil` de `instances-logic.js`, `dureeSeance` de `instances-data.js`, bloc `.in-tpair` de `css/instances.css`, tests `tests/suite-instances-heure-fin.js`.
 
+**ODJ imprimable (08/12/2026, Antoine : « un bouton qui me sort un joli PDF en impression navigateur avec l'ODJ complet, les timings, les prénoms en entier : juste heures, projet, type, qui présente, qui est invité »).** Bouton « Imprimer l'ODJ » dans la
+barre de l'étape « Ordre du jour » (avant « + », aucune ligne de plus ; absent d'une séance sans point). Il ouvre dans un **nouvel onglet** une feuille **A4 paysage** et lance la boîte d'impression du navigateur (« Enregistrer au format PDF ») ; onglet
+refusé : la feuille s'imprime depuis un cadre caché de la page. **Aucune écriture dans Grist.** Contenu : en-tête (instance, séance, jour en toutes lettres, horaire de la séance, lieu), puis un tableau à six colonnes **Horaire · Sujet · Projet · Type ·
+Présenté par · Invités**, une ligne par point dans l'ordre de passage (quel que soit l'affichage choisi à l'écran), ses sous-points juste dessous, les points en option à part (« En option · sans horaire »). Les noms sont **complets** (jamais d'initiales), les
+invités par ordre alphabétique sans doublon ; une cellule qui déborde passe à la ligne, rien n'est coupé ; aucune ligne n'est scindée entre deux pages et l'en-tête se répète ; **jamais de cellule vide** (un tiret) ; les notes et les commentaires de la cellule op ne
+sont jamais imprimés. Le nom de fichier proposé au PDF est « ODJ <instance> n°<séance> - <date> ». Code : `js/pages/instances-print.js` (`buildSheet`, `sheetHtml`, logique pure), `printOdj` / action `odj-print` de `page-instances.js`, tests `tests/suite-instances-print.js`.
+
 **Couleur des lignes d'invités (12/11/2026).** Dans l'étape Invités, la couleur d'une ligne suit la
 **présence prévue** (réponse à l'invitation) : fond vert = viendra, rouge = excusé, blanc par défaut
 (à confirmer). Un conflit de créneau reste signalé par une barre orange à gauche de la ligne et par
@@ -1768,6 +1775,9 @@ infobulle au survol, reprise de la demande au démarrage : `openRequestedView`, 
 - **Garde-fous** : `tests/suite-new-tab-balayage.js` (registre, clics sur chaque onglet inscrit et chaque entrée du sous-header, démarrage du
   nouvel onglet, balayage du code : tout `role="tab"`, classe `…-tab`, `data-…-tab` / `data-…-view` doit être inscrit) et le **parcours**
   (kind `nouvel-onglet` : onglets réellement affichés, Ctrl+clic, puis une entrée de chaque sorte suivie jusqu'au nouvel onglet).
+  Le mesureur du parcours (`__navState`, `__waitSettled` de `tests/parcours/audit-dom.js`) ne compte que la page affichée, l'onglet de la barre et les entrées AFFICHÉES, et attend la fin du
+  pré-rendu des pages cachées (`staleViews`, `scheduleIdleRenders` de `js/app.js`) : sans cela, le Dashboard caché qui se redessine 24 à 93 ms après un Ctrl+clic passait pour une navigation
+  (échec intermittent du 08/12/2026, 2 parcours complets sur 5 ; jamais sur une page seule). Tests : `tests/suite-parcours-mesure-nouvel-onglet.js`.
 
 - **Pourquoi pas un lien vers le widget** : il tourne dans une iframe de Grist ; son adresse seule (github.io) n'a plus l'API Grist.
   Le nouvel onglet est la **page Grist qui affiche le widget**.
