@@ -11,6 +11,7 @@ L'essentiel :
 - Un écran se lit en trois temps : **où est le problème** (une ligne de puces) → **lequel** (un tableau, une ligne = un fait) → **quoi faire** (une action par ligne, à droite).
 - Chaque information n'est dite **qu'une fois** à l'écran ; le détail d'une ligne est une liste (sujet · constat · action), jamais un paragraphe.
 - Budget par écran : ≤ 5 tailles de police, ≤ 4 couleurs de texte, ≤ 2 pastilles par ligne, pastille ou bouton ≤ 3 mots, aucun paragraphe de plus de 2 lignes (le long va dans une bulle « ? »).
+- **Zéro impasse (règle d'Antoine, 08/12/2026)** : aucun message de refus ou d'alerte sans bouton qui règle le problème (supprimer avec confirmation, « Retirer du projet », « Réessayer »…) ; « Compris » ne règle rien. Garde-fous : `tests/suite-zero-impasse.js` et la règle `impasse` du parcours (`docs/ui-guidelines.md` §8).
 - Modèle à imiter : la page Instances (`css/instances.css`). Capture à 1100 px, dépliée, jointe à chaque livraison d'interface.
 - **Toute maquette proposée à Antoine est interactive** (cliquable, données fictives, 1100 px), jamais une image statique. Nouvelle page ou refonte : maquette interactive validée avant le code ; un bloc d'une page existante : mini-maquette interactive ; micro-modification : pas de maquette, une capture. Une version live déjà validée par Antoine n'est pas refaite : micro-modifications seulement.
 

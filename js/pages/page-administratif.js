@@ -905,7 +905,7 @@
   function openVisaMailPopover(anchor, project, { draft = null, missing = '' } = {}) {
     const notice = draft
       ? `<ul class="admin-pop-notice" role="alert">${draft.issues.map(issue => `<li>${escape(VisaMail.issueText(issue))}</li>`).join('')}</ul>`
-      : (missing ? `<p class="admin-pop-notice" role="alert">Le modèle « ${escape(missing)} » n'existe plus parmi les modèles e-mail : choisissez-en un autre.</p>` : '');
+      : (missing ? `<p class="admin-pop-notice" role="alert">Le modèle « ${escape(missing)} » n'existe plus parmi les modèles e-mail : choisissez-en un autre. <button type="button" class="admin-pop-btn" data-visa-pick>Choisir un modèle</button></p>` : '');
     const html = `<div class="admin-pop-visa"><span class="admin-field-label">Mail de demande de visa</span>${notice}` +
       `<label class="admin-pop-field"><span>Modèle e-mail (Publipostage+)</span>` +
       `<select class="admin-pop-select" data-visa-model aria-label="Modèle du mail de demande de visa" disabled><option>Chargement des modèles…</option></select></label>` +
@@ -916,8 +916,9 @@
       const open = el.querySelector('[data-visa-open]');
       const zimbra = el.querySelector('[data-visa-zimbra]');
       const sync = () => { open.disabled = !visaMailPrefs.model; };
-      VisaMail.listEmailModels().then(models => {
+      const loadModels = () => VisaMail.listEmailModels().then(models => {
         if (popover.el !== el) return;
+        const failed = el.querySelector('[data-visa-error]'); if (failed) failed.remove();
         const chosen = visaMailPrefs.model;
         select.innerHTML = `<option value="">— Choisir un modèle —</option>` +
           models.map(model => `<option value="${escape(model.name)}"${model.name === chosen ? ' selected' : ''}>${escape(model.name)}</option>`).join('');
@@ -927,7 +928,14 @@
       }, err => {
         if (popover.el !== el) return;
         select.innerHTML = '<option value="">Modèles illisibles</option>';
-        el.querySelector('.admin-field-label').insertAdjacentHTML('afterend', `<p class="admin-pop-notice" role="alert">${escape(visaMailErrorText(err))}</p>`);
+        const old = el.querySelector('[data-visa-error]'); if (old) old.remove();
+        // Zéro impasse : l'erreur propose de relire la table des modèles (le bouton est DANS le message).
+        el.querySelector('.admin-field-label').insertAdjacentHTML('afterend', `<p class="admin-pop-notice" role="alert" data-visa-error>${escape(visaMailErrorText(err))} <button type="button" class="admin-pop-btn" data-visa-retry>Réessayer</button></p>`);
+      });
+      loadModels();
+      el.addEventListener('click', event => {
+        if (event.target.closest('[data-visa-retry]')) { select.innerHTML = '<option>Chargement des modèles…</option>'; select.disabled = true; loadModels(); }
+        else if (event.target.closest('[data-visa-pick]')) select.focus({ preventScroll: true });
       });
       select.addEventListener('change', () => { saveVisaMailPrefs({ model: select.value }); sync(); });
       zimbra.addEventListener('change', () => saveVisaMailPrefs({ client: zimbra.checked ? 'zimbra' : '' }));
