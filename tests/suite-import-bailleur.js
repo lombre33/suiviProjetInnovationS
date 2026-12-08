@@ -146,6 +146,7 @@
       window.__mockSetTable('Structures', columnar(STRUCTURES));
       if (grands) window.__mockSetTable('Grands_Programmes', columnar(grands));
       if (meta) { window.__mockSetTable('_grist_Tables', meta.tables); window.__mockSetTable('_grist_Tables_column', meta.columns); await CoreGrist.loadColumnDescriptions(); }
+      window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // ces tests lisent aussi les lignes IdEx / MESRI : le financeur du sous-header (InnovationS par défaut) ne doit rien masquer
       P().resetState();
       await P().open();
     }

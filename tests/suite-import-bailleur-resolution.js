@@ -237,6 +237,7 @@
       window.__mockSetTable('Programmes', columnar(PROGRAMMES));
       window.__mockSetTable('Structures', columnar(STRUCTURES));
       window.__mockSetTable('Grands_Programmes', columnar(grands));
+      window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // les lignes MESRI / IdEx de ce jeu ne doivent pas être masquées par le filtre Financeur du sous-header
       P().resetState();
       await P().open();
     }

@@ -269,7 +269,8 @@
       const restore = snapshot();
       try {
         await visibly(async () => {
-          await window.ControlGestionPage.open();
+          // Le bouton « Anomalies » de la vue Structure n'existe que quand les données d'import sont lues : jeu d'essai commun (suite-structure-compare), jamais ce qu'un test d'avant a laissé en mémoire.
+          await window.__cgKit.loadPage();
           await waitFor(() => !!byId('cg-root').querySelector('.cg-top [data-subnav]'), 'barre du contrôle');
           const top = byId('cg-root').querySelector('.cg-top'), box = top.getBoundingClientRect();
           assertTrue(box.height <= 70, 'une seule ligne de contrôles : ' + box.height + ' px (deux lignes feraient ~100 px)');
