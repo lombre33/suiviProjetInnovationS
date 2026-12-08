@@ -24,7 +24,7 @@
   'use strict';
 
   const L = global.DashboardLogic;
-  const TOLERANCE = 1; // euro
+  const TOLERANCE = 0.5; // euro : « égaux à 0,50 € près » (Antoine, 08/12/2026), comme le Dashboard (GAP_TOLERANCE) et la vue Structure
   const PROJECT_YEARS = [2023, 2024, 2025, 2026]; // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const sum = list => list.reduce((total, value) => total + value, 0);
