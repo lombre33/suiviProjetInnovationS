@@ -22,9 +22,9 @@
     try { await fn(); } finally { window.CoreGrist.knownColumns = real; }
   };
 
-  // État de production : la création automatique est suspendue (voir suite-instances-schema-gel.js) ; les autres suites la rallument pour tester la création elle-même.
+  // Création automatique COUPÉE (interrupteur, voir suite-instances-schema-gel.js) : c'est le cas où la colonne manque vraiment (création refusée ou coupée) ; les autres suites la laissent allumée.
   const frozen = fn => async () => {
-    const was = D.config.autoSchema; D.config.autoSchema = D.DEFAULT_AUTO_SCHEMA;
+    const was = D.config.autoSchema; D.config.autoSchema = false;
     try { await fn(); } finally { D.config.autoSchema = was; }
   };
   const itF = (name, fn) => it(name, frozen(fn));
