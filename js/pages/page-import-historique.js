@@ -1030,7 +1030,7 @@
     const t = state.totals;
     if (!t || !t.available) return `<p class="ih-muted">Le détail BO (table ${L.DETAIL_TABLE}, export FD02) n'est pas encore importé : le contrôle des totaux UB Invest / BO est impossible pour l'instant.</p>`;
     const gaps = t.rows.filter(r => r.status !== 'ok');
-    const head = `<p class="${t.gaps ? 'ih-warn' : 'ih-okline'}"><strong>${t.gaps ? '⚠' : '✓'}</strong> Consommé UB Invest, comparé à la somme du détail BO : <strong>${t.gaps ? plural(t.gaps, 'OPE en écart', 'OPE en écart') : 'tous les OPE concordent'}</strong> sur ${t.rows.length}. Total AE ${money(t.total.export.ae)} / ${money(t.total.detail.ae)}, CP ${money(t.total.export.cp)} / ${money(t.total.detail.cp)} (export / détail).</p>`;
+    const head = `<p class="${t.gaps ? 'ih-warn' : 'ih-okline'}"><strong>${t.gaps ? '⚠' : '✓'}</strong> Consommé UB Invest, comparé à la somme du détail BO : <strong>${t.gaps ? plural(t.gaps, 'OPE en écart', 'OPE en écart') : 'tous les OPE concordent'}</strong> sur ${t.rows.length}. Total AE ${money(t.total.export.ae)} / ${money(t.total.detail.ae)}, CP ${money(t.total.export.cp)} / ${money(t.total.detail.cp)} (UB Invest / détail BO).</p>`;
     const rows = gaps.slice(0, options && options.max || 30).map(r => `<tr><td class="ih-mono">${esc(r.ope)}</td><td>${esc(r.project)}</td><td class="ih-num">${money(r.exportAE)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailAE)}</td><td class="ih-num">${money(r.exportCP)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailCP)}</td><td>${r.status === 'sans-detail' ? 'Aucun détail' : 'Écart de ' + money(r.diffAE) + ' AE, ' + money(r.diffCP) + ' CP'}</td></tr>`).join('');
     const table = gaps.length ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>AE UB Invest</th><th>AE détail BO</th><th>CP UB Invest</th><th>CP détail BO</th><th></th></tr></thead><tbody>${rows}</tbody></table>${gaps.length > 30 ? `<p class="ih-muted">… et ${gaps.length - 30} autres.</p>` : ''}` : '';
     const extra = t.extra.length ? `<p class="ih-muted">${plural(t.extra.length, 'N° OPE présent', 'N° OPE présents')} dans le détail BO mais pas dans UB Invest.</p>` : '';
@@ -1199,7 +1199,7 @@
     }
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
     if (cell.info && cell.differs) html += `<small class="src" title="Fin OPE d'avant dans Grist, remplacée par celle d'UB Invest quand tu écris">avant : ${esc(shownValue(cell.kind, cell.g))}</small>`;
-    if (cell.state === 'conf') html += `<small class="alt">export : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
+    if (cell.state === 'conf') html += `<small class="alt">UB Invest : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
     if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
@@ -1497,7 +1497,7 @@
       const c = line.cell, conflict = line.conflict && !line.conflict.resolved;
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `${rankTag(row, line)} ` : ''}${refOpe(line.ope, line.existingId, 'ih-mono')}${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}${bailleurTag(line)}`
           + (line.state === 'bad' ? `<small class="err"${conflict ? ` title="${esc(nameTip(ownerOf(line.conflict)))}"` : ''}>${esc(conflict ? 'Déjà sur ' + line.conflict.owner + (line.conflict.ownerProgramme ? ' (' + line.conflict.ownerProgramme + ')' : '') : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
-          + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
+          + (c.state === 'conf' ? `<small class="alt">UB Invest : ${esc(c.alt)}</small>` : '')
           + (c.replaces && c.g != null ? `<small class="src" title="${esc(`Ligne OPE sans N° OPE qui reçoit celui d'UB Invest : sa structure d'avant (${c.g}) est remplacée par celle d'UB Invest. Choisis celle de Grist dans la case pour la garder.`)}">avant : ${esc(c.g)}</small>` : '')
           + (line.conflict && line.conflict.move ? `<small class="alt" title="${esc(`Cette OPE sera retirée de « ${nameTip(ownerOf(line.conflict))} » à « Écrire » (annulable avec le lot)`)}">retirée de ${esc(shortLabel(line.conflict.owner, 28))}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.final)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')

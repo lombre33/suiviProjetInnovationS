@@ -525,7 +525,7 @@
         if (item.take) acts.push({ act: 'take-amount', immediate: true, now: 'amount', applyOnly: true, side: 'ub', take: item.take, label: `Prendre UB Invest : ${fmtEur(item.e)}`, change: { type: 'amount', projectId: item.take.projectId } });
         if (item.byPart && node.project) acts.push({ act: 'open-budget', local: 'budget', projectId: Number((item.take || {}).projectId || node.project.id), label: 'Ouvrir la fiche budget' });
         if (!item.byPart && item.ligneId) {
-          if (node.imp && node.imp.status !== 'todo' && node.imp.writes && node.imp.writes.some(word => /montant/i.test(word))) acts.push({ act: 'write', local: 'write', label: `Écrire les montants d'UB Invest` });
+          if (node.imp && node.imp.status !== 'todo' && node.imp.writes && node.imp.writes.some(word => /montant/i.test(word))) acts.push({ act: 'write', local: 'write', side: 'ub', label: LB.takeUb(`${fmtEur(item.e)} sur ${item.code}`), full: `${fmtEur(item.e)} sur ${item.code}` });
           acts.push({ act: 'open-ope', local: 'ope', ligneId: Number(item.ligneId), label: `Ouvrir la ligne ${item.code}` });
         }
         if (!acts.length) acts.push(item.ligneId ? { act: 'open-ope', local: 'ope', ligneId: Number(item.ligneId), label: `Ouvrir la ligne ${item.code}` } : (node.project ? openProject(node.project.id, 'Ouvrir la fiche du projet') : openImport()));
