@@ -786,6 +786,23 @@
         assertEqual(ope.holderShares.find(item => item.label === 'Fab Lab Coh@bit').share, 8000);
         assertEqual(ope.holderShares.find(item => item.label === 'Projet partage 2').share, 6000);
       });
+      // Une seule règle pour « la part d'un projet sur une ligne OPE » : la lecture de la modale de la ligne (CoreOpes.typedShare). Si le contrôle de gestion en refait une autre, les deux finissent par se contredire.
+      it('la part d\'un projet sur une OPE partagée est lue par CoreOpes.typedShare (la fonction de la modale de la ligne OPE), jamais recalculée à part', function () {
+        const original = window.CoreOpes.typedShare, asked = [];
+        window.CoreOpes.typedShare = (project, ligneId) => { asked.push([project && project.id, ligneId]); return { held: true, divisible: true, total: 1000 * project.id, years: [], byNature: {}, byYear: {}, ranks: [1], covers: 1 }; };
+        try {
+          const model = S().compute(input({
+            projets: [proj(1, 'Projet A', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: 5 }), proj(2, 'Projet B', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: 7 })],
+            lignes: [lg(1, 'OPE-UNIQUE', { Montant_attribue: 9000 })],
+            rows: [exp(1, 'Projet A', 'OPE-UNIQUE', 'InnovationS', { Montant_attribue: 3000 }), exp(2, 'Projet B', 'OPE-UNIQUE', 'InnovationS', { Montant_attribue: 6000 })]
+          }));
+          const ope = opeOf(nodeOf(model, 'Projet A'), 'OPE-UNIQUE');
+          assertTrue(asked.length > 0, 'la part est demandée à CoreOpes.typedShare');
+          assertEqual(ope.part, 1000, 'la part du dossier vient de la fonction commune (valeur imposée par l\'espion), pas des colonnes c2025_…');
+          assertEqual(ope.holderShares.find(item => item.label === 'Projet B').share, 2000, 'chaque projet porteur aussi');
+        } finally { window.CoreOpes.typedShare = original; }
+        assertTrue(window.CoreOpes.typedShare === original, 'la fonction est remise en place');
+      });
       // Un projet et ses lignes rattachées (prolongation, réattribution) forment UN dossier : l'OPE que la mère et sa fille portent toutes deux n'est pas « partagée » (cas du cycle complet : Alpha + Reat sur OPE-ALPHA-R).
       it('une OPE portée par un projet ET par sa fille rattachée (même famille) n\'est pas partagée : pas de « ×2 », pas de part à 0, le montant de la ligne est comparé au total d\'UB Invest, côté dossier comme côté « seulement dans le Dashboard »', function () {
         const base = { lignes: [lg(1, 'OPE-FAMILLE', { Montant_attribue: 3000 })] };

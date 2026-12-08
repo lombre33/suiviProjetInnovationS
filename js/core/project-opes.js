@@ -254,6 +254,33 @@
     return combine(ranks().filter(rank => rank <= (upTo || MAX)).map(rank => read(project, rank)));
   }
 
+  // Le budget SAISI dans la fiche projet pour UNE ligne OPE (Antoine, 08/12/2026 : « la modale OPE reprend le tableau de répartition des masses par années ») : LA lecture commune de la part d'un projet
+  // sur une ligne, par nature (Fonctionnement, Investissement, Personnel) × année. Elle sert au contrôle de gestion (comparer la PART du projet à UB Invest) et à la modale de la ligne OPE : une seule règle.
+  //  - la ligne est portée par le ou les rangs dont `Ligne_OPE[_2-4]` la nomme ; le budget est dans les colonnes `c{année}_{masse}[_rang]` de CES rangs, TOUTES années confondues (pas seulement 2026-2029) ;
+  //  - `divisible` = faux quand une case de rang porte PLUSIEURS lignes : son montant couvre toutes ces lignes, il ne se découpe pas (`total` vaut alors le montant du rang, à ne pas comparer ligne à ligne) ;
+  //  - `held` = faux quand le projet ne porte pas la ligne (tout vaut 0) ; `years` = 2026-2029 plus toute année qui porte un montant, dans l'ordre.
+  // Rend { held, divisible, ranks, covers, years, byNature: { F|I|P: { année: montant } }, byYear: { année: montant }, total }. Lecture seule, aucun accès au document.
+  const TYPED_COLUMN = /^c(\d{4})_(M10_Fonctionnement|M20_Investissement|M30_Personnel)(?:_([2-4]))?$/;
+  function typedShare(project, ligneId) {
+    const row = project || {}, id = Number(ligneId);
+    const slots = ranks().map(rank => ({ rank, ids: refIds(row[ligneColumn(rank)]) })).filter(slot => slot.ids.includes(id));
+    const share = { held: slots.length > 0, divisible: true, ranks: slots.map(slot => slot.rank), covers: slots.reduce((most, slot) => Math.max(most, slot.ids.length), 0), years: YEARS.slice(), byNature: { F: {}, I: {}, P: {} }, byYear: {}, total: 0 };
+    if (!slots.length) return share;
+    share.divisible = slots.every(slot => slot.ids.length === 1);
+    const wanted = new Set(slots.map(slot => slot.rank)), seen = new Set(YEARS);
+    Object.keys(row).forEach(column => {
+      const match = TYPED_COLUMN.exec(column);
+      if (!match || !wanted.has(match[3] ? Number(match[3]) : 1)) return;
+      const nature = NATURES.find(item => item.mass === match[2]), year = Number(match[1]), amount = num(row[column]);
+      share.byNature[nature.key][year] = (share.byNature[nature.key][year] || 0) + amount;
+      share.byYear[year] = (share.byYear[year] || 0) + amount;
+      share.total += amount;
+      if (amount !== 0) seen.add(year);
+    });
+    share.years = Array.from(seen).sort((a, b) => a - b);
+    return share;
+  }
+
   // Colonnes à créer dans Projets pour les OPE de rang 2 à `upTo` : celles que `existing` (Set de colId connus) n'a pas encore.
   function missingColumns(existing, upTo, describe) {
     const known = existing || new Set();
@@ -285,6 +312,6 @@
     MAX, YEARS, NATURES, ACTION_CHOICES, DEFAULT_ACTION, BAILLEURS, DEFAULT_BAILLEUR, BAILLEUR_HELP, bailleurs, bailleurColumn, bailleurDefinition, missingBailleurColumn, LINE_TYPE_COLUMN, LINE_TYPES, lineTypeColumn,
     ranks, ligneColumn, actionColumn, commentColumn, amountColumn, installeColumn, baseColumn, columnsOf, createdColumnsOf, columnDefinitions, missingColumns, referenceDisplaySpecs, ensureDisplays, totalMassColumn, totalYearColumn, totalOpeColumn, crossColumn, totalDefinitions, crossDefinitions, missingTotalColumns, missingCrossColumns,
     ownedSpecs, ownedApplies, ownedColumns, ownedFormula, ownedLegacyFormula,
-    refIds, read, total, hasData, count, ligneIds, yearAmount, combine, totals
+    refIds, read, total, hasData, count, ligneIds, yearAmount, combine, totals, typedShare
   };
 }(window));
