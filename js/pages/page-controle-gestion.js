@@ -22,7 +22,7 @@
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const FIN_TITLES = { inn: 'OPE dont le bailleur est InnovationS (valeur par défaut)', idex: 'OPE dont le bailleur est Idex (ou un autre que InnovationS)', both: 'Toutes les OPE' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -51,116 +51,160 @@
     if (D) D.warm('cg', () => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) render(); });
   }
 
-  // --- Détail d'une ligne ------------------------------------------------------------------------------
-  const SOURCES = {
-    1: '<span class="cg-pill is-p">Projets</span><span class="cg-pill is-o">OPE</span>', 2: '<span class="cg-pill is-p">Projets</span><span class="cg-pill is-o">OPE</span>',
-    3: '<span class="cg-pill is-o">OPE</span>', 4: '<span class="cg-pill is-o">OPE</span>', 5: '<span class="cg-pill is-o">OPE</span>',
-    6: '<span class="cg-pill is-d">retrouvé</span><span class="cg-pill is-o">OPE</span>', 7: '<span class="cg-pill is-o">OPE</span>'
-  };
-  function whyHtml(unit, n) {
-    const years = Object.values(unit.yearsO).reduce((a, b) => a + b, 0);
-    if (n === 1) {
-      return `Projets <b>${esc(eur(unit.attP))}</b> · OPE <b>${esc(eur(unit.attO))}</b> · écart <b>${esc(signed(unit.ecart))}</b>`
+  // --- Vue « Montants » : la chaîne des chiffres, une ligne par N° OPE (08/12/2026, maquette validée par Antoine) -------------------------------
+  // De gauche à droite, avec ses mots : budget déclaré dans la fiche projet · déclaré à UB Invest · installé sur l'OPE (le positionné AE) · engagé (AE) · payé (CP) · taux. Entre deux colonnes voisines, un ✓
+  // (elles concordent) ou une pastille orange avec l'écart : une anomalie est un maillon cassé de la chaîne. Les OPE sont rangées par programme (repliés), les totaux sont dans la première ligne et sur chaque
+  // programme ; le détail par année ne vient qu'en creusant une ligne.
+  const same = (a, b) => Math.abs(a - b) <= C.TOLERANCE;
+  const dpl = value => `${value > 0 ? '+' : '−'}${esc(plain(Math.abs(value)))}`;
+  const DASH = '<span class="cg-dash" aria-hidden="true"></span>';
+  const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}" title="${esc(title)}">${text}</span>`;
+  const T_BUDGET = 'Déclaré UB Invest − budget de la fiche projet', T_INST = 'Installé sur l\'OPE − déclaré UB Invest', T_PAID = 'Payé (CP) − engagé (AE)';
+  function linkBudget(unit) {
+    if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
+    if (unit.attO === null) return diffPill('sans OPE', 'Ce projet a un budget mais aucune ligne OPE n\'y est reliée', 'bad');
+    return same(unit.attO, unit.attP) ? glyph('ok', 'Identiques : le budget de la fiche projet est le montant déclaré à UB Invest') : diffPill(dpl(unit.attO - unit.attP), T_BUDGET);
+  }
+  function linkInstall(unit) {
+    if (unit.inst === null) return DASH;
+    return same(unit.inst, unit.attO) ? glyph('ok', 'Tout le déclaré est installé sur l\'OPE') : diffPill(dpl(unit.inst - unit.attO), unit.inst < unit.attO ? `Reste à installer sur l'OPE : ${T_INST}` : `Installé au-dessus de ce qui est déclaré : ${T_INST}`);
+  }
+  function linkPaid(unit) {
+    if (unit.attO === null || !unit.hasConso) return DASH;
+    return unit.cp > unit.ae + C.TOLERANCE ? diffPill(dpl(unit.cp - unit.ae), `Payé au-dessus de l'engagé : ${T_PAID}`) : glyph('ok', 'Le payé ne dépasse pas l\'engagé');
+  }
+  // Taux de consommation (Antoine, 08/12/2026) : engagé et payé en % du montant déclaré à UB Invest, avec la règle d'arrondi du Dashboard (jamais 0 % ni 100 % arrondis) ; orange au-dessus de 100 %.
+  function rateHtml(ae, cp, att, known) {
+    if (!known) return '<span class="cg-none">—</span>';
+    const one = (value, word) => {
+      if (!(att > 0)) return `<span class="cg-rt${value > C.TOLERANCE ? ' is-over' : ''}" title="${esc(`${word} : ${eur(value)}, rien n'est déclaré à UB Invest`)}">—</span>`;
+      const cls = L.exceeds(value, att) ? ' is-over' : (L.isFull(value, att) ? ' is-full' : '');
+      return `<span class="cg-rt${cls}" title="${esc(`${word} : ${eur(value)} sur ${eur(att)} déclarés à UB Invest`)}">${esc(L.pctText(value, att))}</span>`;
+    };
+    return `${one(ae, 'Engagé (AE)')}<span class="cg-rs" aria-hidden="true"> / </span>${one(cp, 'Payé (CP)')}`;
+  }
+  // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
+  function totalCells(t) {
+    const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
+    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.instBase) ? glyph('ok', 'Tout le déclaré est installé') : diffPill(dpl(t.inst - t.instBase), `${T_INST} (total)`));
+    const paid = !t.withConso ? DASH : (t.cp > t.ae + C.TOLERANCE ? diffPill(dpl(t.cp - t.ae), `${T_PAID} (total)`) : glyph('ok', 'Le payé ne dépasse pas l\'engagé'));
+    return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}</td>`
+      + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
+  }
+
+  // --- Détail d'une ligne : « Écart | Où corriger », le détail par année seulement en creusant ---
+  const strong = value => `<b>${esc(eur(value))}</b>`;
+  const orange = text => `<b class="cg-d">${text}</b>`;
+  function whyHtml(unit, key) {
+    if (key === 'budget') {
+      return `Fiche projet ${strong(unit.attP)} · UB Invest ${strong(unit.attO)} · écart ${orange(esc(signed(unit.ecart)))}`
         + (unit.financeurs.length > 1 ? ' · OPE à plusieurs financeurs : l\'écart peut venir de la part d\'un autre financeur' : '')
         + (unit.multi ? ' · plusieurs lignes OPE sur un même rang : comparées ensemble' : '');
     }
-    if (n === 2) {
-      return unit.attP === null ? 'Ligne OPE sans projet rattaché : relier la ligne à son projet (onglet Budget et OPE de la fiche projet).'
-        : `Projet avec un montant saisi (<b>${esc(eur(unit.attP))}</b>) mais sans ligne OPE reliée : « Écrire » dans l'import UB Invest, ou relier la ligne dans la fiche projet.`;
+    if (key === 'install') {
+      return unit.inst < unit.attO ? `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.attO - unit.inst)))} restent à installer`
+        : `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.inst - unit.attO)))} de plus que le déclaré`;
     }
-    if (n === 3) {
-      const rest = unit.attO - years;
-      return `Total OPE <b>${esc(eur(unit.attO))}</b> · somme des années 2022-2026 <b>${esc(eur(years))}</b> · `
-        + (rest > 0 ? `reste <b>${esc(eur(rest))}</b> hors 2022-2026 (rangé dans « Sans année » du Dashboard)` : `années au-dessus du total de <b>${esc(eur(-rest))}</b>`);
-    }
-    if (n === 4) return `Engagé <b>${esc(eur(unit.ae))}</b> et payé <b>${esc(eur(unit.cp))}</b> pour un attribué à 0 : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir.`;
-    if (n === 5) return `Payé <b>${esc(eur(unit.cp))}</b> au-dessus de l'engagé <b>${esc(eur(unit.ae))}</b> (${esc(eur(unit.cp - unit.ae))} de plus).`;
-    if (n === 6) {
-      return `Positionné AE d'UB Invest <b>${esc(eur(unit.posAE))}</b> (retrouvé : engagé ${esc(eur(unit.ae))} + disponible ${esc(eur(unit.dispoAE))}) · attribué <b>${esc(eur(unit.attO))}</b> · écart <b>${esc(signed(unit.posAE - unit.attO))}</b>. `
-        + 'Le positionné n\'est pas une colonne de l\'export mais se retrouve exactement ; à confirmer avec l\'écran d\'UB Invest.';
-    }
-    return unit.detail.any
-      ? `Ligne OPE : engagé <b>${esc(eur(unit.ae))}</b>, payé <b>${esc(eur(unit.cp))}</b> · détail des dépenses : engagé <b>${esc(eur(unit.detail.ae))}</b>, payé <b>${esc(eur(unit.detail.cp))}</b>`
-      : `Aucun détail de dépense importé pour cette OPE (engagé ${esc(eur(unit.ae))}, payé ${esc(eur(unit.cp))} sur la ligne).`;
+    if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
+    if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
+    if (key === 'ae') return `Engagé ${strong(unit.ae)} · déclaré ${strong(unit.attO)} · dépasse de ${orange(esc(eur(unit.ae - unit.attO)))}${unit.attO <= 0 ? ' (rien n\'est déclaré à UB Invest pour cette OPE)' : ''}`;
+    return `Payé ${strong(unit.cp)} · engagé ${strong(unit.ae)} · ${orange(esc(signed(unit.cp - unit.ae)))}`;
+  }
+  const actBtn = (label, attrs, title) => `<button type="button" class="cg-act" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
+  // Où corriger : la fiche du projet pour un budget, la ligne OPE (installation des fonds) pour un montant, l'import pour ce qui vient d'UB Invest. Chaque nom affiché reste cliquable dans la ligne.
+  function actsHtml(unit, key) {
+    const projects = unit.projects.slice(0, 3).map(project => actBtn(unit.projects.length > 1 ? project.label : 'Fiche projet', `data-cg-project="${esc(project.id)}"`, `Ouvrir la fiche de ${project.label}, onglet Budget`));
+    const lines = unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds)'));
+    const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
+    return ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp) })[key].join('');
   }
   function yearsTable(unit) {
     const years = C.PROJECT_YEARS, all = L.OPE_YEARS;
     const sumP = years.reduce((total, year) => total + (unit.yearsP[year] || 0), 0), sumO = all.reduce((total, year) => total + unit.yearsO[year], 0);
     const head = `<tr><th></th>${all.map(year => `<th>${year}</th>`).join('')}<th title="Ce qui n'est pas dans les années affichées (après 2026, ou avant 2022)">Reste</th><th>Total</th></tr>`;
-    const projRow = unit.attP === null ? `<tr><td>Projets</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
-      : `<tr><td>Projets</td>${all.map(year => (year < 2023 ? '<td class="cg-none">—</td>' : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
-    const opeRow = unit.attO === null ? `<tr><td>OPE</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
-      : `<tr><td>OPE</td>${all.map(year => `<td>${esc(plain(unit.yearsO[year]))}</td>`).join('')}<td>${esc(plain(Math.max(0, unit.attO - sumO)))}</td><td>${esc(plain(unit.attO))}</td></tr>`;
-    return `<div class="cg-sc"><table class="cg-mini"><thead>${head}</thead><tbody>${projRow}${opeRow}</tbody></table></div>`;
+    const projRow = unit.attP === null ? `<tr><td>Fiche projet</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
+      : `<tr><td>Fiche projet</td>${all.map(year => (year < 2023 ? '<td class="cg-none">—</td>' : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
+    const opeRow = unit.attO === null ? `<tr><td>UB Invest</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
+      : `<tr><td>UB Invest</td>${all.map(year => `<td>${esc(plain(unit.yearsO[year]))}</td>`).join('')}<td>${esc(plain(Math.max(0, unit.attO - sumO)))}</td><td>${esc(plain(unit.attO))}</td></tr>`;
+    return `<div><h3>Déclaré par année</h3><div class="cg-sc"><table class="cg-mini"><thead>${head}</thead><tbody>${projRow}${opeRow}</tbody></table></div></div>`;
   }
   function consoTable(unit) {
     if (unit.attO === null || !unit.hasConso) return '';
     const row = (label, consumed, dispo, pos) => `<tr><td>${label}</td><td>${esc(plain(consumed))}</td><td>${esc(plain(dispo))}</td><td>${esc(plain(pos))}</td></tr>`;
-    return `<h3 style="margin-top:10px">Consommation de l'OPE <span class="cg-pill is-o" style="margin-left:4px">OPE</span></h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th><th title="Retrouvé : consommé + disponible. Le positionné (positionneAe, positionneCp) n'est pas une colonne de l'export. Seul le positionné AE se compare à l'attribué.">Positionné</th></tr></thead><tbody>`
+    return `<div><h3>Consommation de l'OPE</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th><th title="Installé sur l'OPE = le positionné d'UB Invest : consommé + disponible (retrouvé, pas une colonne de l'export). Seul le positionné AE se compare au déclaré.">Installé</th></tr></thead><tbody>`
       + row('Engagé (AE)', unit.ae, unit.dispoAE, unit.posAE) + row('Payé (CP)', unit.cp, unit.dispoCP, unit.posCP) + '</tbody></table></div>'
-      + `<p class="cg-note">Valable pour toute l'OPE : le consommé et le disponible ne se répartissent pas par financeur. Attribué de l'OPE : ${esc(eur(unit.attO))}.</p>`;
+      + `<p class="cg-note">Valable pour toute l'OPE : le consommé et le disponible ne se répartissent pas par financeur. Déclaré à UB Invest : ${esc(eur(unit.attO))}.</p></div>`;
   }
   function financeursTable(unit) {
     if (unit.financeurs.length < 2) return '';
-    return `<div class="cg-fin"><h3>Attribué par financeur</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th>Financeur</th><th>Attribué</th></tr></thead><tbody>${unit.financeurs.map(item => `<tr><td>${esc(item.name)}</td><td>${esc(plain(item.att))}</td></tr>`).join('')}</tbody></table></div></div>`;
+    return `<div class="cg-fin"><h3>Déclaré par financeur</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th>Financeur</th><th>Déclaré</th></tr></thead><tbody>${unit.financeurs.map(item => `<tr><td>${esc(item.name)}</td><td>${esc(plain(item.att))}</td></tr>`).join('')}</tbody></table></div></div>`;
   }
   function detailHtml(unit) {
     const dupId = dupFirst(unit.projects.map(project => project.id));
-    const dupLi = dupId ? `<li><span class="cg-cb is-bad" aria-hidden="true">≡</span><span>${DUP().noteHtml(dupId)} ${DUP().mergeButtonHtml(dupId, 'cg-act')} ${DUP().dismissButtonHtml(dupId, 'cg-link')}</span></li>` : '';
-    const why = unit.cases.length || dupId
-      ? `<ul class="cg-why">${dupLi}${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<li><span class="cg-cb is-${def.tone}">${n}</span><span><b>${esc(def.label)}</b>${SOURCES[n]}<br>${whyHtml(unit, n)}</span></li>`; }).join('')}</ul>`
-      : '<p class="cg-okmark">Aucun écart sur cette OPE.</p>';
-    const links = unit.lineIds.map((id, index) => `<button type="button" class="cg-link" data-cg-ope-open="${esc(id)}">Ouvrir la ligne OPE ${esc(unit.codes[index] || '')}</button>`)
-      .concat(unit.projects.slice(0, 4).map(project => `<button type="button" class="cg-link" data-cg-project="${esc(project.id)}">Ouvrir ${esc(project.label)}</button>`)).join('');
-    return `<div class="cg-dgrid"><div><h3>Ce qui diffère</h3>${why}${links ? `<div class="cg-links">${links}</div>` : ''}</div>`
-      + `<div><h3>Attribué par année</h3>${yearsTable(unit)}${consoTable(unit)}${financeursTable(unit)}</div></div>`;
+    const rows = [];
+    if (dupId) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-bad" aria-hidden="true">≡</span><p class="cg-gt" role="cell">${DUP().noteHtml(dupId)}</p><div class="cg-gf" role="cell"><span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}</div></div>`);
+    unit.cases.forEach(key => {
+      const def = C.CASE_BY_KEY.get(key);
+      rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-${def.tone}" aria-hidden="true">${esc(def.glyph)}</span><p class="cg-gt" role="cell"><b>${esc(def.label)}</b> · ${whyHtml(unit, key)}</p><div class="cg-gf" role="cell">${actsHtml(unit, key)}</div></div>`);
+    });
+    const gaps = rows.length
+      ? `<section class="cg-sec"><div class="cg-gaps" role="table" aria-label="Écarts et où corriger"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Où corriger</span></div>${rows.join('')}</div></section>`
+      : `<section class="cg-sec"><p class="cg-okline">${glyph('ok', 'Aucun écart')}Aucun écart sur cette OPE.</p></section>`;
+    const yearsOn = state.years.has(unit.id);
+    const label = unit.libelle ? `<p class="cg-note">Ligne OPE : ${esc(unit.libelle)}</p>` : '';
+    return `<div class="cg-dm">${label}${gaps}<button type="button" class="cg-link" data-cg-years="${esc(unit.id)}" aria-expanded="${yearsOn}">${yearsOn ? 'Masquer' : 'Voir'} le détail par année</button>`
+      + `${yearsOn ? `<div class="cg-yr">${yearsTable(unit)}${consoTable(unit)}${financeursTable(unit)}</div>` : ''}</div>`;
   }
 
   // --- Tableau ---------------------------------------------------------------------------------------------
   function rowHtml(unit) {
-    const open = state.open.has(unit.id);
-    const code = unit.codes.length ? unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ') : '<span class="cg-none">sans OPE</span>';
-    const first = unit.projects[0];
-    const name = first ? `${projectRef(first)}${unit.projects.length > 1 ? ` <span class="cg-none">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none">Aucun projet</span>';
-    const ecart = unit.ecart === null ? '<span class="cg-none">—</span>' : (Math.abs(unit.ecart) <= C.TOLERANCE ? '<span class="cg-ecart is-ok">0</span>' : `<span class="cg-ecart is-diff">${esc(signed(unit.ecart))}</span>`);
-    const pos = unit.attO !== null && unit.hasConso ? unit.posAE : null;
+    const open = state.open.has(unit.id), first = unit.projects[0], hasLine = unit.attO !== null;
+    const name = first ? `<span class="cg-pn">${refBtn(first.label, `data-cg-project="${esc(first.id)}"`, `${first.label} : ouvrir la fiche du projet`)}</span>${unit.projects.length > 1 ? `<span class="cg-none cg-more">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none cg-pn">Aucun projet</span>';
+    const code = unit.codes.length ? `<span class="cg-code">${unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ')}</span>` : '<span class="cg-none cg-code">sans OPE</span>';
     const dupFlagHtml = DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '';
-    const cases = unit.cases.length || dupFlagHtml ? `<div class="cg-cases">${dupFlagHtml}${unit.cases.map(n => { const def = C.CASE_BY_N.get(n); return `<span class="cg-cb is-${def.tone}" title="${esc(def.label)}">${n}</span>`; }).join('')}</div>` : '<span class="cg-okmark">OK</span>';
-    const sub = unit.libelle ? `<small>${esc(unit.libelle)}</small>` : '';
-    return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-code"><span class="cg-chev" aria-hidden="true">›</span>${code}</td><td class="cg-proj">${name}${sub}</td>`
-      + `<td class="is-r">${cell(unit.attP)}</td><td class="is-r">${cell(unit.attO)}</td><td class="is-r">${ecart}</td><td class="is-r">${cell(pos)}</td>`
-      + `<td class="is-r">${cell(unit.attO === null ? null : unit.ae)}</td><td class="is-r">${cell(unit.attO === null ? null : unit.cp)}</td><td>${cases}</td></tr>`
-      + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="9">${open ? detailHtml(unit) : ''}</td></tr>`;
+    const money = (value, over, why) => `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`;
+    return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span>${name}${code}${dupFlagHtml}</div></td>`
+      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${cell(unit.inst)}</td>`
+      + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
+      + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
+      + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? detailHtml(unit) : ''}</td></tr>`;
+  }
+  const filtering = () => state.filter.size > 0 || !!String(state.search || '').trim();
+  const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
+  function groupRowHtml(group, open) {
+    return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><b>${esc(group.name)}</b>`
+      + `<small>${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'}</small></div></td>${totalCells(group.totals)}</tr>`;
   }
   function tableHtml(units) {
-    return `<table><thead><tr><th colspan="2"></th><th class="is-g is-cmp" colspan="3">Attribué : comparable</th><th class="is-g is-one" colspan="3">Seulement dans l'OPE</th><th></th></tr>`
-      + '<tr><th>N° OPE</th><th title="Acronyme du projet (à défaut d\'acronyme, son titre complet)">Acronyme</th><th class="is-r">Projets</th><th class="is-r">OPE</th><th class="is-r" title="OPE − Projets">Écart</th><th class="is-r" title="Déduit : engagé + disponible">Positionné</th><th class="is-r">Engagé AE</th><th class="is-r">Payé CP</th><th>Cas</th></tr></thead>'
-      + `<tbody>${units.map(rowHtml).join('')}</tbody></table>${units.length ? '' : '<div class="cg-empty">Aucune OPE pour ce filtre.</div>'}`;
+    const groups = C.groupByProgramme(units);
+    const head = '<thead><tr class="cg-bands"><th></th><th class="is-g is-cmp" colspan="5">Budget</th><th class="is-g is-one" colspan="4">Consommation</th></tr>'
+      + '<tr><th title="Le nom du projet est son acronyme (le titre complet se lit en ouvrant la fiche)">Acronyme · N° OPE</th><th class="is-r">Déclaré projet Grist</th><th class="is-r" colspan="2">Déclaré UB Invest</th><th class="is-r" colspan="2">Installé sur l\'OPE</th><th class="is-r">Engagé (AE)</th><th class="is-r" colspan="2">Payé (CP)</th>'
+      + '<th class="is-r" title="Engagé et payé, en % du montant déclaré à UB Invest">Taux AE / CP</th></tr></thead>';
+    const total = `<tr class="cg-tot"><td class="cg-who"><div class="cg-wh"><b>Total</b><small>${plural(units.length, 'OPE', 'OPE')}</small></div></td>${totalCells(C.totalsOf(units))}</tr>`;
+    const body = groups.map(group => { const open = groupOpen(group.name); return groupRowHtml(group, open) + (open ? group.units.map(rowHtml).join('') : ''); }).join('');
+    return `<table class="cg-chain-t"><colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>${head}<tbody>${units.length ? total + body : ''}</tbody></table>${units.length ? '' : '<div class="cg-empty">Aucune OPE pour ce filtre.</div>'}`;
+  }
+  const anomalyGroups = m => C.FAMILIES.map(family => ({ label: family.label, items: C.CASES.filter(def => def.family === family.key).map(def => ({ key: def.key, label: def.label, glyph: def.glyph, tone: def.tone, count: m.counts[def.key] || 0, help: def.help })) }));
+  const filteredUnits = () => C.filterUnits(state.model.units, state.filter, state.search);
+  const frDate = iso => (iso ? iso.split('-').reverse().join('/') : '');
+  // La légende au-dessus du tableau : ce qui est affiché, les anomalies choisies (retirables), « Tout afficher » / « Tout déplier », puis la date des données et « Comparer à UB Invest ».
+  function capLeftHtml(m, units) {
+    const names = C.groupByProgramme(units).map(group => group.name), all = names.length > 0 && names.every(groupOpen);
+    const hidden = m.outOfScope.count ? ` · ${plural(m.outOfScope.count, 'OPE masquée', 'OPE masquées')} par le financeur choisi` : '';
+    return `<span class="cg-capt">OPE par programme</span><span class="cg-cn" id="cg-sum">${units.length} sur ${m.units.length}${esc(hidden)}</span>${AnomaliesPanel.tagsHtml(anomalyGroups(m), state.filter)}`
+      + `${filtering() ? '<button type="button" class="cg-reset" id="cg-reset" data-cg-reset>Tout afficher</button>' : ''}${names.length ? `<button type="button" class="cg-reset" data-cg-pgall>${all ? 'Tout replier' : 'Tout déplier'}</button>` : ''}`;
+  }
+  function capRightHtml() {
+    const lots = global.DashboardPage && global.DashboardPage.state ? global.DashboardPage.state.importLots : null, day = frDate(C.lastImportDate(lots));
+    return `${day ? `<span class="cg-cn" title="Date des dernières données UB Invest chargées dans l'import">Données UB Invest au ${esc(day)}</span>` : ''}${ubButtonHtml()}`;
   }
   function renderTable() {
     const m = state.model, host = $('cg-tbl');
     if (!m || !m.available || !host) return;
-    const units = C.filterUnits(m.units, state.filter, state.search);
+    const units = filteredUnits();
     host.innerHTML = tableHtml(units);
-    const picked = Array.from(state.filter).sort();
-    const sum = $('cg-sum'), reset = $('cg-reset');
-    if (sum) sum.textContent = `${plural(units.length, 'OPE', 'OPE')} sur ${m.units.length}${picked.length ? ` · filtre : ${picked.map(n => `cas ${n}`).join(', ')}` : ''}${state.search ? ` · recherche « ${state.search} »` : ''}`;
-    if (reset) reset.hidden = !picked.length && !state.search;
-  }
-
-  // --- Blocs du haut ---------------------------------------------------------------------------------------
-  function chainHtml(m) {
-    const t = m.totals;
-    const pct = value => (t.attO > 0 ? `${L.pctLabel(value / t.attO)} de l'attribué OPE` : '');
-    const posNote = `Écart positionné − attribué OPE : <span class="cg-delta">${esc(signed(t.posEcart))}</span>`;
-    return '<div class="cg-chain">'
-      + `<div class="cg-grp is-cmp"><div class="cg-grp-h"><b>Attribué : deux sources, comparables</b>${ubButtonHtml()}</div><div class="cg-tiles2">`
-      + `<div class="cg-tile"><i>Attribué dans Projets</i><strong>${esc(eur(t.attP))}</strong><span class="cg-pill is-p">Projets (saisi)</span><small>Écart OPE − Projets : <span class="cg-delta">${esc(signed(t.ecart))}</span></small></div>`
-      + `<div class="cg-tile"><i>Attribué dans l'OPE</i><strong>${esc(eur(t.attO))}</strong><span class="cg-pill is-o">OPE (UB Invest)</span><small>Somme des lignes de l'export</small></div></div></div>`
-      + `<div class="cg-grp"><b>Seulement dans l'OPE : rien à comparer dans Projets</b><div class="cg-tiles3">`
-      + `<div class="cg-tile"><i>Positionné</i><strong>${esc(eur(t.pos))}</strong><span class="cg-pill is-d" title="Retrouvé : engagé + disponible AE. Pas une colonne de l'export.">Retrouvé : engagé + disponible</span><small>${posNote}</small></div>`
-      + `<div class="cg-tile"><i>Engagé (AE)</i><strong>${esc(eur(t.ae))}</strong><span class="cg-pill is-o">OPE</span><small>${esc(pct(t.ae))}</small></div>`
-      + `<div class="cg-tile"><i>Payé (CP)</i><strong>${esc(eur(t.cp))}</strong><span class="cg-pill is-o">OPE</span><small>${esc(pct(t.cp))}</small></div></div></div>${state.ubOpen ? ubPopHtml() : ''}</div>`;
+    const left = $('cg-capl');
+    if (left) left.innerHTML = capLeftHtml(m, units);
   }
 
   // --- Totaux d'UB Invest saisis (bulle du bandeau « Attribué ») ------------------------------------------------
@@ -234,30 +278,6 @@
     const target = open ? document.querySelector('[data-cg-ub-input]:not([disabled])') || document.querySelector('[data-cg-ub-toggle]') : document.querySelector('[data-cg-ub-toggle]');
     if (focus && target && target.focus) target.focus();
   }
-  function chipHtml(m, def) {
-    const disabled = def.n === 7 && !m.hasDetail;
-    const count = m.counts[def.n] || 0;
-    const tone = disabled ? 'is-info' : (count === 0 ? 'is-zero' : `is-${def.tone}`);
-    const title = disabled ? 'Aucun détail de dépense importé (Depenses_OPE vide) : rien à comparer.' : def.help;
-    return `<button type="button" class="cg-cnt ${tone}" data-cg-case="${def.n}" aria-pressed="${state.filter.has(def.n)}" title="${esc(title)}"${disabled ? ' disabled' : ''}><span class="cg-num">${def.n}</span>${esc(def.label)} <b>${disabled ? '—' : count}</b></button>`;
-  }
-  function barHtml(m) {
-    const b = m.bar, total = b.tableTotal;
-    const width = value => (total > 0 ? `${Math.max(0, value / total * 100).toFixed(2)}%` : '0%');
-    const other = m.scope.idex && !m.scope.innovations ? 'Autres financeurs (InnovationS)' : (m.scope.idex ? 'Hors périmètre' : 'Autres financeurs (Idex…)');
-    return `<div class="cg-bar" role="img" aria-label="Du total de la table Lignes_OPE au total affiché"><span class="is-s1" style="width:${width(b.shown)}"></span><span class="is-s2" style="width:${width(b.other)}"></span><span class="is-s3" style="width:${width(b.unlinked)}"></span></div>`
-      + `<div class="cg-legend"><span><i style="background:var(--accent)"></i>Affiché <b>${esc(L.compact(b.shown))}</b></span>`
-      + (b.other > 0 ? `<span><i style="background:var(--cg-proj);opacity:.8"></i>${esc(m.scope.idex && m.scope.innovations ? 'Hors périmètre' : other)} <b>${esc(L.compact(b.other))}</b></span>` : '')
-      + (b.unlinked > 0 ? `<span title="Lignes de Lignes_OPE sans N° OPE, ou un second exemplaire d'un N° OPE déjà listé"><i style="background:var(--text-faint);opacity:.7"></i>Sans N° OPE ou en double <b>${esc(L.compact(b.unlinked))}</b></span>` : '')
-      + `<span>Total de la table <b>${esc(L.compact(total))}</b></span></div>`;
-  }
-  function casesHtml(m) {
-    const family = name => C.CASES.filter(def => def.family === name).map(def => chipHtml(m, def)).join('');
-    return '<div class="cg-fam">'
-      + `<div class="cg-card"><span class="cg-t">A · Attribué<span>Projets ou OPE</span></span><div class="cg-row">${family('A')}</div></div>`
-      + `<div class="cg-card"><span class="cg-t">B · Consommation<span>OPE seulement</span></span><div class="cg-row">${family('B')}</div></div>`
-      + `<div class="cg-card"><span class="cg-t">C · Total affiché<span>lecture, pas une erreur</span></span>${barHtml(m)}</div></div>`;
-  }
   function topHtml() {
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
     const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
@@ -265,15 +285,33 @@
     const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
-    return `<div class="project-filters cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
+    // Le bouton « Anomalies » remplace les grosses cartes du haut (Antoine, 08/12/2026) : dans la barre, jamais une ligne de plus ; le panneau se pose par-dessus la page.
+    const m = state.model, anomalies = !structure && m && m.available ? AnomaliesPanel.buttonHtml({ selected: state.filter, flagged: m.units.filter(unit => unit.cases.length).length, open: state.aOpen }) : '';
+    const panel = anomalies && state.aOpen ? AnomaliesPanel.popHtml({ groups: anomalyGroups(m), selected: state.filter, shown: filteredUnits().length, noun: ['OPE', 'OPE'] }) : '';
+    return `<div class="project-filters cg-top" id="cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
-      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`)
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label></div>`;
+      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`) + anomalies
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label>${panel}</div>`;
+  }
+  // Le haut de page seul (bouton, panneau, puces) : les clics du panneau le redessinent sans toucher au reste ; `focus` redonne le focus à la case ou au bouton.
+  function redrawTop(focus) {
+    const top = $('cg-top');
+    if (!top) { render(); return; }
+    top.outerHTML = topHtml();
+    renderTable();
+    const target = focus && document.querySelector(focus);
+    if (target && target.focus) target.focus();
+  }
+  function closePanelInPlace() {
+    state.aOpen = false;
+    const pop = $('cg-apop'), btn = $('cg-abtn');
+    if (pop) pop.remove();
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
   function footHtml() {
-    return '<div class="cg-foot"><p><b>Lecture :</b> « Projets » = budget saisi dans les projets rattachés (OPE 1 à 4). « OPE » = lignes de l\'export UB Invest, tous financeurs de l\'OPE ; le financeur choisi en haut est le bailleur de l\'OPE, comme au Dashboard. '
-      + 'Le positionné n\'est pas une colonne de l\'export : il se retrouve (engagé + disponible AE, exact d\'après le script d\'export) et peut différer de l\'attribué ; à confirmer avec l\'écran d\'UB Invest. « Écart » = OPE − Projets. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+    return '<div class="cg-foot"><p><b>Lecture :</b> de gauche à droite, le budget saisi dans la fiche projet, ce qui est déclaré à UB Invest, ce qui est installé sur l\'OPE (le positionné AE d\'UB Invest : engagé + disponible), l\'engagé (AE) et le payé (CP). '
+      + 'Un ✓ dit que deux colonnes voisines concordent, une pastille orange donne l\'écart. Les taux sont en % du montant déclaré à UB Invest. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
@@ -711,11 +749,8 @@
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
       return;
     }
-    const hidden = m.outOfScope.count ? `<span class="cg-sum"> · ${plural(m.outOfScope.count, 'OPE masquée', 'OPE masquées')} par le financeur choisi</span>` : '';
     root.innerHTML = `${topHtml()}`
-      + `<section aria-labelledby="cg-h-chain"><h3 class="cg-h" id="cg-h-chain">De l'attribué au payé${hidden}</h3>${chainHtml(m)}</section>`
-      + `<section aria-labelledby="cg-h-cas"><h3 class="cg-h" id="cg-h-cas">Les cas à repérer<span>(un clic filtre le tableau)</span></h3>${casesHtml(m)}</section>`
-      + `<section aria-labelledby="cg-h-tab"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-tab">Par N° OPE</h3><span class="cg-sum" id="cg-sum"></span><button type="button" class="cg-reset" id="cg-reset" data-cg-reset hidden>Tout afficher</button></div><div class="cg-tbl" id="cg-tbl"></div></section>`
+      + `<section aria-labelledby="cg-h-tab"><h3 class="cg-h visually-hidden" id="cg-h-tab">Par N° OPE</h3><div class="cg-capw"><div class="cg-cap"><div class="cg-capl" id="cg-capl"></div><div class="cg-capr">${capRightHtml()}</div></div>${state.ubOpen ? ubPopHtml() : ''}</div><div class="cg-tbl" id="cg-tbl"></div></section>`
       + footHtml() + dupRecent();
     renderTable();
   }
@@ -757,11 +792,55 @@
     detail.hidden = !open;
     detail.firstElementChild.innerHTML = open ? detailHtml(unit) : '';
   }
+  // Un programme (vue Montants) : un clic le plie ou le déplie ; filtrer ou chercher déplie ceux qui ont des lignes, un programme replié à la main le reste.
+  function toggleGroup(row) {
+    const name = row.getAttribute('data-cg-pg'), open = !groupOpen(name);
+    if (open) { state.pgOpen.add(name); state.pgShut.delete(name); } else { state.pgOpen.delete(name); state.pgShut.add(name); }
+    renderTable();
+    const again = Array.from(document.querySelectorAll('tr[data-cg-pg]')).find(el => el.getAttribute('data-cg-pg') === name);
+    if (again && again.focus) again.focus();
+  }
+  function toggleAllGroups() {
+    const names = C.groupByProgramme(filteredUnits()).map(group => group.name), all = names.every(groupOpen);
+    names.forEach(name => { if (all) { state.pgOpen.delete(name); state.pgShut.add(name); } else { state.pgOpen.add(name); state.pgShut.delete(name); } });
+    renderTable();
+  }
+  // Le détail par année d'une ligne : seulement en creusant (Antoine, 08/12/2026).
+  function toggleYears(button) {
+    const id = button.getAttribute('data-cg-years'), unit = state.model && state.model.units.find(item => item.id === id);
+    if (!unit) return;
+    if (state.years.has(id)) state.years.delete(id); else state.years.add(id);
+    const detail = button.closest('tr.cg-det');
+    if (detail) detail.firstElementChild.innerHTML = detailHtml(unit);
+    const again = detail && detail.querySelector('[data-cg-years]');
+    if (again) again.focus();
+  }
+  // « Dans l'import » : le dossier de l'import qui porte cette OPE ou ce projet, retrouvé au clic (la review n'est calculée que si on la demande).
+  function openUnitInImport(button) {
+    const unit = state.model && state.model.units.find(item => item.id === button.getAttribute('data-cg-mimport'));
+    const model = structureModel();
+    const codes = new Set(unit ? unit.codes.map(code => L.opeKey(code)) : []), projects = new Set(unit ? unit.projects.map(project => String(project.id)) : []);
+    const nodes = model && model.ready ? model.programmes.flatMap(group => group.projects) : [];
+    const node = nodes.find(item => item.opes.some(ope => codes.has(L.opeKey(ope.code)))) || nodes.find(item => item.project && projects.has(String(item.project.id)));
+    if (node) { openInImport(node.key); return; }
+    button.disabled = true; button.textContent = 'Pas dans l\'import'; button.title = 'Aucun dossier de l\'import ne porte cette OPE ni ce projet.';
+  }
   function onClick(event) {
+    const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
+    if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-case],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
-    if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; render(); } }
+    if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; state.aOpen = false; render(); } }
+    else if (target.hasAttribute('data-cg-abtn')) { state.aOpen = !state.aOpen; redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
+    else if (target.hasAttribute('data-cg-afilter')) { const key = target.getAttribute('data-cg-afilter'); if (state.filter.has(key)) state.filter.delete(key); else state.filter.add(key); state.pgShut.clear(); redrawTop(`#cg-apop [data-cg-afilter="${key}"]`); }
+    else if (target.hasAttribute('data-cg-aun')) { state.filter.delete(target.getAttribute('data-cg-aun')); state.pgShut.clear(); redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
+    else if (target.hasAttribute('data-cg-aclear')) { state.filter.clear(); state.search = ''; state.pgShut.clear(); redrawTop('#cg-apop [data-cg-aclear]'); }
+    else if (target.hasAttribute('data-cg-aclose')) { state.aOpen = false; redrawTop('#cg-abtn'); }
+    else if (target.hasAttribute('data-cg-pg')) toggleGroup(target);
+    else if (target.hasAttribute('data-cg-pgall')) toggleAllGroups();
+    else if (target.hasAttribute('data-cg-years')) toggleYears(target);
+    else if (target.hasAttribute('data-cg-mimport')) openUnitInImport(target);
     else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
@@ -775,11 +854,7 @@
     else if (target.hasAttribute('data-cg-ub-close')) setUbOpen(false, true);
     else if (target.hasAttribute('data-cg-back')) back();
     else if (target.hasAttribute('data-cg-fin')) { if (global.DashboardPage) { global.DashboardPage.setBailleurs(target.getAttribute('data-cg-fin')); refresh(); } }
-    else if (target.hasAttribute('data-cg-case')) {
-      const n = Number(target.getAttribute('data-cg-case'));
-      if (state.filter.has(n)) state.filter.delete(n); else state.filter.add(n);
-      render();
-    } else if (target.hasAttribute('data-cg-reset')) { state.filter.clear(); state.search = ''; render(); }
+    else if (target.hasAttribute('data-cg-reset')) { state.filter.clear(); state.search = ''; state.pgShut.clear(); render(); }
     else if (target.hasAttribute('data-cg-ope-open')) { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.getAttribute('data-cg-ope-open')), () => refresh()); }
     else if (target.hasAttribute('data-cg-project')) {
       const row = table('Projets').find(item => String(item.id) === target.getAttribute('data-cg-project'));
@@ -798,8 +873,9 @@
     });
     root.addEventListener('change', event => { if (event.target && event.target.hasAttribute && event.target.hasAttribute('data-cg-ub-input')) onUbChange(event.target); });
     root.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && state.aOpen) { event.preventDefault(); state.aOpen = false; redrawTop('#cg-abtn'); return; }
       if (event.key === 'Escape' && state.ubOpen && event.target.closest && event.target.closest('#cg-ub, [data-cg-ub-toggle]')) { event.preventDefault(); setUbOpen(false, true); return; }
-      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main, tr.cg-prog')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-spg')) toggleProgramme(event.target); else if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
+      if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main, tr.cg-prog')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-pg')) toggleGroup(event.target); else if (event.target.hasAttribute('data-cg-spg')) toggleProgramme(event.target); else if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
     });
   }
 
