@@ -191,11 +191,64 @@
     });
     return out;
   };
-  // Ce qui se voit d'un onglet à l'autre : la page affichée, l'onglet de la barre allumé, tous les marquages aria-… — inchangé après un Ctrl+clic.
+  // Journal des changements d'état de l'écran (marquages aria-…, nœuds ajoutés ou retirés, pages affichées / cachées) avec l'heure : quand un contrôle dit « l'écran a changé après
+  // mon clic », le message nomme ce qui a changé et à quelle heure ; __waitQuiet() attend que l'écran se calme (une page qui finit de lire ses données se redessine d'elle-même).
+  window.__mutLog = [];
+  window.__lastMutation = performance.now();
+  (function startLog() {
+    const NAV = '.view, .nav-btn, [data-subnav], [role="tab"]';
+    const note = (kind, el, detail) => {
+      const log = window.__mutLog; window.__lastMutation = performance.now();
+      log.push({ t: window.__lastMutation, kind, where: (el && el.nodeType === 1 ? (el.id ? '#' + el.id : el.tagName.toLowerCase() + '.' + ((el.getAttribute('class') || '').split(' ')[0])) : '?'), detail });
+      if (log.length > 400) log.shift();
+    };
+    const observer = new MutationObserver(records => records.forEach(r => {
+      if (r.type === 'attributes') { if (r.attributeName !== 'class' || (r.target.matches && r.target.matches(NAV))) note('attr', r.target, r.attributeName + ' ' + r.oldValue + ' → ' + r.target.getAttribute(r.attributeName)); }
+      else if (r.addedNodes.length || r.removedNodes.length) note('nœuds', r.target, '+' + r.addedNodes.length + ' −' + r.removedNodes.length);
+    }));
+    window.__mutObserver = observer;
+    observer.observe(document, { subtree: true, childList: true, attributes: true, attributeOldValue: true, attributeFilter: ['aria-selected', 'aria-pressed', 'aria-current', 'hidden', 'class'] });
+  })();
+  window.__mutSince = function (t0) { return window.__mutLog.filter(entry => entry.t >= t0); };
+  // Rend vrai quand plus rien n'a changé à l'écran depuis `quietMs`, faux si l'écran bouge encore au bout de `maxMs`. Limite connue : une page qui attend une lecture SANS rien redessiner
+  // (le Contrôle de gestion réinterroge le Dashboard toutes les 100 ms) paraît calme ; c'est pourquoi __navState() ne regarde que ce qui prouve une navigation, jamais le contenu.
+  window.__waitQuiet = function (quietMs, maxMs) {
+    return new Promise(resolve => {
+      const end = performance.now() + maxMs;
+      (function poll() {
+        const now = performance.now(), quiet = now - window.__lastMutation >= quietMs;
+        if (quiet || now >= end) resolve(quiet); else setTimeout(poll, 30);
+      })();
+    });
+  };
+
+  // Attend que l'application ait fini son travail de fond : les pages restées « à refaire » (js/app.js, staleViews) sont pré-rendues une par une pendant les temps morts, donc à n'importe quel
+  // moment d'un parcours (08/12/2026 : le Dashboard CACHÉ se redessinait 24 à 93 ms après un Ctrl+clic et la mesure y voyait une navigation) ; puis un écran calme. Faux si cela dure plus de `maxMs`.
+  window.__waitSettled = async function (quietMs, maxMs) {
+    const end = performance.now() + maxMs;
+    const stale = () => (window.SuiviApp && window.SuiviApp.staleViews ? window.SuiviApp.staleViews.size : 0);
+    for (;;) {
+      if (!stale() && await window.__waitQuiet(quietMs, Math.max(end - performance.now(), 0)) && !stale()) return true;
+      if (performance.now() >= end) return false;
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+  };
+
+  // Ce qu'un clic de navigation peut changer : la page affichée, l'onglet de la barre allumé, et l'état « en cours » de CHAQUE entrée de navigation AFFICHÉE (barre, sous-header, onglets,
+  // vues). Un Ctrl+clic ne doit rien y changer. Les autres marquages de l'écran (filtres, puces, volets, tableau d'import prêté au détail d'un dossier…) n'en font pas partie, une entrée
+  // se reconnaît à ses attributs data-… (jamais à son texte : « Montants (12) » devient « Montants (13) » quand la page finit de lire ses données), et une page CACHÉE n'y entre pas : l'application
+  // la pré-rend d'elle-même pendant les temps morts. Une page qui se redessine n'est donc pas une navigation ; une page, un onglet de la barre ou une entrée affichée dont le marquage « en cours » change, si.
   window.__navState = function () {
+    const NT = window.NewTab;
     const view = document.querySelector('.view:not(.hidden)');
-    const marks = Array.from(document.querySelectorAll('[aria-selected], [aria-pressed], [aria-current]')).map(el => [el.getAttribute('aria-selected'), el.getAttribute('aria-pressed'), el.getAttribute('aria-current')].join('.')).join('|');
-    return JSON.stringify([view ? view.id : '', (document.querySelector('.nav-btn.active') || {}).id || '', marks]);
+    const selector = NT && NT.controlSelector ? NT.controlSelector() : '.nav-btn[data-view], [data-subnav], [role="tab"]';
+    const identity = el => {
+      const data = Array.from(el.attributes).filter(a => /^data-/.test(a.name) && a.name !== 'data-nt' && a.name !== 'data-pc').map(a => a.name + '=' + a.value).join(' ');
+      return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (data ? ' ' + data : ' « ' + (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) + ' »');
+    };
+    const marks = Array.from(document.querySelectorAll(selector)).filter(el => visible(el) && !el.closest('.view.hidden') && !(NT && NT.WINDOW_SELECTOR && el.closest(NT.WINDOW_SELECTOR)))
+      .map(el => ((el.closest('.view') || {}).id || 'en-tête') + ' ' + identity(el) + ' = ' + [el.getAttribute('aria-selected'), el.getAttribute('aria-pressed'), el.getAttribute('aria-current'), /(^|[\s-])(on|active)(\s|$)/.test(el.getAttribute('class') || '')].join('.'));
+    return JSON.stringify({ view: view ? view.id : '', nav: (document.querySelector('.nav-btn.active') || {}).id || '', marks });
   };
 
   // Éléments à cliquer : tout ce qui se clique (boutons, onglets, résumés, lignes de tableau marquées), marqués d'un numéro pour que Playwright les retrouve.
