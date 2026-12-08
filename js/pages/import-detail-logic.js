@@ -52,12 +52,36 @@
   const typeOf = new Map(FIELDS.map(field => [field[0], field[2]]));
   // Les mêmes colonnes que celles que le Dashboard crée (page-dashboard.js, EXPENSES_COLUMNS) : si la table manque, l'import la crée à l'identique.
   const COLUMNS = FIELDS.map(field => ({ id: field[0], type: field[2] === 'Int' ? 'Int' : field[2] })).concat([{ id: 'Donnees_au', type: 'Date' }]);
+  // Le commentaire libre de la personne sur une ligne de dépenses (08/12/2026, Antoine) : colonne à part, créée par le widget au premier enregistrement (import ou premier commentaire).
+  // Elle n'est PAS dans FIELDS : l'export ne la connaît pas, la comparaison de planDetail ne la lit ni ne l'écrit jamais, donc un réimport (même fichier, mois suivant) ne la touche pas.
+  const COMMENT_COLUMN = 'Commentaire';
+  const COMMENT_COLUMNS = [{ id: COMMENT_COLUMN, type: 'Text', description: 'Commentaire libre sur la ligne de dépenses, saisi dans le widget (Import BO). L\'import du fichier FD02 ne le modifie jamais.' }];
+  // Les montants montrés dans la relecture, avec leur libellé court (AE engagé = « EJ-Montant Budgétaire » du fichier, AE et CP consommés = les deux totaux).
+  const AMOUNT_VIEW = [['EJ_montant_budgetaire', 'AE engagé', 'EJ-Montant Budgétaire'], ['AE_consomme', 'AE consommé', 'Total AE consommé'], ['CP_consomme', 'CP consommé', 'Total CP consommé']];
+
+  // Libellé d'une ligne de totaux (« Somme : », « Total », « Sous-total », « Total général »…), reconnu sans accent ni casse ni ponctuation. `bare` : le libellé seul dans la cellule.
+  const TOTAL_WORDS = new Set(['somme', 'sommes', 'total', 'totaux', 'cumul', 'cumule', 'soustotal']);
+  const BARE_TOTAL = /^(?:sous total|sous totaux|grand total|total general|total generale|somme totale|somme generale|cumul general|total|totaux|somme|sommes|cumul)$/;
+  function totalLabelOf(cell) {
+    if (cell == null || typeof cell === 'number' || (typeof cell === 'object')) return null;
+    const n = norm(cell);
+    if (!n || /^[\d ]+$/.test(n)) return null;
+    if (BARE_TOTAL.test(n)) return { bare: true, sub: n.startsWith('sous') };
+    const words = n.split(' ');
+    return words.length <= 4 && (TOTAL_WORDS.has(words[0]) || TOTAL_WORDS.has(words[words.length - 1])) ? { bare: false, sub: words.includes('sous') } : null;
+  }
 
   // Lecture du classeur (lignes déjà extraites par XlsxReader). En-têtes reconnus sans accent ni casse, quel que soit leur retour à la ligne ;
-  // la date d'extraction vient du titre (« Données au 16/06/2026 11:08:42 »). Une valeur illisible arrête tout (rien n'est écrit à moitié).
+  // la date d'extraction vient du titre (« Données au 16/06/2026 11:08:42 »).
+  // 08/12/2026 (Antoine, premier import BO réel : « Fichier non chargé : 1 valeur illisible. Ligne 147, « EJ-Montant Budgétaire » : Somme : ») : une cellule ne refuse JAMAIS le fichier.
+  //  - la ligne de totaux (« Somme : » dans une colonne de montants, les sommes à côté) est reconnue et mise de côté : elle ne se charge pas, elle SERT de contrôle (`totals`, voir `control`) ;
+  //    de même un sous-total, une ligne sans code opération et un en-tête répété à chaque page ;
+  //  - une ligne qui a un code opération mais une cellule illisible (du texte dans un montant…) ne se charge pas : elle est rendue dans `pending` (ligne, colonne, valeur lue), avec ce qui
+  //    en est lisible (`partial`), pour être corrigée ou ignorée dans l'écran (`settle`) ; le reste du fichier est chargé.
+  // `errors` / `errorCount` : les cellules illisibles (pour l'information seulement, plus un refus).
   function readFd02(sheetRows, excelDateToUnix) {
     const rows = sheetRows || [];
-    const out = { records: [], total: 0, ignored: 0, errors: [], errorCount: 0, missing: [], unknown: [], donneesAu: null, exercices: [], headerRow: 0 };
+    const out = { records: [], pending: [], totals: null, total: 0, ignored: 0, totalRows: 0, repeatedHeaders: 0, blank: 0, errors: [], errorCount: 0, missing: [], unknown: [], donneesAu: null, exercices: [], headerRow: 0 };
     const headerAt = rows.slice(0, 40).findIndex(row => row && row.some(cell => norm(cell) === 'exercice') && row.some(cell => norm(cell) === 'code operation'));
     if (headerAt < 0) { out.missing = FIELDS.filter(field => field[4]).map(field => field[1]); out.noHeader = true; return out; }
     out.headerRow = headerAt + 1;
@@ -80,41 +104,120 @@
     out.unknown = header.filter((cell, i) => text(cell) && !known.has(i)).map(cell => text(cell).replace(/\s+/g, ' '));
     out.missing = FIELDS.filter(field => field[4] && !columnOf.has(field[0])).map(field => field[1]);
     if (out.missing.length) return out;
+    const cellOf = (row, id) => (columnOf.has(id) ? row[columnOf.get(id)] : null);
     const exercices = new Set();
     for (let i = headerAt + 1; i < rows.length; i++) {
       const row = rows[i];
-      if (!row || row.every(cell => cell == null || text(cell) === '')) continue;
+      if (!row || row.every(cell => cell == null || text(cell) === '')) { out.blank++; continue; }
+      // En-tête répété (saut de page, copie de plusieurs exports) : ce n'est pas une ligne de données.
+      if (norm(cellOf(row, 'Code_operation')) === 'code operation' && norm(cellOf(row, 'Exercice')) === 'exercice') { out.repeatedHeaders++; continue; }
+      const hasCode = !!text(cellOf(row, 'Code_operation')), hasEj = !!text(cellOf(row, 'Num_EJ'));
+      // Libellé de totaux : n'importe quelle cellule de la ligne (« Somme : » est dans la colonne d'un montant).
+      let label = null;
+      row.forEach(cell => { const found = totalLabelOf(cell); if (found && (!label || (found.bare && !label.bare))) label = Object.assign({ text: text(cell) }, found); });
+      const isTotal = label && (!hasCode || (!hasEj && label.bare));
+      if (isTotal || !hasCode) {
+        if (isTotal) {
+          out.totalRows++;
+          const values = {};
+          FIELDS.forEach(([id, , type]) => {
+            if (type !== 'Numeric' || !columnOf.has(id)) return;
+            const converted = L().convertCell('Numeric', cellOf(row, id), excelDateToUnix);
+            if (!converted.skip && !converted.error) values[id] = converted.value;
+          });
+          if (!label.sub && Object.keys(values).length) out.totals = { line: i + 1, label: label.text.replace(/\s*:\s*$/, ''), values };
+        } else out.ignored++;
+        continue;
+      }
       out.total++;
-      const record = {};
-      let bad = false;
-      FIELDS.forEach(([id, label, type]) => {
+      const record = { _line: i + 1 }, bad = [];
+      FIELDS.forEach(([id, fieldLabel, type]) => {
         if (!columnOf.has(id)) return;
         const cell = row[columnOf.get(id)];
         const converted = L().convertCell(type === 'Int' ? 'Numeric' : type, cell, excelDateToUnix);
         if (converted.skip) return;
         if (converted.error) {
-          bad = true; out.errorCount++;
-          if (out.errors.length < MAX_ERRORS_LISTED) out.errors.push({ line: i + 1, column: label, value: cell && typeof cell === 'object' && 'excelDate' in cell ? 'date ' + cell.excelDate : String(cell) });
+          const shown = cell && typeof cell === 'object' && 'excelDate' in cell ? 'date ' + cell.excelDate : String(cell);
+          bad.push({ id, label: fieldLabel, type, value: shown });
+          out.errorCount++;
+          if (out.errors.length < MAX_ERRORS_LISTED) out.errors.push({ line: i + 1, column: fieldLabel, value: shown });
         } else record[id] = type === 'Int' ? Math.round(converted.value) : converted.value;
       });
-      if (bad) continue;
-      if (!text(record.Code_operation)) { out.ignored++; continue; }
       if (out.donneesAu) record.Donnees_au = out.donneesAu;
+      if (bad.length) { out.pending.push({ line: i + 1, ope: text(record.Code_operation), object: text(record.Libelle_objet) || text(record.Num_EJ), cells: bad, partial: record }); continue; }
       if (record.Exercice != null) exercices.add(record.Exercice);
       out.records.push(record);
     }
-    out.exercices = Array.from(exercices).sort((a, b) => a - b);
+    out.exercices = Array.from(exercices).sort((x, y) => x - y);
     return out;
+  }
+
+  // Ce que la personne tape pour corriger une cellule illisible : { value } (lu comme dans le fichier : virgule décimale, espaces, jj/mm/aaaa), { skip: true } si elle laisse vide, { error: true } sinon.
+  function parseFix(cell, raw, excelDateToUnix) {
+    const converted = L().convertCell(cell.type === 'Int' ? 'Numeric' : cell.type, String(raw == null ? '' : raw).trim(), excelDateToUnix);
+    if (converted.error || converted.skip) return converted;
+    return { value: cell.type === 'Int' ? Math.round(converted.value) : converted.value };
+  }
+
+  // Les lignes à régler après les choix faits dans l'écran. `fixes` : Map(ligne du fichier → 'ignore' | { colonne: { value } | { skip: true } }).
+  // Rend les lignes à charger (celles lues d'emblée + celles corrigées, dans l'ordre du fichier), celles qui restent à régler, celles ignorées, et `held` (leurs lignes lisibles, pour que les clés
+  // des autres lignes ne bougent pas et qu'une ligne de Grist qui leur correspond ne passe pas pour « absente du fichier »).
+  function settle(parsed, fixes) {
+    const choices = fixes || new Map();
+    // Une ligne lisible peut elle aussi être ignorée (deux lignes de même clé : la personne en écarte une) ; elle reste « tenue » comme une ligne à régler.
+    const records = [], pending = [], ignored = [], held = [];
+    let fixed = 0;
+    (parsed.records || []).forEach(record => {
+      if (choices.get(record._line) === 'ignore') {
+        ignored.push({ line: record._line, ope: text(record.Code_operation), object: text(record.Libelle_objet) || text(record.Num_EJ), cells: [], partial: record });
+        held.push(record);
+      } else records.push(record);
+    });
+    (parsed.pending || []).forEach(item => {
+      const choice = choices.get(item.line);
+      if (choice === 'ignore') { ignored.push(item); held.push(item.partial); return; }
+      const values = choice && typeof choice === 'object' ? choice : {};
+      const record = Object.assign({}, item.partial), left = [];
+      item.cells.forEach(cell => {
+        const fix = values[cell.id];
+        if (!fix) { left.push(cell); return; }
+        if (fix.value !== undefined) record[cell.id] = fix.value;
+      });
+      if (left.length) { pending.push(Object.assign({}, item, { cells: left })); held.push(item.partial); return; }
+      fixed++; records.push(record);
+    });
+    records.sort((x, y) => (x._line || 0) - (y._line || 0));
+    return { records, pending, ignored, held, fixed };
+  }
+
+  // Contrôle des totaux (le « Somme : » du fichier) : pour chaque colonne de montant que la ligne de totaux renseigne, la somme des lignes chargées doit lui être égale.
+  // `excluded` : ce qui explique un écart (lignes à régler, ignorées, sans code opération) ; null quand le fichier n'a pas de ligne de totaux.
+  const round2 = n => Math.round(n * 100) / 100;
+  function control(totals, records, excluded) {
+    if (!totals || !Object.keys(totals.values).length) return null;
+    const columns = Object.keys(totals.values).map(id => {
+      const field = FIELDS.find(item => item[0] === id), file = totals.values[id];
+      const loaded = round2((records || []).reduce((sum, record) => sum + (toNumber(record[id]) || 0), 0)), diff = round2(loaded - file);
+      return { id, label: field ? field[1] : id, file, loaded, diff, ok: Math.abs(diff) < 0.005 };
+    });
+    return { line: totals.line, label: totals.label, columns, ok: columns.every(item => item.ok), bad: columns.filter(item => !item.ok), excluded: excluded || {} };
   }
 
   // Clé d'une ligne de dépenses (voir l'en-tête) ; la 2e ligne, la 3e… qui porteraient la même clé reçoivent #2, #3… dans l'ordre où elles arrivent.
   const keyBase = record => [record.Exercice, L().opeKey(record.Code_operation), record.Type_objet, record.Num_EJ, record.Nature_depense, record.Sous_SO, record.Code_analytique, record.Destination].map(norm).join('|');
   function withKeys(records) {
-    const seen = new Map();
-    return (records || []).map(record => {
+    const seen = new Map(), live = new Map();
+    const out = (records || []).map(record => {
       const base = keyBase(record), n = (seen.get(base) || 0) + 1;
       seen.set(base, n);
-      return Object.assign({}, record, { _key: n > 1 ? base + '#' + n : base, _dup: n > 1 });
+      // Les lignes écartées (`_held`) comptent dans la numérotation, mais plus dans « même clé » : la personne en a écarté une, l'alerte est réglée.
+      if (!record._held) { if (!live.has(base)) live.set(base, []); live.get(base).push(record._line || 0); }
+      return Object.assign({}, record, { _key: n > 1 ? base + '#' + n : base, _dup: n > 1, _base: base });
+    });
+    // `_shared` : cette ligne partage sa clé avec une autre ligne à écrire ; `_twins` : ces autres lignes du fichier.
+    return out.map(record => {
+      const others = record._held ? [] : (live.get(record._base) || []).filter(n => n !== (record._line || 0));
+      return others.length ? Object.assign(record, { _shared: true, _twins: others }) : record;
     });
   }
 
@@ -125,11 +228,21 @@
 
   // Plan d'écriture : `records` (fichier), `existing` (lignes de Depenses_OPE), `opeKeys` (clés des N° OPE de Lignes_OPE, pour signaler les dépenses sans ligne).
   // Renvoie les écritures (au format de ImportHistoriqueLogic.execute), les comptes et ce que la relecture doit montrer.
-  function planDetail({ records, existing, opeKeys }) {
-    const file = withKeys(records), have = withKeys(existing);
+  // `held` (lignes à régler ou ignorées, lisibles en partie) : jamais écrites, mais leur clé compte (la numérotation des clés répétées ne bouge pas, la ligne de Grist qui leur correspond
+  // n'est pas « absente du fichier » et reste telle quelle).
+  function planDetail({ records, existing, opeKeys, held, comments }) {
+    const heldRows = (held || []).map(record => Object.assign({}, record, { _held: true }));
+    const all = withKeys(heldRows.length ? records.concat(heldRows).sort((x, y) => (x._line || 0) - (y._line || 0)) : records), have = withKeys(existing);
+    const file = all.filter(record => !record._held);
     const byKey = new Map(have.map(row => [row._key, row]));
-    const ops = [], changes = [], seen = new Set();
+    const ops = [], changes = [], seen = new Set(all.filter(record => record._held).map(record => record._key));
     let unchanged = 0;
+    // Ce que la relecture montre d'une ligne : sa clé, sa place dans le fichier, ses montants, son N° EJ, la ligne de Grist qu'elle met à jour (pour son commentaire), la ligne qui a la même clé.
+    const shown = (record, old, extra) => Object.assign({
+      key: record._key, line: record._line || 0, ope: text(record.Code_operation), object: text(record.Libelle_objet) || text(record.Num_EJ), ej: text(record.Num_EJ),
+      values: Object.fromEntries(AMOUNT_VIEW.map(([id]) => [id, id in record ? record[id] : null])),
+      shared: !!record._shared, twins: record._twins || [], existingId: old ? Number(old.id) : 0, comment: old ? text(old[COMMENT_COLUMN]) : ''
+    }, extra);
     file.forEach(record => {
       seen.add(record._key);
       const old = byKey.get(record._key);
@@ -137,8 +250,10 @@
         const fields = {};
         FIELDS.forEach(([id]) => { if (id in record) fields[id] = record[id]; });
         if (record.Donnees_au) fields.Donnees_au = record.Donnees_au;
+        const note = comments && text(comments.get(record._key)).trim();
+        if (note) fields[COMMENT_COLUMN] = note;
         ops.push({ table: TABLE, kind: 'add', tmp: 'dep:' + record._key, fields, label: text(record.Code_operation) });
-        changes.push({ kind: 'add', ope: text(record.Code_operation), object: text(record.Libelle_objet) || text(record.Num_EJ), diffs: [] });
+        changes.push(shown(record, null, { kind: 'add', diffs: [], comment: note || '' }));
         return;
       }
       const fields = {}, before = {}, diffs = [];
@@ -151,18 +266,19 @@
       if (!diffs.length) { unchanged++; return; }
       if (record.Donnees_au) { fields.Donnees_au = record.Donnees_au; before.Donnees_au = old.Donnees_au == null ? null : old.Donnees_au; }
       ops.push({ table: TABLE, kind: 'update', id: Number(old.id), fields, before, label: text(record.Code_operation) });
-      changes.push({ kind: 'mod', ope: text(record.Code_operation), object: text(record.Libelle_objet) || text(record.Num_EJ), diffs });
+      changes.push(shown(record, old, { kind: 'mod', diffs }));
     });
-    const exercices = new Set(file.map(record => record.Exercice));
+    const exercices = new Set(all.map(record => record.Exercice));
     const absent = have.filter(row => !seen.has(row._key) && exercices.has(row.Exercice));
     const known = opeKeys || new Set();
     const noOpe = Array.from(new Set(file.map(record => L().opeKey(record.Code_operation)).filter(key => key && known.size && !known.has(key))));
+    const sameKey = changes.filter(change => change.shared);
     return {
       phase1: ops, phase2: [], changes,
-      counts: { lignes: file.length, ajoutees: changes.filter(c => c.kind === 'add').length, modifiees: changes.filter(c => c.kind === 'mod').length, inchangees: unchanged, absentes: absent.length, sansOpe: noOpe.length, cles: file.filter(r => r._dup).length },
+      counts: { lignes: file.length, ajoutees: changes.filter(c => c.kind === 'add').length, modifiees: changes.filter(c => c.kind === 'mod').length, inchangees: unchanged, absentes: absent.length, sansOpe: noOpe.length, cles: file.filter(r => r._dup).length, memeCle: sameKey.length },
       noOpe, absent: absent.map(row => Number(row.id)), actionCount: ops.length
     };
   }
 
-  global.ImportDetailLogic = { TABLE, FIELDS, COLUMNS, typeOf, readFd02, withKeys, keyBase, planDetail };
+  global.ImportDetailLogic = { TABLE, FIELDS, COLUMNS, COMMENT_COLUMN, COMMENT_COLUMNS, AMOUNT_VIEW, typeOf, readFd02, parseFix, settle, control, totalLabelOf, withKeys, keyBase, planDetail };
 })(window);
