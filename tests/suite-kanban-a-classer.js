@@ -8,7 +8,7 @@
  * Règles gardées ici, GÉNÉRALES (pas seulement le cas signalé) :
  *  1. chaque projet de Projets apparaît EXACTEMENT UNE FOIS dans le Kanban, quelles que soient la valeur de son statut (lisible, vide, en erreur, masqué, inconnu, absent),
  *     la table Notifications (présente ou supprimée) et les tables absentes ;
- *  2. ce que les cinq colonnes n'accueillent pas va dans la voie « À classer », avec sa raison, jamais masquable, absente quand elle est vide ;
+ *  2. ce que les cinq colonnes n'accueillent pas va dans la colonne « À classer », avec sa raison, jamais masquable, absente quand elle est vide ;
  *  3. le classement ne lit jamais Notifications, et le widget ne la recrée jamais ;
  *  4. la formule Statut_Macro proposée ne lit pas Notifications et corrige « 5) » en « 4) » ;
  *  5. les autres écrans qui lisaient la table (Administratif, To Do, Instances, diagnostic d'accès, import) la supportent absente.
@@ -161,7 +161,7 @@
       assertEachOnce(tables, '300 projets');
     });
 
-    it('un filtre retire des projets sans en dupliquer ; la voie disparaît quand tous ses projets sont filtrés', async function () {
+    it('un filtre retire des projets sans en dupliquer ; la colonne disparaît quand tous ses projets sont filtrés', async function () {
       window.__mockDropTable('Notifications');
       const tables = await loadState(t => { t.Projets.find(p => p.Acronyme === 'INNOVX').Statut_Macro = NAME_ERROR; t.Projets.find(p => p.Acronyme === 'INNOVX').Statut_operationnel_projet = WAITING; });
       assertEachOnce(tables, 'sans filtre');
@@ -169,13 +169,13 @@
       const search = document.getElementById('filter-search');
       search.value = 'notify'; window.renderProjectsKanban();   // sans événement « input » : pas de sauvegarde différée de préférences qui déborderait sur un autre test
       assertEqual(cardIds().length, 1, 'un seul projet correspond');
-      assertTrue(lane() === null, 'la voie disparaît quand tous ses projets sont filtrés');
+      assertTrue(lane() === null, 'la colonne disparaît quand tous ses projets sont filtrés');
       search.value = ''; window.renderProjectsKanban();
       assertTrue(lane() !== null, 'et revient avec eux');
     });
   });
 
-  describe('Kanban — la voie « À classer »', function () {
+  describe('Kanban — la colonne « À classer »', function () {
     async function withLane(edit) {
       window.__mockDropTable('Notifications');
       return loadState(t => {
@@ -188,21 +188,37 @@
 
     it('absente quand tous les projets ont une colonne', async function () {
       await loadState(t => t.Projets.forEach(p => { if (p.Acronyme === 'INCONNUX') p.Statut_Macro = 'En cours'; }));
-      assertTrue(lane() === null, 'aucune voie vide à l\'écran');
+      assertTrue(lane() === null, 'aucune colonne vide à l\'écran');
     });
 
-    it('pleine largeur sous les cinq colonnes, avec le nombre de cartes et une puce par cause dont les chiffres font le total', async function () {
+    it('première colonne, à gauche des cinq autres (un backlog), avec le nombre de cartes et une puce par cause dont les chiffres font le total', async function () {
       await withLane();
       const section = lane();
-      assertTrue(!!section, 'la voie existe');
+      assertTrue(!!section, 'la colonne existe');
       assertTrue(section.classList.contains('kanban-lane'));
       const board = document.getElementById('projects-kanban');
-      assertTrue(board.lastElementChild === section, 'sous les cinq colonnes');
+      assertTrue(board.firstElementChild === section, 'la première colonne du tableau, à gauche des cinq autres (comme un backlog)');
+      assertEqual(board.querySelectorAll(':scope > .kanban-column').length, 6, 'six colonnes : « À classer » et les cinq autres');
+      assertTrue(Array.from(board.children).slice(1).every(el => el.classList.contains('kanban-column') && !el.classList.contains('kanban-lane')), 'les cinq autres suivent, dans leur ordre');
+      assertTrue(board.classList.contains('has-lane'), 'le tableau le sait (grille de 3 colonnes par rangée, « À classer » en tête)');
+      assertTrue(section.querySelector('.kanban-lane-info') !== null && section.querySelector('.kanban-lane-info').compareDocumentPosition(section.querySelector('.kanban-cards')) & Node.DOCUMENT_POSITION_FOLLOWING, 'causes et boutons entre le titre et les cartes');
       assertEqual(section.querySelector('.kanban-count').textContent, String(laneCards().length), 'compteur = nombre de cartes');
       const chips = Array.from(section.querySelectorAll('.kanban-cause')).map(el => el.textContent);
       assertTrue(chips.length >= 3, 'une puce par cause : ' + chips.join(' | '));
       assertEqual(chips.reduce((sum, text) => sum + Number(text.match(/^\d+/)[0]), 0), laneCards().length, 'les chiffres des puces font le total');
       chips.forEach(text => assertTrue(text.replace(/^\d+\s*/, '').split(/\s+/).length <= 3, `puce de 3 mots au plus : « ${text} »`));
+    });
+
+    it('reste la première colonne même quand d\'autres colonnes sont masquées ; la grille retrouve ses cinq colonnes quand elle disparaît', async function () {
+      await withLane();
+      const board = document.getElementById('projects-kanban');
+      board.querySelector('[data-hide-column="Instruction"]').click();
+      board.querySelector('[data-hide-column="Conventions"]').click();
+      assertTrue(document.getElementById('projects-kanban').firstElementChild.classList.contains('kanban-lane'), '« À classer » reste à gauche');
+      assertEqual(document.getElementById('projects-kanban').querySelectorAll(':scope > .kanban-column').length, 4, '« À classer » + 3 colonnes visibles');
+      for (let chip = document.querySelector('.kanban-restore-chip'); chip; chip = document.querySelector('.kanban-restore-chip')) chip.click();
+      await loadState(t => t.Projets.forEach(p => { if (p.Acronyme === 'INCONNUX') p.Statut_Macro = 'En cours'; }));
+      assertFalse(document.getElementById('projects-kanban').classList.contains('has-lane'), 'plus de colonne « À classer », la grille retrouve ses cinq colonnes');
     });
 
     it('chaque carte dit sa raison à la place de « Statut macro » (même nombre de lignes de texte), le statut d\'origine dans l\'infobulle', async function () {
@@ -222,7 +238,7 @@
       assertEqual(normal.querySelectorAll('strong').length, cards[0].querySelectorAll('.project-substatus strong').length, 'même structure de ligne');
     });
 
-    it('jamais masquable : pas d\'œil dans la voie, aucune persistance de masquage, repliable', async function () {
+    it('jamais masquable : pas d\'œil dans la colonne, aucune persistance de masquage, repliable', async function () {
       await withLane();
       assertEqual(lane().querySelectorAll('[data-hide-column]').length, 0, 'aucun bouton « Masquer »');
       const toggle = lane().querySelector('[data-toggle-collapse]');
@@ -233,7 +249,7 @@
       assertFalse(lane().classList.contains('is-collapsed'), 'dépliée');
     });
 
-    it('classique : un clic sur une carte de la voie ouvre la fiche du projet (l\'action pour un statut inconnu)', async function () {
+    it('classique : un clic sur une carte de la colonne ouvre la fiche du projet (l\'action pour un statut inconnu)', async function () {
       await withLane();
       const opened = [];
       const original = window.ProjectModal.open;
@@ -242,7 +258,7 @@
       assertDeepEqual(opened, ['COURSIX']);
     });
 
-    it('aucune alerte sans bouton : la voie ne pose aucun role="alert", ses boutons règlent la cause', async function () {
+    it('aucune alerte sans bouton : la colonne ne pose aucun role="alert", ses boutons règlent la cause', async function () {
       await withLane();
       assertEqual(lane().querySelectorAll('[role="alert"]').length, 0);
       assertTrue(!!lane().querySelector('[data-lane-formula]'), 'formule en erreur : bouton « Formule Grist »');
