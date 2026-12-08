@@ -80,6 +80,10 @@
 .opg-dot { width:8px; height:8px; margin-right:8px; border-radius:999px; background:var(--warning); flex:none; }
 .opg-rv { display:flex; flex-wrap:wrap; gap:2px 6px; min-width:0; }
 .opg-sm, .opg-tg { min-width:0; font-size:12.5px; font-weight:700; overflow-wrap:anywhere; }
+/* « Partenaire non affecté » : l'état orange d'une OPE de reversement dont la ligne n'a pas de partenaire, et le bouton qui ouvre l'affectation (zéro impasse). */
+.opg-un { padding:0; border:0; background:transparent; color:var(--warning); font:inherit; font-size:12px; font-weight:800; text-align:left; line-height:1.25; cursor:pointer; }
+.opg-un:hover { text-decoration:underline; }
+.opg-un:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
 .opg-tg { color:var(--text); }
 .opg-rv > :not(:last-child)::after { content:','; color:var(--text-muted); }
 .opg-ok { height:28px; padding:0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
@@ -99,7 +103,10 @@
 .opg-pb { display:flex; gap:8px; flex-wrap:wrap; }
 .opg-state .opg-btn { margin-top:8px; }
 .opg-pna { display:flex; align-items:flex-start; gap:16px; }
-.opg-pnf { margin-left:auto; flex:none; }
+.opg-pnf { display:flex; flex-direction:column; align-items:flex-end; gap:8px; margin-left:auto; flex:none; max-width:250px; }
+/* Ce que le tableau ne peut pas dater (import BO pas écrit…) : une ligne orange + le bouton qui ouvre l'import BO, à côté de « Fermer ». */
+.opg-pnt { color:var(--warning); font-size:12px; font-weight:700; line-height:1.3; text-align:right; }
+.opg-pnb { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .opg-yt { width:680px; max-width:100%; border-collapse:collapse; font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
 .opg-yt th { padding:4px 8px; text-align:right; color:var(--text-muted); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
 .opg-yt td { padding:6px 8px; text-align:right; border-top:1px solid var(--border); }

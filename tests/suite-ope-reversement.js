@@ -270,10 +270,58 @@
       assertDeepEqual(R().targetsOf(11, tables([], lignes)).map(item => item.name), ['Sciences Po', 'UBX']);
     });
 
-    it('projet à une seule OPE sans rien d\'inscrit : tous les partenaires de la convention, source « convention »', function () {
-      const found = R().targetsOf(11, tables([singleOpe()], bare()));
-      assertDeepEqual(found.map(item => item.name), ['UBX', 'Sciences Po']);
-      assertTrue(found.every(item => item.source === 'convention'));
+    // Règle d'Antoine (08/12/2026, OPE-2026-0258 et 0259 de « Entreprendre aux Suds » affichaient toutes deux « BSA, Sciences Po ») : « faut aller chercher sur la table OPE, pas Projet ».
+    // Les partenaires de la convention sont ceux de TOUTES les OPE du projet : une ligne n'en nomme jamais que ce que ses propres colonnes portent.
+    const bareNoStructure = () => [{ id: 11, N_OPE: 'OPE-A' }, { id: 12, N_OPE: 'OPE-B' }, { id: 13, N_OPE: 'OPE-C' }];
+    // Un projet dont UN SEUL rang porte les deux lignes (RefList à deux éléments) : le cas de la capture d'Antoine.
+    const oneRankTwoLines = () => project({ Ligne_OPE: ['L', 11, 12], Ligne_OPE_2: ['L'], c2026_M10_Fonctionnement_2: 0, c2027_M10_Fonctionnement_2: 0, c2026_M20_Investissement_2: 0, c2026_M30_Personnel_2: 0 });
+
+    it('ligne sans partenaire inscrit : liste vide, jamais les partenaires de la convention du projet (une OPE ou plusieurs, un rang à deux lignes compris)', function () {
+      [['projet à une seule OPE', singleOpe()], ['projet à deux OPE', project()], ['un seul rang portant deux lignes', oneRankTwoLines()]].forEach(([name, projet]) => {
+        assertDeepEqual(R().targetsOf(11, tables([projet], bareNoStructure())), [], `${name} : la ligne OPE-A ne nomme personne`);
+        assertDeepEqual(R().targetsOf(12, tables([projet], bareNoStructure())), [], `${name} : la ligne OPE-B ne nomme personne`);
+      });
+    });
+
+    it('deux OPE d\'un même projet reversées à deux partenaires différents : chacune nomme le sien, que les deux lignes soient dans deux rangs ou dans un seul', function () {
+      const lignes = [{ id: 11, N_OPE: 'OPE-A', Reverse_a_partenaire: 1 }, { id: 12, N_OPE: 'OPE-B', Reverse_a_partenaire: 2 }];
+      [['deux rangs', project()], ['un rang, deux lignes', oneRankTwoLines()]].forEach(([name, projet]) => {
+        assertDeepEqual(R().targetsOf(11, tables([projet], lignes)).map(item => item.name), ['UBX'], `${name} : OPE-A → UBX seul`);
+        assertDeepEqual(R().targetsOf(12, tables([projet], lignes)).map(item => item.name), ['Sciences Po'], `${name} : OPE-B → Sciences Po seul`);
+      });
+    });
+
+    // Général : sur des mondes tirés au hasard, targetsOf ne nomme JAMAIS un établissement que la ligne elle-même ne porte pas (ses colonnes Reverse_a_partenaire[_2]).
+    it('général : sur 12 mondes tirés au hasard, les établissements d\'une ligne sont exactement ceux de ses colonnes de partenaire, quels que soient le projet, ses rangs et sa convention', function () {
+      const prng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      let named = 0, empty = 0;
+      for (let seed = 1; seed <= 12; seed++) {
+        const rnd = prng(seed), between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+        const projets = Array.from({ length: between(6, 20) }, (_, i) => {
+          const row = { id: i + 1, Acronyme: `P${i + 1}`, Convention_de_reversement: rnd() < 0.8, Partenaire_s_convention_reversement: ['L', 1, 2], Convention_montant_partenaire_1: 80000, Convention_montant_partenaire_2: 30000 };
+          for (let rank = 1; rank <= 3; rank++) {
+            const ids = rnd() < 0.4 ? [] : Array.from({ length: between(1, 2) }, () => between(11, 24));
+            const col = rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE', suffix = rank > 1 ? `_${rank}` : '';
+            row[col] = ids.length ? ['L', ...ids] : ['L'];
+            if (ids.length) row[`c2026_M10_Fonctionnement${suffix}`] = between(1, 90) * 1000;
+          }
+          return row;
+        });
+        const lignes = Array.from({ length: 14 }, (_, i) => {
+          const extra = {};
+          const draw = between(0, 3);
+          if (draw === 1) extra.Reverse_a_partenaire = between(1, 2);
+          if (draw === 2) { extra.Reverse_a_partenaire = between(1, 2); extra.Reverse_a_partenaire_2 = 3 - extra.Reverse_a_partenaire; }
+          return line(11 + i, extra);
+        });
+        const all = tables(projets, lignes);
+        lignes.forEach(ligne => {
+          const own = R().read(ligne), found = R().targetsOf(ligne.id, all).filter(item => item.table === 'Etablissements');
+          assertDeepEqual(found.map(item => item.id), own, `graine ${seed}, ligne ${ligne.id} : les établissements sont ceux de la ligne (${own.join(',') || 'aucun'}), pas ceux d'un projet`);
+          if (own.length) named += 1; else empty += 1;
+        });
+      }
+      assertTrue(named > 20 && empty > 20, `les mondes tirés contiennent des lignes avec et sans partenaire (${named} / ${empty}) : le test ne prouve pas rien`);
     });
 
     it('plusieurs OPE sans rien d\'inscrit : rien d\'inventé ; la structure de l\'import (Reverse_a) sert de repli, marquée comme telle', function () {
