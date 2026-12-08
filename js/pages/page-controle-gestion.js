@@ -531,7 +531,7 @@
     // Acronyme coupé par l'import (08/12/2026) : pas un écart, un seul geste dans le bandeau : rétablir le nom complet (au brouillon, puis la fenêtre « Écrire »).
     const cutIndex = node.fixes.findIndex(item => item.gap === 'coupe'), cutFix = cutIndex >= 0 ? node.fixes[cutIndex] : null;
     const cutHtml = !cutFix ? '' : (cutFix.done ? `<span class="cg-fdone">${esc(cutFix.done)}</span>${writeCta(node)}`
-      : cutFix.acts.map((act, i) => `<button type="button" class="cg-act is-main" data-cg-fix="${esc(node.key)}|${cutIndex}|${i}" title="${esc(`${cutFix.how} ${actTitle(act)}`.trim())}">${esc(act.label)}</button>`).join(''));
+      : cutFix.acts.map((act, i) => `<button type="button" class="cg-act is-main" data-cg-fix="${esc(node.key)}|${cutIndex}|${i}" data-cg-side="${esc(act.side || '')}" title="${esc(`${cutFix.how} ${actTitle(act)}`.trim())}">${esc(act.label)}</button>`).join(''));
     // Un dossier à jour : la pastille suffit (la phrase « rien à écrire » la répéterait).
     const calm = imp.status === 'same' && !pend && !impGrist;
     // Un acronyme coupé n'est pas un écart (≈), mais « Aucun écart ✓ » serait faux à côté de « Rétablir le nom complet » : la bande dit ce qui est vrai.

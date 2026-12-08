@@ -12,6 +12,8 @@
  *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
  *   nouvel-onglet : toute entrée de navigation visible (onglet de la barre, entrée du sous-header, onglet ou vue d'une page) est inscrite au registre de js/core/new-tab.js,
  *                donc s'ouvre dans un nouvel onglet au clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : voir __navControls() plus bas ;
+ *   libelle    : un bouton ou une pastille ne dit jamais « Choix à faire », « À la main », « Automatique », « Garder « X » », « Prendre l'import » ni « l'export » comme un côté ; un bouton qui choisit un côté dit
+ *                « Garder Grist : … » ou « Prendre UB Invest : … » (dictionnaire js/core/labels.js, règle d'Antoine du 08/12 : « garder grist : [acronyme], c'est encore le même retour, ce n'est pas clair ») ;
  *   liste-projets : jamais une liste de projets (de références cliquables) en texte à la suite dans un même bloc : au plus 2 boutons séparés par une virgule, au-delà « N projets » puis une ligne par projet
  *                (règle d'Antoine, 07/12 puis 08/12 : « le pâté » de la ligne « Sans N° OPE » du rapprochement avec UB Invest) ;
  *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
@@ -115,6 +117,16 @@
       const actions = Array.from(el.querySelectorAll('button, [role=button], a[href], input[type=submit]')).filter(b => visible(b) && !DISMISS.test(accessibleName(b).trim()));
       if (!actions.length) add('impasse', el, 'message sans bouton ni lien qui règle le problème : « ' + (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) + ' »');
     });
+
+    // --- libellés ambigus : le dictionnaire commun (CoreLabels) dit ce qui est interdit sur un bouton ou une pastille ---
+    if (window.CoreLabels && typeof window.CoreLabels.lint === 'function') {
+      document.querySelectorAll('button, [role=button], [class*="pill"], [class*="chip"]').forEach(el => {
+        if (!visible(el)) return;
+        const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 120) return;
+        window.CoreLabels.lint(text, 'button').forEach(why => add('libelle', el, `libellé ambigu : « ${text.slice(0, 60)} » — ${why}`));
+      });
+    }
 
     // --- une liste de projets en texte : 3 boutons (ou liens) ou plus, séparés par des virgules, dans un même bloc ---
     document.querySelectorAll('td, li, p, div, span, small').forEach(el => {
