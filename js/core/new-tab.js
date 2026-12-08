@@ -1,6 +1,8 @@
 /**
- * Ouvrir une page du widget dans un nouvel onglet (clic molette, Ctrl/Cmd/Maj + clic sur la barre de navigation) — demande
- * d'Antoine du 30/11/2026, tâche de fond.
+ * Ouvrir une page du widget dans un nouvel onglet (clic molette, Ctrl/Cmd/Maj + clic sur TOUTE entrée de navigation : barre, sous-header
+ * Finance, onglets et vues de chaque page) — demande d'Antoine du 30/11/2026, étendue à toutes les entrées le 08/12/2026 (« On n'oublie
+ * ENCORE des consignes, c'est maladif ») : le registre des entrées est plus bas (EXTRA_TABS, NavHistory.TAB_GROUPS), gardé par
+ * tests/suite-new-tab-balayage.js et par le parcours.
  *
  * Le widget vit dans une iframe de Grist : ouvrir SON adresse seule (github.io) perdrait l'API Grist. Le nouvel onglet doit donc
  * être la PAGE GRIST qui affiche le widget, et le widget qui s'y charge doit savoir quelle page ouvrir. Deux problèmes, deux
@@ -8,7 +10,7 @@
  *
  *  1. Dire au nouvel onglet quelle page afficher. L'adresse (ou son #hash) de la page Grist n'est pas lisible par le widget
  *     (iframe d'une autre origine), et Grist ne la transmet pas : on passe donc par le localStorage du widget, partagé entre les
- *     onglets (même origine, même site parent). L'onglet d'origine y dépose une DEMANDE ({id, view, at, from}) ; le widget du
+ *     onglets (même origine, même site parent). L'onglet d'origine y dépose une DEMANDE ({id, view, tabs, at, from} : la page — ou « page:vue » — et les onglets à y choisir) ; le widget du
  *     nouvel onglet la reprend au démarrage (takeRequest), l'efface, affiche la page et écrit un ACCUSÉ DE RÉCEPTION. Une demande
  *     expire en 30 s (jamais de saut de page surprise plus tard), et l'onglet qui l'a déposée ne la reprend jamais lui-même
  *     (rechargement de l'onglet d'origine).
@@ -19,7 +21,7 @@
  *     Si rien ne marche, ou si le nouvel onglet n'a pas rendu d'accusé dans les 20 s (mauvaise adresse, ouverture bloquée), un
  *     message cliquable propose de saisir l'adresse : jamais d'échec silencieux.
  *
- * Aucune dépendance sur les pages : js/app.js câble les clics (barre de navigation) et la reprise de la demande au démarrage.
+ * Aucune dépendance sur les pages : js/app.js câble les clics (toute entrée du registre) et la reprise de la demande au démarrage.
  */
 (function (global) {
   'use strict';
@@ -54,29 +56,115 @@
     if (!Array.isArray(list)) return [];
     return list.filter(r => r && typeof r.id === 'string' && typeof r.view === 'string' && typeof r.at === 'number' && now - r.at < config.requestTtlMs && r.at <= now + 5000);
   }
+  // Les onglets demandés (attribut -> valeur) : seulement des textes, jamais autre chose venu d'un stockage modifiable.
+  function cleanTabs(tabs) {
+    const out = {};
+    if (tabs && typeof tabs === 'object' && !Array.isArray(tabs)) Object.keys(tabs).forEach(key => { if (/^data-[\w-]+$/.test(key) && typeof tabs[key] === 'string') out[key] = tabs[key]; });
+    return out;
+  }
   function saveRequests(list) {
     if (!list.length) { removeRaw(REQUEST_KEY); return true; }
     return writeRaw(REQUEST_KEY, JSON.stringify(list));
   }
-  function postRequest(view, id, now) {
+  function postRequest(view, id, now, tabs) {
     const at = now === undefined ? Date.now() : now;
     const list = loadRequests(at);
-    list.push({ id, view, at, from: tabId() });
+    const request = { id, view, at, from: tabId() };
+    const clean = cleanTabs(tabs);
+    if (Object.keys(clean).length) request.tabs = clean;
+    list.push(request);
     return saveRequests(list);
   }
   function dropRequest(id) { saveRequests(loadRequests(Date.now()).filter(r => r.id !== id)); }
   // Au démarrage du widget : la plus ancienne demande venue d'un AUTRE onglet (ou '' s'il n'y en a pas). Elle est retirée de la
   // liste et accusée : l'onglet d'origine sait que le widget s'est bien chargé dans le nouvel onglet.
-  function takeRequest(now) {
+  // Rend la demande { view, tabs } : la page (ou « page:vue ») et les onglets à y choisir, ou null s'il n'y en a pas.
+  function takeTarget(now) {
     const at = now === undefined ? Date.now() : now;
     const list = loadRequests(at);
     const me = tabId();
     const index = list.findIndex(r => r.from !== me);
-    if (index < 0) { saveRequests(list); return ''; }
+    if (index < 0) { saveRequests(list); return null; }
     const taken = list.splice(index, 1)[0];
     saveRequests(list);
     writeRaw(ACK_KEY, taken.id);
-    return taken.view;
+    return { view: taken.view, tabs: cleanTabs(taken.tabs) };
+  }
+  function takeRequest(now) { const target = takeTarget(now); return target ? target.view : ''; }
+
+  // --- Entrées de navigation : le registre (règle d'Antoine du 30/11, rappelée le 08/12) ---------------------------------------
+  // Une entrée de navigation = tout ce qui change de page ou d'onglet : les onglets de la barre (.nav-btn), les entrées du sous-header
+  // Finance (data-subnav, aussi la copie dessinée dans la barre du contrôle de gestion) et chaque onglet / vue d'une page. TOUTES se
+  // comportent pareil : clic molette ou Ctrl/Cmd/Maj + clic = la même page, au même onglet, dans un nouvel onglet du navigateur.
+  // Registre des onglets : NavHistory.TAB_GROUPS (une seule liste pour les flèches ‹ › ET le nouvel onglet : { view, attr } = la
+  // page et l'attribut data-… qui porte la valeur) + EXTRA_TABS ci-dessous (onglets que l'historique ne suit pas). `within` = le
+  // sélecteur que l'élément doit aussi respecter (un attribut qui sert à autre chose dans la page). Un onglet neuf = UNE ligne ici
+  // ou dans TAB_GROUPS ; sans elle le balayage de tests/suite-new-tab-balayage.js et le parcours échouent.
+  const EXTRA_TABS = [
+    { view: 'view-dashboard', attr: 'data-db-alert-tab' },                           // alertes du Dashboard : puces du résumé et onglets du volet
+    { view: 'view-instances', attr: 'data-v', within: '[data-act="step"]' },          // étapes d'une séance (ODJ, invités, CR…)
+    { view: 'view-ope', attr: 'data-opg-filter' },                                    // OPE : À typer / RH / Projet / Reversement / Toutes
+    { view: 'view-ope', attr: 'data-opg-fin' },                                       // OPE : InnovationS / Idex / Les deux
+    { view: 'view-plan-engagement', attr: 'data-fnp-fin' }                            // Plan d'engagement : financeur (fixé sur InnovationS)
+  ];
+  // Les fenêtres (fiche projet, diagnostic, aide…) ne sont pas des pages : leurs onglets n'ont pas de « nouvel onglet ».
+  const WINDOW_SELECTOR = '.cp-modal, [role=dialog], [role=alertdialog], [aria-modal=true], .in-modal, .ih-modal, .popover, .help-popover';
+  const NEW_TAB_HINT = 'Clic molette ou Ctrl+clic : ouvrir dans un nouvel onglet';
+  function tabGroups() {
+    const history = global.NavHistory && Array.isArray(global.NavHistory.TAB_GROUPS) ? global.NavHistory.TAB_GROUPS : [];
+    return history.concat(EXTRA_TABS);
+  }
+  const groupSelector = group => `${group.within || ''}[${group.attr}]`;
+  // Tout ce qui est une entrée de navigation (à jour des groupes ajoutés après coup).
+  function controlSelector() {
+    return ['.nav-btn[data-view]', '[data-subnav]'].concat(tabGroups().map(groupSelector)).join(',');
+  }
+  // La destination d'un élément { view, tabs } : « view » = page, « tabs » = onglets à y choisir ; null si ce n'est pas une entrée de navigation.
+  function targetOf(element) {
+    const start = element && element.nodeType === 3 ? element.parentElement : element;
+    if (!start || !start.closest || start.closest(WINDOW_SELECTOR)) return null;
+    const bar = start.closest('.nav-btn[data-view]');
+    if (bar) return { view: bar.getAttribute('data-view'), tabs: {} };
+    const entry = start.closest('[data-subnav]');
+    if (entry) {
+      const map = global.SubNav && global.SubNav.VIEW_OF_KEY;
+      const view = map && map[entry.getAttribute('data-subnav')];
+      return view ? { view, tabs: {} } : null;
+    }
+    for (const group of tabGroups()) {
+      const hit = start.closest(groupSelector(group));
+      if (hit && hit.closest(`#${group.view}`)) return { view: group.view, tabs: { [group.attr]: hit.getAttribute(group.attr) } };
+    }
+    return null;
+  }
+  // Le survol dit comment ouvrir un nouvel onglet : la phrase est ajoutée à l'infobulle de l'entrée (ou la devient si elle n'en a pas).
+  function addHint(element) {
+    if (!element || !element.getAttribute || element.disabled || element.getAttribute('aria-disabled') === 'true') return; // une entrée grisée a déjà son explication
+    const title = element.getAttribute('title') || '';
+    if (/molette/i.test(title)) return;
+    element.setAttribute('title', title ? `${title}\n${NEW_TAB_HINT}` : NEW_TAB_HINT);
+  }
+  function hintAll(root) {
+    const scope = root && root.querySelectorAll ? root : global.document;
+    if (scope) scope.querySelectorAll(controlSelector()).forEach(element => { if (targetOf(element)) addHint(element); });
+  }
+  const cssEscape = value => (global.CSS && global.CSS.escape ? global.CSS.escape(String(value)) : String(value).replace(/["\\]/g, '\\$&'));
+  const isCurrentTab = el => el.getAttribute('aria-selected') === 'true' || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-current') === 'page' || /(^|[\s-])(on|active)(\s|$)/.test(el.getAttribute('class') || ''); // is-on, sel-on, in-sel-on, is-active…
+  // Dans le nouvel onglet : choisit les onglets demandés une fois la page dessinée (ceux d'une sous-page n'existent qu'après son ouverture :
+  // on attend jusqu'à `waitMs`). Rend la liste des onglets réellement choisis ou déjà en place.
+  async function applyTabs(view, tabs, waitMs) {
+    const limit = Date.now() + (waitMs === undefined ? 6000 : waitMs), done = [];
+    for (const [attr, value] of Object.entries(cleanTabs(tabs))) {
+      const group = tabGroups().find(item => item.view === view && item.attr === attr);
+      if (!group) continue;
+      const selector = `#${view} ${group.within || ''}[${attr}="${cssEscape(value)}"]`;
+      let button = global.document.querySelector(selector);
+      while (!button && Date.now() < limit) { await new Promise(resolve => global.setTimeout(resolve, 25)); button = global.document.querySelector(selector); }
+      if (!button) continue;
+      if (!isCurrentTab(button)) button.click();
+      done.push(attr);
+    }
+    return done;
   }
 
   // --- Adresse de la page Grist -------------------------------------------------------------------------------------------
@@ -196,20 +284,21 @@
         { duration: 15000, onClick: () => { askUrl((result && result.url) || '', '', 'Enregistrer'); } });
     }, config.ackTimeoutMs);
   }
-  function launch(view, result) {
+  function launch(target, result) {
     const url = result.url, id = newId();
-    if (!postRequest(view, id)) { toast('Ouverture dans un nouvel onglet impossible : le navigateur bloque le stockage du widget.', true); return false; }
+    if (!postRequest(target.view, id, undefined, target.tabs)) { toast('Ouverture dans un nouvel onglet impossible : le navigateur bloque le stockage du widget.', true); return false; }
     global.open(url, '_blank', 'noopener');
     watchAck(id, result);
     return true;
   }
-  // Point d'entrée des clics : ouvre `view` dans un nouvel onglet (ou demande l'adresse de la page Grist si on ne la trouve pas).
-  async function openView(view) {
+  // Point d'entrée des clics : ouvre la destination { view, tabs } dans un nouvel onglet (ou demande l'adresse de la page Grist si on ne la trouve pas).
+  async function openTarget(target) {
     const result = runtime.result && runtime.result.url ? runtime.result : await (runtime.pending || refresh());
-    if (result.url) return launch(view, result);
+    if (result.url) return launch(target, result);
     const entered = await askUrl(result.suggestion || '', result.error);
-    return entered ? launch(view, { url: entered, how: 'saved' }) : false;
+    return entered ? launch(target, { url: entered, how: 'saved' }) : false;
   }
+  const openView = view => openTarget({ view, tabs: {} });
 
   // --- Dialogue « Adresse de la page Grist » ------------------------------------------------------------------------------
   function escapeHtml(text) { return String(text == null ? '' : text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c])); }
@@ -260,7 +349,8 @@
   }
 
   global.NewTab = {
-    openView, prepare, takeRequest, postRequest, askUrl, reset, setEnvironment, config,
+    openView, openTarget, prepare, takeRequest, takeTarget, postRequest, askUrl, reset, setEnvironment, config,
+    controlSelector, targetOf, tabGroups, hintAll, addHint, applyTabs, EXTRA_TABS, WINDOW_SELECTOR, NEW_TAB_HINT,
     _internals: { resolveUrl, fromReferrer, deriveUrl, normalizeEntered, readSavedUrl, loadRequests, tabId, REQUEST_KEY, ACK_KEY, URL_KEY }
   };
 })(window);

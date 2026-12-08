@@ -92,6 +92,7 @@ async function main() {
   await loadScript('../js/pages/page-dashboard.js');
   await loadScript('../js/pages/import-rattachements-logic.js');
   await loadScript('../js/pages/import-sens-inverse-logic.js');
+  await loadScript('../js/pages/import-rangs-logic.js');
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
   await loadScript('../js/pages/anomalies-panel.js');
@@ -201,6 +202,7 @@ async function main() {
   await loadScript('suite-xlsx-reader.js');
   await loadScript('suite-import-historique.js');
   await loadScript('suite-import-historique-ope-multiples.js');
+  await loadScript('suite-import-ope-rangs.js');
   await loadScript('suite-import-textes.js');
   await loadScript('suite-import-type-projet.js');
   await loadScript('suite-type-projet-partout.js');
@@ -251,6 +253,7 @@ async function main() {
   await loadScript('suite-duplicates-ui.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
+  await loadScript('suite-new-tab-balayage.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-ope-types.js');
   await loadScript('suite-safe-schema.js');

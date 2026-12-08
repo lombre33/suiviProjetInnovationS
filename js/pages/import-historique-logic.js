@@ -1051,15 +1051,27 @@
     // Rang de chaque N° OPE (OPE 1 à 4) : celui où la ligne est déjà rangée dans le projet de Grist, sinon le premier rang libre.
     const slots = shownProject ? (ctx.slotsByProject.get(Number(shownProject.id)) || []) : [];
     const current = unique(slots.flatMap(slot => slot.ids));
-    const ranks = placeOpes(entry.opes, ope => {
-      const id = (ctx.ligneIdsByKey.get(ope.key) || [])[0] || 0, slot = id ? slots.find(item => item.ids.includes(id)) : null;
-      return slot ? slot.rank : 0;
-    }, ctx.rankMode || DEFAULT_RANK_MODE, slots.filter(slot => slot.ids.length).map(slot => slot.rank));
+    // 08/12/2026 (Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1 »). Trois règles, pour qu'une OPE ne soit jamais rangée deux fois et que l'OPE 1 se remplisse d'abord :
+    //  1. Lignes_OPE peut avoir PLUSIEURS lignes pour un même N° OPE : celle que le projet range déjà passe avant la première de la liste (sinon la première était « rattachée » en plus, en OPE 2).
+    //  2. Une OPE qui ne sera PAS écrite (« N° OPE déjà utilisé » non réglé) ne prend aucun rang avant celles qui le seront : sinon l'OPE 1 restait vide et la suivante partait en OPE 2.
+    //  3. Une ligne OPE du projet SANS N° OPE (OPE 1 créée à la main) reçoit le N° OPE d'une OPE nouvelle de l'export (la plus ancienne d'abord) au lieu qu'une nouvelle ligne naisse en OPE 2.
+    const lineIdFor = k => { const ids = ctx.ligneIdsByKey.get(k) || []; return ids.find(id => current.includes(id)) || ids[0] || 0; };
+    const ownersOf = (ope, id) => (id && !isSharedOpe(ope, ctx)
+      ? (ctx.projectsByLigne.get(id) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid) && edits.get(`gv|${pid}|${id}`) !== 'remove') : []);
+    const isBlocked = ope => { if (!ownersOf(ope, lineIdFor(ope.key)).length) return false; const answer = edits.get(key + '|c|' + ope.key); return answer !== 'keep' && answer !== 'move'; };
+    const adopted = new Map(); // N° OPE (clé) -> ligne du projet sans N° OPE qui le reçoit
+    const blanks = unique(current.filter(id => { const l = ctx.ligneById.get(id); return !!l && !opeKey(l.N_OPE) && (ctx.projectsByLigne.get(id) || []).every(pid => shownProject && pid === shownProject.id); }));
+    if (blanks.length) orderOpes(entry.opes.filter(ope => !lineIdFor(ope.key) && !isBlocked(ope)), ctx.rankMode || DEFAULT_RANK_MODE).slice(0, blanks.length).forEach((ope, i) => adopted.set(ope.key, blanks[i]));
+    const idFor = ope => adopted.get(ope.key) || lineIdFor(ope.key);
+    const rankOfExisting = ope => { const id = idFor(ope), slot = id ? slots.find(item => item.ids.includes(id)) : null; return slot ? slot.rank : 0; };
+    const occupied = slots.filter(slot => slot.ids.length).map(slot => slot.rank), mode = ctx.rankMode || DEFAULT_RANK_MODE;
+    const ranks = placeOpes(entry.opes.filter(ope => !isBlocked(ope)), rankOfExisting, mode, occupied);
+    placeOpes(entry.opes.filter(isBlocked), rankOfExisting, mode, occupied.concat(Array.from(ranks.values()))).forEach((rank, k) => ranks.set(k, rank));
     // Les lignes OPE du projet de Grist, par rang (30/11/2026, Antoine, projet « AMI Science Po » : deux lignes, OPE-2026-0258 et OPE-2026-0259, toutes deux « OPE 1 ») : un rang est une colonne
     // de Projets (Ligne_OPE, Ligne_OPE_2…) qui peut recevoir PLUSIEURS lignes ; le panneau les liste pour savoir quelle structure va avec quelle OPE.
     const gristLines = slots.flatMap(slot => slot.ids.map(id => { const l = ctx.ligneById.get(id); return { id, rank: slot.rank, ope: l ? text(l.N_OPE) : '#' + id, structure: l ? structureLabelOf(ctx, l.installe_chez) : null }; }));
     entry.opes.forEach(ope => {
-      const existingId = (ctx.ligneIdsByKey.get(ope.key) || [])[0] || 0, ligne = existingId ? ctx.ligneById.get(existingId) : null;
+      const existingId = idFor(ope), ligne = existingId ? ctx.ligneById.get(existingId) : null, adopt = adopted.has(ope.key);
       // Ligne de reversement : « Installé chez » (g) et « Reversé à » (reverseLabel) valent tous deux pour l'export. Structure d'export différente des deux, avec « Reversé à » vide :
       // ce n'est pas un écart mais le partenaire, à renseigner (bleu) dans « Reversé à » ; « Installé chez » n'est pas touchée.
       const structureId = key + '|s|' + ope.key;
@@ -1086,7 +1098,7 @@
       const bailleur = { column: BAILLEUR_COLUMN, names, gIds, g: gIds.map(nameOfGp), eIds, e: eIds.map(nameOfGp), addIds, add: addIds.map(nameOfGp), unknown, on: !!ctx.withBailleur, write: !!ctx.withBailleur && !!ligne && addIds.length > 0 };
       const sharedOpe = isSharedOpe(ope, ctx);
       // Une OPE que la personne a décidé de retirer du projet de Grist qui la porte (review dans les deux sens, 04/12/2026) n'est plus un conflit pour ce projet de l'export.
-      const owners = existingId && !sharedOpe ? (ctx.projectsByLigne.get(existingId) || []).filter(pid => (!shownProject || pid !== shownProject.id) && !sameFamily.has(pid) && edits.get(`gv|${pid}|${existingId}`) !== 'remove') : [];
+      const owners = ownersOf(ope, existingId);
       const conflictId = key + '|c|' + ope.key;
       const ownerProject = owners.length ? ctx.projects.find(p => p.id === owners[0]) : null;
       // Trois réponses à « N° OPE déjà utilisé » (04/12/2026, Antoine : « retirer une OPE d'un projet ») : `keep` la rattacher aussi à ce projet (elle reste dans l'autre), `move` la DÉPLACER ici (elle est
@@ -1101,9 +1113,10 @@
       else if (bailleur.write && state === 'same') state = 'fill'; // bailleur à noter sur la ligne OPE déjà dans Grist : elle sera complétée
       else if (!existingId && state !== 'bad') state = 'add';
       else if (existingId && state !== 'bad' && state !== 'fill' && state !== 'conf' && needsLink) state = 'fill';
+      if (adopt && state === 'same') state = 'fill'; // la ligne du projet sans N° OPE reçoit celui de l'export
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, adopt, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -1667,6 +1680,14 @@
               if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
               Object.keys(fields).forEach(col => { op.fields[col] = fields[col]; op.before[col] = amount.before[col]; });
               counts.montantsEcrits++; changed = true; neededAmounts = true;
+            }
+          }
+          // Ligne du projet SANS N° OPE (OPE 1 créée à la main) : elle reçoit celui de l'export, aucune nouvelle ligne n'est créée à côté ; la valeur d'avant (vide) est gardée pour l'annulation du lot.
+          if (line.adopt) {
+            const fields = writable(ctx, 'Lignes_OPE', { N_OPE: line.ope });
+            if (Object.keys(fields).length) {
+              if (!op) { op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key }; counts.opesCompletees++; }
+              Object.assign(op.fields, fields); op.before.N_OPE = text(line.ligne.N_OPE); changed = true;
             }
           }
           if (op) phase1.push(op);
