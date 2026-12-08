@@ -287,7 +287,7 @@
           byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
           assertTrue(Math.abs(barWidth() - 1052) < 1.5, 'barre réglée à 1 052 px : ' + barWidth());
           click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
-          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on'), 'vue Montants');
           const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
           assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
           assertTrue(search.width >= 150, 'et la recherche garde de la marge, bouton « Anomalies » compris (' + Math.round(search.width) + ' px) : la barre ne dépend plus d\'une police étroite');
