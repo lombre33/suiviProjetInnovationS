@@ -33,13 +33,17 @@
   const buttons = () => Array.from(document.querySelectorAll('[data-subnav]'));
   const visibleView = () => { const el = document.querySelector('.view:not(.hidden)'); return el ? el.id : ''; };
 
+  let lastKey = null;
   // Montre ou cache la bande selon la page affichée et marque l'entrée en cours (aria-current).
   function sync() {
     const root = $(ROOT_ID);
     if (!root) return '';
     const key = KEY_OF_VIEW[visibleView()] || '';
+    if (lastKey !== null && key !== lastKey && global.NegativePanel && typeof global.NegativePanel.close === 'function') global.NegativePanel.close(); // un panneau ouvert ne suit pas dans une autre page
+    lastKey = key;
     root.hidden = !key || !!INLINE[key];
     markFin(document);
+    if (global.NegativePanel && typeof global.NegativePanel.refreshChips === 'function') global.NegativePanel.refreshChips();
     buttons().forEach(button => {
       const here = button.getAttribute('data-subnav') === key;
       button.classList.toggle('is-active', here);
@@ -66,6 +70,18 @@
     const copy = group.cloneNode(true);
     markFin(copy);
     return copy.outerHTML;
+  }
+  // Montants négatifs (08/12/2026) : la puce « N négatifs écartés » du sous-header (et sa copie dans la légende du contrôle de gestion) est dessinée par NegativePanel ; ici, seulement le relais.
+  const negHtml = () => `<span class="subnav-neg subnav-neg-inline">${global.NegativePanel && global.DashboardPage ? global.NegativePanel.puceHtml(global.DashboardPage.negativesReport()) : ''}</span>`;
+  // Change le réglage des montants négatifs de TOUTES les pages Finance, puis redessine celle qu'on regarde (comme le financeur : la page se refait avec les lignes lues par le réglage).
+  function setNegatifs(mode) {
+    const dashboard = global.DashboardPage;
+    if (!dashboard || typeof dashboard.setNegatifs !== 'function' || !dashboard.setNegatifs(mode)) return false;
+    const view = visibleView(), key = KEY_OF_VIEW[view];
+    const page = key && PAGE_OF_KEY[key] ? PAGE_OF_KEY[key]() : null;
+    try { if (page && typeof page.onNegativesChanged === 'function') page.onNegativesChanged(mode); } catch (err) { console.warn('Montants négatifs : la page n\'a pas pu se redessiner :', err && err.message); }
+    sync();
+    return true;
   }
   // Change le financeur de TOUTES les pages Finance, puis redessine celle qu'on regarde. Le Dashboard enregistre le choix (par utilisateur) et se redessine lui-même.
   function setFinanceur(mode) {
@@ -115,6 +131,7 @@
   function wire() {
     if (wired) { sync(); return; }
     wired = true;
+    if (global.NegativePanel && typeof global.NegativePanel.wire === 'function') global.NegativePanel.wire();
     document.addEventListener('click', event => {
       const target = event.target && event.target.closest ? event.target : null;
       const fin = target ? target.closest('[data-subnav-fin]') : null;
@@ -129,5 +146,5 @@
     sync();
   }
 
-  global.SubNav = { wire, sync, go, tabsHtml, finHtml, setFinanceur, KEY_OF_VIEW, VIEW_OF_KEY };
+  global.SubNav = { wire, sync, go, tabsHtml, finHtml, negHtml, setFinanceur, setNegatifs, KEY_OF_VIEW, VIEW_OF_KEY };
 })(window);
