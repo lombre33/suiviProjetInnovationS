@@ -289,7 +289,7 @@
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
           const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
           assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
-          assertTrue(search.width >= 110, 'et la recherche reste utilisable (' + Math.round(search.width) + ' px)');
+          assertTrue(search.width >= 96, 'et la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(search.width) + ' px)');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
         }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);

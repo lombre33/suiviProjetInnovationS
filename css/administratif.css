@@ -230,6 +230,8 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-pop-inline { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); }
 .admin-pop-notice { margin:0; padding:6px 8px; border:1px solid var(--danger-soft-border); border-radius:var(--radius-sm); background:var(--danger-soft); color:var(--danger); font-size:12px; line-height:1.4; list-style:none; }
 .admin-pop-notice li + li { margin-top:3px; }
+.admin-pop-notice ul { margin:0; padding:0; list-style:none; }
+.admin-pop-notice .admin-pop-btn { margin-top:6px; }
 .admin-pop-btn.is-danger:hover { border-color:var(--danger); color:var(--danger); background:var(--danger-soft); }
 .admin-pop-people { display:flex; flex-direction:column; gap:8px; width:288px; max-width:100%; }
 .admin-pop-list { display:flex; flex-direction:column; max-height:244px; overflow:auto; }
