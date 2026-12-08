@@ -93,7 +93,7 @@
       compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
-      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, rangsFor: null, rangsJournal: null, rangsFound: null,
+      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, fdMasseError: null, rangsFor: null, rangsJournal: null, rangsFound: null,
       prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
@@ -2201,7 +2201,7 @@
       CoreGrist.invalidateTable(L.DETAIL_TABLE);
       const existingRows = (await readTable(L.DETAIL_TABLE)) || [];
       const opeKeys = new Set(state.ctx ? state.ctx.ligneIdsByKey.keys() : []);
-      state.fd = refreshDetail({ phase: 'ready', name: file.name, sheet: book.sheetName, parsed, fixes: new Map(), comments: new Map(), existingRows, existing: existingRows.length, opeKeys, fixError: null });
+      state.fd = refreshDetail({ phase: 'ready', name: file.name, sheet: book.sheetName, parsed, fixes: new Map(), comments: new Map(), masses: new Map(), existingRows, existing: existingRows.length, opeKeys, fixError: null });
     } catch (err) { state.fd = { phase: 'error', name: file.name, message: err.message || String(err) }; }
     render();
   }
@@ -2209,7 +2209,7 @@
   // Recalcule ce qui dépend des choix de la personne (lignes corrigées / ignorées) : lignes à charger, plan d'écriture, contrôle des totaux du fichier.
   function refreshDetail(f) {
     f.settled = D.settle(f.parsed, f.fixes);
-    f.plan = D.planDetail({ records: f.settled.records, existing: f.existingRows, opeKeys: f.opeKeys, held: f.settled.held, comments: f.comments });
+    f.plan = D.planDetail({ records: f.settled.records, existing: f.existingRows, opeKeys: f.opeKeys, held: f.settled.held, comments: f.comments, masses: f.masses, natureColumn: f.parsed.natureColumn });
     f.control = D.control(f.parsed.totals, f.settled.records);
     return f;
   }
@@ -2235,10 +2235,57 @@
   // Une ligne de Grist, au même format qu'une ligne de la relecture (tableau « Lignes déjà dans Depenses_OPE »).
   function fdGristItem(row) {
     return { key: 'id:' + row.id, line: 0, ope: String(row.Code_operation == null ? '' : row.Code_operation).trim(), object: String(row.Libelle_objet || row.Num_EJ || '').trim(), ej: String(row.Num_EJ || '').trim(),
-      values: Object.fromEntries(D.AMOUNT_VIEW.map(([id]) => [id, row[id] == null || row[id] === '' ? null : Number(row[id])])), shared: false, twins: [], existingId: Number(row.id), comment: String(row[D.COMMENT_COLUMN] || '').trim(), kind: 'grist', diffs: [] };
+      values: Object.fromEntries(D.AMOUNT_VIEW.map(([id]) => [id, row[id] == null || row[id] === '' ? null : Number(row[id])])), shared: false, twins: [], existingId: Number(row.id), comment: String(row[D.COMMENT_COLUMN] || '').trim(), kind: 'grist', diffs: [], nature: String(row.Nature_depense || '').trim(), masse: D.masseOfRecord(row, null) };
   }
   // Le commentaire d'une ligne : celui de Grist, sinon celui tapé pour une ligne pas encore écrite (`f.comments`, écrit avec la ligne).
   const fdCommentOf = (item, f) => (item.existingId ? item.comment : ((f && f.comments && f.comments.get(item.key)) || ''));
+
+  // ---- Grande masse (08/12/2026, Antoine : « la colonne Nature Dépenses du Excel : FCT fonctionnement, PRS personnel, INV investissement ») ----
+  // La masse se LIT dans la nature (rien n'est réécrit : une ligne déjà importée est classée sans réimport). Une nature inconnue n'est jamais classée au hasard ni perdue : la ligne reste telle
+  // quelle, sa case « Masse » est orange (« À régler ») et la personne choisit la masse de cette nature (une ligne par nature, pas par ligne de dépenses).
+  const fdMasseGaps = f => (f ? f.plan.masseGaps : D.masseGaps({ records: [], existing: state.detail, masses: new Map(), blank: true }));
+  function fdMasseCell(item, f) {
+    if (item.masse) return `<td class="ih-fd-ms">${esc(D.masseLabel(item.masse))}</td>`;
+    if (f && f.parsed && f.parsed.natureColumn === false) return '<td class="ih-fd-ms"><span class="ih-faint">—</span></td>';
+    return `<td class="ih-fd-ms"><span class="ih-tag is-maybe" title="${esc(item.nature ? `Nature « ${item.nature} » non reconnue` : 'Nature vide')}">À régler</span></td>`;
+  }
+  function fdMasseGapsHtml(gaps) {
+    if (!gaps.length) return '';
+    const lines = gaps.reduce((sum, gap) => sum + gap.lines, 0), error = state.fdMasseError;
+    const rows = gaps.map(gap => {
+      const bad = error && error.key === gap.key ? `<span class="ih-warn-inline ih-fd-bad">${esc(error.message)}</span>` : '';
+      const buttons = (global.DashboardLogic ? global.DashboardLogic.MASSES : []).map(id => `<button type="button" class="btn btn-secondary ih-fd-btn" data-fd-masse="${esc(gap.key)}" data-fd-masse-to="${id}" aria-label="Masse ${esc(D.masseLabel(id))} pour la nature ${esc(gap.nature || 'vide')}">${esc(D.masseLabel(id))}</button>`).join(' ');
+      return `<tr class="is-pending"><td><b>${gap.nature ? `« ${esc(gap.nature)} »` : 'vide'}</b></td><td class="ih-fd-num">${gap.lines}</td><td class="ih-fd-act">${buttons}${bad}</td></tr>`;
+    }).join('');
+    return `<div class="ih-fd-gaps"><p class="ih-warn"><strong>⚠</strong> ${plural(gaps.length, 'nature de dépenses non reconnue', 'natures de dépenses non reconnues')} : ${plural(lines, 'ligne reste', 'lignes restent')} sans masse <span class="ih-q" tabindex="0" role="img" aria-label="Quelles natures sont reconnues ?" title="Reconnues d'office dans la colonne « Nature Dépenses » : FCT (fonctionnement), INV (investissement), PRS (personnel), et M10 / M20 / M30. Pour une autre valeur, tu choisis la masse : la nature de la ligne ne change pas, la masse choisie est gardée à côté.">?</span></p><div class="ih-money ih-fd-pending"><table class="ih-table"><thead><tr><th>Nature Dépenses</th><th class="ih-fd-num">Lignes</th><th>Masse à retenir</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+  // Ce que le Dashboard lit déjà des lignes de Grist, par masse (aucun fichier chargé).
+  function fdMasseSummaryHtml() {
+    const count = D.masseCounts(state.detail);
+    if (!count.total || !global.DashboardLogic) return '';
+    const parts = global.DashboardLogic.MASSES.map(id => `${esc(D.masseLabel(id))} <b>${count[id]}</b>`);
+    return `<p class="ih-fd-masses"><span class="ih-muted">Masses lues dans « Nature Dépenses » :</span> ${parts.join(' · ')}${count.unset ? ` · <span class="ih-tag is-maybe">À régler</span> <b>${count.unset}</b>` : ''}</p>`;
+  }
+  async function fdChooseMasse(key, masse) {
+    const f = state.fd && state.fd.phase === 'ready' ? state.fd : null;
+    if (!global.DashboardLogic || !global.DashboardLogic.MASSES.includes(masse)) return;
+    const gap = fdMasseGaps(f).find(item => item.key === key);
+    if (!gap) return;
+    state.fdMasseError = null;
+    if (gap.ids.length) {   // lignes déjà dans Grist : enregistré tout de suite (comme un commentaire) ; celles du fichier pas encore écrites prennent la masse avec elles
+      try {
+        await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.MASSE_COLUMNS);
+        await CoreGrist.gristInstance.docApi.applyUserActions(gap.ids.map(id => ['UpdateRecord', L.DETAIL_TABLE, id, { [D.MASSE_COLUMN]: masse }]));
+      } catch (err) {
+        state.fdMasseError = { key, message: 'Non enregistré : ' + CoreUtils.failureReason(err, { what: 'écriture de la masse', table: L.DETAIL_TABLE }) };
+        render(); return;
+      }
+      gap.ids.forEach(id => [fdDetailRow(id), f && f.existingRows.find(row => Number(row.id) === id)].forEach(row => { if (row) row[D.MASSE_COLUMN] = masse; }));
+      CoreGrist.invalidateTable(L.DETAIL_TABLE);
+    }
+    if (f) { f.masses.set(key, masse); if (gap.added) state.fdAck = false; refreshDetail(f); }
+    render();
+  }
 
   function fdRowHtml(item, f, cols) {
     const info = fdOpeInfo(item.ope), open = state.fdProjects.has(item.key);
@@ -2250,6 +2297,7 @@
     const programme = info.programmes.length ? info.programmes.map(name => `<span class="ih-fd-clip" title="${esc(name)}">${esc(name)}</span>`).join('') : '<span class="ih-faint">—</span>';
     const other = (item.diffs || []).filter(d => !FD_AMOUNT_IDS.has(d.id)).map(d => `<span class="ih-chg"><b>${esc(d.label)}</b> <s class="ih-fd-was">${esc(formatAmount(d.type, d.before))}</s> <span class="ih-fd-new">${esc(formatAmount(d.type, d.after))}</span></span>`).join('');
     const objet = `<span class="ih-fd-clip is-wrap" title="${esc(item.object)}">${esc(item.object || '—')}</span>${item.ej && item.ej !== item.object ? `<span class="ih-muted ih-mono">EJ ${esc(item.ej)}</span>` : ''}${other}`;
+    const masse = fdMasseCell(item, f);
     const amounts = D.AMOUNT_VIEW.map(([id]) => {
       const now = item.values[id], diff = (item.diffs || []).find(d => d.id === id);
       return `<td class="ih-fd-num">${diff ? `<s class="ih-fd-was">${esc(formatAmount('Numeric', diff.before))}</s> <span class="ih-fd-new">${esc(formatAmount('Numeric', now))}</span>` : esc(formatAmount('Numeric', now))}</td>`;
@@ -2263,12 +2311,12 @@
       detail = `<span class="ih-fd-edit"><input class="ih-in ih-fd-cin" id="ih-fd-cin" type="text" data-fd-cin="${esc(item.key)}" value="${esc(err ? err.raw : comment)}" maxlength="500" placeholder="Commentaire sur cette ligne de dépenses" aria-label="Commentaire de la ligne ${esc(item.ope)} ${esc(item.object)}"> <button type="button" class="btn btn-primary ih-fd-btn" data-fd-save="${esc(item.key)}">${err ? 'Réessayer' : 'Enregistrer'}</button> <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-cancel-comment>Annuler</button>${err ? `<span class="ih-warn-inline ih-fd-bad">${esc(err.message)}</span>` : ''}</span>`;
     } else if (comment) detail = `<span class="ih-fd-cmt"><b>Commentaire</b> ${esc(comment)}</span>`;
     const sub = detail || same ? `<tr class="ih-fd-sub"><td colspan="${cols}">${same}${same && detail ? ' ' : ''}${detail}</td></tr>` : '';
-    return `<tr class="ih-fd-row${item.kind === 'mod' ? ' is-mod' : ''}${item.shared ? ' has-same' : ''}" data-fd-line="${item.line || ''}"><td class="ih-fd-ope">${ope}</td><td class="ih-fd-pj">${projects}</td><td class="ih-fd-pg">${programme}</td><td class="ih-fd-obj">${objet}</td>${amounts}${act}</tr>${sub}`;
+    return `<tr class="ih-fd-row${item.kind === 'mod' ? ' is-mod' : ''}${item.shared ? ' has-same' : ''}" data-fd-line="${item.line || ''}"><td class="ih-fd-ope">${ope}</td><td class="ih-fd-pj">${projects}</td><td class="ih-fd-pg">${programme}</td><td class="ih-fd-obj">${objet}</td>${masse}${amounts}${act}</tr>${sub}`;
   }
   function fdTableHtml(items, f, empty) {
     if (!items.length) return empty || '';
-    const cols = 5 + D.AMOUNT_VIEW.length;
-    const head = `<tr><th>N° OPE</th><th>Projets</th><th>Programme</th><th>Objet de gestion</th>${D.AMOUNT_VIEW.map(([, label, source]) => `<th class="ih-fd-num" title="${esc(source)}">${esc(label)}</th>`).join('')}<th></th></tr>`;
+    const cols = 6 + D.AMOUNT_VIEW.length;
+    const head = `<tr><th>N° OPE</th><th>Projets</th><th>Programme</th><th>Objet de gestion</th><th>Masse</th>${D.AMOUNT_VIEW.map(([, label, source]) => `<th class="ih-fd-num" title="${esc(source)}">${esc(label)}</th>`).join('')}<th></th></tr>`;
     return `<div class="ih-money ih-fd-lines"><table class="ih-table ih-fd-table"><thead>${head}</thead><tbody>${items.slice(0, FD_LIMIT).map(item => fdRowHtml(item, f, cols)).join('')}</tbody></table></div>${items.length > FD_LIMIT ? `<p class="ih-muted">… et ${items.length - FD_LIMIT} autres${f ? '' : ' : affine la recherche'}.</p>` : ''}`;
   }
   // Les lignes déjà dans Depenses_OPE (aucun fichier chargé) : on y met ou corrige un commentaire à tout moment. Recherche sur l'OPE, l'objet, l'EJ, le projet, le programme, le commentaire.
@@ -2278,7 +2326,7 @@
     const fold = value => L.normalize(value);
     const q = fold(state.fdSearch), match = item => { const info = fdOpeInfo(item.ope); return fold([item.ope, item.object, item.ej, item.comment, info.projects.map(proj => proj.name).join(' '), info.programmes.join(' ')].join(' ')).includes(q); };
     const shown = q ? rows.filter(match) : rows;
-    return `<div class="ih-fd-search"><input class="ih-in" type="search" id="ih-fd-search" value="${esc(state.fdSearch)}" placeholder="Chercher une OPE, un projet, un programme, un commentaire" aria-label="Chercher dans les lignes de dépenses"> <span class="ih-muted">${q ? `${shown.length} sur ` : ''}${plural(rows.length, 'ligne', 'lignes')}</span></div>${fdTableHtml(shown, null, '<p class="ih-muted">Aucune ligne ne correspond.</p>')}`;
+    return `${fdMasseSummaryHtml()}${fdMasseGapsHtml(fdMasseGaps(null))}<div class="ih-fd-search"><input class="ih-in" type="search" id="ih-fd-search" value="${esc(state.fdSearch)}" placeholder="Chercher une OPE, un projet, un programme, un commentaire" aria-label="Chercher dans les lignes de dépenses"> <span class="ih-muted">${q ? `${shown.length} sur ` : ''}${plural(rows.length, 'ligne', 'lignes')}</span></div>${fdTableHtml(shown, null, '<p class="ih-muted">Aucune ligne ne correspond.</p>')}`;
   }
 
   // « Lignes à régler » : une ligne de tableau par cellule illisible (la ligne du fichier, son N° OPE et « Ignorer la ligne » ne sont dits qu'une fois, sur la première).
@@ -2352,12 +2400,13 @@
       const warnings = [];
       if (f.plan.noOpe.length) warnings.push(`${plural(f.plan.noOpe.length, 'N° OPE du fichier n\'est', 'N° OPE du fichier ne sont')} dans aucune ligne OPE de Grist (leurs dépenses apparaîtront « sans projet ») : ${f.plan.noOpe.slice(0, 6).map(k => `<span class="ih-mono">${esc(k)}</span>`).join(', ')}${f.plan.noOpe.length > 6 ? ', …' : ''}. <button type="button" class="ih-linkbtn" data-fd-create-ope="${esc(f.plan.noOpe[0])}">Créer ${esc(f.plan.noOpe[0])}</button>`);
       if (c.memeCle) warnings.push(`${plural(c.memeCle, 'ligne a la même clé qu\'une autre', 'lignes ont la même clé qu\'une autre')} : chacune est écrite, numérotée dans l'ordre du fichier. <button type="button" class="ih-linkbtn" data-fd-see-same>Voir</button><span class="ih-q" tabindex="0" role="img" aria-label="Pourquoi une même clé ?" title="La clé d'une ligne de dépenses est : exercice, code opération, type d'objet, N° EJ, nature, sous-SO, code analytique, destination. Deux lignes du fichier qui ont toutes la même sont deux versements distincts du même engagement : c'est normal, les deux sont écrites (la 2e s'appelle « #2 » dans Grist) et un réimport les retrouve dans l'ordre du fichier. Si c'est un doublon, « Ignorer la ligne » écarte l'une des deux.">?</span>`);
+      if (p.natureColumn === false) warnings.push('la colonne « Nature Dépenses » n\'est pas dans ce fichier : aucune masse ne peut être reconnue. <button type="button" class="ih-linkbtn" data-ih-fd-retry>Choisir un autre fichier</button>');
       if (c.absentes) warnings.push(`${plural(c.absentes, 'ligne de Grist n\'est plus dans ce fichier', 'lignes de Grist ne sont plus dans ce fichier')} (même exercice) : gardées telles quelles.`);
       const table = f.plan.changes.length ? fdTableHtml(f.plan.changes, f) : '<p class="ih-okline"><strong>✓</strong> Rien à écrire : tout est déjà dans Grist.</p>';
       const toWrite = f.plan.actionCount;
       body = `<p><strong>${esc(f.name)}</strong> <span class="ih-muted">· feuille ${esc(f.sheet || '')}${notes.length ? ' · ' + notes.join(' · ') : ''}</span></p>
         <p class="ih-fd-counts">${plural(c.lignes, 'ligne', 'lignes')} : <b class="ih-plus">+${c.ajoutees}</b> ${c.ajoutees > 1 ? 'nouvelles' : 'nouvelle'} · <b>${c.modifiees}</b> ${c.modifiees > 1 ? 'modifiées' : 'modifiée'} · ${c.inchangees} ${c.inchangees > 1 ? 'inchangées' : 'inchangée'}${left ? ` · <b class="ih-warn-inline">${left} à régler</b>` : ''}</p>
-        ${fdControlHtml(f)}${fdPendingHtml(f)}${warnings.map(w => `<p class="ih-warn"><strong>⚠</strong> ${w}</p>`).join('')}${table}
+        ${fdControlHtml(f)}${fdPendingHtml(f)}${warnings.map(w => `<p class="ih-warn"><strong>⚠</strong> ${w}</p>`).join('')}${fdMasseGapsHtml(f.plan.masseGaps)}${table}
         <div class="ih-actions-bar"><label class="ih-ack"><input type="checkbox" id="ih-fd-ack"${state.fdAck ? ' checked' : ''}${toWrite ? '' : ' disabled'}> J'ai relu les changements</label>
         <button type="button" class="btn btn-primary" id="ih-fd-write"${toWrite && state.fdAck ? '' : ' disabled'}>Écrire ${plural(toWrite, 'ligne', 'lignes')} dans ${L.DETAIL_TABLE}</button>
         ${pick('Choisir un autre fichier')} <button type="button" class="btn btn-secondary" id="ih-fd-cancel">Annuler</button></div>`;
@@ -2405,6 +2454,7 @@
       // Depenses_OPE est créée par le Dashboard à sa première ouverture : sinon, ici, à l'identique.
       if (!(await CoreGrist.ensureTable(L.DETAIL_TABLE, D.COLUMNS))) await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.COLUMNS);
       await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.COMMENT_COLUMNS);   // le commentaire de la personne : sa colonne est créée ici au premier enregistrement
+      if (f.plan.phase1.some(op => op.fields && D.MASSE_COLUMN in op.fields)) await CoreGrist.ensureColumns(L.DETAIL_TABLE, D.MASSE_COLUMNS);   // idem la masse choisie
       await ensureJournal();
       const result = await L.execute(f.plan, io());
       state.result = { kind: 'detail', tab: 'bo', value: result, plan: f.plan, name: f.name };
@@ -2421,7 +2471,7 @@
     // Des lignes restent à régler : elles ne sont pas perdues, l'écran reste ouvert dessus (le reste est écrit, il apparaît « inchangé »). Sinon, la relecture est finie.
     let again = null;
     if (f.settled.pending.length && state.result && state.result.kind === 'detail' && !state.result.value.error) {
-      try { f.existingRows = (await readTable(L.DETAIL_TABLE)) || []; f.existing = f.existingRows.length; f.phase = 'ready'; f.comments = new Map(); again = refreshDetail(f); } catch (err) { again = null; }
+      try { f.existingRows = (await readTable(L.DETAIL_TABLE)) || []; f.existing = f.existingRows.length; f.phase = 'ready'; f.comments = new Map(); f.masses = new Map(); again = refreshDetail(f); } catch (err) { again = null; }
     }
     state.fd = again; state.fdAck = false;
     await load();
@@ -3692,6 +3742,7 @@
       global.openCreateOpeModal(button.getAttribute('data-fd-create-ope'), document.createElement('input'));
       if (typeof MutationObserver !== 'undefined') { const watch = new MutationObserver(() => { if (!document.getElementById('cp-ope-modal')) { watch.disconnect(); refreshFromGrist(); } }); watch.observe(document.body, { childList: true }); }
     }
+    else if (button.hasAttribute('data-fd-masse')) fdChooseMasse(button.getAttribute('data-fd-masse'), button.getAttribute('data-fd-masse-to'));
     else if (button.hasAttribute('data-fd-comment')) fdOpenComment(button.getAttribute('data-fd-comment'));
     else if (button.hasAttribute('data-fd-save')) fdSaveComment(button.getAttribute('data-fd-save'));
     else if (button.hasAttribute('data-fd-cancel-comment')) fdCloseComment();
