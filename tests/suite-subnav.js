@@ -275,7 +275,8 @@
           assertTrue(box.height <= 70, 'une seule ligne de contrôles : ' + box.height + ' px (deux lignes feraient ~100 px)');
           assertTrue(top.querySelector('.subnav-tabs').getBoundingClientRect().height === top.querySelector('.cg-seg').getBoundingClientRect().height, 'mêmes hauteurs que les bascules');
           assertEqual(top.querySelector('.cg-seg-lbl'), null, 'plus de mots « Vue » / « Financeur » (la place sert aux entrées ; ils restent en nom accessible et au survol)');
-          assertTrue(!!top.querySelector('[aria-label="Vue"]') && !!top.querySelector('[aria-label="Financeur"]'), 'groupes toujours nommés');
+          assertTrue(!!top.querySelector('[aria-label="Vue"]'), 'groupe toujours nommé');
+          assertEqual(top.querySelector('[aria-label="Financeur"]'), null, 'la bascule Financeur n\'est plus dans cette barre (trop juste à 1 100 px avec la police de la CI) : elle est dans la légende du tableau, puis au sous-header');
           click(top.querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
@@ -289,7 +290,7 @@
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
           const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
           assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
-          assertTrue(search.width >= 96, 'et la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(search.width) + ' px)');
+          assertTrue(search.width >= 150, 'et la recherche garde de la marge, bouton « Anomalies » compris (' + Math.round(search.width) + ' px) : la barre ne dépend plus d\'une police étroite');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
         }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);

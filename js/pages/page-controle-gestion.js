@@ -190,8 +190,8 @@
   // La légende au-dessus du tableau : ce qui est affiché, les anomalies choisies (retirables), « Tout afficher » / « Tout déplier », puis la date des données et « Comparer à UB Invest ».
   function capLeftHtml(m, units) {
     const names = C.groupByProgramme(units).map(group => group.name), all = names.length > 0 && names.every(groupOpen);
-    const hidden = m.outOfScope.count ? ` · ${plural(m.outOfScope.count, 'OPE masquée', 'OPE masquées')} par le financeur choisi` : '';
-    return `<span class="cg-capt">OPE par programme</span><span class="cg-cn" id="cg-sum">${units.length} sur ${m.units.length}${esc(hidden)}</span>${AnomaliesPanel.tagsHtml(anomalyGroups(m), state.filter)}`
+    const hidden = m.outOfScope.count ? ` · ${plural(m.outOfScope.count, 'OPE masquée', 'OPE masquées')}` : '';
+    return `${financeurHtml()}<span class="cg-cn" id="cg-sum"${m.outOfScope.count ? ' title="Masquée(s) par le financeur choisi"' : ''}>${units.length} sur ${m.units.length}${esc(hidden)}</span>${AnomaliesPanel.tagsHtml(anomalyGroups(m), state.filter)}`
       + `${filtering() ? '<button type="button" class="cg-reset" id="cg-reset" data-cg-reset>Tout afficher</button>' : ''}${names.length ? `<button type="button" class="cg-reset" data-cg-pgall>${all ? 'Tout replier' : 'Tout déplier'}</button>` : ''}`;
   }
   function capRightHtml() {
@@ -278,9 +278,12 @@
     const target = open ? document.querySelector('[data-cg-ub-input]:not([disabled])') || document.querySelector('[data-cg-ub-toggle]') : document.querySelector('[data-cg-ub-toggle]');
     if (focus && target && target.focus) target.focus();
   }
-  function topHtml() {
+  // La bascule Financeur (celle du Dashboard) : dans la légende du tableau Montants, plus dans la barre du haut qui n'a pas la place (elle passera au sous-header, avec les autres vues de Finance).
+  function financeurHtml() {
     const P = global.DashboardPage, mode = P ? P.bailleurMode() : 'inn';
-    const seg = ['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('');
+    return `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${['inn', 'idex', 'both'].map(key => `<button type="button" data-cg-fin="${key}" class="${mode === key ? 'is-on' : ''}" aria-pressed="${mode === key}" title="${esc(FIN_TITLES[key])}">${FIN_LABELS[key]}</button>`).join('')}</div>`;
+  }
+  function topHtml() {
     const structure = state.view === 'structure';
     const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
@@ -291,7 +294,7 @@
     return `<div class="project-filters cg-top" id="cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
-      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`) + anomalies
+      + anomalies
       + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label>${panel}</div>`;
   }
   // Le haut de page seul (bouton, panneau, puces) : les clics du panneau le redessinent sans toucher au reste ; `focus` redonne le focus à la case ou au bouton.
