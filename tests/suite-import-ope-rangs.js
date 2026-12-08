@@ -142,6 +142,15 @@
       assertDeepEqual(rankKeys(after.projets[0], after.lignes), [['OPE-C'], ['OPE-B'], [], []]);
     });
 
+    it('cas réel « Programmation 2027 » (OPE 1 sans N° OPE, OPE 2 à 4 déjà prises) : la nouvelle OPE reprend l\'OPE 1 au lieu de s\'empiler au rang 4', function () {
+      const lignes = [ligneOf(1, ''), ligneOf(2, 'OPE-2024-0425'), ligneOf(3, 'OPE-2025-0024'), ligneOf(4, 'OPE-2024-0747')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Ligne_OPE_3: ['L', 3], Ligne_OPE_4: ['L', 4] })];
+      const { table } = build({ journal: [line('OPE-2027-NEW', 2027)], projets, lignes });
+      const l = table.rows[0].lines[0];
+      assertEqual(l.rank, 1); assertEqual(l.existingId, 1);
+      assertFalse(table.plan.phase2.some(op => op.table === 'Projets' && Object.keys(op.fields).some(col => /^Ligne_OPE/.test(col))), 'les quatre rangs du projet ne sont pas touchés');
+    });
+
     it('une ligne sans N° OPE que ARRIVE un autre projet n\'est pas reprise (elle n\'est pas à ce seul projet)', function () {
       const lignes = [ligneOf(1, '')];
       const projets = [baseProject({ Ligne_OPE: ['L', 1] }), { id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Programme: 1, Ligne_OPE: ['L', 1] }];
