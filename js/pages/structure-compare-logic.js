@@ -435,7 +435,7 @@
 
     // --- Le correctif de chaque écart (04/12/2026, Antoine : « être capable, en cas de défaut, de proposer un correctif ») ---------------------------------------
     // Trois sortes : « auto » = l'import le règle tout seul à « Écrire » une fois le dossier rapproché (rien à décider) ; « choice » = un choix à faire dans l'import (la review
-    // le propose déjà) ; « manual » = hors de l'import, à faire à la main dans Grist. Chaque correctif nomme le geste de l'import, pour que l'outil de review le retrouve.
+    // le propose déjà) ; Plus de « manual » (08/12/2026) : un correctif hors de l'import a un bouton qui ouvre la fiche, la ligne OPE ou l'import. Chaque correctif nomme le geste de l'import, pour que l'outil de review le retrouve.
     // Un correctif de choix peut se poser au brouillon de l'import (Antoine, 04/12/2026 : « proposer un correctif, posé au brouillon ») : `acts` = les boutons, chacun une `change` que `applyAct` rejoue
     // sur les choix de l'import (aucune écriture dans Grist, annulable avec Ctrl+Z dans l'import) ; `done` = ce que le brouillon dit déjà (le correctif est alors posé, il reste à « Écrire »).
     const fixesOf = node => {
@@ -443,8 +443,16 @@
       const add = (gap, tone, label, how, code, acts, done) => fixes.push({ gap, tone: done ? 'done' : tone, label, how, code: code || '', acts: done ? [] : (acts || []), done: done || '' });
       const name = node.project ? labelOf(node.project) : '';
       const decide = (act, label, patch) => ({ act, label, change: { type: 'decision', key: node.key, patch } });
+      // Les gestes qui n'écrivent rien mais OUVRENT ce qu'il faut pour régler (Antoine, 08/12/2026 : « le code dit « à la main », c'est si dur à identifier partout et à corriger ? ») : la fiche du projet, une ligne OPE,
+      // le dossier dans l'import, la création d'un projet préremplie. Jamais une consigne sans bouton.
+      const programmeIdOf = () => { const found = node.programme && ctx.programmeList.length ? IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]) : null; return found && found.exact ? Number(found.item.id) : 0; };
+      const openProject = (projectId, label) => ({ act: 'open-project', local: 'project', projectId: Number(projectId), label: label || 'Ouvrir la fiche du projet' });
+      const createProject = () => ({ act: 'create-project', local: 'create', label: 'Créer le projet', prefill: { titre: node.name, acronyme: IH.defaultAcronyme(node.name), programmeId: programmeIdOf() } });
+      const openImport = label => ({ act: 'open-import', local: 'import', label: label || 'Ouvrir le dossier dans l\'import' });
       if (node.bare) {
-        if (node.status !== 'found') add('projet', 'manual', node.status === 'missing' ? 'Créer le projet dans Grist' : 'Vérifier le rapprochement à la main', 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : à régler à la main dans la fiche du projet, ou quand son OPE existera.');
+        // Un dossier sans N° OPE : l'import ne le traite pas, donc aucun choix du brouillon ne peut l'écrire. Les boutons agissent sur Grist directement : créer le projet (fenêtre préremplie) ou ouvrir celui qui lui ressemble.
+        if (node.status !== 'found') add('projet', 'choice', node.status === 'missing' ? 'Créer le projet dans Grist' : 'Vérifier le rapprochement avec le projet de Grist', 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : le bouton ouvre la création préremplie, ou la fiche du projet proche.', '',
+          (node.project ? [openProject(node.project.id, `Ouvrir « ${name} »`)] : []).concat([createProject()]));
       }
       else if (node.status === 'missing') {
         // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
@@ -455,7 +463,7 @@
         [decide('create', 'Créer le projet', { mode: 'new' })].concat(node.candidates.slice(0, 3).map(item => decide(Number(item.id) === Number(node.project.id) ? 'confirm' : 'pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true }))));
       else if (node.status === 'probable') add('projet', 'choice', `Confirmer le rapprochement avec « ${name} »`, 'Dans l\'import : confirmer le projet proposé, ou en choisir un autre.', '', [decide('confirm', `Confirmer « ${name} »`, { mode: 'project', projectId: Number(node.project.id), confirmed: true })]);
       else if (node.status === 'ambiguous') add('projet', 'choice', `Choisir le bon projet parmi ${node.candidates.length} candidats`, 'Dans l\'import : « Autre projet… », puis le projet de Grist.', '', node.candidates.slice(0, 4).map(item => decide('pick', `C'est « ${item.label} »`, { mode: 'project', projectId: Number(item.id), confirmed: true })));
-      else if (node.status === 'blocked') add('projet', 'manual', 'Corriger la ligne illisible de l\'export', 'Le nom ou le N° OPE de la ligne est illisible : à corriger dans le tableur d\'UB Invest, puis relancer l\'export.');
+      else if (node.status === 'blocked') add('projet', 'choice', 'Corriger la ligne illisible de l\'export', 'Le nom ou le N° OPE de la ligne est illisible : le dossier s\'ouvre dans l\'import, qui permet de corriger la case ou d\'ignorer la ligne.', '', [openImport('Corriger dans l\'import')]);
       const gap = node.programmeGap;
       // Renommer un programme de Grist comme l'export : le bouton l'applique TOUT DE SUITE (journal et lot annulable comme « Écrire », sans les autres projets ; Antoine, 07/12/2026 : « pourquoi ce n'est
       // pas appliqué directement ? »). Déjà posé au brouillon (cellule Programme de l'import) : le bouton ne fait que l'appliquer.
@@ -468,8 +476,9 @@
         const act = { act: 'rename', immediate: true, now: 'rename', applyOnly: !!planned, label: planned ? 'Appliquer le renommage' : `Renommer en « ${to} »`, change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
         const keep = keepable && !planned && programmeId ? { act: 'keep', immediate: true, now: 'keep', programmeId: Number(programmeId), exportName: to, label: `Garder « ${from} »`, change: { type: 'edit', id: aliasKey(to), value: String(programmeId) } } : null;
         const acts = (can ? [act] : []).concat(keep ? [keep] : []);
-        add('programme', acts.length ? 'choice' : 'manual', planned ? `Renommage prévu : « ${from} » deviendra « ${to} »` : `Renommer « ${from} » en « ${to} » (comme l'export)`,
-          can ? how : 'La colonne Programme de la table Programmes est une formule : à renommer à la main dans Grist.' + (keep ? ' Ou garder le nom de Grist : la correspondance est retenue.' : ''), '', acts);
+        const shown = acts.length ? acts : [node.project ? openProject(node.project.id, 'Changer le programme du projet') : openImport()];
+        add('programme', 'choice', planned ? `Renommage prévu : « ${from} » deviendra « ${to} »` : `Renommer « ${from} » en « ${to} » (comme l'export)`,
+          can ? how : 'La colonne Programme de la table Programmes est une formule : le widget ne peut pas la renommer.' + (keep ? ' Garder le nom de Grist retient la correspondance.' : ' La fiche du projet permet de le ranger dans un programme existant.'), '', shown);
       };
       if (gap && gap.kind === 'inconnu') {
         // Un proche existe : le même bouton que pour une écriture différente (« Renommer en « export » »), appliqué tout de suite. La cellule Programme du projet, déjà corrigée dans l'import, est dite telle quelle.
@@ -477,7 +486,7 @@
         else if (gap.suggestion) renameFix(gap.suggestion, gap.e, gap.suggestionId, false, 'Le programme de Grist prend le nom de l\'export, tout de suite (lot annulable dans l\'import), ou son nom est gardé et la correspondance retenue. Autre choix : la cellule Programme du projet, dans l\'import.', true);
         else if (ctx.canRename !== false) add('programme', 'choice', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : le bouton crée la ligne tout de suite (lot annulable dans l\'import).', '',
           [{ act: 'create-programme', immediate: true, now: 'create', applyOnly: true, exportName: gap.e, label: `Ajouter « ${gap.e} »`, change: { type: 'create-programme', name: gap.e } }]);
-        else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'La colonne Programme de la table Programmes est une formule : le widget ne peut pas y écrire, la ligne est à créer à la main dans Grist.');
+        else add('programme', 'choice', `Ajouter « ${gap.e} » à la table Programmes`, 'La colonne Programme de la table Programmes est une formule : le widget ne peut pas y écrire. La fiche du projet permet de le ranger dans un programme existant.', '', [node.project ? openProject(node.project.id, 'Changer le programme du projet') : openImport()]);
       } else if (gap && gap.kind === 'ecriture') {
         renameFix(gap.g, gap.e, gap.programmeId, gap.planned, gap.keep
           ? 'Les deux noms désignent le même programme (le projet y est rattaché). « Renommer » l\'applique tout de suite dans Grist (lot annulable dans l\'import) ; « Garder » retient « export = Grist » pour les prochains imports.'
@@ -509,7 +518,8 @@
           if (node.imp && node.imp.status !== 'todo' && node.imp.writes && node.imp.writes.some(word => /montant/i.test(word))) acts.push({ act: 'write', local: 'write', label: `Écrire les montants d'UB Invest` });
           acts.push({ act: 'open-ope', local: 'ope', ligneId: Number(item.ligneId), label: `Ouvrir la ligne ${item.code}` });
         }
-        add('montant', acts.length ? 'choice' : 'manual', `Montant de ${item.code} : ${fmtEur(item.g)} dans Grist, ${fmtEur(item.e)} dans UB Invest`,
+        if (!acts.length) acts.push(item.ligneId ? { act: 'open-ope', local: 'ope', ligneId: Number(item.ligneId), label: `Ouvrir la ligne ${item.code}` } : (node.project ? openProject(node.project.id, 'Ouvrir la fiche du projet') : openImport()));
+        add('montant', 'choice', `Montant de ${item.code} : ${fmtEur(item.g)} dans Grist, ${fmtEur(item.e)} dans UB Invest`,
           item.byPart ? `La part de ce projet se lit dans sa fiche (cases du rang de l'OPE) ; UB Invest en attribue ${fmtEur(item.e)}.${item.takeWhy ? ` « Prendre UB Invest » n'est pas proposé : ${item.takeWhy}.` : ' « Prendre UB Invest » écrit ces cases tout de suite (lot annulable dans l\'import).'}`
             : `Le montant de la ligne OPE de Grist (${fmtEur(item.g)}) diffère du total d'UB Invest (${fmtEur(item.e)}).${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code, acts);
       });
@@ -529,9 +539,9 @@
           // Retirer le bailleur en trop : un bouton, tout de suite (lot annulable dans l'import) ; « à la main » seulement si la colonne Bailleur n'est pas une liste de références (le widget n'y écrirait pas).
           const can = ctx.withBailleur && ope.grist && ope.grist.ligneId && ope.extraBailleurIds.length;
           const names = ope.extraFinanceurs.join(', ');
-          add('financeur', can ? 'choice' : 'manual', `Retirer ${names} du bailleur de ${ope.code} si c'est une erreur`,
-            can ? 'Le bouton retire ce bailleur de la ligne OPE tout de suite (lot annulable dans l\'import). Rien à faire si le bailleur est bon.' : 'La colonne Bailleur de la ligne OPE n\'est pas une liste de références : le widget n\'y écrit pas, à retirer à la main sur la ligne OPE.', ope.code,
-            can ? [{ act: 'remove-bailleur', immediate: true, now: 'bailleur', applyOnly: true, ligneId: ope.grist.ligneId, removeIds: ope.extraBailleurIds.slice(), label: `Retirer ${names}`, change: { type: 'remove-bailleur', ligneId: ope.grist.ligneId, ids: ope.extraBailleurIds.slice() } }] : []);
+          add('financeur', 'choice', `Retirer ${names} du bailleur de ${ope.code} si c'est une erreur`,
+            can ? 'Le bouton retire ce bailleur de la ligne OPE tout de suite (lot annulable dans l\'import). Rien à faire si le bailleur est bon.' : 'La colonne Bailleur de la ligne OPE n\'est pas une liste de références : le widget n\'y écrit pas : le bouton ouvre la ligne OPE.', ope.code,
+            can ? [{ act: 'remove-bailleur', immediate: true, now: 'bailleur', applyOnly: true, ligneId: ope.grist.ligneId, removeIds: ope.extraBailleurIds.slice(), label: `Retirer ${names}`, change: { type: 'remove-bailleur', ligneId: ope.grist.ligneId, ids: ope.extraBailleurIds.slice() } }] : [ope.grist && ope.grist.ligneId ? { act: 'open-ope', local: 'ope', ligneId: Number(ope.grist.ligneId), label: `Ouvrir la ligne ${ope.code}` } : openImport()]);
         }
       });
       node.extraOpes.forEach(item => {
@@ -540,9 +550,9 @@
         // ce projet (valeur d'avant gardée, annulable avec le lot ; la ligne OPE n'est pas supprimée). Seule une colonne en formule empêche le retrait : seul cas « à la main ».
         const acts = item.blocked ? [] : [{ act: 'remove', label: 'Retirer de ce projet', change: { type: 'edit', id: key, value: 'remove' } }, { act: 'keep', label: 'Elle est bien ici', change: { type: 'edit', id: key, value: 'keep' } }];
         const done = item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet` : `${item.code} confirmée dans ce projet`) : '';
-        add('extra', item.blocked ? 'manual' : 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`,
-          item.blocked ? `La colonne ${item.blocked} de Projets est une formule : le retrait ne peut pas s'écrire, à faire à la main dans Grist.` : 'Le choix se pose au brouillon de l\'import : « Écrire » retire l\'OPE de ce projet (annulable avec le lot) ; la ligne OPE n\'est pas supprimée.',
-          item.code, acts, done);
+        add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`,
+          item.blocked ? `La colonne ${item.blocked} de Projets est une formule : le retrait ne peut pas s'écrire ; le bouton ouvre la fiche du projet.` : 'Le choix se pose au brouillon de l\'import : « Écrire » retire l\'OPE de ce projet (annulable avec le lot) ; la ligne OPE n\'est pas supprimée.',
+          item.code, item.blocked ? [openProject(item.projectId, 'Ouvrir la fiche du projet')] : acts, done);
       });
       return fixes;
     };
@@ -654,7 +664,7 @@
         withoutNumber: nodes.filter(node => node.opes.some(ope => !ope.key)).length
       },
       imp: { todo: nodes.filter(node => node.imp.status === 'todo').length, later: nodes.filter(node => node.imp.status === 'later').length, ready: nodes.filter(node => node.imp.status === 'ready').length, same: nodes.filter(node => node.imp.status === 'same').length, skip: nodes.filter(node => node.imp.status === 'skip').length, gristPending: table.extras ? table.extras.pendingLines || 0 : 0 },
-      fixes: { auto: 0, choice: 0, manual: 0, done: 0 },
+      fixes: { auto: 0, choice: 0, done: 0 },
       byFilter: {}
     };
     nodes.forEach(node => node.fixes.forEach(fix => { if (fix.gap !== 'coupe') counts.fixes[fix.tone] += 1; })); // un nom coupé n'est pas un écart : son geste « Rétablir » n'entre pas dans le décompte des correctifs

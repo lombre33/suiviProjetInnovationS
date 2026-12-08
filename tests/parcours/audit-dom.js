@@ -8,7 +8,8 @@
  *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
- *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ;
+ *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ; un correctif du contrôle de gestion
+ *                est « automatique » ou porte un bouton, jamais « à la main » ;
  *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
  *   nouvel-onglet : toute entrée de navigation visible (onglet de la barre, entrée du sous-header, onglet ou vue d'une page) est inscrite au registre de js/core/new-tab.js,
  *                donc s'ouvre dans un nouvel onglet au clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : voir __navControls() plus bas ;
@@ -114,6 +115,15 @@
       if (!visible(el) || !(el.textContent || '').trim() || (opts.allowedAlerts && el.matches(opts.allowedAlerts))) return;
       const actions = Array.from(el.querySelectorAll('button, [role=button], a[href], input[type=submit]')).filter(b => visible(b) && !DISMISS.test(accessibleName(b).trim()));
       if (!actions.length) add('impasse', el, 'message sans bouton ni lien qui règle le problème : « ' + (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) + ' »');
+    });
+
+    // --- correctifs du contrôle de gestion : jamais « à la main », jamais un correctif sans bouton qui agit (Antoine, 08/12/2026 : « le code dit « à la main », c'est si dur à identifier partout et à corriger ? ») ---
+    // Seul un correctif « automatique » (l'import le règle à « Écrire ») peut se passer de bouton : la bande « Dans l'import » du dossier porte alors ses boutons.
+    document.querySelectorAll('.cg-gap .cg-gf').forEach(cell => {
+      if (!visible(cell)) return;
+      const tone = cell.querySelector('.cg-fx'), word = tone ? (tone.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      if (/à la main/i.test(word) || /à la main|manuellement/i.test(cell.textContent || '')) add('impasse', cell, '« à la main » : un correctif a toujours un bouton qui agit (ouvrir la fiche, la ligne OPE, l\'import ou créer)');
+      else if (tone && !tone.classList.contains('is-auto') && !cell.querySelector('button, a[href]')) add('impasse', cell, 'correctif « ' + word + ' » sans aucun bouton : « ' + (cell.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 70) + ' »');
     });
 
     // --- une liste de projets en texte : 3 boutons (ou liens) ou plus, séparés par des virgules, dans un même bloc ---
