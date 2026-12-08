@@ -59,7 +59,7 @@
       assertEqual(byName.get('Observatoire marin'), eur(240000));
       assertEqual(byName.get('Cartographie'), eur(1300000));
       assertEqual(byName.get('Sans montant'), '—');
-      assertIncludes(document.querySelector('td.ih-amt').getAttribute('title'), 'somme des lignes de l\'export');
+      assertIncludes(document.querySelector('td.ih-amt').getAttribute('title'), 'somme des lignes d\'UB Invest');
     }));
 
     it('trier par Attribué : du plus grand au plus petit ou l\'inverse, les projets sans montant toujours en dernier', withClean(async function () {
@@ -145,10 +145,10 @@
       const box = document.querySelector('#ih-colpop [data-ih-recon]');
       assertTrue(!!box, 'la fenêtre du résumé donne le rapprochement');
       const text = norm(box.textContent), numbers = Array.from(box.querySelectorAll('tr.is-main td:nth-child(3), tr.is-total td:nth-child(3)')).map(td => norm(td.textContent));
-      assertIncludes(text, 'Total de l\'export UB Invest');
+      assertIncludes(text, 'Total d\'UB Invest');
       assertIncludes(text, '= déjà dans Grist'); assertIncludes(text, '+ absents de Grist'); assertIncludes(text, '+ écartés');
       const total = 600000 + 400000 + 240000 + 1300000 + 5000000 + 800000 + 70000;
-      assertEqual(numbers[0], eur(total).replace(/[\u00a0\u202f]/g, ' '), 'total = somme des lignes de l\'export');
+      assertEqual(numbers[0], eur(total).replace(/[\u00a0\u202f]/g, ' '), 'total = somme des lignes d\'UB Invest');
       const r = P().reconcileAmounts();
       assertEqual(r.grist.amount, 600000 + 400000 + 1300000 + 800000, 'dans Grist : Projet A (à régler), Cartographie (à écrire), Stable (inchangé)');
       assertEqual(r.absent.amount, 240000 + 5000000, 'absents : Observatoire marin (prêt) et Orange (à régler)');

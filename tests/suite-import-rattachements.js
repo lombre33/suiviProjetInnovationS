@@ -383,7 +383,7 @@
     it('le bloc est sous le tableau (puces Tous et Rattachements), il compte dans la puce, se plie, et la recherche le filtre', withClean(async function () {
       await setup(withOrphans());
       const box = () => document.querySelector('[data-ih-ra-orphans]');
-      assertTrue(!!box()); assertIncludes(box().textContent, '2 lignes que l\'export ne cite pas');
+      assertTrue(!!box()); assertIncludes(box().textContent, '2 lignes qu\'UB Invest ne cite pas');
       assertDeepEqual(Array.from(box().querySelectorAll('.ih-ra-cols span')).map(el => el.textContent.trim()).filter(Boolean), ['Titre complet', 'Type', 'Rattacher à'], 'l\'en-tête de la liste dit que la première colonne est le titre complet');
       assertEqual(box().querySelectorAll('[data-ih-ra-orph-line]').length, 2);
       assertEqual(chipCount('rat'), 2, 'la puce Rattachements compte les lignes « Sans dossier »');

@@ -28,7 +28,11 @@
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const group = key => K().byId('cg-stbl').querySelector(`tbody[data-cg-sgrp="${key}"]`);
   const fixButtons = key => Array.from(group(key).querySelectorAll('[data-cg-fix]'));
-  const fixButton = (key, label) => fixButtons(key).find(item => label.test(item.textContent));
+  // Un bouton se désigne par son texte, et au besoin par la phrase d'écart de sa ligne : « Prendre UB Invest : X » existe pour l'acronyme ET pour le titre complet (le côté est dit, la ligne dit le champ).
+  const ACR_UB = { gap: /Acronyme différent/, text: /^Prendre UB Invest/ }, ACR_GRIST = { gap: /Acronyme différent/, text: /^Garder Grist/ };
+  const TITLE_UB = { gap: /Titre complet différent/, text: /^Prendre UB Invest/ }, TITLE_GRIST = { gap: /Titre complet différent/, text: /^Garder Grist/ };
+  const labelMatches = (item, label) => (label instanceof RegExp ? label.test(item.textContent) : label.text.test(item.textContent) && label.gap.test((item.closest('.cg-gap') || item).textContent));
+  const fixButton = (key, label) => fixButtons(key).find(item => labelMatches(item, label));
 
   // Le retour visible d'une écriture : la ligne d'import prêtée (✓ / ⚠ / ✕) ou, pour un geste immédiat, le bouton lui-même (« Créé ✓ »…). Jamais vide.
   const feedback = () => {
@@ -54,11 +58,13 @@
   async function clickFix(key, label) {
     const button = fixButton(key, label);
     if (!button) throw new Error(`${key} : pas de bouton ${label} ; boutons : ` + fixButtons(key).map(item => item.textContent).join(' | '));
-    const from = window.__TEST_CALLS__.length;
+    const from = window.__TEST_CALLS__.length, before = button.textContent;
     K().click(button);
-    await waitFor(() => modalOpen() || writeNowButtons().length > 0 || blockedButtons().length > 0, `${key} ${label} : la page réagit au clic`, 8000);
+    // La page a réagi quand le bouton est redessiné (choix posé) ou a changé de texte (geste immédiat) : des boutons « À régler d'abord » sont déjà là avant le clic (les correctifs réglés par « Écrire » en portent un).
+    await waitFor(() => !button.isConnected || button.disabled || button.textContent !== before, `${key} ${label} : la page réagit au clic`, 8000);
+    await waitFor(() => modalOpen() || writeNowButtons().length > 0 || blockedButtons().length > 0, `${key} ${label} : la page propose d'écrire ou dit ce qui reste`, 8000);
     // Le correctif posé ouvre la fenêtre tout seul quand le dossier sera écrit : on lui laisse le temps (lecture du tableau d'import) avant de dire qu'elle n'est pas là.
-    if (!blockedButtons().length) { try { await waitFor(modalOpen, `${key} ${label} : la fenêtre s'ouvre`, 4000); } catch (err) { /* pas de fenêtre : le test le dit */ } }
+    try { await waitFor(modalOpen, `${key} ${label} : la fenêtre s'ouvre`, 3500); } catch (err) { /* pas de fenêtre : le test le dit */ }
     return { from, modal: modalOpen() };
   }
   // « Retour » puis « Écrire maintenant » : la fenêtre se rouvre.
@@ -103,7 +109,7 @@
     it('acronyme seul différent : le correctif s\'écrit (Acronyme dans Projets) et le dit dans la page', async function () {
       await open(fabLab({ titleSame: true }), KEY);
       assertEqual(blockedButtons().length, 0, 'rien de bloqué');
-      const { from, modal } = await clickFix(KEY, /Acronyme/);
+      const { from, modal } = await clickFix(KEY, ACR_UB);
       assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre : le dossier sera écrit');
       await reopenFromBand(KEY);
       assertIncludes(K().norm(writeModal().textContent), 'Acronyme', 'la fenêtre dit qu\'un acronyme est écrit : ' + K().norm(writeModal().textContent).slice(0, 300));
@@ -117,9 +123,9 @@
 
     it('acronyme ET titre différents (le cas d\'Antoine) : « Écrire maintenant » n\'est PAS proposé, la bande dit ce qui bloque ; une fois le titre tranché, ça s\'écrit', async function () {
       await open(fabLab(), KEY);
-      assertTrue(!!fixButton(KEY, /Garder celui de Grist/) && !!fixButton(KEY, /Titre d'UB Invest/), 'le titre différent a ses deux boutons : ' + fixButtons(KEY).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(KEY, TITLE_GRIST) && !!fixButton(KEY, TITLE_UB), 'le titre différent a ses deux boutons « Garder Grist : … » et « Prendre UB Invest : … » : ' + fixButtons(KEY).map(item => item.textContent).join(' | '));
       assertIncludes(K().norm(group(KEY).textContent), 'Titre complet différent');
-      const first = await clickFix(KEY, /^Acronyme/);
+      const first = await clickFix(KEY, ACR_UB);
       assertFalse(first.modal, 'pas de fenêtre « Écrire » : elle écrirait un autre projet en silence');
       assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
       assertTrue(blockedButtons().length >= 1, 'à la place : « Régler ce dossier »');
@@ -129,7 +135,7 @@
       assertIncludes(K().norm(group(KEY).querySelector('.cg-impbar').textContent), 'titre complet', 'la bande aussi : ' + K().norm(group(KEY).querySelector('.cg-impbar').textContent));
       assertEqual(dataWrites(first.from).length, 0, 'rien n\'est écrit');
       // On tranche le titre (garder celui de Grist) : le dossier devient prêt, la fenêtre s'ouvre, tout s'écrit.
-      const second = await clickFix(KEY, /Garder celui de Grist/);
+      const second = await clickFix(KEY, TITLE_GRIST);
       assertTrue(second.modal, 'le titre tranché : la fenêtre « Écrire » s\'ouvre | bloqués=' + blockedButtons().map(b => b.title).join(' ; ') + ' | edits=' + JSON.stringify(Array.from(IH().state.edits)) + ' | bande=' + K().norm(group(KEY).querySelector('.cg-impbar').textContent));
       await confirmAndWrite();
       const writes = projetsWith(first.from, 1);
@@ -159,7 +165,7 @@
 
     it('titre long (70 caractères) : prendre UB Invest pour l\'acronyme s\'écrit (la longueur ne change rien) et le dit', async function () {
       await open(longProject(), LONG_KEY());
-      const { from, modal } = await clickFix(LONG_KEY(), /^Acronyme/);
+      const { from, modal } = await clickFix(LONG_KEY(), ACR_UB);
       assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre : le dossier sera écrit');
       noMuteWords(LONG_KEY());
       await confirmAndWrite();
@@ -174,7 +180,7 @@
       await open(longProject(), LONG_KEY());
       assertTrue(await IH().applyChoices('test : dossier écarté', stores => { stores.decisions.set(LONG_KEY(), { mode: 'skip' }); return true; }), 'le dossier est écarté');
       await CG_REFRESH();
-      const first = await clickFix(LONG_KEY(), /^Acronyme/);
+      const first = await clickFix(LONG_KEY(), ACR_UB);
       assertFalse(first.modal, 'écarté : pas de fenêtre « Écrire »');
       assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
       const box = blockedBox(LONG_KEY());
@@ -196,7 +202,7 @@
       const L = window.ImportHistoriqueLogic;
       assertTrue(await IH().applyChoices('test : plus tard', stores => { stores.edits.set(L.laterKey(KEY), '1'); return true; }), 'mis de côté');
       await CG_REFRESH();
-      await clickFix(KEY, /^Acronyme/);
+      await clickFix(KEY, ACR_UB);
       const box = blockedBox(KEY);
       assertTrue(!!box, 'un bouton orange : ' + K().norm(group(KEY).textContent).slice(0, 400));
       assertIncludes(shownWhy(KEY), 'mis de côté', 'la raison : « ' + shownWhy(KEY) + ' »');
@@ -214,7 +220,7 @@
       window.CoreGrist.isFormulaColumn = (table, column) => (table === 'Projets' && column === 'Acronyme') || original.call(window.CoreGrist, table, column);
       try {
         await open(longProject(), LONG_KEY());
-        const first = await clickFix(LONG_KEY(), /^Acronyme/);
+        const first = await clickFix(LONG_KEY(), ACR_UB);
         assertFalse(first.modal, 'colonne non écrivable : pas de fenêtre « Écrire »');
         const box = blockedBox(LONG_KEY());
         assertTrue(!!box, 'un bouton orange : ' + K().norm(group(LONG_KEY()).textContent).slice(0, 400));
@@ -230,8 +236,8 @@
 
     it('prendre le titre d\'UB Invest : le titre ET l\'acronyme sont écrits', async function () {
       await open(fabLab(), KEY);
-      await clickFix(KEY, /^Acronyme/);
-      const { from, modal } = await clickFix(KEY, /Titre d'UB Invest/);
+      await clickFix(KEY, ACR_UB);
+      const { from, modal } = await clickFix(KEY, TITLE_UB);
       assertTrue(modal, 'la fenêtre s\'ouvre');
       await confirmAndWrite();
       const fields = Object.assign({}, ...projetsWith(from, 1).map(call => call.fields));
@@ -239,7 +245,7 @@
       K().unloadPage();
     });
 
-    it('nom coupé par l\'import : « Rétablir le nom complet » (dans le bandeau) écrit l\'acronyme ENTIER dans Projets et le dit', async function () {
+    it('nom coupé par l\'import : « Prendre UB Invest : nom complet » (dans le bandeau) écrit l\'acronyme ENTIER dans Projets et le dit', async function () {
       const k = K(), FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL), key = window.ImportHistoriqueLogic.normalize(FULL);
       const tables = {
         Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: CUT, Projet: FULL }) : item)),
@@ -248,9 +254,9 @@
       };
       await open(tables, key);
       const row = k.byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`);
-      assertIncludes(K().norm(row.textContent), 'Nom coupé', 'la ligne le dit');
+      assertIncludes(K().norm(row.textContent), 'Acronyme coupé', 'la ligne le dit');
       assertTrue(!/Acronyme différent|Acronyme identique/.test(K().norm(row.textContent)), 'jamais « Acronyme différent » pour un nom coupé : ' + K().norm(row.textContent).slice(0, 300));
-      const { from, modal } = await clickFix(key, /Rétablir le nom complet/);
+      const { from, modal } = await clickFix(key, /Prendre UB Invest/);
       assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre');
       assertIncludes(K().norm(writeModal().textContent), 'Acronyme', 'la fenêtre dit qu\'un acronyme est écrit : ' + K().norm(writeModal().textContent).slice(0, 400));
       await confirmAndWrite();
@@ -264,7 +270,7 @@
     // --- Les autres correctifs qui se posent au brouillon. ----------------------------------------------------------------------------------------------------------------------
     it('programme : « Mettre dans « SAT » » s\'écrit (Programme du projet) et le dit', async function () {
       await open(undefined, 'projet beta');
-      const { from, modal } = await clickFix('projet beta', /Mettre dans « SAT »/);
+      const { from, modal } = await clickFix('projet beta', /Prendre UB Invest : SAT/);
       assertTrue(modal || writeNowButtons().length > 0);
       await reopenFromBand('projet beta');
       await confirmAndWrite();
@@ -281,12 +287,61 @@
         Import_Financements: k.ROWS().concat([k.exp(40, 'Projet Gamma', 'OPE-OTHER', 'InnovationS')])
       };
       await open(move, 'projet gamma');
-      const { from } = await clickFix('projet gamma', /Déplacer ici/);
+      const { from } = await clickFix('projet gamma', /Déplacer OPE-OTHER ici/);
       await reopenFromBand('projet gamma');
       await confirmAndWrite();
       const writes = dataWrites(from).filter(call => call.table === 'Projets');
       assertTrue(writes.some(call => Number(call.id) === 3 && JSON.stringify(call.fields).includes('11')), 'Gamma reçoit la ligne OPE-OTHER : ' + JSON.stringify(writes).slice(0, 500));
       assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    // --- Les correctifs réglés par « Écrire » (libellés clairs du 08/12) : « Créer dans Grist : OPE-… », « Relier … à ce projet », « Rattacher … aussi à ce projet ». ------------------------
+    // Chacun est un bouton qui dit son geste ; un clic ouvre la fenêtre « Écrire » de ce dossier, « Écrire » change la table et un message visible le dit ; un échec dit la raison exacte.
+    const autoButtonOf = (key, label) => Array.from(group(key).querySelectorAll('button[data-cg-write]')).find(item => label.test(item.textContent));
+    const gammaOpen = async () => { await open(undefined, 'projet gamma'); return autoButtonOf('projet gamma', /Créer dans Grist : OPE-GAMMA2/); };
+
+    it('« Créer dans Grist : OPE-GAMMA2 » : un bouton, la fenêtre « Écrire » s\'ouvre, « Écrire » crée la ligne OPE (la table change) et le dit', async function () {
+      const button = await gammaOpen();
+      assertTrue(!!button, 'le correctif réglé par « Écrire » est un bouton qui dit son geste : ' + Array.from(group('projet gamma').querySelectorAll('button')).map(item => item.textContent).join(' | '));
+      assertFalse(/Automatique/.test(K().norm(group('projet gamma').textContent)), 'plus de pastille « Automatique »');
+      const from = window.__TEST_CALLS__.length;
+      K().click(button);
+      await waitFor(() => modalOpen() || blockedButtons().length > 0, 'le bouton ouvre la fenêtre « Écrire » ou dit ce qui reste à régler', 8000);
+      assertTrue(modalOpen(), 'la fenêtre « Écrire » s\'ouvre | bloqués=' + blockedButtons().map(item => item.title).join(' ; '));
+      assertIncludes(K().norm(writeModal().textContent), 'OPE-GAMMA2', 'la fenêtre dit quelle ligne OPE est créée');
+      await confirmAndWrite();
+      const added = window.__TEST_CALLS__.slice(from).filter(call => /AddRecord/.test(JSON.stringify(call)) && /OPE-GAMMA2/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call)));
+      assertTrue(added.length >= 1, 'la ligne OPE-GAMMA2 est créée dans Lignes_OPE : ' + JSON.stringify(window.__TEST_CALLS__.slice(from)).slice(0, 600));
+      assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    it('« Créer dans Grist : OPE-GAMMA2 » : Grist refuse l\'écriture → un message ✕ avec la raison exacte, rien n\'est créé', async function () {
+      const button = await gammaOpen();
+      assertTrue(!!button, 'le bouton est là');
+      K().click(button);
+      await waitFor(modalOpen, 'la fenêtre « Écrire » s\'ouvre', 8000);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'droits insuffisants sur Lignes_OPE';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /AddRecord/.test(action[0]) && action[1] === 'Lignes_OPE')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try { await confirmAndWrite(); } finally { api.applyUserActions = original; }
+      assertEqual(window.__TEST_CALLS__.slice(from).filter(call => /AddRecord/.test(JSON.stringify(call)) && /OPE-GAMMA2/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call))).length, 0, 'rien n\'est créé');
+      const line = feedback();
+      assertTrue(/✕/.test(line), 'un message ✕ visible : « ' + line + ' »');
+      assertIncludes(line, reason, 'la raison exacte de Grist : ' + line);
+      K().unloadPage();
+    });
+
+    it('un dossier qui reste « À régler » : le correctif réglé par « Écrire » garde son geste lisible et « À régler d\'abord » dit pourquoi (jamais un bouton muet)', async function () {
+      await open(fabLab(), KEY);
+      const gap = Array.from(group(KEY).querySelectorAll('.cg-gap')).find(row => /Noter IdEx/.test(row.textContent));
+      assertTrue(!!gap, 'le correctif « Noter IdEx sur OPE-ALPHA » est là : ' + K().norm(group(KEY).textContent).slice(0, 300));
+      assertTrue(!!gap.querySelector('.cg-flabel') && !!gap.querySelector('button[data-cg-blocked]'), 'le geste est dit, avec « À régler d\'abord »');
+      assertTrue(gap.querySelector('button[data-cg-blocked]').title.length > 20, 'le bouton dit ce qui bloque : ' + gap.querySelector('button[data-cg-blocked]').title);
       K().unloadPage();
     });
 
@@ -327,13 +382,13 @@
       };
     };
     const cutBar = () => root().querySelector('#cg-cutbar:not([hidden])');
-    it('« Rétablir tous les noms coupés (3) » : le bandeau compte les noms coupés (dossier retrouvé ou non), un clic les rétablit en un lot, le titre complet n\'est pas touché', async function () {
+    it('« Rétablir les acronymes entiers (3) » : le bandeau compte les noms coupés (dossier retrouvé ou non), un clic les rétablit en un lot, le titre complet n\'est pas touché', async function () {
       const { key, tables } = cutTables();
       await open(tables, key);
       assertTrue(!!cutBar(), 'le bandeau orange est là');
       assertIncludes(K().norm(cutBar().textContent), '3 acronymes coupés', K().norm(cutBar().textContent));
       const button = cutBar().querySelector('[data-cg-cutall]');
-      assertIncludes(K().norm(button.textContent), 'Rétablir tous les noms coupés (3)');
+      assertIncludes(K().norm(button.textContent), 'Rétablir les acronymes entiers (3)');
       const from = window.__TEST_CALLS__.length;
       refreshOn();
       K().click(button);
@@ -350,7 +405,7 @@
       K().unloadPage();
     });
 
-    it('Grist refuse l\'écriture des noms coupés : « ✕ Noms non rétablis » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
+    it('Grist refuse l\'écriture des noms coupés : « ✕ Acronymes non rétablis » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
       const { key, tables } = cutTables();
       await open(tables, key);
       const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Acronyme en lecture seule';
@@ -464,7 +519,7 @@
     // --- Quand l'écriture échoue, on le lit, avec la raison de Grist. ---------------------------------------------------------------------------------------------------------
     it('Grist refuse l\'écriture : un message ✕ avec la raison exacte est visible dans la page (jamais de silence), rien n\'est changé', async function () {
       await open(fabLab({ titleSame: true }), KEY);
-      await clickFix(KEY, /Acronyme/);
+      await clickFix(KEY, ACR_UB);
       await reopenFromBand(KEY);
       const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Acronyme non écrivable : c\'est une formule';
       api.applyUserActions = function (actions, ...rest) {
@@ -482,7 +537,7 @@
 
     it('la relecture qui suit l\'écriture échoue aussi : l\'erreur s\'affiche quand même (aucune exception avalée)', async function () {
       await open(fabLab({ titleSame: true }), KEY);
-      await clickFix(KEY, /Acronyme/);
+      await clickFix(KEY, ACR_UB);
       await reopenFromBand(KEY);
       const rejections = [];
       const onReject = event => { rejections.push(String((event.reason && event.reason.message) || event.reason)); event.preventDefault(); };

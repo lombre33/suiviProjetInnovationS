@@ -74,7 +74,7 @@
         assertTrue(!!card, 'le renommage est proposé');
         const said = norm(card.textContent);
         assertIncludes(said, '« Pré-maturation » devient « Prematuration »'); // le nom de Grist, puis celui de l'EXPORT (jamais « Pré-maturation devient Pré-maturation »)
-        assertIncludes(norm(panel.textContent), 'Dans l\'export'); assertIncludes(norm(panel.textContent), 'Prematuration');
+        assertIncludes(norm(panel.textContent), 'Dans UB Invest'); assertIncludes(norm(panel.textContent), 'Prematuration');
         validate({ quick: '__rename', applyAll });
         assertDeepEqual(P().state.table.renames, [{ id: 1, from: 'Pré-maturation', to: 'Prematuration' }], 'le programme est renommé comme l\'export');
         assertTrue(progStates().every(state => state !== 'bad'), 'aucune ligne n\'est restée orange (applyAll=' + applyAll + ') : ' + progStates().join(','));
