@@ -80,6 +80,29 @@
       assertTrue(total >= 10, `${total} message(s) d'alerte trouvés : le détecteur ne lit plus rien ?`);
     });
 
+    // 08/12/2026 14:37 (Antoine : « « Pas écrit » : j'ai fait une modif, elle ne se fait pas, et je n'ai pas de bouton pour la pousser ») : le bouton orange du contrôle de gestion existait mais son attribut
+    // `data-cg-blocked` n'était pas dans la liste de l'écouteur de clic : un bouton MUET. Règle générale : tout bouton rendu par une page porte un attribut `data-…` que l'écouteur de la page sait traiter.
+    const MODIFIERS = new Set(['data-cg-bkind', 'data-cg-bedit']); // attributs qui qualifient un bouton déjà géré (ni geste, ni cible de clic)
+    function silentButtons(text, listenerStart) {
+      const listener = text.slice(text.indexOf(listenerStart));
+      const closest = /event\.target\.closest\('((?:\[data-cg-[a-z-]+\],?)+)'\)/.exec(listener);
+      const handled = new Set(closest ? (closest[1].match(/data-cg-[a-z-]+/g) || []) : []);
+      const rendered = new Set();
+      (text.match(/<button[^>]*>/g) || []).forEach(tag => (tag.match(/\bdata-cg-[a-z-]+/g) || []).forEach(attr => rendered.add(attr)));
+      return { handled, silent: Array.from(rendered).filter(attr => !handled.has(attr) && !MODIFIERS.has(attr)) };
+    }
+    it('le détecteur de boutons muets : un attribut absent de l\'écouteur est signalé', function () {
+      const src = "function onClick(event) { const target = event.target.closest('[data-cg-a],[data-cg-b]'); } x = `<button data-cg-a>ok</button><button data-cg-c>muet</button>`;";
+      assertDeepEqual(silentButtons(src, 'function onClick').silent, ['data-cg-c']);
+    });
+    it('général : chaque bouton du contrôle de gestion a son gestionnaire de clic (jamais un bouton muet)', async function () {
+      const all = await sources();
+      const text = all['js/pages/page-controle-gestion.js'];
+      const { handled, silent } = silentButtons(text, 'function onClick');
+      assertTrue(handled.size > 20, `${handled.size} gestes lus dans l'écouteur : le détecteur ne lit plus rien ?`);
+      assertDeepEqual(silent, [], 'boutons rendus mais absents de la liste de l\'écouteur de clic (page-controle-gestion.js, onClick) : ' + silent.join(', '));
+    });
+
     it('la page OPE, dont les refus ont causé la règle, n\'a aucune dette : tous ses messages d\'alerte ont leur bouton', async function () {
       const all = await sources();
       const found = alertsOf(all['js/pages/page-ope.js']);

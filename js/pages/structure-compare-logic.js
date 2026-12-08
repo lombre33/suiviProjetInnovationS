@@ -143,7 +143,7 @@
       const found = W.causesOf ? W.causesOf(row) : { all: [], byOpe: new Map() }, state = row.state === 'skip' ? 'skip' : ((W.stateOf ? W.stateOf(row) : null) || 'same');
       const byOpe = {};
       found.byOpe.forEach((list, code) => { byOpe[code] = list; });
-      return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0, writes: row.state === 'skip' || row.anomalies ? [] : (row.writes || []) }; // writes : ce que « Écrire » écrit pour ce dossier (même « inchangé » : description, montants…)
+      return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0, writes: row.state === 'skip' || row.anomalies ? [] : (row.writes || []), noOp: text(row.noOpWhy), lost: row.lostCols || [] }; // writes : ce que « Écrire » écrit pour ce dossier (même « inchangé » : description, montants…)
     };
     // --- Le financeur du sous-header, appliqué LIGNE PAR LIGNE (08/12/2026, Antoine, sur InnovationS : « je sais même pas pourquoi ça m'affiche la ligne IdEx et ça prend en compte son montant ») ------------------
     // Sous un filtre Financeur (InnovationS ou Idex), une ligne d'export d'un autre financeur n'est ni affichée ni comptée, des deux côtés : l'OPE qui n'a plus aucune ligne du financeur choisi disparaît avec ses écarts

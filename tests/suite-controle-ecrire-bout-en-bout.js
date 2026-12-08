@@ -84,6 +84,8 @@
     return summary;
   }
 
+  // Le brouillon a changé hors de la page (le test pose un choix dans l'import) : la comparaison est recalculée comme à l'ouverture suivante.
+  const CG_REFRESH = async () => { await sleep(500); window.ControlGestionPage.state.structure = null; window.ControlGestionPage.render(); await sleep(100); };
   const projetsWith = (from, id) => dataWrites(from).filter(call => call.table === 'Projets' && Number(call.id) === id);
 
   describe('Contrôle de gestion — « Écrire maintenant » de bout en bout : un correctif posé s\'écrit vraiment, ou dit pourquoi pas', function () {
@@ -120,9 +122,10 @@
       const first = await clickFix(KEY, /^Acronyme/);
       assertFalse(first.modal, 'pas de fenêtre « Écrire » : elle écrirait un autre projet en silence');
       assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
-      assertTrue(blockedButtons().length >= 1, 'à la place : « À régler d\'abord »');
-      assertIncludes(K().norm(blockedButtons()[0].textContent), 'À régler d\'abord');
+      assertTrue(blockedButtons().length >= 1, 'à la place : « Régler ce dossier »');
+      assertIncludes(K().norm(blockedButtons()[0].textContent), 'Régler ce dossier');
       assertIncludes(blockedButtons()[0].title, 'titre complet', 'le bouton dit ce qui bloque : ' + blockedButtons()[0].title);
+      assertIncludes(K().norm(group(KEY).querySelector('.cg-bwhy').textContent), 'titre complet', 'la raison est visible, pas seulement en infobulle');
       assertIncludes(K().norm(group(KEY).querySelector('.cg-impbar').textContent), 'titre complet', 'la bande aussi : ' + K().norm(group(KEY).querySelector('.cg-impbar').textContent));
       assertEqual(dataWrites(first.from).length, 0, 'rien n\'est écrit');
       // On tranche le titre (garder celui de Grist) : le dossier devient prêt, la fenêtre s'ouvre, tout s'écrit.
@@ -134,6 +137,94 @@
       assertEqual(writes[0].fields.Acronyme, EXPORT_NAME);
       assertFalse('Projet' in writes[0].fields, 'le titre de Grist est gardé : il n\'est pas réécrit');
       assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    // --- 08/12 14:37 (Antoine : « j'ai fait une modif et elle ne se fait pas, et je n'ai pas de bouton pour la pousser ») : « Posé au brouillon » + « Pas écrit », sans raison ni geste. ----------------------------
+    // Règle générale : après un choix posé, le correctif porte TOUJOURS « Écrire maintenant » (qui écrit vraiment) OU la raison dite en toutes lettres avec un bouton orange qui règle ce qui bloque.
+    // Jamais « Pas écrit », jamais un bouton muet ; la raison est visible (pas seulement en infobulle).
+    const LONG = 'learning by doing CHU x UBM - Innovation au Coeur des Services', LONG_ACR = 'Innovation au Coeur des Services';
+    const longProject = () => {
+      const k = K();
+      return {
+        Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: LONG_ACR, Projet: LONG }) : item)),
+        Lignes_OPE: k.withAmounts(),
+        Import_Financements: k.ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: LONG }) : row))
+      };
+    };
+    const LONG_KEY = () => window.ImportHistoriqueLogic.normalize(LONG);
+    const blockedBox = key => group(key).querySelector('[data-cg-blocked]');
+    const noMuteWords = key => { const text = K().norm(group(key).textContent); assertTrue(!/Pas écrit/.test(text), 'jamais « Pas écrit » : ' + text.slice(0, 300)); };
+    const shownWhy = key => { const why = group(key).querySelector('.cg-bwhy'); return why ? K().norm(why.textContent) : ''; };
+
+    it('titre long (70 caractères) : prendre UB Invest pour l\'acronyme s\'écrit (la longueur ne change rien) et le dit', async function () {
+      await open(longProject(), LONG_KEY());
+      const { from, modal } = await clickFix(LONG_KEY(), /^Acronyme/);
+      assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre : le dossier sera écrit');
+      noMuteWords(LONG_KEY());
+      await confirmAndWrite();
+      const writes = projetsWith(from, 1);
+      assertEqual(writes.length, 1, JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertEqual(writes[0].fields.Acronyme, LONG, 'l\'acronyme de l\'export, en entier');
+      assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    it('dossier écarté de l\'import : la raison est dite, le bouton « Remettre dans l\'import » règle le blocage, puis ça s\'écrit', async function () {
+      await open(longProject(), LONG_KEY());
+      assertTrue(await IH().applyChoices('test : dossier écarté', stores => { stores.decisions.set(LONG_KEY(), { mode: 'skip' }); return true; }), 'le dossier est écarté');
+      await CG_REFRESH();
+      const first = await clickFix(LONG_KEY(), /^Acronyme/);
+      assertFalse(first.modal, 'écarté : pas de fenêtre « Écrire »');
+      assertEqual(writeNowButtons().length, 0, 'pas d\'« Écrire maintenant » trompeur');
+      const box = blockedBox(LONG_KEY());
+      assertTrue(!!box, 'un bouton orange à la place : ' + K().norm(group(LONG_KEY()).textContent).slice(0, 400));
+      assertIncludes(K().norm(box.textContent), 'Remettre dans l\'import');
+      assertIncludes(shownWhy(LONG_KEY()), 'écarté', 'la raison est lisible dans la page : « ' + shownWhy(LONG_KEY()) + ' »');
+      noMuteWords(LONG_KEY());
+      const from = window.__TEST_CALLS__.length;
+      K().click(box);
+      await waitFor(() => modalOpen(), 'le dossier remis dans l\'import : la fenêtre « Écrire » s\'ouvre', 8000);
+      await confirmAndWrite();
+      assertEqual(projetsWith(from, 1).length, 1, 'Projets est écrit : ' + JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertEqual(projetsWith(from, 1)[0].fields.Acronyme, LONG);
+      K().unloadPage();
+    });
+
+    it('dossier mis de côté (⏱ Plus tard) : la raison est dite, « Reprendre ce dossier » le renvoie vers « À régler », avec ce qui reste', async function () {
+      await open(fabLab(), KEY); // acronyme ET titre différents : le dossier a un point à régler
+      const L = window.ImportHistoriqueLogic;
+      assertTrue(await IH().applyChoices('test : plus tard', stores => { stores.edits.set(L.laterKey(KEY), '1'); return true; }), 'mis de côté');
+      await CG_REFRESH();
+      await clickFix(KEY, /^Acronyme/);
+      const box = blockedBox(KEY);
+      assertTrue(!!box, 'un bouton orange : ' + K().norm(group(KEY).textContent).slice(0, 400));
+      assertIncludes(shownWhy(KEY), 'mis de côté', 'la raison : « ' + shownWhy(KEY) + ' »');
+      assertIncludes(K().norm(box.textContent), 'Reprendre ce dossier');
+      noMuteWords(KEY);
+      K().click(box);
+      await waitFor(() => { const again = blockedBox(KEY); return !!again && again.getAttribute('data-cg-bkind') === 'todo'; }, 'après « Reprendre » : le dossier est à régler, avec son bouton', 6000);
+      assertIncludes(shownWhy(KEY), 'titre complet', 'la raison dit ce qui reste : « ' + shownWhy(KEY) + ' »');
+      assertFalse(L.laterKey && IH().state.edits.has(L.laterKey(KEY)), 'le « Plus tard » est retiré du brouillon');
+      K().unloadPage();
+    });
+
+    it('rien ne peut s\'écrire (colonne Acronyme en formule) : la raison est dite, « Annuler ce choix » retire le choix du brouillon', async function () {
+      const original = window.CoreGrist.isFormulaColumn;
+      window.CoreGrist.isFormulaColumn = (table, column) => (table === 'Projets' && column === 'Acronyme') || original.call(window.CoreGrist, table, column);
+      try {
+        await open(longProject(), LONG_KEY());
+        const first = await clickFix(LONG_KEY(), /^Acronyme/);
+        assertFalse(first.modal, 'colonne non écrivable : pas de fenêtre « Écrire »');
+        const box = blockedBox(LONG_KEY());
+        assertTrue(!!box, 'un bouton orange : ' + K().norm(group(LONG_KEY()).textContent).slice(0, 400));
+        assertIncludes(K().norm(box.textContent), 'Annuler ce choix');
+        assertIncludes(shownWhy(LONG_KEY()), 'ne peut pas s\'écrire', 'la raison : « ' + shownWhy(LONG_KEY()) + ' »');
+        noMuteWords(LONG_KEY());
+        K().click(box);
+        await waitFor(() => !IH().state.edits.has(LONG_KEY() + '|acr'), 'le choix posé est retiré du brouillon', 6000);
+        assertTrue(!blockedBox(LONG_KEY()) || !/ne peut pas s'écrire/.test(shownWhy(LONG_KEY())), 'plus de blocage affiché pour un choix retiré');
+      } finally { window.CoreGrist.isFormulaColumn = original; }
       K().unloadPage();
     });
 

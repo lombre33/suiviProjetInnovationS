@@ -1768,6 +1768,7 @@
         if (texts) Object.keys(texts).forEach(col => put(col, texts[col], project[col] == null ? '' : project[col]));
         const safe = writable(ctx, 'Projets', fields);
         lost = Object.keys(fields).filter(col => !(col in safe));
+        row.lostCols = lost.slice(); // colonnes que ce dossier voulait écrire et que Grist n'accepte pas (formule ou absente) : le contrôle de gestion le dit au lieu de poser un choix qui ne s'écrira jamais
         Object.keys(before).forEach(col => { if (!(col in safe)) delete before[col]; });
         if (Object.keys(safe).length) {
           phase2.push({ table: 'Projets', kind: 'update', id: project.id, fields: safe, before, label: ctx.projects.find(p => p.id === project.id).label, entry: entry.key });

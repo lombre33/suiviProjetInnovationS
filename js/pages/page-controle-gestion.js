@@ -482,15 +482,37 @@
     if (st === 'skip') return 'Ce dossier est écarté : « Écrire » ne l\'écrit pas.';
     return 'Rien à écrire pour ce dossier.';
   };
-  const writeCta = (node, key) => (!node ? writeButton(key) : writableNode(node) ? writeButton(node.key)
-    : `<button type="button" class="cg-act" data-cg-blocked="${esc(node.key)}" title="${esc(blockedWhy(node))}">${node.imp.status === 'todo' ? 'À régler d\'abord' : 'Pas écrit'}</button>`);
+  // Après un choix, TOUJOURS l'un des deux (Antoine, 08/12/2026, 14:37 : « j'ai fait une modif et elle ne se fait pas, et je n'ai pas de bouton pour la pousser ») : « Écrire maintenant », qui écrit vraiment, ou la
+  // RAISON dite en toutes lettres (jamais seulement dans une infobulle) avec un bouton orange qui règle ce qui bloque. Un état = une raison + un geste ; « Pas écrit » ne règle rien et n'existe plus.
+  //   todo : une autre case du dossier reste à trancher → « Régler ce dossier » (ouvre sa ligne d'import) · later : mis de côté (⏱) → « Reprendre ce dossier » · skip : écarté → « Remettre dans l'import »
+  //   same : le plan n'écrit rien (valeur déjà identique, colonne non écrivable) → « Annuler ce choix » · bare : dossier sans N° OPE, que l'import ne traite pas → « Ouvrir la fiche ».
+  const BLOCKED = {
+    todo: node => ({ why: (node.imp.causes && node.imp.causes[0]) || 'Une autre case du dossier reste à trancher', label: 'Régler ce dossier', title: blockedWhy(node) }),
+    later: node => ({ why: 'Dossier mis de côté (⏱ Plus tard)', label: 'Reprendre ce dossier', title: blockedWhy(node) }),
+    skip: node => ({ why: 'Dossier écarté de l\'import', label: 'Remettre dans l\'import', title: blockedWhy(node) }),
+    same: node => ({ why: node.imp.noOp ? `Rien ne s'écrit : ${node.imp.noOp}` : 'Rien ne s\'écrit : Grist a déjà cette valeur', label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon (Ctrl+Z dans l\'import fait la même chose).' }),
+    bare: node => ({ why: 'UB Invest liste ce projet sans N° OPE : l\'import ne l\'écrit pas', label: 'Ouvrir la fiche', title: blockedWhy(node) })
+  };
+  // Un choix qui vise une colonne que Grist n'accepte pas (formule, absente) : le dossier peut s'écrire pour d'autres raisons, ce choix-là jamais (il serait « posé » sans effet).
+  const GAP_COLUMN = { nom: 'Acronyme', coupe: 'Acronyme', titre: 'Projet', programme: 'Programme' }, GAP_CELL = { nom: 'acr', coupe: 'acr', titre: 'name', programme: 'prog' };
+  const lostColumn = (node, fix) => (fix && GAP_COLUMN[fix.gap] && node.imp.lost && node.imp.lost.includes(GAP_COLUMN[fix.gap]) ? GAP_COLUMN[fix.gap] : '');
+  const blockedKind = node => (node.imp.status === 'todo' || node.imp.status === 'later' || node.imp.status === 'skip' || node.imp.status === 'bare' ? node.imp.status : 'same');
+  const blockedHtml = (node, kind, info, extra, editId) => `<span class="cg-bwhy" role="status">${esc(info.why)}</span><button type="button" class="cg-act is-warn" data-cg-blocked="${esc(node.key)}" data-cg-bkind="${kind}"${editId ? ` data-cg-bedit="${esc(editId)}"` : ''} title="${esc(info.title)}">${esc(info.label)}</button>${extra || ''}`;
+  const writeCta = (node, key, fix) => {
+    if (!node) return writeButton(key);
+    const lost = lostColumn(node, fix);
+    if (lost) return blockedHtml(node, 'same', { why: `Ce choix ne peut pas s'écrire : la colonne ${lost} de Projets n'est pas modifiable par le widget (formule ou absente)`, label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon.' }, node.project ? `<button type="button" class="cg-act" data-cg-blocked="${esc(node.key)}" data-cg-bkind="bare">Ouvrir la fiche</button>` : '', `${node.key}|${GAP_CELL[fix.gap]}`);
+    if (writableNode(node)) return writeButton(node.key);
+    const kind = blockedKind(node);
+    return blockedHtml(node, kind, BLOCKED[kind](node));
+  };
   function fixCellHtml(node, fix, index) {
     if (!fix) return '';
     const [word, help] = FIX_TONE[fix.tone];
     const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join('');
     // Avec des boutons, ce sont eux le correctif ; sans bouton, le libellé dit quoi faire ; posé au brouillon, on dit ce qui est prévu.
     // Posé au brouillon : « Écrire maintenant » juste à côté (Antoine, 07/12/2026 : « me laisse pas dans une impasse ») ; il rouvre la fenêtre de confirmation de l'import.
-    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>${writeCta(node)}` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
+    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>${writeCta(node, undefined, fix)}` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
     return `<span class="cg-fx is-${fix.tone}" title="${esc(`${help}. ${fix.how}`)}">${esc(word)}</span>${what}`;
   }
   function sWhyRowHtml(node) {
@@ -529,7 +551,7 @@
     const embedOn = state.sEmbed === node.key;
     // Acronyme coupé par l'import (08/12/2026) : pas un écart, un seul geste dans le bandeau : rétablir le nom complet (au brouillon, puis la fenêtre « Écrire »).
     const cutIndex = node.fixes.findIndex(item => item.gap === 'coupe'), cutFix = cutIndex >= 0 ? node.fixes[cutIndex] : null;
-    const cutHtml = !cutFix ? '' : (cutFix.done ? `<span class="cg-fdone">${esc(cutFix.done)}</span>${writeCta(node)}`
+    const cutHtml = !cutFix ? '' : (cutFix.done ? `<span class="cg-fdone">${esc(cutFix.done)}</span>${writeCta(node, undefined, cutFix)}`
       : cutFix.acts.map((act, i) => `<button type="button" class="cg-act is-main" data-cg-fix="${esc(node.key)}|${cutIndex}|${i}" title="${esc(`${cutFix.how} ${actTitle(act)}`.trim())}">${esc(act.label)}</button>`).join(''));
     // Un dossier à jour : la pastille suffit (la phrase « rien à écrire » la répéterait).
     const calm = imp.status === 'same' && !pend && !impGrist;
@@ -757,6 +779,7 @@
     state.structure = null;
     // Un dossier qui reste « À régler » ne sera pas écrit : pas de fenêtre « Écrire » qui écrirait autre chose en silence ; sa ligne d'import s'ouvre, avec ce qui reste à trancher.
     const fresh = findNode(structureModel(), node.key);
+    if (fresh && lostColumn(fresh, fix)) { renderStructureTable(); return; } // ce choix vise une colonne non écrivable : le correctif le dit (raison + « Annuler ce choix »), la fenêtre « Écrire » n'écrirait pas ce choix
     if (fresh && !writableNode(fresh)) { await showEmbed(fresh); return; }
     // Le choix est au brouillon : la fenêtre « Écrire » s'ouvre tout de suite (Antoine, 07/12/2026 : « propose-le moi directement, je relis et pouf ça part »). « Retour » le laisse au brouillon,
     // et le correctif porte « Écrire maintenant ».
@@ -784,6 +807,33 @@
     }
     if (!shown) { await page.openOnDossier([node.key], { label: node.name, back: () => open(), backLabel: 'Contrôle de gestion' }); }
     return page.openWriteConfirm();
+  }
+  // Le geste du bouton orange d'un correctif qui ne s'écrit pas (voir BLOCKED) : il règle ce qui bloque, puis, si le dossier est enfin écrivable, ouvre la fenêtre « Écrire » ; sinon la ligne d'import
+  // du dossier s'ouvre sur ce qui reste. Rien n'est écrit dans Grist ici : ce ne sont que des choix du brouillon (annulables, Ctrl+Z).
+  async function resolveBlocked(button) {
+    const key = button.getAttribute('data-cg-blocked'), kind = button.getAttribute('data-cg-bkind') || 'todo', node = findNode(structureModel(), key), page = IH(), IHL = global.ImportHistoriqueLogic;
+    if (!node) return;
+    if (kind === 'bare') {
+      const row = node.project ? table('Projets').find(item => item.id === node.project.id) : null;
+      if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'general' }); else await showEmbed(node);
+      return;
+    }
+    if (kind === 'todo' || !page || !page.applyChoices || !IHL) { await showEmbed(node); return; }
+    button.disabled = true;
+    let placed = false;
+    try {
+      if (kind === 'later') placed = await page.applyChoices(`Reprendre le dossier (${node.name}, depuis le contrôle de gestion)`, stores => { stores.edits.delete(IHL.laterKey(key)); return true; });
+      else if (kind === 'skip') placed = await page.applyChoices(`Remettre le dossier dans l'import (${node.name}, depuis le contrôle de gestion)`, stores => { stores.decisions.set(key, Object.assign({}, stores.decisions.get(key) || {}, { mode: 'auto' })); return true; });
+      else if (kind === 'same' && button.getAttribute('data-cg-bedit')) { const editId = button.getAttribute('data-cg-bedit'); placed = await page.applyChoices(`Annuler le choix posé (${node.name}, depuis le contrôle de gestion)`, stores => { stores.edits.delete(editId); return true; }); }
+      else if (kind === 'same') placed = !!(page.stepHistory && page.stepHistory('undo'));
+    } catch (err) { console.warn('Structure UB Invest : le bouton du correctif bloqué n\'a pas pu agir :', err); }
+    state.structure = null;
+    if (!placed) { button.disabled = false; button.textContent = 'Non appliqué : ouvre le dossier'; button.title = 'Le choix n\'a pas pu changer : ouvre le dossier dans l\'import.'; await showEmbed(node); return; }
+    const fresh = findNode(structureModel(), key);
+    if (!fresh) { renderStructureTable(); return; }
+    if (kind !== 'same' && writableNode(fresh)) { await askWrite(fresh, true); return; }
+    if (kind !== 'same') { await showEmbed(fresh); return; }
+    renderStructureTable();
   }
   async function writeNow(button) {
     const key = button.getAttribute('data-cg-write'), node = findNode(structureModel(), key);
@@ -939,7 +989,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -959,7 +1009,7 @@
     else if (target.hasAttribute('data-cg-hidgo')) { const section = $('cg-h-hid'); if (section && section.scrollIntoView) section.scrollIntoView({ block: 'start' }); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
     else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
-    else if (target.hasAttribute('data-cg-blocked')) { const blocked = findNode(structureModel(), target.getAttribute('data-cg-blocked')); if (blocked) showEmbed(blocked); }
+    else if (target.hasAttribute('data-cg-blocked')) resolveBlocked(target);
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);
