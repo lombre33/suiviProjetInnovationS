@@ -2312,7 +2312,7 @@
     const same = item.shared ? `<span class="ih-fd-same"><span class="ih-tag is-maybe">Même clé</span> que la ${esc(fdLines(item.twins))} du fichier</span>${f && item.line ? ` <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-ignore="${item.line}">Ignorer la ligne</button>` : ''}` : '';
     if (editing) {
       const err = state.fdCommentError && state.fdCommentError.key === item.key ? state.fdCommentError : null;
-      detail = `<span class="ih-fd-edit"><input class="ih-in ih-fd-cin" id="ih-fd-cin" type="text" data-fd-cin="${esc(item.key)}" value="${esc(err ? err.raw : comment)}" maxlength="500" placeholder="Commentaire sur cette ligne de dépenses" aria-label="Commentaire de la ligne ${esc(item.ope)} ${esc(item.object)}"> <button type="button" class="btn btn-primary ih-fd-btn" data-fd-save="${esc(item.key)}">${err ? 'Réessayer' : 'Enregistrer'}</button> <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-cancel-comment>Annuler</button>${err ? `<span class="ih-warn-inline ih-fd-bad">${esc(err.message)}</span>` : ''}</span>`;
+      detail = `<span class="ih-fd-edit"><input class="ih-in ih-fd-cin" id="ih-fd-cin" type="text" data-fd-cin="${esc(item.key)}" value="${esc(err ? err.raw : comment)}" placeholder="Commentaire sur cette ligne de dépenses" aria-label="Commentaire de la ligne ${esc(item.ope)} ${esc(item.object)}"> <button type="button" class="btn btn-primary ih-fd-btn" data-fd-save="${esc(item.key)}">${err ? 'Réessayer' : 'Enregistrer'}</button> <button type="button" class="btn btn-secondary ih-fd-btn" data-fd-cancel-comment>Annuler</button>${err ? `<span class="ih-warn-inline ih-fd-bad">${esc(err.message)}</span>` : ''}</span>`;
     } else if (comment) detail = `<span class="ih-fd-cmt"><b>Commentaire</b> ${esc(comment)}</span>`;
     const sub = detail || same ? `<tr class="ih-fd-sub"><td colspan="${cols}">${same}${same && detail ? ' ' : ''}${detail}</td></tr>` : '';
     return `<tr class="ih-fd-row${item.kind === 'mod' ? ' is-mod' : ''}${item.shared ? ' has-same' : ''}" data-fd-line="${item.line || ''}"><td class="ih-fd-ope">${ope}</td><td class="ih-fd-pj">${projects}</td><td class="ih-fd-pg">${programme}</td><td class="ih-fd-obj">${objet}</td>${masse}${amounts}${act}</tr>${sub}`;
@@ -2428,7 +2428,7 @@
   async function fdSaveComment(key) {
     const input = $('ih-fd-cin');
     if (!input || state.fdEdit !== key) return;
-    const value = input.value.trim().slice(0, 500), f = state.fd && state.fd.phase === 'ready' ? state.fd : null;
+    const value = input.value.trim(), f = state.fd && state.fd.phase === 'ready' ? state.fd : null;
     const existingId = key.startsWith('id:') ? Number(key.slice(3)) : (f && f.plan.changes.find(change => change.key === key) || {}).existingId || 0;
     if (!existingId) {   // ligne pas encore dans Grist : écrite avec elle
       if (!f) return;
@@ -3352,6 +3352,38 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // « Rétablir tous les noms coupés (N) » (Contrôle de gestion, 08/12/2026, Antoine : « le nom complet tronqué, c'était ton code qui a cassé des noms entiers ? ») : remet, EN UN SEUL LOT annulable, le nom complet dans
+  // Projets.Acronyme de chaque projet dont l'import avait coupé l'acronyme à 40 caractères. `items` : [{ id, label, from, to }] (StructureCompareLogic.cutNamesOf). Seule la colonne Acronyme est touchée (le titre
+  // complet n'a jamais été coupé) ; la valeur d'avant de chaque projet est au journal. Un acronyme modifié depuis l'affichage est laissé tel quel et dit. Rend { ok, message, lot, written, skipped }.
+  async function restoreCutNamesNow(items) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (state.ctx && state.ctx.isFormula('Projets', 'Acronyme')) return { ok: false, message: 'la colonne Acronyme de Projets est une formule : le widget ne peut pas y écrire' };
+    const projets = new Map((state.tables.Projets || []).map(row => [Number(row.id), row])), ops = [], skipped = [];
+    (items || []).forEach(item => {
+      const row = projets.get(Number(item.id));
+      if (!row || String(row.Acronyme == null ? '' : row.Acronyme) !== String(item.from)) { skipped.push(item.label); return; } // changé depuis l'affichage : on n'écrase pas
+      if (!item.to || item.to === item.from) return;
+      ops.push({ table: 'Projets', kind: 'update', id: Number(item.id), fields: { Acronyme: item.to }, before: { Acronyme: row.Acronyme == null ? '' : row.Acronyme }, label: `Acronyme de « ${item.label} » rétabli en entier` });
+    });
+    if (!ops.length) return { ok: false, message: skipped.length ? `${skipped.length} acronyme${skipped.length > 1 ? 's ont' : ' a'} changé depuis l'affichage : relance la comparaison.` : 'Aucun nom coupé à rétablir.' };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute({ phase0: [], phase1: [], phase2: ops }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'rétablissement des noms coupés', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'rétablissement des noms coupés', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = `✓ ${ops.length} nom${ops.length > 1 ? 's' : ''} rétabli${ops.length > 1 ? 's' : ''} en entier dans l'acronyme (lot ${result.lot}, annulable dans l'import)${skipped.length ? ` · ${skipped.length} laissé${skipped.length > 1 ? 's' : ''} tel${skipped.length > 1 ? 's' : ''} quel${skipped.length > 1 ? 's' : ''} (changé${skipped.length > 1 ? 's' : ''} depuis l'affichage)` : ''}.`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot, written: ops.length, skipped };
+  }
+
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
   async function changeLotStatus(actions, message) {
     if (!actions.length) return;
@@ -3970,5 +4002,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, takeAmountNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
