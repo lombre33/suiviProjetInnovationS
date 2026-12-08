@@ -60,6 +60,51 @@
       });
     });
 
+    // 08/12/2026 14:33 (Antoine : « tu es sûr qu'aucune autre écriture ne tronque un texte, quelle que soit la colonne ? ») : règle générale, vérifiée sur TOUT ce que le plan écrit et sur tout le code.
+    function writtenStrings(value, out) {
+      if (typeof value === 'string') out.push(value);
+      else if (Array.isArray(value)) value.forEach(item => writtenStrings(item, out));
+      else if (value && typeof value === 'object') Object.keys(value).forEach(key => writtenStrings(value[key], out));
+      return out;
+    }
+    it('général : aucune valeur écrite par le plan n\'est le début coupé d\'un texte de l\'export (seule la tête avant « - » de l\'acronyme est une règle voulue), quelle que soit la colonne', function () {
+      const { table, entries } = planOf(NAMES);
+      const ops = [].concat(table.plan.phase0, table.plan.phase1, table.plan.phase2);
+      const written = writtenStrings(ops.map(op => op.fields), []).filter(value => value.length >= 3);
+      assertTrue(written.length > 20, `${written.length} valeurs écrites lues : le détecteur ne lit plus rien ?`);
+      const sources = new Set(entries.map(entry => entry.name).concat(NAMES));
+      const cuts = [];
+      sources.forEach(source => {
+        const head = source.split(/\s+-\s+/)[0].trim() || source;
+        written.forEach(value => { if (!sources.has(value) && value !== head && source.length > value.length && source.startsWith(value) && value.length >= 20) cuts.push(`« ${value.slice(0, 30)}… » (${value.length}) est le début de « ${source.slice(0, 30)}… » (${source.length})`); });
+      });
+      assertDeepEqual(cuts.slice(0, 3), [], 'une valeur écrite plus courte que sa source : aucune coupe sans règle explicite');
+    });
+
+    it('le détecteur de coupe : une valeur de 40 caractères écrite à la place d\'un nom de 90 est signalée, la tête avant « - » ne l\'est pas', function () {
+      const source = 'D'.repeat(90), head = 'SIGLE LONG '.repeat(4).trim(), withHead = `${head} - un titre complet très long pour la suite`;
+      const flagged = (value, name) => name.startsWith(value) && value !== name && value !== (name.split(/\s+-\s+/)[0].trim() || name) && value.length >= 20;
+      assertTrue(flagged(source.slice(0, 40), source), 'coupe signalée');
+      assertFalse(flagged(head, withHead), 'la tête avant « - » est la règle voulue');
+      assertTrue(flagged(withHead.slice(0, 45), withHead), 'une coupe au milieu du titre est signalée');
+    });
+
+    // Un champ de saisie qui coupe en silence (maxlength, `.value….slice(0, N)`) est une troncature d'écriture : il n'y en a aucune, sauf les champs listés ici (une date jj/mm/aaaa, une heure, une recherche : jamais écrits comme texte libre).
+    const CHAMPS_BORNES = [/data-dp\b/, /inputmode="numeric"/, /rcqin/, /recap\.q\b/, /suiteQ/]; // dates, heures, et les deux recherches des Instances (une préférence de recherche, jamais une donnée du document)
+    it('général : aucun champ de saisie de texte du widget ne coupe en silence (pas de maxlength ni de .value….slice(0, N)), hors dates, heures et recherche', async function () {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      const files = Array.from(new Set((html.match(/src="js\/[^"?]+\.js/g) || []).map(src => src.slice(5))));
+      const found = [];
+      for (const file of files) {
+        const text = await (await fetch('../' + file, { cache: 'no-store' })).text();
+        text.split('\n').forEach((line, index) => {
+          if (/maxlength=/.test(line) && !CHAMPS_BORNES.some(rule => rule.test(line))) found.push(`${file}:${index + 1} maxlength`);
+          if (/\.value\b[^;\n=]{0,25}\.(slice|substring|substr)\(\s*0\s*,/.test(line) && !CHAMPS_BORNES.some(rule => rule.test(line))) found.push(`${file}:${index + 1} .value….slice(0, N)`);
+        });
+      }
+      assertDeepEqual(found, [], 'une saisie coupée en silence : écrire la valeur entière ou, si la limite est voulue, l\'ajouter à CHAMPS_BORNES avec sa raison');
+    });
+
     it('un ancien acronyme coupé par l\'import est reconnu (et lui seul) : le début, de 40 caractères, d\'une tête plus longue', function () {
       const cut = L().legacyAcronyme(REAL);
       assertEqual(cut.length <= 40, true, 'l\'ancienne règle coupait à 40');
