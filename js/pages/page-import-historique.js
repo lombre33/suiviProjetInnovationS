@@ -997,7 +997,7 @@
     if (id === 'checks') return state.issues.length ? 'is-warn' : 'is-ok';
     if (id === 'totals') return state.totals && state.totals.available ? (state.totals.gaps ? 'is-bad' : 'is-ok') : 'is-off';
     if (id === 'montants') return 'is-info';
-    if (id === 'rangs') return 'is-warn';
+    if (id === 'rangs') return rangsFound().count ? 'is-warn' : 'is-ok';
     return 'is-off';
   }
   function boxHtml(id, title, summary, body, open) {
@@ -2737,7 +2737,12 @@
   }
   function rangsHtml() {
     const found = rangsFound();
-    if (!found.count) return '';
+    // Toujours dans la rangée des puces, même à 0 (08/12/2026, Antoine : « où est-ce ? ») : sa présence dit que le contrôle a tourné et que ce widget est la bonne version.
+    if (!found.count) {
+      const total = state.ctx ? state.ctx.projects.length : 0;
+      return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(0, 'projet', 'projets'),
+        `<p class="ih-muted">Contrôlé sur ${plural(total, 'projet', 'projets')} de Grist : aucune OPE rangée deux fois, aucun rang vide sous un rang rempli.</p>`, false);
+    }
     const label = item => (item.kinds.length > 1 ? 'Remettre en ordre' : item.kinds[0] === 'dup' ? 'Retirer le doublon' : `Remettre en OPE ${item.fillRank}`);
     const opes = note => note.opes.map(ope => refOpe(ope.label, ope.id, 'ih-ctx-ope')).join(' ');
     const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
