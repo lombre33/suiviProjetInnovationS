@@ -261,6 +261,7 @@ async function main() {
   await loadScript('suite-parcours-mesure-nouvel-onglet.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-financeur-sous-header.js');
+  await loadScript('suite-financeur-reel.js');
   await loadScript('suite-ope-types.js');
   await loadScript('suite-safe-schema.js');
   await loadScript('suite-plan-engagement-rh.js');
