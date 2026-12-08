@@ -870,7 +870,7 @@
     });
     const groups = Array.from(byProgramme.entries()).map(([programme, entries]) => {
       const projects = nest(entries);
-      return Object.assign({ programme, count: projects.length, statusCounts: statusCountsOf(entries), projects }, groupTotals(entries));
+      return Object.assign({ programme, count: projects.length, statusCounts: statusCountsOf(projects), projects }, groupTotals(entries));
     }).sort((a, b) => (a.programme === NO_PROGRAMME) - (b.programme === NO_PROGRAMME) || a.programme.localeCompare(b.programme, 'fr'));
 
     // Volets par axe InnovationS, puis par action, puis le projet (Programmes.Axe_InnovationS et Actions_InnovationS). Un projet est compté une
@@ -892,9 +892,9 @@
       const projects = nest(bucket.entries);
       const subs = Array.from(bucket.actions.entries()).map(([action, entries]) => {
         const list = nest(entries);
-        return Object.assign({ key: `act|${axe}|${action}`, label: action, noAction: action === NO_ACTION, count: list.length, statusCounts: statusCountsOf(entries), projects: markMulti(list) }, groupTotals(entries));
+        return Object.assign({ key: `act|${axe}|${action}`, label: action, noAction: action === NO_ACTION, count: list.length, statusCounts: statusCountsOf(list), projects: markMulti(list) }, groupTotals(entries));
       }).sort((a, b) => (a.noAction - b.noAction) || a.label.localeCompare(b.label, 'fr'));
-      return Object.assign({ key: `axe|${axe}`, label: axe || NO_AXE, noAxe: !axe, count: projects.length, statusCounts: statusCountsOf(bucket.entries), projects: axe ? [] : projects, subs: axe ? subs : [] }, groupTotals(bucket.entries));
+      return Object.assign({ key: `axe|${axe}`, label: axe || NO_AXE, noAxe: !axe, count: projects.length, statusCounts: statusCountsOf(projects), projects: axe ? [] : projects, subs: axe ? subs : [] }, groupTotals(bucket.entries));
     }).sort((a, b) => (a.noAxe - b.noAxe) || a.label.localeCompare(b.label, 'fr'));
 
     const total = sumRows(rows);

@@ -113,6 +113,22 @@
       assertEqual(mere.pct, '35 %', 'le pourcentage se calcule sur le total du groupe : 60 / 170');
     });
 
+    // 08/12/2026 (relecture indépendante des captures : « ORPH : 10 projets mais les pastilles de statut font 7 + 2 + 2 + 2 = 13 ») : les pastilles comptaient les LIGNES (réattributions sous leur mère comprises),
+    // l'intitulé comptait les projets. Règle générale : dans tout groupe (programme, axe, action), la somme des pastilles de statut est le nombre annoncé, en mode imbriqué comme « À plat ».
+    it('la somme des pastilles de statut d\'un groupe est le nombre de projets annoncé (réattributions sous leur mère, À plat, par axe et par action)', function () {
+      const sum = group => group.statusCounts.reduce((total, status) => total + status.n, 0);
+      const check = (model, what) => {
+        const groups = model.groups.concat(model.axeGroups || [], (model.axeGroups || []).reduce((all, axe) => all.concat(axe.subs || []), []));
+        assertTrue(groups.length > 0, 'garde-fou : des groupes ' + what);
+        groups.forEach(group => assertEqual(sum(group), group.count, `${what} : ${group.label || group.programme} annonce ${group.count} et ses pastilles en font ${sum(group)}`));
+      };
+      const projets = [mother({ Statut_operationnel_projet: 'en cours' }), kid(2, 'FILLE1', 40, 1, UTC(2026, 9, 2), { Statut_operationnel_projet: 'terminé' }), kid(3, 'FILLE2', 30, 1, UTC(2026, 5, 18), { Statut_operationnel_projet: 'terminé' })];
+      const nested = go({}, projets);
+      assertEqual(nested.groups[0].count, 1, 'garde-fou : les deux filles sont sous leur mère');
+      check(nested, 'imbriqué');
+      check(go({ reattrib: 'flat' }, projets), 'à plat');
+    });
+
     it('le consommé reste sur la mère et le cumul de la ligne OPE n\'est compté qu\'une fois (jamais re-compté par les filles)', function () {
       const model = go({ years: null });
       const mere = model.groups[0].projects[0];

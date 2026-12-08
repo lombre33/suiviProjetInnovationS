@@ -269,15 +269,19 @@
         assertTrue(!byDefault.selYears.includes(2028) && withFuture.selYears.includes(2028));
         assertTrue(withFuture.allYears, 'les années du bilan sont toutes là : les projets sans montant restent listés');
       });
-      it('général : décocher une année datée ne retire jamais le consommé sans année ; décocher « Sans année » met de côté exactement ce que `hiddenNoYear` annonce (consommé et attribué, à l\'euro près)', function () {
+      it('général : décocher une année datée ne retire jamais le consommé sans année ; décocher « Sans année » (toutes les années datées cochées) met de côté exactement ce que `hiddenNoYear` annonce : l\'attribué sans année, jamais le consommé (règle du 08/12, voir plus bas)', function () {
         [dataset(), dataset({ lignes: ligne1() })].forEach((ds, index) => {
           const all = L().compute(ds, {}), dated = all.defaultYears.filter(year => year !== 0);
           assertEqual(all.hiddenNoYear, null, 'cochée : rien de caché');
           assertTrue(all.kpi.cons > 0, 'garde-fou : il y a du consommé');
           const withoutNoYear = L().compute(ds, { years: dated });
-          assertTrue(!!withoutNoYear.hiddenNoYear, `jeu ${index} : décochée, la page le dit`);
-          assertEqual(withoutNoYear.hiddenNoYear.cons, all.kpi.cons - withoutNoYear.kpi.cons, `jeu ${index} : le consommé mis de côté = la baisse du total`);
-          assertEqual(withoutNoYear.hiddenNoYear.att, all.kpi.att - withoutNoYear.kpi.att, `jeu ${index} : l'attribué mis de côté = la baisse du total`);
+          const hiddenAtt = all.kpi.att - withoutNoYear.kpi.att;
+          assertEqual(withoutNoYear.kpi.cons, all.kpi.cons, `jeu ${index} : toutes les années datées cochées, le consommé reste (jamais 0 à cause du filtre)`);
+          if (hiddenAtt > 0) {
+            assertTrue(!!withoutNoYear.hiddenNoYear, `jeu ${index} : de l'attribué est mis de côté, la page le dit`);
+            assertEqual(withoutNoYear.hiddenNoYear.att, hiddenAtt, `jeu ${index} : l'attribué mis de côté = la baisse du total`);
+            assertEqual(withoutNoYear.hiddenNoYear.cons, 0, `jeu ${index} : aucun consommé n'est mis de côté`);
+          } else assertEqual(withoutNoYear.hiddenNoYear, null, `jeu ${index} : rien n'est mis de côté, rien n'est annoncé`);
           dated.forEach(year => {
             const m = L().compute(ds, { years: all.defaultYears.filter(other => other !== year) });
             assertEqual(m.hiddenNoYear, null, `année ${year} décochée : « Sans année » reste comptée, rien de caché`);
@@ -709,6 +713,27 @@
       click(yearBtn(2023)); click(yearBtn(0));
       assertDeepEqual(yearsOn(), ['2022', '2023', '2024', '2025', '2026', '0']);
       assertEqual(P().state.years, null);
+      unload();
+    });
+
+    // 08/12/2026 (relevé en captant le Dashboard) : l'application pré-rend les pages cachées pendant les temps morts ; rendue cachée, la page ne lisait rien (ni dépenses ni export UB Invest) et, à l'ouverture, elle
+    // n'était pas refaite : « Chargement des dépenses… » sans fin, aucune pastille de rapprochement, jusqu'au premier clic sur un filtre. Règle générale : la page lit ses données quand elle APPARAÎT, quel que soit le chemin.
+    it('rendue cachée puis affichée (ouverture depuis une autre page) : la page lit ses dépenses et l\'export tout de suite, sans qu\'on clique un filtre', async function () {
+      window.__mockSetTable('Projets', toTable(PROJETS));
+      window.__mockSetTable('Programmes', toTable(PROGRAMMES));
+      window.__mockSetTable('Lignes_OPE', toTable(LIGNES));
+      window.__mockSetTable('Depenses_OPE', toTable(DEPENSES));
+      await installMeta();
+      const tables = await window.CoreGrist.loadAllTables();
+      Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
+      P().resetState(); P().resetPrefsRow();
+      P().state.engine = 'maison';
+      view().classList.add('hidden');
+      window.renderDashboard();                                    // le pré-rendu des temps morts : page cachée
+      assertEqual(P().state.expensesState, 'idle', 'garde-fou : rendue cachée, la page n\'a rien lu');
+      view().classList.remove('hidden');                           // la personne ouvre la page (aucun nouveau rendu n'est demandé)
+      await waitFor(() => P().state.expensesState === 'ready', 'dépenses lues à l\'apparition de la page');
+      assertTrue(!/Chargement des dépenses/.test(view().textContent), 'plus de « Chargement des dépenses… » à l\'écran');
       unload();
     });
 

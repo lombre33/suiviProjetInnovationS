@@ -85,7 +85,7 @@
   // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
   function totalCells(t) {
     const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
-    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.instBase) ? glyph('ok', 'Tout le déclaré est installé') : diffPill(dpl(t.inst - t.instBase), `${T_INST} (total)`));
+    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.instBase) ? glyph('ok', 'Tout le déclaré est installé') : diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), sur les ${t.instN} OPE où l'installé est connu : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés. Les autres OPE ne comptent pas dans cet écart.`));
     const paid = !t.withConso ? DASH : (t.cp > t.ae + C.TOLERANCE ? diffPill(dpl(t.cp - t.ae), `${T_PAID} (total)`) : glyph('ok', 'Le payé ne dépasse pas l\'engagé'));
     return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}</td>`
       + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
@@ -315,7 +315,7 @@
   function footHtml() {
     // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Le ✓ entre l'engagé et le payé veut dire « le payé ne dépasse pas l'engagé », pas « égaux »
     // (relecture indépendante du 08/12 : l'ancienne phrase disait « concordent » devant 530 100 et 365 700).
-    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = deux colonnes voisines concordent (engagé → payé : le payé ne dépasse pas l\'engagé) ; pastille orange = l\'écart. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest. Lecture seule.</p></div>';
+    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = deux colonnes voisines concordent (engagé → payé : le payé ne dépasse pas l\'engagé) ; pastille orange = l\'écart. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest. Écart « installé » : seulement les OPE où il est connu.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
@@ -606,7 +606,7 @@
     return n ? ` <span class="dup-count" title="Projets de ce programme présents deux fois dans Grist : la pastille « Doublon » du projet ouvre la fusion">${plural(n, 'doublon', 'doublons')}</span>` : '';
   }
   function sTableHtml(model, tree) {
-    const head = '<colgroup><col style="width:22%"><col style="width:8%"><col style="width:3.5%"><col style="width:19%"><col style="width:21%"><col style="width:8%"><col style="width:18.5%"></colgroup>'
+    const head = '<colgroup><col style="width:22%"><col style="width:7.5%"><col style="width:3.5%"><col style="width:21%"><col style="width:21%"><col style="width:7%"><col style="width:18%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
       + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit dans l\'export">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map((group, groupIndex) => {

@@ -1691,6 +1691,33 @@
         }, font);
       }));
 
+      // Relecture indépendante n°2 (08/12) : l'acronyme de 56 caractères sans espace était entier côté Grist (colonne large) mais finissait par « … » côté UB Invest (colonne étroite, 140 px de vide à sa droite).
+      // Règle : un nom qui tient en 3 lignes dans UNE colonne tient en 3 lignes dans l'autre ; seuls les noms de plus de 3 lignes (120 caractères et plus) sont raccourcis, et dits en entier au survol.
+      // Mesuré avec la vraie police du widget (Manrope, hébergée dans le dépôt) : une police de repli plus large raccourcirait les deux côtés et masquerait l'écart.
+      it('police du widget (Manrope) : un acronyme de 56 caractères sans espace s\'affiche en entier des deux côtés (jamais coupé par « … »)', async function () {
+        const fontStyle = document.createElement('style');
+        fontStyle.textContent = await (await fetch('../css/fonts.css', { cache: 'no-store' })).text();
+        document.head.appendChild(fontStyle);
+        try {
+          await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+          await document.fonts.ready;
+          assertTrue(document.fonts.check('700 13px Manrope'), 'garde-fou : la police Manrope est chargée, sinon la mesure serait faussée');
+          await withLayout1100(async () => {
+            byId('app-dom').style.width = '1050px';   // la vraie largeur du tableau dans un widget de 1100 px (la page a 25 px de marge de chaque côté) : 50 px de moins que le conteneur de test
+            await loadPage(stressTables());
+            openAll();
+            const row = byId('cg-stbl').querySelector('tr.cg-main[data-cg-srow^="accompagnement regional"]');
+            assertTrue(!!row, 'garde-fou : le dossier à l\'acronyme de 56 caractères est affiché');
+            ['td.cg-proj.cg-lc .cg-ref', 'td.cg-rc .cg-ref'].forEach(selector => {
+              const name = row.querySelector(selector);
+              assertTrue(!!name, 'garde-fou : le nom est là (' + selector + ')');
+              assertTrue(name.scrollHeight <= name.clientHeight + 1, `${selector} : le nom tient dans sa case, sans « … » (${name.scrollHeight} px de texte pour ${name.clientHeight} px)`);
+            });
+            unloadPage();
+          }, null);
+        } finally { fontStyle.remove(); }
+      });
+
       // Guide d'interface : « aucun paragraphe de plus de 2 lignes » (le long va dans une bulle « ? »). Relecture indépendante du 08/12 : la note de pied de la vue Montants en faisait 4, avec une phrase fausse sur le ✓.
       FONTS.forEach(([fontName, font]) => it(`${fontName} : la note « Lecture » de la vue Montants tient sur deux lignes au plus, et dit ce que veut dire le ✓ entre l'engagé et le payé`, async function () {
         await withLayout1100(async () => {
