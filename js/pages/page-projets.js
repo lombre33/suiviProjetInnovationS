@@ -109,13 +109,13 @@
   // Classement en colonnes : js/core/kanban-status.js (règles, raisons, formule à coller dans Grist).
   //
   // RÈGLE (08/12/2026) : un projet est TOUJOURS dans une colonne. Les cinq colonnes métier (Instruction, Notifications, Conventions, Installation des fonds, Projet
-  // en cours) accueillent ce qui a un statut lisible ; tout le reste va dans la voie « À classer », avec sa raison sur la carte. Avant, un projet sans statut lisible
+  // en cours) accueillent ce qui a un statut lisible ; tout le reste va dans la colonne « À classer », avec sa raison sur la carte. Avant, un projet sans statut lisible
   // (formule Statut_Macro en erreur parce que la table Notifications a été supprimée, statut vide ou inconnu) n'apparaissait nulle part, sans un mot.
   // ─────────────────────────────────────────────────────────────────────────────
   const KS = window.CoreKanbanStatus;
   const UNCLASSIFIED = KS.UNCLASSIFIED;
-  // La voie « À classer » n'est pas une colonne comme les autres : elle ne se masque pas (ce serait refaire disparaître les projets), n'existe que si elle a des cartes,
-  // et s'étend sur toute la largeur sous les cinq colonnes (des dizaines de cartes dans une colonne étroite ne se liraient pas).
+  // La colonne « À classer » (la première, à gauche) ne se masque pas (ce serait refaire disparaître les projets), n'existe que si elle a des cartes,
+  // et passe avant les cinq autres : un backlog à gauche, à vider au fil des corrections dans Grist.
   const LANE = { key: UNCLASSIFIED, label: UNCLASSIFIED, color: 'var(--warning)' };
   columnState[UNCLASSIFIED] = { collapsed: false, hidden: false };
   // Le document a-t-il encore la table Notifications ? Sinon la raison le dit en clair (et le classement ne la lit jamais).
@@ -256,7 +256,7 @@
     const searchInput = document.getElementById('filter-search');
     if (searchInput) searchInput.classList.toggle('is-active', !!text(searchInput.value).trim());
     const visibleColumns = COLUMNS.filter(column => !columnState[column.key].hidden);
-    // Une seule classification par projet (avant : une par colonne affichée) : chaque projet filtré tombe dans exactement une colonne ou dans la voie « À classer ».
+    // Une seule classification par projet (avant : une par colonne affichée) : chaque projet filtré tombe dans exactement une colonne ou dans la colonne « À classer ».
     const cardsByColumn = new Map(COLUMNS.concat([LANE]).map(column => [column.key, []]));
     const ctx = classifyContext();
     const results = new Map();
@@ -267,7 +267,10 @@
       const collapsedCls = state.collapsed ? ' is-collapsed' : '';
       return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(p => card(p, results.get(p))).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
     };
-    board.innerHTML = visibleColumns.map(columnHtml).join('') + laneHtml(cardsByColumn.get(UNCLASSIFIED), results);
+    // « À classer » est la PREMIÈRE colonne, à gauche, comme un backlog (Antoine, 08/12/2026) ; absente quand elle est vide. `has-lane` règle la grille (3 colonnes par rangée : « À classer » ouvre la première).
+    const laneCards = cardsByColumn.get(UNCLASSIFIED);
+    board.classList.toggle('has-lane', laneCards.length > 0);
+    board.innerHTML = laneHtml(laneCards, results) + visibleColumns.map(columnHtml).join('');
     board.querySelectorAll('[data-project-id]').forEach(cardEl => cardEl.addEventListener('click', () => {
       const project = getProjects().find(item => String(item.id) === String(cardEl.dataset.projectId));
       if (project && window.ProjectModal?.open) window.ProjectModal.open(project);
@@ -290,8 +293,8 @@
     board.querySelectorAll('[data-lane-access]').forEach(btn => btn.addEventListener('click', () => { if (window.CoreAccess && CoreAccess.openPanel) CoreAccess.openPanel({ tab: 'access' }); }));
     renderHiddenColumns();
   }
-  // La voie « À classer » (vide : rien à l'écran). En tête : les causes en puces (un chiffre + 2 à 3 mots), puis à droite ce qui les règle : la formule à coller dans
-  // Grist (statut en erreur, vide ou colonne absente) ou le diagnostic d'accès (statut masqué). Un statut inconnu se règle sur la carte : un clic ouvre le projet.
+  // La colonne « À classer » (vide : rien à l'écran), la première à gauche. Sous son titre : les causes en puces (un chiffre + 2 à 3 mots), puis ce qui les règle : la formule
+  // à coller dans Grist (statut en erreur, vide ou colonne absente) ou le diagnostic d'accès (statut masqué). Un statut inconnu se règle sur la carte : un clic ouvre le projet.
   function laneHtml(cards, results) {
     if (!cards.length) return '';
     const summary = KS.summary(cards.map(p => results.get(p)));
@@ -299,7 +302,7 @@
     const chips = summary.causes.map(item => `<span class="kanban-cause">${item.count} ${escape(item.label)}</span>`).join('');
     const formula = summary.causes.some(item => item.fixedByFormula) ? '<button type="button" class="kanban-lane-btn" data-lane-formula>Formule Grist</button>' : '';
     const access = summary.causes.some(item => item.cause === 'hidden') ? '<button type="button" class="kanban-lane-btn" data-lane-access>Droits d\'accès</button>' : '';
-    return `<section class="kanban-column kanban-lane${state.collapsed ? ' is-collapsed' : ''}" style="--column-accent:${LANE.color}" aria-labelledby="kanban-${normalized(UNCLASSIFIED)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(UNCLASSIFIED)}">${LANE.label}</h3><span class="kanban-causes">${chips}</span><div class="kanban-column-actions">${formula}${access}<span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(UNCLASSIFIED)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la voie ${escape(LANE.label)}">${ICON_CHEVRON}</button></div></header><div class="kanban-cards">${cards.map(p => card(p, results.get(p))).join('')}</div></section>`;
+    return `<section class="kanban-column kanban-lane${state.collapsed ? ' is-collapsed' : ''}" style="--column-accent:${LANE.color}" aria-labelledby="kanban-${normalized(UNCLASSIFIED)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(UNCLASSIFIED)}">${LANE.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(UNCLASSIFIED)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(LANE.label)}">${ICON_CHEVRON}</button></div></header><div class="kanban-lane-info"><span class="kanban-causes">${chips}</span>${formula || access ? `<span class="kanban-lane-actions">${formula}${access}</span>` : ''}</div><div class="kanban-cards">${cards.map(p => card(p, results.get(p))).join('')}</div></section>`;
   }
   // Fenêtre « Formule Statut_Macro » : la formule à coller dans Grist (Projets > Statut_Macro), prête à copier. Rien n'est écrit dans Grist par le widget : une colonne
   // formule ne s'écrit pas, et la changer est une décision d'Antoine.
@@ -444,7 +447,7 @@
       : `<span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>`;
     return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span>${statusLine}${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
   }
-  // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets que les cinq colonnes n'accueillent pas et que la voie « À classer » a recueillis. Sans Statut_Macro (colonne
+  // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets que les cinq colonnes n'accueillent pas et que la colonne « À classer » a recueillis. Sans Statut_Macro (colonne
   // masquée par une règle d'accès par colonne, renommée, ou formule en erreur) ou avec un statut inconnu, le projet reste visible, avec sa raison.
   // Contrôle à la demande, sans appel Grist.
   function accessCheck() {
@@ -461,15 +464,15 @@
     const has = cause => counts.causes.find(item => item.cause === cause);
     const why = [];
     if (noColumn) why.push('La colonne Statut_Macro n\'arrive pas au widget : cachée à votre compte par une règle d\'accès par colonne sur Projets, ou renommée. Sans elle aucun projet ne peut être classé.');
-    if (has('notifications') && !noColumn) why.push(`${has('notifications').count} projet${has('notifications').count > 1 ? 's' : ''} : la formule Statut_Macro lit la table Notifications, qui n'existe plus. Remplacer la formule (bouton « Formule Grist » de la voie « À classer »).`);
-    if (has('error') && !noColumn) why.push(`${has('error').count} projet${has('error').count > 1 ? 's' : ''} : la formule Statut_Macro renvoie une erreur. La corriger dans Grist (bouton « Formule Grist » de la voie « À classer »).`);
+    if (has('notifications') && !noColumn) why.push(`${has('notifications').count} projet${has('notifications').count > 1 ? 's' : ''} : la formule Statut_Macro lit la table Notifications, qui n'existe plus. Remplacer la formule (bouton « Formule Grist » de la colonne « À classer »).`);
+    if (has('error') && !noColumn) why.push(`${has('error').count} projet${has('error').count > 1 ? 's' : ''} : la formule Statut_Macro renvoie une erreur. La corriger dans Grist (bouton « Formule Grist » de la colonne « À classer »).`);
     if (has('empty') && !noColumn) why.push(`${has('empty').count} projet${has('empty').count > 1 ? 's' : ''} sans Statut_Macro (cellule vide) : les remplir dans Grist, ou vérifier que la colonne n'est pas cachée à votre compte pour certaines lignes (règle d'accès par ligne et colonne).`);
     if (has('hidden') && !noColumn) why.push(`${has('hidden').count} projet${has('hidden').count > 1 ? 's' : ''} : la cellule Statut_Macro est masquée à votre compte par une règle d'accès.`);
     if (unknownList) why.push(`Statut_Macro non reconnu par le widget : ${unknownList}. Libellés attendus : voir docs/grist_structure.`);
     return [{
       table: 'Projets', level: noColumn ? 'denied' : 'warn',
       headline: `Kanban : ${lost.length} projet${lost.length > 1 ? 's' : ''} sur ${projects.length} dans « À classer »`,
-      effect: ['Ces projets restent visibles dans la voie « À classer » du Kanban, avec la raison sur leur carte.'],
+      effect: ['Ces projets restent visibles dans la colonne « À classer » du Kanban, avec la raison sur leur carte.'],
       detail: why.join('\n')
     }];
   }

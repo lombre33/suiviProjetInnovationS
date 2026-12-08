@@ -207,7 +207,7 @@
       assertFalse(reset.hidden, 'un programme coché : le bouton apparaît');
       reset.click();
       assertTrue(reset.hidden, 'après Réinitialiser : le bouton disparaît');
-      assertEqual(shown().length, 7, 'tous les projets reviennent, y compris celui de la voie « À classer »');
+      assertEqual(shown().length, 7, 'tous les projets reviennent, y compris celui de la colonne « À classer »');
       const search = document.getElementById('filter-search');
       search.value = 'zzz'; fire(search, 'input');
       assertFalse(reset.hidden, 'une recherche saisie compte aussi comme filtre');
