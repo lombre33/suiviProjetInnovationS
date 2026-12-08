@@ -532,6 +532,7 @@
 
     it('mise en page à 1 100 px (feuilles et police du widget) : le tableau tient sans défilement latéral, une ligne par OPE, le nom du projet reste lisible', async function () {
       await loadPage();
+      P().state.importLots = [{ Statut: 'Valide', Donnees_au: Date.UTC(2026, 11, 4) / 1000 }]; CG().refresh(); // la date des données est dans la légende : le cas le plus chargé
       await visibly(async () => {
         byId('app-dom').style.width = '1100px';
         const barWidth = () => byId('cg-root').querySelector('.cg-top').getBoundingClientRect().width;
@@ -545,6 +546,11 @@
         Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent) + ' (' + td.className + ', ' + td.scrollWidth + ' pour ' + td.clientWidth + ')'));
         const bar = byId('cg-root').querySelector('.cg-top');
         assertTrue(bar.getBoundingClientRect().height <= 70, 'la barre, bouton « Anomalies » compris, reste sur une ligne');
+        assertTrue(bar.querySelector('.filter-search').getBoundingClientRect().width >= 96, 'et la recherche reste utilisable (le filtre Financeur unique est dans cette barre, Antoine 08/12) : ' + Math.round(bar.querySelector('.filter-search').getBoundingClientRect().width) + ' px');
+        assertEqual(bar.querySelectorAll('[data-subnav-fin]').length, 3, 'le filtre Financeur du sous-header est dans la barre');
+        assertEqual(byId('cg-root').querySelectorAll('[data-cg-fin]').length, 0, 'aucune seconde bascule Financeur (ni dans la légende du tableau)');
+        const cap = byId('cg-root').querySelector('.cg-cap');
+        assertTrue(cap.getBoundingClientRect().height <= 40, 'la légende reste sur une ligne (' + Math.round(cap.getBoundingClientRect().height) + ' px) avec la date et « Comparer à UB Invest »');
         openPanel();
         const pop = byId('cg-apop').getBoundingClientRect(), page = byId('cg-root').getBoundingClientRect();
         assertTrue(pop.right <= page.right + 1 && pop.left >= page.left - 1, 'le panneau reste dans la page');
@@ -568,6 +574,11 @@
         assertTrue(ref.getBoundingClientRect().height > line * 1.5, 'il passe sur plusieurs lignes : ' + Math.round(ref.getBoundingClientRect().height) + ' px');
         assertTrue(box.scrollWidth <= box.clientWidth + 1, 'toujours pas de défilement latéral : ' + box.scrollWidth + ' pour ' + box.clientWidth);
         Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent)));
+        Array.from(box.querySelectorAll('td.cg-who, .cg-wm')).forEach(el => assertTrue(el.scrollWidth <= el.clientWidth + 1, 'la cellule du nom ne déborde pas (le N° OPE et les pastilles passent à la ligne, rien n\'est caché : un clic sur une pastille ne la fait pas défiler) : ' + norm(el.textContent).slice(0, 40)));
+        Array.from(box.querySelectorAll('.cg-wh .cg-chev')).forEach(chev => {
+          assertEqual(getComputedStyle(chev).flexShrink, '0', 'le chevron ne rétrécit jamais (un nom long et des pastilles ne l\'écrasent pas)');
+          assertTrue(chev.getBoundingClientRect().width >= 13, 'chevron entier : ' + chev.getBoundingClientRect().width + ' px');
+        });
       }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
       unloadPage();
     });
