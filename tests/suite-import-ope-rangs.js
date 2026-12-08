@@ -35,13 +35,13 @@
   const NOW = Date.UTC(2026, 10, 24);
   const norm = value => String(value == null ? '' : value).toUpperCase().replace(/\s+/g, '');
 
-  function build({ journal, projets = [], lignes = [], decide = link(10) }) {
+  function build({ journal, projets = [], lignes = [], decide = link(10), structures = STRUCTURES, edits = new Map() }) {
     const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
-    const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES });
+    const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures });
     const matches = new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
     const decisions = new Map();
     if (decide) grouped.entries.forEach(entry => { const d = decide(entry); if (d) decisions.set(entry.key, d); });
-    return { ctx, entries: grouped.entries, matches, table: L().buildTable({ entries: grouped.entries, matches, decisions, edits: new Map(), ctx, now: NOW }) };
+    return { ctx, entries: grouped.entries, matches, table: L().buildTable({ entries: grouped.entries, matches, decisions, edits, ctx, now: NOW }) };
   }
 
   // L'état de Grist APRÈS le plan : les lignes OPE créées reçoivent un id, les modifications de Lignes_OPE et de Projets sont appliquées.
@@ -513,6 +513,163 @@
         const back = (await CoreGrist.getTable('Projets')).find(item => item.id === 10), ligneBack = (await CoreGrist.getTable('Lignes_OPE')).find(item => item.id === 5);
         assertDeepEqual(back.Ligne_OPE, ['L', 1]); assertDeepEqual(back.Ligne_OPE_2, ['L', 5]);
         assertTrue(!ligneBack.Type_ligne_OPE, 'la ligne créée a retrouvé son type d\'avant (vide)');
+      });
+    });
+  });
+  // ===========================================================================================================
+  // Le cas d'Antoine du 08/12 10:42 : l'OPE 1 d'un NOUVEAU projet est toujours une ligne temporaire « N° à venir · Service Développement des compétences » (action « Création de ligne »), créée pour
+  // définir le budget. L'import a ajouté OPE-2024-0425 (installée chez AGRH, bailleur InnovationS) en OPE 2 au lieu de lui donner son numéro. Règles : le N° se donne à la ligne temporaire quelle que soit
+  // la structure annoncée (la structure de l'export est proposée en BLEU, « avant : … » ; garder celle de Grist se choisit dans la case), le budget et l'action de l'OPE 1 ne bougent pas, et la
+  // réparation (journal d'import) fusionne l'OPE 2 dans l'OPE 1 en un lot annulable en montrant le changement de « Installée chez ».
+  describe('Import UB Invest : l\'OPE 1 temporaire « N° à venir · structure » reçoit son numéro (cas d\'Antoine, 08/12)', function () {
+    const SDC = 'Service Développement des compétences';
+    const STRUCT = [{ id: 1, Acronyme: '', Nom_Complet: SDC }, { id: 2, Acronyme: 'AGRH', Nom_Complet: 'Direction des ressources humaines' }];
+    const OPE = 'OPE-2024-0425';
+    const exportLine = () => Object.assign(line(OPE, 2024), { Structure: 'AGRH', Financeur: 'InnovationS' });
+    const actionCol = () => window.CoreOpes.actionColumn(1);
+    const BUDGET = () => ({ c2026_M10_Fonctionnement: 50000, c2027_M30_Personnel: 120000, [actionCol()]: 'Création de ligne' });
+    const projectWith = extra => baseProject(Object.assign({ Ligne_OPE: ['L', 1] }, BUDGET(), extra));
+    const temp = number => ligneOf(1, number, { installe_chez: 1, Date_ouverture_OPE: UTC(2024, 3, 1) });
+    const rankCols = /^(Ligne_OPE|c20\d\d_|Action_ligne_OPE|Bailleur|Commentaire_ligne_OPE)/;
+
+    it('le numéro va à la ligne temporaire : aucune ligne créée, structure de l\'export en BLEU avec « avant : … », N° et structure écrits ensemble (valeurs d\'avant gardées), budget et action intacts', function () {
+      const projets = [projectWith()], lignes = [temp('')];
+      const { table } = build({ journal: [exportLine()], projets, lignes, structures: STRUCT });
+      const l = table.rows[0].lines[0];
+      assertEqual(l.rank, 1); assertEqual(l.existingId, 1); assertTrue(l.adopt, 'ligne reprise');
+      assertEqual(l.cell.state, 'fill', 'bleu, pas un conflit orange'); assertEqual(l.cell.v, 'AGRH'); assertEqual(l.cell.g, SDC); assertTrue(l.cell.replaces);
+      assertEqual(table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add').length, 0, 'aucune nouvelle ligne OPE');
+      const ops = table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.id === 1);
+      assertEqual(ops.length, 1, 'une seule écriture sur la ligne');
+      assertEqual(ops[0].fields.N_OPE, OPE); assertEqual(ops[0].fields.installe_chez, 2);
+      assertEqual(ops[0].before.N_OPE, ''); assertEqual(ops[0].before.installe_chez, 1, 'structure d\'avant gardée (annulable)');
+      assertFalse(table.plan.phase2.some(op => op.table === 'Projets' && Object.keys(op.fields).some(col => rankCols.test(col))), 'les rangs, le budget et l\'action du projet ne sont pas touchés');
+      const after = applyPlan(projets, lignes, table.plan);
+      assertDeepEqual(rankKeys(after.projets[0], after.lignes), [[OPE], [], [], []]);
+      assertEqual(after.projets[0].c2026_M10_Fonctionnement, 50000); assertEqual(after.projets[0][actionCol()], 'Création de ligne');
+    });
+
+    it('garder la structure de Grist se choisit dans la case : le numéro est quand même donné, la structure n\'est pas écrite', function () {
+      const projets = [projectWith()], lignes = [temp('')];
+      const first = build({ journal: [exportLine()], projets, lignes, structures: STRUCT });
+      const edits = new Map([[`${first.entries[0].key}|s|${norm(OPE)}`, SDC]]);
+      const { table } = build({ journal: [exportLine()], projets, lignes, structures: STRUCT, edits });
+      const l = table.rows[0].lines[0];
+      assertEqual(l.cell.state, 'same'); assertEqual(l.cell.v, SDC);
+      const op = table.plan.phase1.find(item => item.table === 'Lignes_OPE' && item.id === 1);
+      assertEqual(op.fields.N_OPE, OPE); assertFalse('installe_chez' in op.fields, 'structure gardée');
+    });
+
+    it('balayage : toute écriture de « pas de numéro » (vide, espaces, « N° à venir », avec ou sans structure, sans accent ni casse) est reprise ; un vrai numéro ne l\'est pas', function () {
+      ['', '   ', 'N° à venir', 'N° à venir · ' + SDC, 'n° a venir', 'N°A VENIR', 'N° À VENIR · AGRH', 'N° à venir · '].forEach(number => {
+        assertTrue(L().noOpeNumber(number), `« ${number} » : pas de numéro`);
+        const { table } = build({ journal: [exportLine()], projets: [projectWith()], lignes: [temp(number)], structures: STRUCT });
+        const l = table.rows[0].lines[0];
+        assertTrue(l.adopt && l.existingId === 1 && l.rank === 1, `« ${number} » est reprise en OPE 1`);
+        assertEqual(table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add').length, 0, `« ${number} » : aucune ligne créée`);
+        const op = table.plan.phase1.find(item => item.table === 'Lignes_OPE' && item.id === 1);
+        assertEqual(op.before.N_OPE, number.trim() === '' ? '' : number.trim(), 'valeur d\'avant gardée telle qu\'elle était');
+      });
+      ['OPE-2024-0001', 'N° 12', 'NOUVEAU', 'OPE-A'].forEach(number => assertFalse(L().noOpeNumber(number), `« ${number} » est un numéro`));
+    });
+
+    describe('réparer ce qui est déjà abîmé (journal d\'import)', function () {
+      const mk = (projets, lignes) => L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCT });
+      const abime = number => ({
+        projets: [projectWith({ Ligne_OPE_2: ['L', 5] })],
+        lignes: [temp(number), ligneOf(5, OPE, { installe_chez: 2 })]
+      });
+      const created = new Set([5]);
+
+      it('« N° à venir » (vide ou écrit tel quel) est reconnu : la ligne créée prend l\'OPE 1, le changement de « Installée chez » est dit, budget et action de l\'OPE 1 gardés, la ligne temporaire reste dans Lignes_OPE', function () {
+        ['', 'N° à venir', 'N° à venir · ' + SDC].forEach(number => {
+          const { projets, lignes } = abime(number), ctx = mk(projets, lignes);
+          const found = R().analyse(ctx, { created });
+          assertEqual(found.count, 1, `« ${number} »`); assertDeepEqual(found.projects[0].kinds, ['blank']);
+          const note = found.projects[0].notes[0];
+          assertIncludes(note.text, 'N° à venir · ' + SDC, 'la ligne temporaire est nommée comme le widget la montre');
+          assertDeepEqual(note.change, { label: 'Installée chez', before: SDC, after: 'AGRH' });
+          const plan = R().plan(ctx, null, { created }), op = plan.phase2[0];
+          assertDeepEqual(Object.keys(op.fields).sort(), ['Ligne_OPE', 'Ligne_OPE_2'], 'seuls les deux rangs de lignes changent : budget, action, bailleur, commentaire de l\'OPE 1 intacts');
+          assertDeepEqual(op.fields.Ligne_OPE, ['L', 5]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L']);
+          assertFalse(plan.phase1.some(item => 'installe_chez' in item.fields), 'la structure de l\'export (AGRH) n\'est jamais remplacée');
+          assertFalse(plan.phase1.some(item => item.id === 1), 'la ligne temporaire n\'est pas modifiée ni supprimée');
+        });
+      });
+
+      it('même structure des deux côtés : pas de ligne « Installée chez » à montrer', function () {
+        const { projets, lignes } = abime('');
+        lignes[0].installe_chez = 2;
+        assertEqual(R().analyse(mk(projets, lignes), { created }).projects[0].notes[0].change, null);
+      });
+
+      it('après la remise en ordre, le prochain import ne crée rien et l\'état est sain', function () {
+        const { projets, lignes } = abime('N° à venir');
+        const after = applyPlan(projets, lignes, R().plan(mk(projets, lignes), null, { created }));
+        assertDeepEqual(rankKeys(after.projets[0], after.lignes), [[OPE], [], [], []]);
+        assertEqual(after.projets[0].c2026_M10_Fonctionnement, 50000); assertEqual(after.projets[0][actionCol()], 'Création de ligne');
+        assertEqual(R().analyse(mk(after.projets, after.lignes), { created }).count, 0);
+        const { table } = build({ journal: [exportLine()], projets: after.projets, lignes: after.lignes, structures: STRUCT });
+        assertEqual(table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add').length, 0);
+      });
+
+      describe('la page', function () {
+        const P = () => window.ImportHistoriquePage;
+        const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+        async function setup() {
+          const { projets, lignes } = abime('');
+          window.__mockSetTable('Import_Financements', toTable(withIds([exportLine()])));
+          window.__mockSetTable('Projets', toTable(projets)); window.__mockSetTable('Lignes_OPE', toTable(lignes));
+          window.__mockSetTable('Programmes', toTable(PROGRAMMES)); window.__mockSetTable('Structures', toTable(STRUCT));
+          window.__mockSetTable('Import_Journal', toTable([{ id: 1, Lot: 'LOT-20261207T100000', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Lignes_OPE', Ligne: 5, Operation: 'ajout', Apres: `{"N_OPE":"${OPE}"}`, Avant: 'null', Annule: false }]));
+          P().resetState();
+          await P().open();
+        }
+        const drawer = () => document.querySelector('.ih-vol[data-ih-box="rangs"]');
+
+        it('le volet liste ce projet, nomme « N° à venir · structure », montre « Installée chez » ancienne → nouvelle en bleu, et propose « Remettre en OPE 1 »', async function () {
+          await setup();
+          const row = drawer().querySelector('tbody tr');
+          assertIncludes(row.textContent, OPE); assertIncludes(row.textContent, 'N° à venir · ' + SDC);
+          const change = row.querySelector('.ih-chg');
+          assertIncludes(change.textContent, 'Installée chez'); assertEqual(change.querySelector('.ih-fd-was').textContent.trim(), SDC); assertEqual(change.querySelector('.ih-fd-new').textContent.trim(), 'AGRH');
+          assertEqual(row.querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+        });
+
+        it('« Remettre en OPE 1 » fusionne l\'OPE 2 dans l\'OPE 1 sans toucher au budget ; « Annuler ce lot » rend tout', async function () {
+          await setup();
+          click(drawer().querySelector('[data-ih-rangs]'));
+          await waitFor(() => /remis? en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau de succès');
+          const project = (await CoreGrist.getTable('Projets')).find(item => item.id === 10);
+          assertDeepEqual(project.Ligne_OPE, ['L', 5]); assertDeepEqual(project.Ligne_OPE_2, ['L']);
+          assertEqual(project.c2026_M10_Fonctionnement, 50000); assertEqual(project[actionCol()], 'Création de ligne');
+          click(document.querySelector('[data-ih-undo]'));
+          await waitFor(() => document.querySelector('[data-ih-undo-confirm]'), 'confirmation');
+          click(document.querySelector('[data-ih-undo-confirm]'));
+          await waitFor(() => /Lot annulé/.test(document.querySelector('.ih-banner').textContent), 'annulation');
+          const back = (await CoreGrist.getTable('Projets')).find(item => item.id === 10);
+          assertDeepEqual(back.Ligne_OPE, ['L', 1]); assertDeepEqual(back.Ligne_OPE_2, ['L', 5]);
+          assertEqual(back.c2026_M10_Fonctionnement, 50000);
+        });
+      });
+    });
+
+    describe('la relecture de l\'import', function () {
+      const P = () => window.ImportHistoriquePage;
+      it('la ligne temporaire reprise montre la structure de l\'export en bleu avec « avant : … » (pas de conflit orange)', async function () {
+        window.__mockSetTable('Import_Financements', toTable(withIds([exportLine()])));
+        window.__mockSetTable('Projets', toTable([projectWith()])); window.__mockSetTable('Lignes_OPE', toTable([temp('')]));
+        window.__mockSetTable('Programmes', toTable(PROGRAMMES)); window.__mockSetTable('Structures', toTable(STRUCT));
+        window.__mockSetTable('Import_Journal', toTable([{ id: 1, Lot: 'LOT-X', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Projets', Ligne: 99, Operation: 'modif', Apres: '{}', Avant: '{}', Annule: false }]));
+        // Le projet est déjà confirmé (brouillon de l'écran) : sans cela l'export n'est qu'« à confirmer » et ne montre pas encore sa ligne OPE.
+        const key = build({ journal: [exportLine()], projets: [projectWith()], lignes: [temp('')], structures: STRUCT }).entries[0].key;
+        window.__mockSetTable('Import_Brouillon', toTable([{ id: 1, Contenu: JSON.stringify({ v: 1, edits: [], decisions: [[key, { mode: 'project', projectId: 10, confirmed: true }]] }), Modifie_le: Math.floor(Date.now() / 1000) + 5 }]));
+        P().resetState();
+        await P().open();
+        const text = document.getElementById('ih-root').textContent.replace(/\s+/g, ' ');
+        assertIncludes(text, 'avant : ' + SDC, 'l\'ancienne structure est montrée à côté de celle de l\'export');
+        assertIncludes(text, 'OPE-2024-0425 · AGRH');
+        assertFalse(/Écart à régler/.test(Array.from(document.querySelectorAll('.ih-table tbody tr')).map(row => row.textContent).join(' ')), 'aucune case en écart à régler');
       });
     });
   });

@@ -39,13 +39,15 @@
     if (!project) return null;
     const ranks = o.ranks(), slots = ctx.slotsByProject.get(entry.id) || [];
     const idsOf = rank => (slots.find(slot => slot.rank === rank) || { ids: [] }).ids;
-    const ligneLabel = id => { const ligne = ctx.ligneById.get(id); return ligne ? text(ligne.N_OPE) : ''; };
-    const opeLabel = id => ligneLabel(id) || `ligne #${id} sans N° OPE`;
+    const ligneLabel = id => { const ligne = ctx.ligneById.get(id); return ligne && !L().noOpeNumber(ligne.N_OPE) ? text(ligne.N_OPE) : ''; };
+    // La structure où la ligne sera installée (id de Structures) et le libellé que le widget donne à une ligne sans numéro : « N° à venir · structure ».
+    const structureOf = id => { const ligne = ctx.ligneById.get(id), ref = ligne && ligne.installe_chez, sid = ref && typeof ref === 'object' ? ref.id : ref, found = sid ? ctx.structureById.get(Number(sid)) : null; return found ? found.label : ''; };
+    const opeLabel = id => ligneLabel(id) || ('N° à venir' + (structureOf(id) ? ' · ' + structureOf(id) : ''));
     const opeOf = id => ({ label: opeLabel(id), id });
     // 0. Ligne sans N° OPE + ligne numérotée créée par l'import dans un rang plus haut : la seconde prend la place de la première (une paire par ligne sans numéro).
     const created = (options && options.created) || new Set(), lists = ranks.map(rank => idsOf(rank).slice()), pairs = [], lineOps = [];
     const soleHolder = id => (ctx.projectsByLigne.get(id) || []).every(pid => pid === entry.id);
-    const numbered = id => { const ligne = ctx.ligneById.get(id); return !!ligne && !!L().opeKey(ligne.N_OPE); };
+    const numbered = id => { const ligne = ctx.ligneById.get(id); return !!ligne && !L().noOpeNumber(ligne.N_OPE); };
     const taken = new Set();
     lists.forEach((list, i) => list.slice().forEach(id => {
       const blankLine = ctx.ligneById.get(id);
@@ -55,7 +57,7 @@
         if (found === undefined) continue;
         taken.add(id); taken.add(found);
         lists[i] = lists[i].map(item => (item === id ? found : item)); lists[j] = lists[j].filter(item => item !== found);
-        pairs.push({ rank: ranks[i], from: ranks[j], blank: id, ope: found });
+        pairs.push({ rank: ranks[i], from: ranks[j], blank: id, ope: found, was: structureOf(id), now: structureOf(found) });
         // La ligne créée reprend ce que la ligne sans numéro portait et qu'elle n'a pas (type, structure, dates…), sans rien remplacer.
         const kept = ctx.ligneById.get(found), fields = {}, before = {};
         Object.keys(blankLine).forEach(col => {
@@ -107,11 +109,13 @@
     if (removed.length) kinds.push('dup');
     if (moves.length) kinds.push('hole');
     const notes = [];
-    pairs.forEach(pair => notes.push({ kind: 'blank', opes: [opeOf(pair.ope)], text: `en OPE ${pair.from}, l'OPE ${pair.rank} n'a pas de N° OPE`, action: `passe en OPE ${pair.rank}` }));
+    // « Installée chez » : la ligne créée garde la structure de l'export ; quand elle diffère de celle que l'OPE temporaire annonçait, le changement est dit (bleu dans le volet).
+    pairs.forEach(pair => notes.push({ kind: 'blank', opes: [opeOf(pair.ope)], text: `en OPE ${pair.from}, l'OPE ${pair.rank} n'a pas de N° OPE (${opeLabel(pair.blank)})`, action: `passe en OPE ${pair.rank}`,
+      change: pair.was && pair.now && pair.was !== pair.now ? { label: 'Installée chez', before: pair.was, after: pair.now } : null }));
     removed.forEach(item => notes.push({ kind: 'dup', opes: [item.ope], text: item.first === item.rank ? `deux fois en OPE ${item.rank}` : `en OPE ${item.first} et OPE ${item.rank}`, action: `retirée de l'OPE ${item.rank}` }));
     moves.forEach(move => notes.push({ kind: 'hole', opes: move.opes, text: `en OPE ${move.from}, OPE ${move.to} vide`, action: `passe en OPE ${move.to}` }));
     const seen = new Set(); // la même ligne rangée trois fois dans une liste ne se dit qu'une fois
-    const unique = notes.filter(note => { const k = note.kind + note.text + note.action + note.opes.map(ope => ope.id).join(','); if (seen.has(k)) return false; seen.add(k); return true; });
+    const unique = notes.filter(note => { const k = note.kind + note.text + note.action + note.opes.map(ope => ope.id).join(',') + (note.change ? note.change.before + note.change.after : ''); if (seen.has(k)) return false; seen.add(k); return true; });
     const targets = moves.map(move => move.to).concat(pairs.map(pair => pair.rank)), fillRank = targets.length ? Math.min(...targets) : 0;
     return Object.assign({ fields, before, kinds, notes: unique, moves, removed, pairs, lineOps, fillRank }, entry);
   }
