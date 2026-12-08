@@ -729,6 +729,7 @@
     if (!model || !model.ready || model === state.sLast) return;
     const top = $('cg-top');
     if (top) top.outerHTML = topHtml(); // le nombre du bouton « Anomalies » (et son panneau ouvert) suit la comparaison recalculée
+    const cutBar = $('cg-cutbar'); if (cutBar) cutBar.outerHTML = cutBarHtml(model); // le bandeau des noms coupés suit lui aussi (il disparaît quand plus rien n'est coupé)
     renderStructureTable();
   }
   function toggleEmbed(key) {
@@ -758,7 +759,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    return `${cutBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
@@ -862,6 +863,25 @@
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).
   let awaitingTables = null;
   // Le retour d'un geste immédiat reste lisible APRÈS le redessin (la ligne corrigée disparaît de la liste dès que l'écart est réglé) : une ligne de bilan au-dessus du tableau, avec « Fermer ».
+  // Les noms que l'import avait coupés à 40 caractères : UNE ligne orange au-dessus du tableau (elle n'existe que s'il y en a) et UN bouton qui les rétablit tous d'un coup, en un lot annulable.
+  const cutBarHtml = model => {
+    const list = model && model.ready && model.cutNames ? model.cutNames : [];
+    if (!list.length) return '<div id="cg-cutbar" hidden></div>';
+    const names = list.slice(0, 2).map(item => `« ${esc(item.label)} »`).join(', ');
+    return `<div class="cg-notice is-warn" id="cg-cutbar" role="status"><span><b>${esc(plural(list.length, 'acronyme coupé', 'acronymes coupés'))}</b> à 40 caractères par l'import (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}) : le titre complet est intact.</span><button type="button" class="cg-act is-warn" data-cg-cutall title="Remet le nom complet dans l'acronyme de ${list.length} projet${list.length > 1 ? 's' : ''}, en un seul lot annulable dans l'import (nom de l'export quand le dossier est retrouvé, sinon titre complet de Grist)">Rétablir tous les noms coupés (${list.length})</button></div>`;
+  };
+  async function restoreCutNames(button) {
+    const model = structureModel(), list = model && model.cutNames ? model.cutNames : [], page = IH();
+    if (!list.length) { setNotice('Aucun nom coupé à rétablir.'); return; }
+    if (!page || typeof page.restoreCutNamesNow !== 'function') { setNotice('✕ Non rétabli : l\'import n\'est pas disponible ici.'); return; }
+    button.disabled = true; const label = button.textContent; button.textContent = 'Rétablissement…';
+    let outcome = { ok: false, message: 'Écriture impossible.' };
+    try { outcome = await page.restoreCutNamesNow(list); } catch (err) { console.warn('Structure UB Invest : rétablissement des noms coupés impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
+    state.structure = null;
+    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Noms non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    setNotice(outcome.message);
+    renderStructureTable(); // le bandeau suit à la relecture des tables (`tables-refreshed` → refreshAfterImport)
+  }
   const noticeHtml = () => (state.sNotice ? `<div class="cg-notice" id="cg-notice" role="status"><span>${esc(state.sNotice)}</span><button type="button" class="cg-act" data-cg-notice-close>Fermer</button></div>` : '<div id="cg-notice" hidden></div>');
   function setNotice(message) { state.sNotice = String(message || ''); const host = $('cg-notice'); if (host) host.outerHTML = noticeHtml(); }
   // Le retour d'un geste immédiat, dit en toutes lettres à côté du bouton (jamais seulement en infobulle) : ✓ ce qui a été écrit, ou ✕ la raison exacte ; le bouton reste (« Réessayer »).
@@ -1017,7 +1037,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1039,6 +1059,7 @@
     else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
     else if (target.hasAttribute('data-cg-blocked')) resolveBlocked(target);
     else if (target.hasAttribute('data-cg-notice-close')) setNotice('');
+    else if (target.hasAttribute('data-cg-cutall')) restoreCutNames(target);
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);

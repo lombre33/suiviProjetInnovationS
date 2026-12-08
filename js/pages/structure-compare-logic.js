@@ -676,7 +676,30 @@
     const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
     out.programmes = programmes; out.extraProjects = extraProjects; out.extraProgrammes = extraProgrammes; out.counts = counts;
+    out.cutNames = cutNamesOf(ctx, allNodes || nodes);
     return out;
+  }
+
+  // Les acronymes que le widget a lui-même coupés (Antoine, 08/12/2026 : « le nom complet tronqué, c'était ton code qui a cassé des noms entiers ? ») : jusqu'au 08/12 l'import écrivait, pour un projet qu'il CRÉAIT,
+  // la partie du nom d'export avant « - » COUPÉE à 40 caractères dans Projets.Acronyme (jamais le titre complet `Projets.Projet`, resté entier). Tout projet de Grist (retrouvé ou non dans l'export) dont l'acronyme est
+  // le début de 40 caractères de la tête de son titre est listé avec le nom complet à rétablir : celui de l'export quand le dossier est retrouvé, sinon celui du titre de Grist.
+  // Rend [{ id, label, from, to, source: 'export' | 'titre' }] ; vide quand rien n'a été coupé.
+  function cutNamesOf(ctx, nodes) {
+    const IH = global.ImportHistoriqueLogic, out = [], seen = new Set();
+    const fromExport = new Map();
+    (nodes || []).forEach(node => { if (node.nameCut && node.project) fromExport.set(Number(node.project.id), node.nameCut.e); });
+    (ctx.projects || []).forEach(project => {
+      if (!project.acronyme || !project.name || !IH.isCutAcronyme(project.name, project.acronyme)) return;
+      const id = Number(project.id), fromExp = fromExport.has(id);
+      seen.add(id);
+      out.push({ id, label: project.label, from: project.acronyme, to: fromExp ? fromExport.get(id) : IH.defaultAcronyme(project.name), source: fromExp ? 'export' : 'titre' });
+    });
+    fromExport.forEach((to, id) => { // un dossier retrouvé dont le titre de Grist n'est pas celui de l'export : l'acronyme coupé se voit quand même
+      if (seen.has(id)) return;
+      const project = (ctx.projects || []).find(item => Number(item.id) === id);
+      if (project) out.push({ id, label: project.label, from: project.acronyme, to, source: 'export' });
+    });
+    return out.filter(item => item.to && item.to !== item.from).sort((a, b) => String(a.label).localeCompare(String(b.label), 'fr'));
   }
 
   // Rejoue un bouton de correctif sur les choix de l'import : `stores` = { decisions, edits (Maps de la page d'import), table }. Rien n'est écrit dans Grist ; faux quand le choix n'a pas pu se poser.

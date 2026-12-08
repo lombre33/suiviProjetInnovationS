@@ -306,6 +306,75 @@
       K().unloadPage();
     });
 
+    // --- 08/12 14:33 (Antoine : « le nom complet tronqué, c'était pas juste un bug d'affichage : ton code a cassé des noms entiers ? ») : l'import coupait l'acronyme des projets qu'il créait à 40 caractères. -------------
+    // Un seul bouton les rétablit tous, en un lot annulable ; seule la colonne Acronyme est écrite (le titre complet n'a jamais été coupé).
+    const CUT_NAMES = [
+      '2025_INSTITUT EVERING_Création de portraits de la recherche et de la formation sur le site',
+      '2024_LABORATOIRE ARCHIMEDE_Plateforme mutualisée de calcul pour les équipes de recherche',
+      '2026_ECOLE DOCTORALE SCIENCES_Accompagnement des doctorants vers les métiers de la recherche'
+    ];
+    const cutTables = () => {
+      const k = K(), L = window.ImportHistoriqueLogic, key = L.normalize(CUT_NAMES[0]);
+      return {
+        key,
+        tables: {
+          Projets: k.PROJETS().map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: L.legacyAcronyme(CUT_NAMES[0]), Projet: CUT_NAMES[0] }) : item)).concat([
+            k.proj(61, 'x', { Acronyme: L.legacyAcronyme(CUT_NAMES[1]), Projet: CUT_NAMES[1] }), k.proj(62, 'y', { Acronyme: L.legacyAcronyme(CUT_NAMES[2]), Projet: CUT_NAMES[2] })
+          ]),
+          Lignes_OPE: k.withAmounts(),
+          Import_Financements: k.ROWS().map(row => (row.Projet === 'Projet Alpha' ? Object.assign({}, row, { Projet: CUT_NAMES[0] }) : row))
+        }
+      };
+    };
+    const cutBar = () => root().querySelector('#cg-cutbar:not([hidden])');
+    it('« Rétablir tous les noms coupés (3) » : le bandeau compte les noms coupés (dossier retrouvé ou non), un clic les rétablit en un lot, le titre complet n\'est pas touché', async function () {
+      const { key, tables } = cutTables();
+      await open(tables, key);
+      assertTrue(!!cutBar(), 'le bandeau orange est là');
+      assertIncludes(K().norm(cutBar().textContent), '3 acronymes coupés', K().norm(cutBar().textContent));
+      const button = cutBar().querySelector('[data-cg-cutall]');
+      assertIncludes(K().norm(button.textContent), 'Rétablir tous les noms coupés (3)');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(button);
+      await waitFor(() => dataWrites(from).filter(call => call.table === 'Projets').length >= 3, 'les trois acronymes s\'écrivent', 8000);
+      await waitFor(() => /✓/.test(resText(key)), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = dataWrites(from).filter(call => call.table === 'Projets');
+      const byId = new Map(writes.map(call => [Number(call.id), call.fields]));
+      assertDeepEqual(Array.from(byId.keys()).sort((a, b) => a - b), [1, 61, 62], 'les trois projets : ' + JSON.stringify(writes).slice(0, 300));
+      CUT_NAMES.forEach((name, index) => assertDeepEqual(byId.get([1, 61, 62][index]), { Acronyme: name.split(/\s+-\s+/)[0].trim() }, `projet ${[1, 61, 62][index]} : l\'acronyme ENTIER, aucune autre colonne (le titre n\'est pas réécrit)`));
+      assertIncludes(resText(key), '3 noms rétablis', resText(key));
+      assertIncludes(resText(key), 'annulable', 'le message dit que le lot est annulable : ' + resText(key));
+      await waitFor(() => !cutBar(), 'le bandeau disparaît quand il n\'y a plus de nom coupé', 6000);
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture des noms coupés : « ✕ Noms non rétablis » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
+      const { key, tables } = cutTables();
+      await open(tables, key);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Acronyme en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /UpdateRecord/.test(action[0]) && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(cutBar().querySelector('[data-cg-cutall]'));
+        await waitFor(() => /✕/.test(resText(key)), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(dataWrites(from).filter(call => call.table === 'Projets').length, 0, 'rien n\'est écrit');
+      assertIncludes(resText(key), reason, 'la raison exacte : ' + resText(key));
+      assertIncludes(K().norm(cutBar().querySelector('[data-cg-cutall]').textContent), 'Réessayer');
+      K().unloadPage();
+    });
+
+    it('aucun nom coupé : pas de bandeau', async function () {
+      await open(fabLab({ titleSame: true }), KEY);
+      assertFalse(!!cutBar(), 'rien à rétablir : le bandeau n\'existe pas');
+      K().unloadPage();
+    });
+
     // --- Un écart de montant se règle d'un clic (Antoine, 08/12/2026 14:14 et 14:39 : « Chef de projet Alumni » et « Pilotage RH InnovationS », OPE partagée ×2 : « part de ce projet 0 € dans Grist, X € dans UB Invest »,
     // « Choix à faire » sans bouton). Règle générale : un écart de montant a une phrase claire ET des boutons qui agissent ; « Prendre UB Invest : X € » écrit la fiche du projet au bon rang (le rang de l'OPE, la masse
     // de la ligne : Personnel pour une ligne RH), tout de suite, et le dit.
