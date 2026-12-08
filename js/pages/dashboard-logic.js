@@ -29,7 +29,7 @@
  *    qu'InnovationS par défaut ; la puce « Idex » du bandeau ajoute les OPE Idex. Le calcul est fait OPE par OPE : un projet n'est listé que si une de ses OPE est comptée, ses
  *    montants sont la somme des OPE comptées, et « + Idex » (idexHidden) marque un projet dont une OPE Idex n'est pas comptée. Un projet dont toutes les OPE sont comptées garde ses totaux d'origine.
  *  - Dépenses détaillées par OPE puis par grande masse (26/11/2026) : ope.expenses (dépenses des lignes de l'OPE, une ligne OPE posée sur deux rangs ne compte qu'au premier) classées en
- *    Fonctionnement / Investissement / Personnel d'après Depenses_OPE.Nature_depense (« M10 », « M20 », « M30 » ou le libellé de la masse) ; le reste va dans « Autres ».
+ *    Fonctionnement / Investissement / Personnel d'après Depenses_OPE.Nature_depense (« FCT », « INV », « PRS », « M10 », « M20 », « M30 » ou le libellé de la masse) ; le reste va dans « Autres ».
  *  - Consommé CP d'une ligne OPE : Lignes_OPE.totalCPConsomme seule (l'import UB Invest y écrit le consommé CP ; la colonne Consomme_CP n'existera jamais, décision d'Antoine du 24/11).
  *
  * Choix de présentation : une dépense dont l'exercice sort de 2023-2026 n'est comptée nulle part (elle est signalée en bas de
@@ -131,16 +131,27 @@
   // Bailleur d'une OPE : vide ou InnovationS → 'inn', tout le reste (Idex, autre bailleur) → 'idx'.
   const bailleurClass = value => { const f = fold(value); return !f || f === 'innovations' ? 'inn' : 'idx'; };
   const bailleurLabel = value => text(value) || 'InnovationS';
-  // Grande masse d'une dépense FD02 d'après Nature_depense : « M10 »/« M20 »/« M30 » (avec ou sans suite) ou le libellé de la masse ; '' = non classée.
+  // Grande masse d'une dépense FD02 d'après Nature_depense (colonne « Nature Dépenses » du fichier BO, vérifiée par Antoine le 08/12/2026) :
+  //  - les CODES du fichier : FCT = fonctionnement, INV = investissement, PRS = personnel (casse, accents, espaces sans importance ; une suite après le code est permise : « FCT - Fonctionnement ») ;
+  //  - « M10 »/« M20 »/« M30 » (avec ou sans suite) ou le libellé de la masse ; '' = non classée.
+  // La masse n'est JAMAIS stockée à la place de la nature : elle se lit à l'affichage, donc les lignes déjà importées sont classées sans réimport.
   const MASSE_LABELS = { M10_Fonctionnement: 'Fonctionnement', M20_Investissement: 'Investissement', M30_Personnel: 'Personnel' };
+  const MASSE_CODES = { fct: 'M10_Fonctionnement', inv: 'M20_Investissement', prs: 'M30_Personnel' };
   function masseOf(nature) {
     const f = fold(nature).replace(/\s+/g, '');
     if (!f) return '';
+    const code = /^(fct|inv|prs)(?![a-z])/.exec(f);
+    if (code) return MASSE_CODES[code[1]];
     if (/^m?10(?!\d)/.test(f) || f.includes('fonctionnement')) return 'M10_Fonctionnement';
     if (/^m?20(?!\d)/.test(f) || f.includes('investissement')) return 'M20_Investissement';
     if (/^m?30(?!\d)/.test(f) || f.includes('personnel')) return 'M30_Personnel';
     return '';
   }
+  // Masse choisie à la main dans l'import BO quand la nature n'est pas reconnue : colonne `Masse` de Depenses_OPE (« M10_Fonctionnement »…), que l'import du fichier n'écrase jamais.
+  const MASSE_CHOICE_COLUMN = 'Masse';
+  const chosenMasse = value => { const v = text(value); return MASSES.includes(v) ? v : ''; };
+  // La masse d'une ligne de Depenses_OPE : celle que dit sa nature d'abord (le fichier fait foi), sinon celle qui a été choisie ; '' = à régler.
+  const masseOfLine = row => masseOf(row && row.Nature_depense) || chosenMasse(row && row[MASSE_CHOICE_COLUMN]);
   const yearLabel = year => (year === NO_YEAR ? NO_YEAR_LABEL : String(year));
   // Consommé CP d'une ligne OPE : totalCPConsomme (l'import UB Invest y écrit le consommé CP, il n'y a pas de colonne Consomme_CP).
   const lineCP = line => num(line.totalCPConsomme);
@@ -514,7 +525,7 @@
         nature: text(row.Nature_depense), destination: text(row.Destination), destinationLibelle: text(row.Libelle_destination),
         ej: text(row.Num_EJ), typeObjet: text(row.Type_objet), libelle: text(row.Libelle_objet),
         date: isoDate(row.Date_creation), fournisseur: text(row.Fournisseur), etat: text(row.Etat),
-        AE: num(row.AE_consomme), CP: num(row.CP_consomme), domaine: text(row.Domaine), masse: masseOf(row.Nature_depense)
+        AE: num(row.AE_consomme), CP: num(row.CP_consomme), domaine: text(row.Domaine), masse: masseOfLine(row)
       };
       const owner = opeOwner.get(opeKey(row.Code_operation));
       if (owner) { // détail par code opération, tous exercices (sert à la pastille « écart »)
@@ -910,7 +921,7 @@
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, reconcileAttribue, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, MASSE_LABELS,
+    eur, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, financeurSplit, financeursOfOpe, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);

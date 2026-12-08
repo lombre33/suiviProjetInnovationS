@@ -203,11 +203,13 @@
     return tableOf(tables, 'Projets').filter(project => project && mayCarry(project)).map(project => ({ project, state: forProject(project, tables) })).filter(item => item.state && item.state.opes.some(ope => ope.ligneIds.includes(id)));
   }
 
-  // Les établissements (ou, à défaut, la structure) vers lesquels la ligne OPE est reversée : [{ id, table, name, source, percent? }], [] quand rien ne le dit.
+  // Les établissements (ou, à défaut, la structure) vers lesquels la ligne OPE est reversée : [{ id, table, name, source, percent? }], [] quand la ligne ne le dit pas.
+  // La réponse vient de LA LIGNE seule (Antoine, 08/12/2026 : « faut aller chercher sur la table OPE, pas Projet ici ») : jamais des partenaires de la convention du projet, qui sont ceux de
+  // TOUTES ses OPE (un projet à deux OPE et deux partenaires affichait « BSA, Sciences Po » sur chacune). Une ligne sans partenaire inscrit n'a pas de destinataire : la page le dit
+  // (« Partenaire non affecté ») et propose l'affectation, elle ne devine pas.
   //  1. source « affecte » : les Établissements inscrits sur la ligne elle-même (`Reverse_a_partenaire`, `_2`), posés depuis la modale projet ;
-  //  2. source « convention » : un projet à une seule OPE qui a une convention ; tous les partenaires de sa convention en relèvent ;
-  //  3. à défaut, source « reverse_a » : `Lignes_OPE.Reverse_a` (une Structure, écrite par l'import UB Invest).
-  // `percent` (part du total de l'OPE reversée à cet établissement) n'est donné que pour 1 ou 2 et quand un seul projet porte la ligne.
+  //  2. à défaut, source « reverse_a » : `Lignes_OPE.Reverse_a` (une Structure, écrite par l'import UB Invest, aussi une colonne de la ligne).
+  // `percent` (part du total de l'OPE reversée à cet établissement) n'est donné que pour 1 et quand un seul projet porte la ligne.
   // `ligne` : un identifiant de Lignes_OPE ou la ligne ; `tables` (facultatif) : { Projets, Lignes_OPE, Etablissements, Structures } à lire à la place de l'état du widget.
   function targetsOf(ligne, tables) {
     const id = Number(ligne && typeof ligne === 'object' ? ligne.id : ligne);
@@ -215,9 +217,11 @@
     const line = (ligne && typeof ligne === 'object' && Object.prototype.hasOwnProperty.call(ligne, 'N_OPE')) ? ligne : tableOf(tables, LINE_TABLE).find(row => Number(row.id) === id);
     const etabs = new Map(tableOf(tables, PARTNER_TABLE).map(row => [Number(row.id), row]));
     const nameOf = partner => labelOf(etabs.get(partner), ['Acronyme', 'Nom_complet']) || `#${partner}`;
-    const carriers = carriersOf(id, tables);
+    // Les porteurs ne servent qu'au % d'un partenaire inscrit : une ligne sans partenaire ne les cherche pas.
+    let carriers = null;
     // La part de l'OPE reversée à `partner` (montant et total), seulement quand un seul projet porte la ligne.
     const shareOf = partner => {
+      if (!carriers) carriers = carriersOf(id, tables);
       if (carriers.length !== 1) return null;
       let amount = 0, total = 0, found = false;
       carriers[0].state.opes.filter(ope => ope.ligneIds.includes(id)).forEach(ope => {
@@ -229,12 +233,6 @@
     const stored = read(line);
     if (stored.length) {
       return stored.map(partner => { const percent = shareOf(partner), out = { id: partner, table: PARTNER_TABLE, name: nameOf(partner), source: 'affecte' }; if (percent != null) out.percent = percent; return out; });
-    }
-    const single = carriers.filter(item => item.state.single);
-    if (single.length) {
-      const seen = new Map();
-      single.forEach(({ state }) => state.rows.forEach(row => row.items.forEach(item => { if (!seen.has(item.id)) seen.set(item.id, { id: item.id, table: PARTNER_TABLE, name: nameOf(item.id), source: 'convention' }); })));
-      return Array.from(seen.values()).map(out => { const percent = shareOf(out.id); if (percent != null) out.percent = percent; return out; });
     }
     const reverse = line && opes().refIds(line.Reverse_a)[0];
     if (reverse) {
