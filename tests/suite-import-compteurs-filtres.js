@@ -37,6 +37,7 @@
   const lignes = () => SPEC.map((spec, i) => ({ id: i + 1, N_OPE: 'OPE-' + (i + 1), installe_chez: 1, Type_ligne_OPE: 'Projet' }));
 
   async function setup() {
+    window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // ces tests lisent tous les projets ; le financeur du sous-header se choisit dans le test
     try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ }
     window.__mockSetTable('Import_Financements', columnar(journal()));
     window.__mockSetTable('Projets', columnar(projets()));
@@ -45,11 +46,13 @@
     P().resetState();
     await P().open();
   }
-  const clean = () => { try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
+  const clean = () => { try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ } window.DashboardPage.setBailleurs('inn'); P().resetState(); };
   const withClean = body => async function () { try { await body(); } finally { clean(); } };
   const count = f => { const chip = document.querySelector(`[data-ih-filter="${f}"] .kanban-count`); return chip ? Number(chip.textContent) : null; };
   const names = () => Array.from(document.querySelectorAll('tr[data-ih-entry]')).map(tr => tr.querySelector('td.s2 .v').textContent.trim());
-  const filterBy = value => { P().state.bailleurFilter = value; P().render(); };
+  // Le financeur est celui du sous-header (js/core/subnav.js ; 08/12/2026) : un nom d'export InnovationS = « InnovationS », tout autre = « Idex » ; '' = « Les deux ».
+  const setFin = name => window.DashboardPage.setBailleurs(!name ? 'both' : (name === 'InnovationS' ? 'inn' : 'idex'));
+  const filterBy = value => { setFin(value); P().render(); };
 
   describe('Import — les nombres des puces suivent les filtres d\'affichage', function () {
     it('sans filtre : les puces donnent le compte du pied de page (3 modifications, 3 à écrire)', withClean(async function () {
@@ -67,7 +70,7 @@
       click(document.querySelector('[data-ih-filter="mod"]'));
       assertDeepEqual(names(), ['Projet Gamma'], 'la liste montre ce que la puce annonce');
       assertIncludes(document.querySelector('.ih-tally').textContent, '3 à écrire', 'le pied de page ne dépend pas de l\'affichage');
-      assertIncludes(document.querySelector('[data-ih-filter="mod"]').getAttribute('title'), '2 projets masqués par : financeur « Région Test »');
+      assertIncludes(document.querySelector('[data-ih-filter="mod"]').getAttribute('title'), '2 projets masqués par : financeur « Idex »');
       filterBy('InnovationS');
       assertEqual(count('mod'), 2); assertDeepEqual(names().sort(), ['Projet Alpha', 'Projet Beta']);
     }));
@@ -80,9 +83,9 @@
       assertEqual(count('mod'), 0, 'la puce dit 0 : rien ne correspond');
       assertEqual(names().length, 0);
       const empty = document.querySelector('.ih-empty');
-      assertIncludes(empty.textContent, 'Masqués par : financeur « Région Test », recherche « Alpha »');
+      assertIncludes(empty.textContent, 'Masqués par : financeur « Idex », recherche « Alpha »');
       click(empty.querySelector('[data-ih-clear-filters]'));
-      assertEqual(P().state.bailleurFilter, ''); assertEqual(P().state.search, '');
+      assertEqual(window.DashboardPage.bailleurMode(), 'both'); assertEqual(P().state.search, '');
       assertDeepEqual(names().sort(), ['Projet Alpha', 'Projet Beta', 'Projet Gamma']);
       assertEqual(count('mod'), 3, 'les nombres reviennent');
       assertEqual(localStorage.getItem(FIN_KEY), null, 'le filtre financeur n\'est plus retenu');
@@ -148,6 +151,7 @@
     // Avec un projet à rattacher : deux postes sans parent portent la même OPE que le projet de l'export.
     const aRattacher = () => [proj(1, FAB), proj(3, 'Poste technicien 1'), proj(4, 'Poste technicien 2')];
     async function open(projetsRows) {
+      window.SubNav.wire(); window.DashboardPage.setBailleurs('both');
       try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ }
       window.__mockSetTable('Import_Financements', columnar(journalFab()));
       window.__mockSetTable('Projets', columnar(projetsRows));
@@ -162,7 +166,7 @@
     it('puce Rattachements : seules des lignes « Sans dossier » existent, le tableau est vide et le dit, sans accuser le filtre financeur', withClean(async function () {
       await open(sansDossier());
       assertEqual(P().state.table.rows.filter(row => row.rattach && (row.rattach.pending || row.rattach.todo || row.rattach.toAttach)).length, 0, 'aucun projet à rattacher');
-      P().state.bailleurFilter = 'InnovationS'; gotoChip('rat');
+      setFin('InnovationS'); gotoChip('rat');
       assertEqual(document.querySelector('[data-ih-filter="rat"] .kanban-count').textContent, '2', 'la puce compte les 2 lignes « Sans dossier »');
       const text = emptyText();
       assertTrue(!/Masqués par/.test(text), 'le filtre financeur ne cache rien : pas de « Masqués par »');
@@ -182,11 +186,11 @@
     it('un projet à rattacher caché par le filtre financeur : là, « Masqués par » est vrai et le bouton efface le filtre', withClean(async function () {
       await open(aRattacher());
       assertEqual(P().state.table.rows[0].rattach.pending, 2, 'deux postes à rattacher');
-      P().state.bailleurFilter = 'Région Test'; gotoChip('rat');
+      setFin('Région Test'); gotoChip('rat');
       const text = emptyText();
-      assertIncludes(text, 'Masqués par : financeur « Région Test »');
+      assertIncludes(text, 'Masqués par : financeur « Idex »');
       click(document.querySelector('[data-ih-clear-filters]'));
-      assertEqual(P().state.bailleurFilter, '');
+      assertEqual(window.DashboardPage.bailleurMode(), 'both', 'le financeur est levé avec les autres filtres');
       assertEqual(document.querySelectorAll('tr[data-ih-entry]').length, 1, 'le projet à rattacher revient');
     }));
 
@@ -194,7 +198,7 @@
       await open(sansDossier());
       gotoChip('skip');
       assertEqual(emptyText(), 'Aucun projet ne correspond à ce filtre.');
-      P().state.bailleurFilter = 'InnovationS'; P().render();
+      setFin('InnovationS'); P().render();
       const text = emptyText();
       assertTrue(!/Masqués par/.test(text), 'aucun projet écarté, filtre ou non');
       assertIncludes(text, 'Aucun projet dans cette catégorie');

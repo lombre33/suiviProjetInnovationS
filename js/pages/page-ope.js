@@ -13,7 +13,7 @@
  *
  * Maquette validée par Antoine (07/12/2026 13:04, « prends de la largeur, et du scroll [horizontal] si besoin ») :
  *  - Programme : colonne triable (clic sur l'en-tête) et filtrable (entonnoir), le ou les programmes des projets qui portent la ligne ;
- *  - Financeur : la même bascule que le Dashboard et le contrôle de gestion (InnovationS / Idex / Les deux, `DashboardPage.bailleurMode()` / `setBailleurs()`, retenue avec eux) dans la barre ;
+ *  - Financeur : le filtre du sous-header (InnovationS / Idex / Les deux, `DashboardPage.bailleurMode()`, js/core/subnav.js ; 08/12 : plus de bascule dans la barre de la page) ;
  *  - « Reversé à » : sous « Pourquoi », les établissements d'une ligne de reversement, lus UNIQUEMENT par `OpeReversement.targetsOf` (une Structure ouvre sa fiche, un établissement n'en a pas) ;
  *  - « % consommé » : règle du Dashboard (`DashboardLogic.pctText`, jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), un clic montre CP / AE / disponible ;
  *  - suppression d'une ligne OPE (vraie suppression, tout passe par `DeletionHistory` : historique commun, « Annuler » / Ctrl+Z la remet avec ses références) : poubelle sur chaque ligne,
@@ -32,8 +32,7 @@
   const PREFS_COLUMNS = [{ id: 'Ope_filtre', type: 'Text' }, { id: 'Ope_recherche', type: 'Text' }, { id: 'Ope_programme_tri', type: 'Text' }, { id: 'Ope_programmes_masques', type: 'Text' }];
   const FILTERS = ['todo', 'RH', 'Projet', 'Reversement', 'all'];
   const FILTER_LABELS = { todo: 'À typer', RH: 'RH', Projet: 'Projet', Reversement: 'Reversement', all: 'Toutes' };
-  const FIN_LABELS = [['inn', 'InnovationS'], ['idex', 'Idex'], ['both', 'Les deux']];
-  const HELP = [['Reversement', '« Reversé à » rempli, ou convention cochée'], ['RH', 'Ingénierie, ou 3 projets et plus. Dépenses ou libellé de personnel : à confirmer'], ['Projet', 'Un seul projet, sans indice de personnel'], ['À choisir', '2 projets, ou des signaux qui se contredisent'], ['Reversé à', 'Les établissements de la ligne ; un clic sur une structure ouvre sa fiche']];
+    const HELP = [['Reversement', '« Reversé à » rempli, ou convention cochée'], ['RH', 'Ingénierie, ou 3 projets et plus. Dépenses ou libellé de personnel : à confirmer'], ['Projet', 'Un seul projet, sans indice de personnel'], ['À choisir', '2 projets, ou des signaux qui se contredisent'], ['Reversé à', 'Les établissements de la ligne ; un clic sur une structure ouvre sa fiche']];
   const NO_PROGRAMME = 'Sans programme';
   const PATH = { bin: 'M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14', trash: 'M3 6h18 M8 6V4h8v2 M6 6l1 14h10l1-14 M10 11v6 M14 11v6', funnel: 'M3 5h18l-7 8v6l-4 2v-8z', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6' };
 
@@ -72,7 +71,7 @@
   const rowOf = id => (state.model ? state.model.rows.find(row => row.id === Number(id)) : null) || null;
   const proposed = row => (!row.type && row.guess ? row.guess : '');
   const isChecked = row => (state.emptyMode ? state.delSel.has(row.id) : !!proposed(row) && (state.sel.has(row.id) ? state.sel.get(row.id) : row.sure));
-  // Le financeur choisi est celui du Dashboard (même bascule, retenue avec lui) ; une ligne sans bailleur noté est InnovationS (règle du Dashboard).
+  // Le financeur choisi est celui du sous-header (js/core/subnav.js ; le même que le Dashboard, retenu avec lui) ; une ligne sans bailleur noté est InnovationS (règle du Dashboard).
   const finMode = () => (global.DashboardPage && DashboardPage.bailleurMode ? DashboardPage.bailleurMode() : 'inn');
   const finOk = row => { const mode = finMode(); return mode === 'both' || row.financeur === (mode === 'idex' ? 'idx' : 'inn'); };
   const liveRows = () => (state.model ? state.model.rows.filter(finOk) : []);
@@ -149,8 +148,7 @@
     const types = tabsHtml(FILTERS.map(key => [key, FILTER_LABELS[key], counts[key], key === 'todo' && counts.todo > 0]), 'data-opg-filter', state.emptyMode ? '' : state.filter, 'Type');
     const empty = emptyCount || state.emptyMode
       ? `<button type="button" class="opg-chip${state.emptyMode ? ' is-on' : ''}" data-opg-empty aria-pressed="${state.emptyMode}" title="Les lignes sans N° OPE ni montant, comme celles que crée la fenêtre de création de projet">${icon(PATH.bin, 14)}Lignes vides <b>${emptyCount}</b></button>` : '';
-    const fin = tabsHtml(FIN_LABELS.map(([key, name]) => [key, name]), 'data-opg-fin', finMode(), 'Financeur', 'Financeur : le même choix que le Dashboard et le contrôle de gestion');
-    return `<div class="project-filters opg-band" role="search" aria-label="Filtres des OPE"><label class="filter-search"><span class="visually-hidden">Recherche</span><input id="opg-search" type="search" placeholder="N° OPE, projet…" autocomplete="off" value="${esc(state.search)}"></label>${types}${empty}<span class="opg-sp"></span>${fin}</div>`;
+    return `<div class="project-filters opg-band" role="search" aria-label="Filtres des OPE"><label class="filter-search"><span class="visually-hidden">Recherche</span><input id="opg-search" type="search" placeholder="N° OPE, projet…" autocomplete="off" value="${esc(state.search)}"></label>${types}${empty}</div>`;
   }
   // Une barre du bas (comme « Écrire » dans l'import) : « Valider N cochées » pour les types, « Supprimer N lignes vides » dans le filtre des lignes vides ; rien tant qu'il n'y a rien à faire.
   function barHtml() {
@@ -522,7 +520,6 @@
     let target;
     if ((target = hit('[data-opg-filter]'))) { state.filter = target.getAttribute('data-opg-filter'); state.emptyMode = false; state.ask = null; saveSoon(); render(); }
     else if (hit('[data-opg-empty]')) { state.emptyMode = !state.emptyMode; state.ask = null; render(); }
-    else if ((target = hit('[data-opg-fin]'))) { if (global.DashboardPage && DashboardPage.setBailleurs) DashboardPage.setBailleurs(target.getAttribute('data-opg-fin')); render(); }
     else if (hit('[data-opg-sort]')) { state.progSort = state.progSort === '' ? 'asc' : state.progSort === 'asc' ? 'desc' : ''; saveSoon(); render(); }
     else if ((target = hit('[data-opg-prog-pop]'))) { if (state.progPop) closePops(); else openPop('prog', target); render(); }
     else if (hit('[data-opg-prog-all]')) { state.progOff = []; saveSoon(); render(); }
@@ -591,5 +588,5 @@
   global.addEventListener('project-created', () => setTimeout(refreshIfShown, 900));
   global.addEventListener('tables-refreshed', refreshIfShown);
 
-  global.OpePage = { open, load, render, state: () => state, resetState, undo };
+  global.OpePage = { open, load, render, state: () => state, resetState, undo, onFinanceurChanged: () => render() };
 })(window);

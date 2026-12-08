@@ -232,7 +232,6 @@
   .db-hamt { display:none; }
   .db-exp { padding-left:14px; }
 }
-.db-bailleurs[hidden] { display:none; }
 
 /* Regroupement axe › action, réattributions sous leur projet (26/11/2026) */
 .db-colhead .db-lhs { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; text-transform:none; letter-spacing:0; }

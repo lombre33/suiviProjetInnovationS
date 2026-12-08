@@ -165,22 +165,20 @@
     });
   });
 
-  describe('Plan d\'engagement — financeur fixé sur InnovationS', function () {
-    it('la bascule montre InnovationS allumé ; Idex et « Les deux » ne répondent pas, avec la raison au survol ; une bulle « ? » l\'explique', async function () {
+  describe('Plan d\'engagement — financeur : celui du sous-header, le texte vaut pour InnovationS', function () {
+    it('plus de bascule propre à la page (le sous-header porte le financeur) ; la carte dit « InnovationS seulement » avec une bulle « ? » qui l\'explique, sur le plan comme sur RH', async function () {
       await openPlan();
-      const group = root('plan-root').querySelector('.fnp-fin');
-      const buttons = Array.from(group.querySelectorAll('[data-fnp-fin]'));
-      assertDeepEqual(buttons.map(button => button.textContent.trim()), ['InnovationS', 'Idex', 'Les deux']);
-      assertDeepEqual(buttons.map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false']);
-      assertDeepEqual(buttons.map(button => button.getAttribute('aria-disabled')), [null, 'true', 'true']);
-      assertIncludes(buttons[1].title, 'InnovationS'); assertIncludes(buttons[2].title, 'InnovationS');
-      const bubble = group.nextElementSibling;
+      assertEqual(root('plan-root').querySelector('[data-fnp-fin], .fnp-fin'), null, 'aucune bascule de financeur dans la page');
+      const note = root('plan-root').querySelector('[data-fnp-fin-note]');
+      assertTrue(!!note, 'la pastille dit pour qui vaut ce texte'); assertEqual(note.textContent.trim(), 'InnovationS seulement');
+      const bubble = note.nextElementSibling;
       assertTrue(bubble && bubble.classList.contains('help-icon'), 'bulle « ? »');
-      assertIncludes(bubble.dataset.helpText, 'fixé'); assertIncludes(bubble.dataset.helpText, 'Dashboard');
-      buttons[1].click(); buttons[2].click();
-      assertDeepEqual(Array.from(root('plan-root').querySelectorAll('[data-fnp-fin]')).map(button => button.getAttribute('aria-pressed')), ['true', 'false', 'false'], 'un clic ne change rien');
+      assertIncludes(bubble.dataset.helpText, 'InnovationS'); assertIncludes(bubble.dataset.helpText, 'financeur');
       assertEqual(PLAN().financeur(), 'inn');
       assertEqual(calls().length, 0, 'et n\'écrit rien');
+      close();
+      await openRh();
+      assertTrue(!!root('rh-root').querySelector('[data-fnp-fin-note]'), 'RH : même pastille');
       close();
     });
 

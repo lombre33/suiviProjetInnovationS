@@ -343,7 +343,7 @@
       const page = window.ImportHistoriquePage, original = page.open;
       page.open = async function () {
         await original.apply(this, arguments);
-        page.state.filter = 'same'; page.state.search = 'zzz-introuvable'; page.state.bailleurFilter = 'Quelqu\'un'; page.state.colHide = { name: new Set(['projet alpha']) };
+        page.state.filter = 'same'; page.state.search = 'zzz-introuvable'; window.DashboardPage.setBailleurs('idex'); page.state.colHide = { name: new Set(['projet alpha']) };
         page.render();
       };
       try {
@@ -353,10 +353,10 @@
           await waitFor(() => !!importRow('projet alpha') && seen.length > 0, 'le projet est retrouvé malgré les filtres');
           assertEqual(page.state.filter, 'all');
           assertEqual(page.state.search, '');
-          assertEqual(page.state.bailleurFilter, '');
+          assertEqual(window.DashboardPage.bailleurMode(), 'both', 'le financeur du sous-header qui masquait la ligne est levé aussi');
           assertDeepEqual(page.state.colHide, {});
         });
-      } finally { page.open = original; closeImport(); unloadPage(); }
+      } finally { page.open = original; window.DashboardPage.setBailleurs('inn'); closeImport(); unloadPage(); }
     });
 
     it('un bouton « dans l\'import » sans ancre (ou un export illisible) ouvre simplement l\'import, sans erreur', async function () {

@@ -58,6 +58,11 @@ button,input,select,textarea { font:inherit; }
 .subnav-btn:hover { color:var(--text); }
 .subnav-btn.is-active { background:var(--surface); color:var(--accent); box-shadow:var(--shadow-card); }
 .subnav-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+/* Financeur (08/12/2026, Antoine : « UN filtre par financeur, dans le sous-header, sur toutes les vues Finance ») : InnovationS / Idex / Les deux, le même choix que DashboardPage.bailleurMode(), à droite de la bande (aucune ligne de plus). */
+.subnav-fin { display:flex; align-items:center; gap:2px; height:28px; margin-left:auto; padding:2px; border-radius:999px; background:var(--surface-sunken); flex:none; }
+.subnav-fin-lbl { font-size:12px; font-weight:700; color:var(--text-muted); padding:0 4px 0 10px; }
+.subnav-fin .subnav-btn { padding:0 10px; }
+.subnav-fin .subnav-btn.is-active { background:var(--accent); color:#fff; box-shadow:none; }
 body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /* l'en-tête et la bande ne font qu'un bloc blanc */
 
 /* Type d'une ligne OPE (js/core/ope-type.js, 07/12/2026) : pictogramme à gauche du N° OPE ; sans type, rien. Un signe par type, jamais seul (bulle au survol + nom pour les lecteurs d'écran). */

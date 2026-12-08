@@ -265,7 +265,7 @@
       } finally { restore(); }
     });
 
-    it('mise en page : la barre du contrôle (entrées + Vue + Financeur + recherche) tient sur UNE ligne (feuilles du widget, 1 200 px) ; sans financeur (vue Structure) aussi', async function () {
+    it('mise en page : la barre du contrôle (entrées + Vue + Financeur du sous-header + recherche) tient sur UNE ligne (feuilles du widget, 1 100 px), sur les deux vues (Montants ET Structure : le financeur y est aussi)', async function () {
       const restore = snapshot();
       try {
         await visibly(async () => {
@@ -274,11 +274,13 @@
           const top = byId('cg-root').querySelector('.cg-top'), box = top.getBoundingClientRect();
           assertTrue(box.height <= 70, 'une seule ligne de contrôles : ' + box.height + ' px (deux lignes feraient ~100 px)');
           assertTrue(top.querySelector('.subnav-tabs').getBoundingClientRect().height === top.querySelector('.cg-seg').getBoundingClientRect().height, 'mêmes hauteurs que les bascules');
+          assertEqual(top.querySelector('.subnav-fin').getBoundingClientRect().height, top.querySelector('.cg-seg').getBoundingClientRect().height, 'le financeur a la hauteur des autres bascules');
           assertEqual(top.querySelector('.cg-seg-lbl'), null, 'plus de mots « Vue » / « Financeur » (la place sert aux entrées ; ils restent en nom accessible et au survol)');
           assertTrue(!!top.querySelector('[aria-label="Vue"]') && !!top.querySelector('[aria-label="Financeur"]'), 'groupes toujours nommés');
           click(top.querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
+          assertEqual(byId('cg-root').querySelectorAll('.cg-top [data-subnav-fin]').length, 3, 'vue Structure : le financeur est là aussi (il s\'y applique)');
           // La largeur de travail d'Antoine (capture à 1 100 px, guide d'interface) : avec la 4e entrée « OPE », la recherche passait à la ligne (102 px) ; elle doit tenir, entrées comprises.
           // Largeur de la barre = celle qu'elle a dans une fenêtre de 1 100 px (1 052 px : la fenêtre moins les marges de la page), quelle que soit la mise en page du squelette de test.
           byId('app-dom').style.width = '1100px';
@@ -286,7 +288,7 @@
           byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
           assertTrue(Math.abs(barWidth() - 1052) < 1.5, 'barre réglée à 1 052 px : ' + barWidth());
           click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
-          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-subnav-fin]'), 'vue Montants');
           const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
           assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
           assertTrue(search.width >= 110, 'et la recherche reste utilisable (' + Math.round(search.width) + ' px)');

@@ -803,9 +803,20 @@
     return { item: null, exact: false, suggestion: best && bestScore >= MIN_LABEL_SIMILARITY ? best : null };
   }
 
-  function defaultAcronyme(name) {
-    const head = text(name).split(/\s+-\s+/)[0].trim() || text(name);
+  // L'acronyme d'un projet créé par l'import : la partie du nom de l'export avant « - » (« GAMMA - Projet Gamma » → « GAMMA »), JAMAIS raccourcie ensuite (Antoine, 08/12/2026 : « le nom Grist
+  // « 2025_INSTITUT EVERING_Création de portra » a été tronqué par le widget lui-même »). Avant, l'import COUPAIT en plus cette partie à 40 caractères : tout nom d'export plus long entrait dans Grist
+  // mutilé, puis le contrôle de gestion le disait « différent ». Aucun nom (titre complet, acronyme, structure, programme…) n'est raccourci à l'écriture : `tests/suite-import-noms-jamais-tronques.js` le garde.
+  const acronymeHead = name => text(name).split(/\s+-\s+/)[0].trim() || text(name);
+  function defaultAcronyme(name) { return acronymeHead(name); }
+  // Ce que l'import écrivait AVANT la correction (partie avant « - », coupée à 40 caractères) : sert seulement à reconnaître, dans Grist, un acronyme que le widget a lui-même raccourci.
+  function legacyAcronyme(name) {
+    const head = acronymeHead(name);
     return head.length > 40 ? head.slice(0, 40).trim() : head;
+  }
+  // Vrai quand `value` (un acronyme de Grist) est l'ancien acronyme COUPÉ de ce nom d'export : la partie avant « - » faisait plus de 40 caractères et `value` n'en est que le début.
+  function isCutAcronyme(name, value) {
+    const head = acronymeHead(name);
+    return head.length > 40 && normalize(legacyAcronyme(name)) === normalize(value) && normalize(head) !== normalize(value);
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -2232,7 +2243,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

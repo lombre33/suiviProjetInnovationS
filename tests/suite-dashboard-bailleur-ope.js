@@ -183,6 +183,7 @@
     return out;
   };
   async function load(extraDepenses) {
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
     window.__mockSetTable('Projets', columnar(PROJETS));
     window.__mockSetTable('Programmes', columnar(PROGRAMMES));
     window.__mockSetTable('Lignes_OPE', columnar(LIGNES));
@@ -203,7 +204,9 @@
   function unload() { view().classList.add('hidden'); P().resetState(); P().resetPrefsRow(); }
   const prow = acr => Array.from(list().querySelectorAll('.db-prow')).find(row => row.querySelector('.db-acr').textContent === acr);
   const listed = () => Array.from(list().querySelectorAll('.db-prow .db-acr')).map(b => b.textContent).sort();
-  const chip = which => view().querySelector(`[data-db-bailleur="${which}"]`);
+  // Le financeur est celui du sous-header (js/core/subnav.js, 08/12/2026) : InnovationS / Idex / Les deux ; plus de puces dans le bandeau du Dashboard.
+  const chip = which => document.querySelector(`#subnav [data-subnav-fin="${which}"]`);
+  const fin = which => click(chip(which));
   const openProject = acr => click(prow(acr).querySelector('[data-db-exp]'));
   const orow = key => list().querySelector(`[data-db-orow="${key}"]`);
   const panel = key => list().querySelector(`[data-db-opepanel="${key}"]`);
@@ -211,11 +214,13 @@
   const rowsOf = el => Array.from(el.querySelectorAll('tbody tr')).map(tr => tr.cells[1].textContent);
 
   describe('Dashboard — page : bailleur et détail par OPE', function () {
-    it('à l\'ouverture seule la puce InnovationS est allumée ; Idex est proposé ; les projets tout Idex sont masqués', async function () {
+    it('à l\'ouverture seul InnovationS est allumé dans le sous-header ; Idex et « Les deux » sont proposés ; les projets tout Idex sont masqués ; plus de puces dans le bandeau du Dashboard', async function () {
       await load();
       assertEqual(chip('inn').getAttribute('aria-pressed'), 'true');
-      assertEqual(chip('idx').getAttribute('aria-pressed'), 'false');
-      assertEqual(byId('db-bailleurs').hidden, false);
+      assertEqual(chip('idex').getAttribute('aria-pressed'), 'false');
+      assertEqual(chip('both').getAttribute('aria-pressed'), 'false');
+      assertEqual(byId('db-bailleurs'), null, 'le Dashboard n\'a plus ses propres puces de financeur');
+      assertEqual(view().querySelector('[data-db-bailleur]'), null);
       assertDeepEqual(listed(), ['DUO', 'INNO', 'MIXTE']);
       unload();
     });
@@ -229,16 +234,17 @@
       unload();
     });
 
-    it('allumer Idex ajoute les projets Idex, retire la mention « + Idex » ; éteindre InnovationS laisse Idex seul ; jamais aucune puce', async function () {
+    it('« Les deux » ajoute les projets Idex et retire la mention « + Idex » ; « Idex » seul laisse les projets Idex ; un choix est toujours allumé', async function () {
       await load();
-      click(chip('idx'));
+      fin('both');
       assertDeepEqual(listed(), ['ANR', 'DUO', 'IDEXONLY', 'INNO', 'MIXTE']);
       assertEqual(prow('MIXTE').querySelectorAll('.db-idex').length, 0, 'plus rien d\'exclu');
-      click(chip('inn'));
+      fin('idex');
       assertDeepEqual(listed(), ['ANR', 'IDEXONLY', 'MIXTE']);
       assertEqual(norm(prow('MIXTE').querySelector('.db-idex').textContent), '+ InnovationS', 'la part InnovationS n\'est pas comptée');
-      click(chip('idx'));
-      assertEqual(chip('idx').getAttribute('aria-pressed'), 'true', 'la dernière puce ne s\'éteint pas');
+      fin('idex');
+      assertEqual(chip('idex').getAttribute('aria-pressed'), 'true', 'un second clic ne l\'éteint pas');
+      assertEqual(document.querySelectorAll('#subnav [data-subnav-fin][aria-pressed="true"]').length, 1, 'un seul choix allumé');
       unload();
     });
 
@@ -247,17 +253,16 @@
       await window.loadKanbanUserPreferences();
       await window.loadDashboardUserPreferences();
       window.__TEST_CALLS__.length = 0;
-      click(chip('idx'));
+      fin('both');
       await P().savePreferences();
       const update = window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Preferences_Widget').slice(-1)[0];
       assertEqual(update.fields.Dash_bailleurs, 'les-deux');
-      click(chip('inn'));
+      fin('idex');
       await P().savePreferences();
       assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Preferences_Widget').slice(-1)[0].fields.Dash_bailleurs, 'idex');
-      click(chip('idx')); // impossible : seule puce restante
-      click(chip('inn'));
+      fin('inn');
       await P().savePreferences();
-      assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Preferences_Widget').slice(-1)[0].fields.Dash_bailleurs, 'les-deux');
+      assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Preferences_Widget').slice(-1)[0].fields.Dash_bailleurs, '', 'InnovationS = valeur par défaut, rien de retenu');
       unload();
     });
 
@@ -308,7 +313,7 @@
 
     it('avec Idex en plus, la ligne d\'une OPE Idex porte la pastille de son bailleur', async function () {
       await load();
-      click(chip('idx'));
+      fin('both');
       openProject('MIXTE');
       assertEqual(list().querySelectorAll('.db-orow').length, 2);
       assertEqual(orow('3:1').querySelectorAll('.db-idex').length, 0);

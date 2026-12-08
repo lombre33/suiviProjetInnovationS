@@ -1016,6 +1016,7 @@
   const progOf = el => Array.from(el.querySelectorAll('.opg-pg > span')).map(span => norm(span.textContent)).filter(text => text !== '—').join(', ');
   const FIN = () => window.DashboardPage;
   async function withFinanceur(run) {
+    window.SubNav.wire(); // le financeur est celui du sous-header (comme app.js au démarrage)
     try { await run(); } finally { FIN().setBailleurs('inn'); }
   }
 
@@ -1148,12 +1149,13 @@
     });
   });
 
-  describe('Page OPE — le filtre Financeur est celui du Dashboard', function () {
-    it('par défaut InnovationS seul ; « Idex » ne montre que ses lignes ; « Les deux » toutes ; les compteurs suivent ; c\'est la bascule du Dashboard et du contrôle de gestion', async function () {
+  describe('Page OPE — le filtre Financeur est celui du sous-header (le même que le Dashboard)', function () {
+    it('par défaut InnovationS seul ; « Idex » ne montre que ses lignes ; « Les deux » toutes ; les compteurs suivent ; c\'est le filtre du sous-header, jamais une bascule de plus dans la page', async function () {
       await withFinanceur(async () => {
         await loadColPage();
-        const fin = key => root().querySelector(`[data-opg-fin="${key}"]`);
-        assertDeepEqual(Array.from(root().querySelectorAll('[data-opg-fin]')).map(el => norm(el.textContent)), ['InnovationS', 'Idex', 'Les deux']);
+        const fin = key => document.querySelector(`#subnav [data-subnav-fin="${key}"]`);
+        assertDeepEqual(Array.from(document.querySelectorAll('#subnav [data-subnav-fin]')).map(el => norm(el.textContent)), ['InnovationS', 'Idex', 'Les deux']);
+        assertEqual(root().querySelector('[data-opg-fin], [data-subnav-fin]'), null, 'aucune bascule de financeur dans la page : un seul filtre, dans le sous-header');
         assertEqual(fin('inn').getAttribute('aria-pressed'), 'true');
         assertEqual(FIN().bailleurMode(), 'inn');
         assertFalse(codes().includes('OPE-REV'), 'une ligne Idex n\'est pas dans InnovationS');
@@ -1170,7 +1172,7 @@
         FIN().setBailleurs('idex'); // un choix fait ailleurs (Dashboard, contrôle de gestion) se retrouve ici
         P().render();
         assertDeepEqual(codes(), ['OPE-REV'], 'le choix du Dashboard est repris à l\'affichage');
-        assertEqual(root().querySelector('[data-opg-fin="idex"]').getAttribute('aria-pressed'), 'true');
+        assertEqual(document.querySelector('#subnav [data-subnav-fin="idex"]').getAttribute('aria-pressed'), 'true');
         unloadPage();
       });
     });
@@ -1180,7 +1182,7 @@
         await loadColPage();
         click(chip('todo'));
         const before = checked().length;
-        click(root().querySelector('[data-opg-fin="idex"]'));
+        click(document.querySelector('#subnav [data-subnav-fin="idex"]'));
         assertEqual(checked().length, 1, 'seule la ligne Idex est à l\'écran : ' + checked().join(','));
         window.__TEST_CALLS__.length = 0;
         const bar = root().querySelector('.opg-bar');
