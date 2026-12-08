@@ -294,6 +294,14 @@
           assertTrue(search.width >= 96, 'et la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(search.width) + ' px)');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
+          // La vue Structure a le même bouton « Anomalies » (variante A d'Antoine, 08/12) : la barre reste sur UNE ligne, la recherche aussi large qu'en Montants.
+          click(byId('cg-root').querySelector('[data-cg-view="structure"]'));
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on') && !!byId('cg-abtn'), 'vue Structure avec son bouton « Anomalies »');
+          const sbar = byId('cg-root').querySelector('.cg-top'), ssearch = sbar.querySelector('.filter-search').getBoundingClientRect();
+          assertTrue(sbar.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Structure : une seule ligne (' + sbar.getBoundingClientRect().height + ' px)');
+          assertTrue(ssearch.width >= 96, 'la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(ssearch.width) + ' px)');
+          assertEqual(Math.round(ssearch.top), Math.round(sbar.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
+          assertTrue(sbar.scrollWidth <= sbar.clientWidth, 'rien ne déborde de la barre (Structure)');
         }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
         window.ControlGestionPage.resetState();
       } finally { restore(); }

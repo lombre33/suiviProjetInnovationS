@@ -107,6 +107,7 @@ Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ;
 |---|---|
 | ✓ | conforme / réglé |
 | ≠ | valeurs différentes (Grist ≠ export) |
+| ≈ (gris) | **nom coupé** : l'acronyme de Grist est le début du nom de l'export (l'import l'avait raccourci) ; ni ✓ ni ≠, un seul geste « Rétablir le nom complet » |
 | ✕ | manque / absent |
 | ? | à confirmer |
 | ▲ (triangle plein) | **à régler dans l'import** (et rien d'autre) |
@@ -116,6 +117,13 @@ Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ;
 | contour pointillé | valeur devinée, pas encore écrite (page OPE : « Valider » l'écrit) |
 
 Au 07/12, le même triangle orange désigne **deux choses différentes** sur le Dashboard : un souci d'accès à Grist (pastille de l'en-tête, répétée à droite du bandeau de filtres) et « à régler dans l'import » (ligne d'un projet). À ne pas multiplier. Avant d'inventer un signe, regarder ce tableau.
+
+### Filtres et listes (08/12/2026)
+
+- **Un seul filtre Financeur** (InnovationS / Idex / Les deux), dans le sous-header (`SubNav`), retenu par utilisateur, actif sur **toutes** les vues Finance (Dashboard, Import, Contrôle montants et structure, OPE, Plan, RH). Jamais un second sélecteur de financeur dans une page : `tests/suite-financeur-sous-header.js` balaie les vues. Plan et RH ne sont pas rangés par financeur : la pastille « InnovationS seulement » le dit.
+- **Anomalies** : un seul bouton « Anomalies » dans la barre existante (composant `AnomaliesPanel`), jamais de grosses cartes de compteurs ; le panneau liste les cases avec leur nombre, le bilan en gris dessous ; les filtres choisis sont des puces bleues retirables dans la légende du tableau.
+- **Jamais une liste de projets en texte** dans une cellule : au plus deux noms, puis « +N » ou une pastille cliquable (« Partagée ×N » ouvre la fenêtre des parts). Un nom (projet, titre d'export) ne passe pas trois lignes (le titre au survol dit le reste) : une ligne ne grandit pas à l'infini.
+- **OPE partagée** : chaque côté montre la **part du projet** ; le total de l'OPE n'est dit qu'en gris dans la fenêtre « Partagée ×N ».
 
 ## 6. Tableaux, listes, détails
 

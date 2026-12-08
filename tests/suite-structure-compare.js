@@ -931,7 +931,9 @@
   const pgRows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog'));
   const pgOf = name => pgRows().find(row => row.getAttribute('data-cg-spg') === name);
   const srows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).map(row => row.getAttribute('data-cg-srow'));
-  const sChip = key => byId('cg-root').querySelector(`[data-cg-sfilter="${key}"]`);
+  // Les anomalies de la vue Structure sont les cases du panneau « Anomalies » (le bouton de la barre l'ouvre) : le helper l'ouvre au besoin.
+  const sChip = key => { if (!byId('cg-apop')) click(byId('cg-abtn')); return byId('cg-root').querySelector(`[data-cg-afilter="${key}"]`); };
+  const sCount = key => Number(sChip(key).querySelector('.cg-an').textContent);
 
   describe('Page Contrôle de gestion — vue « Structure UB Invest »', function () {
     it('un sélecteur « Vue » dans le bandeau (aucune ligne de plus) bascule entre Montants et Structure ; le financeur du sous-header reste, montre les cartes, les programmes et les projets', async function () {
@@ -946,10 +948,10 @@
       assertIncludes(norm(root.textContent), 'Programme > Projet > Financements');
       assertEqual(norm(byId('cg-ssum').textContent), '4 projets sur 4');
       assertDeepEqual(srows(), ['projet alpha', 'projet gamma', 'projet epsilon', 'projet beta'], 'groupés par programme (FARE, Programmation inconnue, SAT), projets triés par nom');
-      assertEqual(sChip('missing').querySelector('b').textContent, '1');
-      assertEqual(sChip('finMissing').querySelector('b').textContent, '2');
-      assertEqual(sChip('finExtra').querySelector('b').textContent, '1');
-      assertEqual(sChip('confirm').querySelector('b').textContent, '0');
+      assertEqual(String(sCount('missing')), '1');
+      assertEqual(String(sCount('finMissing')), '2');
+      assertEqual(String(sCount('finExtra')), '1');
+      assertEqual(String(sCount('confirm')), '0');
       const groups = Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog')).map(row => norm(row.querySelector('.cg-rc').textContent));
       assertTrue(/^FARE · 2 projets/.test(groups[0]) && /^Programmation inconnue/.test(groups[1]) && /Programme inconnu/.test(groups[1]) && /^SAT/.test(groups[2]), groups.join(' | '));
       unloadPage();
@@ -960,7 +962,7 @@
       toStructureOpen();
       click(sChip('missing'));
       assertDeepEqual(srows(), ['projet epsilon'], 'projets absents du Dashboard');
-      assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');
+      assertEqual(sChip('missing').getAttribute('aria-checked'), 'true');
       click(sChip('missing'));
       assertEqual(srows().length, 4);
       click(sChip('finMissing'));
@@ -1073,6 +1075,7 @@
     it('le détail d\'un projet propose les correctifs (automatique / choix / à la main) et le bandeau les compte', async function () {
       await loadPage();
       toStructureOpen();
+      if (!byId('cg-apop')) click(byId('cg-abtn')); // le bilan des correctifs est dans le panneau « Anomalies »
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
       assertDeepEqual(Array.from(legend.querySelectorAll('b')).map(item => item.textContent), ['5', '4', '0'], 'automatiques, choix, à la main : plus rien à la main, chaque écart a son bouton');
       click(byId('cg-stbl').querySelector('[data-cg-srow="projet gamma"]'));
@@ -1104,6 +1107,7 @@
       assertIncludes(band, 'Posé au brouillon');
       assertIncludes(band, 'OPE-OTHER sera déplacée ici');
       assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Import_Brouillon|Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
+      if (!byId('cg-apop')) click(byId('cg-abtn')); // le bilan des correctifs est dans le panneau « Anomalies »
       const legend = Array.from(byId('cg-root').querySelectorAll('.cg-legend')).find(item => norm(item.textContent).startsWith('Correctifs'));
       assertIncludes(norm(legend.textContent), 'posé au brouillon');
       assertEqual(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet gamma"] tr.cg-main').getAttribute('aria-expanded'), 'true', 'le projet reste ouvert');
@@ -1211,7 +1215,7 @@
     it('un compteur « À régler dans l\'import » filtre les dossiers que la review garde à régler ; le triangle ouvre l\'import sur le dossier', async function () {
       await loadPage();
       toStructure();
-      assertEqual(sChip('todo').querySelector('b').textContent, '2');
+      assertEqual(String(sCount('todo')), '2');
       click(sChip('todo'));
       assertDeepEqual(srows(), ['projet epsilon', 'projet beta'], 'les deux dossiers à régler, programmes ouverts d\'eux-mêmes');
       const page = window.ImportHistoriquePage, original = page.openOnDossier, calls = [];
@@ -1236,7 +1240,7 @@
       click(fix);
       await waitFor(() => !byId('cg-stbl').querySelector('[data-cg-srow="projet beta"] .cg-todo'), 'triangle retiré');
       assertIncludes(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-imp').textContent), 'Prêt à écrire');
-      assertEqual(sChip('todo').querySelector('b').textContent, '1');
+      assertEqual(String(sCount('todo')), '1');
       unloadPage();
     });
 
@@ -1503,6 +1507,90 @@
       if (table.getBoundingClientRect().width > frame.clientWidth + 1) out.push(`${label} · le tableau dépasse son cadre`);
       return out;
     };
+
+    // 08/12/2026 (Antoine, variante A) : « remplacer les trois grosses cartes par des filtres » : la vue Structure a le MÊME bouton « Anomalies » que la vue Montants dans la barre existante (aucune ligne de plus),
+    // son panneau à cases (les sept anomalies en deux groupes + le bilan en gris), et les anomalies choisies en puces retirables dans la légende du tableau.
+    describe('vue Structure : le bouton « Anomalies » remplace les trois grosses cartes', function () {
+      const S_UB = fallback => { const m = /sur (\d+)/.exec(norm(byId('cg-ssum').textContent)); return m ? m[1] : String(fallback); };
+      const nodesShown = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main[data-cg-srow]')).length;
+      it('plus de cartes (Projets / Financements / Seulement dans le Dashboard) : un bouton dans la barre dit combien de dossiers portent une anomalie ; le panneau range les sept anomalies en deux groupes avec leur nombre, puis le bilan', async function () {
+        await loadPage();
+        toStructureOpen();
+        assertEqual(byId('cg-root').querySelectorAll('.cg-card, .cg-fam, [data-cg-sfilter], #cg-scards').length, 0, 'aucune grosse carte, aucune puce de carte');
+        const btn = byId('cg-abtn'), top = byId('cg-top');
+        assertTrue(!!btn && top.contains(btn) && !!top.querySelector('.filter-search') && !!top.querySelector('[data-subnav-fin]'), 'dans la barre, avec le financeur et la recherche');
+        assertEqual(byId('cg-apop'), null, 'fermé par défaut');
+        const flagged = Number(norm(btn.textContent).replace(/\D+/g, ''));
+        assertTrue(flagged > 0 && flagged <= nodesShown(), 'le nombre du bouton compte des dossiers, chacun une fois : ' + norm(btn.textContent));
+        click(btn);
+        const pop = byId('cg-apop');
+        assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Projets', 'Financements']);
+        assertDeepEqual(Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => el.getAttribute('data-cg-afilter')), ['missing', 'confirm', 'programme', 'valeurs', 'todo', 'finMissing', 'finExtra']);
+        assertEqual(sCount('missing'), 1); assertEqual(sCount('finMissing'), 2); assertEqual(sCount('finExtra'), 1);
+        assertTrue(!!pop.querySelector('.cg-apn .cg-legend') && /Correctifs/.test(norm(pop.querySelector('.cg-apn').textContent)), 'le bilan (dossiers retrouvés, prêts à écrire, correctifs) est sous les cases, en gris');
+        assertIncludes(norm(pop.querySelector('.cg-apf').textContent), `Voir ${nodesShown()} dossiers`);
+        unloadPage();
+      });
+
+      it('cocher une anomalie filtre les dossiers et pose une puce bleue dans la légende ; la croix de la puce, « Tout effacer », « Tout afficher », Échap et un clic ailleurs rétablissent ou ferment', async function () {
+        await loadPage();
+        toStructureOpen();
+        const all = nodesShown();
+        click(sChip('missing'));
+        assertEqual(nodesShown(), 1, 'un dossier absent du Dashboard');
+        assertEqual(sChip('missing').getAttribute('aria-checked'), 'true');
+        assertTrue(!!byId('cg-apop'), 'le panneau reste ouvert pour cocher la suivante');
+        assertEqual(norm(byId('cg-abtn').textContent), 'Anomalies 1', 'une anomalie choisie : le bouton le dit');
+        assertEqual(norm(byId('cg-ssum').textContent), `1 projet sur ${all}Projets absents du Dashboard×`.replace(`sur ${all}`, `sur ${S_UB(all)}`), 'la légende : combien sur combien, puis la puce');
+        const tag = byId('cg-ssum').querySelector('.cg-tag');
+        assertTrue(!!tag && /Projets absents du Dashboard/.test(tag.textContent), 'la puce nomme l\'anomalie');
+        click(tag.querySelector('[data-cg-aun]'));
+        assertEqual(nodesShown(), all, 'la croix de la puce retire le filtre');
+        assertEqual(byId('cg-ssum').querySelector('.cg-tag'), null);
+        click(sChip('missing')); click(sChip('todo'));
+        assertTrue(nodesShown() >= 1, 'deux anomalies : un dossier reste s\'il porte l\'une des deux');
+        click(byId('cg-apop').querySelector('[data-cg-aclear]'));
+        assertEqual(nodesShown(), all, '« Tout effacer » rétablit');
+        click(sChip('missing'));
+        click(byId('cg-sreset'));
+        assertEqual(nodesShown(), all, '« Tout afficher » (légende) rétablit aussi');
+        click(sChip('missing'));
+        byId('cg-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        assertEqual(byId('cg-apop'), null, 'Échap ferme le panneau');
+        assertEqual(nodesShown(), 1, 'et garde le filtre');
+        click(byId('cg-abtn'));
+        click(byId('cg-stbl').querySelector('tr.cg-prog'));
+        assertEqual(byId('cg-apop'), null, 'un clic ailleurs ferme le panneau');
+        unloadPage();
+      });
+
+      it('les anomalies choisies sont retenues d\'une visite à l\'autre de la vue (Montants puis Structure) et chaque vue garde les siennes', async function () {
+        await loadPage();
+        toStructureOpen();
+        click(sChip('finMissing'));
+        click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
+        assertEqual(byId('cg-apop'), null, 'le panneau se referme au changement de vue');
+        assertEqual(byId('cg-top').querySelector('.cg-ab').classList.contains('is-sel'), false, 'Montants n\'hérite pas des filtres de Structure');
+        toStructureOpen();
+        assertEqual(norm(byId('cg-abtn').textContent), 'Anomalies 1', 'Structure a gardé son filtre');
+        unloadPage();
+      });
+
+      [['police de la machine', null], ['police large (repli de la CI)', '"DejaVu Sans", Verdana, sans-serif']].forEach(([fontName, font]) => it(`${fontName} : le panneau « Anomalies » de la vue Structure se pose par-dessus la page (la barre ne grandit pas), dans les 1100 px, sans rien qui déborde (la barre sur une ligne : suite-subnav)`, async function () {
+        await withLayout1100(async () => {
+          await loadPage(stressTables());
+          toStructureOpen();
+          const barHeight = () => byId('cg-top').getBoundingClientRect().height, structureBar = barHeight();
+          click(byId('cg-abtn'));
+          const pop = byId('cg-apop'), box = pop.getBoundingClientRect();
+          assertTrue(box.left >= 0 && box.right <= 1100, `le panneau tient dans la page (${Math.round(box.left)}–${Math.round(box.right)})`);
+          assertEqual(Math.round(barHeight()), Math.round(structureBar), 'ouvrir le panneau ne grandit pas la barre (il se pose par-dessus)');
+          const overflow = Array.from(pop.querySelectorAll('.cg-ao, .cg-apn span')).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => norm(el.textContent).slice(0, 50));
+          assertDeepEqual(overflow, [], 'rien ne déborde dans le panneau');
+          unloadPage();
+        }, font);
+      }));
+    });
 
     // 08/12/2026 (Antoine : « il a quoi comme jeu de test ton harnais ? les fixtures n'avaient pas une OPE partagée par 11 projets, ni de noms longs, ni d'acronymes coupés ») : le jeu commun `stressTables()`
     // passe à l'écran, à 1100 px, avec la police de la machine PUIS la police large de la CI. Chaque règle est générale (toute OPE partagée, tout nom long), pas seulement le cas signalé.
@@ -2054,7 +2142,7 @@
         toStructureOpen();
         click(srow('projet beta'));
         await embedded('projet beta');
-        assertEqual(sChip('todo').querySelector('b').textContent, '2');
+        assertEqual(String(sCount('todo')), '2');
         assertTrue(!!srow('projet beta').querySelector('.cg-todo'), 'triangle sur Beta');
         const writes = window.__TEST_CALLS__.length;
         slotOf('projet beta').querySelector('[data-ih-cell="projet beta|prog"]').click();
@@ -2064,7 +2152,7 @@
         document.querySelector('[data-ih-edit-ok]').click();
         await waitFor(() => !srow('projet beta').querySelector('.cg-todo'), 'triangle retiré');
         await embedded('projet beta');
-        assertEqual(sChip('todo').querySelector('b').textContent, '1', 'la carte est recalculée');
+        assertEqual(String(sCount('todo')), '1', 'la carte est recalculée');
         assertIncludes(norm(byId('cg-stbl').querySelector('tbody[data-cg-sgrp="projet beta"] .cg-imp').textContent), 'Prêt à écrire');
         assertEqual(byId('ih-root').parentElement, slotOf('projet beta'), 'la ligne est revenue à sa place après le redessin');
         assertEqual(window.__TEST_CALLS__.slice(writes).filter(call => /applyUserActions/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call))).length, 0, 'aucune écriture de données dans Grist');
@@ -2187,7 +2275,7 @@
         click(srow('projet beta'));
         await embedded('projet beta');
         await editBetaProgramme();
-        const missing = () => Number(sChip('finMissing').querySelector('b').textContent);
+        const missing = () => sCount('finMissing');
         const before = missing();
         assertTrue(before > 0, 'des financements manquent avant l\'écriture (OPE-GAMMA2 est à créer)');
         // Comme dans l'application : « project-created » relit les tables, puis le dit.
@@ -2328,7 +2416,7 @@
         assertTrue(find(before, 'Projet Alpha').amounts[0] !== find(before, 'Projet Alpha').amounts[1], 'avant : le montant d\'Alpha diffère');
         assertDeepEqual(find(before, 'Projet Gamma').opes, ['OPE-GAMMA2:absente', 'OPE-FREE:a-relier', 'OPE-RH:autre'], 'avant : trois OPE à régler chez Gamma');
         assertDeepEqual([find(before, 'Projet Beta').programme, find(before, 'Projet Beta').extra], ['different', ['OPE-BETA-X']], 'avant : Beta en écart de programme, avec une OPE en trop');
-        assertTrue(sChip('missing').querySelector('b').textContent !== '0' && sChip('finMissing').querySelector('b').textContent !== '0', 'avant : des compteurs allumés');
+        assertTrue(String(sCount('missing')) !== '0' && String(sCount('finMissing')) !== '0', 'avant : des compteurs allumés');
         // Comme dans l'application : « project-created » relit les tables et les données d'import, puis le dit.
         // Stockage local bloqué (iframe de Grist, navigation privée) : le Dashboard ne connaît le brouillon que par la copie de Grist (Import_Brouillon), relue avec les tables. C'est le cas qui laissait « Frugal Lab »
         // « absent du Dashboard » après son écriture : le brouillon d'avant (« créer ») était encore celui du contrôle.
@@ -2371,8 +2459,8 @@
           const cells = row.querySelectorAll('td');
           assertEqual(norm(cells[1].textContent), norm(cells[5].textContent), `${row.getAttribute('data-cg-srow')} : même attribué de chaque côté`);
         });
-        assertEqual(sChip('missing').querySelector('b').textContent, '0');
-        assertEqual(sChip('finMissing').querySelector('b').textContent, '0');
+        assertEqual(String(sCount('missing')), '0');
+        assertEqual(String(sCount('finMissing')), '0');
         unloadPage();
       });
 
@@ -2569,7 +2657,7 @@
       assertTrue(!!byId('cg-tbl').querySelector('tr.cg-prog') && !!byId('cg-tbl').querySelector('tr.cg-tot'), 'tableau par N° OPE (programmes repliés, total en première ligne)');
       assertTrue(!!byId('cg-root').querySelector('[data-subnav-fin]'));
       toStructureOpen();
-      assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');
+      assertEqual(sChip('missing').getAttribute('aria-checked'), 'true');
       assertDeepEqual(srows(), ['projet epsilon']);
       unloadPage();
     });
@@ -2613,7 +2701,7 @@
         assertEqual(got.project, '✓', 'projet conforme'); assertTrue(/is-ok/.test(got.projectTone));
         assertEqual(got.ope, '✓', 'OPE conforme');
         assertDeepEqual(got.pills.filter(text => /Nom|Montant/.test(text)), [], 'aucune pastille de valeur');
-        assertEqual(sChip('valeurs').querySelector('b').textContent, '0');
+        assertEqual(String(sCount('valeurs')), '0');
         unloadPage();
       });
     });
@@ -2629,7 +2717,7 @@
         assertTrue(got.pills.includes('Acronyme et montant'), 'la pastille dit quoi : ' + got.pills.join(' | '));
         const detail = norm(byId('cg-stbl').textContent);
         assertIncludes(detail, 'Acronyme différent'); assertIncludes(detail, 'montant attribué');
-        assertEqual(sChip('valeurs').querySelector('b').textContent, '1');
+        assertEqual(String(sCount('valeurs')), '1');
         click(sChip('valeurs'));
         assertDeepEqual(srows(), ['science et formation rencontre'], 'le filtre retient ce dossier');
         unloadPage();
@@ -2666,7 +2754,7 @@
         assertTrue(got.pills.includes('Nom coupé'), 'la pastille le dit : ' + got.pills.join(' | '));
         assertTrue(!got.pills.some(text => /Acronyme/.test(text)), 'jamais « Acronyme différent » : ' + got.pills.join(' | '));
         assertTrue(Array.from(byId('cg-stbl').querySelectorAll('[data-cg-fix]')).some(item => /Rétablir le nom complet/.test(norm(item.textContent))), 'le nom complet est à rétablir en un clic');
-        assertEqual(sChip('valeurs').querySelector('b').textContent, '0', 'pas compté dans « Acronyme ou montant différent »');
+        assertEqual(String(sCount('valeurs')), '0', 'pas compté dans « Acronyme ou montant différent »');
         unloadPage();
       });
     });
@@ -2694,7 +2782,7 @@
         const detail = norm(byId('cg-stbl').textContent);
         assertIncludes(detail, 'Acronyme identique, à distinguer');
         assertIncludes(detail, 'Acronyme : « 2025_SCIENCE DE LEDUCATION ET FORMATION_DIPLOMES »', 'le bouton propose l\'acronyme du dossier');
-        assertEqual(sChip('valeurs').querySelector('b').textContent, '3', 'la puce compte les trois');
+        assertEqual(String(sCount('valeurs')), '3', 'la puce compte les trois');
         unloadPage();
       });
     });

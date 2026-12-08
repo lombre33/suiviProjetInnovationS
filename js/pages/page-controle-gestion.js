@@ -283,13 +283,18 @@
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
     // Le bouton « Anomalies » remplace les grosses cartes du haut (Antoine, 08/12/2026) : dans la barre, jamais une ligne de plus ; le panneau se pose par-dessus la page.
-    const m = state.model, anomalies = !structure && m && m.available ? AnomaliesPanel.buttonHtml({ selected: state.filter, flagged: m.units.filter(unit => unit.cases.length).length, open: state.aOpen }) : '';
-    const panel = anomalies && state.aOpen ? AnomaliesPanel.popHtml({ groups: anomalyGroups(m), selected: state.filter, shown: filteredUnits().length, noun: ['OPE', 'OPE'] }) : '';
+    // Vue Structure : le même bouton et le même panneau (composant AnomaliesPanel), avec ses propres anomalies et son bilan ; Montants : les six anomalies de la chaîne des chiffres.
+    const m = state.model, sm = structure ? structureModel() : null, sReady = !!(sm && sm.ready);
+    const anomalies = structure
+      ? (sReady ? AnomaliesPanel.buttonHtml({ selected: state.sFilter, flagged: structureFlagged(sm), open: state.aOpen }) : '')
+      : (m && m.available ? AnomaliesPanel.buttonHtml({ selected: state.filter, flagged: m.units.filter(unit => unit.cases.length).length, open: state.aOpen }) : '');
+    const panel = !anomalies || !state.aOpen ? ''
+      : (structure ? AnomaliesPanel.popHtml({ groups: structureGroups(sm), selected: state.sFilter, shown: structureShown(sm), noun: ['dossier', 'dossiers'], notes: structureNotesHtml(sm) })
+        : AnomaliesPanel.popHtml({ groups: anomalyGroups(m), selected: state.filter, shown: filteredUnits().length, noun: ['OPE', 'OPE'] }));
     return `<div class="project-filters cg-top" id="cg-top" role="group" aria-label="Navigation et filtres du contrôle de gestion"><h2 class="visually-hidden">Contrôle de gestion</h2>`
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
       + (global.SubNav ? global.SubNav.finHtml() : '') + anomalies // le financeur du sous-header, sur les deux vues (Montants ET Structure) ; le bouton « Anomalies » suit
-      + (structure ? '' : `<div class="cg-seg" role="group" aria-label="Financeur" title="Financeur">${seg}</div>`) + anomalies
       + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label>${panel}</div>`;
   }
   // Le haut de page seul (bouton, panneau, puces) : les clics du panneau le redessinent sans toucher au reste ; `focus` redonne le focus à la case ou au bouton.
@@ -297,7 +302,7 @@
     const top = $('cg-top');
     if (!top) { render(); return; }
     top.outerHTML = topHtml();
-    renderTable();
+    if (state.view === 'structure') renderStructureTable(); else renderTable();
     const target = focus && document.querySelector(focus);
     if (target && target.focus) target.focus();
   }
@@ -329,22 +334,20 @@
   }
   const findNode = (model, key) => (model && model.ready ? model.programmes.flatMap(group => group.projects).find(node => node.key === key) : null);
   const FILTER_MARK = { missing: '✕', confirm: '?', programme: '≠', valeurs: '≠', todo: '▲', finMissing: '−', finExtra: '+' };
-  function sChipHtml(model, def) {
-    const count = model.counts.byFilter[def.key] || 0;
-    const tone = count === 0 ? 'is-zero' : `is-${def.tone}`;
-    return `<button type="button" class="cg-cnt ${tone}" data-cg-sfilter="${def.key}" aria-pressed="${state.sFilter.has(def.key)}" title="${esc(def.help)}"><span class="cg-num">${FILTER_MARK[def.key]}</span>${esc(def.label)} <b>${count}</b></button>`;
+  // Les anomalies de la vue Structure, rangées en deux groupes pour le panneau « Anomalies » (le même composant que la vue Montants) : le dossier (projet) et ses financements.
+  const FILTER_GROUPS = [['Projets', ['missing', 'confirm', 'programme', 'valeurs', 'todo']], ['Financements', ['finMissing', 'finExtra']]];
+  function structureGroups(model) {
+    return FILTER_GROUPS.map(([label, keys]) => ({ label, items: keys.map(key => SC().FILTERS.find(def => def.key === key)).map(def => ({ key: def.key, label: def.label, glyph: FILTER_MARK[def.key], tone: def.tone, count: model.counts.byFilter[def.key] || 0, help: def.help })) }));
   }
-  function structureCardsHtml(model) {
-    const c = model.counts, chip = key => sChipHtml(model, SC().FILTERS.find(def => def.key === key));
-    const confirm = c.projects.probable + c.projects.ambiguous;
-    const finExtra = c.financements.extraOpes + c.financements.extraFinanceurs;
-    return '<div class="cg-fam">'
-      + `<div class="cg-card"><span class="cg-t">Projets<span>${plural(c.projects.ub, 'dossier', 'dossiers')} dans UB Invest · ${plural(c.programmes.ub, 'programme', 'programmes')}</span></span><div class="cg-row">${chip('missing')}${chip('confirm')}${chip('programme')}${chip('valeurs')}${chip('todo')}</div>`
-        + `<div class="cg-legend"><span><b>${c.projects.found}</b> retrouvés dans le Dashboard</span>${confirm ? `<span><b>${confirm}</b> à confirmer</span>` : ''}${c.programmes.unknown ? `<span><b>${c.programmes.unknown}</b> programme${c.programmes.unknown > 1 ? 's' : ''} inconnu${c.programmes.unknown > 1 ? 's' : ''} de Grist</span>` : ''}<span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div></div>`
-      + `<div class="cg-card"><span class="cg-t">Financements<span>${plural(c.financements.ub, 'ligne', 'lignes')} d'export (N° OPE × financeur × ligne budgétaire)</span></span><div class="cg-row">${chip('finMissing')}${chip('finExtra')}</div>`
-        + `<div class="cg-legend"><span><b>${c.financements.ok}</b> dans le Dashboard</span><span><b>${c.financements.missing}</b> manquantes</span><span><b>${finExtra}</b> en trop</span>${c.financements.inMissingProjects ? `<span><b>${c.financements.inMissingProjects}</b> dans des projets absents</span>` : ''}</div>`
-          + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div></div>`
-      + `<div class="cg-card"><span class="cg-t">Seulement dans le Dashboard<span>à part, en bas de page</span></span><div class="cg-legend"><span><b>${c.projects.extra}</b> projet${c.projects.extra > 1 ? 's' : ''} avec une ligne OPE, sans dossier d'export</span><span><b>${c.programmes.extra}</b> programme${c.programmes.extra > 1 ? 's' : ''} sans projet dans l'export</span></div></div></div>`;
+  // Le nombre sur le bouton : les dossiers qui portent au moins une anomalie (un dossier compté une fois, même s'il en porte trois).
+  const structureFlagged = model => model.programmes.reduce((sum, group) => sum + group.projects.filter(node => SC().FILTERS.some(def => node.flags.has(def.key))).length, 0);
+  const structureShown = model => SC().filterTree(model, state.sFilter, state.sSearch).reduce((sum, group) => sum + group.projects.length, 0);
+  // Ce que disaient les trois grosses cartes en dehors des cases : le bilan, en gris sous les cases du panneau (chaque nombre n'est dit qu'une fois).
+  function structureNotesHtml(model) {
+    const c = model.counts, confirm = c.projects.probable + c.projects.ambiguous;
+    return `<div class="cg-legend"><span><b>${c.projects.ub}</b> dossiers dans UB Invest · <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
+      + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export · <b>${c.financements.ok}</b> dans le Dashboard${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}</span></div>`
+      + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
   const ICON_TODO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 1.6 15 14H1z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#fff"/></svg>';
@@ -654,8 +657,8 @@
     if (awaitingTables || state.view !== 'structure' || !$('cg-stbl')) return; // une relecture de Grist est en cours : on redessine à son arrivée
     const model = structureModel();
     if (!model || !model.ready || model === state.sLast) return;
-    const cards = $('cg-scards');
-    if (cards) cards.innerHTML = structureCardsHtml(model);
+    const top = $('cg-top');
+    if (top) top.outerHTML = topHtml(); // le nombre du bouton « Anomalies » (et son panneau ouvert) suit la comparaison recalculée
     renderStructureTable();
   }
   function toggleEmbed(key) {
@@ -673,7 +676,8 @@
     const picked = SC().FILTERS.filter(def => state.sFilter.has(def.key));
     const shown = tree.reduce((sum, group) => sum + group.projects.length, 0);
     const sum = $('cg-ssum'), reset = $('cg-sreset');
-    if (sum) sum.textContent = `${plural(shown, 'projet', 'projets')} sur ${model.counts.projects.ub}${picked.length ? ` · filtre : ${picked.map(def => def.label.toLowerCase()).join(', ')}` : ''}${state.sSearch ? ` · recherche « ${state.sSearch} »` : ''}`;
+    // La légende du tableau : ce qui est affiché, puis les anomalies choisies en puces bleues que l'on retire d'un clic (le composant de la vue Montants), et la recherche en cours.
+    if (sum) sum.innerHTML = `${esc(plural(shown, 'projet', 'projets'))} sur ${model.counts.projects.ub}${AnomaliesPanel.tagsHtml(structureGroups(model), state.sFilter)}${state.sSearch ? ` <span class="cg-none">· recherche « ${esc(state.sSearch)} »</span>` : ''}`;
     if (reset) reset.hidden = !picked.length && !state.sSearch;
     const all = $('cg-spall');
     if (all) { const every = tree.length > 0 && tree.every(group => pgOpen(group.name)); all.textContent = every ? 'Tout replier' : 'Tout déplier'; all.hidden = !tree.length; }
@@ -683,8 +687,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `<section aria-labelledby="cg-h-sc"><h3 class="cg-h" id="cg-h-sc">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><div id="cg-scards">${structureCardsHtml(model)}</div></section>`
-      + `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Dossiers de l'export</h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    return `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
         + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
@@ -886,6 +889,9 @@
     if (node) { openInImport(node.key); return; }
     button.disabled = true; button.textContent = 'Pas dans l\'import'; button.title = 'Aucun dossier de l\'import ne porte cette OPE ni ce projet.';
   }
+  // Le panneau « Anomalies » sert les deux vues : chacune a ses filtres choisis et ses programmes refermés à la main.
+  const filterSet = () => (state.view === 'structure' ? state.sFilter : state.filter);
+  const shutSet = () => (state.view === 'structure' ? state.sPgShut : state.pgShut);
   function onClick(event) {
     if (event.target.closest && !event.target.closest('.cg-shp, [data-cg-shared]')) closeSharedPops(null);
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
@@ -897,15 +903,14 @@
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
     if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; state.aOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-abtn')) { state.aOpen = !state.aOpen; redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
-    else if (target.hasAttribute('data-cg-afilter')) { const key = target.getAttribute('data-cg-afilter'); if (state.filter.has(key)) state.filter.delete(key); else state.filter.add(key); state.pgShut.clear(); redrawTop(`#cg-apop [data-cg-afilter="${key}"]`); }
-    else if (target.hasAttribute('data-cg-aun')) { state.filter.delete(target.getAttribute('data-cg-aun')); state.pgShut.clear(); redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
-    else if (target.hasAttribute('data-cg-aclear')) { state.filter.clear(); state.search = ''; state.pgShut.clear(); redrawTop('#cg-apop [data-cg-aclear]'); }
+    else if (target.hasAttribute('data-cg-afilter')) { const key = target.getAttribute('data-cg-afilter'), set = filterSet(); if (set.has(key)) set.delete(key); else set.add(key); shutSet().clear(); redrawTop(`#cg-apop [data-cg-afilter="${key}"]`); }
+    else if (target.hasAttribute('data-cg-aun')) { filterSet().delete(target.getAttribute('data-cg-aun')); shutSet().clear(); redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
+    else if (target.hasAttribute('data-cg-aclear')) { filterSet().clear(); if (state.view === 'structure') state.sSearch = ''; else state.search = ''; shutSet().clear(); redrawTop('#cg-apop [data-cg-aclear]'); }
     else if (target.hasAttribute('data-cg-aclose')) { state.aOpen = false; redrawTop('#cg-abtn'); }
     else if (target.hasAttribute('data-cg-pg')) toggleGroup(target);
     else if (target.hasAttribute('data-cg-pgall')) toggleAllGroups();
     else if (target.hasAttribute('data-cg-years')) toggleYears(target);
     else if (target.hasAttribute('data-cg-mimport')) openUnitInImport(target);
-    else if (target.hasAttribute('data-cg-sfilter')) { const key = target.getAttribute('data-cg-sfilter'); if (state.sFilter.has(key)) state.sFilter.delete(key); else state.sFilter.add(key); render(); }
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
     else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
