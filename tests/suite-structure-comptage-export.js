@@ -163,7 +163,7 @@
       K().unloadPage();
     });
 
-    it('un dossier masqué par le filtre Financeur : « 1 non affiché » sur le programme, dans la légende et en bas de page avec sa raison ; « Afficher les deux » le montre', async function () {
+    it('un dossier masqué par le filtre Financeur : « 1 non affiché » sur le programme, dans la légende et en bas de page avec sa raison ; « Les deux financeurs » le montre', async function () {
       const tables = accTables();
       tables.Import_Financements = accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC })]);
       await K().loadPage(tables);
@@ -175,15 +175,38 @@
       assertTrue(!!section(), 'la section « non affichés » existe');
       const block = section().closest('section');
       assertIncludes(text(block.textContent), 'Projet IdEx seul');
-      assertIncludes(text(block.textContent), 'filtre Financeur');
+      assertIncludes(text(block.textContent), 'filtre Financeur (InnovationS seulement)', 'la raison est dite en clair, avec le réglage en cours');
+      assertTrue(!/sous-header/i.test(text(byId('cg-root').textContent)), 'aucun jargon de code à l\'écran (« sous-header »)');
       const buttons = Array.from(block.querySelectorAll('button')).map(button => text(button.textContent));
-      assertDeepEqual(buttons, ['Afficher les deux'], 'un bouton qui règle (zéro impasse)');
+      assertDeepEqual(buttons, ['Les deux financeurs'], 'un bouton qui règle (zéro impasse)');
       K().click(block.querySelector('[data-cg-hidfin]'));
       await waitFor(() => !section() && /5 projets/.test(text(groupRow().textContent)), 'le dossier est affiché avec « Les deux »');
       assertEqual(byId('cg-ssum').querySelector('.cg-hidtag'), null, 'plus de « non affiché »');
       assertTrue(Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).some(row => /Projet IdEx seul/.test(row.textContent)), 'la ligne du projet est là');
       K().unloadPage();
     });
+
+    // Relecture indépendante du 08/12 : « 38 dossiers · 32 retrouvés · 1 à confirmer · 1 non affiché » donnait 34, et « 42 lignes · 30 + 8 » donnait 38 : un bilan dont les parties ne font pas le total se lit comme un oubli.
+    // Règle générale : dans le panneau « Anomalies », les nombres qui détaillent un total (après les deux-points) le somment, pour chaque jeu d'essai.
+    const SETS = () => [
+      ['programme d\'Antoine (un dossier sans N° OPE)', accTables],
+      ['un dossier IdEx masqué par le filtre', () => Object.assign(accTables(), { Import_Financements: accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC })]) })],
+      ['jeu commun (OPE partagée, noms longs, candidats)', K().stressTables],
+      ['jeu par défaut de la suite (absents, à confirmer, financements manquants)', () => undefined]
+    ];
+    SETS().forEach(([name, make]) => it(`le bilan du panneau Anomalies se recoupe — ${name}`, async function () {
+      await K().loadPage(make());
+      K().toStructureOpen();
+      K().click(byId('cg-abtn'));
+      const legends = Array.from(byId('cg-apop').querySelectorAll('.cg-legend')).filter(el => /:/.test(el.textContent) && /dossiers dans UB Invest|lignes d'export/.test(el.textContent));
+      assertEqual(legends.length, 2, 'les deux bilans (dossiers, lignes) sont là');
+      legends.forEach(legend => {
+        const numbers = Array.from(legend.querySelector('span').querySelectorAll('b')).map(b => Number(b.textContent.replace(/\D+/g, ''))); // la 1re phrase du bilan ; la 2e (prêts à écrire / à jour) est un autre découpage
+        const total = numbers[0], parts = numbers.slice(1).reduce((sum, n) => sum + n, 0);
+        assertEqual(parts, total, `les parties (${numbers.slice(1).join(' + ')}) font le total ${total} : ${text(legend.querySelector('span').textContent)}`);
+      });
+      K().unloadPage();
+    }));
 
     it('un dossier d\'un envoi mis de côté : listé « non affiché » avec « envoi mis de côté » et un bouton qui ouvre l\'import', async function () {
       const tables = accTables();

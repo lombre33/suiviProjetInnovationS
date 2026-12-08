@@ -72,7 +72,7 @@
       const item = { key, name: names[0], programme: programmes[0] || '', why: 'inconnu', detail: '' };
       const queued = rows.filter(row => !text(row[removedField]));
       if (shownAnywhere.has(key)) { item.why = 'meme-nom'; item.detail = 'même nom d\'export qu\'un dossier d\'un autre programme : l\'import les regroupe en un seul projet'; }
-      else if (filtered.has(key)) { item.why = 'financeur'; item.detail = 'masqué par le filtre Financeur du sous-header'; }
+      else if (filtered.has(key)) { item.why = 'financeur'; item.detail = `masqué par le filtre Financeur (${input.fin === 'idex' ? 'IdEx' : 'InnovationS'} seulement)`; }
       else if (!queued.length) { item.why = 'retire'; item.detail = 'retiré de la file d\'attente de l\'import'; }
       else if (K) {
         const reasons = unique(queued.map(row => { const group = groups.get(text(row.Lot)); return group ? K.excludedReason(group, status.get(text(row.Lot))) : ''; }).filter(Boolean));

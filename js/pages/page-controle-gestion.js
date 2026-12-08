@@ -295,7 +295,7 @@
       + (global.SubNav ? global.SubNav.tabsHtml('cg') : '')
       + `<div class="cg-seg" role="group" aria-label="Vue">${views}</div>`
       + (global.SubNav ? global.SubNav.finHtml() : '') + anomalies // le financeur du sous-header, sur les deux vues (Montants ET Structure) ; le bouton « Anomalies » suit
-      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="${structure ? 'Acronyme, titre complet, programme, N° OPE…' : 'N° OPE, acronyme…'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label>${panel}</div>`;
+      + `<label class="filter-search"><span class="visually-hidden">Recherche</span><input id="cg-search" type="search" placeholder="Chercher…" title="${structure ? 'Acronyme, titre complet, programme, N° OPE' : 'N° OPE, acronyme'}" aria-label="${structure ? 'Rechercher : acronyme, titre complet, programme, N° OPE' : 'Rechercher : N° OPE, acronyme'}" autocomplete="off" value="${esc(structure ? state.sSearch : state.search)}"></label>${panel}</div>`;
   }
   // Le haut de page seul (bouton, panneau, puces) : les clics du panneau le redessinent sans toucher au reste ; `focus` redonne le focus à la case ou au bouton.
   function redrawTop(focus) {
@@ -313,8 +313,9 @@
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
   function footHtml() {
-    return '<div class="cg-foot"><p><b>Lecture :</b> de gauche à droite, le budget saisi dans la fiche projet, ce qui est déclaré à UB Invest, ce qui est installé sur l\'OPE (le positionné AE d\'UB Invest : engagé + disponible), l\'engagé (AE) et le payé (CP). '
-      + 'Un ✓ dit que deux colonnes voisines concordent, une pastille orange donne l\'écart. Les taux sont en % du montant déclaré à UB Invest. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+    // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Le ✓ entre l'engagé et le payé veut dire « le payé ne dépasse pas l'engagé », pas « égaux »
+    // (relecture indépendante du 08/12 : l'ancienne phrase disait « concordent » devant 530 100 et 365 700).
+    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = deux colonnes voisines concordent (engagé → payé : le payé ne dépasse pas l\'engagé) ; pastille orange = l\'écart. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest. Lecture seule.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
@@ -345,8 +346,10 @@
   // Ce que disaient les trois grosses cartes en dehors des cases : le bilan, en gris sous les cases du panneau (chaque nombre n'est dit qu'une fois).
   function structureNotesHtml(model) {
     const c = model.counts, confirm = c.projects.probable + c.projects.ambiguous;
-    return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest · <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
-      + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export · <b>${c.financements.ok}</b> dans le Dashboard${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}</span></div>`
+    const linesRest = c.financements.ub - c.financements.ok - c.financements.missing - c.financements.inMissingProjects; // jamais un reste muet : s'il y en a, il est dit
+    // Les parties font le TOTAL (relecture indépendante du 08/12 : « 38 dossiers · 32 + 1 + 1 = 34 » : les 4 absents du Dashboard manquaient à la phrase) : retrouvés + à confirmer + absents + non affichés = dossiers.
+    return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest : <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.missing ? ` · <b>${c.projects.missing}</b> absent${c.projects.missing > 1 ? 's' : ''} du Dashboard` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
+      + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export : <b>${c.financements.ok}</b> dans le Dashboard${c.financements.missing ? ` · <b>${c.financements.missing}</b> manquante${c.financements.missing > 1 ? 's' : ''}` : ''}${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}${linesRest ? ` · <b>${linesRest}</b> autre${linesRest > 1 ? 's' : ''} (à confirmer)` : ''}</span></div>`
       + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
@@ -536,7 +539,7 @@
     const ub = [{ name: node.name, att: ope.att }].concat(ope.others).map(part => `<li><span>${esc(part.name)}</span><span class="is-r">${esc(plain(part.att))}</span></li>`).join('');
     return `<div class="cg-shp" data-cg-sp="${esc(sharedKey(node, ope))}" role="dialog" aria-label="OPE partagée ${esc(ope.code)}" hidden>`
       + `<div class="cg-shp-h"><b>${esc(ope.code)} · partagée par ${ope.sharedN} projets</b><button type="button" class="cg-shp-x" data-cg-sp-close aria-label="Fermer">×</button></div>`
-      + `<div class="cg-shp-b"><h5>Grist : part de chaque projet</h5><ul>${holders || '<li><span class="cg-none">aucun projet</span></li>'}</ul><h5>UB Invest : part de chaque dossier</h5><ul>${ub}</ul></div>`
+      + `<div class="cg-shp-b"><h5>Grist : part de chaque projet (${ope.holderShares.length})</h5><ul>${holders || '<li><span class="cg-none">aucun projet</span></li>'}</ul><h5>UB Invest : part de chaque dossier</h5><ul>${ub}</ul></div>`
       + `<p class="cg-shp-t">Total de l'OPE : ${esc(plain(total))} dans Grist · ${esc(plain(ope.total))} dans UB Invest</p></div>`;
   }
   // Le côté Dashboard d'un N° OPE : la ligne OPE de Grist (montant, bailleur noté, projet qui la porte) ou ce qui manque.
@@ -632,12 +635,12 @@
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
   }
   // Les dossiers de l'export que la vue ne montre pas, chacun avec sa raison et un bouton qui règle (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue en montre 3, sans aucun message »).
-  const HID_WHY = { financeur: 'Masqué par le filtre Financeur du sous-header', lot: 'Envoi mis de côté', retire: 'Retiré de la file d\'attente de l\'import', 'meme-nom': 'Même nom qu\'un dossier d\'un autre programme', inconnu: 'Raison inconnue' };
+  const HID_WHY = { financeur: 'Masqué par le filtre Financeur', lot: 'Envoi mis de côté', retire: 'Retiré de la file d\'attente de l\'import', 'meme-nom': 'Même nom qu\'un dossier d\'un autre programme', inconnu: 'Raison inconnue' };
   function sHiddenHtml(model) {
     const list = model.excluded || [];
     if (!list.length) return '';
     const rows = list.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.name)}</b></td><td>${esc(item.detail ? item.detail.charAt(0).toUpperCase() + item.detail.slice(1) : HID_WHY[item.why])}</td>`
-      + `<td class="is-r">${item.why === 'financeur' ? '<button type="button" class="cg-act is-main" data-cg-hidfin>Afficher les deux</button>' : (item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>')}</td></tr>`).join('');
+      + `<td class="is-r">${item.why === 'financeur' ? '<button type="button" class="cg-act is-main" data-cg-hidfin>Les deux financeurs</button>' : (item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>')}</td></tr>`).join('');
     return `<section aria-labelledby="cg-h-hid"><h3 class="cg-h" id="cg-h-hid">Dans l'export, non affichés<span>(${plural(list.length, 'dossier', 'dossiers')} : le total de l'export est ${model.counts.projects.exportTotal})</span></h3>`
       + `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Titre complet</th><th>Pourquoi</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }

@@ -1528,6 +1528,10 @@
       table.querySelectorAll(':scope > tbody > tr > td, :scope > tbody > tr > th, :scope > thead th').forEach(cell => {
         if (cell.scrollWidth > cell.clientWidth + 1) out.push(`${label} · cellule coupée (${cell.scrollWidth} > ${cell.clientWidth}) : ${norm(cell.textContent).slice(0, 60)}`);
       });
+      // Un nom (acronyme, titre) affiché dans une référence cliquable peut passer à la ligne ou être limité en hauteur (clic = le nom entier), jamais être coupé en LARGEUR : un dernier caractère perdu se lit comme un autre nom.
+      table.querySelectorAll('.cg-ref').forEach(el => {
+        if (el.scrollWidth > el.clientWidth + 1) out.push(`${label} · nom coupé en largeur (${el.scrollWidth} > ${el.clientWidth}) : ${norm(el.textContent).slice(0, 60)}`);
+      });
       table.querySelectorAll('.cg-act, .cg-pill, .cg-fdone, .cg-flabel, .cg-pgn').forEach(el => {
         if (el.scrollWidth > el.clientWidth + 1) out.push(`${label} · texte coupé (${el.scrollWidth} > ${el.clientWidth}) : ${norm(el.textContent).slice(0, 60)}`);
       });
@@ -1655,6 +1659,12 @@
           assertIncludes(norm(popover.querySelector('.cg-shp-t').textContent), '72 382', 'le total de l\'OPE n\'est dit que dans la fenêtre, en gris');
           assertTrue(popover.getBoundingClientRect().right <= 1100 && popover.getBoundingClientRect().left >= 0, 'la fenêtre reste dans les 1100 px');
           assertTrue(popover.getBoundingClientRect().height < 330, 'hauteur bornée, la liste défile (' + Math.round(popover.getBoundingClientRect().height) + ' px)');
+          // Relecture indépendante du 08/12 : une liste qui défile doit le montrer (la 6e ligne coupée net se lisait comme la fin de la liste) et la pastille qui l'ouvre doit se reconnaître comme cliquable.
+          const body = popover.querySelector('.cg-shp-b');
+          assertTrue(body.scrollHeight > body.clientHeight + 1, 'garde-fou : la liste des 11 projets dépasse sa hauteur et défile');
+          assertIncludes(getComputedStyle(body).backgroundImage, 'gradient', 'une liste qui défile porte un indice visible (ombres haut / bas)');
+          assertIncludes(norm(popover.querySelector('.cg-shp-b h5').textContent), '(11)', 'le nombre de projets est dit en tête de liste');
+          assertEqual(getComputedStyle(pill).textDecorationLine, 'underline', 'la pastille « Partagée ×N » est soulignée : elle s\'ouvre');
           assertDeepEqual(problems, [], 'rien ne déborde');
           unloadPage();
         }, font);
@@ -1677,6 +1687,40 @@
           assertIncludes(long.querySelector('td.cg-rc .cg-ref').getAttribute('title'), 'doctorantes et doctorants du site bordelais', 'le titre complet est au survol');
           const cell = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="fab lab coh bit"] tr.cg-sd:not(.cg-sw) td.cg-proj.cg-lc');
           assertEqual(cell.querySelectorAll('.cg-ref').length, 1, 'la cellule de l\'OPE ne cite que l\'OPE : aucun des 10 autres projets');
+          unloadPage();
+        }, font);
+      }));
+
+      // Guide d'interface : « aucun paragraphe de plus de 2 lignes » (le long va dans une bulle « ? »). Relecture indépendante du 08/12 : la note de pied de la vue Montants en faisait 4, avec une phrase fausse sur le ✓.
+      FONTS.forEach(([fontName, font]) => it(`${fontName} : la note « Lecture » de la vue Montants tient sur deux lignes au plus, et dit ce que veut dire le ✓ entre l'engagé et le payé`, async function () {
+        await withLayout1100(async () => {
+          await loadPage(stressTables());
+          const note = byId('cg-root').querySelector('.cg-foot p');
+          assertTrue(!!note, 'garde-fou : la note de pied est affichée');
+          const range = document.createRange(); range.selectNodeContents(note);
+          const lines = new Set(Array.from(range.getClientRects()).map(rect => Math.round(rect.top))).size;
+          assertTrue(lines <= 2, 'la note tient sur 2 lignes au plus (' + lines + ')');
+          assertIncludes(norm(note.textContent), 'le payé ne dépasse pas l\'engagé', 'le ✓ entre engagé et payé n\'est pas présenté comme « égaux »');
+          unloadPage();
+        }, font);
+      }));
+
+      // Revue du 08/12 (relecture de mes propres captures) : des copies d'un même acronyme de 27 caractères sans espace (« Plusieurs candidats ») : le bouton de chaque candidat était coupé d'un caractère.
+      FONTS.forEach(([fontName, font]) => it(`${fontName} : des candidats à acronyme long et sans espace passent à la ligne — aucun nom coupé en largeur, aucun débordement`, async function () {
+        await withLayout1100(async () => {
+          const acronym = 'BIOMED-SUD-OUEST-VALOR-2026';
+          const copies = [60, 61, 62, 63].map(id => proj(id, acronym, { Projet: `Valorisation biomédicale du Sud-Ouest (copie ${id})`, Programme: 1, Ligne_OPE: ['L', 60 + id] }));
+          await loadPage({
+            Projets: PROJETS().concat(copies),
+            Lignes_OPE: LIGNES().concat(copies.map(item => lg(60 + item.id, `OPE-COPIE-${item.id}`))),
+            Import_Financements: ROWS().concat([exp(90, acronym, 'OPE-COPIE-NEW', 'InnovationS')])
+          });
+          openAll();
+          const group = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="biomed sud ouest valor 2026"]');
+          assertTrue(!!group, 'garde-fou : le dossier est affiché');
+          const cands = group.querySelectorAll('.cg-cands .cg-cand .cg-ref');
+          assertTrue(cands.length >= 3, 'garde-fou : les candidats sont des références cliquables (' + cands.length + ')');
+          assertDeepEqual(overflowing('candidats à acronyme long'), [], 'aucun nom coupé en largeur, rien ne déborde');
           unloadPage();
         }, font);
       }));
@@ -1936,7 +1980,7 @@
       const montants = heads(byId('cg-tbl'));
       assertTrue(montants.includes('Acronyme · N° OPE'), 'Montants : la colonne des projets dit « Acronyme » : ' + montants.join(' | '));
       assertDeepEqual(montants.filter(bareProject), [], 'Montants : aucun en-tête « Projet » nu');
-      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'acronyme');
+      assertIncludes(byId('cg-search').getAttribute('title'), 'acronyme', 'ce que la recherche lit est dit au survol (le champ est trop étroit pour le dire en entier)');
       toStructure();
       const structure = heads(byId('cg-stbl').querySelector('table.cg-split'));
       assertTrue(structure.includes('Acronyme · N° OPE'), 'Structure, côté Grist : « Acronyme · N° OPE » : ' + structure.join(' | '));
@@ -1944,8 +1988,8 @@
       assertDeepEqual(structure.filter(bareProject), [], 'Structure : aucun en-tête « Projet » nu');
       const head = Array.from(byId('cg-stbl').querySelectorAll('table.cg-split thead th')).find(th => /Titre complet/.test(th.textContent));
       assertIncludes(head.getAttribute('title'), 'export', 'l\'infobulle dit d\'où vient le titre complet');
-      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'Acronyme');
-      assertIncludes(byId('cg-search').getAttribute('placeholder'), 'titre complet');
+      assertIncludes(byId('cg-search').getAttribute('title'), 'Acronyme');
+      assertIncludes(byId('cg-search').getAttribute('title'), 'titre complet');
       const extra = byId('cg-root').querySelector('table.cg-extra');
       assertTrue(!!extra, 'garde-fou : la section « Seulement dans le Dashboard » est à l\'écran');
       assertDeepEqual(heads(extra).filter(bareProject), [], 'Seulement dans le Dashboard : aucun en-tête « Projet » nu');
