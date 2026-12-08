@@ -237,6 +237,8 @@ async function main() {
   await loadScript('suite-import-lots.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');
+  await loadScript('suite-import-bo-fichier-reel.js');
+  await loadScript('suite-import-bo-relecture.js');
   await loadScript('suite-access-diagnostic.js');
   await loadScript('suite-performance.js');
   await loadScript('suite-perf-trace.js');
