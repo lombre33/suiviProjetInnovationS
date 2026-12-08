@@ -177,8 +177,15 @@
     if (type === 'Numeric') {
       if (typeof cell === 'number') return { value: cell };
       if (typeof cell === 'string') {
-        const percent = /%\s*$/.test(cell), cleaned = cell.replace(/%\s*$/, '').replace(/[\s ]/g, '').replace(',', '.');
-        if (/^-?\d+(\.\d+)?$/.test(cleaned)) return { value: percent ? Number(cleaned) / 100 : Number(cleaned) };
+        // Montants à la française, tels qu'Excel les affiche quand la cellule est du texte : « 1 234,56 », « -16719,94 », « −1 234,56 € », « (1 234,56) », « 1.234,56 ».
+        const percent = /%\s*$/.test(cell);
+        let cleaned = cell.replace(/%\s*$/, '').replace(/[\s\u00a0\u202f]/g, '').replace(/€|eur$/i, '').replace(/[\u2212\u2013]/g, '-');
+        let negative = false;
+        const bracket = /^\((.*)\)$/.exec(cleaned);
+        if (bracket) { cleaned = bracket[1]; negative = true; }
+        if (cleaned.includes(',') && cleaned.includes('.')) cleaned = cleaned.replace(/\./g, ''); // « 1.234,56 » : le point sépare les milliers
+        cleaned = cleaned.replace(',', '.');
+        if (/^-?\d+(\.\d+)?$/.test(cleaned)) return { value: (percent ? Number(cleaned) / 100 : Number(cleaned)) * (negative ? -1 : 1) };
       }
       return { error: true };
     }
