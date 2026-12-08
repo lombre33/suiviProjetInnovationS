@@ -648,4 +648,244 @@
       assertEqual(calls().find(call => call.type === 'UpdateRecord').fields.Type_ligne_OPE, '');
     });
   });
+
+  // ===========================================================================================================
+  // 08/12/2026 (Antoine) : « quand on a l'info, via les infos saisies sur la modale projet, ça serait bien que la modale OPE reprenne le tableau de répartition des masses par années ».
+  // La lecture est CoreOpes.typedShare, la même que la part du projet dans le contrôle de gestion (structure-compare-logic).
+  // ===========================================================================================================
+  describe('Modale ligne OPE — budget saisi dans la fiche projet (CoreOpes.typedShare, masses × années, lecture seule)', function () {
+    const flat = text => String(text).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const project = (id, acr, extra) => Object.assign({ id, Acronyme: acr, Projet: acr, Type_projet: 'Projet' }, extra);
+    // OPE 1 de ALPHA = la ligne 2 : Fonctionnement 30 000 + 10 000, Personnel 20 000 + 5 000, Investissement 8 000 (2026).
+    const ALPHA = extra => project(1, 'ALPHA', Object.assign({ Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 30000, c2027_M10_Fonctionnement: 10000, c2026_M30_Personnel: 20000, c2028_M30_Personnel: 5000, c2026_M20_Investissement: 8000 }, extra));
+    const setup = async (projets, ligne) => {
+      await loadFixtureState();
+      window.CoreState.setTable('Projets', projets);
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(row => (row.id === 2 ? { ...row, ...(ligne || {}) } : row)));
+      window.__TEST_CALLS__.length = 0;
+    };
+    const section = modal => modal.querySelector('[data-ope-budget]');
+    const table = (modal, index) => Array.from(modal.querySelectorAll('[data-ope-budget] .cp-bud-table')[index || 0].querySelectorAll('tr')).map(tr => Array.from(tr.children).map(cell => flat(cell.textContent)));
+    const withProjectModal = async run => {
+      const real = window.ProjectModal.open, opened = [];
+      window.ProjectModal.open = (record, options) => { opened.push({ id: record && record.id, tab: options && options.tab }); };
+      try { await run(opened); } finally { window.ProjectModal.open = real; }
+    };
+
+    it('CoreOpes.typedShare : la part d\'un projet sur UNE ligne, par nature × année, des seuls rangs qui la portent (OPE 2 = colonnes _2), toutes années confondues', function () {
+      const O = window.CoreOpes;
+      const rank2 = O.typedShare(project(1, 'X', { Ligne_OPE: ['L', 9], Ligne_OPE_2: ['L', 2], c2026_M10_Fonctionnement: 111, c2026_M10_Fonctionnement_2: 40000, c2025_M30_Personnel_2: 700, c2029_M20_Investissement_2: 300 }), 2);
+      assertTrue(rank2.held && rank2.divisible);
+      assertDeepEqual(rank2.ranks, [2]);
+      assertEqual(rank2.total, 41000, 'ni l\'OPE 1 (111 €) ni une autre masse : seulement les colonnes _2');
+      assertDeepEqual(rank2.byNature, { F: { 2026: 40000 }, I: { 2029: 300 }, P: { 2025: 700 } });
+      assertDeepEqual(rank2.byYear, { 2026: 40000, 2029: 300, 2025: 700 });
+      assertDeepEqual(rank2.years, [2025, 2026, 2027, 2028, 2029], '2026-2029 plus l\'année qui porte un montant');
+      const none = O.typedShare(project(1, 'X', { Ligne_OPE: ['L', 9], c2026_M10_Fonctionnement: 5 }), 2);
+      assertTrue(!none.held && none.total === 0 && none.divisible, 'le projet ne porte pas la ligne : rien');
+      const several = O.typedShare(project(1, 'X', { Ligne_OPE: ['L', 2, 3], c2026_M10_Fonctionnement: 9000 }), 2);
+      assertTrue(several.held && !several.divisible && several.covers === 2, 'une case de rang qui porte deux lignes ne se découpe pas');
+      assertEqual(several.total, 9000, 'le montant du rang, à ne pas comparer ligne à ligne');
+      assertEqual(O.typedShare(null, 2).held, false, 'projet absent : rien, pas d\'erreur');
+    });
+
+    it('règle générale : sur 15 mondes tirés au hasard, le total est la somme des colonnes c{année}_{masse}[_rang] des rangs qui portent la ligne ; et le contrôle de gestion lit la même fonction (une seule règle)', function () {
+      const prng = seed => () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+      const MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel'];
+      let held = 0, split = 0;
+      for (let seed = 1; seed <= 15; seed++) {
+        const rnd = prng(seed), between = (a, b) => a + Math.floor(rnd() * (b - a + 1));
+        const row = { id: 1 };
+        for (let rank = 1; rank <= 4; rank++) {
+          const ids = rnd() < 0.5 ? [] : Array.from({ length: between(1, 2) }, () => between(1, 3));
+          row[rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE'] = ids.length ? ['L', ...ids] : ['L'];
+          for (let year = 2024; year <= 2030; year++) MASSES.forEach(mass => { if (rnd() < 0.4) row[`c${year}_${mass}${rank > 1 ? `_${rank}` : ''}`] = between(1, 90) * 100; });
+        }
+        for (let id = 1; id <= 3; id++) {
+          const share = window.CoreOpes.typedShare(row, id);
+          let expected = 0, slots = 0, multi = false;
+          for (let rank = 1; rank <= 4; rank++) {
+            const ids = (row[rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE'] || []).filter(item => item !== 'L');
+            if (!ids.includes(id)) continue;
+            slots += 1; if (ids.length > 1) multi = true;
+            for (let year = 2024; year <= 2030; year++) MASSES.forEach(mass => { expected += Number(row[`c${year}_${mass}${rank > 1 ? `_${rank}` : ''}`]) || 0; });
+          }
+          assertEqual(share.total, expected, `graine ${seed}, ligne ${id} : total`);
+          assertEqual(share.held, slots > 0);
+          assertEqual(share.divisible, !multi);
+          assertEqual(Object.values(share.byYear).reduce((sum, value) => sum + value, 0), expected, 'les années additionnées donnent le total');
+          if (slots) held += 1; if (multi) split += 1;
+        }
+      }
+      assertTrue(held > 10 && split > 3, `les mondes tirés portent des lignes, dont des cases partagées (${held} / ${split})`);
+    });
+
+    it('une seule règle : la modale lit la part du projet par CoreOpes.typedShare (la même fonction que le contrôle de gestion), pas par un calcul à part', async function () {
+      await setup([ALPHA()]);
+      const original = window.CoreOpes.typedShare, asked = [];
+      window.CoreOpes.typedShare = (project, ligneId) => { asked.push(ligneId); return { held: true, divisible: true, total: 4242, years: [2026], byNature: { F: { 2026: 4242 }, I: {}, P: {} }, byYear: { 2026: 4242 }, ranks: [1], covers: 1 }; };
+      try {
+        const modal = window.openEditOpeModal(2);
+        assertTrue(asked.includes(2), 'la modale demande la part de la ligne 2 à la fonction commune');
+        assertTrue(flat(section(modal).textContent).includes('4 242'), 'et affiche ce qu\'elle répond (valeur imposée par l\'espion)');
+        modal.remove();
+      } finally { window.CoreOpes.typedShare = original; }
+    });
+
+    it('la modale d\'une ligne portée par un projet montre le tableau masses × années (Fonctionnement, Investissement, Personnel, Total), lu dans la fiche, sans champ à saisir ni écriture', async function () {
+      await setup([ALPHA()]);
+      const modal = window.openEditOpeModal(2);
+      assertTrue(!!section(modal), 'le bloc « Budget saisi dans la fiche projet » est là');
+      assertEqual(flat(section(modal).querySelector('.cp-ro-title').textContent), 'Budget saisi dans la fiche projet');
+      assertEqual(flat(section(modal).querySelector('.cp-bud-head b').textContent), 'ALPHA');
+      assertDeepEqual(table(modal), [
+        ['', '2026', '2027', '2028', '2029', 'Total'],
+        ['Fonctionnement', '30 000 €', '10 000 €', '—', '—', '40 000 €'],
+        ['Investissement', '8 000 €', '—', '—', '—', '8 000 €'],
+        ['Personnel', '20 000 €', '—', '5 000 €', '—', '25 000 €'],
+        ['Total', '58 000 €', '10 000 €', '5 000 €', '—', '73 000 €']
+      ]);
+      assertEqual(section(modal).querySelectorAll('input, select, textarea').length, 0, 'lecture seule');
+      assertTrue(modal.classList.contains('cp-ope-wide'), 'modale large : le tableau a six colonnes');
+      assertEqual(window.__TEST_CALLS__.length, 0, 'rien n\'est écrit en ouvrant la modale');
+      assertEqual(modal.querySelector('[data-bud-open]').textContent, 'Modifier dans la fiche projet');
+    });
+
+    it('une ligne rangée en OPE 2 du projet : ses colonnes _2 seulement (l\'OPE 1 du projet est une autre ligne), et le rang est dit', async function () {
+      await setup([project(1, 'BETA', { Ligne_OPE: ['L', 3], Ligne_OPE_2: ['L', 2], c2026_M10_Fonctionnement: 99999, c2026_M10_Fonctionnement_2: 12000, c2027_M30_Personnel_2: 3000 })]);
+      const modal = window.openEditOpeModal(2);
+      assertDeepEqual(table(modal)[1], ['Fonctionnement', '12 000 €', '—', '—', '—', '12 000 €']);
+      assertEqual(table(modal).pop()[5], '15 000 €', 'ni l\'OPE 1 (99 999 €) ni une autre ligne');
+      assertEqual(flat(section(modal).querySelector('.cp-bud-rank').textContent), 'OPE 2');
+    });
+
+    it('OPE partagée : la part de CHAQUE projet, chacun avec son lien ; depuis la fiche d\'un projet (projectId), seule sa part, sans lien ni écart, et la modale dit qu\'elle est partagée', async function () {
+      await setup([ALPHA(), project(2, 'GAMMA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 12000 })], { Montant_attribue: 85000, Date_maj_conso: Date.UTC(2026, 11, 4) / 1000 });
+      const modal = window.openEditOpeModal(2);
+      assertEqual(section(modal).querySelectorAll('.cp-bud-proj').length, 2);
+      assertDeepEqual(Array.from(section(modal).querySelectorAll('.cp-bud-head b')).map(el => el.textContent), ['ALPHA', 'GAMMA']);
+      assertEqual(table(modal, 0).pop()[5], '73 000 €');
+      assertEqual(table(modal, 1).pop()[5], '12 000 €');
+      assertEqual(section(modal).querySelectorAll('[data-bud-open]').length, 2, 'un lien par projet');
+      assertEqual(section(modal).querySelector('[data-bud-gap]'), null, '73 000 + 12 000 = 85 000 : égal à l\'attribué, aucun écart');
+      assertEqual(flat(section(modal).querySelector('[data-bud-total-all]').textContent), 'Total des projets : 85 000 €, égal à l\'attribué UB Invest.', 'plusieurs projets qui s\'accordent : le total est dit quand même, en gris');
+      assertEqual(section(modal).querySelector('[data-bud-total-all]').compareDocumentPosition(section(modal).querySelector('.cp-bud-proj')) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING, 'et avant les tableaux : le constat d\'abord, le détail ensuite');
+      modal.remove();
+      const own = window.openEditOpeModal(2, null, { projectId: 2 });
+      assertEqual(section(own).querySelectorAll('.cp-bud-proj').length, 1);
+      assertEqual(flat(section(own).querySelector('.cp-bud-head b').textContent), 'GAMMA');
+      assertEqual(section(own).querySelectorAll('[data-bud-open]').length, 0, 'la fiche du projet est déjà ouverte dessous : pas de lien');
+      assertEqual(section(own).querySelector('[data-bud-gap]'), null, 'une part n\'est pas comparée au total de l\'OPE');
+      assertEqual(section(own).querySelector('[data-bud-total-all]'), null, 'ni résumée en « Total des projets » : un seul projet est montré');
+      assertIncludes(flat(section(own).textContent), 'Part de ce projet ; l\'OPE est partagée avec 1 autre projet.');
+    });
+
+    it('budget non saisi : une ligne grise « Budget non saisi dans la fiche projet » et le bouton qui ouvre la fiche (onglet Budget) ; la modale se ferme', async function () {
+      await setup([project(1, 'DELTA', { Ligne_OPE: ['L', 2] })], { Montant_attribue: 40000, Date_maj_conso: Date.UTC(2026, 11, 4) / 1000 });
+      await withProjectModal(async opened => {
+        const modal = window.openEditOpeModal(2);
+        const none = section(modal).querySelector('[data-bud-none]');
+        assertTrue(flat(none.textContent).startsWith('Budget non saisi dans la fiche projet.'));
+        assertEqual(section(modal).querySelector('.cp-bud-table'), null, 'pas de tableau de zéros');
+        assertEqual(section(modal).querySelector('[data-bud-gap]'), null, 'et pas d\'écart de plus : « non saisi » le dit déjà');
+        const button = none.querySelector('[data-bud-open]');
+        assertEqual(flat(button.textContent), 'Ouvrir la fiche projet');
+        button.click();
+        assertDeepEqual(opened, [{ id: 1, tab: 'budget' }], 'la fiche du projet, onglet Budget');
+        assertEqual(opeModalEl(), null, 'la modale OPE se ferme (la fiche s\'ouvre à sa place)');
+      });
+    });
+
+    it('l\'écart avec l\'attribué d\'UB Invest est en orange avec son montant ; rien quand ils s\'accordent, quand la ligne n\'a jamais été importée, ou quand le rang couvre plusieurs lignes', async function () {
+      const imported = Date.UTC(2026, 11, 4) / 1000;
+      await setup([ALPHA()], { Montant_attribue: 60000, Date_maj_conso: imported });
+      let modal = window.openEditOpeModal(2);
+      const gap = section(modal).querySelector('[data-bud-gap]');
+      assertEqual(flat(gap.textContent), 'Écart avec l\'attribué UB Invest : +13 000 €');
+      assertEqual(gap.compareDocumentPosition(section(modal).querySelector('.cp-bud-table')) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING, 'un seul projet : l\'écart aussi est au-dessus du tableau');
+      assertIncludes(flat(gap.title), 'Budget saisi dans la fiche projet : 73 000 €. Attribué UB Invest : 60 000 €. Écart : +13 000 €.');
+      assertTrue(section(modal).querySelector('[data-bud-grand]').classList.contains('is-budget-gap'), 'le total du tableau est marqué');
+      modal.remove();
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(row => (row.id === 2 ? { ...row, Montant_attribue: 80000 } : row)));
+      modal = window.openEditOpeModal(2);
+      assertEqual(flat(section(modal).querySelector('[data-bud-gap]').textContent), 'Écart avec l\'attribué UB Invest : −7 000 €', 'moins saisi qu\'attribué : signe moins');
+      modal.remove();
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(row => (row.id === 2 ? { ...row, Montant_attribue: 73000 } : row)));
+      assertEqual(section(window.openEditOpeModal(2)).querySelector('[data-bud-gap]'), null, 'égal : rien à signaler');
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(row => (row.id === 2 ? { ...row, Montant_attribue: 0, Date_maj_conso: null } : row)));
+      assertEqual(section(window.openEditOpeModal(2)).querySelector('[data-bud-gap]'), null, 'jamais importée (attribué 0, pas de date) : rien à comparer');
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(row => (row.id === 2 ? { ...row, Montant_attribue: 60000, Date_maj_conso: imported } : row)));
+      window.CoreState.setTable('Projets', [ALPHA({ Ligne_OPE: ['L', 2, 3] })]);
+      const shared = window.openEditOpeModal(2);
+      assertEqual(section(shared).querySelector('[data-bud-gap]'), null, 'un rang qui couvre deux lignes ne se compare pas ligne à ligne');
+      assertIncludes(flat(section(shared).textContent), 'commun à 2 lignes OPE : il ne se découpe pas par ligne');
+    });
+
+    it('plusieurs projets : « Total des projets » et l\'écart de la somme avec l\'attribué', async function () {
+      await setup([ALPHA(), project(2, 'GAMMA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 12000 })], { Montant_attribue: 80000, Date_maj_conso: Date.UTC(2026, 11, 4) / 1000 });
+      const modal = window.openEditOpeModal(2);
+      assertEqual(flat(section(modal).querySelector('[data-bud-gap]').textContent), 'Total des projets : 85 000 € · Écart avec l\'attribué UB Invest : +5 000 €');
+      assertEqual(section(modal).querySelector('[data-bud-total-all]'), null, 'écart : une seule ligne, l\'orange (le total n\'est pas dit deux fois)');
+      assertEqual(section(modal).querySelector('[data-bud-gap]').compareDocumentPosition(section(modal).querySelector('.cp-bud-proj')) & Node.DOCUMENT_POSITION_FOLLOWING, Node.DOCUMENT_POSITION_FOLLOWING, 'l\'écart est AVANT les tableaux (on le voit sans défiler, même avec quatre projets)');
+    });
+
+    it('« Modifier dans la fiche projet » ouvre la fiche (onglet Budget) et ferme la modale ; avec des changements non enregistrés, elle reste ouverte et dit quoi faire', async function () {
+      await setup([ALPHA()]);
+      await withProjectModal(async opened => {
+        const modal = window.openEditOpeModal(2);
+        modal.querySelector('#cpo-nope').value = 'OPE-2026-002-MODIFIE';
+        modal.querySelector('[data-bud-open]').click();
+        assertEqual(opened.length, 0, 'rien ne s\'ouvre : le numéro tapé serait perdu');
+        assertTrue(!!opeModalEl(), 'la modale reste ouverte');
+        assertIncludes(flat(modal.querySelector('.cp-error').textContent), 'Enregistrez ou annulez vos changements');
+        assertTrue(!!modal.querySelector('[data-cp-save]') && !!modal.querySelector('[data-cp-cancel]'), 'et les boutons qui règlent sont là');
+        modal.querySelector('#cpo-nope').value = 'OPE-2026-002';
+        modal.querySelector('[data-bud-open]').click();
+        assertDeepEqual(opened, [{ id: 1, tab: 'budget' }]);
+        assertEqual(opeModalEl(), null);
+      });
+    });
+
+    it('rien à montrer sans projet porteur, ni à la création : pas de bloc, la modale garde sa largeur', async function () {
+      await setup([project(1, 'ZETA', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 1000 })]);
+      const orphan = window.openEditOpeModal(2);
+      assertEqual(section(orphan), null, 'aucun projet ne porte la ligne 2');
+      assertTrue(!orphan.classList.contains('cp-ope-wide'));
+      assertEqual(section(window.openCreateOpeModal('OPE-2027-001')), null, 'création : pas de ligne, pas de budget');
+    });
+
+    it('ouverte depuis la fiche d\'un projet enregistré : seule la part de CE projet (la fiche passe son identifiant)', async function () {
+      await setup([ALPHA(), project(2, 'GAMMA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 12000 })]);
+      window.ProjectModal.open(window.CoreState.getTable('Projets')[1]);
+      const input = projectModalEl().querySelector('[data-ref="Ligne_OPE"]');
+      assertEqual(input.dataset.id, '2', 'la fiche porte la ligne 2');
+      input.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      const modal = opeModalEl();
+      assertTrue(!!modal && !!section(modal), 'la modale de la ligne s\'ouvre avec le budget');
+      assertDeepEqual(Array.from(section(modal).querySelectorAll('.cp-bud-head b')).map(el => el.textContent), ['GAMMA'], 'la part du projet de la fiche, pas celle d\'ALPHA');
+      modal.remove();
+    });
+
+    it('à l\'écran réel (CSS et police du widget), le tableau, l\'écart et les liens tiennent dans la modale sans défilement de côté', async function () {
+      await setup([ALPHA(), project(2, 'Plateforme mutualisée d\'observation et de suivi de la santé des sols agricoles en zone méditerranéenne', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 123456789, c2027_M30_Personnel: 987654321 })], { Montant_attribue: 80000, Date_maj_conso: Date.UTC(2026, 11, 4) / 1000, Attribue_2026: 80000 });
+      const style = document.createElement('style');
+      style.textContent = (await Promise.all(['../css/fonts.css', '../style.css', '../kanban.css', '../css/creation-projet.css'].map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
+      document.head.appendChild(style);
+      try {
+        await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+        await document.fonts.ready;
+        if (!document.fonts.check('700 13px Manrope')) throw new Error('police Manrope introuvable : la mesure serait faussée');
+        const modal = window.openEditOpeModal(2), box = modal.querySelector('.cp-box'), body = modal.querySelector('.cp-body'), block = section(modal);
+        assertTrue(block.clientWidth > 0, 'le bloc est à l\'écran (sinon la mesure ne prouverait rien)');
+        const inner = body.getBoundingClientRect();
+        assertTrue(body.scrollWidth <= body.clientWidth + 1, `défilement de côté : ${body.scrollWidth} > ${body.clientWidth}`);
+        block.querySelectorAll('.cp-bud-table, .cp-bud-head, .cp-bud-gap').forEach(el => { const r = el.getBoundingClientRect(); assertTrue(r.left >= inner.left - 1 && r.right <= inner.right + 1, `${el.className} sort de la modale (${Math.round(r.left)}–${Math.round(r.right)} pour ${Math.round(inner.left)}–${Math.round(inner.right)})`); });
+        block.querySelectorAll('.cp-bud-table td, .cp-bud-table th').forEach(cell => assertTrue(cell.scrollWidth <= cell.clientWidth + 1, `cellule coupée : « ${cell.textContent} »`));
+        assertTrue(box.getBoundingClientRect().width <= 760 + 1, 'la modale garde sa largeur maximale');
+        const gap = block.querySelector('[data-bud-gap]');
+        assertTrue(getComputedStyle(gap).color !== getComputedStyle(block.querySelector('.cp-bud-head')).color, 'l\'écart est en orange, pas en couleur du texte');
+        modal.remove();
+      } finally { style.remove(); }
+    });
+  });
 })();
