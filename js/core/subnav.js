@@ -50,7 +50,12 @@
     copy.querySelectorAll('[data-subnav]').forEach(button => {
       // Dans la barre du contrôle de gestion la place manque (1 100 px) : une entrée qui porte `data-short` y prend son nom court, le nom entier reste au survol.
       const short = button.getAttribute('data-short');
-      if (short) { if (!button.title) button.title = button.textContent.trim(); button.textContent = short; }
+      if (short) {
+        // Le nom entier mène l'infobulle (le bouton n'affiche que le nom court) ; une phrase déjà là (« Clic molette… ») la suit.
+        const full = button.textContent.trim(), title = button.title || '';
+        button.title = title.includes(full) ? title : (title ? `${full}\n${title}` : full);
+        button.textContent = short;
+      }
       const here = button.getAttribute('data-subnav') === active;
       button.classList.toggle('is-active', here);
       if (here) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
@@ -84,5 +89,5 @@
     sync();
   }
 
-  global.SubNav = { wire, sync, go, tabsHtml, KEY_OF_VIEW };
+  global.SubNav = { wire, sync, go, tabsHtml, KEY_OF_VIEW, VIEW_OF_KEY };
 })(window);

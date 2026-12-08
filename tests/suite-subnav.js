@@ -239,7 +239,7 @@
         assertDeepEqual(inline().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg', 'ope', 'plan', 'rh'], 'les six entrées, dans la barre du contrôle');
         const planInline = inline().find(button => button.getAttribute('data-subnav') === 'plan');
         assertEqual(planInline.textContent.trim(), 'Plan', 'nom COURT dans la barre du contrôle (la place manque à 1 100 px)');
-        assertEqual(planInline.title, 'Plan d\'engagement', 'le nom entier reste au survol');
+        assertEqual(planInline.title.split('\n')[0], 'Plan d\'engagement', 'le nom entier reste au survol (en tête ; la phrase « clic molette » peut suivre)');
         assertEqual(inline().find(button => button.getAttribute('data-subnav') === 'import').textContent.trim(), 'Import UB Invest', 'les autres gardent leur nom entier');
         assertDeepEqual(inline().filter(button => button.classList.contains('is-active')).map(button => button.getAttribute('data-subnav')), ['cg']);
         assertEqual(inline().filter(button => button.getAttribute('aria-current') === 'page').length, 1, 'une seule entrée « page en cours »');
@@ -275,7 +275,8 @@
           assertTrue(box.height <= 70, 'une seule ligne de contrôles : ' + box.height + ' px (deux lignes feraient ~100 px)');
           assertTrue(top.querySelector('.subnav-tabs').getBoundingClientRect().height === top.querySelector('.cg-seg').getBoundingClientRect().height, 'mêmes hauteurs que les bascules');
           assertEqual(top.querySelector('.cg-seg-lbl'), null, 'plus de mots « Vue » / « Financeur » (la place sert aux entrées ; ils restent en nom accessible et au survol)');
-          assertTrue(!!top.querySelector('[aria-label="Vue"]') && !!top.querySelector('[aria-label="Financeur"]'), 'groupes toujours nommés');
+          assertTrue(!!top.querySelector('[aria-label="Vue"]'), 'groupe toujours nommé');
+          assertEqual(top.querySelector('[aria-label="Financeur"]'), null, 'la bascule Financeur n\'est plus dans cette barre (trop juste à 1 100 px avec la police de la CI) : elle est dans la légende du tableau, puis au sous-header');
           click(top.querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
@@ -286,10 +287,10 @@
           byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
           assertTrue(Math.abs(barWidth() - 1052) < 1.5, 'barre réglée à 1 052 px : ' + barWidth());
           click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
-          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on') && !!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants');
+          await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="montants"].is-on'), 'vue Montants');
           const narrow = byId('cg-root').querySelector('.cg-top'), search = narrow.querySelector('.filter-search').getBoundingClientRect();
           assertTrue(narrow.getBoundingClientRect().height <= 70, 'à 1 100 px, vue Montants : une seule ligne (' + narrow.getBoundingClientRect().height + ' px)');
-          assertTrue(search.width >= 96, 'et la recherche reste utilisable, bouton « Anomalies » compris (' + Math.round(search.width) + ' px)');
+          assertTrue(search.width >= 150, 'et la recherche garde de la marge, bouton « Anomalies » compris (' + Math.round(search.width) + ' px) : la barre ne dépend plus d\'une police étroite');
           assertEqual(Math.round(search.top), Math.round(narrow.querySelector('.subnav-tabs').getBoundingClientRect().top), 'sur la même ligne que les entrées');
           assertTrue(narrow.scrollWidth <= narrow.clientWidth, 'rien ne déborde de la barre');
         }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);

@@ -19,7 +19,7 @@
 .cg-seg button { appearance:none; border:0; background:transparent; height:30px; padding:0 6px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .cg-seg button:hover { color:var(--text); }
 .cg-seg button.is-on { background:var(--accent); color:#fff; }
-.cg-top .filter-search { flex:1 1 96px; min-width:96px; max-width:260px; margin-left:auto; } /* 96 px : la place du bouton « Anomalies » (08/12/2026) ; la bascule Financeur quittera cette barre pour le sous-header, la recherche retrouvera sa largeur */
+.cg-top .filter-search { flex:1 1 140px; min-width:110px; max-width:260px; margin-left:auto; } /* la bascule Financeur est dans la légende du tableau : la barre garde de la marge même avec la police de repli de la CI (plus large) */
 .cg-top .filter-search input { width:100%; min-width:0; text-overflow:ellipsis; }
 .cg-top .btn { flex:none; }
 .cg-state { font-size:13px; color:var(--text-muted); }
@@ -86,6 +86,7 @@
 .cg-tbl tr.cg-main:hover td, .cg-tbl tr.cg-main[aria-expanded="true"] td { background:var(--cg-hover); }
 .cg-tbl tr.cg-main[aria-expanded="true"] td { border-bottom-color:transparent; }
 .cg-code { font-weight:700; white-space:nowrap; }
+.cg-wh .cg-chev { flex:none; } /* jamais écrasé par un nom ou des pastilles longs (parcours : chevron coupé) */
 .cg-chev { display:inline-block; width:14px; color:var(--text-faint); transition:transform .15s; }
 .cg-main[aria-expanded="true"] .cg-chev { transform:rotate(90deg); }
 .cg-proj { min-width:200px; }
@@ -253,7 +254,6 @@ small.cg-miss { display:block; }
 .cg-capl, .cg-capr { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-width:0; }
 .cg-capl { flex:1 1 auto; }
 .cg-capr { flex:none; margin-left:auto; }
-.cg-capt { font-size:11.5px; font-weight:800; letter-spacing:.07em; text-transform:uppercase; color:var(--text-muted); }
 .cg-cn { font-size:12.5px; color:var(--text-muted); }
 .cg-tag { display:inline-flex; align-items:center; gap:6px; height:24px; padding:0 4px 0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12px; font-weight:800; }
 .cg-tag button { width:18px; height:18px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--accent-hover); font:inherit; font-weight:800; line-height:1; cursor:pointer; }
@@ -262,7 +262,8 @@ small.cg-miss { display:block; }
 .cg-tbl > table.cg-chain-t { table-layout:fixed; min-width:940px; font-size:13px; }
 .cg-chain-t col:nth-child(2), .cg-chain-t col:nth-child(4), .cg-chain-t col:nth-child(6), .cg-chain-t col:nth-child(7), .cg-chain-t col:nth-child(9) { width:86px; }
 .cg-chain-t col:nth-child(3) { width:94px; }
-.cg-chain-t col:nth-child(5), .cg-chain-t col:nth-child(8) { width:70px; }
+.cg-chain-t col:nth-child(5) { width:80px; }
+.cg-chain-t col:nth-child(8) { width:70px; }
 .cg-chain-t col:nth-child(10) { width:104px; }
 .cg-tbl > table.cg-chain-t > thead > tr > th { padding:8px 6px; white-space:normal; line-height:1.25; letter-spacing:.03em; vertical-align:bottom; }
 .cg-tbl > table.cg-chain-t > thead > tr.cg-bands > th { padding:6px; }
@@ -270,7 +271,9 @@ small.cg-miss { display:block; }
 .cg-chain-t td.cg-lk { padding-inline:2px; text-align:center; }
 .cg-chain-t td.cg-who, .cg-chain-t > thead > tr:last-child > th:first-child { padding-left:12px; }
 .cg-chain-t tr.cg-main > td.cg-who { padding-left:24px; }
-.cg-wh { display:flex; align-items:center; gap:8px; min-width:0; overflow:hidden; }
+.cg-wh { display:flex; align-items:center; gap:8px; min-width:0; }
+.cg-wm { flex:1 1 auto; min-width:0; display:flex; flex-wrap:wrap; align-items:center; gap:2px 8px; } /* rien n'est coupé : quand le nom est long, le N° OPE et les pastilles passent à la ligne (jamais cachés, jamais « … ») */
+.cg-wm b { min-width:0; overflow-wrap:anywhere; }
 .cg-pn { flex:0 1 auto; min-width:56px; font-weight:800; overflow-wrap:anywhere; line-height:1.25; } /* un nom n'est jamais coupé par « … » : s'il est long, il passe à la ligne (Antoine, 08/12/2026) */
 .cg-pn .cg-ref { display:inline; max-width:100%; text-align:left; white-space:normal; }
 .cg-chain-t .cg-code { flex:none; display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums; }

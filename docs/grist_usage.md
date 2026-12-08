@@ -1316,7 +1316,7 @@ Historique : Antoine a d'abord choisi un menu ▾ (livré `2d70146`), puis, le 0
 - Hauteur (mesurée à 1100 px, vraie page, jeu de démonstration) : bande 37 px + 12 px dessous. Dashboard : le contenu commence 25 px plus bas qu'avant ; Contrôle de gestion : la barre du haut passe de 102 à 58 px (plus de retour ni de titre qui reviennent à la ligne) et la bande est fondue dans cette barre, la page est donc 44 px **plus courte** qu'avant le sous-header ; import : +37 px (l'import n'a pas d'autre gain), le mode ▴ Réduire rend toute la hauteur.
 - Largeur : la barre du haut est revenue à sa largeur d'avant le menu (839 px à 1400 px) ; aucune ligne de plus entre 1190 et 1240 px.
 - Le mode ▴ Réduire de l'import cache l'en-tête **et** la bande : ▾ Afficher les ramène.
-- L'import et le contrôle ne sont pas des onglets de la barre (`.nav-btn[data-view]`) : ils ne sont pas retenus au rechargement et le clic molette / Ctrl+clic sur la bande n'ouvre pas de nouvel onglet (non demandé).
+- L'import et le contrôle ne sont pas des onglets de la barre (`.nav-btn[data-view]`) : ils sont retenus au rechargement comme des sous-pages (voir plus bas) ; le **clic molette / Ctrl+clic sur la bande, comme sur tout onglet du widget, ouvre un nouvel onglet** (règle du 30/11 rappelée le 08/12, voir « Ouvrir une page dans un nouvel onglet »).
 
 ## Finance : onglets « Plan d'engagement » et « RH » (07/12/2026, demande d'Antoine), non validés dans un vrai Grist
 
@@ -1743,11 +1743,26 @@ repartait toujours sur le Kanban. Code : `js/app.js` (section « Dernière page 
 - Limite connue : comme les autres préférences, la ligne est propre à un navigateur (id de ligne en cache) ; vider les
   données du site fait repartir sur le Kanban.
 
-## Ouvrir une page dans un nouvel onglet (30/11/2026)
+## Ouvrir une page dans un nouvel onglet (30/11/2026, étendu à TOUTE entrée de navigation le 08/12/2026)
 
-Clic molette, Ctrl+clic, Cmd+clic ou Maj+clic sur un bouton de la barre (Dashboard, Projets, Administratif, Instances…) : la page
-s'ouvre dans un nouvel onglet du navigateur, sans quitter la page de l'onglet courant. Un clic simple navigue comme avant. Code :
-`js/core/new-tab.js` (module `NewTab`) et `js/app.js` (clics en capture sur le document, reprise de la demande au démarrage).
+Clic molette, Ctrl+clic, Cmd+clic ou Maj+clic sur **n'importe quelle entrée de navigation** : un bouton de la barre (Finance, Projets,
+Administratif, Instances…), une entrée du sous-header Finance (Dashboard, Import UB Invest, Contrôle de gestion, OPE, Plan d'engagement,
+RH, et sa copie dans la barre du contrôle), un onglet ou une vue d'une page (UB Invest / BO, Montants / Structure, Notifications /
+Conventions, Personnes / Postes, filtres OPE, étapes d'une séance…) : la même page, sous-page et onglet s'ouvrent dans un nouvel onglet
+du navigateur, sans quitter la page de l'onglet courant. Un clic simple navigue comme avant. Code : `js/core/new-tab.js` (module
+`NewTab` : registre des entrées, demande `{ view, tabs }`, `targetOf`, `applyTabs`) et `js/app.js` (clics en capture sur le document,
+infobulle au survol, reprise de la demande au démarrage : `openRequestedView`, `applyPendingTabs`).
+
+- **Le registre** : une entrée de navigation est reconnue par `NewTab.controlSelector()` = `.nav-btn[data-view]`, `[data-subnav]` et un
+  sélecteur par onglet inscrit : `NavHistory.TAB_GROUPS` (partagé avec les flèches ‹ ›) + `NewTab.EXTRA_TABS` (`{ view, attr, within? }`).
+  **Un onglet neuf s'y inscrit dans le même commit** ; les fenêtres (`WINDOW_SELECTOR` : fiche projet, diagnostic, aide) sont exemptées.
+- **Ce que le nouvel onglet retrouve** : la page (une sous-page s'ouvre comme au rechargement : Dashboard d'abord, puis `open()` une fois
+  les tables lues), la vue du contrôle de gestion (dans l'adresse de la page : `view-controle-gestion:structure`, choisie AVANT l'ouverture),
+  puis les autres onglets, cliqués une fois la page dessinée (`applyTabs` attend le bouton jusqu'à 6 s, ne ramène jamais une personne déjà
+  repartie ailleurs). Un onglet ou une page inconnus sont ignorés : la page s'affiche quand même.
+- **Garde-fous** : `tests/suite-new-tab-balayage.js` (registre, clics sur chaque onglet inscrit et chaque entrée du sous-header, démarrage du
+  nouvel onglet, balayage du code : tout `role="tab"`, classe `…-tab`, `data-…-tab` / `data-…-view` doit être inscrit) et le **parcours**
+  (kind `nouvel-onglet` : onglets réellement affichés, Ctrl+clic, puis une entrée de chaque sorte suivie jusqu'au nouvel onglet).
 
 - **Pourquoi pas un lien vers le widget** : il tourne dans une iframe de Grist ; son adresse seule (github.io) n'a plus l'API Grist.
   Le nouvel onglet est la **page Grist qui affiche le widget**.
