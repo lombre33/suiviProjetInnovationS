@@ -401,4 +401,119 @@
       assertDeepEqual((await projet(10)).Ligne_OPE_2, ['L', 2], 'rien n\'a changé dans Grist');
     });
   });
+
+  // ===========================================================================================================
+  // Le cas d'Antoine (08/12, carte « OPE 1 sans N° OPE ») : l'ancien import n'a pas reconnu l'OPE 1 sans numéro et a CRÉÉ une ligne numérotée en OPE 2 à côté.
+  describe('Import UB Invest : réparer « OPE 1 sans N° OPE + ligne créée par l\'import en OPE 2 »', function () {
+    const mk = (projets, lignes) => L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES });
+    const abime = () => ({
+      projets: [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 5] })],
+      lignes: [ligneOf(1, '', { Type_ligne_OPE: 'Reversement', Date_ouverture_OPE: UTC(2024, 3, 1) }), ligneOf(5, 'OPE-2025-0123', { installe_chez: 2, Type_ligne_OPE: '', Montant_attribue: 40000 })]
+    });
+    const created = new Set([5]);
+
+    it('la ligne créée par l\'import prend l\'OPE 1, la ligne sans N° quitte le projet, et lui laisse ce qu\'elle portait', function () {
+      const { projets, lignes } = abime(), ctx = mk(projets, lignes);
+      const found = R().analyse(ctx, { created });
+      assertEqual(found.count, 1); assertDeepEqual(found.projects[0].kinds, ['blank']);
+      const plan = R().plan(ctx, null, { created });
+      const project = plan.phase2[0], ligne = plan.phase1[0];
+      assertDeepEqual(project.fields.Ligne_OPE, ['L', 5]); assertDeepEqual(project.fields.Ligne_OPE_2, ['L']);
+      assertDeepEqual(project.before.Ligne_OPE, ['L', 1]); assertDeepEqual(project.before.Ligne_OPE_2, ['L', 5]);
+      assertEqual(ligne.table, 'Lignes_OPE'); assertEqual(ligne.id, 5);
+      assertEqual(ligne.fields.Type_ligne_OPE, 'Reversement', 'le type de la ligne sans N° est repris : la ligne créée ne l\'avait pas');
+      assertEqual(ligne.fields.Date_ouverture_OPE, UTC(2024, 3, 1));
+      assertFalse('installe_chez' in ligne.fields, 'ce que la ligne créée a déjà n\'est jamais remplacé');
+      assertFalse('Montant_attribue' in ligne.fields); assertFalse('N_OPE' in ligne.fields);
+      assertEqual(ligne.before.Type_ligne_OPE, '', 'valeur d\'avant gardée');
+    });
+
+    it('sans le journal (ligne qui n\'a pas été créée par un import), rien n\'est supposé : une OPE 2 posée à la main n\'est pas fusionnée', function () {
+      const { projets, lignes } = abime(), ctx = mk(projets, lignes);
+      assertEqual(R().analyse(ctx, { created: new Set() }).count, 0);
+      assertEqual(R().analyse(ctx).count, 0);
+    });
+
+    it('une ligne sans N° OPE que d\'autres projets rangent aussi n\'est pas prise (elle n\'est pas à ce seul projet)', function () {
+      const { projets, lignes } = abime();
+      projets.push(baseProject({ id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Ligne_OPE: ['L', 1] }));
+      assertEqual(R().analyse(mk(projets, lignes), { created }).count, 0);
+    });
+
+    it('une ligne créée par l\'import que d\'autres projets rangent aussi n\'est pas déplacée', function () {
+      const { projets, lignes } = abime();
+      projets.push(baseProject({ id: 11, Acronyme: 'AUTRE', Projet: 'Autre', Ligne_OPE: ['L', 5] }));
+      assertEqual(R().analyse(mk(projets, lignes), { created }).count, 0);
+    });
+
+    it('une seule paire par ligne sans N° : deux lignes sans N° et deux lignes créées donnent deux paires, dans l\'ordre des rangs', function () {
+      const lignes = [ligneOf(1, ''), ligneOf(2, ''), ligneOf(5, 'OPE-A'), ligneOf(6, 'OPE-B')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2], Ligne_OPE_3: ['L', 5], Ligne_OPE_4: ['L', 6] })];
+      const op = R().plan(mk(projets, lignes), null, { created: new Set([5, 6]) }).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE, ['L', 5]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L', 6]);
+      assertDeepEqual(op.fields.Ligne_OPE_3, ['L']); assertDeepEqual(op.fields.Ligne_OPE_4, ['L']);
+    });
+
+    it('le trou laissé par la ligne reprise est comblé : l\'OPE 3 descend en OPE 2', function () {
+      const lignes = [ligneOf(1, ''), ligneOf(5, 'OPE-A'), ligneOf(6, 'OPE-B')];
+      const projets = [baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 5], Ligne_OPE_3: ['L', 6] })];
+      const op = R().plan(mk(projets, lignes), null, { created: new Set([5]) }).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE, ['L', 5]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L', 6]); assertDeepEqual(op.fields.Ligne_OPE_3, ['L']);
+    });
+
+    it('réparé, le projet est sain : plus rien à ranger, et le prochain import ne crée rien (même OPE, même ligne)', function () {
+      const { projets, lignes } = abime(), ctx = mk(projets, lignes);
+      const plan = R().plan(ctx, null, { created });
+      const after = applyPlan(projets, lignes, plan);
+      assertEqual(R().analyse(mk(after.projets, after.lignes), { created }).count, 0);
+      const { table } = build({ journal: [line('OPE-2025-0123', 2025)], projets: after.projets, lignes: after.lignes });
+      assertEqual(table.rows[0].lines[0].rank, 1); assertEqual(table.rows[0].lines[0].existingId, 5);
+      assertEqual(table.plan.phase1.filter(op => op.table === 'Lignes_OPE' && op.kind === 'add').length, 0, 'aucune ligne OPE créée');
+    });
+
+    describe('la page', function () {
+      const P = () => window.ImportHistoriquePage;
+      const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      async function setup(withJournal) {
+        const { projets, lignes } = abime();
+        window.__mockSetTable('Import_Financements', toTable(withIds([line('OPE-2025-0123', 2025)])));
+        window.__mockSetTable('Projets', toTable(projets)); window.__mockSetTable('Lignes_OPE', toTable(lignes));
+        window.__mockSetTable('Programmes', toTable(PROGRAMMES)); window.__mockSetTable('Structures', toTable(STRUCTURES));
+        window.__mockSetTable('Import_Journal', toTable(withJournal ? [{ id: 1, Lot: 'LOT-20261207T100000', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Lignes_OPE', Ligne: 5, Operation: 'ajout', Apres: '{"N_OPE":"OPE-2025-0123"}', Avant: 'null', Annule: false }]
+          : [{ id: 1, Lot: 'LOT-20261207T100000', Horodatage: '2026-12-07T10:00:00.000Z', Table_modifiee: 'Projets', Ligne: 99, Operation: 'modif', Apres: '{}', Avant: '{}', Annule: false }]));
+        P().resetState();
+        await P().open();
+      }
+      const drawer = () => document.querySelector('.ih-vol[data-ih-box="rangs"]');
+
+      it('le journal dit que la ligne a été créée par un import : le projet est listé avec « Remettre en OPE 1 »', async function () {
+        await setup(true);
+        assertIncludes(drawer().querySelector('summary').textContent, '1 projet');
+        const row = drawer().querySelector('tbody tr');
+        assertIncludes(row.textContent, 'OPE-2025-0123'); assertIncludes(row.textContent, 'n\'a pas de N° OPE');
+        assertEqual(row.querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+      });
+
+      it('sans trace d\'import de cette ligne, le volet reste à 0', async function () {
+        await setup(false);
+        assertIncludes(drawer().querySelector('summary').textContent, '0 projet');
+      });
+
+      it('« Remettre en OPE 1 » écrit le projet ET la ligne dans un lot ; « Annuler ce lot » rend tout comme avant', async function () {
+        await setup(true);
+        click(drawer().querySelector('[data-ih-rangs]'));
+        await waitFor(() => /remis? en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau de succès');
+        const project = (await CoreGrist.getTable('Projets')).find(item => item.id === 10), ligne = (await CoreGrist.getTable('Lignes_OPE')).find(item => item.id === 5);
+        assertDeepEqual(project.Ligne_OPE, ['L', 5]); assertDeepEqual(project.Ligne_OPE_2, ['L']); assertEqual(ligne.Type_ligne_OPE, 'Reversement');
+        assertIncludes(drawer().querySelector('summary').textContent, '0 projet');
+        click(document.querySelector('[data-ih-undo]'));
+        await waitFor(() => document.querySelector('[data-ih-undo-confirm]'), 'confirmation');
+        click(document.querySelector('[data-ih-undo-confirm]'));
+        await waitFor(() => /Lot annulé/.test(document.querySelector('.ih-banner').textContent), 'annulation');
+        const back = (await CoreGrist.getTable('Projets')).find(item => item.id === 10), ligneBack = (await CoreGrist.getTable('Lignes_OPE')).find(item => item.id === 5);
+        assertDeepEqual(back.Ligne_OPE, ['L', 1]); assertDeepEqual(back.Ligne_OPE_2, ['L', 5]);
+        assertTrue(!ligneBack.Type_ligne_OPE, 'la ligne créée a retrouvé son type d\'avant (vide)');
+      });
+    });
+  });
 })();

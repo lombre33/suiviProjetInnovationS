@@ -93,7 +93,7 @@
       compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
-      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, rangsFor: null, rangsFound: null,
+      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, rangsFor: null, rangsJournal: null, rangsFound: null,
       prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
@@ -2730,9 +2730,11 @@
 
   // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois ou dont l'OPE 1 est vide
   // alors qu'un rang plus haut est rempli (ImportRangs). Le volet n'existe que s'il y en a ; chaque ligne porte son bouton, « Tout ranger » les règle d'un coup, en UN lot annulable.
+  // Les lignes de Lignes_OPE créées par un import (journal : ajouts non annulés) : seules celles-là peuvent prendre la place d'une OPE 1 sans N° OPE (rien n'est supposé sur une ligne posée à la main).
+  const createdLignes = () => new Set((state.journal || []).filter(row => row.Operation === 'ajout' && row.Table_modifiee === 'Lignes_OPE' && !row.Annule).map(row => Number(row.Ligne)));
   function rangsFound() {
     if (!state.ctx || !global.ImportRangs) return { projects: [], count: 0 };
-    if (state.rangsFor !== state.ctx) { state.rangsFor = state.ctx; state.rangsFound = global.ImportRangs.analyse(state.ctx); }
+    if (state.rangsFor !== state.ctx || state.rangsJournal !== state.journal) { state.rangsFor = state.ctx; state.rangsJournal = state.journal; state.rangsFound = global.ImportRangs.analyse(state.ctx, { created: createdLignes() }); }
     return state.rangsFound;
   }
   function rangsHtml() {
@@ -2743,7 +2745,7 @@
       return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(0, 'projet', 'projets'),
         `<p class="ih-muted">Contrôlé sur ${plural(total, 'projet', 'projets')} de Grist : aucune OPE rangée deux fois, aucun rang vide sous un rang rempli.</p>`, false);
     }
-    const label = item => (item.kinds.length > 1 ? 'Remettre en ordre' : item.kinds[0] === 'dup' ? 'Retirer le doublon' : `Remettre en OPE ${item.fillRank}`);
+    const label = item => (!item.kinds.includes('dup') ? `Remettre en OPE ${item.fillRank}` : item.kinds.length > 1 ? 'Remettre en ordre' : 'Retirer le doublon');
     const opes = note => note.opes.map(ope => refOpe(ope.label, ope.id, 'ih-ctx-ope')).join(' ');
     const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
     const rows = found.projects.map(item => `<tr><td>${refProject(esc(nameOf(item)), item.id, item.name)}</td>
@@ -2756,7 +2758,7 @@
   // Remet en ordre les projets choisis (tous sans liste) : UNE écriture par projet, journalisée en un lot annulable (« Annuler ce lot » dans les lots écrits).
   async function fixRangs(ids) {
     if (state.writing || state.phase !== 'ready' || !state.ctx || !global.ImportRangs) return;
-    const plan = global.ImportRangs.plan(state.ctx, ids);
+    const plan = global.ImportRangs.plan(state.ctx, ids, { created: createdLignes() });
     if (!plan.actionCount) { state.result = { kind: 'info', message: 'Rien à remettre en ordre : ces projets sont déjà à jour.' }; render(); return; }
     state.writing = true; render();
     let result = null, failure = '';
@@ -2768,7 +2770,7 @@
     state.writing = false;
     if (failure) { state.result = { kind: 'error', message: 'Remise en ordre impossible : ' + failure }; render(); return; }
     state.result = { kind: 'info', message: `✓ ${plural(plan.actionCount, 'projet remis en ordre', 'projets remis en ordre')} (lot ${result.lot}, annulable plus bas, dans les lots écrits).` };
-    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets'); CoreGrist.invalidateTable('Lignes_OPE');
     await load();
     notifyChanged();
   }
