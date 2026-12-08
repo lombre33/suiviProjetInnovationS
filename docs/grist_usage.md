@@ -1180,8 +1180,10 @@ préférences), `css/dashboard.css`, tests `tests/suite-dashboard.js`.
   libellé, bailleur si Idex, attribué, consommé ; un projet à une seule OPE a aussi sa ligne, depuis le 01/12/2026 ; son détail est replié par défaut, voir plus bas). Chaque OPE s'ouvre sur **trois blocs** :
   Fonctionnement, Investissement, Personnel (attribué de la masse = `cAAAA_M10/M20/M30`, consommé de la masse = somme des dépenses de la mesure
   choisie), plus un bloc « Autres dépenses (masse non reconnue) » seulement si une dépense n'est pas classée. Le classement lit
-  `Depenses_OPE.Nature_depense` (`M10…`, `M20…`, `M30…` ou le libellé « Fonctionnement / Investissement / Personnel » ; **à confirmer sur les
-  vraies valeurs**, `DashboardLogic.masseOf`). Au-dessus des blocs : dates « du / au » (DateInput jj/mm/aaaa), recherche (fournisseur, objet, n° EJ,
+  `Depenses_OPE.Nature_depense` : les codes du fichier BO **FCT** (fonctionnement), **INV** (investissement), **PRS** (personnel) — confirmés par Antoine le 08/12/2026 —,
+  `M10…`, `M20…`, `M30…` ou le libellé de la masse (`DashboardLogic.masseOf`). La masse se **lit** à l'affichage, elle n'est jamais écrite à la place de la nature : les lignes déjà
+  importées sont classées sans réimport. Une nature inconnue se règle dans l'import BO : le choix va dans `Depenses_OPE.Masse` (créée au premier choix, jamais écrasée
+  par l'import), `DashboardLogic.masseOfLine` = nature reconnue d'abord, sinon `Masse`. Au-dessus des blocs : dates « du / au » (DateInput jj/mm/aaaa), recherche (fournisseur, objet, n° EJ,
   nature, destination, état), « Effacer les filtres » ; en-têtes triables (date, fournisseur, objet, n° EJ, AE, CP ; date décroissante par défaut).
   Ces filtres de volet ne sont **pas retenus** (ils se remettent à zéro quand on quitte la page).
 - **Regroupement Axe › Action › Projet (26/11/2026, maquette validée, non validé dans un vrai Grist)** : choix « Axe › Action › Projet | Programme › Projet » dans

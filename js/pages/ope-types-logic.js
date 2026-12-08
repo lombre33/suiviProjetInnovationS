@@ -77,7 +77,7 @@
   const RH_WORDS = /(^|[^a-z])rh([^a-z]|$)|ressources humaines|personnel|(^|[^a-z])postes?([^a-z]|$)|salari/;
   const amountOf = row => { const cp = Number(row.CP_consomme), ae = Number(row.AE_consomme); return Math.abs(Number.isFinite(cp) && cp !== 0 ? cp : (Number.isFinite(ae) ? ae : 0)); };
   function personnelShares(depenses) {
-    const masseOf = global.DashboardLogic && global.DashboardLogic.masseOf, opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
+    const masseOf = global.DashboardLogic && global.DashboardLogic.masseOfLine, opeKey = global.DashboardLogic ? global.DashboardLogic.opeKey : text;
     const byOpe = new Map();
     (depenses || []).forEach(row => {
       const key = opeKey(row.Code_operation);
@@ -85,7 +85,7 @@
       const item = byOpe.get(key) || { total: 0, personnel: 0 };
       const amount = amountOf(row);
       item.total += amount;
-      if (masseOf && masseOf(row.Nature_depense) === 'M30_Personnel') item.personnel += amount;
+      if (masseOf && masseOf(row) === 'M30_Personnel') item.personnel += amount;
       byOpe.set(key, item);
     });
     return byOpe;

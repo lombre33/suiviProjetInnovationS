@@ -656,6 +656,15 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-fd-in { width:150px; margin:0; height:28px; }
 .ih-fd-bad { display:block; margin-top:2px; font-size:12px; }
 .ih-fd-act { text-align:right; white-space:nowrap; width:1%; }
+.ih-fd-ms { white-space:nowrap; color:var(--text-muted); }
+.ih-fd-gaps { margin:8px 0; }
+.ih-fd-gaps .ih-warn { margin:0 0 4px; }
+.ih-fd-gaps .ih-money { display:inline-block; max-width:100%; vertical-align:top; }
+.ih-fd-gaps .ih-table { width:auto; }
+.ih-fd-gaps th.ih-fd-num { text-align:right; }
+.ih-fd-gaps th.ih-fd-num, .ih-fd-gaps td.ih-fd-num { padding-left:24px; padding-right:24px; }
+.ih-fd-masses { margin:8px 0 2px; font-size:13px; }
+.ih-fd-masses b { font-variant-numeric:tabular-nums; }
 .ih-fd-btn { height:28px; padding:0 10px; font-size:12.5px; }
 .ih-fd-note { margin:4px 0 8px; }
 /* relecture : une ligne = une ligne de dépenses ; la ligne de détail dessous (commentaire, clé partagée) seulement quand elle a quelque chose à dire */
