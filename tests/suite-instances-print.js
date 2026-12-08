@@ -129,7 +129,7 @@
 
     it('document complet : une table à six colonnes avec en-tête répété, lignes insécables, A4 paysage, titre = nom de fichier', function () {
       const html = IP.sheetHtml(sheetFor([row(1, 570, 600, {})])), doc = parse(html);
-      assertDeepEqual(texts(doc, 'thead th'), ['Horaire', 'Sujet', 'Projet', 'Type', 'Présenté par', 'Invités']);
+      assertDeepEqual(texts(doc, 'thead th'), ['Horaire', 'Type', 'Sujet', 'Projet', 'Présenté par', 'Invités']);
       assertTrue(/size:A4 landscape/.test(html), 'A4 paysage');
       assertTrue(/thead\{display:table-header-group\}/.test(html), 'l\'en-tête se répète sur chaque page');
       assertTrue(/tr\{break-inside:avoid;page-break-inside:avoid\}/.test(html), 'aucune ligne scindée entre deux pages');
@@ -151,11 +151,11 @@
     }
     const bigSheet = () => sheetFor(Array.from({ length: 14 }, (_, i) => row(i + 1, 570 + i * 10, 580 + i * 10, {
       titre: 'Point ' + (i + 1) + ' ' + 'très long titre '.repeat(i % 4 + 1), presentateurs: [4, 1], projets: [10, 11, 10, 11], invites: [101, 102, 103, 104, 105], nature: ['validation', 'discussion', 'information'][i % 3]
-    }, i % 5 === 0 ? { subRows: [row(100 + i, 570, 575, { titre: 'Sous-point', invites: [101] }, { sub: true })] } : {})));
+    }, i % 5 === 0 ? { subRows: [row(100 + i, 570, 575, { titre: 'Sous-point', invites: [101] }, { sub: true })] } : {})), { salle: HOSTILE, instanceName: 'Comité de pilotage de la programmation ' + HOSTILE.slice(0, 60) });
 
-    it('aucune cellule ne déborde, même avec des noms de 150 caractères, des titres longs et quatre projets par point', async function () {
+    it('rien ne déborde ni n\'est rogné (cellules, titre, lieu), même avec des noms de 150 caractères, des titres longs et quatre projets par point', async function () {
       await inFrame(IP.sheetHtml(bigSheet()), async doc => {
-        const cells = Array.from(doc.querySelectorAll('td, th'));
+        const cells = Array.from(doc.querySelectorAll('td, th, .meta li, h1'));
         assertTrue(cells.length > 80, 'beaucoup de cellules mesurées : ' + cells.length);
         const bad = cells.filter(td => td.scrollWidth > td.clientWidth + 1).map(td => td.className + ':' + td.textContent.slice(0, 30));
         assertEqual(bad.length, 0, 'cellules qui débordent : ' + bad.join(' | '));
@@ -228,7 +228,7 @@
         assertEqual(stub.opened, 1, 'un seul onglet, ouvert sur le clic même');
         const doc = stub.doc;
         assertEqual(doc.title, 'ODJ CTO Innovation n°14 - 2026-11-23');
-        assertDeepEqual(texts(doc, 'thead th'), ['Horaire', 'Sujet', 'Projet', 'Type', 'Présenté par', 'Invités']);
+        assertDeepEqual(texts(doc, 'thead th'), ['Horaire', 'Type', 'Sujet', 'Projet', 'Présenté par', 'Invités']);
         const titles = texts(doc, 'tbody td.subj');
         assertDeepEqual(titles, ['Approbation du compte rendu', 'INNOVX — jalon', 'Prolongation de convention', 'Annexe des dépenses', 'Avis de la cellule', 'Questions diverses', 'Point d\'appui (si le temps le permet)', 'Sans titre'], 'tous les points, sous-points compris, options à la fin');
         const inv = texts(doc, 'tbody tr')[0];
@@ -243,6 +243,22 @@
         assertEqual(window.__TEST_CALLS__.filter(c => ['UpdateRecord', 'AddRecord', 'BulkUpdateRecord', 'RemoveRecord'].indexOf(c.type) >= 0).length, 0, 'aucune écriture dans Grist');
         assertTrue(/Ordre du jour ouvert/.test(document.getElementById('toast').textContent), 'message visible : ' + document.getElementById('toast').textContent);
         assertFalse(document.getElementById('toast').classList.contains('error'));
+      } finally { stub.restore(); }
+    });
+
+    it('« Invités » = SEULEMENT les invités posés sur le point (jamais toute la liste de la séance) : un invité de la séance absent du point n\'y figure pas', async function () {
+      await fresh();
+      const stub = stubOpen('ok');
+      try {
+        fireMouse(btn(), 'click');
+        const inv = Array.from(stub.doc.querySelectorAll('tbody tr')).map(tr => Array.from(tr.querySelectorAll('td.inv li, td.inv .none')).map(e => e.textContent.replace(/[;\s]+$/, '').trim()));
+        // Séance : six invités (FULL + le nom de 150 caractères). Point 51 : Montgolfier, Marie-Hélène, Petit seulement (ids(3, 1, 2) = Delacroix, Montgolfier, Petit).
+        assertDeepEqual(inv[1].slice().sort(), ['Anne-Sophie Delacroix-Villeneuve', 'Chloé Petit', 'Jean-Baptiste Montgolfier-Saint-Exupéry'].sort(), 'point 51 : ses trois invités, pas les six de la séance');
+        assertDeepEqual(inv[2], ['—'], 'point 52 : aucun invité sur le point, même si la séance en a six');
+        assertDeepEqual(inv[3], ['Chloé Petit'], 'sous-point 53 : son seul invité');
+        assertDeepEqual(inv[4], ['—'], 'sous-point 54 : aucun');
+        assertEqual(inv[0].length, 5, 'point 50 : ses cinq invités, pas le sixième (le nom de 150 caractères n\'est pas sur ce point)');
+        assertFalse(inv[0].indexOf(HOSTILE) >= 0);
       } finally { stub.restore(); }
     });
 
