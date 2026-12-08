@@ -4,10 +4,10 @@
  * Demande d'Antoine (07/12/2026) : « un nouvel onglet Plan d'engagement dans Finance, un filtre par année, forcément InnovationS ; pour l'instant juste un champ
  * texte ; créer les tables et colonnes qui vont bien. Et un onglet RH, rien d'autre qu'un champ texte. » Chantier secondaire : rien ici ne touche aux autres pages.
  *
- *  - Plan d'engagement : une bande (années 2022-2030 + financeur) et une carte avec UN champ texte par année (table `Plan_engagement`, une ligne par année).
- *    Le financeur est FIXÉ sur InnovationS : la bascule (la même que celle du Dashboard) est montrée, ses deux autres choix ne répondent pas, une bulle « ? » dit pourquoi.
- *    Le choix de financeur du Dashboard n'est ni lu ni modifié ici. L'année choisie est retenue par utilisateur (`Preferences_Widget.Plan_engagement_annee`).
- *  - RH : une carte avec UN champ texte (table `Suivi_RH`, une ligne).
+ *  - Plan d'engagement : une bande (années 2022-2030) et une carte avec UN champ texte par année (table `Plan_engagement`, une ligne par année).
+ *    Le financeur est celui du sous-header (js/core/subnav.js, 08/12/2026 : plus de bascule propre à la page) ; ces textes ne sont pas rangés par financeur, ils valent pour InnovationS :
+ *    la carte le dit (pastille « InnovationS seulement » + bulle « ? »), quel que soit le choix du sous-header, qui n'est ni lu ni modifié ici. L'année choisie est retenue par utilisateur (`Preferences_Widget.Plan_engagement_annee`).
+ *  - RH : une carte avec UN champ texte (table `Suivi_RH`, une ligne), même pastille.
  *
  * STRUCTURE : jamais créée au chargement (incident « tableData not yet loaded » du 07/12, voir js/core/safe-schema.js). Tant que la table n'existe pas, la page se lit
  * (champ vide) et montre la puce « Table à créer » + le schéma exact dans sa bulle ; le premier « Enregistrer » (un geste) la crée d'une seule action groupée, puis écrit.
@@ -20,8 +20,7 @@
   'use strict';
 
   const PREFS_TABLE = 'Preferences_Widget';
-  const HELP_FIN = 'Le plan d\'engagement ne suit que InnovationS : le financeur est fixé ici. Le choix de financeur du Dashboard n\'est pas modifié.';
-  const TITLE_FIN = 'Fixé sur InnovationS pour le plan d\'engagement';
+  const HELP_FIN = 'Ce texte n\'est pas rangé par financeur : il vaut pour InnovationS, quel que soit le financeur choisi en haut de la page. Le choix de financeur n\'est pas modifié.';
 
   const $ = id => document.getElementById(id);
   const esc = value => CoreUtils.escapeHtml(value);
@@ -53,15 +52,9 @@
         return `<button type="button" class="fnp-tab${on ? ' is-on' : ''}" data-fnp-year="${year}" aria-pressed="${on}"${dirty ? ' title="Texte pas encore enregistré"' : ''}>${year}${dirty ? ' <span class="fnp-dot" aria-hidden="true"></span>' : ''}</button>`;
       }).join('')}</div>`;
     }
-    function financeurHtml() {
-      return `<div class="fnp-tabs fnp-fin" role="group" aria-label="Financeur" title="${esc(TITLE_FIN)}">${L().FIN_CHOICES.map(([key, name]) => {
-        const on = key === 'inn';
-        return `<button type="button" class="fnp-tab${on ? ' is-on' : ''}" data-fnp-fin="${key}" aria-pressed="${on}"${on ? '' : ` aria-disabled="true" title="${esc(TITLE_FIN)}"`}>${esc(name)}</button>`;
-      }).join('')}</div>${help('Plan_engagement', 'Financeur', HELP_FIN)}`;
-    }
     function bandHtml() {
       if (!cfg.byYear) return '';
-      return `<div class="project-filters fnp-band" role="search" aria-label="Filtres du plan d'engagement">${yearsHtml()}${financeurHtml()}</div>`;
+      return `<div class="project-filters fnp-band" role="search" aria-label="Filtres du plan d'engagement">${yearsHtml()}</div>`;
     }
     function cardHtml() {
       const spec = L().SPECS[cfg.key];
@@ -71,7 +64,7 @@
         : `${CoreSafeSchema.describe(spec)}. Elle est créée à votre premier « Enregistrer ».`;
       const chipHtml = chip ? `<span class="fnp-chip${state.createError ? ' is-warn' : ''}" data-fnp-chip>${esc(chip)}</span>${help(spec.table, '__schema', tip)}` : '';
       const fieldHelp = help(spec.table, 'Texte', cfg.fieldHelp);
-      return `<section class="fnp-card" aria-label="${esc(cfg.title)}"><div class="fnp-head"><h3>Texte</h3>${fieldHelp}<span class="fnp-sp"></span>${chipHtml}<span class="fnp-state" data-fnp-state aria-live="polite"></span><button type="button" class="fnp-save" data-fnp-save>Enregistrer</button></div>` +
+      return `<section class="fnp-card" aria-label="${esc(cfg.title)}"><div class="fnp-head"><h3>Texte</h3>${fieldHelp}<span class="fnp-chip" data-fnp-fin-note>InnovationS seulement</span>${help(spec.table, 'Financeur', HELP_FIN)}<span class="fnp-sp"></span>${chipHtml}<span class="fnp-state" data-fnp-state aria-live="polite"></span><button type="button" class="fnp-save" data-fnp-save>Enregistrer</button></div>` +
         `<textarea id="${cfg.key}-text" class="fnp-text" data-fnp-text aria-label="${esc(cfg.byYear ? `Texte du plan d'engagement ${state.year}` : 'Texte RH')}" placeholder="${esc(cfg.byYear ? `Plan d'engagement ${state.year} : à saisir` : 'Texte RH : à saisir')}"></textarea></section>`;
     }
     function bodyHtml() {
@@ -240,7 +233,6 @@
       if (!target) return;
       const yearButton = target.closest('[data-fnp-year]');
       if (yearButton) { chooseYear(Number(yearButton.getAttribute('data-fnp-year'))); return; }
-      if (target.closest('[data-fnp-fin]')) { event.preventDefault(); return; } // financeur fixé : les autres choix ne répondent pas
       if (target.closest('[data-fnp-save]')) { save(); return; }
       if (target.closest('[data-fnp-retry]')) load();
     }
@@ -281,7 +273,7 @@
     }
 
     return {
-      open, load, render, save, resetState, persistNow: () => { persistSoon.cancel(); return persistYear(state.year); }, state: () => state, financeur: () => 'inn',
+      open, load, render, save, resetState, onFinanceurChanged: () => {} /* ces textes ne sont pas rangés par financeur : rien à redessiner (la carte le dit) */, persistNow: () => { persistSoon.cancel(); return persistYear(state.year); }, state: () => state, financeur: () => 'inn',
       chooseYear, config: cfg
     };
   }

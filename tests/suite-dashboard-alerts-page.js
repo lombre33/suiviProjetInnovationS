@@ -34,6 +34,7 @@
     p(5, 'IDEXLENT', 'en cours', { Ligne_OPE: ['L', 3], Bailleur: 'Idex', c2026_M10_Fonctionnement: 100000, Date_debut_Projet: inDays(-300), Date_limite_financement: inDays(20) })
   ];
   async function load(projets, lignes) {
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
     window.__mockSetTable('Projets', columnar(projets || PROJETS));
     window.__mockSetTable('Programmes', columnar(PROGRAMMES));
     window.__mockSetTable('Lignes_OPE', columnar(lignes || LIGNES));
@@ -95,9 +96,9 @@
       assertIncludes(norm(card.textContent), 'dans 30 jours');
       assertIncludes(norm(card.querySelector('.db-an').textContent), '10 %', '10 000 engagés sur 100 000');
       assertIncludes(norm(drawer().querySelector('.db-asv').textContent), '90 000 €', 'reste à engager');
-      click(view().querySelector('[data-db-bailleur="idx"]'));
+      click(document.querySelector('#subnav [data-subnav-fin="both"]'));
       click(btn());
-      assertDeepEqual(cards().map(c => c.querySelector('.db-acr').textContent), ['IDEXLENT', 'LENT'], 'avec la puce Idex, le projet Idex entre dans les alertes, le plus proche d\'abord');
+      assertDeepEqual(cards().map(c => c.querySelector('.db-acr').textContent), ['IDEXLENT', 'LENT'], 'avec « Les deux » (sous-header), le projet Idex entre dans les alertes, le plus proche d\'abord');
       unload();
     });
 

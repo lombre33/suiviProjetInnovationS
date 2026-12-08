@@ -50,6 +50,34 @@
     lignes: LIGNES().concat([lg(20, 'OPE-KIC')]),
     rows: ROWS().concat([exp(50, 'Projet KIC', 'OPE-KIC', 'InnovationS', { Programme: 'KIC Raw Materials' })])
   }, extra);
+  // JEU COMMUN « Antoine, 08/12/2026 » : ce que les jeux d'essai n'avaient jamais contenu et que l'écran a montré cassé (il est aussi dans tests/parcours/data.js, `stress()`, pour le parcours du vrai widget).
+  //  - OPE-2024-0609 portée par 11 projets de Grist (la ligne OPE porte le total : 72 382) ; un dossier d'export la cite en deux lignes (4 000 + 4 000) et son acronyme de Grist diffère du nom de l'export ;
+  //  - un dossier au nom d'export de 120+ caractères dont l'acronyme de Grist est la coupe à 40 caractères de l'import ;
+  //  - un dossier dont l'acronyme de 52+ caractères est celui de l'export.
+  const STRESS_FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche et valorisation des travaux des doctorantes et doctorants du site bordelais';
+  const STRESS_LONG_ACR = 'ACCOMPAGNEMENT-REGIONAL-DES-PORTEURS-DE-PROJET-INNOVANTS';
+  const STRESS_TITLE = 'Plateforme régionale mutualisée d\'accompagnement à l\'emploi étudiant et à la valorisation des compétences acquises en cours de formation';
+  const stressTables = () => {
+    const typed = amount => ({ c2025_M10_Fonctionnement: amount });
+    const holders = Array.from({ length: 10 }, (_, index) => proj(22 + index, `PARTAGE-REGIONAL-ACCOMPAGNEMENT-EMPLOI-ETUDIANT-${String(index + 2).padStart(2, '0')}`, Object.assign({ Projet: `${STRESS_TITLE} (déclinaison ${index + 2})`, Ligne_OPE: ['L', 21] }, typed(6000))));
+    const projets = PROJETS().concat([
+      proj(21, 'Fab Lab Coh@bit Emploi Etudiant', Object.assign({ Projet: 'Fab Lab Coh@bit', Ligne_OPE: ['L', 21] }, typed(8000)))
+    ], holders, [
+      proj(32, STRESS_FULL.slice(0, 40).trim(), Object.assign({ Projet: STRESS_FULL, Ligne_OPE: ['L', 22] }, typed(5000))),
+      proj(33, STRESS_LONG_ACR, Object.assign({ Projet: STRESS_LONG_ACR, Ligne_OPE: ['L', 23] }, typed(7000)))
+    ]);
+    return {
+      Projets: projets,
+      Lignes_OPE: LIGNES().concat([lg(21, 'OPE-2024-0609', { Montant_attribue: 72382 }), lg(22, 'OPE-2025-CUT', { Montant_attribue: 5000 }), lg(23, 'OPE-2025-LONGACR', { Montant_attribue: 7000 })])
+        .map(line => Object.assign({ Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line)),
+      Import_Financements: ROWS().concat([
+        exp(60, 'Fab Lab Coh@bit', 'OPE-2024-0609', 'InnovationS', { Montant_attribue: 4000, Ligne_budgetaire: 'CRB / SO' }),
+        exp(61, 'Fab Lab Coh@bit', 'OPE-2024-0609', 'InnovationS', { Montant_attribue: 4000, Ligne_budgetaire: 'CRB / FO' }),
+        exp(62, STRESS_FULL, 'OPE-2025-CUT', 'InnovationS', { Montant_attribue: 5000 }),
+        exp(63, STRESS_LONG_ACR, 'OPE-2025-LONGACR', 'InnovationS', { Montant_attribue: 7000 })
+      ])
+    };
+  };
   describe('Contrôle de gestion — structure UB Invest : l\'arbre Programme > Projet > Financements (règles pures)', function () {
     it('l\'export est relu comme un arbre : un programme par libellé, ses projets, et pour chacun ses N° OPE avec leurs lignes (financeur, ligne budgétaire, attribué)', function () {
       const model = S().compute(input());
@@ -637,7 +665,7 @@
       // Antoine, 15:18 : trois lignes de Grist « 2025_SCIENCE DE LEDUCATION ET FORMATION_ » (4 397 chacune, coche verte) en face de _DIPLOMES (2 775), _PORTRAIT (669), _RENCONTRE (555). Ce ne sont pas des doublons : le même
       // acronyme a été recopié. Chacun est « Acronyme identique, à distinguer », avec pour correctif l'acronyme de son dossier ; et les montants (une OPE partagée de 4 397 contre 3 999) ne sont pas conformes non plus.
       const copied = () => S().compute(input({
-        projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE DE LEDUCATION ET FORMATION_', { Ligne_OPE: ['L', id] })),
+        projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCES EDUCATION', { Ligne_OPE: ['L', id] })),
         lignes: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id, { Montant_attribue: 4397 })),
         rows: [['_DIPLOMES', 2775], ['_PORTRAIT', 669], ['_RENCONTRE', 555]].map(([suffix, amount], index) => exp(index + 1, '2025_SCIENCE DE LEDUCATION ET FORMATION' + suffix, 'OPE-SCI' + (index + 1), 'InnovationS', { Montant_attribue: amount }))
       }));
@@ -653,6 +681,27 @@
           assertEqual(fix.acts[0].change.value, node.name, 'l\'acronyme proposé est le titre de CE dossier');
         });
       });
+      // Antoine, 08/12 : « le nom a l'air le même, il a été tronqué par le widget lui-même » : l'import coupait l'acronyme à 40 caractères. Ce n'est pas un écart de nom (jamais « Acronyme différent »), ni un ✓ :
+      // un nom coupé se dit (« Nom coupé », gris) et propose de rétablir le nom complet. Les trois copies de 40 caractères d'hier (_DIPLOMES, _PORTRAIT, _RENCONTRE) sont exactement ce cas.
+      it('un acronyme coupé à 40 caractères par l\'import (début du nom de l\'export) : ni « Acronyme différent » ni conforme ; « Nom coupé » avec le nom complet à rétablir', function () {
+        const FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL);
+        assertTrue(CUT.length === 40 || CUT.length === 39, 'le cas : un acronyme de 40 caractères (' + CUT.length + ')');
+        const node = S().compute(input({ projets: [proj(1, CUT, { Projet: FULL, Ligne_OPE: ['L', 1] })], lignes: [lg(1, 'OPE-EV')], rows: [exp(1, FULL, 'OPE-EV', 'InnovationS')] })).programmes.flatMap(group => group.projects)[0];
+        assertEqual(node.nameGap, null, 'pas un écart de nom');
+        assertEqual(node.gaps, 0, 'aucun écart compté');
+        assertTrue(!node.flags.has('valeurs'), 'pas filtré comme « acronyme ou montant différent »');
+        assertTrue(!!node.nameCut && node.nameCut.e === FULL, 'nom coupé, nom complet à rétablir : ' + JSON.stringify(node.nameCut));
+        const fix = node.fixes.find(item => item.gap === 'coupe');
+        assertTrue(!!fix, 'un correctif « rétablir »');
+        assertDeepEqual(fix.acts[0].change, { type: 'edit', id: `${node.key}|acr`, value: FULL }, 'il pose le nom complet comme acronyme');
+        // Les trois copies d'hier : chacune est un nom coupé de SON dossier, plus un « acronyme identique ».
+        const copies = S().compute(input({
+          projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE DE LEDUCATION ET FORMATION_', { Projet: '2025_SCIENCE DE LEDUCATION ET FORMATION' + ['_DIPLOMES', '_PORTRAIT', '_RENCONTRE'][id - 1], Ligne_OPE: ['L', id] })),
+          lignes: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id, { Montant_attribue: 1000 })),
+          rows: ['_DIPLOMES', '_PORTRAIT', '_RENCONTRE'].map((suffix, index) => exp(index + 1, '2025_SCIENCE DE LEDUCATION ET FORMATION' + suffix, 'OPE-SCI' + (index + 1), 'InnovationS'))
+        })).programmes.flatMap(group => group.projects);
+        copies.forEach(item => { assertEqual(item.nameGap, null, item.name + ' : pas « Acronyme identique »'); assertTrue(!!item.nameCut && item.nameCut.e === item.name, item.name + ' : nom coupé, nom complet proposé'); });
+      });
       it('le 4 397 de chaque ligne est le montant attribué de la ligne OPE de Grist de CE projet (lu sur sa propre ligne, ni le groupe ni une autre OPE) : 4 397 contre 2 775, 669 et 555, trois écarts de montant', function () {
         const nodes = copied().programmes.flatMap(group => group.projects);
         const expected = { _DIPLOMES: 2775, _PORTRAIT: 669, _RENCONTRE: 555 };
@@ -667,8 +716,8 @@
       it('le montant n\'est pas celui d\'UB Invest (4 397 contre 555) : écart de montant sur l\'OPE, jamais conforme', function () {
         const model = single('Science et formation', 4397, 555), node = sole(model);
         assertEqual(node.nameGap, null, 'le nom est le même');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], shared: false }]);
-        assertDeepEqual(opeOf(node, 'OPE-SEF').amountGap, { g: 4397, e: 555, part: 555, others: [] }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
+        assertDeepEqual(node.amountGaps, [{ code: 'OPE-SEF', g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }]);
+        assertDeepEqual(opeOf(node, 'OPE-SEF').amountGap, { g: 4397, e: 555, part: 555, others: [], byPart: false, shared: false, sharedN: 1, total: 555, ligneTotal: 4397 }, 'la ligne de l\'OPE porte l\'écart (sa coche devient ≠)');
         assertTrue(!conforme(node) && node.gaps >= 1);
         assertTrue(node.flags.has('valeurs') && model.counts.byFilter.valeurs === 1, 'filtre et compteur');
         assertTrue(node.fixes.some(fix => fix.gap === 'montant' && fix.code === 'OPE-SEF'), 'le correctif nomme l\'OPE');
@@ -689,26 +738,63 @@
         assertEqual(sole(two(1000)).amountGaps.length, 1, 'Grist ne porte que l\'un des deux financeurs : écart');
         assertTrue(!conforme(sole(two(1500.6))), 'à 0,60 € : écart');
       });
-      // Antoine (07/12, 15:03) : « OPE-2024-0609 : 25 200 au Dashboard, 14 000 dans UB Invest, avec une coche verte ». La ligne OPE de Grist porte le TOTAL de l'OPE (l'import additionne toutes les lignes d'export de ce N° OPE,
-      // tous dossiers et tous financeurs) ; un dossier ne voit que sa part. Deux dossiers citent la même OPE : 14 000 + 11 200 = 25 200.
-      const sharedModel = (grist, otherPart) => S().compute(input({
-        projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1] }), proj(2, 'Autre dossier', { Ligne_OPE: ['L', 1] })],
-        lignes: [lg(1, 'OPE-PART', { Montant_attribue: grist })],
+      // Antoine (08/12, 07:43) : « ce n'est pas le total par OPE qu'il faut, mais le total DU PROJET EN QUESTION quand l'OPE est partagée » (remplace la règle du 07/12 : « la ligne OPE porte le total »).
+      // Une OPE partagée se compare PART contre PART : côté UB Invest la somme des lignes DU dossier pour cette OPE, côté Grist le montant attribué à CE projet (colonnes budget de Projets, par rang d'OPE).
+      // Le total de l'OPE (25 200, 72 382…) n'est jamais comparé ni affiché sur la ligne d'un projet ou d'une OPE.
+      const sharedModel = (typed1, typed2, otherPart, ligneTotal) => S().compute(input({
+        projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: typed1 }), proj(2, 'Autre dossier', { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: typed2 })],
+        lignes: [lg(1, 'OPE-PART', { Montant_attribue: ligneTotal === undefined ? 14000 + otherPart : ligneTotal })],
         rows: [exp(1, 'Science et formation', 'OPE-PART', 'InnovationS', { Montant_attribue: 14000 }), exp(2, 'Autre dossier', 'OPE-PART', 'InnovationS', { Montant_attribue: otherPart })]
       }));
-      it('OPE partagée entre deux dossiers : Grist porte le total (14 000 + 11 200 = 25 200), chaque dossier sa part ; conforme si les deux totaux concordent, et la composition est dite', function () {
-        const model = sharedModel(25200, 11200), node = nodeOf(model, 'Science et formation'), ope = opeOf(node, 'OPE-PART');
-        assertEqual(ope.att, 14000, 'la part de ce dossier');
-        assertEqual(ope.total, 25200, 'le total d\'UB Invest = sa part + celle des autres dossiers');
+      it('OPE partagée entre deux dossiers : chaque côté compte la PART du projet (14 000 contre 14 000) ; conforme quand les parts concordent, quel que soit le total de la ligne OPE', function () {
+        const model = sharedModel(14000, 11200, 11200), node = nodeOf(model, 'Science et formation'), ope = opeOf(node, 'OPE-PART');
+        assertEqual(ope.att, 14000, 'la part de ce dossier côté UB Invest');
+        assertEqual(ope.part, 14000, 'la part de ce projet côté Grist : ses colonnes budget');
+        assertEqual(ope.total, 25200, 'le total d\'UB Invest reste connu (dit en gris dans « Partagée »)');
         assertDeepEqual(ope.others, [{ name: 'Autre dossier', att: 11200 }]);
-        assertTrue(conforme(node) && ope.amountGap === null, 'les totaux concordent : conforme (la pastille « Partagée » dit pourquoi 25 200 ≠ 14 000)');
-        assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier aussi');
+        assertTrue(conforme(node) && ope.amountGap === null, 'les parts concordent : conforme');
+        assertEqual(node.gristAtt, 14000, 'la ligne du projet montre la part (14 000), jamais le total de la ligne OPE (25 200)');
+        assertEqual(node.ubAtt, 14000);
+        assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier aussi : 11 200 contre 11 200');
+        assertEqual(nodeOf(model, 'Autre dossier').gristAtt, 11200);
+        // Même quand le total de la ligne OPE ne concorde pas avec la somme d'UB Invest : ce n'est pas ce qu'on compare.
+        const odd = sharedModel(14000, 11200, 11200, 99999);
+        assertTrue(conforme(nodeOf(odd, 'Science et formation')), 'le total de la ligne OPE (99 999) n\'entre pas dans la comparaison d\'une part');
+        assertEqual(nodeOf(odd, 'Science et formation').gristAtt, 14000, 'et ne s\'affiche pas');
       });
-      it('OPE partagée dont le total de Grist n\'est pas la somme des parts (25 200 contre 14 000 + 8 000) : écart, jamais conforme, avec la part de ce dossier et celle des autres', function () {
-        const model = sharedModel(25200, 8000), node = nodeOf(model, 'Science et formation');
-        assertDeepEqual(node.amountGaps, [{ code: 'OPE-PART', g: 25200, e: 22000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], shared: true }]);
+      it('OPE partagée dont la part du projet n\'est pas celle d\'UB Invest (12 000 saisis dans Grist contre 14 000) : écart, jamais conforme, la part des deux côtés et le nombre de projets qui partagent', function () {
+        const model = sharedModel(12000, 8000, 8000), node = nodeOf(model, 'Science et formation');
+        assertDeepEqual(node.amountGaps, [{ code: 'OPE-PART', g: 12000, e: 14000, part: 14000, others: [{ name: 'Autre dossier', att: 8000 }], byPart: true, shared: true, sharedN: 2, total: 22000, ligneTotal: 22000 }]);
         assertTrue(!conforme(node) && node.flags.has('valeurs'));
-        assertTrue(!conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier voit le même écart');
+        assertTrue(conforme(nodeOf(model, 'Autre dossier')), 'l\'autre dossier, lui, concorde : le même écart ne se répète pas chez lui');
+      });
+      // Le cas d'Antoine : une OPE portée par 11 projets de Grist ; le dossier cite deux lignes (4 000 + 4 000 = 8 000) ; la ligne OPE de Grist porte 72 382 (le total de l'OPE).
+      it('OPE partagée par 11 projets, le dossier en cite 8 000 (4 000 + 4 000), la ligne OPE porte 72 382 : on compare 8 000 à 8 000, jamais 72 382 ; les 11 projets sont dans la fenêtre « Partagée ×11 », pas dans la cellule', function () {
+        const holders = Array.from({ length: 11 }, (_, index) => index + 1);
+        const model = S().compute(input({
+          projets: holders.map(id => proj(id, id === 1 ? 'Fab Lab Coh@bit' : 'Projet partage ' + id, { Ligne_OPE: ['L', 1], c2025_M10_Fonctionnement: id === 1 ? 8000 : 6000 })),
+          lignes: [lg(1, 'OPE-2024-0609', { Montant_attribue: 72382 })],
+          rows: [exp(1, 'Fab Lab Coh@bit', 'OPE-2024-0609', 'InnovationS', { Montant_attribue: 4000, Ligne_budgetaire: 'CRB / SO' }), exp(2, 'Fab Lab Coh@bit', 'OPE-2024-0609', 'InnovationS', { Montant_attribue: 4000, Ligne_budgetaire: 'CRB / FO' })]
+        }));
+        const node = nodeOf(model, 'Fab Lab Coh@bit'), ope = opeOf(node, 'OPE-2024-0609');
+        assertEqual(ope.sharedN, 11, 'portée par 11 projets');
+        assertEqual(ope.att, 8000, 'UB Invest : 4 000 + 4 000');
+        assertEqual(ope.part, 8000, 'Grist : le montant attribué à CE projet');
+        assertTrue(conforme(node), 'les parts concordent : conforme, malgré les 72 382 de la ligne OPE');
+        assertEqual(node.gristAtt, 8000); assertEqual(node.ubAtt, 8000);
+        assertEqual(ope.holderShares.length, 11, 'les 11 projets sont connus, avec leur part');
+        assertEqual(ope.holderShares.find(item => item.label === 'Fab Lab Coh@bit').share, 8000);
+        assertEqual(ope.holderShares.find(item => item.label === 'Projet partage 2').share, 6000);
+      });
+      it('une case de rang qui porte plusieurs lignes OPE ne se découpe pas : repli sur le montant de la ligne contre le total d\'UB Invest, pour cette OPE seulement', function () {
+        const model = S().compute(input({
+          projets: [proj(1, 'Science et formation', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 5000 }), proj(2, 'Autre dossier', { Ligne_OPE: ['L', 1] })],
+          lignes: [lg(1, 'OPE-PART', { Montant_attribue: 25200 }), lg(2, 'OPE-SEUL', { Montant_attribue: 700 })],
+          rows: [exp(1, 'Science et formation', 'OPE-PART', 'InnovationS', { Montant_attribue: 14000 }), exp(2, 'Science et formation', 'OPE-SEUL', 'InnovationS', { Montant_attribue: 700 }), exp(3, 'Autre dossier', 'OPE-PART', 'InnovationS', { Montant_attribue: 11200 })]
+        }));
+        const node = nodeOf(model, 'Science et formation');
+        assertEqual(opeOf(node, 'OPE-PART').part, null, 'part non découpable');
+        assertTrue(conforme(node), '25 200 (ligne) = 14 000 + 11 200 (UB Invest) : la règle du total s\'applique à cette OPE, l\'autre est comparée seule');
       });
       it('invariant : sur tous les jeux (nom × montant), la coche n\'existe que si le nom ET le montant concordent', function () {
         const names = [['Science et formation', true], ['SCIENCE ET FORMATION', true], ['SEF', false], ['Science et formation Rencontre', false], ['Autre projet', false], ['Science', false]];
@@ -830,6 +916,7 @@
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
     try { localStorage.removeItem(window.ImportWaitingLogic ? 'suiviProjetInnovationS:importBrouillon' : ''); } catch (err) { /* stockage bloqué */ }
     P().resetState(); P().resetPrefsRow(); CG().resetState();
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage) ; par défaut InnovationS, comme en vrai
     CG().state.sAuto = !!(options && options.embed);
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
@@ -847,15 +934,15 @@
   const sChip = key => byId('cg-root').querySelector(`[data-cg-sfilter="${key}"]`);
 
   describe('Page Contrôle de gestion — vue « Structure UB Invest »', function () {
-    it('un sélecteur « Vue » dans le bandeau (aucune ligne de plus) bascule entre Montants et Structure ; la structure remplace le Financeur, montre les cartes, les programmes et les projets', async function () {
+    it('un sélecteur « Vue » dans le bandeau (aucune ligne de plus) bascule entre Montants et Structure ; le financeur du sous-header reste, montre les cartes, les programmes et les projets', async function () {
       await loadPage();
       assertEqual(byId('cg-root').querySelectorAll('.cg-top').length, 1, 'un seul bandeau');
-      assertTrue(!!byId('cg-root').querySelector('[data-cg-fin]'), 'vue Montants : le financeur est là');
+      assertTrue(!!byId('cg-root').querySelector('[data-subnav-fin]'), 'vue Montants : le financeur est là');
       toStructureOpen();
       const root = byId('cg-root');
       assertEqual(root.querySelectorAll('.cg-top').length, 1, 'toujours un seul bandeau : pas de ligne de plus');
       assertEqual(root.querySelector('[data-cg-view="structure"]').getAttribute('aria-pressed'), 'true');
-      assertEqual(root.querySelector('[data-cg-fin]'), null, 'le financeur ne s\'applique pas à la structure');
+      assertEqual(root.querySelectorAll('[data-subnav-fin]').length, 3, 'le financeur est là aussi sur la structure (il s\'y applique)');
       assertIncludes(norm(root.textContent), 'Programme > Projet > Financements');
       assertEqual(norm(byId('cg-ssum').textContent), '4 projets sur 4');
       assertDeepEqual(srows(), ['projet alpha', 'projet gamma', 'projet epsilon', 'projet beta'], 'groupés par programme (FARE, Programmation inconnue, SAT), projets triés par nom');
@@ -1288,7 +1375,9 @@
       unloadPage();
     });
 
-    it('général : tout correctif qui se pose au brouillon (programme, OPE déplacée, OPE en trop, création) ouvre la fenêtre « Écrire » ou garde « Écrire maintenant » ; jamais un correctif posé sans chemin vers l\'écriture', async function () {
+    // Règle (08/12) : un correctif posé a TOUJOURS un chemin visible vers l'écriture : la fenêtre « Écrire », ou « Écrire maintenant » (le dossier s'écrira vraiment), ou, quand le dossier a encore un point à trancher
+    // (« Écrire » ne l'écrirait pas), « À régler d'abord » qui dit lequel. Jamais un « Écrire maintenant » qui n'écrit rien (le cas d'Antoine, 08/12), jamais un correctif posé sans rien à cliquer ensuite.
+    it('général : tout correctif qui se pose au brouillon (programme, OPE déplacée, OPE en trop, création) ouvre la fenêtre « Écrire », ou garde « Écrire maintenant » si le dossier s\'écrira, ou dit « À régler d\'abord » avec ce qui reste ; jamais un correctif posé sans chemin vers l\'écriture', async function () {
       const cases = [
         ['projet beta', /Retirer de ce projet/],
         ['projet beta', /Elle est bien ici/],
@@ -1301,10 +1390,13 @@
         const button = Array.from(byId('cg-stbl').querySelectorAll(`tbody[data-cg-sgrp="${key}"] [data-cg-fix]`)).find(item => label.test(item.textContent));
         assertTrue(!!button, key + ' : bouton ' + label);
         click(button);
-        await waitFor(() => modalOpen() || writeButtons().length > 0, key + ' ' + label + ' : la fenêtre « Écrire » s\'ouvre, ou « Écrire maintenant » est là', 8000);
+        const blockedOf = () => Array.from(byId('cg-stbl').querySelectorAll(`tbody[data-cg-sgrp="${key}"] [data-cg-blocked]`));
+        await waitFor(() => modalOpen() || writeButtons().length > 0 || blockedOf().length > 0, key + ' ' + label + ' : la fenêtre « Écrire » s\'ouvre, « Écrire maintenant » est là, ou « À régler d\'abord » dit pourquoi', 8000);
         if (modalOpen()) click(writeModal().querySelector('[data-ih-write-cancel]'));
-        assertEqual(writeButtons().length >= 1, true, key + ' ' + label + ' : « Écrire maintenant » à côté du correctif posé');
-        assertTrue(writeButtons().every(item => !!item.closest('.cg-gap')), 'dans la ligne de son correctif');
+        const writable = writeButtons().length >= 1;
+        assertTrue(writable || blockedOf().length >= 1, key + ' ' + label + ' : un chemin vers l\'écriture');
+        if (writable) assertTrue(writeButtons().every(item => !!item.closest('.cg-gap')), 'dans la ligne de son correctif');
+        else blockedOf().forEach(item => { assertTrue(norm(item.title).length > 20, 'ce qui reste à trancher est dit (au survol) : « ' + item.title + ' »'); assertTrue(!!item.closest('.cg-gap'), 'dans la ligne de son correctif'); });
         unloadPage();
       }
     });
@@ -1411,6 +1503,117 @@
       if (table.getBoundingClientRect().width > frame.clientWidth + 1) out.push(`${label} · le tableau dépasse son cadre`);
       return out;
     };
+
+    // 08/12/2026 (Antoine : « il a quoi comme jeu de test ton harnais ? les fixtures n'avaient pas une OPE partagée par 11 projets, ni de noms longs, ni d'acronymes coupés ») : le jeu commun `stressTables()`
+    // passe à l'écran, à 1100 px, avec la police de la machine PUIS la police large de la CI. Chaque règle est générale (toute OPE partagée, tout nom long), pas seulement le cas signalé.
+    describe('jeu commun « Antoine 08/12 » : OPE partagée par 11 projets, noms de 120 caractères, acronymes coupés ou de 50+ caractères', function () {
+      const TOTAL = /72\D?382/;
+      const openAll = () => { toStructureOpen(); Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => click(row)); };
+      const withoutPopovers = root => { const copy = root.cloneNode(true); copy.querySelectorAll('.cg-sp').forEach(el => el.remove()); return norm(copy.textContent); };
+      const FONTS = [['police de la machine', null], ['police large (repli de la CI)', '"DejaVu Sans", Verdana, sans-serif']];
+
+      FONTS.forEach(([fontName, font]) => it(`${fontName} : le cas d'Antoine se lit — 8 000 contre 8 000 sur le projet et sur l'OPE, « Partagée ×11 », jamais 72 382 sur une ligne, aucun débordement`, async function () {
+        await withLayout1100(async () => {
+          await loadPage(stressTables());
+          openAll();
+          const group = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="fab lab coh bit"]');
+          assertTrue(!!group, 'garde-fou : le dossier « Fab Lab Coh@bit » est affiché');
+          const project = group.querySelector('tr.cg-main'), opeRows = Array.from(group.querySelectorAll('tr.cg-sd:not(.cg-sw)'));
+          assertEqual(norm(project.querySelector('td.is-r.cg-lc').textContent), '8 000', 'projet, côté Grist : la part du projet');
+          assertEqual(norm(project.querySelectorAll('td.is-r.cg-rc')[1].textContent), '8 000', 'projet, côté UB Invest : 4 000 + 4 000');
+          assertEqual(opeRows.length, 2, 'l\'OPE a ses deux lignes d\'export');
+          assertEqual(norm(opeRows[0].querySelector('td.is-r.cg-lc').textContent), '8 000', 'OPE, côté Grist : la part du projet, pas 72 382');
+          const pill = group.querySelector('button[data-cg-shared]');
+          assertTrue(!!pill && /Partagée ×11/.test(norm(pill.textContent)), 'la pastille dit « Partagée ×11 » : ' + (pill && pill.textContent));
+          assertDeepEqual(opeRows.map(row => TOTAL.test(withoutPopovers(row))), [false, false], 'aucune ligne d\'OPE ne montre le total de l\'OPE (hors fenêtre « Partagée »)');
+          assertTrue(!TOTAL.test(withoutPopovers(project)), 'la ligne du projet non plus');
+          // Nulle part sur la page (hors fenêtre « Partagée ») : ni dans le tableau, ni dans « Seulement dans le Dashboard », ni dans les cartes.
+          assertTrue(!TOTAL.test(withoutPopovers(byId('cg-root'))), '72 382 n\'apparaît ailleurs que dans la fenêtre « Partagée ×11 »');
+          const problems = overflowing('jeu commun, tout déplié');
+          click(pill);
+          const popover = group.querySelector('.cg-sp:not([hidden])');
+          assertTrue(!!popover, 'la fenêtre s\'ouvre au clic');
+          const lines = Array.from(popover.querySelectorAll('.cg-sp-b ul:first-of-type li'));
+          assertEqual(lines.length, 11, 'les 11 projets, chacun avec sa part');
+          assertDeepEqual(lines.slice(0, 3).map(li => norm(li.querySelector('.is-r').textContent)), ['8 000', '6 000', '6 000'], 'la part de chaque projet, sur UNE ligne (jamais « 6 / 000 »)');
+          lines.forEach(li => { const range = document.createRange(); range.selectNodeContents(li.querySelector('.is-r')); assertEqual(range.getClientRects().length, 1, 'une part tient sur une ligne : ' + norm(li.textContent).slice(0, 50)); });
+          assertIncludes(norm(popover.querySelector('.cg-sp-t').textContent), '72 382', 'le total de l\'OPE n\'est dit que dans la fenêtre, en gris');
+          assertTrue(popover.getBoundingClientRect().right <= 1100 && popover.getBoundingClientRect().left >= 0, 'la fenêtre reste dans les 1100 px');
+          assertTrue(popover.getBoundingClientRect().height < 330, 'hauteur bornée, la liste défile (' + Math.round(popover.getBoundingClientRect().height) + ' px)');
+          assertDeepEqual(problems, [], 'rien ne déborde');
+          unloadPage();
+        }, font);
+      }));
+
+      FONTS.forEach(([fontName, font]) => it(`${fontName} : aucune ligne ne grandit sans borne — OPE ≤ 70 px, projet à nom de 120+ caractères ≤ 3 lignes, pas de vide entre les deux lignes d'UB Invest`, async function () {
+        await withLayout1100(async () => {
+          await loadPage(stressTables());
+          openAll();
+          const tall = [];
+          byId('cg-stbl').querySelectorAll('tr.cg-sd:not(.cg-sw)').forEach(row => { const h = row.getBoundingClientRect().height; if (h > 70) tall.push(`OPE ${norm(row.textContent).slice(0, 40)} : ${Math.round(h)} px`); });
+          byId('cg-stbl').querySelectorAll('tr.cg-main').forEach(row => { const h = row.getBoundingClientRect().height; if (h > 80) tall.push(`projet ${norm(row.textContent).slice(0, 40)} : ${Math.round(h)} px`); });
+          assertDeepEqual(tall, [], 'aucune ligne de projet ni d\'OPE ne dépasse sa borne');
+          const rows = Array.from(byId('cg-stbl').querySelectorAll('tbody[data-cg-sgrp="fab lab coh bit"] tr.cg-sd:not(.cg-sw)'));
+          const gap = rows[1].getBoundingClientRect().top - rows[0].getBoundingClientRect().top;
+          assertTrue(gap > 20 && gap < 50, 'les deux lignes d\'UB Invest se suivent (' + Math.round(gap) + ' px, plus de grand vide)');
+          // Le nom long est raccourci par la mise en page mais dit en entier au survol ; l'OPE de 11 projets ne liste aucun projet dans sa cellule.
+          const long = byId('cg-stbl').querySelector('tr.cg-main[data-cg-srow^="2025 institut evering"]');
+          assertTrue(!!long, 'garde-fou : le dossier au nom de 120 caractères est affiché');
+          assertIncludes(long.querySelector('td.cg-rc .cg-ref').getAttribute('title'), 'doctorantes et doctorants du site bordelais', 'le titre complet est au survol');
+          const cell = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="fab lab coh bit"] tr.cg-sd:not(.cg-sw) td.cg-proj.cg-lc');
+          assertEqual(cell.querySelectorAll('.cg-ref').length, 1, 'la cellule de l\'OPE ne cite que l\'OPE : aucun des 10 autres projets');
+          unloadPage();
+        }, font);
+      }));
+
+      it('un acronyme coupé par l\'import : « Nom coupé » (≈), jamais « Aucun écart » à côté de « Rétablir le nom complet » ; un nom long et complet n\'est ni coupé ni différent', async function () {
+        await loadPage(stressTables());
+        openAll();
+        const cut = byId('cg-stbl').querySelector('tbody[data-cg-sgrp^="2025 institut evering"]'), long = byId('cg-stbl').querySelector('tbody[data-cg-sgrp="accompagnement regional des porteurs de projet innovants"]');
+        assertTrue(!!cut && !!long, 'garde-fou : les deux dossiers sont affichés');
+        const band = norm(cut.querySelector('tr.cg-sw').textContent);
+        assertIncludes(band, 'Nom coupé'); assertIncludes(band, 'Rétablir le nom complet');
+        assertTrue(!/Aucun écart/.test(band), 'jamais « Aucun écart » quand le nom est coupé : ' + band);
+        assertTrue(!/Acronyme (différent|identique)/.test(norm(cut.textContent)), 'un nom coupé n\'est pas un écart de nom');
+        assertEqual(norm(cut.querySelector('tr.cg-main .cg-mid').textContent), '≈');
+        assertEqual(norm(long.querySelector('tr.cg-main .cg-mid').textContent), '✓', 'un acronyme de 56 caractères identique à l\'export est conforme');
+        assertIncludes(norm(long.querySelector('tr.cg-sw').textContent), 'Aucun écart');
+        unloadPage();
+      });
+
+      it('« Seulement dans le Dashboard » : les 10 autres projets de l\'OPE partagée montrent LEUR part (6 000) et « Partagée ×11 », jamais 72 382', async function () {
+        await loadPage(stressTables());
+        toStructure();
+        const rows = Array.from(byId('cg-root').querySelectorAll('table.cg-extra tbody tr')).filter(row => /PARTAGE-REGIONAL/.test(row.textContent));
+        assertEqual(rows.length, 10, 'les 10 projets sans dossier propre sont listés');
+        rows.forEach(row => {
+          assertEqual(norm(row.querySelector('td.is-r').textContent), '6 000', 'la part du projet : ' + norm(row.textContent).slice(0, 60));
+          assertTrue(/Partagée ×11/.test(norm(row.textContent)), 'la pastille : ' + norm(row.textContent).slice(0, 80));
+          assertTrue(!TOTAL.test(norm(row.textContent)), 'jamais le total de l\'OPE');
+          assertTrue(!!row.querySelector('.cg-ref'), 'le projet reste cliquable');
+        });
+        unloadPage();
+      });
+
+      it('aucune virgule ni point médian orphelin : les listes de projets citent au plus deux noms, un par ligne ou séparés sans reste au bord', async function () {
+        await withLayout1100(async () => {
+          await loadPage(stressTables(), {});
+          openAll();
+          const orphan = [];
+          byId('cg-stbl').querySelectorAll('td, .cg-gt, small').forEach(el => {
+            if (el.querySelector('td') || el.classList.contains('cg-mid')) return; // la colonne du milieu porte des symboles (✓ ≠ ≈ ·), pas des séparateurs
+            const text = norm(el.textContent);
+            if (/(^|\s)[,·]\s*$/.test(text) || /^\s*[,·]\s/.test(text) || /^[,·]$/.test(text)) orphan.push(`« ${text.slice(0, 70)} » (${el.tagName}.${el.className} dans ${el.parentElement.className})`);
+          });
+          assertDeepEqual(orphan, [], 'aucune ligne ne commence ou ne finit par un séparateur seul');
+          // Une phrase du détail qui cite les porteurs d'une OPE n'en cite jamais plus de deux ; le reste est « et N autres ».
+          const logic = S().compute(input({ projets: stressTables().Projets, lignes: stressTables().Lignes_OPE, rows: stressTables().Import_Financements.concat([exp(70, 'Projet Delta', 'OPE-2024-0609', 'InnovationS')]) }));
+          const absent = logic.programmes.flatMap(group => group.projects).flatMap(node => node.opes).find(ope => ope.code === 'OPE-2024-0609' && ope.state === 'projet-absent');
+          assertTrue(!absent || /et \d+ autres/.test(absent.detail), 'la phrase de l\'OPE portée par 11 projets : ' + (absent && absent.detail));
+          unloadPage();
+        });
+      });
+    });
 
     // 07/12/2026 (Antoine : « wtf UI cassé ça dépasse, tu n'as pas fait de tests ??? ») : à 1100 px, aucun texte ne déborde de sa cellule ni ne se fait couper, dans tous les états de la ligne du programme et du projet.
     // La même mesure avec la police de la machine, puis avec une police large (DejaVu Sans, celle de repli de la CI) : le résultat ne dépend plus des polices installées.
@@ -2363,7 +2566,7 @@
       click(sChip('missing'));
       click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
       assertTrue(!!byId('cg-tbl').querySelector('tr.cg-main'), 'tableau par N° OPE');
-      assertTrue(!!byId('cg-root').querySelector('[data-cg-fin]'));
+      assertTrue(!!byId('cg-root').querySelector('[data-subnav-fin]'));
       toStructureOpen();
       assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');
       assertDeepEqual(srows(), ['projet epsilon']);
@@ -2448,13 +2651,32 @@
       });
     });
 
+    // Antoine (08/12) : « le nom a l'air le même, il a été tronqué par le widget lui-même » : un acronyme coupé à 40 caractères n'est ni conforme (✓) ni un écart de nom (≠) : signe gris ≈.
+    it('un acronyme coupé à 40 caractères par l\'import : ≈ gris (ni ✓ ni ≠), pastille « Nom coupé », bouton « Rétablir le nom complet » ; jamais « Acronyme différent »', async function () {
+      await withLayout1100(async () => {
+        const FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche', CUT = window.ImportHistoriqueLogic.legacyAcronyme(FULL);
+        const data = tables(FULL, 4397, 4397); data.Projets = [proj(1, CUT, { Projet: FULL, Ligne_OPE: ['L', 1] })]; // l'import coupait l'acronyme seulement : le titre complet était écrit en entier
+        await loadPage(data);
+        toStructureOpen();
+        const key = window.ImportHistoriqueLogic.normalize(FULL);
+        click(srow(key));
+        const got = glyphs();
+        assertEqual(got.project, '≈', 'un signe gris, pas ✓ ni ≠'); assertTrue(/is-mute/.test(got.projectTone) && !/is-ok|is-warn/.test(got.projectTone), got.projectTone);
+        assertTrue(got.pills.includes('Nom coupé'), 'la pastille le dit : ' + got.pills.join(' | '));
+        assertTrue(!got.pills.some(text => /Acronyme/.test(text)), 'jamais « Acronyme différent » : ' + got.pills.join(' | '));
+        assertTrue(Array.from(byId('cg-stbl').querySelectorAll('[data-cg-fix]')).some(item => /Rétablir le nom complet/.test(norm(item.textContent))), 'le nom complet est à rétablir en un clic');
+        assertEqual(sChip('valeurs').querySelector('b').textContent, '0', 'pas compté dans « Acronyme ou montant différent »');
+        unloadPage();
+      });
+    });
+
     // Antoine (15:18) : trois lignes au même acronyme recopié en face de _DIPLOMES, _PORTRAIT, _RENCONTRE, toutes vertes. Elles sont maintenant en orange, « Acronyme identique », avec leur acronyme d'export proposé.
     it('trois projets au même acronyme en face de trois dossiers : ≠ orange et « Acronyme identique » sur chaque ligne, le détail dit « à distinguer » et propose l\'acronyme du dossier', async function () {
       await withLayout1100(async () => {
         const names = ['_DIPLOMES', '_PORTRAIT', '_RENCONTRE'], amounts = [2775, 669, 555];
         await loadPage({
           Programmes: [{ id: 1, Programme: 'FARE' }], Structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], Grands_Programmes: [{ id: 1, Nom: 'InnovationS' }],
-          Projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCE DE LEDUCATION ET FORMATION_', { Ligne_OPE: ['L', id] })),
+          Projets: [1, 2, 3].map(id => proj(id, '2025_SCIENCES EDUCATION', { Ligne_OPE: ['L', id] })),
           Lignes_OPE: [1, 2, 3].map(id => lg(id, 'OPE-SCI' + id, { Montant_attribue: 4397, Attribue_2025: 4397, totalCPConsomme: 0, Consomme_AE: 0 })),
           Import_Financements: names.map((suffix, index) => exp(index + 1, '2025_SCIENCE DE LEDUCATION ET FORMATION' + suffix, 'OPE-SCI' + (index + 1), 'InnovationS', { Montant_attribue: amounts[index] }))
         });
@@ -2613,10 +2835,13 @@
         assertEqual(calls.length, 1, 'un seul changement de données : ' + JSON.stringify(calls).slice(0, 500));
         assertDeepEqual([calls[0].table, calls[0].id, calls[0].fields], ['Projets', 1, { Noms_UB_Invest: KEPT_EXPORT }]);
         assertTrue(window.__TEST_CALLS__.slice(writes).some(call => /Import_Journal/.test(JSON.stringify(call))), 'le journal est écrit : annulable avec le lot');
+        await waitFor(() => keepButtons().length === 0, 'plus de bouton « Garder » (la comparaison est redessinée)', 4000);
         assertEqual(keepButtons().length, 0, 'plus de bouton « Garder »');
         assertEqual(window.ImportHistoriquePage.state.edits.has('alias|proj|projet alpha intitule complet ub invest'), false, 'la correspondance a quitté le brouillon : elle est écrite');
         unloadPage();
       });
     });
   });
+  // Les aides de cette suite, prêtées aux suites de bout en bout du contrôle (tests/suite-controle-ecrire-bout-en-bout.js) : mêmes données fictives, même page.
+  window.__cgKit = { stressTables, loadPage, unloadPage, toStructure, toStructureOpen, click, norm, byId, columnar, proj, lg, exp, PROJETS, LIGNES, ROWS, withAmounts, pgOf, srows };
 })();

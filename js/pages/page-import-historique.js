@@ -46,8 +46,7 @@
   const readCompact = () => { try { return localStorage.getItem(COMPACT_KEY) === '1'; } catch (err) { return false; } };
   // Filtre « Financeur » de la barre (30/11/2026, Antoine : le programme commence en 2022-2023 et l'export contient des OPE plus anciennes, sans doute Idex) : même principe,
   // une préférence d'affichage retenue dans ce navigateur. Rien n'est exclu de l'écriture : il ne fait que réduire la liste.
-  const BAILLEUR_FILTER_KEY = 'suiviProjetInnovationS:importFinanceur';
-  const readBailleurFilter = () => { try { return localStorage.getItem(BAILLEUR_FILTER_KEY) || ''; } catch (err) { return ''; } };
+  const BAILLEUR_FILTER_KEY = 'suiviProjetInnovationS:importFinanceur'; // ancien filtre propre à l'import (08/12/2026 : remplacé par le financeur du sous-header) ; la clé n'est plus que nettoyée
   // Colonnes facultatives (01/12/2026, Antoine : « le tableau d'import doit proposer une colonne pour chaque élément importé, pour la transparence et la clarté » ; menu « Colonnes ») :
   // Description et commentaire d'UB Invest, commentaire de la ligne OPE (ce qui sera écrit), bailleur, montants. Rien n'est affiché d'office (la page reste aussi légère qu'avant) ;
   // le choix est retenu dans ce navigateur. Chaque case montre deux lignes au plus (un clic la déplie en entier) et se pose À DROITE de « Lignes OPE · structure » : les colonnes
@@ -92,7 +91,7 @@
     return {
       compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
-      filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
+      filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false,
       prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
@@ -443,7 +442,13 @@
       catch (err) { throw Object.assign(new Error('Préparation de Grist impossible (création de ' + L.SOURCE_TABLE + ' et de ses colonnes)'), { cause: err }); }
       let rows;
       try { rows = await CoreGrist.getTable(L.SOURCE_TABLE); }
-      catch (err) { state.phase = 'missing'; render(); return; }
+      catch (err) {
+        // 08/12/2026 : une lecture qui échoue (réseau, accès, Grist qui ne répond plus) n'est PAS « la table n'existe pas » : on le dit vraiment, avec la raison de Grist.
+        let exists = false;
+        try { exists = await CoreGrist.tableExists(L.SOURCE_TABLE); } catch (inner) { exists = false; }
+        if (exists) throw Object.assign(new Error('Lecture de ' + L.SOURCE_TABLE + ' impossible'), { cause: err });
+        state.phase = 'missing'; render(); return;
+      }
       state.rows = rows || [];
       await readGrist();
       await adoptLegacyRows();
@@ -518,7 +523,7 @@
     if (f === 'todo' && (!row.anomalies || row.later)) return false;
     if (f === 'later' && !row.later) return false;
     if (f === 'rat' && !hasRattach(row)) return false; // 04/12/2026 : les projets dont des lignes de Grist sont à rattacher ou à qualifier (une puce de plus, pas une ligne de plus)
-    if (!bare && state.bailleurFilter && !bailleursOfRow(row).includes(state.bailleurFilter)) return false;
+    if (!bare && !state.dossier && !finPass(row)) return false; // le financeur du sous-header (un dossier ouvert depuis le contrôle de gestion s'affiche toujours)
     if (!bare && state.dossier && !state.dossier.keys.includes(row.key)) return false; // ouvert sur un dossier précis depuis le Contrôle de gestion (07/12/2026)
     const needle = bare ? '' : L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
@@ -610,16 +615,18 @@
   function displayFilterParts() {
     const parts = [];
     if (state.dossier) parts.push(`dossier « ${state.dossier.label} »`);
-    if (state.bailleurFilter) parts.push(`financeur « ${state.bailleurFilter} »`);
+    if (!state.dossier && finMode() !== 'both') parts.push(`financeur « ${FIN_NAME[finMode()]} »`);
     const n = colFilterCount();
     if (n) parts.push(plural(n, 'filtre de colonne', 'filtres de colonnes'));
     if (state.search.trim()) parts.push(`recherche « ${state.search.trim()} »`);
     return parts;
   }
   function clearDisplayFilters() {
-    state.bailleurFilter = ''; state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null; state.dossier = null;
-    try { localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué */ }
-    saveView(); render();
+    state.search = ''; state.colHide = {}; state.editing = null; state.colMenu = null; state.dossier = null;
+    saveView();
+    // « Effacer ces filtres » lève aussi le financeur du sous-header (il fait partie de ce qui masque des projets) : « Les deux ».
+    if (finMode() !== 'both' && global.SubNav && global.SubNav.setFinanceur(('both'))) return; // la page se redessine toute seule (onFinanceurChanged)
+    render();
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -836,18 +843,15 @@
   // Bailleurs d'un projet : ceux de l'export, écrits comme la table Grands programmes les nomme (« IDEX » = « IdEx »), sinon tels quels.
   const canonBailleur = name => { const gp = state.ctx && state.ctx.grands ? state.ctx.grands.byN.get(L.normalize(name)) : null; return gp ? gp.name : name; };
   const bailleursOfRow = row => Array.from(new Set((row.entry.bailleurs || []).map(canonBailleur)));
-  function bailleurCounts() {
-    const counts = new Map();
-    (state.table ? state.table.rows : []).forEach(row => bailleursOfRow(row).forEach(b => counts.set(b, (counts.get(b) || 0) + 1)));
-    return counts;
-  }
-  function bailleurSelectHtml() {
-    const counts = bailleurCounts();
-    if (counts.size < 2) return '';
-    const names = Array.from(counts.keys()).sort((a, b) => (L.normalize(a) === 'innovations' ? -1 : L.normalize(b) === 'innovations' ? 1 : a.localeCompare(b, 'fr')));
-    if (state.bailleurFilter && !counts.has(state.bailleurFilter)) names.push(state.bailleurFilter);
-    return `<label class="ih-fin${state.bailleurFilter ? ' is-on' : ''}" title="Ne montre que les projets financés par ce bailleur (le financeur de l'export). Rien n'est exclu de l'écriture."><span class="visually-hidden">Financeur</span>`
-      + `<select id="ih-bailleur"><option value="">Tous les financeurs</option>${names.map(name => `<option value="${esc(name)}"${state.bailleurFilter === name ? ' selected' : ''}>${esc(name)} (${counts.get(name) || 0})</option>`).join('')}</select></label>`;
+  // Le financeur du sous-header (js/core/subnav.js ; 08/12/2026 : l'import n'a plus son propre menu « Financeur »). Même classement que le Dashboard : un bailleur vide ou InnovationS = 'inn', tout autre = 'idex'.
+  const FIN_NAME = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
+  const finMode = () => (global.DashboardPage && typeof global.DashboardPage.bailleurMode === 'function' ? global.DashboardPage.bailleurMode() : 'both');
+  const finClassOf = name => { const folded = L.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
+  function finPass(row) {
+    const mode = finMode();
+    if (mode === 'both') return true;
+    const classes = bailleursOfRow(row).map(finClassOf);
+    return (classes.length ? classes : ['inn']).includes(mode);
   }
 
   // Menu « Colonnes » (01/12/2026) : un bouton dans la barre (même ligne, pas de place perdue) ; chaque entrée coche une colonne facultative, avec le nombre de projets qui ont une valeur.
@@ -967,7 +971,6 @@
       ${tabsHtml()}
       <div class="ih-chips" role="group" aria-label="Filtrer les projets">${chips}</div>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="ih-search" type="search" placeholder="Chercher : titre complet, acronyme, N° OPE…" title="Cherche dans tout le tableau : statut, titre complet, acronyme, programme, dates, instance, structure, N° OPE, financeur, N° de décision, le projet de Grist relié et les lignes « Dans Grist » ou « Sans dossier »" autocomplete="off" value="${esc(state.search)}"></label>
-      ${bailleurSelectHtml()}
       <button type="button" class="btn btn-secondary ih-compact-btn" id="ih-compact" aria-pressed="${state.compact}" aria-label="${state.compact ? 'Afficher l\'en-tête et les puces' : 'Réduire l\'en-tête et les puces'}" title="${state.compact ? 'Afficher de nouveau l\'en-tête du widget, les puces et les compteurs' : 'Réduire : seuls la barre et le tableau restent (retenu pour toi)'}">${state.compact ? '▾ Afficher' : '▴ Réduire'}</button>
  ${bilanPillHtml()}
       ${colsHtml()}
@@ -2564,7 +2567,10 @@
       return;
     }
     if (state.phase === 'error') {
-      root.innerHTML = `${plainHeaderHtml()}<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)}</div>`;
+      // Écriture faite, relecture impossible : on le dit AVEC le retour de l'écriture (« ✓ écrit, lot … ») plutôt que d'effacer l'un par l'autre.
+      const written = state.result && state.result.kind === 'written' && state.result.value && !state.result.value.error
+        ? `<div class="ih-banner is-warn" role="status"><b>✓ Écrit dans Grist</b> (lot ${esc(state.result.value.lot)}), mais Grist n'a pas pu être relu ensuite : ${esc(state.error)} Recharge la page pour voir l'état réel.</div>` : '';
+      root.innerHTML = `${plainHeaderHtml()}${written || `<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)}</div>`}`;
       return;
     }
     if (!state.total) {
@@ -2831,9 +2837,24 @@
   // Ce que « Écrire » ferait, sans les objets de l'export : deux plans identiques écrivent exactement la même chose.
   const planSignature = plan => { try { return JSON.stringify([plan.phase0 || [], plan.phase1, plan.phase2], (key, value) => (key === 'entry' ? undefined : value)); } catch (err) { return ''; } };
 
+  // Tout refus et toute exception d'« Écrire » se lisent (08/12/2026, Antoine : « rien ne se passe, erreur silencieuse ») : le retour est la ligne ✕ du dossier prêté ou la bannière de l'import.
+  function failWrite(err) {
+    console.error('Import historique : écriture impossible :', err);
+    state.writing = false; state.ack = false; state.confirmWrite = false;
+    state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture dans Grist' }) };
+    try { render(); } catch (inner) { console.error(inner); }
+    try { notifyEmbed(); } catch (inner) { console.error(inner); }
+  }
+  function refuseWrite(kind, message) {
+    state.confirmWrite = false; state.ack = false;
+    state.result = { kind, message };
+    render(); notifyEmbed();
+  }
   async function write() {
     let t = state.table;
-    if (state.writing || !t || !t.plan.actionCount) return;
+    if (state.writing) { refuseWrite('error', 'Une écriture est déjà en cours : attends son résultat.'); return; }
+    if (!t) { refuseWrite('error', 'Le tableau d\'import n\'est pas lu : rien n\'a été écrit. Rouvre l\'import.'); return; }
+    if (!t.plan.actionCount) { refuseWrite('info', 'Rien à écrire : tout est déjà à jour dans Grist.'); return; }
     if (Date.now() - state.readAt > TABLE_MAX_AGE_MS) {
       // Grist a pu changer depuis la lecture : on relit, on garde les corrections. Si ce qui sera écrit n'a pas changé, on écrit (07/12/2026, Antoine : « j'ai cliqué sur Écrire et rien ne s'est passé » :
       // un refus de plus pour rien) ; sinon on dit ce qui a changé et on demande une nouvelle relecture avant d'écrire.
@@ -2885,8 +2906,9 @@
       scheduleDraft(); await flushDraft();
     }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE);
-    await load();
-    await makeBilan(t, plan);
+    // Ce qui suit l'écriture (relecture, bilan) ne doit jamais effacer son retour : une exception ici se dit, l'écriture, elle, a eu lieu.
+    try { await load(); await makeBilan(t, plan); }
+    catch (err) { console.error('Import historique : relecture après l\'écriture impossible :', err); state.afterWriteError = CoreUtils.failureReason(err, { what: 'relecture après l\'écriture' }); render(); }
     notifyChanged();
   }
 
@@ -3191,12 +3213,6 @@
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onChange(event)) return; // cases, natures et chef de file du bloc « Dans Grist »
     if (global.ImportCorrespondancesUI && global.ImportCorrespondancesUI.onChange(event)) return; // changer la correspondance d'un nom d'export (04/12/2026)
     if (target.matches && target.matches('[data-ih-bail-set]')) { chooseBailleur(target.getAttribute('data-ih-bail-set'), 'link', target.value); return; } // « Rattacher à… » un financeur absent de Grands programmes (07/12/2026)
-    if (target.id === 'ih-bailleur') { // filtre « Financeur » de la barre
-      state.bailleurFilter = target.value;
-      try { if (state.bailleurFilter) localStorage.setItem(BAILLEUR_FILTER_KEY, state.bailleurFilter); else localStorage.removeItem(BAILLEUR_FILTER_KEY); } catch (err) { /* stockage bloqué : valable pour cette séance */ }
-      state.editing = null; render();
-      return;
-    }
     if (target.matches('[data-ih-colval]') && state.colMenu) { // une case de la fenêtre de colonne : coché = affiché, décoché = masqué
       const col = state.colMenu.col, value = target.getAttribute('data-ih-colval'), hidden = !target.checked;
       keepColPop(() => { setColHidden(col, [value], hidden); render(); });
@@ -3427,7 +3443,7 @@
     else if (button.id === 'ih-upload-confirm') loadFile();
     else if (button.id === 'ih-upload-cancel') { state.upload = null; render(); }
     else if (button.id === 'ih-next') goToNextAnomaly();
-    else if (button.id === 'ih-write') { closeWriteModal(); write(); }
+    else if (button.id === 'ih-write') { closeWriteModal(); write().catch(failWrite); }
     else if (button.hasAttribute('data-ih-tab')) { state.tab = button.getAttribute('data-ih-tab') === 'bo' ? 'bo' : 'ubinvest'; state.editing = null; state.colMenu = null; state.undo = null; render(); }
     else if (button.hasAttribute('data-ih-kids')) { state.showKids = !state.showKids; state.editing = null; state.tools = false; render(); }
     else if (button.hasAttribute('data-ih-filter')) { const f = button.getAttribute('data-ih-filter'); state.filter = state.filter === f ? 'all' : f; state.editing = null; render(); }
@@ -3559,7 +3575,7 @@
     if (root) root.classList.remove('is-embedded');
     if (!e) return false;
     if (e.host && e.host.classList) e.host.classList.remove('ih-embed');
-    Object.assign(state, { filter: e.saved.filter, search: e.saved.search, tab: e.saved.tab, bailleurFilter: e.saved.bailleurFilter, dossier: e.saved.dossier, editing: null, colMenu: null, info: null });
+    Object.assign(state, { filter: e.saved.filter, search: e.saved.search, tab: e.saved.tab, dossier: e.saved.dossier, editing: null, colMenu: null, info: null });
     state.embed = null;
     return true;
   }
@@ -3574,10 +3590,10 @@
     const row = state.table.rows.find(item => item.key === key);
     if (!row) return false;
     if (state.embedKey !== key) { state.embedDismissed = state.result; state.embedKey = key; } // le résultat d'une écriture d'avant ne se lit pas sous un autre dossier
-    if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, bailleurFilter: state.bailleurFilter, dossier: state.dossier } };
+    if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, dossier: state.dossier } };
     state.embed.host = host; state.embed.onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
     state.dossier = { keys: [row.key], label: opts.label || row.entry.name, back: null, backLabel: '' };
-    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.bailleurFilter = ''; state.editing = null; state.colMenu = null; state.info = null;
+    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.editing = null; state.colMenu = null; state.info = null;
     host.classList.add('ih-embed'); host.appendChild(root); root.classList.add('is-embedded');
     render();
     return true;
@@ -3596,5 +3612,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

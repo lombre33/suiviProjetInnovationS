@@ -7,6 +7,11 @@
  * Alt+Maj+G restent. Les deux pages cachées (ImportHistoriquePage, ControlGestionPage) restent des pages à part : le sous-header ne
  * fait que les ouvrir, comme leurs raccourcis.
  *
+ * Financeur (08/12/2026, Antoine : « UN filtre par financeur, dans le sous-header, visible et actif sur TOUTES les vues Finance ») : à droite de la bande, InnovationS / Idex / Les deux,
+ * le choix du Dashboard (`DashboardPage.bailleurMode()` / `setBailleurs()`, retenu par utilisateur). Chaque page Finance le lit au rendu et n'a plus son propre filtre ; un changement
+ * redessine la page affichée (`onFinanceurChanged()` de la page, sinon son `render()`). Sur le contrôle de gestion, dont la barre porte déjà les entrées (INLINE), le même groupe est copié
+ * dans cette barre (`finHtml()`) : jamais deux endroits, jamais une ligne de plus.
+ *
  * La bande suit la page affichée : un observateur regarde les classes `hidden` des pages, donc elle se met à jour quel que soit le chemin
  * d'ouverture (onglet, raccourci, lien « Voir dans l'import », « Ouvrir le contrôle de gestion »…). Écouteurs posés sur le document :
  * `wire()` peut être rappelée sans danger.
@@ -34,12 +39,44 @@
     if (!root) return '';
     const key = KEY_OF_VIEW[visibleView()] || '';
     root.hidden = !key || !!INLINE[key];
+    markFin(document);
     buttons().forEach(button => {
       const here = button.getAttribute('data-subnav') === key;
       button.classList.toggle('is-active', here);
       if (here) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current');
     });
     return key;
+  }
+
+  // Le financeur courant : celui du Dashboard ('inn' par défaut, 'idex' ou 'both').
+  const finMode = () => (global.DashboardPage && typeof global.DashboardPage.bailleurMode === 'function' ? global.DashboardPage.bailleurMode() : 'inn');
+  // Marque, dans `scope`, le bouton du financeur en cours (classe + aria-pressed) ; fait pour la bande et, par finHtml(), pour la copie de la barre du contrôle de gestion.
+  function markFin(scope) {
+    const mode = finMode();
+    scope.querySelectorAll('[data-subnav-fin]').forEach(button => {
+      const on = button.getAttribute('data-subnav-fin') === mode;
+      button.classList.toggle('is-active', on);
+      button.setAttribute('aria-pressed', String(on));
+    });
+  }
+  // Le groupe « Financeur » de la bande, copié pour la barre d'une page INLINE (index.html reste la seule source).
+  function finHtml() {
+    const group = document.querySelector(`#${ROOT_ID} .subnav-fin`);
+    if (!group) return '';
+    const copy = group.cloneNode(true);
+    markFin(copy);
+    return copy.outerHTML;
+  }
+  // Change le financeur de TOUTES les pages Finance, puis redessine celle qu'on regarde. Le Dashboard enregistre le choix (par utilisateur) et se redessine lui-même.
+  function setFinanceur(mode) {
+    const dashboard = global.DashboardPage;
+    if (!dashboard || typeof dashboard.setBailleurs !== 'function' || !['inn', 'idex', 'both'].includes(mode) || mode === finMode()) { sync(); return false; }
+    dashboard.setBailleurs(mode);
+    sync();
+    const view = visibleView(), key = KEY_OF_VIEW[view];
+    const page = key && PAGE_OF_KEY[key] ? PAGE_OF_KEY[key]() : null;
+    try { if (page && typeof page.onFinanceurChanged === 'function') page.onFinanceurChanged(mode); } catch (err) { console.warn('Financeur : la page n\'a pas pu se redessiner :', err && err.message); }
+    return true;
   }
 
   // Le balisage des trois entrées pour une page de INLINE : copie de celui de la bande (index.html reste la seule source), l'entrée `active` déjà marquée.
@@ -74,7 +111,10 @@
     if (wired) { sync(); return; }
     wired = true;
     document.addEventListener('click', event => {
-      const button = event.target && event.target.closest ? event.target.closest('[data-subnav]') : null;
+      const target = event.target && event.target.closest ? event.target : null;
+      const fin = target ? target.closest('[data-subnav-fin]') : null;
+      if (fin) { setFinanceur(fin.getAttribute('data-subnav-fin')); return; }
+      const button = target ? target.closest('[data-subnav]') : null;
       if (button) go(button.getAttribute('data-subnav'));
     });
     if (typeof MutationObserver === 'function') {
@@ -84,5 +124,5 @@
     sync();
   }
 
-  global.SubNav = { wire, sync, go, tabsHtml, KEY_OF_VIEW };
+  global.SubNav = { wire, sync, go, tabsHtml, finHtml, setFinanceur, KEY_OF_VIEW };
 })(window);

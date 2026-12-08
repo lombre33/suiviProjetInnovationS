@@ -110,6 +110,7 @@ function build(base, profile, options) {
   });
 
   if (profile === 'hostile') hostile(projets, lignes, F);
+  const stressRows = profile === 'vide' ? [] : stress(projets, lignes);
 
   F.Projets = columnar(projets);
   F.Lignes_OPE = columnar(lignes);
@@ -131,6 +132,7 @@ function build(base, profile, options) {
   rows.push(exp(rows.length + 1, projets[3].Projet, 'OPE-2024-0099', 'MESRI', { Montant_attribue: 60000 }));
   rows.push(exp(rows.length + 1, 'Programmation 2026', 'OPE-2026-P26', 'InnovationS', { Montant_attribue: 30000 }));
   rows.push(exp(rows.length + 1, 'Programmation 2027', 'OPE-2027-P27', 'InnovationS', { Montant_attribue: 30000 }));
+  stressRows.forEach(item => rows.push(exp(rows.length + 1, item.projet, item.ope, item.fin || 'InnovationS', Object.assign({ Montant_attribue: item.att }, item.extra))));
   F.Import_Financements = columnar(rows);
   F.Import_Lots = columnar([{ id: 1, Lot: '2026-11-30T09:00:00Z', Type: 'Macro', Source: 'Script', Statut: 'Valide', Lignes: rows.length }]);
   F.Import_Brouillon = { id: [] };
@@ -142,6 +144,38 @@ function build(base, profile, options) {
       .forEach(name => { const t = F[name] || { id: [] }; Object.keys(t).forEach(k => { t[k] = []; }); F[name] = t; });
   }
   return F;
+}
+
+// Le jeu « Antoine, 08/12/2026 » : ce que les fixtures n'avaient jamais contenu et que l'écran contrôle de gestion a montré cassé (OPE partagée par 11 projets, noms longs, acronymes coupés).
+//  - une OPE portée par 11 projets de Grist (la ligne OPE porte le total de l'OPE : 72 382), dont l'un est cité par un dossier d'export en deux lignes (4 000 + 4 000) et a un acronyme différent du
+//    nom de l'export (« Fab Lab Coh@bit Emploi Etudiant » / « Fab Lab Coh@bit ») ; les 10 autres ont des noms et des acronymes très longs ;
+//  - un dossier dont le nom d'export fait 120 caractères et dont l'acronyme de Grist est la coupe à 40 caractères que l'import écrivait (« nom coupé ») ;
+//  - un dossier dont l'acronyme de 52 caractères est celui de l'export (rien à dire : ni coupé ni différent).
+// Retourne les lignes d'export à ajouter ; ajoute les projets et les lignes OPE qui vont avec. Appelé pour tous les profils non vides, hostile compris.
+function stress(projets, lignes) {
+  const nextProject = () => projets.length + 1, nextLigne = () => lignes.length + 1;
+  const base = { Programme: 1, Porteur_1: 1, Statut_operationnel_projet: 'en cours', Statut_Macro: 'En cours', Type_projet: 'Projet', Instance_ratachee: 0, Partenaire_s_convention_reversement: ['L'], next_step_responsable: ['L'],
+    Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31) };
+  const out = [];
+  const shared = nextLigne();
+  lignes.push({ id: shared, N_OPE: 'OPE-2024-0609', installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 72382, Attribue_2024: 30000, Attribue_2025: 42382 });
+  projets.push(Object.assign({ id: nextProject(), Acronyme: 'Fab Lab Coh@bit Emploi Etudiant', Projet: 'Fab Lab Coh@bit', Ligne_OPE: ['L', shared], c2025_M10_Fonctionnement: 8000 }, base));
+  for (let k = 2; k <= 11; k++) {
+    projets.push(Object.assign({ id: nextProject(), Acronyme: `PARTAGE-REGIONAL-ACCOMPAGNEMENT-EMPLOI-ETUDIANT-${String(k).padStart(2, '0')}`, Projet: `${LONG_TITLE} (déclinaison ${k})`, Ligne_OPE: ['L', shared], c2025_M10_Fonctionnement: 6000 }, base));
+  }
+  out.push({ projet: 'Fab Lab Coh@bit', ope: 'OPE-2024-0609', att: 4000, extra: { Ligne_budgetaire: 'CRB / SO' } });
+  out.push({ projet: 'Fab Lab Coh@bit', ope: 'OPE-2024-0609', att: 4000, extra: { Ligne_budgetaire: 'CRB / FO' } });
+  const FULL = '2025_INSTITUT EVERING_Création de portraits de la recherche et valorisation des travaux des doctorantes et doctorants du site bordelais';
+  const cutLigne = nextLigne();
+  lignes.push({ id: cutLigne, N_OPE: 'OPE-2025-CUT', installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 5000 });
+  projets.push(Object.assign({ id: nextProject(), Acronyme: FULL.slice(0, 40).trim(), Projet: FULL, Ligne_OPE: ['L', cutLigne], c2025_M10_Fonctionnement: 5000 }, base));
+  out.push({ projet: FULL, ope: 'OPE-2025-CUT', att: 5000 });
+  const LONG_ACR = 'ACCOMPAGNEMENT-REGIONAL-DES-PORTEURS-DE-PROJET-INNOVANTS';
+  const longLigne = nextLigne();
+  lignes.push({ id: longLigne, N_OPE: 'OPE-2025-LONGACR', installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 7000 });
+  projets.push(Object.assign({ id: nextProject(), Acronyme: LONG_ACR, Projet: LONG_ACR, Ligne_OPE: ['L', longLigne], c2025_M10_Fonctionnement: 7000 }, base));
+  out.push({ projet: LONG_ACR, ope: 'OPE-2025-LONGACR', att: 7000 });
+  return out;
 }
 
 // Le piège : ce que le vrai Grist a déjà renvoyé, ou pourrait renvoyer, et que les fixtures n'ont jamais contenu.
@@ -184,4 +218,4 @@ function hostile(projets, lignes, F) {
   lignes.push({ id: lignes.length + 1, N_OPE: 'OPE-ERREUR', installe_chez: 1, Montant_attribue: ['E', 'ZeroDivisionError'], Consomme_AE: ['C'], totalCPConsomme: ['E', 'X'] });
 }
 
-module.exports = { build, columnar, UTC, LONG_TITLE, LONG_ACRONYM, NASTY_TITLE };
+module.exports = { build, columnar, UTC, LONG_TITLE, LONG_ACRONYM, NASTY_TITLE, stress };

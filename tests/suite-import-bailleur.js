@@ -20,6 +20,7 @@
   const byId = id => document.getElementById(id);
   const UTC = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
   const click = el => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const norm = text => String(text || '').replace(/\s+/g, ' ').trim();
   const fire = (el, type) => el.dispatchEvent(new Event(type, { bubbles: true }));
   const columnar = rows => {
     const keys = Array.from(new Set(rows.flatMap(row => Object.keys(row)).filter(k => k !== 'id')));
@@ -273,7 +274,7 @@
     });
   });
 
-  describe('Import — filtre « Financeur » de la barre', function () {
+  describe('Import — le filtre « Financeur » est celui du sous-header', function () {
     const journal = () => [
       exportLine({ Projet: 'Alpha courant', N_OPE: 'OPE-A' }),
       exportLine({ id: 2, Projet: 'Beta ancien', N_OPE: 'OPE-OLD', Financeur: 'IDEX' })
@@ -285,36 +286,40 @@
       window.__mockSetTable('Programmes', columnar(PROGRAMMES));
       window.__mockSetTable('Structures', columnar(STRUCTURES));
       window.__mockSetTable('Grands_Programmes', columnar(GRANDS));
+      window.SubNav.wire(); window.DashboardPage.setBailleurs('inn');
       P().resetState();
       await P().open();
     }
     const names = () => Array.from(document.querySelectorAll('.ih-grid tbody tr')).map(tr => tr.textContent).join(' | ');
+    const fin = key => document.querySelector(`#subnav [data-subnav-fin="${key}"]`);
+    const leave = () => window.DashboardPage.setBailleurs('inn');
 
-    it('l\'export cite deux financeurs : le sélecteur est dans la barre (pas une ligne de plus), avec le nombre de projets, les noms de Grands programmes ; filtrer réduit la liste, sans rien exclure de l\'écriture', async function () {
+    it('l\'export cite deux financeurs : plus de menu dans la barre de l\'import ; le sous-header filtre la liste (InnovationS par défaut, Idex, Les deux), sans rien exclure de l\'écriture', async function () {
       await setup(journal());
-      const select = byId('ih-bailleur');
-      assertTrue(!!select && select.closest('.ih-bar') !== null, 'dans la barre existante');
-      assertDeepEqual(Array.from(select.options).map(o => o.textContent), ['Tous les financeurs', 'InnovationS (1)', 'IdEx (1)']);
-      assertIncludes(names(), 'Beta ancien'); assertIncludes(names(), 'Alpha courant');
+      assertEqual(byId('ih-bailleur'), null, 'plus de menu « Financeur » propre à l\'import');
+      assertEqual(byId('ih-root').querySelector('.ih-fin, [data-subnav-fin]'), null, 'ni dans la page');
+      assertIncludes(names(), 'Alpha courant'); assertFalse(names().includes('Beta ancien'), 'InnovationS par défaut : le projet IdEx est masqué : ' + names());
       const before = P().state.table.plan.actionCount;
-      select.value = 'IdEx'; fire(select, 'change');
+      click(fin('idex'));
       assertIncludes(names(), 'Beta ancien'); assertFalse(names().includes('Alpha courant'), 'le projet InnovationS est masqué : ' + names());
       assertEqual(P().state.table.plan.actionCount, before, 'le filtre ne change rien à ce qui sera écrit');
-      assertTrue(byId('ih-bailleur').parentElement.classList.contains('is-on'));
+      click(fin('both'));
+      assertIncludes(names(), 'Beta ancien'); assertIncludes(names(), 'Alpha courant');
+      leave();
     });
 
-    it('le choix est retenu dans ce navigateur (rouvrir la page garde le filtre) et « Tous les financeurs » l\'efface', async function () {
-      await setup(journal());
-      const select = byId('ih-bailleur'); select.value = 'IdEx'; fire(select, 'change');
-      assertEqual(localStorage.getItem('suiviProjetInnovationS:importFinanceur'), 'IdEx');
-      const select2 = byId('ih-bailleur'); select2.value = ''; fire(select2, 'change');
-      assertEqual(localStorage.getItem('suiviProjetInnovationS:importFinanceur'), null);
-      assertIncludes(names(), 'Alpha courant');
-    });
-
-    it('un seul financeur dans l\'export : aucun sélecteur (rien à filtrer, la barre ne grandit pas)', async function () {
-      await setup([exportLine()]);
-      assertTrue(!byId('ih-bailleur'));
+    it('un tableau vidé par le financeur le dit (« Masqués par : financeur « Idex » »), et « Effacer ces filtres » remet « Les deux » et ramène le projet : jamais un bouton sans effet', async function () {
+      await setup([exportLine({ Projet: 'Alpha courant', N_OPE: 'OPE-A' })]);
+      click(fin('idex'));
+      assertEqual(byId('ih-root').querySelectorAll('tr[data-ih-entry]').length, 0, 'le seul projet est InnovationS : Idex le masque');
+      const text = norm(byId('ih-root').textContent);
+      assertIncludes(text, 'Masqués par : financeur « Idex »');
+      const clear = byId('ih-root').querySelector('[data-ih-clear-filters]');
+      assertTrue(!!clear, 'un bouton pour lever le filtre');
+      click(clear);
+      assertEqual(window.DashboardPage.bailleurMode(), 'both', 'le financeur est levé avec les autres filtres');
+      assertEqual(byId('ih-root').querySelectorAll('tr[data-ih-entry]').length, 1, 'le projet revient');
+      leave();
     });
   });
 

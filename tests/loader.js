@@ -194,6 +194,8 @@ async function main() {
   await loadScript('suite-controle-gestion.js');
   await loadScript('suite-dashboard-decisions-alerte.js');
   await loadScript('suite-structure-compare.js');
+  await loadScript('suite-controle-ecrire-bout-en-bout.js');
+  await loadScript('suite-import-noms-jamais-tronques.js');
   await loadScript('suite-dashboard-bi.js');
   await loadScript('suite-xlsx-reader.js');
   await loadScript('suite-import-historique.js');
@@ -247,6 +249,7 @@ async function main() {
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-subnav.js');
+  await loadScript('suite-financeur-sous-header.js');
   await loadScript('suite-ope-types.js');
   await loadScript('suite-safe-schema.js');
   await loadScript('suite-plan-engagement-rh.js');

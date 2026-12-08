@@ -651,14 +651,13 @@
       ? ' title="Montants qu\'UB Invest ne rattache à aucune année : le consommé cumulé de la ligne OPE (l\'export ne le donne pas par année ; le détail de l\'import BO le date) et l\'attribué non réparti entre les années. Décochée : ces montants ne sont plus comptés (une note le dit)."'
       : (L.FUTURE_YEARS.includes(year) ? ' title="Année à venir du programme (jusqu\'en 2030) : décochée tant qu\'on ne la coche pas"' : ''));
     if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${yearHint(year)}>${esc(L.yearLabel(year))}</button>`).join('');
-    const bailleurs = $('db-bailleurs');
-    if (bailleurs) {
+    // Le financeur n'est plus une puce du Dashboard : un seul filtre, dans le sous-header (js/core/subnav.js, 08/12/2026). Ici seulement sa bulle d'aide, qui dit ce que « Idex » change pour ce Dashboard.
+    const idexButton = document.querySelector('#subnav [data-subnav-fin="idex"]');
+    if (idexButton && m.bailleur) {
       const b = m.bailleur;
-      const idexTip = `${b.idexProjects} projet${b.idexProjects > 1 ? 's ont' : ' a'} au moins une OPE Idex (ou d'un autre bailleur que InnovationS).${b.hidden && !b.idex ? ` ${b.hidden} projet${b.hidden > 1 ? 's' : ''} masqué${b.hidden > 1 ? 's' : ''} car ${b.hidden > 1 ? 'toutes leurs OPE sont' : 'toutes ses OPE sont'} Idex.` : ''} Idex n'est pas compté par défaut.`;
-      bailleurs.hidden = !b.idexProjects && !b.idex;
-      bailleurs.innerHTML = `<button type="button" class="db-year${b.innovations ? ' is-on' : ''}" data-db-bailleur="inn" aria-pressed="${b.innovations}" title="Compter les OPE dont le bailleur est InnovationS (valeur par défaut)">InnovationS</button>` +
-        `<button type="button" class="db-year is-idex${b.idex ? ' is-on' : ''}" data-db-bailleur="idx" aria-pressed="${b.idex}" title="${esc(idexTip)}">Idex</button>`;
+      idexButton.title = `${b.idexProjects} projet${b.idexProjects > 1 ? 's ont' : ' a'} au moins une OPE Idex (ou d'un autre bailleur que InnovationS).${b.hidden && !b.idex ? ` ${b.hidden} projet${b.hidden > 1 ? 's' : ''} masqué${b.hidden > 1 ? 's' : ''} car ${b.hidden > 1 ? 'toutes leurs OPE sont' : 'toutes ses OPE sont'} Idex.` : ''} Idex n'est pas compté par défaut.`;
     }
+    if (global.SubNav) global.SubNav.sync(); // le groupe « Financeur » de la bande suit le choix retenu (lu depuis les préférences)
     document.querySelectorAll('[data-db-measure]').forEach(btn => { const on = btn.dataset.dbMeasure === m.measure; btn.classList.toggle('is-on', on); btn.setAttribute('aria-pressed', String(on)); });
     const toggle = $('db-toggle-charts');
     if (toggle) { toggle.setAttribute('aria-expanded', String(state.charts)); toggle.classList.toggle('is-collapsed', !state.charts); }
@@ -861,9 +860,11 @@
     };
     let row = find();
     if (!row && st.phase === 'ready') {
-      st.tab = 'ubinvest'; st.filter = 'all'; st.search = ''; st.bailleurFilter = ''; st.colHide = {}; st.editing = null; st.colMenu = null;
+      st.tab = 'ubinvest'; st.filter = 'all'; st.search = ''; st.colHide = {}; st.editing = null; st.colMenu = null;
       page.render();
       row = find();
+      // Une ligne qu'un autre financeur masque : on lève le financeur plutôt que de ne rien montrer (le choix « Les deux » est retenu, comme tout changement de financeur).
+      if (!row && bailleurMode() !== 'both') { setBailleurs('both'); page.render(); row = find(); }
     }
     if (!row) return;
     if (row.scrollIntoView) row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
@@ -1132,8 +1133,6 @@
       state.reattrib = target.dataset.dbReattrib === 'flat' ? 'flat' : 'group'; render(); persist();
     } else if (target.dataset.dbKids !== undefined) {
       toggleSet(state.openKids, Number(target.dataset.dbKids)); render();
-    } else if (target.dataset.dbBailleur !== undefined) {
-      toggleBailleur(target.dataset.dbBailleur);
     } else if (target.dataset.dbOpe !== undefined) {
       toggleSet(state.openOpes, target.dataset.dbOpe); render();
     } else if (target.dataset.dbOpesort !== undefined) {
@@ -1145,14 +1144,7 @@
       setOpeFilter(target.dataset.dbOpeclear, { from: '', to: '', q: '' }, false);
     }
   }
-  // Puces du bandeau : on ne peut jamais décocher la dernière (les deux décochées = InnovationS).
-  function toggleBailleur(which) {
-    const inn = state.innovations !== false, idx = !!state.idex;
-    if (which === 'inn') { if (inn && !idx) return; state.innovations = !inn; }
-    else { if (idx && !inn) return; state.idex = !idx; }
-    render(); persist();
-  }
-  // Financeur de la page « Contrôle de gestion » (04/12/2026) : les mêmes puces que le Dashboard, retenues par personne (Dash_bailleurs) ; 'inn' (défaut), 'idex' ou 'both'.
+  // Financeur de TOUTES les pages Finance (sous-header, 08/12/2026 ; avant : puces du Dashboard + bascules propres au contrôle, à l'OPE, à l'import), retenu par personne (Dash_bailleurs) ; 'inn' (défaut), 'idex' ou 'both'.
   const bailleurMode = () => (state.idex ? (state.innovations !== false ? 'both' : 'idex') : 'inn');
   function setBailleurs(mode) {
     state.innovations = mode !== 'idex'; state.idex = mode === 'idex' || mode === 'both';

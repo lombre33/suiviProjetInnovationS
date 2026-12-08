@@ -202,6 +202,7 @@
     const loaded = await window.CoreGrist.loadAllTables();
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
     P().resetState(); P().resetPrefsRow(); CG().resetState();
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
     await CG().open();
@@ -226,19 +227,19 @@
       unloadPage();
     });
 
-    it('par défaut InnovationS seul : l\'OPE Idex n\'est pas listée ; « Idex » ne montre qu\'elle ; « Les deux » toutes ; la bascule est celle du Dashboard', async function () {
+    it('par défaut InnovationS seul : l\'OPE Idex n\'est pas listée ; « Idex » ne montre qu\'elle ; « Les deux » toutes ; le financeur est celui du sous-header (le même que le Dashboard)', async function () {
       await loadPage();
       assertTrue(!rowsShown().includes('OPE-G'));
       assertEqual(rowsShown().length, 7);
       assertIncludes(byId('cg-root').textContent, '1 OPE masquée');
-      click(byId('cg-root').querySelector('[data-cg-fin="idex"]'));
+      click(byId('cg-root').querySelector('[data-subnav-fin="idex"]'));
       assertDeepEqual(rowsShown(), ['OPE-G']);
-      assertEqual(P().bailleurMode(), 'idex', 'même bascule que les puces du Dashboard');
-      click(byId('cg-root').querySelector('[data-cg-fin="both"]'));
+      assertEqual(P().bailleurMode(), 'idex', 'le financeur du sous-header est celui du Dashboard');
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
       assertEqual(rowsShown().length, 8);
-      click(byId('cg-root').querySelector('[data-cg-fin="inn"]'));
+      click(byId('cg-root').querySelector('[data-subnav-fin="inn"]'));
       assertEqual(rowsShown().length, 7);
-      assertEqual(byId('cg-root').querySelector('[data-cg-fin="inn"]').getAttribute('aria-pressed'), 'true');
+      assertEqual(byId('cg-root').querySelector('[data-subnav-fin="inn"]').getAttribute('aria-pressed'), 'true');
       unloadPage();
     });
 
@@ -480,12 +481,12 @@
       CG().refresh();
       openBubble();
       assertEqual(ubIn(2024).value, '400 000'); assertEqual(ubIn(2025).value, '');
-      click(byId('cg-root').querySelector('[data-cg-fin="idex"]'));
+      click(byId('cg-root').querySelector('[data-subnav-fin="idex"]'));
       assertTrue(!!byId('cg-ub'), 'la bulle reste ouverte');
       assertEqual(ubIn(2024).value, ''); assertEqual(ubIn(2025).value, '100'); assertIncludes(norm(byId('cg-ub').textContent), 'Idex');
       typeIn(ubIn(2026), '45 000');
       assertDeepEqual(P().getUbTotals().idex, { 2025: 100, 2026: 45000 }); assertDeepEqual(P().getUbTotals().inn, { 2024: 400000 });
-      click(byId('cg-root').querySelector('[data-cg-fin="both"]'));
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
       assertTrue(Array.from(byId('cg-ub').querySelectorAll('input')).every(input => input.disabled), 'en « les deux » on ne saisit pas');
       assertEqual(ubIn(2024).value, '400 000'); assertEqual(ubIn(2025).value, '100'); assertEqual(ubIn(2026).value, '45 000');
       assertIncludes(norm(byId('cg-ub').textContent), 'additionne');

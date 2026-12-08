@@ -25,6 +25,8 @@
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const AMOUNT_TOLERANCE = 0.5; // un montant se compare à l'euro près (les arrondis d'affichage ne font pas un écart)
   const unique = list => Array.from(new Set(list));
+  // Une liste de noms dans une phrase ne dépasse jamais deux noms (une OPE partagée par 11 projets ferait un paragraphe) : « A, B et 9 autres ».
+  const shortList = names => (names.length <= 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} et ${names.length - 2} autres`);
   const refIdOf = value => { const n = Array.isArray(value) ? NaN : Number(value); return Number.isFinite(n) && n > 0 ? n : 0; };
   const STATUS = {
     found: 'Dans le Dashboard', probable: 'À confirmer', ambiguous: 'Plusieurs candidats', blocked: 'Export illisible', missing: 'Absent du Dashboard'
@@ -131,6 +133,8 @@
         // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
         imp: importOf(row),
         planned: row.decision && row.decision.action === 'create' && row.decision.confirmed ? ((draftChoices.get(row.key) || {}).mode === 'new' ? 'chosen' : 'default') : '',
+        // La case « Titre complet » du tableau d'import : orange (`conf`) tant que le titre de Grist diffère de celui de l'export ; le dossier reste alors « À régler » et « Écrire » ne l'écrit pas.
+        nameCell: row.cells && row.cells.name ? { state: row.cells.name.state, g: text(row.cells.name.g), e: text(row.cells.name.alt != null ? row.cells.name.alt : row.cells.name.raw), edited: !!row.cells.name.edited } : null,
         acrEdited: !!(row.cells && row.cells.acr && row.cells.acr.edited), acrValue: row.cells && row.cells.acr && row.cells.acr.edited ? text(row.cells.acr.v) : '',
         progEdited: !!(row.cells && row.cells.prog && row.cells.prog.edited), progValue: row.cells && row.cells.prog && row.cells.prog.edited ? text(row.cells.prog.v) : '', progCell: row.key + '|prog'
       };
@@ -177,11 +181,11 @@
         const holders = unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []));
         let state, detail = '';
         if (!ope.key) { state = 'sans-numero'; detail = 'Ce projet n\'a aucune ligne de financement avec N° OPE dans l\'export.'; }
-        else if (!mapped) { state = 'projet-absent'; detail = holders.length ? `N° OPE déjà dans Grist (${labelsOfHolders(ids).join(', ')}), relié à aucun projet de cet export` : ''; }
+        else if (!mapped) { state = 'projet-absent'; detail = holders.length ? `N° OPE déjà dans Grist (${shortList(labelsOfHolders(ids))}), relié à aucun projet de cet export` : ''; }
         else if (!ids.length) { state = 'absente'; detail = 'Aucune ligne OPE avec ce numéro dans Grist : l\'import la créerait.'; }
         else if (holders.some(id => family.has(id))) state = 'ok';
         else if (!holders.length) { state = 'a-relier'; detail = 'La ligne OPE existe dans Grist mais aucun projet ne la porte : à relier à ce projet.'; }
-        else { state = 'autre'; detail = `Ligne OPE portée par ${labelsOfHolders(ids, family).join(', ')}, pas par ce projet.`; }
+        else { state = 'autre'; detail = `Ligne OPE portée par ${shortList(labelsOfHolders(ids, family))}, pas par ce projet.`; }
         const bailleur = line && line.bailleur && line.bailleur.on ? line.bailleur : null;
         const gristNames = bailleur ? bailleur.g : [], exportNames = bailleur ? bailleur.e : [];
         const lines = ope.lines.map(src => {
@@ -245,11 +249,7 @@
     // Montants attribués de chaque côté : tout ce que Grist porte pour la famille du projet, tout ce que l'export attribue au dossier.
     nodes.forEach(node => {
       node.ubAtt = node.opes.reduce((sum, ope) => sum + ope.att, 0);
-      if (!node.project) { node.gristAtt = null; return; }
-      // Ce que Grist porte pour CE dossier : les lignes OPE de sa famille que SON export cite, plus celles en trop qu'il porte (une famille peut avoir plusieurs dossiers d'export : une prolongation créée
-      // sous un projet parent ; leurs lignes ne se comptent que chez celui qui les cite, sinon le parent afficherait « 3 500 » en face de « 2 500 » une fois la prolongation écrite).
-      const seen = new Set(), wanted = new Set(node.opes.map(ope => ope.key).filter(Boolean).concat(node.extraOpes.map(item => IH.opeKey(item.code))));
-      node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => (seen.has(item.key) || !wanted.has(item.key) ? total : (seen.add(item.key), total + item.att)), 0), 0);
+      node.gristAtt = node.project ? 0 : null; // complété plus bas, une fois la part de ce projet connue pour chaque OPE
     });
 
     // Acronyme et montants (Antoine, 07/12/2026 : « rien ne correspond, le nom n'est pas le même, le budget n'est pas le même, et ça apparaît vert » ; 15:19 : « quand je dis nom, par abus de langage, on parle de
@@ -266,22 +266,75 @@
       ope.others = parts.filter(part => part.owner !== node).map(part => ({ name: part.name, att: part.att }));
       ope.total = ope.att + ope.others.reduce((sum, part) => sum + part.att, 0);
     }));
+    // La PART du projet (Antoine, 08/12/2026, remplace la règle du 07/12 « la ligne OPE porte le total » : « ce n'est pas le total par OPE qu'il faut, mais le total DU PROJET EN QUESTION quand l'OPE est
+    // partagée ») : une OPE portée par plusieurs projets de Grist, ou citée par plusieurs dossiers de l'export, se compare PART contre PART. Côté UB Invest, la part du dossier = la somme de SES lignes pour cette
+    // OPE (`ope.att`) ; côté Grist, la part du projet = le montant attribué à CE projet dans ses colonnes budget (`c{année}_{masse}[_rang]` de Projets, par rang d'OPE). Le total de l'OPE (72 382…) n'est
+    // plus jamais comparé ni affiché sur une ligne de projet ou d'OPE : il reste en gris dans la fenêtre « Partagée ×N ». Une OPE non partagée garde sa règle (montant de la ligne OPE = total d'UB Invest).
+    // Une case de rang qui porte PLUSIEURS lignes OPE ne se découpe pas (son montant couvre toutes les lignes) : on revient alors à la règle du total pour cette OPE seulement (`part` = null).
+    const TYPED_COLUMN = /^c(\d{4})_(?:M10_Fonctionnement|M20_Investissement|M30_Personnel)(?:_([2-4]))?$/;
+    const typedOfSlot = (projectId, rank) => {
+      const raw = ctx.projectById.get(projectId) || {};
+      return Object.keys(raw).reduce((sum, column) => { const match = TYPED_COLUMN.exec(column); return match && (match[2] ? Number(match[2]) : 1) === rank ? sum + num(raw[column]) : sum; }, 0);
+    };
+    // La part saisie d'un projet de Grist sur une ligne OPE : la somme des cases de rang qui portent cette ligne seule ; null quand une case porte plusieurs lignes (non découpable).
+    const holdsLigne = (projectId, ligneId) => (ctx.slotsByProject.get(projectId) || []).some(slot => slot.ids.includes(ligneId));
+    const typedShareOf = (projectId, ligneId) => {
+      let total = 0;
+      for (const slot of (ctx.slotsByProject.get(projectId) || [])) {
+        if (!slot.ids.includes(ligneId)) continue;
+        if (slot.ids.length > 1) return null;
+        total += typedOfSlot(projectId, slot.rank);
+      }
+      return total;
+    };
+    nodes.forEach(node => node.opes.forEach(ope => {
+      ope.sharedN = ope.state === 'ok' && ope.grist ? Math.max(ope.others.length + 1, ope.grist.holderRefs.length) : 1;
+      ope.part = null; ope.holderShares = [];
+      if (ope.sharedN < 2 || !ope.grist) return;
+      // La part de ce dossier côté Grist : celle des projets de sa famille (le projet et ses lignes rattachées) qui portent la ligne.
+      const shares = node.family.filter(member => holdsLigne(member.id, ope.grist.ligneId)).map(member => typedShareOf(member.id, ope.grist.ligneId));
+      if (shares.length && shares.every(value => value !== null)) ope.part = shares.reduce((sum, value) => sum + value, 0);
+      // Chaque projet qui porte la ligne, avec sa part saisie (pour la fenêtre « Partagée ×N »).
+      ope.holderShares = ope.grist.holderRefs.map(ref => ({ id: ref.id, label: ref.label, share: typedShareOf(Number(ref.id), ope.grist.ligneId) }));
+    }));
     nodes.forEach(node => {
-      node.nameGap = null; node.amountGaps = [];
+      node.nameGap = null; node.nameCut = null; node.titleGap = null; node.amountGaps = [];
       if (!node.project || node.status !== 'found') return;
+      // Titre complet différent (08/12/2026, Antoine : « j'ai posé le correctif d'acronyme, « Écrire » ne fait rien ») : c'est une case orange du tableau d'import qui bloque le dossier ; elle se dit et se règle ICI aussi.
+      if (node.nameCell && node.nameCell.state === 'conf' && node.nameCell.g && node.nameCell.e) node.titleGap = { g: node.nameCell.g, e: node.nameCell.e };
       const raw = byId.get(Number(node.project.id)) || {}, exportName = IH.normalize(node.name);
       node.gristName = raw.nAcr || raw.nName || '';
       // Un acronyme volontairement différent, GARDÉ (Antoine, 07/12/2026 : « on garde, la ligne prend le nom Grist, sans alerte, et le nom UB Invest associé s'affiche en dessous ») : le nom de l'export est
       // retenu dans Projets.Noms_UB_Invest. Ce n'est plus un écart ; `keptName` dit le nom d'UB Invest à montrer sous celui de Grist.
       const kept = !!exportName && (aliasesOfProject.get(Number(node.project.id)) || []).includes(exportName);
       node.keptName = kept && exportName !== node.gristName ? node.name : '';
-      if (exportName && node.gristName && exportName !== node.gristName && !kept) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
+      // Un acronyme que le WIDGET a lui-même raccourci (Antoine, 08/12/2026 : « le nom a l'air le même, il a été tronqué par le widget lui-même ») : l'import coupait le nom de l'export à 40 caractères (et
+      // avant « - »). Ce n'est pas un écart de nom : la ligne le dit en gris (« Nom coupé ») et propose de rétablir le nom complet.
+      const cut = !!exportName && !!node.gristName && exportName !== node.gristName && !kept && IH.isCutAcronyme(node.name, node.gristName);
+      node.nameCut = cut ? { g: node.project.label, e: IH.defaultAcronyme(node.name) } : null;
+      if (exportName && node.gristName && exportName !== node.gristName && !kept && !cut) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
       node.opes.forEach(ope => {
         ope.amountGap = null;
-        if (ope.state !== 'ok' || !ope.key || !ope.grist || Math.abs(ope.grist.att - ope.total) <= AMOUNT_TOLERANCE) return;
-        ope.amountGap = { g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others };
-        node.amountGaps.push({ code: ope.code, g: ope.grist.att, e: ope.total, part: ope.att, others: ope.others, shared: ope.others.length > 0 });
+        if (ope.state !== 'ok' || !ope.key || !ope.grist) return;
+        // OPE partagée dont la part du projet se lit : part contre part. Sinon (OPE seule, ou case de rang non découpable) : le montant de la ligne OPE contre le total d'UB Invest.
+        const byPart = ope.part !== null, g = byPart ? ope.part : ope.grist.att, e = byPart ? ope.att : ope.total;
+        if (Math.abs(g - e) <= AMOUNT_TOLERANCE) return;
+        ope.amountGap = { g, e, part: ope.att, others: ope.others, byPart, shared: ope.sharedN > 1, sharedN: ope.sharedN, total: ope.total, ligneTotal: ope.grist.att };
+        node.amountGaps.push(Object.assign({ code: ope.code }, ope.amountGap));
       });
+    });
+
+    // Ce que Grist porte pour CE dossier : les lignes OPE de sa famille que SON export cite, plus celles en trop qu'il porte (une famille peut avoir plusieurs dossiers d'export : une prolongation créée
+    // sous un projet parent ; leurs lignes ne se comptent que chez celui qui les cite). Une OPE partagée compte pour la PART du projet, jamais pour le total de la ligne (72 382…).
+    nodes.forEach(node => {
+      if (!node.project) return;
+      const seen = new Set(), wanted = new Set(node.opes.map(ope => ope.key).filter(Boolean).concat(node.extraOpes.map(item => IH.opeKey(item.code))));
+      const partOf = new Map(node.opes.filter(ope => ope.part !== null && ope.key).map(ope => [ope.key, ope.part]));
+      node.gristAtt = node.family.reduce((sum, member) => sum + codesOf(member.id).reduce((total, item) => {
+        if (seen.has(item.key) || !wanted.has(item.key)) return total;
+        seen.add(item.key);
+        return total + (partOf.has(item.key) ? partOf.get(item.key) : item.att);
+      }, 0), 0);
     });
 
     // Un même acronyme sur plusieurs projets de Grist (Antoine, 07/12/2026, trois lignes « 2025_SCIENCE DE LEDUCATION ET FORMATION_ » en face de trois dossiers _DIPLOMES, _PORTRAIT, _RENCONTRE) : ce ne sont pas des doublons,
@@ -351,6 +404,12 @@
             .concat(!alike && !take ? [{ act: 'keep', immediate: true, now: 'keep', kind: 'proj', projectId: Number(node.project.id), exportName: node.name, label: `Garder « ${node.project.label} »`, change: { type: 'edit', id: aliasKeyOf('proj', node.name), value: String(node.project.id) } }] : []),
           node.acrEdited && take ? `Acronyme « ${node.nameGap.e} » à écrire` : '');
       }
+      // Titre complet différent : deux gestes, prendre le titre d'UB Invest (écrit dans Projets au « Écrire ») ou garder celui de Grist (la case redevient identique). Ce n'est pas compté dans `gaps` : l'état « À régler » du dossier le porte déjà.
+      if (node.titleGap) add('titre', 'choice', `Titre complet : « ${node.titleGap.e} » ou garder celui de Grist`, 'Dans l\'import : la case « Titre complet » de ce dossier (orange tant que les deux titres diffèrent) ; le dossier n\'est pas écrit tant qu\'elle reste orange.', '',
+        [{ act: 'titre', label: 'Titre d\'UB Invest', change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.e } }, { act: 'titre', label: 'Garder celui de Grist', change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.g } }]);
+      // Acronyme coupé par l'import : un seul geste, rétablir le nom complet (au brouillon de l'import, puis la fenêtre « Écrire »). Ce n'est pas un écart : `gaps` et les filtres ne le comptent pas.
+      if (node.nameCut) add('coupe', 'choice', `Rétablir « ${node.nameCut.e} » comme acronyme`, 'L\'acronyme de Grist est le début du nom de l\'export : l\'import l\'avait coupé à 40 caractères. La case « Acronyme » du dossier reprend le nom complet, puis « Écrire ».', '',
+        [{ act: 'acronyme', label: 'Rétablir le nom complet', change: { type: 'edit', id: `${node.key}|acr`, value: node.nameCut.e } }], node.acrEdited && IH.normalize(node.acrValue) === IH.normalize(node.nameCut.e) ? `Acronyme « ${node.nameCut.e} » à écrire` : '');
       node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
       const matched = node.status === 'found';
       node.opes.forEach(ope => {
@@ -407,6 +466,20 @@
       node.fixes = fixesOf(node);
     });
 
+    // --- Le financeur du sous-header (08/12/2026, Antoine : « actif sur TOUTES les vues Finance, structure comprise ») ---------------------------------------
+    // Même classement que le Dashboard : un bailleur vide ou InnovationS = 'inn', tout autre = 'idex'. Un dossier est gardé s'il porte au moins une ligne (export ou OPE de Grist) du financeur choisi ;
+    // « Les deux » (ou rien) garde tout. Les dossiers écartés ne sont ni listés ni comptés ; les programmes de Grist « absents de l'export » restent calculés sur TOUT l'export.
+    const finMode = input.fin === 'inn' || input.fin === 'idex' ? input.fin : 'both';
+    const finClassOf = name => { const folded = IH.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
+    const finClassesOf = names => { const classes = new Set(names.map(finClassOf)); if (!classes.size) classes.add('inn'); return classes; };
+    const allNodes = nodes.slice();
+    if (finMode !== 'both') {
+      for (let index = nodes.length - 1; index >= 0; index--) {
+        const node = nodes[index], names = node.opes.flatMap(ope => ope.lines.map(line => line.financeur).concat(ope.grist ? ope.grist.bailleurs : []));
+        if (!finClassesOf(names).has(finMode)) nodes.splice(index, 1);
+      }
+    }
+
     // --- À part : ce que Grist porte sans dossier d'export -------------------------------------------------------------------------------
     const extraProjects = [];
     ctx.projects.forEach(project => {
@@ -415,13 +488,25 @@
       const codes = unique(familyOf(project.id).flatMap(id => codesOf(id)).map(item => item.code));
       if (!codes.length) return; // un projet sans ligne OPE n'est pas un projet d'UB Invest
       const lines = codes.map(code => ({ code, ligneId: (familyOf(project.id).flatMap(id => codesOf(id)).find(item => item.code === code) || {}).ligneId }));
-      const att = familyOf(project.id).reduce((sum, id) => sum + codesOf(id).reduce((s, item) => s + item.att, 0), 0);
+      // Une OPE partagée (portée par plusieurs projets de Grist) : la ligne n'affiche jamais le total de l'OPE (Antoine, 08/12/2026), mais la part saisie de CE projet ; « — » quand la part n'est pas découpable.
+      const members = familyOf(project.id);
+      const sharedLines = [];
+      let att = 0, undetermined = false;
+      Array.from(new Map(members.flatMap(id => codesOf(id)).map(item => [item.ligneId, item])).values()).forEach(item => {
+        const holders = ctx.projectsByLigne.get(item.ligneId) || [];
+        if (holders.length < 2) { att += item.att; return; }
+        const shares = members.filter(id => holdsLigne(id, item.ligneId)).map(id => typedShareOf(id, item.ligneId));
+        sharedLines.push({ code: item.code, ligneId: item.ligneId, n: holders.length });
+        if (shares.length && shares.every(value => value !== null)) att += shares.reduce((sum, value) => sum + value, 0); else undetermined = true;
+      });
+      if (undetermined) att = null;
       const family = new Set(familyOf(project.id)), review = table.extras && table.extras.projects ? table.extras.projects.filter(item => family.has(item.id)) : [];
-      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, lines, att, gristPending: review.reduce((sum, item) => sum + (item.pending || 0), 0) });
+      if (finMode !== 'both' && !finClassesOf(lines.flatMap(line => bailleurNamesOf(ctx.ligneById.get(line.ligneId)))).has(finMode)) return; // l'autre financeur
+      extraProjects.push({ id: project.id, label: project.label, name: project.name, type: project.typeTag || '', programme: programmeOfProject(project.id), codes, lines, att, sharedLines, gristPending: review.reduce((sum, item) => sum + (item.pending || 0), 0) });
     });
     extraProjects.sort((a, b) => a.programme.localeCompare(b.programme, 'fr') || a.label.localeCompare(b.label, 'fr'));
     const exportProgrammeIds = new Set();
-    nodes.forEach(node => { if (node.programme && ctx.programmeList.length) { const found = IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]); if (found.exact) exportProgrammeIds.add(found.item.id); } });
+    allNodes.forEach(node => { if (node.programme && ctx.programmeList.length) { const found = IH.matchLabel(node.programme, ctx.programmeList, p => [p.n]); if (found.exact) exportProgrammeIds.add(found.item.id); } });
     const countByProgramme = new Map();
     ctx.projects.forEach(project => { const raw = ctx.projectById.get(project.id); const pid = raw ? refIdOf(raw.Programme) : 0; if (pid) countByProgramme.set(pid, (countByProgramme.get(pid) || 0) + 1); });
     const extraProgrammes = ctx.programmeList.filter(p => !exportProgrammeIds.has(p.id) && countByProgramme.get(p.id)).map(p => ({ id: p.id, label: p.label, projects: countByProgramme.get(p.id) }));
@@ -475,7 +560,7 @@
       fixes: { auto: 0, choice: 0, manual: 0, done: 0 },
       byFilter: {}
     };
-    nodes.forEach(node => node.fixes.forEach(fix => { counts.fixes[fix.tone] += 1; }));
+    nodes.forEach(node => node.fixes.forEach(fix => { if (fix.gap !== 'coupe') counts.fixes[fix.tone] += 1; })); // un nom coupé n'est pas un écart : son geste « Rétablir » n'entre pas dans le décompte des correctifs
     FILTERS.forEach(def => { counts.byFilter[def.key] = nodes.filter(node => node.flags.has(def.key)).length; });
     const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
