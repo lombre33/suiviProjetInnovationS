@@ -1883,10 +1883,41 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Écriture interrompue');
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Grist refuse (test)');
       assertIncludes(document.querySelector('.ih-banner').textContent, '5 écritures sont passées');
+      assertTrue(!!document.querySelector('.ih-banner [data-ih-retry-write]'), 'zéro impasse : « Réessayer l\'écriture » est dans le message d\'erreur');
+      fireMouse(document.querySelector('.ih-banner [data-ih-retry-write]'), 'click');
+      assertFalse(byId('ih-write-modal').hidden, 'le bouton rouvre la fenêtre « Écrire dans Grist » : on peut réécrire');
+      assertFalse(!!document.querySelector('.ih-bilan'), 'le bilan se referme pour laisser la fenêtre');
       const journal = await grist('Import_Journal');
       assertEqual(journal.length, 5, 'journal des écritures passées');
       assertEqual((await grist('Projets')).length, GRIST_INITIAL().projets);
       assertTrue(!!document.querySelector('[data-ih-undo]'), 'le lot est annulable');
+    });
+
+    // Règle d'Antoine (08/12) « zéro impasse » : un message d'erreur de l'import propose l'action qui règle le problème, DANS le message.
+    it('zéro impasse : chaque message d\'erreur de l\'import (erreur générale, écriture du détail interrompue, brouillon non enregistré, page en erreur de lecture) porte un bouton qui règle le problème', async function () {
+      await setup();
+      const alerts = () => Array.from(document.querySelectorAll('#ih-root [role="alert"]'));
+      const DISMISS = /^(compris|fermer|ok|garder|annuler|non|×|✕|x)$/i;
+      const actionsIn = el => Array.from(el.querySelectorAll('button, a[href]')).filter(b => !DISMISS.test(b.textContent.trim()));
+      const state = P().state;
+      const saved = { result: state.result, error: state.draft.error, phase: state.phase, tab: state.tab };
+      try {
+        state.result = { kind: 'error', message: 'Renommage impossible : refus de Grist' }; P().render();
+        assertEqual(alerts().length, 1);
+        assertTrue(!!alerts()[0].querySelector('[data-ih-refresh]'), 'erreur générale : « Relire Grist »');
+        state.result = { kind: 'detail', tab: state.tab, value: { error: 'refus (test)', lot: 'LOT-1', ajouts: { [L().DETAIL_TABLE]: [] }, modifs: { [L().DETAIL_TABLE]: [] } }, plan: {}, name: 'f.xlsx' };
+        state.tab = 'ubinvest'; state.result.tab = 'ubinvest'; P().render();
+        assertTrue(alerts().some(el => el.querySelector('[data-ih-fd-retry]')), 'écriture du détail interrompue : « Recharger le fichier »');
+        state.result = null; state.draft.error = 'refus (test)'; P().render();
+        const warn = alerts().find(el => /non enregistré/.test(el.textContent));
+        assertTrue(!!warn && !!warn.querySelector('#ih-draft-retry'), 'brouillon non enregistré : « Réessayer »');
+        state.draft.error = ''; state.phase = 'error'; state.error = 'Grist ne répond pas (test)'; P().render();
+        assertTrue(!!alerts()[0].querySelector('#ih-reload'), 'page en erreur de lecture : « Réessayer »');
+        state.phase = 'error';
+        alerts().forEach(el => assertTrue(actionsIn(el).length > 0, 'message sans bouton : ' + el.textContent.slice(0, 60)));
+      } finally {
+        state.result = saved.result; state.draft.error = saved.error; state.phase = saved.phase; state.tab = saved.tab; P().render();
+      }
     });
 
     it('relit Grist avant d\'écrire : un tableau qui date de plus de 10 minutes est relu ; si ce qui sera écrit a changé, rien n\'est écrit et l\'écriture demande une nouvelle relecture', async function () {

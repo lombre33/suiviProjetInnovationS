@@ -783,6 +783,28 @@
       });
     });
 
+    it('zéro impasse : « points à compléter » (variable sans valeur…) → le message porte « Ouvrir le projet », qui ferme la fenêtre et ouvre la fiche pour les compléter', async function () {
+      await setup([{ Nom: MODEL, Contenu: `<p>${badge('Projets', 'Inexistante')}</p>`, Destinataires: 'vp@example.org' }]);
+      await window.loadAdministratifUserPreferences();
+      const row = (await window.CoreGrist.getTable('Preferences_Widget'))[0];
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', row.id, { Mail_visa_modele: MODEL }]]);
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      const opened = [], hadModal = Object.prototype.hasOwnProperty.call(window, 'ProjectModal'), original = window.ProjectModal;
+      window.ProjectModal = { open: project => opened.push(project) };
+      try {
+        await withOpenLink(async links => {
+          fireMouse(card.querySelector('.admin-step-mail'), 'click');
+          await waitFor(() => popoverOf()?.querySelector('.admin-pop-notice [data-visa-project]'), 'bouton dans le message');
+          assertIncludes(popoverOf().querySelector('.admin-pop-notice').textContent, 'Projets.Inexistante');
+          fireMouse(popoverOf().querySelector('[data-visa-project]'), 'click');
+          assertEqual(opened.length, 1, 'la fiche du projet s\'ouvre');
+          assertEqual(popoverOf(), null, 'la fenêtre du mail se ferme');
+          assertEqual(links.length, 0, 'aucun mail ouvert');
+        });
+      } finally { if (hadModal) window.ProjectModal = original; else delete window.ProjectModal; }
+    });
+
     it('un modèle retenu qui n\'existe plus : la fenêtre le dit et propose les modèles actuels', async function () {
       await setup([{ Nom: 'Autre modèle' }]);
       await window.loadAdministratifUserPreferences();

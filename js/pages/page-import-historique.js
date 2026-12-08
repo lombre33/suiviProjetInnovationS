@@ -230,7 +230,7 @@
   }
   function draftNoteHtml() {
     const n = draftCount(), d = state.draft;
-    const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur)</span>` : '';
+    const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur) <button type="button" class="ih-linkbtn" id="ih-draft-retry">Réessayer</button></span>` : '';
     return (n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span>` : '') + warn;
   }
 
@@ -1983,7 +1983,7 @@
     } else if (r.kind === 'error') { tone = 'is-error'; msg = `<b>✕ Rien n'a été écrit.</b> ${esc(r.message)}`; }
     else if (r.kind === 'info' && !r.floating) { tone = 'is-ok'; msg = esc(r.message); }
     else return '';
-    const bilan = b ? '<button type="button" class="btn btn-secondary" data-ih-bilan-pop aria-haspopup="dialog">Voir le bilan</button>' : '';
+    const bilan = (tone === 'is-error' ? '<button type="button" class="btn btn-secondary" data-ih-retry-write>Réessayer l\'écriture</button>' : '') + (b ? '<button type="button" class="btn btn-secondary" data-ih-bilan-pop aria-haspopup="dialog">Voir le bilan</button>' : '');
     return `<div class="ih-embed-result ${tone}" role="${tone === 'is-error' ? 'alert' : 'status'}"><span class="ih-er-msg">${msg}</span><span class="ih-er-acts">${bilan}<button type="button" class="ih-toast-x" data-ih-embed-dismiss aria-label="Fermer le message">✕</button></span></div>`;
   }
   function embedNote() {
@@ -2221,7 +2221,7 @@
       else if (p.missing.length) why = `il manque ${plural(p.missing.length, 'colonne', 'colonnes')} : ${p.missing.map(m => '« ' + esc(m) + ' »').join(', ')}${p.unknown.length ? `. Colonnes non reconnues : ${p.unknown.map(esc).join(', ')}` : ''}.`;
       else if (p.errorCount) why = `${plural(p.errorCount, 'valeur illisible', 'valeurs illisibles')}. ${p.errors.map(e => `Ligne ${e.line}, « ${esc(e.column)} » : ${esc(e.value)}`).join(' ; ')}${p.errorCount > p.errors.length ? ' ; …' : ''}`;
       else why = 'aucune ligne avec un code opération.';
-      body = `<div class="ih-banner is-error" role="alert"><strong>Fichier non chargé</strong> (${esc(f.name)}) : ${why}</div><p>${pick('Choisir un autre fichier')}</p>`;
+      body = `<div class="ih-banner is-error" role="alert"><strong>Fichier non chargé</strong> (${esc(f.name)}) : ${why}<p>${pick('Choisir un autre fichier')}</p></div>`;
     } else {
       const p = f.parsed, c = f.plan.counts;
       const notes = [];
@@ -2374,12 +2374,12 @@
     if (r.kind === 'written') {
       if (bilan && r.value && r.value.lot === bilan.lot) return '';   // le bilan (bulle de la barre) dit tout : rien ne pousse le tableau
       const e = r.value;
-      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))}</div>`;
+      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }))} ${notesInline(writeNotes(e))} <button type="button" class="ih-linkbtn" data-ih-retry-write>Réessayer l'écriture</button></div>`;
       return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(e.ajouts.Projets.length, 'projet créé', 'projets créés')}, ${plural(e.modifs.Projets.length, 'projet complété', 'projets complétés')}, ${plural(e.ajouts.Lignes_OPE.length, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(e.modifs.Lignes_OPE.length, 'ligne OPE complétée', 'lignes OPE complétées')}. Journal enregistré. ${notesInline(writeNotes(e))}</div>`;
     }
     if (r.kind === 'detail') {
       const e = r.value, n = (e.ajouts[L.DETAIL_TABLE] || []).length, m = (e.modifs[L.DETAIL_TABLE] || []).length;
-      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.DETAIL_TABLE, table: L.DETAIL_TABLE }))} ${n + m ? `${plural(n + m, 'ligne est passée', 'lignes sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'}</div>`;
+      if (e.error) return `<div class="ih-banner is-error" role="alert"><strong>Écriture interrompue.</strong> ${esc(CoreUtils.failureReason(e.error, { what: 'écriture dans ' + L.DETAIL_TABLE, table: L.DETAIL_TABLE }))} ${n + m ? `${plural(n + m, 'ligne est passée', 'lignes sont passées')} avant l'arrêt${e.journalError ? ', mais le journal n\'a pas pu être enregistré : le lot ne sera pas annulable' : ` (lot ${esc(e.lot)}, annulable ci-dessous)`}.` : 'Rien n\'a été écrit.'} <button type="button" class="ih-linkbtn" data-ih-fd-retry>Recharger le fichier</button></div>`;
       return `<div class="ih-banner is-ok" role="status"><strong>✓ Écrit.</strong> Lot ${esc(e.lot)} : ${plural(n, 'ligne ajoutée', 'lignes ajoutées')}, ${plural(m, 'ligne modifiée', 'lignes modifiées')} dans ${L.DETAIL_TABLE} (${esc(r.name)}). Journal enregistré, annulable ci-dessous.${e.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(e.lotError)}.` : ''}</div>`;
     }
     if (r.kind === 'loaded') return `<div class="ih-banner is-ok" role="status"><strong>✓ Fichier chargé.</strong> ${plural(r.count, 'ligne ajoutée', 'lignes ajoutées')} à ${L.SOURCE_TABLE} (lot ${esc(r.lotId)} « A valider », annulable plus bas).${r.lotError ? ` <b>Le lot n'a pas pu être enregistré dans ${L.LOTS_TABLE} :</b> ${esc(r.lotError)}.` : ''} Relis le tableau, corrige les anomalies, puis écris.</div>`;
@@ -2387,7 +2387,7 @@
     if (r.kind === 'undone') return `<div class="ih-banner is-ok" role="status"><strong>${r.unit ? '✓ Chargement annulé.' : '✓ Lot annulé.'}</strong> ${r.unit ? plural(r.done, 'ligne retirée', 'lignes retirées') : plural(r.done, 'action défaite', 'actions défaites')}${r.skipped ? `, ${plural(r.skipped, 'ligne laissée', 'lignes laissées')} car modifiée${r.skipped > 1 ? 's' : ''} depuis` : ''}.</div>`;
     if (r.kind === 'info' && r.floating) return infoToastHtml(r);
     if (r.kind === 'info') return `<div class="ih-banner is-ok" role="status">${esc(r.message)}</div>`;
-    return `<div class="ih-banner is-error" role="alert">${esc(r.message)}</div>`;
+    return `<div class="ih-banner is-error" role="alert">${esc(r.message)} <button type="button" class="ih-linkbtn" data-ih-refresh>Relire Grist</button></div>`;
   }
 
   // Message d'information de l'ouverture (« Brouillon retrouvé… », `floating`) : comme le message ci-dessous, il flotte, se ferme d'un clic et s'efface seul au lieu de pousser le tableau vers le bas.
@@ -2564,7 +2564,7 @@
       return;
     }
     if (state.phase === 'error') {
-      root.innerHTML = `${plainHeaderHtml()}<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)}</div>`;
+      root.innerHTML = `${plainHeaderHtml()}<div class="ih-empty ih-banner is-error" role="alert">${esc(state.error)} <button type="button" class="btn btn-secondary" id="ih-reload">Réessayer</button></div>`;
       return;
     }
     if (!state.total) {
@@ -2805,7 +2805,7 @@
     return `<div class="ih-banner ih-bilan ih-pop ${bilanTone(b)}" id="ih-bilan-pop" role="dialog" aria-label="Dernière écriture">`
       + `<div class="ih-pop-head"><div class="ih-pop-title"><h3>Dernière écriture</h3><span class="ih-pop-badge">${badge}</span></div><button type="button" class="ih-drawer-x" data-ih-bilan-close aria-label="Fermer">✕</button></div>`
       + `<p class="ih-pop-sub">${esc(clockFr(b.at))} · lot ${esc(b.lot)}${b.made ? ' · journal enregistré' : ''}</p>`
-      + `${b.error ? `<p class="ih-pop-error"><b>${m ? 'Interrompue' : 'Impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'}</p>` : ''}`
+      + `${b.error ? `<p class="ih-pop-error"><b>${m ? 'Interrompue' : 'Impossible'} :</b> ${esc(b.error)}${m ? '' : ' Rien n\'a été écrit.'} <button type="button" class="ih-linkbtn" data-ih-retry-write>Réessayer l'écriture</button></p>` : ''}`
       + `${kpis ? `<div class="ih-kpis">${kpis}</div>` : ''}<ul class="ih-pop-checks">${checks.join('')}</ul>${notes ? `<ul class="ih-notes">${notes}</ul>` : ''}`
       + `${problems.length ? `<p class="ih-bilan-h">À vérifier</p><ul class="ih-bilan-list">${problems.join('')}</ul>` : ''}${detail}`
       + `<p class="ih-pop-foot"><button type="button" class="ih-linkbtn" data-ih-bilan-clear>Masquer ce bilan</button></p></div>`;
@@ -3378,6 +3378,10 @@
       if (back) { state.dossier = null; back(); return; }
     }
     else if (button.id === 'ih-reload') load();
+    else if (button.id === 'ih-draft-retry') { flushDraft().then(() => render()); }
+    else if (button.hasAttribute('data-ih-retry-write')) { closeBilanPop(); const opened = openWriteConfirm(); if (!opened.ok) flash(opened.reason); }
+    else if (button.hasAttribute('data-ih-fd-retry')) ensureDetailInput().click();
+    else if (button.hasAttribute('data-ih-refresh')) { state.result = null; refreshFromGrist(); }
     else if (button.id === 'ih-tools-btn') {
       state.tools = !state.tools;
       const menu = $('ih-tools-menu'); if (menu) menu.hidden = !state.tools;
