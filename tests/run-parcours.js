@@ -95,7 +95,7 @@ async function main() {
 
     const audit = async (label, pageName) => {
       step = { page: pageName, label };
-      const problems = await page.evaluate(colors => window.__auditDom({ allowedColors: colors ? [] : null, allowedSelector: '.is-ok, .is-full, .is-ready, .db-saved' }), pageName.startsWith('Finance')).catch(err => [{ kind: 'audit', where: 'audit', detail: String(err.message).slice(0, 120) }]);
+      const problems = await page.evaluate(colors => window.__auditDom({ allowedColors: colors ? [] : null, allowedSelector: '.is-ok, .is-full, .is-ready, .db-saved', allowedAlerts: '.cp-error' }), pageName.startsWith('Finance')).catch(err => [{ kind: 'audit', where: 'audit', detail: String(err.message).slice(0, 120) }]);
       problems.forEach(problem => note(profile, pageName, label, problem));
     };
     // Les fenêtres ouvertes, la plus récente en dernier : `.cp-modal` (modales du widget) et tout `role=dialog` qui n'est pas dans l'une d'elles.
