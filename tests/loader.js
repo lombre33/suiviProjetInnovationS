@@ -33,6 +33,7 @@ async function main() {
   await loadScript('../js/core/utils.js');
   await loadScript('../js/core/labels.js');
   await loadScript('../js/core/program-years.js');
+  await loadScript('../js/core/negative-amounts.js');
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
@@ -59,6 +60,7 @@ async function main() {
   // Dossier du widget pour js/components/pdf-viewer.js : pdf.js (signature/vendor/pdfjs) est chargé à la demande.
   window.SUIVI_ROOT = location.origin + '/';
   await loadScript('../js/components/help-tooltip.js');
+  await loadScript('../js/components/negative-panel.js');
   await loadScript('../js/components/filter-combo.js');
   await loadScript('../js/components/search-select.js');
   await loadScript('../js/components/date-input.js');
@@ -204,6 +206,7 @@ async function main() {
   await loadScript('suite-controle-ecrire-bout-en-bout.js');
   await loadScript('suite-controle-jamais-a-la-main.js');
   await loadScript('suite-filtres-partout.js');
+  await loadScript('suite-montants-negatifs.js');
   await loadScript('suite-libelles-clairs.js');
   await loadScript('suite-structure-comptage-export.js');
   await loadScript('suite-import-noms-jamais-tronques.js');
