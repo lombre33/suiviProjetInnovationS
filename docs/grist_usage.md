@@ -2202,3 +2202,22 @@ Instances (relecture des notifs) : lecture vide sans erreur ; diagnostic d'accè
 supprimée, n'ont plus de source tant qu'Antoine n'a pas choisi où les stocker (colonne Choice dans `Projets` recommandée) : les projets concernés
 restent visibles dans « À classer ».
 
+
+## Le financeur RÉEL d'une OPE décide du filtre « Financeur » ; écarts chiffrés du Contrôle Montants (08/12/2026, après-midi)
+
+**Écarts entre colonnes (Antoine 12:57-12:59).** Un ✓ vert = montants identiques à **0,50 €** près (`TOLERANCE`), jamais « dans une tolérance » ; sinon l'écart est toujours chiffré (« −2 337 ») : **gris** quand il est normal
+(payé < engagé : pas encore tout payé ; total « installé » qui ne vient que d'OPE sans installé connu), **orange** quand il est anormal (CP > AE, budget ≠, installé ≠ déclaré). Balayage de chaque paire (OPE, programme, total)
+dans `suite-controle-gestion.js` et de toutes les lignes de Structure dans `suite-structure-compare.js`.
+
+**Le financeur d'une OPE (Antoine 14:09, 14:10, 14:15).** Sous le filtre InnovationS, « Déploiement de The hUB et V2 portail » apparaissait au Contrôle Montants (déclaré 0, « AE > attribué ») : ses deux OPE de 2021 sont
+financées par le MESRI (OPE-2021-0730) et l'IDEX (OPE-2021-0430). **Cause** : une ligne OPE dont le bailleur n'est pas noté (le MESRI n'est pas dans Grands programmes : l'import n'a pas pu le noter ; ou ligne jamais réécrite)
+valait « InnovationS » par défaut (`bailleurClass('')` = `inn`), alors que l'export d'UB Invest (`Import_Financements`), déjà dans Grist, dit qui finance. **Règle unique** (`DashboardLogic.bailleurFromExport(split, keys)`) : le
+financeur d'une OPE est, dans l'ordre, celui noté sur sa ligne (`Lignes_OPE.Bailleur`) → celui de l'export (InnovationS dès que l'un des financeurs l'est, sinon le plus gros ; une ligne d'export sans financeur ne dit rien) → celui du
+projet → InnovationS (on ne sait rien). Branchée dans `buildDataset` (`entry.bailleur`, `entry.bailleurFrom` = `ligne` | `export` | `projet` : lu par le Dashboard, les alertes et le rapprochement), dans
+`ControlGestionLogic.compute` (`unit.bailleur`, `unit.bailleurFrom`) et dans la page OPE (`OpeTypesLogic.compute({ exportFinanceurs })`). La vue Structure classe déjà par le nom de financeur de l'export.
+**Test général** (`tests/suite-financeur-reel.js`, vérifié par mutation : 7 tests sur 8 échouent sans la règle) : les 20 combinaisons (bailleur noté × financeurs de l'export), puis un balayage de toutes les vues Finance
+(Dashboard, Contrôle Montants et Structure, OPE, Import) sous InnovationS (aucune ligne du projet) et sous Idex (toutes).
+
+**Le filtre ne change jamais un montant.** L'attribué d'une ligne OPE est celui de TOUT le N° OPE (somme des financeurs) ; l'engagé et le payé ne se répartissent pas par financeur (`financeurSplit`). Une OPE co-financée
+garde donc le même déclaré sous InnovationS et sous « Les deux » (jamais « AE > attribué » parce qu'un filtre cache l'attribué ; la pastille « plusieurs financeurs » le dit). Quand le déclaré de la ligne est 0 mais que
+l'export d'UB Invest en déclare un (`unit.exportAtt`), le détail de « AE > attribué » le dit (« 160 000 € déclarés par UB Invest , non écrits sur la ligne OPE ») au lieu de « rien n'est déclaré à UB Invest ».
