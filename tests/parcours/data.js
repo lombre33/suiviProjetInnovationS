@@ -186,6 +186,11 @@ function stress(projets, lignes) {
   });
   out.push({ projet: 'formation des personnels à l\'innovation .', ope: '', att: null, extra: { Programme: ACC, Financeur: '', Ligne_budgetaire: '', Montant_attribue: null } });
   out.push({ projet: 'Projet IdEx seul', ope: 'OPE-IDEX-SEUL', att: 20000, fin: 'IdEx', extra: { Programme: ACC } });
+  // Le panneau « Rapprochement avec UB Invest » d'Antoine (08/12/2026, 10:05 : « y a juste le pâté sur le 3e screen ») : une cinquantaine de projets au budget SAISI mais sans aucun N° OPE, qui faisaient une seule ligne de texte.
+  // Ils doivent former une sous-liste (une ligne par projet, cinq visibles puis « Voir les N autres »), jamais un bloc de références à la suite (règle `liste-projets` de audit-dom.js).
+  for (let k = 1; k <= 50; k++) {
+    projets.push(Object.assign({ id: nextProject(), Acronyme: `SANS-OPE-${String(k).padStart(2, '0')}`, Projet: `Projet sans N° OPE numéro ${k}`, Ligne_OPE: ['L'], c2026_M10_Fonctionnement: 1500 + 700 * k }, base));
+  }
   return out;
 }
 

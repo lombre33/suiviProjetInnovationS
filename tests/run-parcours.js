@@ -48,7 +48,10 @@ const PAGES = [
   { name: 'To Do', open: nav('view-todo'), root: '#view-todo' },
   { name: 'Instances', open: async page => { await page.click('#btn-instances'); }, root: '#view-instances' },
   { name: 'Annuaire', open: nav('view-annuaire'), root: '#view-annuaire' },
-  { name: 'Finance · Dashboard', open: finance('dashboard'), root: '#view-dashboard' },
+  // `chains` : des clics ENCHAÎNÉS sans fermer ce qu'ils ouvrent (la boucle générale ferme tout après chaque clic, donc n'atteint jamais le deuxième niveau d'un panneau) ; l'écran est audité après chaque clic.
+  { name: 'Finance · Dashboard', open: finance('dashboard'), root: '#view-dashboard', chains: [
+    { label: 'panneau « UB Invest »', clicks: ['?[data-db-recon][aria-expanded="false"]', '[data-db-recon-cause="saisi"]', '[data-db-recon-more]', '[data-db-recon-cause="ecart"]', '[data-db-recon-cause="hors-export"]', '[data-db-recon-cause="export-seul"]'] }
+  ] },
   { name: 'Finance · Import UB Invest', open: finance('import'), root: '#view-import-historique' },
   { name: 'Finance · Contrôle de gestion (montants)', open: finance('cg'), root: '#view-controle-gestion' },
   { name: 'Finance · Contrôle de gestion (structure)', open: async page => { await finance('cg')(page); await sleep(300); await page.click('[data-cg-view="structure"]'); }, root: '#view-controle-gestion' },
@@ -283,6 +286,21 @@ async function main() {
         const still = await page.evaluate(sel => { const el = document.querySelector(sel); return !!el && !el.classList.contains('hidden'); }, target.root);
         await closeOverlays();
         if (!still) await open().catch(() => {});
+      }
+      for (const chain of target.chains || []) {
+        try { await open(); } catch (err) { continue; }
+        for (const raw of chain.clicks) {
+          const optional = raw[0] === '?', selector = optional ? raw.slice(1) : raw;   // « ? » : étape facultative (déjà ouvert, par exemple)
+          step = { page: target.name, label: `${chain.label} › ${selector}` };
+          const handle = await page.$(selector);
+          if (!handle && optional) continue;
+          if (!handle) { if (profile === 'realiste') note(profile, target.name, step.label, { kind: 'clic-echec', where: selector, detail: 'absent du jeu « realiste » : le parcours n\'atteint plus ce panneau' }); break; }
+          try { await handle.click({ timeout: 1500, noWaitAfter: true }); }
+          catch (err) { note(profile, target.name, step.label, { kind: 'clic-echec', where: selector, detail: String(err.message).split('\n')[0].slice(0, 160) }); break; }
+          await sleep(150);
+          await audit('après ' + step.label, target.name);
+        }
+        await closeOverlays();
       }
       if (before) {
         const writes = await page.evaluate(() => window.__TEST_CALLS__.filter(call => /Record$/.test(call.type)).length);

@@ -287,6 +287,39 @@
       });
     });
 
+    // 08/12/2026 (Antoine, capture : « Total, Consommé 0 € » avec la pastille « Sans année masquée » ; le coordinateur : « le consommé ne doit jamais tomber à 0 à cause d'un filtre d'année ») :
+    // le consommé sans année (cumul de la ligne OPE depuis l'origine, jamais daté par UB Invest) est compté dès que TOUTES les années du programme sont choisies, que la puce « Sans année » soit cochée ou non ;
+    // avec une partie seulement des années il suit la puce (un cumul depuis l'origine n'est pas comparable à l'attribué d'une année) et la pastille dit exactement ce qui est mis de côté.
+    describe('années : le consommé sans année ne tombe jamais à 0 à cause d\'un choix d\'années', function () {
+      const ligne1 = extra => [Object.assign({ id: 1, N_OPE: 'OPE 001', totalCPConsomme: 1200, Montant_attribue: 10000, Attribue_2022: 4000, Attribue_2024: 5000 }, extra)].concat(LIGNES.slice(1));
+      const DATED = [2022, 2023, 2024, 2025, 2026];
+      const subsets = list => list.reduce((all, item) => all.concat(all.map(set => set.concat([item]))), [[]]).filter(set => set.length);
+      it('général : toutes les années datées cochées, « Sans année » décochée ou non, le consommé est le même et jamais 0 tant que quelque chose a été dépensé', function () {
+        [dataset(), dataset({ lignes: ligne1() }), dataset({ lignes: ligne1({ Montant_attribue: 9000 }) })].forEach((ds, index) => {
+          const all = L().compute(ds, {});
+          assertTrue(all.kpi.cons > 0, `jeu ${index} : garde-fou, il y a du consommé`);
+          const off = L().compute(ds, { years: DATED });
+          assertEqual(off.kpi.cons, all.kpi.cons, `jeu ${index} : « Sans année » décochée, le consommé du total reste ${all.kpi.cons}`);
+          assertTrue(off.kpi.cons > 0, `jeu ${index} : jamais 0 €`);
+          assertTrue(!off.hiddenNoYear || off.hiddenNoYear.cons === 0, `jeu ${index} : la pastille ne parle plus de consommé`);
+          assertEqual(off.groups.reduce((sum, group) => sum + group.cons, 0), all.groups.reduce((sum, group) => sum + group.cons, 0), `jeu ${index} : les volets disent la même chose que le total`);
+        });
+      });
+      it('général : pour CHAQUE partie des années (31 choix), avec ou sans « Sans année » : le consommé mis de côté est exactement ce que la pastille annonce, et seul un choix partiel peut le mettre de côté', function () {
+        const ds = dataset({ lignes: ligne1() }), all = L().compute(ds, {}), undated = all.hiddenNoYear === null ? (L().compute(ds, { years: [0] }).kpi.cons) : 0;
+        assertTrue(undated > 0, 'garde-fou : du consommé sans année');
+        subsets(DATED).forEach(years => {
+          const m = L().compute(ds, { years }), withChip = L().compute(ds, { years: years.concat([0]) });
+          const dated = years.reduce((sum, year) => sum + L().compute(ds, { years: [year] }).kpi.cons, 0);
+          const full = years.length === DATED.length;
+          assertEqual(withChip.kpi.cons, dated + undated, `${years} + « Sans année » : consommé daté + consommé sans année`);
+          assertEqual(m.kpi.cons, full ? dated + undated : dated, `${years} sans la puce : ${full ? 'toutes les années choisies, le consommé sans année reste compté' : 'choix partiel, il suit la puce'}`);
+          assertEqual(m.hiddenNoYear ? m.hiddenNoYear.cons : 0, full ? 0 : undated, `${years} : la pastille annonce exactement le consommé mis de côté`);
+          assertTrue(full ? m.kpi.cons > 0 : true, `${years} : toutes les années choisies, jamais 0 €`);
+        });
+      });
+    });
+
     it('filtres : programme, statut, recherche (accents et casse ignorés) ; les trois se combinent', function () {
       const ds = dataset();
       assertDeepEqual(L().compute(ds, { programmes: ['FARE'] }).groups.map(g => g.programme), ['FARE']);
@@ -679,6 +712,23 @@
       unload();
     });
 
+    // 08/12/2026 (Antoine, capture : « Total : consommé 0 € » avec la pastille « Sans année masquée ») : décocher « Sans année » avec toutes les années datées cochées ne fait pas tomber le consommé du Total à 0 €.
+    it('« Sans année » décochée, toutes les années cochées : le consommé du Total reste le même (jamais 0 €) ; avec une partie des années seulement, la pastille dit ce qui est mis de côté', async function () {
+      await load();
+      const full = norm(kpi().cons);
+      assertTrue(full !== '0 €', 'garde-fou : il y a du consommé');
+      click(yearBtn(0));
+      assertDeepEqual(yearsOn(), ['2022', '2023', '2024', '2025', '2026'], 'garde-fou : « Sans année » est bien décochée');
+      assertEqual(norm(kpi().cons), full, 'le consommé du Total reste ' + full);
+      assertTrue(norm(kpi().cons) !== '0 €', 'jamais 0 €');
+      click(yearBtn(2023));
+      const pill = view().querySelector('.db-nyhidden');
+      assertTrue(!!pill, 'une année en moins et « Sans année » décochée : la pastille est là');
+      assertIncludes(pill.getAttribute('title'), 'de consommé', 'elle annonce le consommé mis de côté, qui suit alors la puce');
+      assertEqual(norm(kpi().cons), '600 €', 'seul le consommé daté des années cochées est compté');
+      unload();
+    });
+
     it('la mesure AE remplace le consommé par le total AE ; « Sans année » disparaît', async function () {
       await load();
       click(view().querySelector('[data-db-measure="AE"]'));
@@ -901,6 +951,25 @@
       fire(select, 'change');
       await wait(10);
       assertEqual(projectUpdates().length, 0);
+      unload();
+    });
+
+    // 08/12/2026 (Antoine : « chaque colonne doit indiquer d'où elle base son total : Grist ? UB Invest ? ») : chaque colonne CHIFFRÉE de l'en-tête porte une bulle « ? » qui dit sa source ET les filtres appliqués.
+    it('général : chaque colonne chiffrée (Consommation, Attribué, Consommé) a une bulle « ? » qui dit d\'où vient sa valeur (source) et les filtres appliqués (années cochées, financeur) ; les filtres y suivent le choix', async function () {
+      await load();
+      const bubbles = () => Array.from(list().querySelectorAll('.db-colhead > span')).map(cell => ({ name: String(cell.childNodes[0] ? cell.childNodes[0].textContent : '').trim(), help: cell.querySelector('.help-icon') })).filter(item => /^(Consommation|Attribué|Consommé)$/.test(item.name));
+      assertDeepEqual(bubbles().map(item => item.name), ['Consommation', 'Attribué', 'Consommé'], 'les trois colonnes chiffrées');
+      bubbles().forEach(item => {
+        assertTrue(!!item.help, `« ${item.name} » a une bulle « ? »`);
+        const text = item.help.getAttribute('data-help-text');
+        assertIncludes(text, 'Filtres appliqués', `« ${item.name} » dit les filtres appliqués`);
+        assertTrue(/Grist|UB Invest|import BO|attribué/.test(text), `« ${item.name} » dit d'où vient sa valeur : ${text.slice(0, 60)}`);
+      });
+      const attribue = () => bubbles().find(item => item.name === 'Attribué').help.getAttribute('data-help-text');
+      assertIncludes(attribue(), 'Source : Grist'); assertIncludes(attribue(), 'pas le total brut d\'UB Invest');
+      assertIncludes(attribue(), 'financeur InnovationS'); assertIncludes(attribue(), 'années 2022, 2023, 2024, 2025, 2026');
+      click(document.querySelector('[data-db-year="2025"]'));
+      assertTrue(!/2025/.test(attribue().split('Filtres appliqués')[1]), 'une année décochée disparaît des filtres annoncés : ' + attribue().split('Filtres appliqués')[1]);
       unload();
     });
 
