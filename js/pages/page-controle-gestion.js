@@ -21,7 +21,7 @@
   const VIEW_ID = 'view-controle-gestion';
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sNotice: '', sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -381,8 +381,12 @@
   // Ce que le côté UB Invest additionne pour une OPE : sa part dans ce dossier + celle de chaque autre dossier qui cite le même N° OPE (Grist porte le total de la ligne).
   const othersText = others => others.slice(0, 2).map(part => `${eur(part.att)} (${part.name})`).join(' + ') + (others.length > 2 ? ` + ${others.length - 2} autre${others.length > 3 ? 's' : ''}` : '');
   // Le côté UB Invest d'un écart de montant : la part de ce dossier pour une OPE partagée (jamais le total de l'OPE), le montant de la ligne sinon.
+  const AMOUNT_ZERO = 0.5; // sous 50 centimes, la fiche n'a « aucun budget » sur l'OPE
   const ubSide = item => `${eur(item.e)} dans UB Invest`;
-  const gapWords = item => (item.byPart ? `part de ce projet ${eur(item.g)} dans Grist, ${ubSide(item)}` : `montant attribué ${eur(item.g)} dans Grist, ${ubSide(item)}`);
+  // UNE phrase claire (Antoine, 08/12/2026 : « je ne sais pas quel est le souci ni comment le corriger ») : ce que dit UB Invest, puis ce que dit la fiche du projet.
+  const gapWords = item => (item.byPart
+    ? `UB Invest attribue ${eur(item.e)} de cette OPE à ce projet ; dans Grist, ${item.g > AMOUNT_ZERO ? `la fiche du projet en porte ${eur(item.g)}` : 'la fiche du projet n\'a aucun budget sur cette OPE'}`
+    : `montant attribué ${eur(item.g)} dans Grist, ${ubSide(item)}`);
   const valuesTitle = node => [node.nameGap ? `Acronyme : « ${node.nameGap.g} » dans Grist, « ${node.nameGap.e} » dans UB Invest${node.nameGap.identical.length ? ` (même acronyme que ${node.nameGap.identical.map(item => item.label).slice(0, 3).join(', ')}…)` : ''}` : ''].concat(node.amountGaps.map(item => `${item.code} : ${gapWords(item)}`)).filter(Boolean).join('\n');
   function sBadgesHtml(node) {
     const badges = [];
@@ -754,7 +758,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    return `${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
@@ -773,9 +777,11 @@
     const fix = node && node.fixes[Number(fixIndex)], act = fix && fix.acts[Number(actIndex)];
     const page = global.ImportHistoriquePage;
     if (!act || !page || !page.applyChoices || !SC()) return;
+    // Les gestes qui n'écrivent rien : ouvrir la fiche budget du projet, la ligne OPE, ou la fenêtre « Écrire » (un bouton qui ouvre ce qu'il faut pour régler, jamais une consigne).
+    if (act.local) { await applyLocal(act, node); return; }
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
@@ -848,11 +854,29 @@
     again.disabled = false;
     if (!outcome.ok) { again.textContent = 'À régler d\'abord'; again.title = outcome.reason; }
   }
+  async function applyLocal(act, node) {
+    if (act.local === 'budget') { const row = table('Projets').find(item => item.id === act.projectId); if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'budget' }); return; }
+    if (act.local === 'ope') { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(act.ligneId), () => refresh()); return; }
+    if (act.local === 'write') { await askWrite(findNode(structureModel(), node.key) || node, true); }
+  }
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).
   let awaitingTables = null;
+  // Le retour d'un geste immédiat reste lisible APRÈS le redessin (la ligne corrigée disparaît de la liste dès que l'écart est réglé) : une ligne de bilan au-dessus du tableau, avec « Fermer ».
+  const noticeHtml = () => (state.sNotice ? `<div class="cg-notice" id="cg-notice" role="status"><span>${esc(state.sNotice)}</span><button type="button" class="cg-act" data-cg-notice-close>Fermer</button></div>` : '<div id="cg-notice" hidden></div>');
+  function setNotice(message) { state.sNotice = String(message || ''); const host = $('cg-notice'); if (host) host.outerHTML = noticeHtml(); }
+  // Le retour d'un geste immédiat, dit en toutes lettres à côté du bouton (jamais seulement en infobulle) : ✓ ce qui a été écrit, ou ✕ la raison exacte ; le bouton reste (« Réessayer »).
+  function showResult(button, message, failed) {
+    if (!button || !button.parentNode) return;
+    Array.from(button.parentNode.querySelectorAll('.cg-res')).forEach(item => item.remove());
+    const span = document.createElement('span');
+    span.className = failed ? 'cg-res cg-bwhy' : 'cg-res cg-fdone';
+    span.setAttribute('role', failed ? 'alert' : 'status');
+    span.textContent = String(message || '');
+    button.insertAdjacentElement('afterend', span);
+  }
   async function applyNow(button, act, node, page) {
-    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur';
-    button.textContent = keep ? 'Enregistrement…' : (create ? 'Création…' : (bailleur ? 'Retrait…' : 'Renommage…'));
+    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur', amount = act.now === 'amount';
+    button.textContent = keep ? 'Enregistrement…' : (create ? 'Création…' : (bailleur ? 'Retrait…' : (amount ? 'Écriture…' : 'Renommage…')));
     let outcome = { ok: false, message: '' };
     try {
       let placed = !!act.applyOnly;
@@ -860,12 +884,12 @@
       if (!placed) outcome = { ok: false, message: 'Le renommage n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.' };
       else {
         clearTimeout(awaitingTables); awaitingTables = setTimeout(() => { awaitingTables = null; }, 8000); // pas de redessin sur d'anciennes données pendant la relecture
-        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : await page.renameProgrammeNow(act.change.programmeId)));
+        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : (amount ? await page.takeAmountNow(act.take) : await page.renameProgrammeNow(act.change.programmeId))));
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Non appliqué'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; return; }
-    button.textContent = keep ? 'Retenu ✓' : (create ? 'Créé ✓' : (bailleur ? 'Retiré ✓' : 'Renommé ✓')); button.title = outcome.message;
+    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; showResult(button, `✕ Non écrit : ${outcome.message || 'le correctif n\'a pas pu s\'appliquer ; ouvre le dossier dans l\'import'}`, true); return; }
+    button.textContent = keep ? 'Retenu ✓' : (create ? 'Créé ✓' : (bailleur ? 'Retiré ✓' : (amount ? 'Écrit ✓' : 'Renommé ✓'))); button.title = outcome.message; showResult(button, outcome.message); setNotice(outcome.message);
   }
   // Un clic sur la ligne du projet déplie (ou replie) d'un seul geste les deux côtés : les lignes de détail s'insèrent dans le même <tbody>, sous les mêmes colonnes.
   function toggleStructureRow(row) {
@@ -993,7 +1017,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1014,6 +1038,7 @@
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
     else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
     else if (target.hasAttribute('data-cg-blocked')) resolveBlocked(target);
+    else if (target.hasAttribute('data-cg-notice-close')) setNotice('');
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);

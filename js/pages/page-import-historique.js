@@ -3320,6 +3320,38 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // « Prendre UB Invest : X € » (Contrôle de gestion, 08/12/2026, Antoine : « je ne sais pas quel est le souci ni comment le corriger » : part de 0 € dans la fiche d'un projet, 133 000 € chez UB Invest) : écrit TOUT DE SUITE,
+  // dans la fiche du projet qui porte l'OPE, les cases budget du rang de cette OPE (une masse, année par année). La valeur d'avant de chaque case est gardée au journal : annulable avec le lot, comme « Écrire ».
+  // Rien n'est écrit si une case a changé depuis l'affichage (la page dit laquelle). Rend { ok, message, lot }.
+  async function takeAmountNow(take) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!take || !Array.isArray(take.cells) || !take.cells.length) return { ok: false, message: 'Aucun montant à écrire pour cette OPE.' };
+    const id = Number(take.projectId), projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
+    if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
+    const moved = take.cells.find(cell => Math.abs((Number(projet[cell.column]) || 0) - (Number(cell.before) || 0)) > 0.005);
+    if (moved) return { ok: false, message: `La case ${moved.column} de « ${take.label} » a changé depuis l'affichage : relance la comparaison.` };
+    state.writing = true;
+    let result = null, failure = '';
+    const fields = {}, before = {};
+    take.cells.forEach(cell => { fields[cell.column] = cell.value; before[cell.column] = cell.before; });
+    try {
+      await ensureJournal();
+      const op = { table: 'Projets', kind: 'update', id, fields, before, label: `Budget de « ${take.label} » (OPE ${take.code}) : ${take.cells.length} case(s) reprise(s) d'UB Invest` };
+      result = await L.execute({ phase0: [], phase1: [], phase2: [op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'reprise du montant d\'UB Invest', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'reprise du montant d\'UB Invest', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const massLabel = { M10_Fonctionnement: 'Fonctionnement', M20_Investissement: 'Investissement', M30_Personnel: 'Personnel' }[take.mass] || take.mass;
+    const message = `✓ ${global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(take.total) : take.total} repris d'UB Invest dans la fiche de « ${take.label} » (OPE ${take.code}, rang ${take.rank}, ${massLabel}, ${take.cells.length} case${take.cells.length > 1 ? 's' : ''}) · lot ${result.lot}, annulable dans l'import.`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
   async function changeLotStatus(actions, message) {
     if (!actions.length) return;
@@ -3938,5 +3970,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, takeAmountNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

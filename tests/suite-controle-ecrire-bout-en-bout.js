@@ -306,6 +306,92 @@
       K().unloadPage();
     });
 
+    // --- Un écart de montant se règle d'un clic (Antoine, 08/12/2026 14:14 et 14:39 : « Chef de projet Alumni » et « Pilotage RH InnovationS », OPE partagée ×2 : « part de ce projet 0 € dans Grist, X € dans UB Invest »,
+    // « Choix à faire » sans bouton). Règle générale : un écart de montant a une phrase claire ET des boutons qui agissent ; « Prendre UB Invest : X € » écrit la fiche du projet au bon rang (le rang de l'OPE, la masse
+    // de la ligne : Personnel pour une ligne RH), tout de suite, et le dit.
+    const RH = 'Pilotage RH InnovationS', RH_OPE = 'OPE-2022-0452', RH_KEY = () => window.ImportHistoriqueLogic.normalize(RH);
+    const rhTables = options => {
+      const k = K(), rank = (options && options.rank) || 1, col = rank > 1 ? `Ligne_OPE_${rank}` : 'Ligne_OPE', cell = year => `c${year}_M30_Personnel${rank > 1 ? '_' + rank : ''}`;
+      return {
+        Projets: k.PROJETS().concat([
+          k.proj(50, RH, Object.assign({ [col]: ['L', 51] }, (options && options.typed) || {})),
+          k.proj(51, 'Autre projet RH', { Ligne_OPE: ['L', 51], c2022_M30_Personnel: 160000, c2022_M10_Fonctionnement_2: 0, [cell(2022)]: 0 })
+        ]),
+        Lignes_OPE: k.withAmounts().concat([k.lg(51, RH_OPE, { Type_ligne_OPE: 'RH', Bailleur: ['L', 1], Montant_attribue: 300000, Attribue_2022: 300000 })]),
+        Import_Financements: k.ROWS().concat([
+          k.exp(90, RH, RH_OPE, 'InnovationS', { Montant_attribue: 140000, Attribue_2022: 140000, Ligne_budgetaire: 'INNOVATIONS · RH' }),
+          k.exp(91, 'Autre projet RH', RH_OPE, 'InnovationS', { Montant_attribue: 160000, Attribue_2022: 160000, Ligne_budgetaire: 'INNOVATIONS · RH' })
+        ])
+      };
+    };
+    // Le retour : la ligne de bilan au-dessus du tableau (elle survit au redessin : la ligne corrigée disparaît dès que l'écart est réglé) ou, pour un échec, le message à côté du bouton.
+    const resText = key => { const notice = root().querySelector('#cg-notice:not([hidden])'), node = group(key) && group(key).querySelector('.cg-res'); return K().norm(`${notice ? notice.textContent : ''} ${node ? node.textContent : ''}`); };
+
+    it('part de ce projet à 0 € dans Grist, 140 000 € chez UB Invest : une phrase claire, deux boutons qui agissent, jamais « Choix à faire » seul', async function () {
+      await open(rhTables(), RH_KEY());
+      const text = K().norm(group(RH_KEY()).textContent);
+      assertIncludes(text, 'UB Invest attribue 140 000 € de cette OPE à ce projet ; dans Grist, la fiche du projet n\'a aucun budget sur cette OPE', 'la phrase : ' + text.slice(0, 600));
+      assertTrue(!!fixButton(RH_KEY(), /^Prendre UB Invest : 140 000/), 'bouton « Prendre UB Invest : 140 000 € » : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(RH_KEY(), /Ouvrir la fiche budget/), 'bouton « Ouvrir la fiche budget »');
+      const gap = Array.from(group(RH_KEY()).querySelectorAll('.cg-gap')).find(item => /aucun budget/.test(K().norm(item.textContent)));
+      assertTrue(!!gap && gap.querySelectorAll('[data-cg-fix]').length >= 2, 'l\'écart a ses boutons');
+      K().unloadPage();
+    });
+
+    it('« Prendre UB Invest : 140 000 € » écrit la fiche au rang de l\'OPE (Personnel pour une ligne RH), le dit, et reste annulable (valeur d\'avant au journal)', async function () {
+      await open(rhTables(), RH_KEY());
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+      await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
+      await waitFor(() => /✓/.test(resText(RH_KEY())), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = projetsWith(from, 50);
+      assertEqual(writes.length, 1, JSON.stringify(dataWrites(from)).slice(0, 300));
+      assertDeepEqual(writes[0].fields, { c2022_M30_Personnel: 140000 }, 'la case du rang 1, masse Personnel, année 2022');
+      assertIncludes(resText(RH_KEY()), '140 000', 'le message dit le montant : ' + resText(RH_KEY()));
+      assertIncludes(resText(RH_KEY()), 'annulable', 'le message dit que c\'est annulable : ' + resText(RH_KEY()));
+      const journal = window.__TEST_CALLS__.slice(from).filter(call => /Import_Journal/.test(JSON.stringify(call)));
+      assertTrue(journal.length > 0 && /c2022_M30_Personnel/.test(JSON.stringify(journal)), 'la valeur d\'avant est au journal (lot annulable) : ' + JSON.stringify(journal).slice(0, 300));
+      K().unloadPage();
+    });
+
+    it('l\'OPE est au rang 2 du projet : la case écrite est celle du rang 2 (…_2), pas celle de l\'OPE 1', async function () {
+      await open(rhTables({ rank: 2 }), RH_KEY());
+      const from = window.__TEST_CALLS__.length;
+      K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+      await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
+      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M30_Personnel_2: 140000 }, 'rang 2 : colonne suffixée _2');
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte est visible, le bouton devient « Réessayer »', async function () {
+      await open(rhTables(), RH_KEY());
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne c2022_M30_Personnel en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+        await waitFor(() => /✕/.test(resText(RH_KEY())), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(projetsWith(from, 50).length, 0, 'rien n\'est écrit');
+      assertIncludes(resText(RH_KEY()), reason, 'la raison exacte : ' + resText(RH_KEY()));
+      assertTrue(Array.from(group(RH_KEY()).querySelectorAll('[data-cg-fix]')).some(item => /Réessayer/.test(item.textContent)), 'un bouton « Réessayer »');
+      K().unloadPage();
+    });
+
+    it('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » n\'est pas proposé, la raison est dite, « Ouvrir la fiche budget » reste', async function () {
+      await open(rhTables({ typed: { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 } }), RH_KEY());
+      assertFalse(!!fixButton(RH_KEY(), /^Prendre UB Invest/), 'pas de bouton qui écraserait deux masses');
+      assertTrue(!!fixButton(RH_KEY(), /Ouvrir la fiche budget/), '« Ouvrir la fiche budget » reste : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      const gap = Array.from(group(RH_KEY()).querySelectorAll('.cg-gap')).find(item => /fiche du projet en porte/.test(K().norm(item.textContent)));
+      assertTrue(!!gap, 'la phrase dit ce que porte la fiche : ' + K().norm(group(RH_KEY()).textContent).slice(0, 500));
+      K().unloadPage();
+    });
+
     // --- Quand l'écriture échoue, on le lit, avec la raison de Grist. ---------------------------------------------------------------------------------------------------------
     it('Grist refuse l\'écriture : un message ✕ avec la raison exacte est visible dans la page (jamais de silence), rien n\'est changé', async function () {
       await open(fabLab({ titleSame: true }), KEY);
