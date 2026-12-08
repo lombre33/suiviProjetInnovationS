@@ -83,7 +83,7 @@
   function rateHtml(ae, cp, att, known) {
     if (!known) return '<span class="cg-none">—</span>';
     const one = (value, word) => {
-      if (!(att > 0)) return `<span class="cg-rt${value > C.TOLERANCE ? ' is-over' : ''}" title="${esc(`${word} : ${eur(value)}, rien n'est déclaré à UB Invest`)}">—</span>`;
+      if (!(att > 0)) return `<span class="cg-rt${value > C.TOLERANCE ? ' is-over' : ''}" title="${esc(`${word} : ${eur(value)}, aucun montant déclaré sur la ligne OPE`)}">—</span>`;
       const cls = L.exceeds(value, att) ? ' is-over' : (L.isFull(value, att) ? ' is-full' : '');
       return `<span class="cg-rt${cls}" title="${esc(`${word} : ${eur(value)} sur ${eur(att)} déclarés à UB Invest`)}">${esc(L.pctText(value, att))}</span>`;
     };
@@ -117,7 +117,11 @@
     }
     if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
     if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
-    if (key === 'ae') return `Engagé ${strong(unit.ae)} · déclaré ${strong(unit.attO)} · dépasse de ${orange(esc(eur(unit.ae - unit.attO)))}${unit.attO <= 0 ? ' (rien n\'est déclaré à UB Invest pour cette OPE)' : ''}`;
+    if (key === 'ae') {
+      // Déclaré à 0 : soit UB Invest ne déclare rien, soit il déclare un montant (l'export) que la ligne OPE de Grist n'a pas reçu : ce n'est pas la même chose à corriger.
+      const why = unit.attO > 0 ? '' : (unit.exportAtt > 0 ? ` · ${strong(unit.exportAtt)} déclarés par UB Invest, ${orange('non écrits sur la ligne OPE')}` : ' (rien n\'est déclaré à UB Invest pour cette OPE)');
+      return `Engagé ${strong(unit.ae)} · déclaré ${strong(unit.attO)} · dépasse de ${orange(esc(eur(unit.ae - unit.attO)))}${why}`;
+    }
     return `Payé ${strong(unit.cp)} · engagé ${strong(unit.ae)} · ${orange(esc(signed(unit.cp - unit.ae)))}`;
   }
   const actBtn = (label, attrs, title) => `<button type="button" class="cg-act" ${attrs} title="${esc(title)}">${esc(label)}</button>`;

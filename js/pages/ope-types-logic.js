@@ -132,8 +132,8 @@
   // lignes : Lignes_OPE ; projets : Projets ; structures : Structures ; depenses : Depenses_OPE (indice de personnel) ; exportDates : Map(code OPE normalisé → { start, end }) lue dans l'export UB Invest
   // (DashboardLogic.opeDatesSplit), ou null.
   // programmes : Programmes (nom du programme d'un projet) ; grandsProgrammes : Grands_Programmes (nom du bailleur de `Lignes_OPE.Bailleur`, une liste de références) ; exportKeys : Set des N° OPE
-  // (normalisés) présents dans l'export UB Invest, ou null.
-  function compute({ lignes = [], projets = [], structures = [], depenses = [], exportDates = null, programmes = [], grandsProgrammes = [], exportKeys = null } = {}) {
+  // (normalisés) présents dans l'export UB Invest, ou null ; exportFinanceurs : DashboardLogic.financeurSplit de l'export (financeur réel d'une ligne sans bailleur noté), ou null.
+  function compute({ lignes = [], projets = [], structures = [], depenses = [], exportDates = null, programmes = [], grandsProgrammes = [], exportKeys = null, exportFinanceurs = null } = {}) {
     const shares = personnelShares(depenses);
     const expenses = expenseCounts(depenses);
     const programmeById = new Map((programmes || []).map(row => [Number(row.id), text(row.Programme)]));
@@ -158,7 +158,8 @@
       const empty = !code && !uses.length;
       const guess = type || empty ? { type: '', sure: false, why: '' } : guessFor({ ligne, families, projects, rh: personnelSignal(ligne, shares) });
       const programmesOf = Array.from(new Set(projects.map(row => programmeById.get(refId(row.Programme))).filter(Boolean)));
-      const financeur = DL && DL.bailleurClass ? DL.bailleurClass(DL.bailleurFromLines([named[at]])) : 'inn';
+      // Le financeur : celui noté sur la ligne ; à défaut celui de l'export d'UB Invest (08/12/2026 : une ligne sans bailleur noté n'est pas « InnovationS » quand l'export dit MESRI) ; sinon InnovationS.
+      const financeur = DL && DL.bailleurClass ? DL.bailleurClass(DL.bailleurFromLines([named[at]]) || (DL.bailleurFromExport ? DL.bailleurFromExport(exportFinanceurs, [opeKey(code)]) : '')) : 'inn';
       const structure = structureById.get(refId(ligne.installe_chez));
       const instance = projects.map(instanceStart).filter(item => item.iso);
       const decided = instance.filter(item => item.from === 'instance');
