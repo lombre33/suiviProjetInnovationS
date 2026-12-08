@@ -606,7 +606,7 @@
     return n ? ` <span class="dup-count" title="Projets de ce programme présents deux fois dans Grist : la pastille « Doublon » du projet ouvre la fusion">${plural(n, 'doublon', 'doublons')}</span>` : '';
   }
   function sTableHtml(model, tree) {
-    const head = '<colgroup><col style="width:22%"><col style="width:7.5%"><col style="width:3.5%"><col style="width:21%"><col style="width:21%"><col style="width:7%"><col style="width:18%"></colgroup>'
+    const head = '<colgroup><col style="width:23%"><col style="width:7.5%"><col style="width:3%"><col style="width:21%"><col style="width:21%"><col style="width:7%"><col style="width:17.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
       + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit dans l\'export">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map((group, groupIndex) => {
