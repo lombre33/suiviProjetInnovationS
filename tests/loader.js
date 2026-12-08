@@ -258,6 +258,7 @@ async function main() {
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-new-tab-balayage.js');
+  await loadScript('suite-parcours-mesure-nouvel-onglet.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-financeur-sous-header.js');
   await loadScript('suite-ope-types.js');
