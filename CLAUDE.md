@@ -15,6 +15,13 @@ L'essentiel :
 - Modèle à imiter : la page Instances (`css/instances.css`). Capture à 1100 px, dépliée, jointe à chaque livraison d'interface.
 - **Toute maquette proposée à Antoine est interactive** (cliquable, données fictives, 1100 px), jamais une image statique. Nouvelle page ou refonte : maquette interactive validée avant le code ; un bloc d'une page existante : mini-maquette interactive ; micro-modification : pas de maquette, une capture. Une version live déjà validée par Antoine n'est pas refaite : micro-modifications seulement.
 
+## Navigation : clic molette / Ctrl+clic PARTOUT (règle d'Antoine du 30/11, rappelée le 08/12/2026 : « on n'oublie ENCORE des consignes, c'est maladif »)
+
+**Toute entrée de navigation du widget s'ouvre dans un nouvel onglet du navigateur au clic molette ou Ctrl/Cmd/Maj + clic**, et le nouvel onglet retrouve la même page, la même sous-page et le même onglet : onglets de la barre, entrées du sous-header Finance (Dashboard, Import UB Invest, Contrôle de gestion, OPE, Plan d'engagement, RH, y compris leur copie dans la barre du contrôle), et **tout onglet, sous-onglet ou vue d'une page** (UB Invest / BO, Montants / Structure, Notifications / Conventions, Annuaire, filtres en forme d'onglets…). Les onglets d'une fenêtre (fiche projet, diagnostic) en sont exemptés : une fenêtre n'est pas une page.
+
+- **Ajouter un onglet = l'inscrire au registre dans le même commit** : une ligne `{ view, attr }` dans `NavHistory.TAB_GROUPS` (`js/core/nav-history.js`, suivi aussi par les flèches ‹ ›) ou dans `NewTab.EXTRA_TABS` (`js/core/new-tab.js`) ; le bouton porte un attribut `data-…-tab="valeur"` et marque l'onglet en cours (`aria-selected` ou `aria-pressed`). Rien d'autre à câbler : les clics, l'infobulle « Clic molette ou Ctrl+clic : ouvrir dans un nouvel onglet » et la reprise au démarrage sont génériques (`js/app.js`).
+- **Garde-fous qui échouent si on l'oublie** : `tests/suite-new-tab-balayage.js` (lit index.html et tous les scripts : tout `role="tab"`, classe `…-tab` ou attribut `data-…-tab` / `data-…-view` doit être inscrit) et le **parcours** (`tests/run-parcours.js`, kind `nouvel-onglet` : repère les onglets réellement affichés, leur fait un Ctrl+clic puis suit une entrée de chaque sorte jusqu'au nouvel onglet). Un correctif ou une page neuve ne passe pas sans eux au vert.
+
 ## Tester AVANT de pousser (règle d'Antoine, 07/12/2026 : « on TESTE avant de pousser »)
 
 - Avant tout push sur `main` : `node tests/run-headless.js` complet vert **et** `node tests/run-parcours.js` sans problème (voir `README.md`), le tout avec les polices de la CI (`FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf`, vérifier `fc-match Inter` → DejaVu).

@@ -129,6 +129,7 @@ function isRestorableView(viewId) {
 // rechargement le Dashboard s'affiche d'abord (leurs données ne sont pas lues), la sous-page s'ouvre une fois toutes les tables lues.
 const SUB_PAGES = { 'view-import-historique': () => window.ImportHistoriquePage, 'view-controle-gestion': () => window.ControlGestionPage, 'view-ope': () => window.OpePage, 'view-plan-engagement': () => window.PlanEngagementPage, 'view-rh': () => window.RhPage };
 const SUB_VIEWS = { 'view-controle-gestion': ['montants', 'structure'] };
+const SUB_VIEW_ATTR = { 'view-controle-gestion': 'data-cg-view' }; // l'onglet qui porte cette vue (js/core/new-tab.js la demande par cet attribut)
 // « view-xxx » ou « view-controle-gestion:vue » → la forme retenue, ou '' si ce n'est pas une page connue (valeur d'une autre version, illisible…).
 function normalizeLocation(raw) {
   if (typeof raw !== 'string') return '';
@@ -146,9 +147,10 @@ function locationOf(viewId) {
   return viewId;
 }
 let pendingSubPage = null;
+let pendingTabs = null; // onglets demandés par un nouvel onglet (js/core/new-tab.js) : choisis une fois la page dessinée
 // Un clic sur la barre, le sous-header ou les flèches pendant la lecture est un choix de la personne : la sous-page retenue n'est plus rouverte.
 function cancelPendingSubPage(event) {
-  if (event.target && event.target.closest && event.target.closest('.nav-btn, [data-subnav], .hist-btn')) pendingSubPage = null;
+  if (event.target && event.target.closest && event.target.closest('.nav-btn, [data-subnav], .hist-btn')) { pendingSubPage = null; pendingTabs = null; }
 }
 // Ouvre la sous-page retenue une fois toutes les tables lues ; si la personne est déjà partie ailleurs entre-temps, on ne la ramène pas.
 async function openPendingSubPage() {
@@ -221,32 +223,53 @@ function resetLastView() {
   try { localStorage.removeItem(LAST_VIEW_STORAGE_KEY); } catch (err) { /* ignore */ }
 }
 
-// --- Page ouverte dans un nouvel onglet (clic molette / Ctrl+clic sur la barre) : js/core/new-tab.js -----------------------------
-// Le nouvel onglet reprend la demande déposée par l'onglet d'origine. Cette page remplace la dernière page retenue (c'est la plus
-// récente) ; Grist n'est écrit qu'une fois la ligne de préférences connue (voir initializeApp).
-function openRequestedView(viewId) {
-  if (!isRestorableView(viewId)) return false;
-  rememberedView = null; // pas « déjà retenue » : rememberView doit la retenir
-  if (visibleViewId() !== viewId) showView(viewId);
-  setActiveNav(viewId);
-  rememberView(viewId);
-  return true;
+// --- Page ouverte dans un nouvel onglet (clic molette / Ctrl+clic sur TOUTE entrée de navigation) : js/core/new-tab.js -------------
+// Le nouvel onglet reprend la demande déposée par l'onglet d'origine : { view, tabs } = la page (ou la sous-page : import, contrôle de
+// gestion et sa vue, OPE, Plan d'engagement, RH) et les onglets à y choisir. Cette page remplace la dernière page retenue (c'est la plus
+// récente) ; Grist n'est écrit qu'une fois la ligne de préférences connue (voir initializeApp). Rend la page retenue, ou '' si la
+// demande ne désigne aucune page connue (elle est alors ignorée).
+function openRequestedView(request) {
+  const target = typeof request === 'string' ? { view: request, tabs: {} } : (request || {});
+  const view = target.view, tabs = Object.assign({}, target.tabs);
+  const attr = SUB_VIEW_ATTR[view], sub = attr ? tabs[attr] : '';
+  const location = normalizeLocation(sub ? `${view}:${sub}` : view);
+  if (!location) return '';
+  if (attr) delete tabs[attr]; // la vue du contrôle de gestion est déjà dans l'adresse de la page
+  restoreView(location); // affiche la page (le Dashboard en attendant une sous-page) sans rien écrire
+  writeStoredView(location, true); // la plus récente : Grist la retient dès que la ligne de préférences est connue
+  pendingTabs = Object.keys(tabs).length ? { view, tabs } : null;
+  return location;
+}
+// Une fois toutes les tables lues et la sous-page ouverte : les onglets demandés (UB Invest / BO, Conventions, Annuaire…). Si la personne est
+// déjà partie ailleurs entre-temps, on ne la ramène pas.
+async function applyPendingTabs() {
+  const target = pendingTabs; pendingTabs = null;
+  if (!target || !window.NewTab || visibleViewId() !== target.view) return false;
+  return (await window.NewTab.applyTabs(target.view, target.tabs)).length > 0;
 }
 let newTabWired = false;
 function wireNewTabNav() {
   if (newTabWired || !window.NewTab) return; newTabWired = true;
-  const navButton = event => (event.target && event.target.closest ? event.target.closest('.nav-btn[data-view]') : null);
-  const open = (event, button) => { event.preventDefault(); event.stopImmediatePropagation(); Promise.resolve(window.NewTab.openView(button.dataset.view)).catch(err => console.warn('Ouverture dans un nouvel onglet :', err && err.message)); };
+  const NT = window.NewTab;
+  // Toute entrée de navigation : barre, sous-header Finance, onglets et vues de chaque page (registre : NewTab.controlSelector()).
+  const control = event => {
+    const element = event.target && event.target.closest ? event.target.closest(NT.controlSelector()) : null;
+    const target = element ? NT.targetOf(element) : null;
+    return target ? { element, target } : null;
+  };
+  const open = (event, hit) => { event.preventDefault(); event.stopImmediatePropagation(); Promise.resolve(NT.openTarget(hit.target)).catch(err => console.warn('Ouverture dans un nouvel onglet :', err && err.message)); };
   // Écouteurs de capture sur le document : ils passent avant ceux de la barre (page Instances, Dashboard…) et avant le verrou de
   // chargement, donc un clic « nouvel onglet » ne change jamais la page de l'onglet courant.
-  document.addEventListener('mousedown', event => { if (event.button === 1 && navButton(event)) event.preventDefault(); }, true); // pas de défilement automatique
-  document.addEventListener('auxclick', event => { const button = navButton(event); if (button && event.button === 1) open(event, button); }, true);
-  document.addEventListener('click', event => { const button = navButton(event); if (button && (event.ctrlKey || event.metaKey || event.shiftKey)) open(event, button); }, true);
-  // Adresse de la page Grist cherchée au premier survol de la barre (jamais au démarrage : aucune lecture de plus), pour que le
+  document.addEventListener('mousedown', event => { if (event.button === 1 && control(event)) event.preventDefault(); }, true); // pas de défilement automatique
+  document.addEventListener('auxclick', event => { if (event.button !== 1) return; const hit = control(event); if (hit) open(event, hit); }, true);
+  document.addEventListener('click', event => { if (!(event.ctrlKey || event.metaKey || event.shiftKey)) return; const hit = control(event); if (hit) open(event, hit); }, true);
+  // Les entrées dessinées après coup par les pages disent aussi comment ouvrir un nouvel onglet : l'infobulle est posée au premier survol.
+  document.addEventListener('mouseover', event => { const hit = control(event); if (hit) NT.addHint(hit.element); }, true);
+  // Adresse de la page Grist cherchée au premier survol d'une entrée (jamais au démarrage : aucune lecture de plus), pour que le
   // clic ouvre l'onglet sans attendre — le navigateur n'accepte d'ouvrir un onglet que peu de temps après le geste.
-  const bar = document.querySelector('.nav');
-  if (bar) bar.addEventListener('pointerenter', () => { Promise.resolve(window.NewTab.prepare()).catch(() => { /* préparation facultative : au clic, l'adresse est cherchée de nouveau et un échec est alors dit à la personne */ }); }, { once: true });
-  document.querySelectorAll('.nav-btn[data-view]').forEach(button => { if (!button.title) button.title = 'Clic molette ou Ctrl+clic : ouvrir dans un nouvel onglet'; });
+  let prepared = false;
+  document.addEventListener('pointerover', event => { if (prepared || !control(event)) return; prepared = true; Promise.resolve(NT.prepare()).catch(() => { /* préparation facultative : au clic, l'adresse est cherchée de nouveau et un échec est alors dit à la personne */ }); }, true);
+  NT.hintAll(document); // les entrées déjà dessinées (barre, sous-header, onglets de index.html)
 }
 
 async function initializeApp() {
@@ -258,8 +281,9 @@ async function initializeApp() {
     window.SubNav?.wire(); // sous-header du Dashboard (import UB Invest, contrôle de gestion)
     window.NavHistory?.wire(); // flèches précédent / suivant de l'en-tête
     // Onglet ouvert par un clic molette / Ctrl+clic : la page demandée remplace la dernière page retenue.
-    const requestedView = window.NewTab ? window.NewTab.takeRequest() : '';
-    const openedFromRequest = !!requestedView && openRequestedView(requestedView);
+    const request = window.NewTab ? window.NewTab.takeTarget() : null;
+    const requestedLocation = request ? openRequestedView(request) : '';
+    const openedFromRequest = !!requestedLocation;
     if (!openedFromRequest) restoreView(readStoredView().view); // la page retenue s'affiche tout de suite (copie locale), avant la lecture des tables
     if (!await waitForDependencies()) throw new Error('Core dependencies not loaded');
     const grist = await CoreGrist.ready(); if (!grist) throw new Error('Grist API not available');
@@ -276,7 +300,7 @@ async function initializeApp() {
     applyTables(early);
     if (window.loadKanbanUserPreferences) await window.loadKanbanUserPreferences();
     const preferredView = await loadNavigationPreference(); // Grist (ou la copie « en attente ») a le dernier mot
-    if (openedFromRequest) saveViewToGrist(requestedView); // la ligne de préférences est connue maintenant : Grist retient aussi cette page
+    if (openedFromRequest) saveViewToGrist(requestedLocation); // la ligne de préférences est connue maintenant : Grist retient aussi cette page
     else restoreView(preferredView);
     const showedEarly = !visibleViewId() || visibleViewId() === 'view-projects';
     if (showedEarly) {
@@ -316,6 +340,8 @@ async function initializeApp() {
     await openPendingSubPage().catch(err => console.warn('Réouverture de la dernière sous-page :', err && err.message));
     // La page Instances ne charge ses données qu'à l'ouverture depuis la barre : retrouvée au rechargement, elle doit les charger elle-même.
     if (visibleViewId() === 'view-instances') Promise.resolve(window.InstancesPage?.open?.()).catch(() => {});
+    // Nouvel onglet ouvert sur un onglet d'une page (UB Invest / BO, Conventions, Annuaire…) : choisi maintenant que la page est dessinée.
+    await applyPendingTabs().catch(err => console.warn('Onglets demandés par le nouvel onglet :', err && err.message));
   } catch (error) {
     console.error('Initialization error:', error);
     if (window.CoreAccess) window.CoreAccess.toast(error, { lead: 'Échec de l\'initialisation', what: 'Démarrage du widget' }); else showError(`Échec de l'initialisation : ${error.message}`);
@@ -377,5 +403,5 @@ function setupEventListeners() {
 }
 // Points d'entrée exposés pour les tests (tests/suite-app.js) ; tests/index.html pose
 // __SUIVI_SKIP_AUTOINIT__ pour que le chargement de ce fichier ne lance pas l'application.
-window.SuiviApp = { wireUndo, isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView };
+window.SuiviApp = { wireUndo, isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView, wireNewTabNav, openRequestedView, applyPendingTabs };
 if (!window.__SUIVI_SKIP_AUTOINIT__) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeApp); else initializeApp(); }

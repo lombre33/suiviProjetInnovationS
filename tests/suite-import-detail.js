@@ -52,7 +52,7 @@
 
     it('les lignes vides sont sautées, une ligne sans code opération est ignorée et comptée', function () {
       const out = read([dataRow(), [], dataRow({ 'Code Opération': null }), dataRow({ 'N° EJ': 'CDE-0002' })]);
-      assertEqual(out.records.length, 2); assertEqual(out.ignored, 1); assertEqual(out.total, 3);
+      assertEqual(out.records.length, 2); assertEqual(out.ignored, 1); assertEqual(out.total, 2, 'les lignes qui portent un code opération'); assertEqual(out.blank, 1);
     });
 
     it('un en-tête obligatoire absent : rien n\'est lu et la colonne manquante est nommée', function () {
@@ -67,9 +67,9 @@
       assertTrue(out.noHeader); assertTrue(out.missing.includes('Code Opération'));
     });
 
-    it('une valeur illisible arrête la ligne : colonne, ligne du fichier et valeur sont dites ; rien n\'est lu à moitié', function () {
+    it('une valeur illisible met la ligne de côté (jamais lue à moitié) : colonne, ligne du fichier et valeur sont dites, le reste est lu', function () {
       const out = read([dataRow(), dataRow({ 'N° EJ': 'CDE-0002', 'Total CP consommé': 'beaucoup' })]);
-      assertEqual(out.errorCount, 1); assertEqual(out.records.length, 1);
+      assertEqual(out.errorCount, 1); assertEqual(out.records.length, 1); assertEqual(out.pending.length, 1, 'la ligne fautive attend un choix');
       assertEqual(out.errors[0].line, 5); assertEqual(out.errors[0].column, 'Total CP consommé'); assertEqual(out.errors[0].value, 'beaucoup');
     });
 
@@ -217,7 +217,8 @@
       ack(); click(byId('ih-fd-write'));
       await waitFor(() => document.querySelector('.ih-banner.is-ok'), 'premier import');
       await pick(sheet([dataRow({ 'Total CP consommé': 900 }), dataRow({ 'N° EJ': 'CDE-0003' })]));
-      assertIncludes(box().textContent, '+1'); assertIncludes(box().textContent, '1 modifiée'); assertIncludes(box().textContent, 'Total CP consommé');
+      assertIncludes(box().textContent, '+1'); assertIncludes(box().textContent, '1 modifiée'); assertIncludes(box().textContent, 'CP consommé');
+      assertEqual(document.querySelector('.ih-fd-row.is-mod .ih-fd-was').textContent, '800 €', 'l\'ancienne valeur, grise et barrée'); assertEqual(document.querySelector('.ih-fd-row.is-mod .ih-fd-new').textContent, '900 €', 'la nouvelle, en gras');
       assertIncludes(box().textContent, '1 ligne de Grist n\'est plus dans ce fichier');
       ack(); click(byId('ih-fd-write'));
       await waitFor(() => /1 ligne modifiée/.test(document.querySelector('.ih-banner').textContent), 'second import');
@@ -237,12 +238,15 @@
       assertIncludes(box().textContent, 'Rien à écrire'); assertTrue(byId('ih-fd-write').disabled);
     });
 
-    it('un fichier qui n\'est pas un FD02 ou qui a une valeur illisible n\'est pas chargé, et la raison est dite', async function () {
+    it('un fichier qui n\'est pas un FD02 est refusé avec sa raison et le bouton pour en choisir un autre ; une valeur illisible, jamais : le reste est chargé', async function () {
       await open();
       await pick([['a', 'b'], [1, 2]]);
       assertIncludes(box().textContent, 'ce n\'est pas un export FD02'); assertFalse(!!byId('ih-fd-write'));
-      await pick(sheet([dataRow({ 'Total CP consommé': 'beaucoup' })]));
-      assertIncludes(box().textContent, '1 valeur illisible'); assertIncludes(box().textContent, 'Total CP consommé'); assertIncludes(box().textContent, 'beaucoup');
+      assertTrue(!!byId('ih-fd-pick'), 'zéro impasse : le refus propose de choisir un autre fichier');
+      await pick(sheet([dataRow({ 'N° EJ': 'CDE-0009' }), dataRow({ 'Total CP consommé': 'beaucoup' })]));
+      assertFalse(/Fichier non chargé/.test(box().textContent), 'une cellule illisible ne refuse pas le fichier');
+      assertIncludes(box().textContent, '1 à régler'); assertIncludes(box().textContent, 'Total CP consommé'); assertIncludes(box().textContent, 'beaucoup');
+      assertEqual(byId('ih-fd-write') && byId('ih-fd-write').textContent.trim(), 'Écrire 1 ligne dans Depenses_OPE', 'le reste du fichier est chargé');
     });
 
     it('annuler le lot écrit : les lignes ajoutées sont retirées et le lot passe en Annulé', async function () {

@@ -904,7 +904,7 @@
   }
   function openVisaMailPopover(anchor, project, { draft = null, missing = '' } = {}) {
     const notice = draft
-      ? `<ul class="admin-pop-notice" role="alert">${draft.issues.map(issue => `<li>${escape(VisaMail.issueText(issue))}</li>`).join('')}</ul>`
+      ? `<div class="admin-pop-notice" role="alert"><ul>${draft.issues.map(issue => `<li>${escape(VisaMail.issueText(issue))}</li>`).join('')}</ul><button type="button" class="admin-pop-btn" data-visa-project>Ouvrir le projet</button></div>`
       : (missing ? `<p class="admin-pop-notice" role="alert">Le modèle « ${escape(missing)} » n'existe plus parmi les modèles e-mail : choisissez-en un autre. <button type="button" class="admin-pop-btn" data-visa-pick>Choisir un modèle</button></p>` : '');
     const html = `<div class="admin-pop-visa"><span class="admin-field-label">Mail de demande de visa</span>${notice}` +
       `<label class="admin-pop-field"><span>Modèle e-mail (Publipostage+)</span>` +
@@ -934,6 +934,8 @@
       });
       loadModels();
       el.addEventListener('click', event => {
+        // Zéro impasse : « points à compléter » → le projet s'ouvre pour les compléter (le mail s'ouvrira quand même par « Ouvrir quand même »).
+        if (event.target.closest('[data-visa-project]')) { closePopover(false); if (window.ProjectModal && window.ProjectModal.open) window.ProjectModal.open(project); return; }
         if (event.target.closest('[data-visa-retry]')) { select.innerHTML = '<option>Chargement des modèles…</option>'; select.disabled = true; loadModels(); }
         else if (event.target.closest('[data-visa-pick]')) select.focus({ preventScroll: true });
       });
