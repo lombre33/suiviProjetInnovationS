@@ -1,8 +1,9 @@
 /**
- * Non-regression suite : la page Instances n'écrit AUCUNE structure à l'ouverture (07/12/2026, urgence).
- * Antoine a vu « Error accessing document [MetaTableModel: tableData not yet loaded] » (écran de Grist, document inutilisable) en ouvrant Instances, juste après la création de la colonne
- * Suivi_Instance.Duree_min par le widget. Tant que la cause n'est pas comprise : ouvrir la page ne crée ni table, ni colonne, ni conversion, ne touche aucune métadonnée (`_grist_*`) ;
- * la page lit ce qui existe, fonctionne sans les colonnes absentes, et dit laquelle créer quand on veut écrire dedans. `ensureSchema({ force: true })` reste la porte d'une création voulue.
+ * Non-regression suite : l'INTERRUPTEUR de création automatique de la page Instances (07/12/2026, incident).
+ * Antoine a vu « Error accessing document [MetaTableModel: tableData not yet loaded] » en ouvrant Instances, juste après la création de Suivi_Instance.Duree_min par le widget ; la création
+ * a été coupée le temps de comprendre, puis rétablie le 08/12 (Antoine : c'était une montée de version de Grist sur l'instance Dinum, pas le widget). L'interrupteur
+ * `InstancesData.config.autoSchema` reste une coupure de secours : coupé, ouvrir la page ne crée ni table, ni colonne, ni conversion, ne touche aucune métadonnée (`_grist_*`) ; la page lit
+ * ce qui existe, fonctionne sans les colonnes absentes, et dit laquelle créer quand on veut écrire dedans. `ensureSchema({ force: true })` reste la porte d'une création voulue.
  */
 (function () {
   'use strict';
@@ -18,13 +19,25 @@
 
   async function withFrozen(fn) {
     const was = D.config.autoSchema;
-    D.config.autoSchema = D.DEFAULT_AUTO_SCHEMA;
+    D.config.autoSchema = false;
     try { await fn(); } finally { D.config.autoSchema = was; }
   }
 
-  describe('Instances — aucune écriture de structure à l\'ouverture (création suspendue)', function () {
-    it('la création automatique est suspendue par défaut', function () {
-      assertEqual(D.DEFAULT_AUTO_SCHEMA, false, 'valeur de production');
+  describe('Instances — interrupteur de la création automatique (coupé : aucune écriture de structure à l\'ouverture)', function () {
+    it('la création automatique est rétablie par défaut (le widget crée lui-même ce dont il a besoin) ; l\'interrupteur reste', function () {
+      assertEqual(D.DEFAULT_AUTO_SCHEMA, true, 'valeur de production depuis le 08/12/2026');
+      assertEqual(typeof D.config.autoSchema, 'boolean');
+    });
+
+    it('par défaut, un document sans Duree_min ni Commentaire_cellule_op les voit créées à l\'ouverture (comme avant l\'incident)', async function () {
+      const was = D.config.autoSchema;
+      D.config.autoSchema = D.DEFAULT_AUTO_SCHEMA;
+      try {
+        window.__TEST_CALLS__.length = 0;
+        await setup({ noPrefs: true, rows: d => { d.Suivi_Instance.forEach(r => { delete r.Duree_min; delete r.Commentaire_cellule_op; }); } });
+        const added = calls().filter(c => c.type === 'AddColumn' && c.table === 'Suivi_Instance').map(c => c.colId);
+        assertTrue(added.indexOf('Duree_min') >= 0 && added.indexOf('Commentaire_cellule_op') >= 0, 'colonnes créées : ' + added.join(', '));
+      } finally { D.config.autoSchema = was; }
     });
 
     it('document sans Duree_min, sans tables Instance_* : la page s\'ouvre, aucune table, colonne, conversion ni métadonnée n\'est écrite', async function () {

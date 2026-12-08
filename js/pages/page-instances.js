@@ -127,7 +127,7 @@
   // Colonnes que la page ne crée plus à l'ouverture (07/12/2026) : leur bulle d'aide vient d'ici tant que Grist n'a pas de description.
   const HELP_FALLBACK = { 'Suivi_Instance:Commentaire_cellule_op': D.GENERAL_COMMENT_HELP };
   const fillHelp = html => html.replace(/@@HELP:([A-Za-z_0-9]+):([A-Za-z_0-9]+)@@/g, (all, table, colId) => (global.HelpTooltip ? global.HelpTooltip.markup(table, colId, HELP_FALLBACK[table + ':' + colId]) : ''));
-  // Une colonne de Suivi_Instance que Grist ne connaît pas : la page ne la crée plus (création automatique suspendue, 07/12/2026). Schéma illisible : on suppose qu'elle existe.
+  // Une colonne de Suivi_Instance que Grist ne connaît pas : elle manque quand la création automatique a échoué (compte sans droit de structure) ou est coupée (InstancesData.config.autoSchema). Schéma illisible : on suppose qu'elle existe.
   const seanceColumnMissing = colId => { const known = global.CoreGrist && global.CoreGrist.knownColumns ? global.CoreGrist.knownColumns('Suivi_Instance') : null; return !!known && !known.has(colId); };
 
   // ---------------------------------------------------------------------------------------------
@@ -250,7 +250,7 @@
   async function loadInstancesUserPreferences() {
     if (!global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
-      if (D.config.autoSchema) { // création suspendue (07/12/2026) : la page lit les préférences existantes, sans écrire de structure
+      if (D.config.autoSchema) { // interrupteur coupé : la page lit les préférences existantes, sans écrire de structure
         const prefsColumns = await D.prefsColumns();
         await global.CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...prefsColumns]);
         await global.CoreGrist.ensureColumns(PREFS_TABLE, prefsColumns);
@@ -2515,7 +2515,7 @@
   function writeEnd(V, time) {
     const dur = L.durationUntil(V.startMin, time);
     if (dur == null) { toast('La fin doit être après le début (' + L.hhmm(V.startMin) + ').', true); render(); return; }
-    // Création automatique des colonnes suspendue (07/12/2026) : sans la colonne, rien n'est écrit et on dit laquelle créer (Entier), plutôt qu'un refus de Grist.
+    // Sans la colonne (création refusée ou coupée), rien n'est écrit et on dit laquelle créer (Entier), plutôt qu'un refus de Grist.
     if (seanceColumnMissing('Duree_min')) { toast('Colonne « Duree_min » (type Entier) absente de la table Suivi_Instance : créez-la dans Grist pour enregistrer une heure de fin propre à la séance.', true); render(); return; }
     S.ui.menu = null;
     if (dur === L.seanceDuree(V.s, V.cfg)) { render(); return; }

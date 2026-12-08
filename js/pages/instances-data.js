@@ -127,10 +127,11 @@
   // Tolérant (04/12/2026, demande d'Antoine : les chargées de programme n'avaient pas accès à la relecture des notifications) : un refus de Grist sur UNE table ou UNE colonne
   // (compte sans droit de structure, table cachée par une règle d'accès : elle n'est alors pas listée et la création est tentée puis refusée) ne bloque plus toute la page.
   // Chaque refus est rendu dans `issues` ({ table, step, err }) ; la page dit, étape par étape, ce qui manque (voir unreadableTables).
-  // CRÉATION AUTOMATIQUE SUSPENDUE (07/12/2026, urgence : Grist a affiché « Error accessing document [MetaTableModel: tableData not yet loaded] » juste après la création de
-  // Suivi_Instance.Duree_min à l'ouverture d'Instances). Tant que la cause n'est pas comprise, ouvrir la page n'ajoute NI table NI colonne NI conversion (aucune écriture de structure) :
-  // la page lit ce qui existe et fonctionne sans les colonnes absentes. `ensureSchema({ force: true })` reste la porte d'entrée d'une création VOULUE (bouton, plus tard).
-  const DEFAULT_AUTO_SCHEMA = false;
+  // Interrupteur de la création automatique (07/12/2026). Suspendue quelques heures le 07/12 : Grist avait affiché « Error accessing document [MetaTableModel: tableData not yet loaded] »
+  // juste après la création de Suivi_Instance.Duree_min ; Antoine a précisé le 08/12 que c'était une montée de version de Grist en cours sur l'instance Dinum, pas le widget. Rétablie
+  // (le widget crée lui-même ce dont il a besoin, règle d'Antoine du 18/11) ; l'interrupteur reste : faux, ouvrir la page n'écrit NI table NI colonne NI conversion et `ensureSchema({ force: true })`
+  // reste la porte d'une création voulue.
+  const DEFAULT_AUTO_SCHEMA = true;
   const config = { autoSchema: DEFAULT_AUTO_SCHEMA };
   async function ensureSchema(opts) {
     if (!config.autoSchema && !(opts && opts.force)) return { models: { converted: [], blocked: [] }, issues: [], skipped: true };
