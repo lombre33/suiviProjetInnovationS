@@ -1,20 +1,21 @@
 /**
  * Contrôle de gestion — règles de calcul (pures : aucun accès au DOM ni à Grist, testées dans tests/suite-controle-gestion.js).
  *
- * Demande d'Antoine (04/12/2026) : « une page dédiée, un vrai dashboard dédié au contrôle de gestion », puis « quels sont les cas que l'on veut identifier ? ».
- * Huit cas, trois familles, une ligne par N° OPE (un N° OPE = une ligne de `Lignes_OPE`) :
- *   A · l'attribué se rejoint-il ? (seul chiffre à deux sources : le saisi des projets et l'OPE)
- *     1 Projets ≠ OPE · 2 Hors suivi (ligne OPE sans projet, ou projet sans ligne OPE) · 3 Années ≠ total
- *   B · les chiffres de consommation tiennent-ils ? (l'OPE seule : rien à comparer dans Projets)
- *     4 Consommé sans attribué · 5 CP > AE · 6 Positionné ≠ attribué (retrouvé, à confirmer) · 7 Consommé ≠ détail des dépenses
- *   C · le total affiché est-il complet ? (8 : du total de la table `Lignes_OPE` au total affiché, une lecture et non une erreur)
+ * Demande d'Antoine (04/12/2026) : « une page dédiée, un vrai dashboard dédié au contrôle de gestion », puis (07-08/12/2026) « repartir des anomalies que l'on veut soulever,
+ * on en fait une structure, et après on avance sur l'UI ». Une ligne par N° OPE (un N° OPE = une ligne de `Lignes_OPE`) ; la CHAÎNE DES CHIFFRES, de gauche à droite, avec ses mots à lui :
+ *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO`, `Lignes_OPE.Montant_attribue`) → installé sur l'OPE (`inst`, le positionné AE d'UB Invest) → engagé (AE) → payé (CP).
+ * Une anomalie est un MAILLON CASSÉ de cette chaîne (six, rangées en deux familles) :
+ *   Budget : budget ≠ UB Invest · attribué non installé · projet sans OPE · OPE sans projet
+ *   Consommation : AE > attribué · CP > AE
+ * Mises de côté par Antoine (08/12/2026, calculées mais plus affichées) : les années qui ne font pas le total, le consommé qui diffère du détail des dépenses (`unit.aside`).
+ * Le total de la table `Lignes_OPE` (`bar`) n'est plus affiché non plus ; « Comparer à UB Invest » (totaux saisis à la main) reste.
  *
  * Sources : `Projets` (saisi, `typed` des OPE du jeu de données), `Lignes_OPE` (import UB Invest : `Montant_attribue`, `Attribue_2022…2026`, `Consomme_AE`,
  * `totalCPConsomme`, `Disponible_AE/CP`), `Depenses_OPE` (détail des dépenses). Le POSITIONNÉ n'est pas une colonne de l'export, mais il se retrouve exactement : le script d'export
  * (`resumer_ope`, dépôt script-export-ubinvest) lit `GET /api/gfc/opedata/<N° OPE>` (une ligne par exercice : `positionneAe`, `positionneCp`, `consommeAe`, `consommeCp`) et écrit
  * `Consommé = Σ consomme…` et `Disponible = Σ positionne… − Σ consomme…` (AE et CP séparément, tous exercices) : consommé + disponible = Σ positionne…, sans approximation.
- * Reste à confirmer avec l'écran d'UB Invest que le champ `positionneAe` est bien le « positionné » qu'on y lit. L'AE et le CP sont deux champs distincts : leurs positionnés peuvent
- * différer sans que rien soit faux ; seul l'AE se compare à l'attribué (`Montant_attribue` = attribué AE). Pas de « positionné − engagé » : il vaut le disponible, par construction.
+ * Antoine a confirmé le 08/12/2026 que « installé sur l'OPE » est ce positionné AE. L'AE et le CP sont deux champs distincts : seul l'AE se compare à l'attribué
+ * (`Montant_attribue` = attribué AE).
  *
  * Financeur (puces du Dashboard, 04/12/2026 : « par défaut que InnovationS, possible que Idex, ou les deux ») : le bailleur de l'OPE (`Lignes_OPE.Bailleur`, comme au Dashboard).
  * Lecture seule : rien n'est écrit.
@@ -29,17 +30,20 @@
   const sum = list => list.reduce((total, value) => total + value, 0);
   const near = (a, b) => Math.abs(a - b) <= TOLERANCE;
 
-  // `tone` : bad (orange foncé), warn (orange), info (gris : retrouvé, à confirmer).
+  // Les six anomalies. `key` : identifiant stable (filtre, tests) ; `tone` : bad = un maillon manque, warn = un écart de montant ; `glyph` : le signe de la pastille ; `family` : le groupe du panneau « Anomalies ».
+  // Les mots sont ceux d'Antoine (08/12/2026) : « Projets ≠ OPE », « Hors suivi », « Positionné », « dépasse l'attribué » ne lui parlaient pas.
+  const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }];
   const CASES = [
-    { n: 1, family: 'A', label: 'Projets ≠ OPE', tone: 'warn', help: 'L\'attribué saisi dans les projets qui portent l\'OPE ne fait pas l\'attribué de la ligne OPE (somme des lignes de l\'export UB Invest).' },
-    { n: 2, family: 'A', label: 'Hors suivi', tone: 'bad', help: 'Une ligne OPE sans projet rattaché, ou un projet avec un montant saisi mais sans ligne OPE : le montant n\'est comparable à rien.' },
-    { n: 3, family: 'A', label: 'Années ≠ total', tone: 'warn', help: 'Les colonnes Attribué 2022 à 2026 de la ligne OPE ne font pas son montant attribué.' },
-    { n: 4, family: 'B', label: 'Consommé sans attribué', tone: 'bad', help: 'Engagé (AE) ou payé (CP) au-dessus de 0 pour un attribué de l\'OPE à 0.' },
-    { n: 5, family: 'B', label: 'CP > AE', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' },
-    { n: 6, family: 'B', label: 'Positionné ≠ attribué', tone: 'info', help: 'Le positionné AE d\'UB Invest (champ positionneAe de l\'API, retrouvé : engagé + disponible AE) diffère de l\'attribué (décisions acceptées). À confirmer avec l\'écran d\'UB Invest.' },
-    { n: 7, family: 'B', label: 'Consommé ≠ détail', tone: 'warn', help: 'Le consommé de la ligne OPE ne correspond pas à la somme du détail des dépenses (Depenses_OPE, tous exercices), ou aucun détail n\'a été importé.' }
+    { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant déclaré à UB Invest pour l\'OPE (somme des lignes de l\'export).' },
+    { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le positionné AE d\'UB Invest : engagé + disponible) n\'est pas celui qui a été déclaré.' },
+    { key: 'sans-ope', family: 'budget', label: 'Projet sans OPE', glyph: '✕', tone: 'bad', help: 'Un projet a un budget saisi mais aucune ligne OPE n\'y est reliée : le montant n\'est comparable à rien.' },
+    { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
+    { key: 'ae', family: 'conso', label: 'AE > attribué', glyph: '>', tone: 'warn', help: 'L\'engagé (AE) dépasse le montant déclaré à UB Invest, y compris quand celui-ci est à 0.' },
+    { key: 'cp', family: 'conso', label: 'CP > AE', glyph: '>', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' }
   ];
-  const CASE_BY_N = new Map(CASES.map(item => [item.n, item]));
+  const CASE_BY_KEY = new Map(CASES.map(item => [item.key, item]));
+  // Écarts mis de côté : toujours calculés (`unit.aside`), jamais affichés.
+  const ASIDE = [{ key: 'annees', label: 'Années ≠ total' }, { key: 'detail', label: 'Consommé ≠ détail' }];
 
   // Détail des dépenses par N° OPE, tous exercices (même règle que l'écart du Dashboard).
   function detailByKey(depenses) {
@@ -54,21 +58,55 @@
     return out;
   }
 
-  // Les cas d'une unité (numéros). `ctx` : { withAE, hasDetailTable }.
+  // Les anomalies d'une unité (clés de CASES). `ctx` : { withAE }.
   function casesOf(unit, ctx) {
     const found = [];
     const hasProject = unit.attP !== null, hasLine = unit.attO !== null;
-    if (hasProject && hasLine && !near(unit.attO, unit.attP)) found.push(1);
-    if (!hasProject || !hasLine) found.push(2);
-    if (hasLine && unit.hasYears && !near(unit.attO, sum(Object.values(unit.yearsO)))) found.push(3);
-    if (hasLine && unit.attO <= 0 && (unit.ae > 0 || unit.cp > 0)) found.push(4);
-    if (hasLine && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push(5);
-    if (hasLine && unit.hasDispo && unit.hasConso && unit.attO > 0 && !near(unit.posAE, unit.attO)) found.push(6);
+    if (hasProject && hasLine && !near(unit.attO, unit.attP)) found.push('budget');
+    if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
+    if (hasProject && !hasLine) found.push('sans-ope');
+    if (hasLine && !hasProject) found.push('sans-projet');
+    if (hasLine && unit.ae > unit.attO + TOLERANCE) found.push('ae');
+    if (hasLine && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push('cp');
+    return found;
+  }
+  // Ce qu'Antoine a mis de côté : les années qui ne font pas le total, le consommé qui diffère du détail des dépenses. `ctx` : { withAE, hasDetailTable }.
+  function asideOf(unit, ctx) {
+    const found = [], hasLine = unit.attO !== null;
+    if (hasLine && unit.hasYears && !near(unit.attO, sum(Object.values(unit.yearsO)))) found.push('annees');
     if (hasLine && ctx.hasDetailTable && (unit.ae > TOLERANCE || unit.cp > TOLERANCE)) {
       const d = unit.detail;
-      if (!d.any || Math.abs(unit.cp - d.cp) > TOLERANCE || (ctx.withAE && Math.abs(unit.ae - d.ae) > TOLERANCE)) found.push(7);
+      if (!d.any || Math.abs(unit.cp - d.cp) > TOLERANCE || (ctx.withAE && Math.abs(unit.ae - d.ae) > TOLERANCE)) found.push('detail');
     }
     return found;
+  }
+  // Totaux d'un ensemble d'unités. L'installé ne se compare qu'à l'attribué des unités où il est connu (`instBase`) : une OPE sans positionné ne fait pas un faux écart.
+  function totalsOf(units) {
+    const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
+    return {
+      units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
+      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)),
+      ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
+    };
+  }
+  // Le tableau, programme par programme : un groupe par programme du premier projet de l'OPE (alphabétique), puis « Sans programme » (projet sans programme), puis « Sans projet » (OPE sans projet).
+  const NO_PROGRAMME = 'Sans programme', NO_PROJECT = 'Sans projet';
+  function groupByProgramme(units) {
+    const groups = new Map();
+    units.forEach(unit => {
+      const name = unit.projects.length ? (unit.programme || NO_PROGRAMME) : NO_PROJECT;
+      if (!groups.has(name)) groups.set(name, { name, units: [] });
+      groups.get(name).units.push(unit);
+    });
+    const rank = name => (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0));
+    return Array.from(groups.values()).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'fr'))
+      .map(group => Object.assign(group, { totals: totalsOf(group.units), flagged: group.units.filter(unit => unit.cases.length).length }));
+  }
+  // Date (AAAA-MM-JJ) des dernières données UB Invest : le plus récent envoi VALIDÉ (`Import_Lots`) ; sa « Donnees_au » (date de l'export) à défaut sa date de réception. '' = inconnue.
+  function lastImportDate(lots) {
+    const iso = (seconds, zone) => { const d = new Date(seconds * 1000); return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat('sv-SE', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d) : ''; };
+    const days = (lots || []).filter(row => String(row.Statut || '').trim() === 'Valide').map(row => (num(row.Donnees_au) > 0 ? iso(num(row.Donnees_au), 'UTC') : (num(row.Recu_le) > 0 ? iso(num(row.Recu_le), 'Europe/Paris') : ''))).filter(Boolean);
+    return days.length ? days.sort().pop() : '';
   }
 
   // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), bailleur: { innovations, idex } }
@@ -143,31 +181,28 @@
       unit.dispoAE = sum(lines.map(line => line.dispoAE)); unit.dispoCP = sum(lines.map(line => line.dispoCP));
       unit.hasConso = lines.some(line => line.hasConso); unit.hasDispo = lines.some(line => line.hasDispo);
       unit.posAE = unit.ae + unit.dispoAE; unit.posCP = unit.cp + unit.dispoCP;
+      // Installé sur l'OPE = le positionné AE : connu seulement quand l'export a écrit un consommé ET un disponible (sinon « — », jamais un faux écart sur une ligne jamais importée) et pour un attribué > 0.
+      unit.inst = hasLine && unit.hasDispo && unit.hasConso && unit.attO > 0 ? unit.posAE : null;
+      unit.programme = unit.projects.length ? unit.projects[0].programme || '' : '';
       unit.detail = { any: unit.keys.some(key => detail.has(key)), ae: sum(unit.keys.map(key => (detail.get(key) || { ae: 0 }).ae)), cp: sum(unit.keys.map(key => (detail.get(key) || { cp: 0 }).cp)) };
       const rawBailleur = hasLine ? L.bailleurFromLines(unit.keys.map(key => rowByKey.get(key))) : '';
       unit.bailleur = rawBailleur || unit.entryBailleur || 'InnovationS';
       unit.inScope = L.bailleurClass(unit.bailleur) === 'inn' ? includeInn : includeIdx;
       unit.financeurs = L.financeursOfOpe(financeurs, unit.keys);
-      unit.cases = casesOf(unit, ctx);
+      unit.cases = casesOf(unit, ctx); unit.aside = asideOf(unit, ctx);
     });
 
     // 4. Périmètre, totaux, compteurs, lecture du total.
     const shown = units.filter(unit => unit.inScope);
     const out = units.filter(unit => !unit.inScope);
-    const severity = unit => (unit.cases.some(n => CASE_BY_N.get(n).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
+    const severity = unit => (unit.cases.some(key => CASE_BY_KEY.get(key).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
     const sortKey = unit => unit.codes[0] || `~${unit.projects[0] ? unit.projects[0].acronyme : ''}`;
     shown.sort((a, b) => severity(a) - severity(b) || sortKey(a).localeCompare(sortKey(b), 'fr'));
     const counts = {};
-    CASES.forEach(item => { counts[item.n] = shown.filter(unit => unit.cases.includes(item.n)).length; });
-    const withCons = shown.filter(unit => unit.attO !== null);
-    const totals = {
-      attP: sum(shown.map(unit => unit.attP || 0)), attO: sum(shown.map(unit => unit.attO || 0)),
-      pos: sum(withCons.filter(unit => unit.hasConso).map(unit => unit.posAE)), ae: sum(withCons.map(unit => unit.ae)), cp: sum(withCons.map(unit => unit.cp)),
-      units: shown.length, ok: shown.filter(unit => !unit.cases.length).length
-    };
+    CASES.forEach(item => { counts[item.key] = shown.filter(unit => unit.cases.includes(item.key)).length; });
+    const totals = Object.assign(totalsOf(shown), { ok: shown.filter(unit => !unit.cases.length).length });
     totals.years = {}; // total attribué de chaque année : OPE (Attribue_<année>) et Projets (budget saisi par année, 2023-2026 seulement)
     L.OPE_YEARS.forEach(year => { totals.years[year] = { o: sum(shown.map(unit => unit.yearsO[year] || 0)), p: PROJECT_YEARS.includes(year) ? sum(shown.map(unit => unit.yearsP[year] || 0)) : null }; });
-    totals.ecart = totals.attO - totals.attP; totals.posEcart = totals.pos - sum(withCons.filter(unit => unit.hasConso).map(unit => unit.attO));
     const otherAmount = sum(out.map(unit => unit.attO || 0));
     const bar = { tableTotal, shown: totals.attO, other: otherAmount, unlinked };
     return { available: true, scope: { innovations: includeInn, idex: includeIdx }, units: shown, counts, totals, bar, outOfScope: { count: out.length, amount: otherAmount }, hasDetail: hasDetailTable, withAE };
@@ -237,7 +272,7 @@
     return { rows, total, entered: set.length, differing: rows.filter(row => row.differs).length };
   }
 
-  // Les cas d'un filtre : une unité reste si elle porte l'un des cas choisis ; aucun cas choisi = tout.
+  // Les anomalies d'un filtre : une unité reste si elle porte l'une des anomalies choisies (clés de CASES) ; aucune choisie = tout.
   function filterUnits(units, picked, query) {
     const wanted = Array.from(picked || []);
     const q = L ? L.fold(query || '') : String(query || '').toLowerCase();
@@ -249,5 +284,5 @@
     });
   }
 
-  global.ControlGestionLogic = { CASES, CASE_BY_N, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
+  global.ControlGestionLogic = { CASES, CASE_BY_KEY, FAMILIES, ASIDE, NO_PROGRAMME, NO_PROJECT, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, asideOf, totalsOf, groupByProgramme, lastImportDate, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
 })(window);
