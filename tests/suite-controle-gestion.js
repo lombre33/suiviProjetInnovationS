@@ -308,6 +308,8 @@
       click(byId('cg-root').querySelector('[data-cg-fin="inn"]'));
       assertEqual(rowsShown().length, 7);
       assertEqual(byId('cg-root').querySelector('[data-cg-fin="inn"]').getAttribute('aria-pressed'), 'true');
+      assertEqual(byId('cg-top').querySelector('[data-cg-fin]'), null, 'la bascule n\'est pas dans la barre du haut (trop juste à 1 100 px) : elle est dans la légende du tableau');
+      assertTrue(!!byId('cg-capl').querySelector('[data-cg-fin]'), 'dans la légende du tableau');
       unloadPage();
     });
 
@@ -531,6 +533,7 @@
 
     it('mise en page à 1 100 px (feuilles et police du widget) : le tableau tient sans défilement latéral, une ligne par OPE, le nom du projet reste lisible', async function () {
       await loadPage();
+      P().state.importLots = [{ Statut: 'Valide', Donnees_au: Date.UTC(2026, 11, 4) / 1000 }]; CG().refresh(); // la date des données est dans la légende : le cas le plus chargé
       await visibly(async () => {
         byId('app-dom').style.width = '1100px';
         const barWidth = () => byId('cg-root').querySelector('.cg-top').getBoundingClientRect().width;
@@ -544,6 +547,9 @@
         Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent) + ' (' + td.className + ', ' + td.scrollWidth + ' pour ' + td.clientWidth + ')'));
         const bar = byId('cg-root').querySelector('.cg-top');
         assertTrue(bar.getBoundingClientRect().height <= 70, 'la barre, bouton « Anomalies » compris, reste sur une ligne');
+        assertTrue(bar.querySelector('.filter-search').getBoundingClientRect().width >= 150, 'et elle garde de la marge (la police de repli de la CI est plus large que Manrope) : la recherche garde ' + Math.round(bar.querySelector('.filter-search').getBoundingClientRect().width) + ' px');
+        const cap = byId('cg-root').querySelector('.cg-cap');
+        assertTrue(!!cap.querySelector('[data-cg-fin]') && cap.getBoundingClientRect().height <= 40, 'la bascule Financeur est dans la légende, qui reste sur une ligne (' + Math.round(cap.getBoundingClientRect().height) + ' px) avec la date et « Comparer à UB Invest »');
         openPanel();
         const pop = byId('cg-apop').getBoundingClientRect(), page = byId('cg-root').getBoundingClientRect();
         assertTrue(pop.right <= page.right + 1 && pop.left >= page.left - 1, 'le panneau reste dans la page');
