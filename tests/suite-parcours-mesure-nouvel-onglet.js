@@ -98,7 +98,7 @@
       await ensureLoaded();
       const s = stage();
       try {
-        await window.__waitQuiet(60, 1000);
+        s.draw('dashboard', 8);                                                                              // une mutation toute fraîche : le calme se compte depuis CET instant, jamais depuis le reste d'une attente (minuterie en retard sur une machine chargée : 30 ms au lieu de 140 sur la CI)
         const started = performance.now();
         setTimeout(() => s.draw('dashboard', 9), 50);                                                        // la page finit de lire ses données 50 ms plus tard, pendant l'attente
         const quiet = await window.__waitQuiet(100, 2000);
