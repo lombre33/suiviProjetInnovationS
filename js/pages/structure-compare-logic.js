@@ -145,6 +145,13 @@
       found.byOpe.forEach((list, code) => { byOpe[code] = list; });
       return { status: state, anomalies: row.anomalies || 0, causes: state === 'todo' || state === 'later' ? found.all : [], byOpe, creates: row.state === 'add', gristPending: 0, writes: row.state === 'skip' || row.anomalies ? [] : (row.writes || []) }; // writes : ce que « Écrire » écrit pour ce dossier (même « inchangé » : description, montants…)
     };
+    // --- Le financeur du sous-header, appliqué LIGNE PAR LIGNE (08/12/2026, Antoine, sur InnovationS : « je sais même pas pourquoi ça m'affiche la ligne IdEx et ça prend en compte son montant ») ------------------
+    // Sous un filtre Financeur (InnovationS ou Idex), une ligne d'export d'un autre financeur n'est ni affichée ni comptée, des deux côtés : l'OPE qui n'a plus aucune ligne du financeur choisi disparaît avec ses écarts
+    // et ses correctifs, un projet qui n'a plus rien disparaît. Même classement que le Dashboard : un nom de financeur vide ou « InnovationS » = 'inn', tout autre = 'idex'. « Les deux » garde tout.
+    const finMode = input.fin === 'inn' || input.fin === 'idex' ? input.fin : 'both';
+    const finClassOf = name => { const folded = IH.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
+    const finClassesOf = names => { const classes = new Set(names.map(finClassOf)); if (!classes.size) classes.add('inn'); return classes; };
+    const finKeeps = name => finMode === 'both' || finClassOf(name) === finMode;
     // --- Un nœud par dossier de l'export -----------------------------------------------------------------------------------------------
     const nodes = [], rootsMapped = new Map(); // id de la racine → { keys: Set des N° OPE cités par l'export, nodes }
     table.rows.forEach(row => {
@@ -216,7 +223,12 @@
         node.programmeKnown = !!found.exact || !!alias;
       } else { node.programmeKnown = true; node.programmeNamed = ''; }
       // Financements : une entrée par N° OPE de l'export, ses lignes (financeur × ligne budgétaire) dedans.
+      node.hadOpes = entry.opes.length > 0;
       entry.opes.forEach((ope, index) => {
+        // Filtre Financeur : seules les lignes du financeur choisi comptent ; une OPE qui n'en garde aucune n'est pas montrée (ni ses écarts, ni ses correctifs).
+        const keptLines = ope.lines.filter(src => finKeeps(text(src.Financeur)));
+        if (finMode !== 'both' && !(keptLines.length || (!ope.lines.length && finMode === 'inn'))) return;
+        const mixed = keptLines.length < ope.lines.length; // une OPE cofinancée : Grist en porte le total, jamais la part d'un seul financeur
         const line = row.lines.find(item => item.key === ope.key) || row.lines[index] || null;
         const ids = ctx.ligneIdsByKey.get(ope.key) || [];
         const holders = unique(ids.flatMap(ligneId => ctx.projectsByLigne.get(ligneId) || []));
@@ -229,7 +241,7 @@
         else { state = 'autre'; detail = `Ligne OPE portée par ${shortList(labelsOfHolders(ids, family))}, pas par ce projet.`; }
         const bailleur = line && line.bailleur && line.bailleur.on ? line.bailleur : null;
         const gristNames = bailleur ? bailleur.g : [], exportNames = bailleur ? bailleur.e : [];
-        const lines = ope.lines.map(src => {
+        const lines = keptLines.map(src => {
           const financeur = text(src.Financeur);
           const gp = bailleur && financeur ? ctx.grands.byN.get(IH.normalize(financeur)) || null : null;
           let lineState = state;
@@ -241,12 +253,13 @@
           }
           return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), statuts: text(src.Statuts), state: lineState, note };
         });
-        const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name)) : [];
-        const extraBailleurIds = state === 'ok' && bailleur ? bailleur.gIds.filter(id => !bailleur.eIds.includes(id)) : []; // les bailleurs de Grist que l'export ne cite pas pour cette OPE (de quoi les retirer)
+        // Le bailleur en trop d'un autre financeur que le filtre n'est pas montré non plus (Idex noté sur une OPE vue sous InnovationS).
+        const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name) && finKeeps(name)) : [];
+        const extraBailleurIds = state === 'ok' && bailleur ? bailleur.gIds.filter(id => !bailleur.eIds.includes(id) && finKeeps(gristNames[bailleur.gIds.indexOf(id)] || '')) : []; // les bailleurs de Grist que l'export ne cite pas pour cette OPE (de quoi les retirer)
         // Le côté Dashboard de ce financement : la ligne OPE de Grist qui porte ce N° OPE (montant, bailleur noté, projet qui la porte), même quand elle n'est pas reliée à ce projet.
         const ligne = ids.length ? ctx.ligneById.get(ids[0]) : null;
         const grist = ligne ? { ligneId: Number(ligne.id), att: num(ligne.Montant_attribue), bailleurs: bailleurNamesOf(ligne), holders: labelsOfHolders(ids), holderRefs: refsOfHolders(ids), linked: state === 'ok' } : null;
-        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), lines, extraFinanceurs, extraBailleurIds, bailleurIds: bailleur ? bailleur.gIds.slice() : [], shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
+        node.opes.push({ key: ope.key, code: text(ope.ope), state, detail, att: lines.reduce((sum, item) => sum + item.att, 0), mixed, lines, extraFinanceurs, extraBailleurIds, bailleurIds: bailleur ? bailleur.gIds.slice() : [], shared: !!ope.shared, grist, conflict: line && line.conflict ? { id: line.conflict.id, resolved: !!line.conflict.resolved, move: !!line.conflict.move } : null });
       });
       // Les N° OPE de la famille de Grist que l'export ne cite pour aucun dossier de cette famille : en trop (complété plus bas, une fois tous les dossiers lus).
       if (root) {
@@ -263,6 +276,7 @@
       Array.from(group.family).forEach(id => codesOf(id).forEach(item => {
         if (group.keys.has(item.key) || seen.has(item.key)) return;
         seen.add(item.key);
+        if (finMode !== 'both' && !finClassesOf(bailleurNamesOf(ctx.ligneById.get(item.ligneId))).has(finMode)) return; // l'OPE d'un autre financeur (bailleur noté sur la ligne) : ni affichée ni comptée
         extra.push({ code: item.code, att: item.att, project: labelOf(byId.get(id)), projectId: id, ligneId: item.ligneId, bailleurs: bailleurNamesOf(ctx.ligneById.get(item.ligneId)), review: reviewOf(id, item.ligneId), blocked: blockedColumn(id, item.ligneId) });
       }));
       if (extra.length) group.nodes[0].extraOpes = extra; // portés par le premier dossier de la famille (les autres ne les répètent pas)
@@ -361,6 +375,7 @@
       node.opes.forEach(ope => {
         ope.amountGap = null;
         if (ope.state !== 'ok' || !ope.key || !ope.grist) return;
+        if (ope.mixed) return; // OPE cofinancée vue sous un seul financeur : Grist en porte le TOTAL, on ne le compare pas à la part d'un financeur (jamais un faux écart)
         // OPE partagée dont la part du projet se lit : part contre part. Sinon (OPE seule, ou case de rang non découpable) : le montant de la ligne OPE contre le total d'UB Invest.
         const byPart = ope.part !== null, g = byPart ? ope.part : ope.grist.att, e = byPart ? ope.att : ope.total;
         if (Math.abs(g - e) <= AMOUNT_TOLERANCE) return;
@@ -514,17 +529,12 @@
       node.fixes = fixesOf(node);
     });
 
-    // --- Le financeur du sous-header (08/12/2026, Antoine : « actif sur TOUTES les vues Finance, structure comprise ») ---------------------------------------
-    // Même classement que le Dashboard : un bailleur vide ou InnovationS = 'inn', tout autre = 'idex'. Un dossier est gardé s'il porte au moins une ligne (export ou OPE de Grist) du financeur choisi ;
-    // « Les deux » (ou rien) garde tout. Les dossiers écartés ne sont ni listés ni comptés ; les programmes de Grist « absents de l'export » restent calculés sur TOUT l'export.
-    const finMode = input.fin === 'inn' || input.fin === 'idex' ? input.fin : 'both';
-    const finClassOf = name => { const folded = IH.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
-    const finClassesOf = names => { const classes = new Set(names.map(finClassOf)); if (!classes.size) classes.add('inn'); return classes; };
+    // Un dossier dont il ne reste aucune OPE du financeur choisi n'est ni listé ni compté (un dossier sans N° OPE se range chez InnovationS) ; les programmes de Grist « absents de l'export » restent calculés sur TOUT l'export.
     const allNodes = nodes.slice();
     if (finMode !== 'both') {
       for (let index = nodes.length - 1; index >= 0; index--) {
-        const node = nodes[index], names = node.opes.flatMap(ope => ope.lines.map(line => line.financeur).concat(ope.grist ? ope.grist.bailleurs : []));
-        if (!finClassesOf(names).has(finMode)) nodes.splice(index, 1);
+        const node = nodes[index];
+        if (node.hadOpes ? !node.opes.length : finMode !== 'inn') nodes.splice(index, 1);
       }
     }
 

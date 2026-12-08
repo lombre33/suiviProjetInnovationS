@@ -943,7 +943,11 @@
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
     try { localStorage.removeItem(window.ImportWaitingLogic ? 'suiviProjetInnovationS:importBrouillon' : ''); } catch (err) { /* stockage bloqué */ }
     P().resetState(); P().resetPrefsRow(); CG().resetState();
-    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage) ; par défaut InnovationS, comme en vrai
+    window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
+    // Financeur : « Les deux » par défaut pour ces tests (ils éprouvent la COMPARAISON, pas le filtre : le jeu de base mêle des lignes InnovationS et IdEx) ; `options.fin` = 'inn' | 'idex' pour éprouver le filtre
+    // (08/12/2026 : sous InnovationS, une ligne IdEx n'est ni affichée ni comptée). Les tests du filtre vivent dans « le filtre Financeur vaut ligne par ligne ».
+    const finChoice = (options && options.fin) || 'both';
+    P().state.innovations = finChoice !== 'idex'; P().state.idex = finChoice !== 'inn';
     CG().state.sAuto = !!(options && options.embed);
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
@@ -956,6 +960,8 @@
   // Les programmes sont repliés à l'ouverture (07/12/2026) : les tests qui lisent les projets les déplient d'abord (« Tout déplier »).
   const toStructureOpen = () => { toStructure(); const all = byId('cg-spall'); if (all && /déplier/.test(all.textContent)) click(all); };
   const pgRows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-prog'));
+  // Les projets (tbody.cg-st) d'un programme : les corps qui suivent sa ligne jusqu'au programme suivant.
+  const programmeKids = progRow => { const kids = []; let next = progRow.closest('tbody.cg-pg').nextElementSibling; while (next && !next.classList.contains('cg-pg')) { if (next.classList.contains('cg-st')) kids.push(next); next = next.nextElementSibling; } return kids; };
   const pgOf = name => pgRows().find(row => row.getAttribute('data-cg-spg') === name);
   const srows = () => Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).map(row => row.getAttribute('data-cg-srow'));
   // Les anomalies de la vue Structure sont les cases du panneau « Anomalies » (le bouton de la barre l'ouvre) : le helper l'ouvre au besoin.
@@ -1026,7 +1032,7 @@
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[2].textContent), '✕', 'projet absent du Dashboard');
       assertEqual(norm(table.querySelector('[data-cg-srow="projet epsilon"]').children[0].textContent).includes('Absent du Dashboard'), true);
       const progs = Array.from(table.querySelectorAll('tr.cg-prog')).map(row => [norm(row.children[0].querySelector('b').textContent), norm(row.children[1].textContent), norm(row.children[2].textContent)]);
-      assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '✓', 'même programme de chaque côté');
+      assertEqual(progs[0][0], 'FARE'); assertIncludes(progs[0][2], 'FARE'); assertEqual(progs[0][1], '≠', 'même programme de chaque côté, mais un projet dessous (Gamma) a un écart : un programme n\'est jamais plus rassurant que son pire projet');
       assertEqual(progs[1][0], '—', 'Programme inconnu de Grist : rien à gauche'); assertIncludes(progs[1][2], 'Programme inconnu');
       assertEqual(progs[2][0], 'SAT', 'la ligne du programme porte le nom du programme de Grist, pas celui du projet de Beta (FARE)'); assertIncludes(progs[2][2], 'SAT'); assertEqual(progs[2][1], '≠', 'Beta : SAT chez UB Invest, FARE chez nous');
       unloadPage();
@@ -1290,7 +1296,7 @@
       const writes = window.__TEST_CALLS__.length;
       try {
         click(button);
-        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après le renommage', 6000);
+        await waitFor(() => !!pgOf('Fare') && !pgOf('Fare').querySelector('.cg-pill.is-w'), 'comparaison recalculée après le renommage (plus de pastille « Écriture différente » sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       const dataWrites = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon/.test(JSON.stringify(call)));
       const updates = dataWrites.filter(call => !/Import_Journal|Import_Lots/.test(JSON.stringify(call)));
@@ -1317,7 +1323,7 @@
       window.addEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved);
       try {
         click(button);
-        await waitFor(() => !!pgOf('Fare') && norm(pgOf('Fare').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée', 6000);
+        await waitFor(() => !!pgOf('Fare') && !pgOf('Fare').querySelector('.cg-pill.is-w'), 'comparaison recalculée (plus de pastille « Écriture différente » sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       assertEqual(pgOf('Fare').querySelector('button.cg-act'), null);
       unloadPage();
@@ -1351,7 +1357,7 @@
       const writes = window.__TEST_CALLS__.length;
       try {
         click(Array.from(pgOf('SPARK').querySelectorAll('button.cg-act')).find(button => /Garder/.test(button.textContent)));
-        await waitFor(() => !!pgOf('SPARK') && norm(pgOf('SPARK').querySelector('.cg-mid').textContent) === '✓', 'comparaison recalculée après la correspondance retenue', 6000);
+        await waitFor(() => !!pgOf('SPARK') && !pgOf('SPARK').querySelector('.cg-pill.is-w'), 'comparaison recalculée après la correspondance retenue (plus de pastille d\'écart sur le programme)', 6000);
       } finally { window.removeEventListener('project-created', window.SuiviApp.refreshAfterProjectSaved); }
       const all = window.__TEST_CALLS__.slice(writes).filter(call => /"(UpdateRecord|AddRecord)"/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call)));
       assertTrue(all.some(call => call.table === '_grist_Tables_column'), 'la colonne « Noms UB Invest » est créée (sa description) avant d\'écrire');
@@ -1621,6 +1627,120 @@
           unloadPage();
         }, font);
       }));
+    });
+
+    // Antoine, 08/12/2026 (« Chef de projet Alumni », filtre InnovationS) : « je sais même pas pourquoi ça m'affiche la ligne IdEx et ça prend en compte son montant » : la ligne OPE-2024-0116 (IdEx, 133 000 €) apparaissait
+    // sous InnovationS et son montant entrait dans le total d'UB Invest du projet (180 000 au lieu de 47 000). Règle générale : sous un financeur, une ligne d'un autre financeur n'est ni affichée ni comptée, des deux côtés.
+    describe('le filtre Financeur vaut ligne par ligne (vue Structure)', function () {
+      const alumni = () => ({
+        Projets: PROJETS().concat([
+          proj(40, 'Chef de projet Alumni', { Ligne_OPE: ['L', 41, 42], c2024_M10_Fonctionnement_2: 47000 }),
+          proj(41, 'Autre projet partageant OPE-2024-0116', { Ligne_OPE: ['L', 41], c2024_M10_Fonctionnement: 133000 })
+        ]),
+        Lignes_OPE: withAmounts().concat([lg(41, 'OPE-2024-0116', { Bailleur: ['L', 2], Montant_attribue: 133000 }), lg(42, 'OPE-2024-0021', { Bailleur: ['L', 1], Montant_attribue: 47000 })]),
+        Import_Financements: ROWS().concat([
+          exp(80, 'Chef de projet Alumni', 'OPE-2024-0116', 'IdEx', { Montant_attribue: 133000, Ligne_budgetaire: 'IDEX · 101 SG / 1011 FIPVU / 7100 IdEx' }),
+          exp(81, 'Chef de projet Alumni', 'OPE-2024-0021', 'InnovationS', { Montant_attribue: 47000, Ligne_budgetaire: 'InnovationS · 101 SG / 1028R DIPE' })
+        ])
+      });
+      const amountOf = cell => Number(norm(cell ? cell.textContent : '').replace(/[^\d]/g, '') || 0);
+      const ubOf = row => amountOf(Array.from(row.querySelectorAll('td.is-r.cg-rc')).pop());
+      const dossier = key => byId('cg-stbl').querySelector(`tbody[data-cg-sgrp="${key}"]`);
+      const openOf = key => { const group = dossier(key); const row = group.querySelector('tr.cg-main'); if (row.getAttribute('aria-expanded') !== 'true') click(row); return dossier(key); };
+
+      it('sous InnovationS : la ligne IdEx (OPE-2024-0116, 133 000 €) n\'est ni affichée ni comptée, le projet garde 47 000 € des deux côtés, sans « Montant différent »', async function () {
+        await loadPage(alumni(), { fin: 'inn' });
+        toStructureOpen();
+        const group = openOf('chef de projet alumni');
+        assertTrue(!/OPE-2024-0116/.test(group.textContent), 'la ligne IdEx n\'apparaît nulle part dans le dossier : ' + norm(group.textContent).slice(0, 200));
+        assertTrue(/OPE-2024-0021/.test(group.textContent), 'garde-fou : la ligne InnovationS est là');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 47000, 'total UB Invest du projet : 47 000, jamais 180 000');
+        assertTrue(!/Montant différent/.test(group.textContent), 'pas d\'écart de montant fabriqué par la ligne IdEx');
+        unloadPage();
+      });
+      it('sous IdEx : seule la ligne IdEx est là (133 000 €) ; avec « Les deux » : les deux lignes (180 000 €)', async function () {
+        await loadPage(alumni(), { fin: 'idex' });
+        toStructureOpen();
+        let group = openOf('chef de projet alumni');
+        assertTrue(/OPE-2024-0116/.test(group.textContent) && !/OPE-2024-0021/.test(group.textContent), 'sous IdEx : OPE-2024-0116 seule');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 133000);
+        unloadPage();
+        await loadPage(alumni(), { fin: 'both' });
+        toStructureOpen();
+        group = openOf('chef de projet alumni');
+        assertTrue(/OPE-2024-0116/.test(group.textContent) && /OPE-2024-0021/.test(group.textContent), 'avec les deux : les deux lignes');
+        assertEqual(ubOf(group.querySelector('tr.cg-main')), 180000);
+        unloadPage();
+      });
+      it('une OPE cofinancée (InnovationS 1 000 + IdEx 500, Grist porte 1 500) : sous InnovationS une seule ligne et 1 000 compté, sans faux écart de montant ; avec les deux, 1 500 sans écart', async function () {
+        await loadPage(undefined, { fin: 'inn' });
+        toStructureOpen();
+        let group = openOf('projet alpha');
+        assertTrue(!Array.from(group.querySelectorAll('td.cg-rc')).some(cell => /IdEx/i.test(cell.textContent)), 'sous InnovationS : aucune cellule IdEx dans le dossier');
+        assertTrue(!/Montant différent/.test(group.textContent), 'sous InnovationS : pas de faux écart (Grist porte le total de l\'OPE, 1 500)');
+        unloadPage();
+        await loadPage(undefined, { fin: 'both' });
+        toStructureOpen();
+        group = openOf('projet alpha');
+        assertTrue(Array.from(group.querySelectorAll('td.cg-rc')).some(cell => /IdEx/i.test(cell.textContent)), 'avec les deux : la ligne IdEx est là');
+        assertTrue(!/Montant différent/.test(group.textContent), 'avec les deux : 1 000 + 500 = 1 500, aucun écart');
+        unloadPage();
+      });
+      // Balayage : chaque jeu d'essai, chaque financeur : aucune cellule d'un autre financeur, et la somme UB Invest d'un projet est la somme de ses lignes affichées.
+      [['jeu de base', () => undefined], ['jeu de stress', stressTables], ['cas « Chef de projet Alumni »', alumni]].forEach(([name, make]) => ['inn', 'idex', 'both'].forEach(fin => it(`balayage « ${name} », financeur ${fin} : aucune ligne d'un autre financeur, et chaque total de projet = la somme de ses lignes affichées`, async function () {
+        await loadPage(make(), { fin });
+        toStructureOpen();
+        Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => click(row));
+        const other = fin === 'inn' ? /idex/i : (fin === 'idex' ? /innovations/i : null);
+        let checked = 0;
+        Array.from(byId('cg-stbl').querySelectorAll('tbody.cg-st')).forEach(group => {
+          const main = group.querySelector('tr.cg-main');
+          const details = Array.from(group.querySelectorAll('tr.cg-sd:not(.cg-sw)')).filter(row => row.querySelector('td.is-r.cg-rc'));
+          if (other) details.forEach(row => { const finCell = row.querySelectorAll('td.cg-rc')[1]; assertTrue(!finCell || !other.test(finCell.textContent.split('·')[0]), `${name} · ${fin} : une ligne d'un autre financeur est affichée (${norm(row.textContent).slice(0, 120)})`); });
+          if (!details.length || /sans N° OPE/.test(main.textContent)) return;
+          const sum = details.reduce((total, row) => total + ubOf(row), 0);
+          assertEqual(ubOf(main), sum, `${name} · ${fin} · ${main.getAttribute('data-cg-srow')} : total UB Invest du projet = somme de ses lignes affichées`);
+          checked += 1;
+        });
+        assertTrue(checked >= 1, 'garde-fou : des projets ont été vérifiés (' + checked + ')');
+        unloadPage();
+      })));
+    });
+
+    // Antoine, 08/12/2026 (capture « Boosters ») : « on a perdu le triangle à l'échelle d'un programme pour dire qu'il y a des soucis en dessous » : un programme dont les deux projets ont « Acronyme différent » montrait un ✓ vert.
+    // Règle générale : l'indicateur d'un programme est au moins aussi grave que celui de son pire projet, sur tous les jeux d'essai (✓ · rien ; ≠ ? orange ; ✕ manque).
+    describe('un programme n\'est jamais plus rassurant que son pire projet (vue Structure)', function () {
+      const rankOf = glyph => (glyph.classList.contains('is-bad') ? 2 : (glyph.classList.contains('is-warn') ? 1 : 0));
+      const verify = label => {
+        const programmes = pgRows();
+        assertTrue(programmes.length >= 2, 'garde-fou : plusieurs programmes à l\'écran (' + label + ')');
+        let withGap = 0;
+        programmes.forEach(row => {
+          const kids = programmeKids(row).map(group => group.querySelector('tr.cg-main td.cg-mid .cg-gl')).filter(Boolean);
+          const worst = kids.reduce((rank, glyph) => Math.max(rank, rankOf(glyph)), 0);
+          const own = rankOf(row.querySelector('.cg-mid .cg-gl'));
+          assertTrue(own >= worst, `${label} · programme « ${row.getAttribute('data-cg-spg')} » : indicateur ${own} moins grave que son pire projet (${worst}) — un ✓ vert ne se pose jamais sur un programme qui a un écart dessous`);
+          if (worst > 0) { withGap += 1; assertTrue(/écart|régler/i.test(row.querySelector('.cg-mid .cg-gl').title), `${label} · « ${row.getAttribute('data-cg-spg')} » : le survol dit qu'il y a un écart dessous (« ${row.querySelector('.cg-mid .cg-gl').title} »)`); }
+        });
+        return withGap;
+      };
+      it('les deux projets d\'un programme ont « Acronyme différent » (cas « Boosters ») : le programme porte l\'indicateur orange, jamais le ✓', async function () {
+        await loadPage({ Projets: PROJETS().map(project => Object.assign({}, project, { Acronyme: `${project.Acronyme} (autre nom)` })) });
+        toStructureOpen();
+        assertTrue(verify('acronymes différents') >= 1, 'garde-fou : au moins un programme a un projet avec écart');
+        assertTrue(!!byId('cg-stbl').querySelector('.cg-pill.is-w'), 'garde-fou : les projets disent « Acronyme différent »');
+        unloadPage();
+      });
+      it('sur tous les jeux d\'essai de la page (jeu de stress, import vide d\'écarts) : un parent n\'est jamais plus rassurant que son pire enfant', async function () {
+        await loadPage(stressTables());
+        toStructureOpen();
+        verify('jeu de stress');
+        unloadPage();
+        await loadPage();
+        toStructureOpen();
+        verify('jeu de base');
+        unloadPage();
+      });
     });
 
     // 08/12/2026 (Antoine : « il a quoi comme jeu de test ton harnais ? les fixtures n'avaient pas une OPE partagée par 11 projets, ni de noms longs, ni d'acronymes coupés ») : le jeu commun `stressTables()`
@@ -2592,7 +2712,11 @@
         // Seul reste l'IdEx noté sur OPE-BETA que l'export ne cite pas : un bouton le retire (le widget ne le retire jamais sans qu'on le demande).
         assertDeepEqual(Array.from(table.querySelectorAll('.cg-pill.is-w, .cg-pill.is-b')).map(item => [item.closest('tr').getAttribute('data-cg-srow'), norm(item.textContent)]), [['projet beta', '1 en trop']], 'aucune pastille d\'écart ni d\'absence, sauf le bailleur en trop de Beta');
         assertEqual(table.querySelectorAll('.cg-todo').length, 0, 'aucun triangle « à régler dans l\'import »');
-        table.querySelectorAll('tr.cg-prog').forEach(row => assertEqual(norm(row.querySelector('.cg-mid').textContent), '✓', `programme ${row.getAttribute('data-cg-spg')} : ✓ des deux côtés`));
+        // Un programme n'est jamais plus rassurant que son pire projet (08/12/2026) : celui de Beta, qui garde son bailleur en trop (≠), porte le ≠ ; les autres gardent leur ✓.
+        table.querySelectorAll('tr.cg-prog').forEach(row => {
+          const hasBeta = !!row.closest('tbody.cg-pg').nextElementSibling && Array.from(programmeKids(row)).some(kid => kid.getAttribute('data-cg-sgrp') === 'projet beta');
+          assertEqual(norm(row.querySelector('.cg-mid').textContent), hasBeta ? '≠' : '✓', `programme ${row.getAttribute('data-cg-spg')} : ${hasBeta ? '≠ (un projet dessous a un écart)' : '✓ des deux côtés'}`);
+        });
         table.querySelectorAll('tr.cg-main').forEach(row => {
           assertEqual(norm(row.querySelector('.cg-mid').textContent), row.getAttribute('data-cg-srow') === 'projet beta' ? '≠' : '✓', `${row.getAttribute('data-cg-srow')} : ✓ (Beta garde son bailleur en trop, à la main : ≠)`);
           const cells = row.querySelectorAll('td');

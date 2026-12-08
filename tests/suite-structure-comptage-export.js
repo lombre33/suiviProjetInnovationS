@@ -166,7 +166,7 @@
     it('un dossier masqué par le filtre Financeur : « 1 non affiché » sur le programme, dans la légende et en bas de page avec sa raison ; « Les deux financeurs » le montre', async function () {
       const tables = accTables();
       tables.Import_Financements = accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC })]);
-      await K().loadPage(tables);
+      await K().loadPage(tables, { fin: 'inn' });
       K().toStructureOpen();
       assertIncludes(text(groupRow().textContent), '4 projets', 'quatre affichés');
       assertIncludes(text(groupRow().textContent), '1 non affiché', 'et le cinquième est dit sur la ligne du programme');
