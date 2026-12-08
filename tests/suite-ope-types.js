@@ -1046,6 +1046,9 @@
     await loadPage(COL_TABLES(extra), { keepCalls: false });
   }
   const colRow = code => rowEl(code);
+  const pcOf = code => colRow(code).querySelector('.opg-pc');
+  // Le tableau d'un panneau des montants : une ligne par <tr>, les cellules en texte (« — » pour une cellule sans valeur).
+  const panelRows = panel => Array.from(panel.querySelectorAll('tbody tr')).map(tr => Array.from(tr.children).map(td => norm(td.textContent)));
   const progOf = el => Array.from(el.querySelectorAll('.opg-pg > span')).map(span => norm(span.textContent)).filter(text => text !== '—').join(', ');
   const FIN = () => window.DashboardPage;
   async function withFinanceur(run) {
@@ -1227,7 +1230,6 @@
   });
 
   describe('Page OPE — colonne « % consommé » (règle du Dashboard)', function () {
-    const pcOf = code => colRow(code).querySelector('.opg-pc');
     it('le pourcentage suit DashboardLogic.pctText : jamais 0 % ni 100 % arrondis (« <1 % », « >99 % »), 100 % seulement si exact ; « — » sans attribué', async function () {
       await withFinanceur(async () => {
         await loadColPage();
@@ -1260,17 +1262,14 @@
       });
     });
 
-    it('un clic sur le pourcentage montre les montants (CP, AE, disponible) ; un second clic ou « Fermer » les cache ; orange quand ça dépasse', async function () {
+    it('un clic sur le pourcentage montre les montants (attribué, CP, AE, disponible) en tableau ; un second clic ou « Fermer » les cache ; orange quand ça dépasse', async function () {
       await loadColPage();
       click(pcOf('OPE-SAT'));
       let panel = colRow('OPE-SAT').querySelector('.opg-pn');
       assertTrue(!!panel, 'panneau des montants');
-      const rows = Array.from(panel.querySelectorAll('li')).map(li => Array.from(li.children).map(el => norm(el.textContent)));
-      assertEqual(rows.length, 3);
-      assertDeepEqual(rows.map(item => item[0]), ['CP', 'AE', 'Dispo']);
-      assertIncludes(rows[0][1], '500 € consommés sur 160 000 € attribués (<1 %)');
-      assertIncludes(rows[1][1], '800 € consommés');
-      assertIncludes(rows[2][1], '159 200 € disponibles');
+      assertDeepEqual(Array.from(panel.querySelectorAll('thead th')).map(th => norm(th.textContent)), ['Année', 'Attribué', 'CP', 'AE', 'Dispo (AE)']);
+      const rows = panelRows(panel);
+      assertDeepEqual(rows[rows.length - 1], ['Total', '160 000 €', '500 €', '800 €', '159 200 €'], 'la ligne Total reprend les cumuls d\'UB Invest ; disponible = attribué − AE');
       assertFalse(panel.classList.contains('is-warn'));
       assertEqual(colRow('OPE-SAT').querySelector('.opg-pc').getAttribute('aria-expanded'), 'true');
       click(pcOf('OPE-SAT'));
@@ -1283,8 +1282,10 @@
         click(pcOf('OPE-DEPASSE'));
         panel = colRow('OPE-DEPASSE').querySelector('.opg-pn');
         assertTrue(panel.classList.contains('is-warn'), 'orange quand le consommé dépasse l\'attribué');
-        assertIncludes(norm(panel.textContent), 'le consommé dépasse l\'attribué');
-        assertIncludes(norm(panel.textContent), '0 € disponibles', 'jamais de disponible négatif');
+        assertIncludes(norm(panel.textContent), 'Dépasse l\'attribué');
+        assertIncludes(panel.querySelector('.opg-pill').title, 'de 172 000 €', 'la bulle dit de combien');
+        const total = panelRows(panel).pop();
+        assertEqual(total[4], '0 €', 'jamais de disponible négatif dans le total');
         unloadPage();
       });
     });
@@ -1757,6 +1758,192 @@
       click(root().querySelector('[data-opg-empty]'));
       assertEqual(root().querySelector('[data-opg-bulk]'), null, 'et « Valider » disparaît dans « Lignes vides » : rien à typer sur une ligne vide');
       unloadPage();
+    });
+  });
+
+  // ===========================================================================================================
+  // Montants par année (demande d'Antoine, 08/12/2026) : « au clic sur le consommé, le tableau CP / AE / dispo par année depuis l'installation de la ligne »
+  describe('Page OPE — montants par année d\'une ligne (OpeTypesLogic.yearsOf, source : import BO + import UB Invest)', function () {
+    const years = (extra, options) => L().yearsOf(Object.assign({
+      ligne: Object.assign({ N_OPE: 'OPE-2025-0477', Montant_attribue: 50000, totalCPConsomme: 15489, Consomme_AE: 15489, Attribue_2025: 30000, Attribue_2026: 20000 }, (options && options.ligne) || {}),
+      created: '2025-07-17', thisYear: 2026,
+      depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2025, CP_consomme: 9800, AE_consomme: 12000 }, { Code_operation: ' ope-2025-0477', Exercice: 2025, CP_consomme: 0, AE_consomme: 0 }, { Code_operation: 'OPE-2025-0477', Exercice: 2026, CP_consomme: 5689, AE_consomme: 3489 }]
+    }, extra || {}));
+    const values = result => result.rows.map(row => [row.year, row.att.value, row.cp.value, row.ae.value, row.dispo.value]);
+
+    it('une ligne par année depuis l\'ouverture : attribué (UB Invest), CP et AE (détail BO) puis disponible = attribué − AE ; le total est celui d\'UB Invest (CP = AE au total, pas par année)', function () {
+      const result = years();
+      assertDeepEqual(values(result), [[2025, 30000, 9800, 12000, 18000], [2026, 20000, 5689, 3489, 16511]]);
+      assertEqual(result.rest, null, 'tout est expliqué par les années : pas de ligne « Non réparti »');
+      assertDeepEqual(result.total, { att: 50000, cp: 15489, ae: 15489, dispo: 34511, overBy: 0 });
+      assertTrue(result.hasDetail && result.breakdown);
+    });
+
+    it('une année sans donnée est « — » (jamais 0 €) avec sa raison ; une année sans dépense dit laquelle ; un 0 € réel reste 0 €', function () {
+      const result = years({ created: '2020-02-01' });
+      const first = result.rows[0];
+      assertEqual(first.year, 2020);
+      assertEqual(result.rows.find(row => row.year === 2024).att.value, 0, 'dans 2022-2026, un attribué de 0 € est donné par UB Invest : un vrai zéro, pas un tiret');
+      [first.att, first.cp, first.ae, first.dispo].forEach(cell => assertTrue(cell.value === null && cell.why.length > 20, 'cellule vide : « — » et une raison : ' + JSON.stringify(cell)));
+      assertIncludes(first.cp.why, '2020', 'la raison dit l\'année');
+      assertIncludes(first.cp.why, 'import BO');
+      assertIncludes(first.att.why, 'de 2022 à 2026', 'UB Invest ne donne pas l\'attribué hors 2022-2026');
+      const noDetail = years({ depenses: [] }, {});
+      assertIncludes(noDetail.rows[0].cp.why, 'Aucune dépense détaillée importée (import BO)', 'aucun détail du tout : le dit autrement que « cette année-là »');
+      assertTrue(noDetail.rows.every(row => row.cp.value === null && row.ae.value === null && row.dispo.value === null), 'sans détail BO : aucune valeur inventée par année');
+      assertDeepEqual(noDetail.rest && [noDetail.rest.cp.value, noDetail.rest.ae.value], [15489, 15489], 'le cumul UB Invest va dans « Non réparti »');
+      const zero = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2025, CP_consomme: 0, AE_consomme: 0 }] });
+      assertEqual(zero.rows[0].cp.value, 0, 'une dépense détaillée à 0 € est un vrai zéro');
+    });
+
+    it('les années vont de l\'ouverture (ou de la première donnée, si plus ancienne) à aujourd\'hui (ou la dernière donnée) ; sans rien : l\'année en cours', function () {
+      assertDeepEqual(years({ created: '2023-12-31' }).rows.map(row => row.year), [2023, 2024, 2025, 2026]);
+      assertDeepEqual(years({ created: '2026-01-02' }).rows.map(row => row.year), [2025, 2026], 'une donnée plus ancienne que l\'ouverture déclarée est montrée');
+      assertDeepEqual(years({ created: '', depenses: [] }, { ligne: { Attribue_2025: 0, Attribue_2026: 0 } }).rows.map(row => row.year), [2026], 'rien d\'ouvert ni de daté : l\'année en cours seulement');
+      assertDeepEqual(years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2028, CP_consomme: 1, AE_consomme: 1 }] }).rows.map(row => row.year), [2025, 2026, 2027, 2028], 'une dépense future est montrée, jamais perdue');
+    });
+
+    it('le disponible d\'une année = attribué − AE de cette année, seulement quand les deux sont connus ; négatif = orange (over) ; le total n\'est jamais négatif', function () {
+      const result = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2026, CP_consomme: 30000, AE_consomme: 30000 }] });
+      const y2025 = result.rows.find(row => row.year === 2025), y2026 = result.rows.find(row => row.year === 2026);
+      assertEqual(y2025.dispo.value, null, 'attribué connu mais aucun AE daté : pas de disponible');
+      assertIncludes(y2025.dispo.why, 'consommé AE');
+      assertEqual(y2026.dispo.value, -10000);
+      assertTrue(y2026.dispo.over, 'orange');
+      const over = years({}, { ligne: { totalCPConsomme: 60000, Consomme_AE: 70000 } });
+      assertEqual(over.total.dispo, 0, 'jamais négatif');
+      assertEqual(over.total.overBy, 10000);
+    });
+
+    it('règle générale : les cellules du tableau n\'inventent rien — chaque cellule vide a sa raison, aucune cellule pleine n\'en a ; ce que les années disent + « Non réparti » = les cumuls d\'UB Invest', function () {
+      const depenses = code => [{ Code_operation: code, Exercice: 2024, CP_consomme: 100, AE_consomme: 150 }, { Code_operation: code, Exercice: 2026, CP_consomme: 40, AE_consomme: 10 }, { Code_operation: 'AUTRE', Exercice: 2025, CP_consomme: 9999, AE_consomme: 9999 }];
+      const scenarios = [
+        { ligne: { N_OPE: 'A', Montant_attribue: 1000, totalCPConsomme: 300, Consomme_AE: 300 }, created: '2024-05-01', depenses: depenses('A') },                  // détail partiel, pas d'attribué par année
+        { ligne: { N_OPE: 'B', Montant_attribue: 1000, totalCPConsomme: 140, Consomme_AE: 160, Attribue_2024: 400, Attribue_2025: 400 }, created: '2023-05-01', depenses: depenses('B') },
+        { ligne: { N_OPE: 'C', Montant_attribue: 0, totalCPConsomme: 0, Consomme_AE: 0 }, created: '', depenses: [] },
+        { ligne: { N_OPE: '', Montant_attribue: 500, totalCPConsomme: 20, Consomme_AE: 20 }, created: '2025-01-01', depenses: depenses('') },                     // sans N° OPE : aucun détail rattaché
+        { ligne: { N_OPE: 'D', Montant_attribue: 1000, totalCPConsomme: 50, Consomme_AE: 50, Attribue_2024: 1000 }, created: '2024-01-01', depenses: depenses('D') } // détail BO > cumul UB Invest : rien de négatif
+      ];
+      scenarios.forEach(scenario => {
+        const result = L().yearsOf(Object.assign({ thisYear: 2026 }, scenario));
+        const cells = result.rows.flatMap(row => [row.att, row.cp, row.ae, row.dispo]).concat(result.rest ? [result.rest.att, result.rest.cp, result.rest.ae, result.rest.dispo] : []);
+        cells.forEach(cell => {
+          assertTrue((cell.value === null) === (cell.why !== ''), `cellule ${JSON.stringify(cell)} de ${scenario.ligne.N_OPE || '(sans code)'} : vide ⇔ raison`);
+          assertTrue(cell.value === null || Number.isFinite(cell.value));
+        });
+        const sumOf = key => result.rows.reduce((total, row) => total + (row[key].value || 0), 0) + (result.rest ? result.rest[key].value : 0);
+        const t = result.total;
+        assertTrue(sumOf('cp') >= Math.min(t.cp, sumOf('cp')), 'somme calculable');
+        if (result.rest) { // le détail ne dépasse jamais le cumul dans ces jeux, sauf D : alors « Non réparti » est à 0 et le total reste celui d\'UB Invest
+          const detailCP = result.rows.reduce((total, row) => total + (row.cp.value || 0), 0), detailAE = result.rows.reduce((total, row) => total + (row.ae.value || 0), 0);
+          assertEqual(Math.round(detailCP + result.rest.cp.value), Math.max(t.cp, detailCP), `${scenario.ligne.N_OPE} : CP daté + non réparti`);
+          assertEqual(Math.round(detailAE + result.rest.ae.value), Math.max(t.ae, detailAE), `${scenario.ligne.N_OPE} : AE daté + non réparti`);
+        }
+        assertTrue(t.dispo >= 0, 'le total n\'est jamais négatif');
+      });
+      const noCode = L().yearsOf({ ligne: scenarios[3].ligne, created: '2025-01-01', depenses: depenses(''), thisYear: 2026 });
+      assertTrue(noCode.rows.every(row => row.cp.value === null) && !noCode.hasDetail, 'une ligne sans N° OPE ne se rattache à aucune dépense');
+      assertTrue(L().yearsOf({ ligne: scenarios[0].ligne, created: '2024-05-01', depenses: depenses('A'), thisYear: 2026 }).rows.every(row => row.cp.value !== 9999), 'les dépenses d\'une autre OPE ne comptent pas');
+    });
+
+    it('« Non réparti » : seulement quand il dit autre chose que le total ; le même total n\'est pas dit deux fois', function () {
+      const nothing = years({ depenses: [] }, { ligne: { Attribue_2025: 0, Attribue_2026: 0 } });
+      assertEqual(nothing.rest, null, 'aucune année expliquée : seul le total existe');
+      assertIncludes(nothing.rows[0].att.why, 'le total', 'et la bulle renvoie au total');
+      const partial = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2025, CP_consomme: 100, AE_consomme: 100 }] }, { ligne: { Attribue_2025: 0, Attribue_2026: 0 } });
+      assertTrue(!!partial.rest && partial.rest.att.value === 50000, 'attribué non détaillé par année : « Non réparti »');
+      assertIncludes(partial.rows[0].att.why, '« Non réparti »');
+    });
+  });
+
+  describe('Page OPE — montants par année : le tableau du clic sur le consommé', function () {
+    const NOW = new Date().getFullYear();
+    const YEAR_LIGNES = () => COL_LIGNES().concat([
+      ligne(11, 'OPE-2025-0477', { Bailleur: ['L', 1], Montant_attribue: 50000, totalCPConsomme: 15489, Consomme_AE: 15489, Attribue_2025: 30000, Attribue_2026: 20000, Date_ouverture_OPE: UTC(2025, 7, 17) }),
+      ligne(12, 'OPE-SANSDETAIL', { Bailleur: ['L', 1], Montant_attribue: 80000, totalCPConsomme: 30000, Consomme_AE: 35000, Date_ouverture_OPE: UTC(2024, 3, 1) })
+    ]);
+    const YEAR_DEPENSES = () => COL_DEPENSES().concat([
+      { id: 2, Exercice: 2025, Code_operation: 'OPE-2025-0477', Nature_depense: 'M10', CP_consomme: 9800, AE_consomme: 12000, Fournisseur: 'ACME', Date_creation: UTC(2025, 9, 1) },
+      { id: 3, Exercice: 2026, Code_operation: 'OPE-2025-0477', Nature_depense: 'M30', CP_consomme: 5689, AE_consomme: 3489, Fournisseur: 'Paie', Date_creation: UTC(2026, 3, 1) }
+    ]);
+    const loadYears = () => loadColPage({ Lignes_OPE: YEAR_LIGNES(), Depenses_OPE: YEAR_DEPENSES() });
+    const rowsOf = code => Array.from(colRow(code).querySelectorAll('.opg-pn tbody tr')).map(tr => Array.from(tr.children).map(td => norm(td.textContent)));
+
+    it('le cas d\'Antoine (CP = AE = 15 489 €) : une ligne par année depuis l\'ouverture, CP et AE différents par année, puis le total ; « — » avec sa bulle pour une année sans donnée', async function () {
+      await loadYears();
+      click(pcOf('OPE-2025-0477'));
+      const rows = rowsOf('OPE-2025-0477');
+      assertDeepEqual(rows.slice(0, 2), [['2025', '30 000 €', '9 800 €', '12 000 €', '18 000 €'], ['2026', '20 000 €', '5 689 €', '3 489 €', '16 511 €']].slice(0, NOW === 2025 ? 1 : 2), 'les deux premières années');
+      for (let year = 2027; year <= NOW; year += 1) assertTrue(rows.some(row => row[0] === String(year) && row[2] === '—'), `${year} : aucune dépense détaillée → tiret`);
+      assertDeepEqual(rows[rows.length - 1], ['Total', '50 000 €', '15 489 €', '15 489 €', '34 511 €']);
+      assertEqual(colRow('OPE-2025-0477').querySelector('.opg-pc span').textContent, '31 %', 'le % de la ligne est celui du total du tableau');
+      unloadPage();
+    });
+
+    it('sans détail BO : chaque année est « — » avec une bulle qui dit pourquoi, le seul chiffre est le total d\'UB Invest (« Non réparti » ne le répète pas)', async function () {
+      await loadYears();
+      click(pcOf('OPE-SANSDETAIL'));
+      const panel = colRow('OPE-SANSDETAIL').querySelector('.opg-pn');
+      const rows = rowsOf('OPE-SANSDETAIL');
+      assertEqual(rows.filter(row => /^\d{4}$/.test(row[0])).length, NOW - 2024 + 1, 'de l\'ouverture (2024) à aujourd\'hui');
+      assertTrue(rows.filter(row => /^\d{4}$/.test(row[0])).every(row => row.slice(1).every(cell => cell === '—')), 'rien de daté : que des tirets');
+      assertFalse(rows.some(row => row[0] === 'Non réparti'), 'le total n\'est pas dit deux fois');
+      assertDeepEqual(rows[rows.length - 1], ['Total', '80 000 €', '30 000 €', '35 000 €', '45 000 €']);
+      const dashes = Array.from(panel.querySelectorAll('.opg-yd'));
+      assertEqual(dashes.length, 4 * (NOW - 2024 + 1), 'un tiret par cellule vide');
+      dashes.forEach(dash => assertTrue(dash.title.length > 20 && dash.getAttribute('tabindex') === '0', `chaque tiret a sa bulle (souris et clavier) : « ${dash.title} »`));
+      assertIncludes(dashes[0].title, 'attribué par année');
+      assertIncludes(dashes[1].title, 'import BO');
+      unloadPage();
+    });
+
+    it('un détail BO partiel : les années détaillées, puis « Non réparti » = ce que le cumul d\'UB Invest garde d\'inexpliqué, puis le total', async function () {
+      await loadColPage({
+        Lignes_OPE: YEAR_LIGNES().concat([ligne(13, 'OPE-PARTIEL', { Bailleur: ['L', 1], Montant_attribue: 60000, totalCPConsomme: 20000, Consomme_AE: 25000, Date_ouverture_OPE: UTC(2025, 1, 10) })]),
+        Depenses_OPE: YEAR_DEPENSES().concat([{ id: 9, Exercice: 2025, Code_operation: 'OPE-PARTIEL', Nature_depense: 'M10', CP_consomme: 5000, AE_consomme: 8000, Fournisseur: 'ACME', Date_creation: UTC(2025, 5, 1) }])
+      });
+      click(pcOf('OPE-PARTIEL'));
+      const rows = rowsOf('OPE-PARTIEL');
+      assertDeepEqual(rows[0], ['2025', '—', '5 000 €', '8 000 €', '—']);
+      assertDeepEqual(rows.filter(row => row[0] === 'Non réparti')[0], ['Non réparti', '60 000 €', '15 000 €', '17 000 €', '—']);
+      assertDeepEqual(rows[rows.length - 1], ['Total', '60 000 €', '20 000 €', '25 000 €', '35 000 €']);
+      assertIncludes(colRow('OPE-PARTIEL').querySelector('.opg-yl').title, 'aucune année n\'explique');
+      unloadPage();
+    });
+
+    it('règle générale : sur toutes les lignes de la page, chaque tiret du tableau a une bulle et la ligne Total est celle d\'UB Invest (le % de la ligne en découle)', async function () {
+      await loadYears();
+      const codes = ['OPE-FARE', 'OPE-SAT', 'OPE-DEUX', 'OPE-REV', 'OPE-DEPASSE', 'OPE-2025-0477', 'OPE-SANSDETAIL'];
+      for (const code of codes) {
+        if (!colRow(code)) continue;
+        const button = pcOf(code);
+        if (!button.matches('button')) continue;
+        click(button);
+        const panel = colRow(code).querySelector('.opg-pn');
+        assertTrue(!!panel, `${code} : tableau ouvert`);
+        panel.querySelectorAll('.opg-yd').forEach(dash => assertTrue(dash.title.trim().length > 0, `${code} : un tiret sans bulle`));
+        const ligneRow = window.CoreState.getTable('Lignes_OPE').find(item => item.N_OPE === code);
+        const total = panelRows(panel).pop();
+        assertTrue(total[0].startsWith('Total'), 'dernière ligne : Total');
+        assertEqual(total[2], window.DashboardLogic.eur(Number(ligneRow.totalCPConsomme) || 0).replace(/[  ]/g, ' '), `${code} : le total CP est le cumul d'UB Invest`);
+        click(button);
+      }
+      unloadPage();
+    });
+
+    it('rien n\'est écrit en ouvrant le tableau par année, et le tableau tient dans la carte à 1 100 px sans défilement de côté', async function () {
+      await atWidth1100(async () => {
+        await loadYears();
+        window.__TEST_CALLS__.length = 0;
+        click(pcOf('OPE-SANSDETAIL'));
+        assertEqual(window.__TEST_CALLS__.length, 0, 'lecture seule');
+        const panel = colRow('OPE-SANSDETAIL').querySelector('.opg-pn'), card = root().querySelector('.opg-card');
+        const box = panel.getBoundingClientRect(), outer = card.getBoundingClientRect();
+        assertTrue(box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5, 'dans la carte');
+        assertTrue(panel.scrollWidth <= panel.clientWidth + 1, 'sans défilement de côté');
+        assertTrue(Array.from(panel.querySelectorAll('td, th')).every(cell => cell.scrollWidth <= cell.clientWidth + 1), 'aucune cellule coupée');
+        unloadPage();
+      });
     });
   });
 })();

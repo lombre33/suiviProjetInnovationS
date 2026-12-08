@@ -185,5 +185,62 @@
     return counts;
   }
 
-  global.OpeTypesLogic = { TYPES, compute, countsOf, guessFor, instanceStart, familiesOf, usesOf };
+  // ---------------------------------------------------------------------------------------------------------------------------------------------------
+  // Montants par année d'une ligne OPE (demande d'Antoine, 08/12/2026 : au clic sur le consommé, un tableau CP / AE / dispo PAR ANNÉE depuis l'ouverture de la ligne, puis un total).
+  // Deux sources, jamais mélangées ni inventées :
+  //  - le DÉTAIL DE L'IMPORT BO (`Depenses_OPE`, une ligne par objet de gestion, `Exercice`, `CP_consomme`, `AE_consomme`, rattachée par `Code_operation` = N° OPE) : seule source qui date le consommé ;
+  //  - l'IMPORT UB INVEST (`Lignes_OPE`) : `Montant_attribue`, `Attribue_2022…2026` (l'attribué par année), et les CUMULS `totalCPConsomme` / `Consomme_AE` (pas de date).
+  // Une cellule sans donnée vaut `null` et porte `why` (la bulle) : jamais de 0 € à la place d'une donnée absente. Ce que les années n'expliquent pas est dans la ligne `rest` (« Non réparti ») :
+  // cumul UB Invest moins détail BO, attribué non détaillé par année. Le TOTAL est celui d'UB Invest (le même que le « % consommé » de la ligne) ; son disponible = attribué − AE, jamais négatif.
+  // Le disponible d'une année = attribué de l'année − AE de l'année, seulement si les deux sont connus (négatif = orange : `over`).
+  // Les années : de l'ouverture de l'OPE (ou de la première année où une donnée existe) jusqu'à aujourd'hui (ou la dernière année de donnée).
+  const ATTRIBUE_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'import UB Invest écrit une colonne Attribue_AAAA
+  const eurText = value => `${Math.round(value).toLocaleString('fr-FR')} €`;
+  function yearsOf({ ligne = {}, created = '', depenses = [], thisYear = new Date().getFullYear() } = {}) {
+    const code = text(ligne.N_OPE), key = code ? opeKeyOf(code) : '';
+    const att = num(ligne.Montant_attribue), cp = num(ligne.totalCPConsomme), ae = num(ligne.Consomme_AE);
+    const detail = new Map();
+    let detailed = 0;
+    (depenses || []).forEach(item => {
+      if (!key || opeKeyOf(item.Code_operation) !== key) return;
+      const year = Math.trunc(Number(item.Exercice));
+      if (!Number.isFinite(year) || year < 1990 || year > 2100) return;
+      const entry = detail.get(year) || { cp: 0, ae: 0 };
+      entry.cp += num(item.CP_consomme); entry.ae += num(item.AE_consomme); detail.set(year, entry); detailed += 1;
+    });
+    const attByYear = new Map(ATTRIBUE_YEARS.map(year => [year, num(ligne[`Attribue_${year}`])]));
+    const breakdown = ATTRIBUE_YEARS.some(year => attByYear.get(year) > 0);
+    const opened = Number(text(created).slice(0, 4)) || 0;
+    const known = Array.from(detail.keys()).concat(breakdown ? ATTRIBUE_YEARS.filter(year => attByYear.get(year) > 0) : []);
+    const first = Math.min(...[opened || thisYear].concat(known));
+    const last = Math.max(thisYear, ...known, opened || 0);
+    const years = [];
+    for (let year = first; year <= last && years.length < 40; year += 1) years.push(year);
+    const sum = (list, pick) => list.reduce((total, item) => total + pick(item), 0);
+    const restAtt = breakdown ? Math.max(0, att - sum(ATTRIBUE_YEARS, year => attByYear.get(year))) : att;
+    const restCP = Math.max(0, cp - sum(Array.from(detail.values()), item => item.cp)), restAE = Math.max(0, ae - sum(Array.from(detail.values()), item => item.ae));
+    // « Non réparti » n'est une ligne que s'il dit autre chose que le total (aucune année expliquée : seul le total existe, il n'est pas dit deux fois).
+    const hasRest = (restAtt > 0 || restCP > 0 || restAE > 0) && !(restAtt === att && restCP === cp && restAE === ae);
+    const where = hasRest ? 'la ligne « Non réparti »' : 'le total';
+    const cell = (value, why) => (value == null ? { value: null, why } : { value, why: '' });
+    const noAtt = att > 0 ? `UB Invest ne détaille pas l'attribué par année pour cette OPE : il n'est que dans ${where}.` : 'Aucun montant attribué sur cette OPE.';
+    const rows = years.map(year => {
+      const inside = ATTRIBUE_YEARS.includes(year);
+      const attCell = breakdown ? (inside ? cell(attByYear.get(year), '') : cell(null, 'UB Invest ne donne l\'attribué par année que de 2022 à 2026.')) : cell(null, noAtt);
+      const spent = detail.get(year);
+      const none = detailed ? `Aucune dépense détaillée en ${year} dans l'import BO pour cette OPE.` : `Aucune dépense détaillée importée (import BO) pour cette OPE : UB Invest ne donne que le cumul, dans ${where}.`;
+      const cpCell = spent ? cell(spent.cp, '') : cell(null, none), aeCell = spent ? cell(spent.ae, '') : cell(null, none);
+      let dispo = cell(null, attCell.value == null ? 'Pas d\'attribué pour cette année : pas de disponible.' : 'Pas de consommé AE daté pour cette année : pas de disponible.');
+      if (attCell.value != null && aeCell.value != null) dispo = { value: attCell.value - aeCell.value, why: '', over: aeCell.value > attCell.value };
+      return { year, att: attCell, cp: cpCell, ae: aeCell, dispo };
+    });
+    const rest = hasRest
+      ? { att: cell(restAtt, ''), cp: cell(restCP, ''), ae: cell(restAE, ''), dispo: cell(null, 'Le disponible se calcule année par année.'),
+          why: 'Montants d\'UB Invest qu\'aucune année n\'explique : le cumul consommé n\'est pas daté (seul l\'import BO le détaille), l\'attribué n\'est pas détaillé par année.' }
+      : null;
+    return { rows, rest, hasDetail: detailed > 0, breakdown, total: { att, cp, ae, dispo: Math.max(0, att - ae), overBy: Math.max(0, cp - att) } };
+  }
+  const opeKeyOf = value => (global.DashboardLogic ? global.DashboardLogic.opeKey(value) : text(value).replace(/\s+/g, '').toUpperCase());
+
+  global.OpeTypesLogic = { TYPES, compute, countsOf, guessFor, instanceStart, familiesOf, usesOf, yearsOf, ATTRIBUE_YEARS };
 }(window));
