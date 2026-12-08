@@ -1775,6 +1775,9 @@ infobulle au survol, reprise de la demande au démarrage : `openRequestedView`, 
 - **Garde-fous** : `tests/suite-new-tab-balayage.js` (registre, clics sur chaque onglet inscrit et chaque entrée du sous-header, démarrage du
   nouvel onglet, balayage du code : tout `role="tab"`, classe `…-tab`, `data-…-tab` / `data-…-view` doit être inscrit) et le **parcours**
   (kind `nouvel-onglet` : onglets réellement affichés, Ctrl+clic, puis une entrée de chaque sorte suivie jusqu'au nouvel onglet).
+  Le mesureur du parcours (`__navState`, `__waitSettled` de `tests/parcours/audit-dom.js`) ne compte que la page affichée, l'onglet de la barre et les entrées AFFICHÉES, et attend la fin du
+  pré-rendu des pages cachées (`staleViews`, `scheduleIdleRenders` de `js/app.js`) : sans cela, le Dashboard caché qui se redessine 24 à 93 ms après un Ctrl+clic passait pour une navigation
+  (échec intermittent du 08/12/2026, 2 parcours complets sur 5 ; jamais sur une page seule). Tests : `tests/suite-parcours-mesure-nouvel-onglet.js`.
 
 - **Pourquoi pas un lien vers le widget** : il tourne dans une iframe de Grist ; son adresse seule (github.io) n'a plus l'API Grist.
   Le nouvel onglet est la **page Grist qui affiche le widget**.

@@ -11,7 +11,7 @@
  *      une entrée de chaque sorte est suivie jusqu'au NOUVEL onglet, qui doit afficher la même page et le même onglet (kind « nouvel-onglet ») ;
  *   4. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
  *
- * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--verbose]
+ * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--cpu=6] [--verbose]
  * Code de sortie 1 s'il reste un problème. Playwright est résolu comme dans tests/run-headless.js. Polices : comme la CI, lancer avec
  * FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf pour reproduire ses largeurs.
  */
@@ -29,6 +29,7 @@ const WIDTH = Number(arg('width', 1100));
 const CLICKS = Number(arg('clicks', 40));
 const PROFILES = arg('profile', 'realiste,hostile,vide,sans-notifications').split(',');
 const ONLY = arg('page', '');
+const CPU = Number(arg('cpu', 1));   // --cpu=6 : processeur 6 fois plus lent (reproduit une machine chargée : les lectures asynchrones finissent PENDANT les mesures)
 const VERBOSE = process.argv.includes('--verbose');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -87,6 +88,7 @@ async function main() {
     await context.addInitScript(auditSource);
     const page = await context.newPage();
     page.setDefaultTimeout(4000);
+    if (CPU > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU });
     let step = 'chargement';
     page.on('pageerror', err => note(profile, step.page || '(démarrage)', step.label || step, { kind: 'exception', where: 'page', detail: String(err.message).slice(0, 200) }));
     page.on('console', msg => { if (msg.type() === 'error' && !/Failed to load resource|net::ERR/.test(msg.text())) note(profile, step.page || '(démarrage)', step.label || step, { kind: 'console.error', where: 'console', detail: msg.text().slice(0, 200) }); });
@@ -155,6 +157,7 @@ async function main() {
     const newTabSweep = async pageName => {
       step = { page: pageName, label: 'Ctrl+clic sur les entrées de navigation' };
       await armNewTab();
+      await page.evaluate(() => window.__waitSettled(300, 15000));                                                 // la page finit de lire, les pages cachées finissent d'être pré-rendues : AVANT qu'on mesure
       const controls = await page.evaluate(() => window.__navControls());
       const seen = new Set(); let tested = 0, middleDone = false;
       for (const control of controls) {
@@ -163,7 +166,9 @@ async function main() {
         if (seen.has(key) || tested >= 60) continue;
         seen.add(key); tested++;
         step = { page: pageName, label: 'Ctrl+clic sur ' + control.label };
+        await page.evaluate(() => window.__waitSettled(120, 5000));
         const before = await page.evaluate(() => window.__navState());
+        const t0 = await page.evaluate(() => performance.now());
         await resetRequests();
         const gesture = !middleDone && !control.global ? { button: 'middle' } : { modifiers: ['Control'] };
         if (gesture.button) middleDone = true;
@@ -177,7 +182,12 @@ async function main() {
         const how = gesture.button ? 'clic molette' : 'Ctrl+clic';
         const fail = detail => note(profile, pageName, step.label, { kind: 'nouvel-onglet', where: control.label.replace(/ « .*$/, ''), sample: control.label, detail });
         if (after.opened !== 1) fail(`${how} : ${after.opened} nouvel onglet ouvert au lieu d'un`);
-        else if (after.state !== before) fail(`${how} a changé la page ou l'onglet de CET onglet (il ne doit rien changer ici)`);
+        else if (after.state !== before) {
+          const a = JSON.parse(before), b = JSON.parse(after.state);
+          const diff = a.view !== b.view ? `page ${a.view} → ${b.view}` : a.nav !== b.nav ? `onglet de la barre ${a.nav} → ${b.nav}` : b.marks.filter(m => !a.marks.includes(m)).concat(a.marks.filter(m => !b.marks.includes(m)).map(m => 'avant : ' + m)).slice(0, 4).join(' ; ');
+          const log = await page.evaluate(since => window.__mutSince(since).slice(0, 6).map(entry => `${Math.round(entry.t - since)} ms ${entry.kind} ${entry.where} ${entry.detail}`), t0).catch(() => []);
+          fail(`${how} a changé la page ou l'onglet de CET onglet (il ne doit rien changer ici) : ${diff} — journal : ${log.join(' | ')}`);
+        }
         else if (JSON.stringify(after.requests) !== JSON.stringify([control.target])) fail(`${how} : la demande déposée est ${JSON.stringify(after.requests)} au lieu de ${JSON.stringify(control.target)}`);
       }
       if (controls.some(control => control.global)) globalBarTested = true;
