@@ -741,7 +741,7 @@
     if (!root) return;
     const m = state.model;
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
-    if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)}</p>`; return; }
+    if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)} <button type="button" class="cg-reset" data-cg-retry>Réessayer</button></p>`; return; }
     dupWarm(); // doublons de Projets : lecture en arrière-plan, la page se redessine quand ils changent
     if (state.view === 'structure') { root.innerHTML = `${topHtml()}${structureHtml()}${dupRecent()}`; drawStructureTable(); return; }
     if (!m) { root.innerHTML = `${topHtml()}<p class="cg-state">Contrôle indisponible.</p>`; return; }
@@ -829,7 +829,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-cg-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-back],[data-cg-view],[data-cg-fin],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; state.aOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-abtn')) { state.aOpen = !state.aOpen; redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }
@@ -854,6 +854,7 @@
     else if (target.hasAttribute('data-cg-ub-close')) setUbOpen(false, true);
     else if (target.hasAttribute('data-cg-back')) back();
     else if (target.hasAttribute('data-cg-fin')) { if (global.DashboardPage) { global.DashboardPage.setBailleurs(target.getAttribute('data-cg-fin')); refresh(); } }
+    else if (target.hasAttribute('data-cg-retry')) load(); // « Lecture impossible » : relire (zéro impasse)
     else if (target.hasAttribute('data-cg-reset')) { state.filter.clear(); state.search = ''; state.pgShut.clear(); render(); }
     else if (target.hasAttribute('data-cg-ope-open')) { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.getAttribute('data-cg-ope-open')), () => refresh()); }
     else if (target.hasAttribute('data-cg-project')) {
