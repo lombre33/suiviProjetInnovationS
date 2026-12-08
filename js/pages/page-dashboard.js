@@ -601,7 +601,7 @@
   function reconPillHtml() {
     if (!recon) return '';
     const open = !!state.reconOpen, same = Math.abs(recon.gap) <= 0.5;
-    return `<button type="button" class="db-rc-pill${same ? ' is-same' : ''}" data-db-recon aria-expanded="${open}" aria-controls="db-recon" title="${esc(same ? 'Le total attribué est celui d\'UB Invest (même financeur, toutes années).' : `Le total attribué du Dashboard n'est pas celui d'UB Invest : cliquer pour voir pourquoi, à l'euro près.${model && Math.abs(model.kpi.att - recon.dashboard) > 0.5 ? ' Écart calculé sur toutes les années, pas sur celles cochées.' : ''}`)}">UB Invest ${same ? '✓' : esc(signedEur(recon.gap))}<svg class="db-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>`;
+    return `<button type="button" class="db-rc-pill${same ? ' is-same' : ''}" data-db-recon aria-expanded="${open}" aria-controls="db-recon" title="${esc(same ? 'Le total attribué est celui d\'UB Invest sur le même périmètre (années, financeur et filtres choisis).' : 'Le total attribué du Dashboard n\'est pas celui d\'UB Invest sur le même périmètre (années, financeur et filtres choisis) : cliquer pour voir pourquoi, à l\'euro près.')}">UB Invest ${same ? '✓' : esc(signedEur(recon.gap))}<svg class="db-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>`;
   }
   // Une cause cite ses projets : jusqu'à 2, en boutons sur la ligne ; au-delà, JAMAIS une liste en texte à la suite (Antoine, 08/12/2026 : « le pâté sur la ligne Sans N° OPE », une cinquantaine de projets) :
   // la ligne dit « N projets » et dessous une ligne par projet (acronyme cliquable, montant saisi, bouton), du plus gros montant au plus petit, les 5 premières visibles puis « Voir les N autres ».
@@ -639,10 +639,19 @@
     const fixable = reading.skipped.some(item => item.why === 'lot' || item.why === 'retire');
     const skippedN = reading.skipped.reduce((sum, item) => sum + item.n, 0);
     const why = reading.skipped.map(item => `${item.n} ${item.label}`).join(' · ');
-    const scope = RECON_PERIMETER[recon.perimeter], onlyOne = recon.perimeter !== 'both' && Math.abs(recon.ubAll - recon.ub) > 0.005;
+    const years = recon.scope.years.map(year => L.yearLabel(year)).join(', ');
+    // Les lignes « hors filtres » (Antoine, 08/12/2026 : « un chiffre hors filtre est étiqueté, jamais mis à la place ») : du total d'UB Invest (celui qu'UB Invest affiche) au chiffre du PÉRIMÈTRE, chaque filtre fait sortir son montant
+    // sur sa ligne numérotée, avec le bouton qui le remet dans le périmètre. Une ligne à 0 n'est pas affichée.
+    const out = recon.outside, lines = [];
+    if (Math.abs(out.autres) > 0.5) lines.push(['①', 'Autres financeurs', out.autres, '<button type="button" class="db-rc-act" data-db-fin-both>Compter les deux</button>']);
+    if (Math.abs(out.annees) > 0.5) lines.push(['②', 'Années non cochées', out.annees, '<button type="button" class="db-rc-act" data-db-years-all>Cocher toutes les années</button>']);
+    if (Math.abs(out.liste) > 0.5) lines.push(['③', `Hors des filtres de liste (${out.listeN} OPE)`, out.liste, '<button type="button" class="db-rc-act" data-db-list-reset>Retirer les filtres</button>']);
+    const outside = lines.length ? `<table class="db-rc-out" aria-label="UB Invest : ce qui est hors filtres"><tbody><tr><td>Total d'UB Invest <span class="db-rc-muted">· tous financeurs, toutes années</span></td><td class="db-rc-r"><b>${esc(L.eurExact(recon.ubExport))}</b></td><td></td></tr>`
+      + lines.map(([n, label, amount, button]) => `<tr class="db-rc-offs"><td><span class="db-rc-n" aria-hidden="true">${n}</span> ${esc(label)} <span class="db-rc-muted">· hors filtres</span></td><td class="db-rc-r">−${esc(L.eurExact(amount))}</td><td class="db-rc-r">${button}</td></tr>`).join('')
+      + `<tr class="db-rc-ubsum"><td>UB Invest dans ce périmètre</td><td class="db-rc-r"><b>${esc(L.eurExact(recon.ub))}</b></td><td></td></tr></tbody></table>` : '';
     return `<ul class="db-rc-src"><li><span>Export UB Invest${reading.date ? ` du <b>${esc(dateFr(reading.date))}</b>` : ''}</span><span class="db-rc-muted">· ${reading.total} lignes reçues, ${reading.read} comptées${skippedN ? ` · non comptées : ${esc(why)}` : ''}</span>`
       + `${fixable ? ' <button type="button" class="db-rc-act" data-db-import-open>Ouvrir l\'import</button>' : ''}</li>`
-      + `<li><span>Financeur compté : <b>${esc(scope)}</b></span>${onlyOne ? `<span class="db-rc-muted">· autres financeurs : <b>+${esc(L.eurExact(recon.ubAll - recon.ub))}</b>, soit <b>${esc(L.eurExact(recon.ubAll))}</b> : le total que donne UB Invest</span>` : ''}</li></ul>`;
+      + `<li><span>Périmètre : <b>${esc(RECON_PERIMETER[recon.perimeter])}</b></span><span class="db-rc-muted">· années ${esc(years)} · ${recon.scope.listFiltered ? 'filtres de liste actifs' : 'tous les projets'}</span></li></ul>${outside}`;
   }
   // Le nombre d'une cause dit son unité (relecture indépendante, 08/12/2026 : « OPE 1 » puis « 50 projets » dessous, deux unités pour le même fait) : des OPE, sauf pour un montant saisi dans Projets, qui compte les projets.
   function reconCountText(cause) {
@@ -656,11 +665,10 @@
       return `<tr class="db-rc-cause${open ? ' is-open' : ''}" data-db-recon-cause="${esc(cause.kind)}" tabindex="0" aria-expanded="${open}" title="${esc(hint)}"><td><span class="db-rc-tw" aria-hidden="true">${open ? '▾' : '▸'}</span>${esc(label)}</td><td class="db-rc-r">${esc(reconCountText(cause))}</td><td class="db-rc-r"><b>${esc(signedEur(cause.amount))}</b></td><td></td></tr>${open ? cause.items.map(item => reconItemHtml(cause.kind, item)).join('') : ''}`;
     }).join('');
     const same = Math.abs(recon.gap) <= 0.5;
-    return `<div class="db-rc" id="db-recon" role="region" aria-label="Rapprochement avec UB Invest"><div class="db-rc-top"><h3>Rapprochement avec UB Invest</h3><span class="db-rc-scope">${esc(RECON_PERIMETER[recon.perimeter])} · toutes années, sans filtre de liste</span>`
+    return `<div class="db-rc" id="db-recon" role="region" aria-label="Rapprochement avec UB Invest"><div class="db-rc-top"><h3>Rapprochement avec UB Invest</h3><span class="db-rc-scope">Le périmètre du total affiché : ${esc(RECON_PERIMETER[recon.perimeter])}, mêmes années, mêmes filtres</span>`
       + `${global.HelpTooltip ? HelpTooltip.markup('Dashboard', 'Rapprochement', 'Le Dashboard additionne la ligne OPE de chaque projet (ou le montant saisi dans Projets quand il n\'y a pas de ligne chiffrée). UB Invest additionne les lignes de l\'export du même financeur. Chaque ligne du tableau est une cause ; leur somme fait exactement l\'écart.') : ''}</div>`
-      + `<div class="db-rc-eq"><div><small>Dashboard</small><b>${esc(L.eurExact(recon.dashboard))}</b></div><span aria-hidden="true">−</span><div><small>UB Invest</small><b>${esc(L.eurExact(recon.ub))}</b></div><span aria-hidden="true">=</span><div class="${same ? '' : 'is-gap'}"><small>Écart</small><b>${esc(same ? '0 €' : signedEur(recon.gap))}</b></div></div>`
+      + `<div class="db-rc-eq"><div><small>Dashboard · total attribué affiché</small><b>${esc(L.eurExact(recon.dashboard))}</b></div><span aria-hidden="true">−</span><div><small>UB Invest · même périmètre</small><b>${esc(L.eurExact(recon.ub))}</b></div><span aria-hidden="true">=</span><div class="${same ? '' : 'is-gap'}"><small>Écart</small><b>${esc(same ? '0 €' : signedEur(recon.gap))}</b></div></div>`
       + reconSourceHtml()
-      + (model && Math.abs(model.kpi.att - recon.dashboard) > 0.5 ? `<p class="db-rc-note">Le total affiché au-dessus (${esc(L.eur(model.kpi.att))}) ne compte que les années et filtres choisis ; ce rapprochement les compte toutes, comme UB Invest.</p>` : '')
       + (rows ? `<table class="db-rc-t"><thead><tr><th>Cause</th><th class="db-rc-r">Nombre</th><th class="db-rc-r">Montant</th><th></th></tr></thead><tbody>${rows}<tr class="db-rc-sum"><td>Total des causes</td><td></td><td class="db-rc-r">${esc(signedEur(recon.total))}</td><td class="db-rc-r"><span class="db-rc-exact">${recon.exact ? '= l\'écart' : '≠ l\'écart'}</span></td></tr></tbody></table>` : '<p class="db-rc-none">Aucune différence : le total attribué est celui d\'UB Invest.</p>')
       + '</div>';
   }
@@ -810,7 +818,7 @@
     recon = state.financeurs instanceof Map && state.financeurs.size ? L.reconcileAttribue(getDataset(), state.financeurs, state) : null;
     renderBand(model);
     renderCharts(model);
-    alerts = global.AlertsLogic ? global.AlertsLogic.compute(getDataset(), { today: new Date(), horizon: state.alertsHorizon, bailleur: { innovations: state.innovations !== false, idex: !!state.idex } }) : null;
+    alerts = global.AlertsLogic ? global.AlertsLogic.compute(getDataset(), { today: new Date(), horizon: state.alertsHorizon, bailleur: { innovations: state.innovations !== false, idex: !!state.idex }, passes: L.scopeOf(getDataset(), state).passes }) : null;
     control = global.OpeControlLogic ? global.OpeControlLogic.compute(getDataset()) : null;
     const list = $('db-list');
     if (list) list.innerHTML = listHtml(model);
@@ -1119,7 +1127,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-recon-more],[data-db-fin-both],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-recon-more],[data-db-fin-both],[data-db-years-all],[data-db-list-reset],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -1152,6 +1160,12 @@
       toggleSet(state.reconCauses, target.dataset.dbReconCause); render();
     } else if (target.dataset.dbFinBoth !== undefined) {
       if (global.SubNav && typeof global.SubNav.setFinanceur === 'function') global.SubNav.setFinanceur('both'); else setBailleurs('both');   // le sous-header se rallume aussi
+    } else if (target.dataset.dbYearsAll !== undefined) {
+      state.years = model.years.slice(); render(); persist();   // toutes les années proposées, « Sans année » comprise
+    } else if (target.dataset.dbListReset !== undefined) {
+      Object.assign(state, { programmes: [], statuts: [], search: '' });
+      const search = $('db-filter-search'); if (search) search.value = '';
+      render(); persist();
     } else if (target.dataset.dbReconMore !== undefined) {
       toggleSet(state.reconMore, target.dataset.dbReconMore); render();
     } else if (target.dataset.dbYear !== undefined) {

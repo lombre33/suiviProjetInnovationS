@@ -388,6 +388,14 @@
 .db-rc-sub td { padding:6px 8px 6px 24px; background:var(--surface-sunken); font-size:12px; }
 .db-rc-sub .db-acr { font-size:12px; }
 .db-rc-muted { color:var(--text-muted); }
+.db-rc-out { width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; } /* du total d'UB Invest au chiffre du périmètre : une ligne numérotée « hors filtres » par filtre */
+.db-rc-out td { padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:middle; }
+.db-rc-out td:nth-child(2) { width:150px; }
+.db-rc-out td:nth-child(3) { width:190px; }
+.db-rc-out .db-rc-r { text-align:right; white-space:nowrap; }
+.db-rc-out .db-rc-offs td:first-child { padding-left:20px; }
+.db-rc-out .db-rc-ubsum td { border-bottom:0; }
+.db-rc-n { display:inline-block; width:16px; color:var(--text-muted); }
 .db-rc-t .db-rc-proj td { padding:4px 8px 4px 40px; border-bottom:0; background:var(--surface-sunken); font-size:12px; } /* une ligne par projet sous sa cause (jamais une liste en texte) */
 .db-rc-t .db-rc-proj .db-acr { font-size:12px; }
 .db-rc-t .db-rc-more td { padding:4px 8px 8px 40px; background:var(--surface-sunken); }

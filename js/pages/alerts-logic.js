@@ -178,8 +178,7 @@
     // Bailleurs comptés (même choix que la liste du Dashboard) : un projet dont aucune OPE n'est comptée n'alerte pas, un projet mixte n'alerte que
     // sur l'attribué de ses OPE comptées. Sans choix, tout est compté.
     const view = opts.bailleur;
-    const includeIdx = !!(view && view.idex), includeInn = !view || view.innovations !== false || !includeIdx;
-    const counted = view ? (item => (L.bailleurClass(item.bailleur) === 'inn' ? includeInn : includeIdx)) : (() => true);
+    const { counted } = L.financeurScope(view); // la même lecture du filtre Financeur que la liste du Dashboard
     // Réattributions : une ligne de Projets reliée à sa mère n'alerte pas seule ; son attribué s'ajoute à celui de la mère (même OPE, même financement).
     const byId = new Map(dataset.projects.map(project => [project.id, project]));
     const rootOf = project => {
@@ -204,6 +203,7 @@
     let noDate = 0;
     dataset.projects.forEach(project => {
       if (kids.has(project.id)) return;
+      if (opts.passes && !opts.passes(project)) return; // les filtres de liste du Dashboard (programme, statut, recherche) valent aussi pour les alertes : une alerte « hors filtres » n'est ni listée ni comptée
       const keptOpes = project.opes.filter(counted);
       if (!keptOpes.length) return;
       const status = project.statut;

@@ -846,12 +846,13 @@
   // Le financeur du sous-header (js/core/subnav.js ; 08/12/2026 : l'import n'a plus son propre menu « Financeur »). Même classement que le Dashboard : un bailleur vide ou InnovationS = 'inn', tout autre = 'idex'.
   const FIN_NAME = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const finMode = () => (global.DashboardPage && typeof global.DashboardPage.bailleurMode === 'function' ? global.DashboardPage.bailleurMode() : 'both');
-  const finClassOf = name => { const folded = L.normalize(name); return !folded || folded === 'innovations' ? 'inn' : 'idex'; };
+  // Un dossier passe le filtre quand l'un de ses bailleurs est du financeur choisi (un dossier sans bailleur compte comme InnovationS) ; la règle est celle du Dashboard (DashboardLogic.financeurScope : une seule lecture du filtre).
   function finPass(row) {
-    const mode = finMode();
-    if (mode === 'both') return true;
-    const classes = bailleursOfRow(row).map(finClassOf);
-    return (classes.length ? classes : ['inn']).includes(mode);
+    const DL = global.DashboardLogic;
+    if (!DL || !DL.financeurScope) return true;
+    const scope = DL.financeurScope(finMode());
+    const classes = bailleursOfRow(row).map(name => DL.bailleurClass(name));
+    return (classes.length ? classes : ['inn']).some(cls => scope.keeps(cls));
   }
 
   // Menu « Colonnes » (01/12/2026) : un bouton dans la barre (même ligne, pas de place perdue) ; chaque entrée coche une colonne facultative, avec le nombre de projets qui ont une valeur.
