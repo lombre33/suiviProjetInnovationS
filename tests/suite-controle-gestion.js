@@ -610,6 +610,24 @@
       unloadPage();
     });
 
+    it('« Lecture impossible » ne laisse pas dans une impasse : le bouton « Réessayer » relit les données et la page revient (zéro impasse)', async function () {
+      await loadPage();
+      const real = P().loadExpenses;
+      let fail = true;
+      P().loadExpenses = async function () { if (fail) throw new Error('réseau coupé'); return real.apply(this, arguments); };
+      try {
+        await CG().open();
+        assertIncludes(norm(byId('cg-root').textContent), 'Lecture impossible : réseau coupé');
+        const retry = byId('cg-root').querySelector('[role="alert"] [data-cg-retry]');
+        assertTrue(!!retry && /Réessayer/.test(retry.textContent), 'le message porte le bouton qui règle le problème');
+        fail = false;
+        click(retry);
+        await waitFor(() => CG().state.status === 'ready' && !!byId('cg-tbl') && !!byId('cg-tbl').querySelector('tr.cg-prog'), 'la page est revenue');
+        assertEqual(byId('cg-root').querySelector('[role="alert"]'), null);
+      } finally { P().loadExpenses = real; }
+      unloadPage();
+    });
+
     it('sans montant UB Invest dans Lignes_OPE : un message clair, aucun tableau, aucun bouton Anomalies, aucune erreur', async function () {
       await loadPage({ Lignes_OPE: [{ id: 1, N_OPE: 'OPE-A' }] }, { noTable: true });
       assertIncludes(byId('cg-root').textContent, 'Aucun montant UB Invest');
