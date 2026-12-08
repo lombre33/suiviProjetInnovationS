@@ -277,8 +277,7 @@
           assertTrue(top.querySelector('.subnav-tabs').getBoundingClientRect().height === top.querySelector('.cg-seg').getBoundingClientRect().height, 'mêmes hauteurs que les bascules');
           assertEqual(top.querySelector('.subnav-fin').getBoundingClientRect().height, top.querySelector('.cg-seg').getBoundingClientRect().height, 'le financeur a la hauteur des autres bascules');
           assertEqual(top.querySelector('.cg-seg-lbl'), null, 'plus de mots « Vue » / « Financeur » (la place sert aux entrées ; ils restent en nom accessible et au survol)');
-          assertTrue(!!top.querySelector('[aria-label="Vue"]'), 'groupe toujours nommé');
-          assertEqual(top.querySelector('[aria-label="Financeur"]'), null, 'la bascule Financeur n\'est plus dans cette barre (trop juste à 1 100 px avec la police de la CI) : elle est dans la légende du tableau, puis au sous-header');
+          assertTrue(!!top.querySelector('[aria-label="Vue"]') && !!top.querySelector('[aria-label="Financeur"]'), 'groupes toujours nommés');
           click(top.querySelector('[data-cg-view="structure"]'));
           await waitFor(() => !!byId('cg-root').querySelector('[data-cg-view="structure"].is-on'), 'vue Structure');
           assertTrue(byId('cg-root').querySelector('.cg-top').getBoundingClientRect().height <= 70, 'vue Structure : une ligne');
