@@ -243,7 +243,7 @@
   }
   // Les natures dont la masse reste à régler, une entrée par nature (texte du fichier) : { key, nature, lines (lignes concernées, fichier + Grist, comptées une fois), ids (lignes de Grist à mettre à jour
   // tout de suite), added (lignes du fichier pas encore écrites : la masse s'écrit avec elles) }. `blank` : une nature vide compte aussi (la colonne est dans le fichier, ou on lit Grist seul).
-  function masseGaps({ records, existing, masses, blank }) {
+  function masseGaps({ records, existing, masses, blank, completes }) {
     const have = withKeys(existing || []), byKey = new Map(have.map(row => [row._key, row])), gaps = new Map(), counted = new Set();
     const gap = nature => {
       const key = norm(nature);
@@ -251,15 +251,17 @@
       return gaps.get(key);
     };
     const skip = nature => !text(nature) && !blank;
-    withKeys(records || []).forEach(record => {
-      const old = byKey.get(record._key);
+    const done = new Set(Array.from((completes || new Map()).values()).map(row => Number(row.id)));   // lignes de Grist complétées par le fichier : leur nature va être écrite
+    const keyed = (records || []).every(record => record._key) ? records : withKeys(records || []);
+    keyed.forEach(record => {
+      const old = byKey.get(record._key) || (completes && completes.get(record._key));
       if (skip(record.Nature_depense) || masseOfRecord(record, masses, old)) return;
       const item = gap(record.Nature_depense);
       if (!counted.has(record._key)) { counted.add(record._key); item.lines++; }
       if (old) { if (old.id) item.ids.push(Number(old.id)); } else item.added++;
     });
     have.forEach(row => {
-      if (counted.has(row._key) || skip(row.Nature_depense) || masseOfRecord(row, masses)) return;
+      if (counted.has(row._key) || done.has(Number(row.id)) || skip(row.Nature_depense) || masseOfRecord(row, masses)) return;
       const item = gap(row.Nature_depense);
       counted.add(row._key); item.lines++; item.ids.push(Number(row.id));
     });
@@ -282,6 +284,15 @@
     const all = withKeys(heldRows.length ? records.concat(heldRows).sort((x, y) => (x._line || 0) - (y._line || 0)) : records), have = withKeys(existing);
     const file = all.filter(record => !record._held);
     const byKey = new Map(have.map(row => [row._key, row]));
+    // Une ligne de Grist dont la NATURE est vide (lue sans sa colonne « Nature Dépenses ») et qui ne diffère de la ligne du fichier que par elle est la MÊME ligne : le fichier la complète
+    // (modifiée : la nature s'ajoute) au lieu de créer un doublon à côté d'elle et de la laisser « absente ». Une ligne de Grist ne sert qu'une fois.
+    const blankHave = new Map(have.filter(row => !text(row.Nature_depense) && !row._dup).map(row => [row._key, row]));
+    const completes = new Map();
+    file.forEach(record => {
+      if (record._dup || !text(record.Nature_depense) || byKey.has(record._key)) return;
+      const alt = blankHave.get(keyBase(Object.assign({}, record, { Nature_depense: '' })));
+      if (alt) { completes.set(record._key, alt); blankHave.delete(alt._key); }
+    });
     const ops = [], changes = [], seen = new Set(all.filter(record => record._held).map(record => record._key));
     let unchanged = 0;
     // Ce que la relecture montre d'une ligne : sa clé, sa place dans le fichier, ses montants, son N° EJ, la ligne de Grist qu'elle met à jour (pour son commentaire), la ligne qui a la même clé.
@@ -293,7 +304,8 @@
     }, extra);
     file.forEach(record => {
       seen.add(record._key);
-      const old = byKey.get(record._key);
+      const old = byKey.get(record._key) || completes.get(record._key);
+      if (old) seen.add(old._key);
       if (!old) {
         const fields = {};
         FIELDS.forEach(([id]) => { if (id in record) fields[id] = record[id]; });
@@ -324,7 +336,7 @@
     const known = opeKeys || new Set();
     const noOpe = Array.from(new Set(file.map(record => L().opeKey(record.Code_operation)).filter(key => key && known.size && !known.has(key))));
     const sameKey = changes.filter(change => change.shared);
-    const masseGap = masseGaps({ records: file, existing, masses, blank: natureColumn !== false });
+    const masseGap = masseGaps({ records: file, existing, masses, blank: natureColumn !== false, completes });
     return {
       phase1: ops, phase2: [], changes,
       counts: { lignes: file.length, ajoutees: changes.filter(c => c.kind === 'add').length, modifiees: changes.filter(c => c.kind === 'mod').length, inchangees: unchanged, absentes: absent.length, sansOpe: noOpe.length, cles: file.filter(r => r._dup).length, memeCle: sameKey.length },

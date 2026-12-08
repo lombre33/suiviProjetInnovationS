@@ -261,4 +261,41 @@
       assertEqual(D().masseGaps({ records: [record('')], existing: [], blank: false }).length, 0, 'vide sans colonne : un seul avertissement à la place');
     });
   });
+  // ===========================================================================================================
+  describe('Import BO — lignes déjà dans Grist SANS nature : le fichier les complète, jamais un doublon à côté', function () {
+    const FILE = () => F().sheet([line('OPE-001', 'A1', 'FCT'), line('OPE-001', 'B1', 'PRS'), line('OPE-002', 'C1', 'QQQ')]);
+    // Comme si ces lignes avaient été importées sans leur colonne « Nature Dépenses » : tout le reste est identique au fichier.
+    const withoutNature = extras => alreadyImported(FILE(), extras).map(row => Object.assign(row, { Nature_depense: '' }));
+
+    it('module : chaque ligne sans nature qui ne diffère que par elle est MODIFIÉE (nature ajoutée) ; aucune ajoutée, aucune « absente »', function () {
+      const records = D().readFd02(FILE(), window.XlsxReader.excelDateToUnix).records;
+      const plan = D().planDetail({ records, existing: withoutNature(), opeKeys: new Set(['OPE001', 'OPE002']) });
+      assertEqual(plan.counts.ajoutees, 0, 'aucun doublon'); assertEqual(plan.counts.modifiees, 3); assertEqual(plan.counts.absentes, 0, 'aucune ligne de Grist laissée « absente »');
+      assertEqual(plan.phase1.length, 3);
+      plan.phase1.forEach(op => { assertEqual(op.kind, 'update'); assertDeepEqual(Object.keys(op.fields).filter(k => k !== 'Donnees_au'), ['Nature_depense'], 'seule la nature est écrite (et la date des données, comme pour toute modification)'); assertEqual(op.before.Nature_depense, '', 'avant : vide (annulable)'); });
+      plan.changes.forEach(change => assertTrue(change.diffs.some(d => d.id === 'Nature_depense'), 'la relecture montre « Nature Dépenses » en bleu'));
+    });
+
+    it('une ligne de Grist ne sert qu\'une fois, une ligne qui diffère par autre chose que la nature reste une ligne à part', function () {
+      const records = D().readFd02(F().sheet([line('OPE-001', 'A1', 'FCT'), line('OPE-001', 'A1', 'INV'), line('OPE-001', 'Z9', 'FCT')]), window.XlsxReader.excelDateToUnix).records;
+      const existing = alreadyImported(F().sheet([line('OPE-001', 'A1', 'FCT')]), {}).map(row => Object.assign(row, { Nature_depense: '' }));
+      const plan = D().planDetail({ records, existing, opeKeys: new Set(['OPE001']) });
+      assertEqual(plan.counts.modifiees, 1, 'la ligne sans nature complétée par UNE seule ligne du fichier');
+      assertEqual(plan.counts.ajoutees, 2, 'les autres sont de vraies lignes nouvelles');
+    });
+
+    it('page : réimporter le fichier complète les lignes (écrites en bleu), aucun doublon, les commentaires restent, puis le Dashboard classe tout', async function () {
+      await open(withoutNature({ A1: { Commentaire: 'à suivre' } }));
+      assertIncludes(norm(box().querySelector('.ih-fd-masses').textContent), 'À régler 3', 'avant : rien n\'est classé');
+      await pick(FILE());
+      assertEqual(rowsOf().length, 3); rowsOf().forEach(row => assertTrue(row.classList.contains('is-mod'), 'ligne modifiée (bleu)'));
+      assertIncludes(norm(box().querySelector('.ih-fd-counts').textContent), '+0 nouvelle'); assertIncludes(norm(box().querySelector('.ih-fd-counts').textContent), '3 modifiées');
+      assertEqual(box().querySelectorAll('.ih-fd-gaps tbody tr').length, 1, 'seule « QQQ » reste à régler (les lignes sans nature ne sont pas comptées deux fois)');
+      await writeAll();
+      const rows = await rowsGrist();
+      assertEqual(rows.length, 3, 'aucun doublon'); assertDeepEqual(rows.map(r => r.Nature_depense).sort(), ['FCT', 'PRS', 'QQQ']);
+      assertEqual(rows.find(r => r.Num_EJ === 'A1').Commentaire, 'à suivre', 'le commentaire est resté sur sa ligne');
+      assertDeepEqual(dashboardMasses(rows.map(r => Object.assign({}, r, { Exercice: 2026, Code_operation: 'OPE-001' }))), ['', 'M10_Fonctionnement', 'M30_Personnel']);
+    });
+  });
 })();
