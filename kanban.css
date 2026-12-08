@@ -63,8 +63,8 @@
 
 /* Colonne « À classer » (08/12/2026) : tout projet que les cinq autres colonnes n'accueillent pas (statut en erreur, vide, masqué ou inconnu), avec sa raison. Première colonne,
    à gauche, comme un backlog ; jamais masquable (sinon les projets disparaîtraient de nouveau), absente quand elle est vide. Orange = un souci, rien d'autre.
-   Avec elle la grille passe à 3 colonnes par rangée dès 769 px (elle ouvre la 1re rangée, à gauche) : six colonnes de 220 px ne tiennent pas dans la largeur du widget et des
-   cartes plus étroites feraient grandir leur hauteur. Sans elle, les cinq colonnes restent sur une rangée. */
+   Avec elle la grille passe à six colonnes côte à côte (Antoine, 08/12 : jamais les unes sous les autres) : 190 px au plus étroit ; plus étroit que 1210 px,
+   le tableau défile vers la droite. Sans elle, les cinq colonnes gardent leur grille. */
 .kanban-lane-info { display:flex; flex-direction:column; gap:8px; padding:10px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
 .kanban-causes, .kanban-lane-actions { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
 .kanban-lane-actions { gap:6px; }
@@ -73,9 +73,15 @@
 .kanban-lane-btn:hover { border-color:var(--accent); }
 .kanban-lane-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .kanban-column .programme-badge { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:21px; vertical-align:top; }
-@media (min-width:769px) { .kanban-board.has-lane { grid-template-columns:repeat(3, minmax(220px, 1fr)); } }
+@media (min-width:769px) { .kanban-board.has-lane { grid-template-columns:repeat(6, minmax(190px, 1fr)); } }
+/* Six colonnes : la page (filtres et tableau) déborde du cadre de 1280 px, centrée, jusqu'à 1640 px ou la largeur de l'écran moins 64 px, pour que les colonnes restent lisibles. */
+/* Colonnes étroites : en-tête resserré, le titre passe à la ligne plutôt que d'être coupé. */
+.kanban-board.has-lane .kanban-column-header { padding:12px 10px; gap:4px; }
+.kanban-board.has-lane .kanban-column-header h3 { white-space:normal; overflow-wrap:anywhere; line-height:1.25; }
+.kanban-board.has-lane .kanban-column-actions { gap:2px; }
+#view-projects.kanban-wide { --kanban-wide:max(100%, min(100vw - 64px, 1640px)); width:var(--kanban-wide); margin-left:calc(50% - var(--kanban-wide) / 2); }
 /* La raison prend la place de la ligne « Statut macro » : la carte ne grandit pas ; le texte long se lit dans l'infobulle. */
-.project-substatus.is-unclassified { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--warning); font-weight:600; }
+.project-substatus.is-unclassified { color:var(--warning); font-weight:600; } /* la raison est l'information : elle passe à la ligne, jamais coupée */
 
 /* Fenêtre « Formule Statut_Macro » */
 .cp-macro-formula-modal .cp-box { width:min(100%, 600px); max-height:min(92vh, 520px); }

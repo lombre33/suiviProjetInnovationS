@@ -176,6 +176,15 @@
   });
 
   describe('Kanban — la colonne « À classer »', function () {
+    // Le gabarit de test n'a que `#projects-kanban` : on lui donne, le temps d'un test, son cadre `#view-projects` (la vraie page l'a) pour vérifier la classe de largeur ;
+    // le cadre est retiré ensuite (d'autres suites lisent `#view-projects` et ne doivent pas le trouver).
+    async function withView(run) {
+      const board = document.getElementById('projects-kanban');
+      const view = document.createElement('div'); view.id = 'view-projects';
+      board.parentNode.insertBefore(view, board); view.appendChild(board);
+      try { await run(view); } finally { if (view.parentNode) { view.parentNode.insertBefore(board, view); view.remove(); } }
+    }
+
     async function withLane(edit) {
       window.__mockDropTable('Notifications');
       return loadState(t => {
@@ -200,13 +209,29 @@
       assertTrue(board.firstElementChild === section, 'la première colonne du tableau, à gauche des cinq autres (comme un backlog)');
       assertEqual(board.querySelectorAll(':scope > .kanban-column').length, 6, 'six colonnes : « À classer » et les cinq autres');
       assertTrue(Array.from(board.children).slice(1).every(el => el.classList.contains('kanban-column') && !el.classList.contains('kanban-lane')), 'les cinq autres suivent, dans leur ordre');
-      assertTrue(board.classList.contains('has-lane'), 'le tableau le sait (grille de 3 colonnes par rangée, « À classer » en tête)');
+      assertTrue(board.classList.contains('has-lane'), 'le tableau le sait (grille de six colonnes côte à côte, « À classer » en tête)');
       assertTrue(section.querySelector('.kanban-lane-info') !== null && section.querySelector('.kanban-lane-info').compareDocumentPosition(section.querySelector('.kanban-cards')) & Node.DOCUMENT_POSITION_FOLLOWING, 'causes et boutons entre le titre et les cartes');
       assertEqual(section.querySelector('.kanban-count').textContent, String(laneCards().length), 'compteur = nombre de cartes');
       const chips = Array.from(section.querySelectorAll('.kanban-cause')).map(el => el.textContent);
       assertTrue(chips.length >= 3, 'une puce par cause : ' + chips.join(' | '));
       assertEqual(chips.reduce((sum, text) => sum + Number(text.match(/^\d+/)[0]), 0), laneCards().length, 'les chiffres des puces font le total');
       chips.forEach(text => assertTrue(text.replace(/^\d+\s*/, '').split(/\s+/).length <= 3, `puce de 3 mots au plus : « ${text} »`));
+    });
+
+    it('six colonnes côte à côte : la page prend la largeur de l\'écran (kanban-wide) tant que « À classer » existe, puis la rend', async function () {
+      await withView(async view => {
+        await withLane();
+        assertTrue(view.classList.contains('kanban-wide'), 'la page s\'élargit pour six colonnes lisibles');
+        await loadState(t => t.Projets.forEach(p => { if (p.Acronyme === 'INCONNUX') p.Statut_Macro = 'En cours'; }));
+        assertFalse(view.classList.contains('kanban-wide'), 'plus de colonne « À classer » : la page retrouve sa largeur');
+      });
+    });
+
+    it('colonnes étroites : une pastille de programme coupée par « … » porte toujours son nom complet en infobulle (toutes les colonnes)', async function () {
+      await withLane();
+      const badges = Array.from(document.querySelectorAll('#projects-kanban .programme-badge'));
+      assertTrue(badges.length > 5, 'il y a des pastilles de programme à vérifier');
+      badges.forEach(badge => assertIncludes(badge.title, badge.textContent.trim(), 'infobulle = nom complet : ' + badge.textContent));
     });
 
     it('reste la première colonne même quand d\'autres colonnes sont masquées ; la grille retrouve ses cinq colonnes quand elle disparaît', async function () {
