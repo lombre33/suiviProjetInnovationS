@@ -264,17 +264,18 @@ async function main() {
       const shown = await page.evaluate(sel => { const el = document.querySelector(sel); return !!el && !el.classList.contains('hidden') && el.getClientRects().length > 0; }, target.root);
       if (!shown) { note(profile, target.name, 'ouverture', { kind: 'ouverture', where: target.name, detail: `${target.root} n'est pas affichée après l'ouverture` }); continue; }
       await audit('à l\'ouverture', target.name);
-      // Invariant (08/12/2026, demande d'Antoine : « au début à gauche comme un backlog ») : la colonne « À classer », quand elle existe, est la première du Kanban à l'écran :
-      // la plus à gauche de la première rangée, aucune autre colonne ne commence avant elle.
+      // Invariant (08/12/2026, demandes d'Antoine : « au début à gauche comme un backlog », puis « pourquoi des colonnes les unes sous les autres et pas à droite ? ») : le Kanban est
+      // UNE rangée de colonnes côte à côte, et « À classer », quand elle existe, en est la première, la plus à gauche.
       if (target.root === '#view-projects') {
         const geometry = await page.evaluate(() => {
           const lane = document.querySelector('#projects-kanban .kanban-lane');
-          if (!lane) return null;
           const rects = Array.from(document.querySelectorAll('#projects-kanban > .kanban-column')).map(el => el.getBoundingClientRect());
-          const own = lane.getBoundingClientRect();
-          return { count: rects.length, leftmost: Math.min(...rects.map(r => r.left)), topmost: Math.min(...rects.map(r => r.top)), left: own.left, top: own.top };
+          if (!rects.length) return null;
+          const own = lane ? lane.getBoundingClientRect() : null;
+          return { count: rects.length, lane: !!lane, leftmost: Math.min(...rects.map(r => r.left)), topmost: Math.min(...rects.map(r => r.top)), bottommost: Math.max(...rects.map(r => r.top)), left: own && own.left, top: own && own.top };
         });
-        if (geometry && (geometry.left > geometry.leftmost + 1 || geometry.top > geometry.topmost + 1)) note(profile, target.name, 'à l\'ouverture', { kind: 'a-classer-place', where: 'colonne « À classer »', sample: 'colonne « À classer »', detail: `elle doit être la première colonne, en haut à gauche (elle est à ${Math.round(geometry.left)} / ${Math.round(geometry.top)} px, la première est à ${Math.round(geometry.leftmost)} / ${Math.round(geometry.topmost)} px)` });
+        if (geometry && geometry.lane && geometry.bottommost > geometry.topmost + 1) note(profile, target.name, 'à l\'ouverture', { kind: 'colonnes-empilees', where: 'colonnes du Kanban', sample: 'colonnes du Kanban', detail: `les ${geometry.count} colonnes doivent être côte à côte sur une seule rangée (certaines commencent ${Math.round(geometry.bottommost - geometry.topmost)} px plus bas)` });
+        if (geometry && geometry.lane && (geometry.left > geometry.leftmost + 1 || geometry.top > geometry.topmost + 1)) note(profile, target.name, 'à l\'ouverture', { kind: 'a-classer-place', where: 'colonne « À classer »', sample: 'colonne « À classer »', detail: `elle doit être la première colonne, en haut à gauche (elle est à ${Math.round(geometry.left)} / ${Math.round(geometry.top)} px, la première est à ${Math.round(geometry.leftmost)} / ${Math.round(geometry.topmost)} px)` });
       }
       await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
 

@@ -267,9 +267,10 @@
       const collapsedCls = state.collapsed ? ' is-collapsed' : '';
       return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(p => card(p, results.get(p))).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
     };
-    // « À classer » est la PREMIÈRE colonne, à gauche, comme un backlog (Antoine, 08/12/2026) ; absente quand elle est vide. `has-lane` règle la grille (3 colonnes par rangée : « À classer » ouvre la première).
+    // « À classer » est la PREMIÈRE colonne, à gauche, comme un backlog (Antoine, 08/12/2026) ; absente quand elle est vide. `has-lane` règle la grille (six colonnes côte à côte, « À classer » en tête).
     const laneCards = cardsByColumn.get(UNCLASSIFIED);
     board.classList.toggle('has-lane', laneCards.length > 0);
+    const view = board.closest('#view-projects'); if (view) view.classList.toggle('kanban-wide', laneCards.length > 0); // six colonnes : la page prend toute la largeur de l'écran (kanban.css)
     board.innerHTML = laneHtml(laneCards, results) + visibleColumns.map(columnHtml).join('');
     board.querySelectorAll('[data-project-id]').forEach(cardEl => cardEl.addEventListener('click', () => {
       const project = getProjects().find(item => String(item.id) === String(cardEl.dataset.projectId));
@@ -445,7 +446,7 @@
     const statusLine = unclassified
       ? `<span class="project-substatus is-unclassified" title="${escape((info.detail || info.reason) + (substatus ? ' — statut : ' + substatus : ''))}"><strong>Raison :</strong> ${escape(info.reason)}</span>`
       : `<span class="project-substatus"><strong>Statut macro :</strong> ${escape(substatus)}</span>`;
-    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span>${statusLine}${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
+    return `<button type="button" class="project-card" data-project-id="${escape(project.id)}"><span class="project-acronym">${escape(CoreUtils.trimmed(project.Acronyme) || 'Sans acronyme')}${typeTag(project)}</span>${programme ? `<span class="programme-badge"${programmeTip || tip([programme])}>${escape(programme)}</span>` : ''}<span class="project-holder"${holderTip}><strong>Porteur :</strong> ${escape(holder)}</span><span class="project-holder"${accompanistTip}><strong>Accompagnateur :</strong> ${escape(accompanist)}</span>${statusLine}${convention ? '<span class="convention-badge">Convention</span>' : ''}</button>`;
   }
   // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets que les cinq colonnes n'accueillent pas et que la colonne « À classer » a recueillis. Sans Statut_Macro (colonne
   // masquée par une règle d'accès par colonne, renommée, ou formule en erreur) ou avec un statut inconnu, le projet reste visible, avec sa raison.
