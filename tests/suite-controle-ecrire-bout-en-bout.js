@@ -205,6 +205,55 @@
       K().unloadPage();
     });
 
+    // --- Les correctifs réglés par « Écrire » (libellés clairs du 08/12) : « Créer dans Grist : OPE-… », « Relier … à ce projet », « Rattacher … aussi à ce projet ». ------------------------
+    // Chacun est un bouton qui dit son geste ; un clic ouvre la fenêtre « Écrire » de ce dossier, « Écrire » change la table et un message visible le dit ; un échec dit la raison exacte.
+    const autoButtonOf = (key, label) => Array.from(group(key).querySelectorAll('button[data-cg-write]')).find(item => label.test(item.textContent));
+    const gammaOpen = async () => { await open(undefined, 'projet gamma'); return autoButtonOf('projet gamma', /Créer dans Grist : OPE-GAMMA2/); };
+
+    it('« Créer dans Grist : OPE-GAMMA2 » : un bouton, la fenêtre « Écrire » s\'ouvre, « Écrire » crée la ligne OPE (la table change) et le dit', async function () {
+      const button = await gammaOpen();
+      assertTrue(!!button, 'le correctif réglé par « Écrire » est un bouton qui dit son geste : ' + Array.from(group('projet gamma').querySelectorAll('button')).map(item => item.textContent).join(' | '));
+      assertFalse(/Automatique/.test(K().norm(group('projet gamma').textContent)), 'plus de pastille « Automatique »');
+      const from = window.__TEST_CALLS__.length;
+      K().click(button);
+      await waitFor(() => modalOpen() || blockedButtons().length > 0, 'le bouton ouvre la fenêtre « Écrire » ou dit ce qui reste à régler', 8000);
+      assertTrue(modalOpen(), 'la fenêtre « Écrire » s\'ouvre | bloqués=' + blockedButtons().map(item => item.title).join(' ; '));
+      assertIncludes(K().norm(writeModal().textContent), 'OPE-GAMMA2', 'la fenêtre dit quelle ligne OPE est créée');
+      await confirmAndWrite();
+      const added = window.__TEST_CALLS__.slice(from).filter(call => /AddRecord/.test(JSON.stringify(call)) && /OPE-GAMMA2/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call)));
+      assertTrue(added.length >= 1, 'la ligne OPE-GAMMA2 est créée dans Lignes_OPE : ' + JSON.stringify(window.__TEST_CALLS__.slice(from)).slice(0, 600));
+      assertTrue(/✓|⚠/.test(feedback()), 'un message visible : « ' + feedback() + ' »');
+      K().unloadPage();
+    });
+
+    it('« Créer dans Grist : OPE-GAMMA2 » : Grist refuse l\'écriture → un message ✕ avec la raison exacte, rien n\'est créé', async function () {
+      const button = await gammaOpen();
+      assertTrue(!!button, 'le bouton est là');
+      K().click(button);
+      await waitFor(modalOpen, 'la fenêtre « Écrire » s\'ouvre', 8000);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'droits insuffisants sur Lignes_OPE';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /AddRecord/.test(action[0]) && action[1] === 'Lignes_OPE')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try { await confirmAndWrite(); } finally { api.applyUserActions = original; }
+      assertEqual(window.__TEST_CALLS__.slice(from).filter(call => /AddRecord/.test(JSON.stringify(call)) && /OPE-GAMMA2/.test(JSON.stringify(call)) && !/Brouillon|Import_Journal|Import_Lots/.test(JSON.stringify(call))).length, 0, 'rien n\'est créé');
+      const line = feedback();
+      assertTrue(/✕/.test(line), 'un message ✕ visible : « ' + line + ' »');
+      assertIncludes(line, reason, 'la raison exacte de Grist : ' + line);
+      K().unloadPage();
+    });
+
+    it('un dossier qui reste « À régler » : le correctif réglé par « Écrire » garde son geste lisible et « À régler d\'abord » dit pourquoi (jamais un bouton muet)', async function () {
+      await open(fabLab(), KEY);
+      const gap = Array.from(group(KEY).querySelectorAll('.cg-gap')).find(row => /Noter IdEx/.test(row.textContent));
+      assertTrue(!!gap, 'le correctif « Noter IdEx sur OPE-ALPHA » est là : ' + K().norm(group(KEY).textContent).slice(0, 300));
+      assertTrue(!!gap.querySelector('.cg-flabel') && !!gap.querySelector('button[data-cg-blocked]'), 'le geste est dit, avec « À régler d\'abord »');
+      assertTrue(gap.querySelector('button[data-cg-blocked]').title.length > 20, 'le bouton dit ce qui bloque : ' + gap.querySelector('button[data-cg-blocked]').title);
+      K().unloadPage();
+    });
+
     // --- Les gestes immédiats (écrits tout de suite, sans fenêtre). -----------------------------------------------------------------------------------------------------------
     it('geste immédiat « Ajouter « Programmation inconnue » » : la table Programmes change', async function () {
       K().unloadPage();

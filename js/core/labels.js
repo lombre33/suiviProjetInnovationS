@@ -5,7 +5,7 @@
  * Deux côtés, toujours nommés pareil, partout :
  *   « Grist »      = ce que le document Grist porte déjà (le Dashboard le lit) ;
  *   « UB Invest »  = ce que le fichier d'UB Invest dit (jamais « l'export », jamais « l'import » : l'import est l'outil, pas un côté).
- * Règles de rédaction (docs/ui-guidelines.md §11) :
+ * Règles de rédaction (docs/ui-guidelines.md §12) :
  *   1. un écart dit en UNE phrase ce qui diffère et de quel côté (« Acronyme différent : « A » dans Grist, « B » dans UB Invest. ») ;
  *   2. chaque bouton qui choisit un côté dit d'où vient la valeur gardée : « Garder Grist : A » ou « Prendre UB Invest : B » ;
  *   3. le verbe d'action vient en premier ;

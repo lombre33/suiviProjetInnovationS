@@ -443,7 +443,7 @@
         if (gap.suggestion && node.progEdited && node.progValue) add('programme', 'choice', `Programme du projet : « ${node.progValue} »`, 'La cellule Programme du projet est déjà corrigée dans l\'import : « Écrire » l\'applique.', '', [], `Programme du projet posé à « ${node.progValue} », à écrire`);
         else if (gap.suggestion) renameFix(gap.suggestion, gap.e, gap.suggestionId, false, 'Le programme de Grist prend le nom d\'UB Invest, tout de suite (lot annulable dans l\'import), ou son nom est gardé et la correspondance retenue. Autre choix : la cellule Programme du projet, dans l\'import.', true);
         else if (ctx.canRename !== false) add('programme', 'choice', `Ajouter « ${gap.e} » à la table Programmes`, 'Aucun programme de Grist n\'y ressemble : le bouton crée la ligne tout de suite (lot annulable dans l\'import).', '',
-          [{ act: 'create-programme', immediate: true, now: 'create', applyOnly: true, side: 'ub', exportName: gap.e, label: LB.verbs.create(gap.e), change: { type: 'create-programme', name: gap.e } }]);
+          [{ act: 'create-programme', immediate: true, now: 'create', applyOnly: true, side: '', exportName: gap.e, label: LB.verbs.create(gap.e), change: { type: 'create-programme', name: gap.e } }]);
         else add('programme', 'manual', `Ajouter « ${gap.e} » à la table Programmes`, 'La colonne Programme de la table Programmes est une formule : le widget ne peut pas y écrire, la ligne est à créer à la main dans Grist.');
       } else if (gap && gap.kind === 'ecriture') {
         renameFix(gap.g, gap.e, gap.programmeId, gap.planned, gap.keep
