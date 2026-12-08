@@ -93,7 +93,7 @@
       compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', bailleurFilter: readBailleurFilter(), detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
-      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null,
+      result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, rangsFor: null, rangsFound: null,
       prepared: [], preparedHidden: false, preparedDetail: false, preparedTimer: null, hist: { past: [], future: [] }, flash: '', flashTimer: null, tools: false, confirmWrite: false, formSync: null, upload: null, removing: null, clearing: false, showKids: true, tab: 'ubinvest', bilan: null, bilanOpen: false, bilanPop: false, draft: { rowId: null, saved: '', timer: null, error: '', confirm: false }
     };
   }
@@ -989,14 +989,15 @@
 
   // Les cinq volets du bandeau d'état sont des puces d'une ligne qui ouvrent leur contenu dans un volet sur le côté (rien ne pousse le tableau vers le bas) ;
   // « formulaire » n'a pas de puce, il s'ouvre depuis le menu ⋯ Outils. Les autres boîtes (lots écrits, BO) restent des volets dans la page.
-  const PILLS = new Set(['envois', 'montants', 'checks', 'totals', 'legende', 'formulaire', 'correspondances']);
+  const PILLS = new Set(['envois', 'montants', 'checks', 'totals', 'rangs', 'legende', 'formulaire', 'correspondances']);
   // Intitulé court de la puce (une seule ligne) ; le titre complet est dans l'infobulle et en tête du volet.
-  const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux' };
+  const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux', rangs: 'Rangs OPE' };
   function toneOf(id) {
     if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider' && !card.excluded) ? 'is-warn' : 'is-ok';
     if (id === 'checks') return state.issues.length ? 'is-warn' : 'is-ok';
     if (id === 'totals') return state.totals && state.totals.available ? (state.totals.gaps ? 'is-bad' : 'is-ok') : 'is-off';
     if (id === 'montants') return 'is-info';
+    if (id === 'rangs') return 'is-warn';
     return 'is-off';
   }
   function boxHtml(id, title, summary, body, open) {
@@ -2727,11 +2728,52 @@
     return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
+  // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois ou dont l'OPE 1 est vide
+  // alors qu'un rang plus haut est rempli (ImportRangs). Le volet n'existe que s'il y en a ; chaque ligne porte son bouton, « Tout ranger » les règle d'un coup, en UN lot annulable.
+  function rangsFound() {
+    if (!state.ctx || !global.ImportRangs) return { projects: [], count: 0 };
+    if (state.rangsFor !== state.ctx) { state.rangsFor = state.ctx; state.rangsFound = global.ImportRangs.analyse(state.ctx); }
+    return state.rangsFound;
+  }
+  function rangsHtml() {
+    const found = rangsFound();
+    if (!found.count) return '';
+    const label = item => (item.kinds.length > 1 ? 'Remettre en ordre' : item.kinds[0] === 'dup' ? 'Retirer le doublon' : `Remettre en OPE ${item.fillRank}`);
+    const opes = note => note.opes.map(ope => refOpe(ope.label, ope.id, 'ih-ctx-ope')).join(' ');
+    const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
+    const rows = found.projects.map(item => `<tr><td>${refProject(esc(nameOf(item)), item.id, item.name)}</td>
+      <td><ul class="ih-rg-list">${item.notes.map(note => `<li>${opes(note)} <span class="ih-faint">·</span> <span>${esc(note.text)}</span> <span class="ih-faint">· ${esc(note.action)}</span></li>`).join('')}</ul></td>
+      <td><button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${state.writing ? ' disabled' : ''}>${label(item)}</button></td></tr>`).join('');
+    const bar = `<p class="ih-rg-bar"><span class="ih-muted">Un projet range ses OPE sans trou ni doublon, l'OPE 1 d'abord.</span> <button type="button" class="btn btn-primary" data-ih-rangs-all${state.writing ? ' disabled' : ''}>Tout ranger</button></p>`;
+    return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(found.count, 'projet', 'projets'),
+      `${bar}<div class="ih-money"><table class="ih-table"><thead><tr><th>${L.ACRONYM_LABEL}</th><th>Ce qui est mal rangé</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`, false);
+  }
+  // Remet en ordre les projets choisis (tous sans liste) : UNE écriture par projet, journalisée en un lot annulable (« Annuler ce lot » dans les lots écrits).
+  async function fixRangs(ids) {
+    if (state.writing || state.phase !== 'ready' || !state.ctx || !global.ImportRangs) return;
+    const plan = global.ImportRangs.plan(state.ctx, ids);
+    if (!plan.actionCount) { state.result = { kind: 'info', message: 'Rien à remettre en ordre : ces projets sont déjà à jour.' }; render(); return; }
+    state.writing = true; render();
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute(plan, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'remise en ordre des OPE', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'remise en ordre des OPE', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Remise en ordre impossible : ' + failure }; render(); return; }
+    state.result = { kind: 'info', message: `✓ ${plural(plan.actionCount, 'projet remis en ordre', 'projets remis en ordre')} (lot ${result.lot}, annulable plus bas, dans les lots écrits).` };
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    await load();
+    notifyChanged();
+  }
+
   function stripHtml() {
     const issues = state.issues.length, blocked = state.table.rows.filter(r => r.match.status === 'blocked').length;
     return `<div class="ih-strip">${envoisHtml()}${montantsHtml()}`
       + boxHtml('checks', 'Contrôles de l\'export', issues ? plural(issues, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
       + boxHtml('totals', 'Contrôle des totaux : UB Invest / BO', state.totals && state.totals.available ? (state.totals.gaps ? plural(state.totals.gaps, 'écart', 'écarts') : 'concordants') : 'détail BO absent', totalsHtml(), false)
+      + rangsHtml()
       + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + (global.ImportCorrespondancesUI ? global.ImportCorrespondancesUI.boxHtml(boxHtml) : '') + summaryHtml() + '</div>';
   }
 
@@ -3633,6 +3675,8 @@
     else if (button.id === 'ih-fd-pick') ensureDetailInput().click();
     else if (button.id === 'ih-fd-write') writeDetail();
     else if (button.id === 'ih-fd-cancel') { state.fd = null; state.fdAck = false; render(); }
+    else if (button.hasAttribute('data-ih-rangs')) fixRangs([Number(button.getAttribute('data-ih-rangs'))]);
+    else if (button.hasAttribute('data-ih-rangs-all')) fixRangs(null);
     else if (button.hasAttribute('data-fd-ignore')) fdChoice(f => f.fixes.set(Number(button.getAttribute('data-fd-ignore')), 'ignore'));
     else if (button.hasAttribute('data-fd-restore')) fdChoice(f => f.fixes.delete(Number(button.getAttribute('data-fd-restore'))));
     else if (button.hasAttribute('data-fd-fix')) fdFix(button.getAttribute('data-fd-fix'));
