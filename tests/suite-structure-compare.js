@@ -1509,7 +1509,7 @@
     describe('jeu commun « Antoine 08/12 » : OPE partagée par 11 projets, noms de 120 caractères, acronymes coupés ou de 50+ caractères', function () {
       const TOTAL = /72\D?382/;
       const openAll = () => { toStructureOpen(); Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => click(row)); };
-      const withoutPopovers = root => { const copy = root.cloneNode(true); copy.querySelectorAll('.cg-sp').forEach(el => el.remove()); return norm(copy.textContent); };
+      const withoutPopovers = root => { const copy = root.cloneNode(true); copy.querySelectorAll('.cg-shp').forEach(el => el.remove()); return norm(copy.textContent); };
       const FONTS = [['police de la machine', null], ['police large (repli de la CI)', '"DejaVu Sans", Verdana, sans-serif']];
 
       FONTS.forEach(([fontName, font]) => it(`${fontName} : le cas d'Antoine se lit — 8 000 contre 8 000 sur le projet et sur l'OPE, « Partagée ×11 », jamais 72 382 sur une ligne, aucun débordement`, async function () {
@@ -1531,13 +1531,13 @@
           assertTrue(!TOTAL.test(withoutPopovers(byId('cg-root'))), '72 382 n\'apparaît ailleurs que dans la fenêtre « Partagée ×11 »');
           const problems = overflowing('jeu commun, tout déplié');
           click(pill);
-          const popover = group.querySelector('.cg-sp:not([hidden])');
+          const popover = group.querySelector('.cg-shp:not([hidden])');
           assertTrue(!!popover, 'la fenêtre s\'ouvre au clic');
-          const lines = Array.from(popover.querySelectorAll('.cg-sp-b ul:first-of-type li'));
+          const lines = Array.from(popover.querySelectorAll('.cg-shp-b ul:first-of-type li'));
           assertEqual(lines.length, 11, 'les 11 projets, chacun avec sa part');
           assertDeepEqual(lines.slice(0, 3).map(li => norm(li.querySelector('.is-r').textContent)), ['8 000', '6 000', '6 000'], 'la part de chaque projet, sur UNE ligne (jamais « 6 / 000 »)');
           lines.forEach(li => { const range = document.createRange(); range.selectNodeContents(li.querySelector('.is-r')); assertEqual(range.getClientRects().length, 1, 'une part tient sur une ligne : ' + norm(li.textContent).slice(0, 50)); });
-          assertIncludes(norm(popover.querySelector('.cg-sp-t').textContent), '72 382', 'le total de l\'OPE n\'est dit que dans la fenêtre, en gris');
+          assertIncludes(norm(popover.querySelector('.cg-shp-t').textContent), '72 382', 'le total de l\'OPE n\'est dit que dans la fenêtre, en gris');
           assertTrue(popover.getBoundingClientRect().right <= 1100 && popover.getBoundingClientRect().left >= 0, 'la fenêtre reste dans les 1100 px');
           assertTrue(popover.getBoundingClientRect().height < 330, 'hauteur bornée, la liste défile (' + Math.round(popover.getBoundingClientRect().height) + ' px)');
           assertDeepEqual(problems, [], 'rien ne déborde');
@@ -1657,7 +1657,7 @@
       const out = [], label = el => `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().split(/\s+/).join('.') : ''} « ${norm(el.textContent).slice(0, 26)} »`;
       root.querySelectorAll('*').forEach(el => {
         if (!(el.offsetWidth || el.offsetHeight) || /^(SCRIPT|STYLE|SVG|PATH)$/i.test(el.tagName)) return;
-        if (el.matches('.cg-gl.is-ok')) return; // l'unique exception : le ✓ vert « conforme » (Antoine, 07/12/2026)
+        if (el.matches('.cg-gl.is-ok, .cg-rt.is-full')) return; // les seules exceptions : le ✓ vert « conforme » (Antoine, 07/12/2026) et le « 100 % » du taux AE / CP (le vert dit « validé », 08/12/2026)
         const css = getComputedStyle(el);
         if (css.fontStyle === 'italic') out.push(`${label(el)} : italique`);
         if (Array.from(el.childNodes).some(node => node.nodeType === 3 && node.textContent.trim()) && forbiddenHue(hueOf(css.color))) out.push(`${label(el)} : texte ${css.color}`);
@@ -1819,7 +1819,7 @@
       const heads = scope => Array.from(scope.querySelectorAll('th')).map(th => norm(th.textContent)).filter(Boolean);
       const bareProject = text => /^Projet( ·| \(|$)/.test(text);
       const montants = heads(byId('cg-tbl'));
-      assertTrue(montants.includes('Acronyme'), 'Montants : la colonne des projets dit « Acronyme » : ' + montants.join(' | '));
+      assertTrue(montants.includes('Acronyme · N° OPE'), 'Montants : la colonne des projets dit « Acronyme » : ' + montants.join(' | '));
       assertDeepEqual(montants.filter(bareProject), [], 'Montants : aucun en-tête « Projet » nu');
       assertIncludes(byId('cg-search').getAttribute('placeholder'), 'acronyme');
       toStructure();
@@ -1884,7 +1884,7 @@
         const named = ['--danger', 'italic', '#6d4fc2', 'violet'].filter(word => sheet.includes(word));
         assertDeepEqual(named, [], 'la feuille du contrôle ne nomme ni rouge, ni violet, ni italique');
         const greenRules = sheet.split('}').filter(rule => rule.includes('--success')).map(rule => rule.split('{')[0].trim());
-        assertDeepEqual(greenRules, ['.cg-gl.is-ok'], 'le vert n\'existe que pour le ✓ « conforme » (l\'unique exception au code couleur)');
+        assertDeepEqual(greenRules, ['.cg-gl.is-ok', '.cg-rt.is-full'], 'le vert n\'existe que pour le ✓ « conforme » et le « 100 % » du taux (les états « validés », seules exceptions au code couleur)');
         assertTrue(ub === null || ub instanceof HTMLElement);
       });
     });
@@ -2461,6 +2461,7 @@
       it('vue Montants, lignes dépliées', async function () {
         await loadPage();
         click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
+        click(byId('cg-root').querySelector('[data-cg-pgall]')); // les programmes sont repliés à l'ouverture : « Tout déplier »
         Array.from(byId('cg-root').querySelectorAll('tr.cg-main[data-cg-row]')).slice(0, 6).forEach(row => click(row));
         assertTrue(byId('cg-root').querySelectorAll('tr.cg-main[data-cg-row] .cg-ref').length >= 6, 'garde-fou : des références dans les lignes');
         assertDeepEqual(unclickable(byId('cg-root').querySelector('.cg-tbl table')), [], 'N° OPE et projets cliquables dans le tableau');
@@ -2565,7 +2566,7 @@
       toStructureOpen();
       click(sChip('missing'));
       click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
-      assertTrue(!!byId('cg-tbl').querySelector('tr.cg-main'), 'tableau par N° OPE');
+      assertTrue(!!byId('cg-tbl').querySelector('tr.cg-prog') && !!byId('cg-tbl').querySelector('tr.cg-tot'), 'tableau par N° OPE (programmes repliés, total en première ligne)');
       assertTrue(!!byId('cg-root').querySelector('[data-subnav-fin]'));
       toStructureOpen();
       assertEqual(sChip('missing').getAttribute('aria-pressed'), 'true');

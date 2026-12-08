@@ -998,7 +998,8 @@
       D.resetState(); D.resetPrefsRow(); CG.resetState();
       D.state.engine = 'maison';
       await CG.open();
-      await waitFor(() => CG.state.status === 'ready' && !!(byId('cg-tbl') && byId('cg-tbl').querySelector('tr.cg-main')), 'page contrôle de gestion affichée');
+      await waitFor(() => CG.state.status === 'ready' && !!(byId('cg-tbl') && byId('cg-tbl').querySelector('tr.cg-prog')), 'page contrôle de gestion affichée');
+      byId('cg-root').querySelector('[data-cg-pgall]').click(); // programmes repliés à l'ouverture : « Tout déplier »
       const cell = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main .cg-code')).find(el => norm(el.textContent).replace(/^›\s*/, '') === code);
       assertTrue(!!cell('OPE-RH') && !!cell('OPE-SANS'), 'les deux dossiers sont listés avec leur N° OPE inchangé');
       assertEqual(typeOfButton(cell('OPE-RH')), 'RH');

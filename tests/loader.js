@@ -93,6 +93,7 @@ async function main() {
   await loadScript('../js/pages/import-sens-inverse-logic.js');
   await loadScript('../js/pages/import-correspondances-logic.js');
   await loadScript('../js/pages/import-recap-logic.js');
+  await loadScript('../js/pages/anomalies-panel.js');
   await loadScript('../js/pages/page-controle-gestion.js');
   await loadScript('../js/pages/duplicates-ui.js');
   await loadScript('../js/pages/ope-types-logic.js');

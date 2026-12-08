@@ -1,9 +1,11 @@
 /**
- * Non-regression suite : page « Contrôle de gestion » (04/12/2026).
+ * Non-regression suite : page « Contrôle de gestion » (04/12/2026, refaite le 08/12/2026).
  *
- * Antoine : « un vrai dashboard dédié au contrôle de gestion » ; huit cas à repérer en trois familles (A attribué, B consommation, C lecture du total) ; « Attribué (projet, OPE) et CP (OPE uniquement) »
- * ne se mélangent pas ; le financeur (InnovationS par défaut, Idex, ou les deux) est la bascule du Dashboard. Règles pures : js/pages/control-gestion-logic.js ; page : js/pages/page-controle-gestion.js.
- * Le positionné n'est pas exporté : le script d'export écrit disponible = Σ positionné − Σ consommé (AE et CP séparément), donc consommé + disponible le retrouve exactement. Données fictives.
+ * Antoine (08/12/2026) : « repartir des anomalies que l'on veut soulever, on en fait une structure, et après on avance sur l'UI » : six anomalies (budget du projet ≠ UB Invest, attribué non installé,
+ * projet sans OPE, OPE sans projet, AE > attribué, CP > AE) = les maillons cassés de la chaîne « fiche projet → déclaré UB Invest → installé sur l'OPE → engagé → payé » ; un bouton « Anomalies » dans la barre
+ * remplace les grosses cartes ; un tableau en chaîne par programme. Le financeur (InnovationS par défaut, Idex, ou les deux) est la bascule du Dashboard. Règles pures : js/pages/control-gestion-logic.js ;
+ * page : js/pages/page-controle-gestion.js ; panneau : js/pages/anomalies-panel.js.
+ * Le positionné n'est pas exporté : le script d'export écrit disponible = Σ positionné − Σ consommé (AE et CP séparément), donc consommé + disponible le retrouve exactement ; c'est « l'installé sur l'OPE ». Données fictives.
  */
 (function () {
   'use strict';
@@ -43,77 +45,112 @@
   const unitOf = (result, code) => result.units.find(unit => unit.codes.includes(code));
   const casesOf = (result, code) => unitOf(result, code).cases.slice().sort();
 
-  describe('Contrôle de gestion — les huit cas, par N° OPE', function () {
-    it('chaque cas se déclenche sur la bonne OPE et seulement sur elle (1 à 6, ligne sans projet et projet sans ligne comprises)', function () {
+  describe('Contrôle de gestion — les six anomalies, par N° OPE', function () {
+    it('chaque anomalie se déclenche sur la bonne OPE et seulement sur elle (ligne sans projet et projet sans ligne comprises)', function () {
       const result = run();
       assertEqual(result.available, true);
-      assertDeepEqual(casesOf(result, 'OPE-A'), [], 'tout concorde : aucun cas');
-      assertDeepEqual(casesOf(result, 'OPE-B'), [1], 'projets 450 000 ≠ OPE 420 000');
-      assertDeepEqual(casesOf(result, 'OPE-C'), [3], 'années 150 000 ≠ total 200 000');
-      assertDeepEqual(casesOf(result, 'OPE-D'), [6], 'positionné AE 86 400 ≠ attribué 80 000');
-      assertDeepEqual(casesOf(result, 'OPE-E'), [2], 'ligne OPE sans projet');
-      assertDeepEqual(casesOf(result, 'OPE-F'), [1, 4], 'attribué 0 avec du consommé, projets 120 000');
-      assertDeepEqual(casesOf(result, 'OPE-G'), [5], 'payé 55 000 > engagé 40 000');
+      assertDeepEqual(casesOf(result, 'OPE-A'), [], 'tout concorde : aucune anomalie');
+      assertDeepEqual(casesOf(result, 'OPE-B'), ['budget'], 'fiche projet 450 000 ≠ UB Invest 420 000');
+      assertDeepEqual(casesOf(result, 'OPE-C'), [], 'années 150 000 ≠ total 200 000 : mis de côté par Antoine, plus une anomalie');
+      assertDeepEqual(casesOf(result, 'OPE-D'), ['install'], 'installé 86 400 ≠ déclaré 80 000');
+      assertDeepEqual(casesOf(result, 'OPE-E'), ['sans-projet'], 'ligne OPE sans projet');
+      assertDeepEqual(casesOf(result, 'OPE-F'), ['ae', 'budget'], 'déclaré 0 avec de l\'engagé (AE > attribué) ; fiche projet 120 000 ≠ 0');
+      assertDeepEqual(casesOf(result, 'OPE-G'), ['cp'], 'payé 55 000 > engagé 40 000');
       const noLine = result.units.find(unit => unit.noLine);
       assertTrue(!!noLine, 'le projet sans ligne OPE a sa ligne');
-      assertDeepEqual(noLine.cases, [2]);
-      assertEqual(noLine.attO, null, 'pas de montant OPE à comparer');
+      assertDeepEqual(noLine.cases, ['sans-ope']);
+      assertEqual(noLine.attO, null, 'pas de montant UB Invest à comparer');
       assertEqual(noLine.attP, 60000);
-      assertDeepEqual(result.counts, { 1: 2, 2: 2, 3: 1, 4: 1, 5: 1, 6: 1, 7: 0 });
+      assertDeepEqual(result.counts, { budget: 2, install: 1, 'sans-ope': 1, 'sans-projet': 1, ae: 1, cp: 1 });
     });
 
-    it('les lignes en cas (rouges : hors suivi, consommé sans attribué) passent avant les autres, les OPE sans écart en dernier', function () {
+    it('la liste est celle d\'Antoine, dans ses mots : six anomalies en deux familles, aucun des mots qu\'il ne comprenait pas', function () {
+      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE']);
+      assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso']);
+      G().CASES.forEach(def => {
+        assertTrue(G().FAMILIES.some(family => family.key === def.family), def.key + ' a une famille');
+        assertTrue(!!def.glyph && !!def.help, def.key + ' a son signe et son aide');
+        assertTrue(!/Positionné|Hors suivi|Projets ≠ OPE|dépasse l'attribué/i.test(def.label), def.label);
+      });
+      assertDeepEqual(G().ASIDE.map(item => item.key), ['annees', 'detail'], 'les deux écarts mis de côté restent calculés');
+    });
+
+    it('les lignes sans projet ou sans OPE (un maillon manque) passent avant les autres, les OPE sans écart en dernier', function () {
       const result = run();
-      const bad = result.units.slice(0, 3).map(unit => unit.codes[0] || unit.projects[0].acronyme).sort();
-      assertDeepEqual(bad, ['OPE-E', 'OPE-F', 'SANSLIGNE']);
-      assertEqual(result.units[result.units.length - 1].codes[0], 'OPE-A', 'la seule OPE sans cas est en dernier');
+      const first = result.units.slice(0, 2).map(unit => unit.codes[0] || unit.projects[0].acronyme).sort();
+      assertDeepEqual(first, ['OPE-E', 'SANSLIGNE']);
+      assertEqual(result.units[result.units.length - 1].codes[0], 'OPE-C', 'sans anomalie, par N° OPE : OPE-A puis OPE-C');
     });
 
-    it('la chaîne : attribué Projets et OPE (comparables) d\'un côté ; positionné, engagé et payé de l\'OPE seule de l\'autre', function () {
+    it('la chaîne : budget de la fiche projet, déclaré UB Invest, installé, engagé, payé ; l\'installé ne se compare qu\'au déclaré des OPE où il est connu', function () {
       const t = run().totals;
-      assertEqual(t.attP, 1300000, 'attribué saisi dans Projets (projet sans ligne compris)');
-      assertEqual(t.attO, 1240000, 'attribué des lignes OPE');
-      assertEqual(t.ecart, -60000);
+      assertEqual(t.attP, 1300000, 'budget saisi dans les fiches projet (projet sans ligne compris)');
+      assertEqual(t.attO, 1240000, 'déclaré dans les lignes OPE');
       assertEqual(t.ae, 845000); assertEqual(t.cp, 725000);
-      assertEqual(t.pos, 1281400, 'positionné AE = engagé + disponible AE, OPE par OPE');
-      assertEqual(t.posEcart, 41400, 'positionné − attribué de ces mêmes OPE');
+      assertEqual(t.inst, 1246400, 'installé = positionné AE (engagé + disponible AE), OPE par OPE');
+      assertEqual(t.instBase, 1240000, 'le déclaré de ces mêmes OPE (OPE-F, déclarée à 0, n\'a pas d\'installé)');
     });
 
-    it('le positionné se retrouve exactement : consommé + disponible, en AE et en CP (le script d\'export écrit disponible = Σ positionné − Σ consommé)', function () {
+    it('les totaux se somment : ceux des programmes font le total, une OPE est dans UN seul programme, quel que soit le jeu', function () {
+      const projets = PROJETS().concat([proj(9, 'SANSPROG', { Programme: 0, Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
+      const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Consomme_AE: 10000, totalCPConsomme: 5000, Disponible_AE: 40000, Disponible_CP: 45000 })]);
+      const result = run({ projets, lignes });
+      const groups = G().groupByProgramme(result.units);
+      assertDeepEqual(groups.map(group => group.name), ['P1', 'Sans programme', 'Sans projet'], 'alphabétique, puis « Sans programme », puis les OPE sans projet');
+      assertEqual(groups.reduce((n, group) => n + group.units.length, 0), result.units.length, 'chaque OPE dans un seul programme');
+      ['attP', 'attO', 'inst', 'instBase', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
+      assertEqual(groups[0].flagged, groups[0].units.filter(unit => unit.cases.length).length, 'le nombre « à vérifier » compte les lignes avec au moins une anomalie');
+      assertEqual(groups[2].units[0].codes[0], 'OPE-E');
+      assertDeepEqual(G().groupByProgramme([]), []);
+    });
+
+    it('l\'installé sur l\'OPE est le positionné AE : consommé + disponible, jamais comparé à l\'engagé ; un positionné CP différent n\'ajoute aucune anomalie', function () {
       const unit = unitOf(run(), 'OPE-D');
-      assertEqual(unit.posAE, 86400); assertEqual(unit.posCP, 86400);
-      const other = unitOf(run(), 'OPE-G');
-      assertEqual(other.posAE, 90000); assertEqual(other.posCP, 90000);
-      assertEqual(unitOf(run(), 'OPE-B').posCP, 420000, 'le positionné CP peut différer de l\'AE sans que rien soit faux : seul l\'AE se compare à l\'attribué');
+      assertEqual(unit.inst, 86400); assertEqual(unit.posAE, 86400); assertEqual(unit.posCP, 86400);
+      assertEqual(unitOf(run(), 'OPE-G').inst, 90000);
+      assertEqual(unitOf(run(), 'OPE-B').posCP, 420000, 'le positionné CP peut différer de l\'AE sans que rien soit faux : seul l\'AE se compare au déclaré');
       const lignes = LIGNES(); lignes[1].Disponible_CP = 999;
-      assertDeepEqual(casesOf(run({ lignes }), 'OPE-B'), [1], 'un positionné CP différent n\'ajoute aucun cas');
+      assertDeepEqual(casesOf(run({ lignes }), 'OPE-B'), ['budget'], 'un positionné CP différent n\'ajoute aucune anomalie');
     });
 
-    it('cas 6 : seulement quand l\'export a écrit un disponible et un consommé, et pour un attribué > 0 (pas de faux écart sur une ligne jamais importée)', function () {
+    it('attribué non installé : seulement quand l\'export a écrit un disponible et un consommé, et pour un déclaré > 0 (pas de faux écart sur une ligne jamais importée) ; le reste à installer est dit', function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-VIDE', { Montant_attribue: 50000 })]);
       const projets = PROJETS().concat([proj(9, 'VIDE', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 50000 })]);
       const result = run({ lignes, projets });
-      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'rien consommé ni disponible (même avec un jour d\'export) : le positionné est inconnu, pas à 0');
-      assertTrue(!unitOf(result, 'OPE-F').cases.includes(6), 'attribué 0 : pas de cas 6');
+      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'rien consommé ni disponible (même avec un jour d\'export) : l\'installé est inconnu, pas à 0');
+      assertEqual(unitOf(result, 'OPE-VIDE').inst, null);
+      assertEqual(unitOf(result, 'OPE-F').inst, null, 'déclaré 0 : pas d\'installé à comparer');
+      const short = LIGNES(); short[0].Disponible_AE = 50000; // OPE-A : installé 260 000 pour 300 000 déclarés
+      assertDeepEqual(casesOf(run({ lignes: short }), 'OPE-A'), ['install']);
+      assertEqual(unitOf(run({ lignes: short }), 'OPE-A').inst, 260000);
     });
 
-    it('cas 7 : le détail des dépenses (tous exercices) contre la ligne OPE ; sans aucun détail pour une OPE qui a consommé = cas 7 aussi ; table du détail vide = rien à comparer', function () {
+    it('AE > attribué fusionne « consommé sans attribué » et « consommé au-dessus de l\'attribué » (déclaré 0 compris) ; CP > AE seulement au-delà d\'1 €', function () {
+      const over = LIGNES(); over[0].Consomme_AE = 305000; over[0].Disponible_AE = 0; // OPE-A : engagé 305 000 pour 300 000 déclarés
+      assertTrue(casesOf(run({ lignes: over }), 'OPE-A').includes('ae'), 'engagé au-dessus du déclaré');
+      assertTrue(!casesOf(run({ lignes: over }), 'OPE-A').includes('cp'), 'le payé reste sous l\'engagé');
+      assertTrue(unitOf(run(), 'OPE-F').cases.includes('ae'), 'déclaré à 0 avec de l\'engagé : même anomalie');
+      const edge = LIGNES(); edge[6].totalCPConsomme = 40001; // OPE-G : payé = engagé + 1 €
+      assertTrue(!casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '1 € de plus : dans la tolérance');
+      edge[6].totalCPConsomme = 40002;
+      assertTrue(casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '2 € de plus : CP > AE');
+      const equal = LIGNES(); equal[0].Consomme_AE = 300000; equal[0].Disponible_AE = 0; equal[0].totalCPConsomme = 300000;
+      assertDeepEqual(casesOf(run({ lignes: equal }), 'OPE-A'), [], 'engagé = déclaré, payé = engagé : rien');
+    });
+
+    it('mis de côté par Antoine : le consommé qui diffère du détail des dépenses et les années qui ne font pas le total restent calculés, jamais affichés comme anomalies', function () {
       const depenses = [{ Code_operation: 'OPE-A', AE_consomme: 210000, CP_consomme: 150000 }, { Code_operation: 'ope-g', AE_consomme: 40000, CP_consomme: 55000 }];
       const result = run({ depenses });
-      assertTrue(unitOf(result, 'OPE-A').cases.includes(7), 'payé 180 000 sur la ligne, 150 000 dans le détail');
-      assertTrue(!unitOf(result, 'OPE-G').cases.includes(7), 'le détail concorde (code insensible à la casse)');
-      assertTrue(unitOf(result, 'OPE-B').cases.includes(7), 'consommé sans aucun détail importé pour cette OPE');
+      assertTrue(unitOf(result, 'OPE-A').aside.includes('detail'), 'payé 180 000 sur la ligne, 150 000 dans le détail');
+      assertTrue(!unitOf(result, 'OPE-G').aside.includes('detail'), 'le détail concorde (code insensible à la casse)');
+      assertTrue(unitOf(result, 'OPE-B').aside.includes('detail'), 'consommé sans aucun détail importé pour cette OPE');
       assertEqual(result.hasDetail, true);
-      const none = run();
-      assertEqual(none.hasDetail, false);
-      assertEqual(none.counts[7], 0, 'Depenses_OPE vide : rien à comparer');
-    });
-
-    it('cas 3 : le reste hors 2022-2026 est signalé, une OPE sans aucune colonne d\'année n\'est pas jugée', function () {
-      const result = run();
-      assertTrue(unitOf(result, 'OPE-C').cases.includes(3));
-      assertTrue(!unitOf(result, 'OPE-F').cases.includes(3), 'aucune année dans l\'export : rien à vérifier');
-      assertEqual(unitOf(result, 'OPE-C').yearsO[2022], 0);
+      assertTrue(!result.units.some(unit => unit.cases.some(key => key === 'detail' || key === 'annees')), 'jamais dans les anomalies');
+      assertEqual(run().hasDetail, false);
+      assertDeepEqual(unitOf(run(), 'OPE-A').aside, [], 'Depenses_OPE vide : rien à comparer');
+      assertTrue(unitOf(run(), 'OPE-C').aside.includes('annees'), 'années 150 000 pour un total de 200 000');
+      assertTrue(!unitOf(run(), 'OPE-F').aside.includes('annees'), 'aucune année dans l\'export : rien à vérifier');
+      assertEqual(unitOf(run(), 'OPE-C').yearsO[2022], 0);
     });
 
     it('plusieurs lignes OPE sur un même rang forment une seule unité comparée ensemble', function () {
@@ -126,6 +163,15 @@
       assertEqual(result.units[0].attO, 160000); assertEqual(result.units[0].attP, 160000);
       assertDeepEqual(result.units[0].cases, []);
     });
+
+    it('la date des dernières données UB Invest : le plus récent envoi validé (date de l\'export, à défaut de réception) ; aucun envoi validé = inconnue', function () {
+      const day = (y, m, d) => Date.UTC(y, m - 1, d) / 1000;
+      assertEqual(G().lastImportDate([{ Statut: 'Valide', Donnees_au: day(2026, 12, 1), Recu_le: day(2026, 12, 5) + 7200 }, { Statut: 'Valide', Donnees_au: day(2026, 11, 20) }]), '2026-12-01', 'la date de l\'export, pas celle de réception');
+      assertEqual(G().lastImportDate([{ Statut: 'Valide', Recu_le: day(2026, 12, 4) + 36000 }]), '2026-12-04', 'à défaut, la date de réception');
+      assertEqual(G().lastImportDate([{ Statut: 'Annule', Donnees_au: day(2026, 12, 9) }, { Statut: 'A valider', Donnees_au: day(2026, 12, 8) }, { Statut: 'Valide', Donnees_au: day(2026, 12, 2) }]), '2026-12-02', 'les envois annulés ou à valider ne comptent pas');
+      assertEqual(G().lastImportDate([{ Statut: 'A valider', Donnees_au: day(2026, 12, 8) }]), '');
+      assertEqual(G().lastImportDate(null), '');
+    });
   });
 
   describe('Contrôle de gestion — financeur (InnovationS par défaut, Idex, ou les deux) et lecture du total', function () {
@@ -136,7 +182,7 @@
       const inn = run({ lignes });
       assertEqual(inn.units.length, 7, 'OPE-G (Idex) masquée : 6 OPE + le projet sans ligne');
       assertTrue(!unitOf(inn, 'OPE-G'));
-      assertEqual(inn.counts[5], 0, 'les compteurs suivent le périmètre');
+      assertEqual(inn.counts.cp, 0, 'les compteurs suivent le périmètre (OPE-G, Idex, est la seule en CP > AE)');
       assertEqual(inn.outOfScope.count, 1); assertEqual(inn.outOfScope.amount, 90000);
       const idex = run({ lignes, bailleur: { innovations: false, idex: true } });
       assertEqual(idex.units.length, 1);
@@ -145,7 +191,7 @@
       assertEqual(run({ lignes, bailleur: { innovations: false, idex: false } }).units.length, 7, 'les deux décochées = InnovationS, comme au Dashboard');
     });
 
-    it('cas 8 : le total de la table se décompose en affiché + hors financeur choisi + lignes sans N° OPE ou en double', function () {
+    it('le total de la table (non affiché, calculé) se décompose en affiché + hors financeur choisi + lignes sans N° OPE ou en double', function () {
       const lignes = withIdex().concat([ope(9, '', { Montant_attribue: 5000 }), ope(10, 'OPE-A', { Montant_attribue: 7000 })]);
       const result = run({ lignes });
       const b = result.bar;
@@ -170,13 +216,13 @@
       assertEqual(unitOf(run(), 'OPE-B').financeurs.length, 0, 'un seul financeur : rien à signaler');
     });
 
-    it('filtre : par cas (une OPE reste si elle porte l\'un des cas choisis) et par recherche (N° OPE, libellé, projet)', function () {
+    it('filtre : par anomalie (une OPE reste si elle porte l\'une des anomalies choisies) et par recherche (N° OPE, libellé, projet)', function () {
       const result = run();
       assertEqual(G().filterUnits(result.units, new Set(), '').length, result.units.length);
-      assertDeepEqual(G().filterUnits(result.units, new Set([1]), '').map(unit => unit.codes[0]).sort(), ['OPE-B', 'OPE-F']);
-      assertEqual(G().filterUnits(result.units, new Set([1, 5]), '').length, 3);
+      assertDeepEqual(G().filterUnits(result.units, new Set(['budget']), '').map(unit => unit.codes[0]).sort(), ['OPE-B', 'OPE-F']);
+      assertEqual(G().filterUnits(result.units, new Set(['budget', 'sans-ope']), '').length, 3);
       assertDeepEqual(G().filterUnits(result.units, new Set(), 'gamma').map(unit => unit.codes[0]), ['OPE-C'], 'recherche par projet, sans tenir compte de la casse');
-      assertDeepEqual(G().filterUnits(result.units, new Set([1]), 'ope-b').map(unit => unit.codes[0]), ['OPE-B']);
+      assertDeepEqual(G().filterUnits(result.units, new Set(['budget']), 'ope-b').map(unit => unit.codes[0]), ['OPE-B']);
     });
   });
 
@@ -206,22 +252,45 @@
     P().state.engine = 'maison';
     window.__TEST_CALLS__.length = 0;
     await CG().open();
-    await waitFor(() => CG().state.status === 'ready' && (options && options.noTable ? !!CG().state.model : !!(byId('cg-tbl') && byId('cg-tbl').querySelector('tr.cg-main'))), 'page contrôle de gestion affichée');
+    await waitFor(() => CG().state.status === 'ready' && (options && options.noTable ? !!CG().state.model : !!(byId('cg-tbl') && byId('cg-tbl').querySelector('tr.cg-prog'))), 'page contrôle de gestion affichée');
+    if (!(options && (options.noTable || options.folded))) expandAll(); // les programmes sont repliés à l'ouverture : la plupart des tests lisent les lignes
   }
+  const expandAll = () => { const all = byId('cg-root').querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) click(all); };
   function unloadPage() { byId('view-controle-gestion').classList.add('hidden'); CG().resetState(); P().resetState(); P().resetPrefsRow(); }
   const withIdex = () => { const lignes = LIGNES(); lignes[6].Bailleur = ['L', 'Idex']; return lignes; };
   const rowsShown = () => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).map(row => norm(row.querySelector('.cg-code').textContent).replace(/^›\s*/, ''));
-  const chip = n => byId('cg-root').querySelector(`[data-cg-case="${n}"]`);
+  const anomalyBtn = () => byId('cg-root').querySelector('[data-cg-abtn]');
+  const option = key => byId('cg-root').querySelector(`[data-cg-afilter="${key}"]`);
+  const openPanel = () => { if (!byId('cg-apop')) click(anomalyBtn()); assertTrue(!!byId('cg-apop'), 'panneau ouvert'); };
+  const rowOfCode = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.querySelector('.cg-code') && row.querySelector('.cg-code').textContent.includes(code));
+  const rowOfProject = name => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => { const ref = row.querySelector('.cg-pn .cg-ref'); return ref && norm(ref.textContent) === name; });
+  const amount = cell => { const text = norm(cell.textContent); return /\d/.test(text) ? Number(text.replace(/[^\d-]/g, '')) : 0; };
+  // Colonnes d'une ligne : 0 nom · 1 fiche projet · 2 ✓/écart · 3 déclaré UB Invest · 4 ✓/écart · 5 installé · 6 engagé · 7 ✓/écart · 8 payé · 9 taux
+  const cellsOf = row => Array.from(row.children);
+  const eurText = n => norm(L().eur(n)).replace(/ €$/, '');
+  // Mise en page : les vraies feuilles du widget et la vraie police (Manrope), dans un conteneur de largeur connue (comme tests/suite-subnav.js).
+  async function visibly(fn, sheets) {
+    const host = byId('app-dom'), before = host.getAttribute('style');
+    const style = document.createElement('style');
+    style.textContent = (await Promise.all((sheets || ['../style.css']).map(async url => (await fetch(url, { cache: 'no-store' })).text()))).join('\n');
+    document.head.appendChild(style);
+    await Promise.all([500, 600, 700, 800].map(weight => document.fonts.load(`${weight} 13px Manrope`)));
+    await document.fonts.ready;
+    if (!document.fonts.check('700 13px Manrope')) { style.remove(); throw new Error('police Manrope introuvable : la mesure de mise en page serait faussée'); }
+    host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1200px';
+    try { await fn(); } finally {
+      if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
+      style.remove();
+    }
+  }
 
-  describe('Page Contrôle de gestion — chaîne, compteurs, tableau', function () {
-    it('la page cachée s\'ouvre (Alt+Maj+G ou open) sans écrire dans Grist ; elle montre la chaîne de l\'attribué au payé avec les deux sources de l\'attribué côte à côte', async function () {
-      await loadPage();
+  describe('Page Contrôle de gestion — la chaîne des chiffres, le bouton Anomalies, le tableau', function () {
+    it('la page cachée s\'ouvre (Alt+Maj+G ou open) sans écrire dans Grist ; plus de grosses cartes, un tableau dont les colonnes suivent la chaîne : fiche projet, UB Invest, installé, engagé, payé, taux', async function () {
+      await loadPage({}, { folded: true });
       assertEqual(byId('view-controle-gestion').classList.contains('hidden'), false);
-      const tiles = Array.from(byId('cg-root').querySelectorAll('.cg-tile')).map(tile => norm(tile.textContent));
-      assertEqual(tiles.length, 5, 'Projets, OPE, positionné, engagé, payé');
-      assertIncludes(tiles[0], 'Attribué dans Projets'); assertIncludes(tiles[1], 'Attribué dans l\'OPE');
-      assertTrue(/Positionné/.test(tiles[2]) && /Engagé \(AE\)/.test(tiles[3]) && /Payé \(CP\)/.test(tiles[4]));
-      assertIncludes(byId('cg-root').textContent, 'rien à comparer dans Projets');
+      assertEqual(byId('cg-root').querySelectorAll('.cg-tile, .cg-fam, .cg-chain, .cg-card, .cg-bar, .cg-legend, [data-cg-case]').length, 0, 'ni cartes du haut, ni compteurs par cas, ni barre du total');
+      const heads = Array.from(byId('cg-tbl').querySelectorAll('thead tr:last-child th')).map(th => norm(th.textContent));
+      assertDeepEqual(heads, ['Acronyme · N° OPE', 'Déclaré projet Grist', 'Déclaré UB Invest', 'Installé sur l\'OPE', 'Engagé (AE)', 'Payé (CP)', 'Taux AE / CP'], 'l\'ordre demandé par Antoine, le taux en dernière colonne');
       const writes = window.__TEST_CALLS__.filter(call => /^(Add|Update|Remove|BulkAdd|BulkUpdate)/.test(call.action || call.type || ''));
       assertEqual(writes.filter(call => call.table !== 'Preferences_Widget').length, 0, 'lecture seule');
       unloadPage();
@@ -243,66 +312,279 @@
       unloadPage();
     });
 
-    it('un clic sur un compteur filtre le tableau, un second le rétablit ; « Tout afficher » vide le filtre ; le cas 7 est grisé sans détail de dépenses', async function () {
+    it('un bouton « Anomalies » dans la barre (pas une ligne de plus) dit combien de lignes sont à vérifier ; son panneau range les six anomalies en deux familles, avec leur nombre', async function () {
       await loadPage();
-      assertEqual(chip(1).querySelector('b').textContent, '2');
-      click(chip(1));
-      assertDeepEqual(rowsShown().sort(), ['OPE-B', 'OPE-F']);
-      assertEqual(chip(1).getAttribute('aria-pressed'), 'true');
-      assertIncludes(byId('cg-sum').textContent, '2 OPE sur 7');
-      click(chip(5));
-      assertEqual(rowsShown().length, 2, 'le cas 5 (OPE-G, Idex) est hors du périmètre InnovationS');
-      click(chip(1));
-      assertEqual(byId('cg-reset').hidden, false);
-      click(byId('cg-reset'));
-      assertEqual(rowsShown().length, 7);
-      assertEqual(chip(7).disabled, true, 'Depenses_OPE vide : rien à comparer');
-      assertIncludes(chip(7).title, 'Aucun détail');
+      const btn = anomalyBtn(), top = byId('cg-top');
+      assertTrue(!!btn && top.contains(btn) && top.querySelector('.filter-search'), 'dans la barre, avec la recherche');
+      assertEqual(norm(btn.textContent), 'Anomalies 5', '5 lignes à vérifier : OPE-B, OPE-D, OPE-E, OPE-F et le projet sans OPE');
+      assertEqual(btn.getAttribute('aria-expanded'), 'false'); assertEqual(byId('cg-apop'), null, 'fermé par défaut');
+      click(btn);
+      assertEqual(anomalyBtn().getAttribute('aria-expanded'), 'true', 'le bouton est redessiné : on relit le nouveau');
+      const pop = byId('cg-apop');
+      assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation']);
+      const lines = Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => `${norm(el.querySelector('.cg-al').textContent)}=${norm(el.querySelector('.cg-an').textContent)}`);
+      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
+      assertEqual(option('cp').classList.contains('is-zero'), true, 'une anomalie à 0 est estompée');
+      assertTrue(Array.from(pop.querySelectorAll('[role="checkbox"]')).every(el => el.getAttribute('aria-checked') === 'false'));
+      assertIncludes(norm(pop.querySelector('.cg-apf').textContent), 'Voir 7 OPE');
       unloadPage();
     });
 
-    it('la recherche filtre sans perdre le focus ; une ligne s\'ouvre au clic et dit ce qui diffère, par année et pour la consommation', async function () {
+    it('cocher une anomalie filtre le tableau et pose une puce dans la légende ; la décocher, retirer la puce, « Tout effacer » et « Tout afficher » rétablissent ; Échap et un clic ailleurs ferment le panneau', async function () {
       await loadPage();
+      openPanel();
+      click(option('budget'));
+      assertDeepEqual(rowsShown().sort(), ['OPE-B', 'OPE-F']);
+      assertEqual(option('budget').getAttribute('aria-checked'), 'true');
+      assertTrue(!!byId('cg-apop'), 'le panneau reste ouvert pour cocher la suivante');
+      assertEqual(norm(anomalyBtn().textContent), 'Anomalies 1', 'une anomalie choisie : le bouton le dit (en bleu)');
+      assertEqual(anomalyBtn().classList.contains('is-sel'), true);
+      assertIncludes(byId('cg-sum').textContent, '2 sur 7');
+      const tag = byId('cg-capl').querySelector('.cg-tag');
+      assertIncludes(norm(tag.textContent), 'Budget du projet ≠ UB Invest');
+      click(option('install'));
+      assertEqual(rowsShown().length, 3, 'une OPE reste si elle porte l\'une des anomalies choisies');
+      click(option('install'));
+      assertEqual(rowsShown().length, 2);
+      assertIncludes(norm(byId('cg-apop').querySelector('.cg-apf').textContent), 'Voir 2 OPE');
+      click(byId('cg-capl').querySelector('[data-cg-aun="budget"]'));
+      assertEqual(rowsShown().length, 7, 'la croix de la puce retire le filtre');
+      assertEqual(byId('cg-capl').querySelector('.cg-tag'), null);
+      assertEqual(byId('cg-apop'), null, 'un clic hors du panneau le ferme');
+      openPanel();
+      click(option('ae'));
+      assertDeepEqual(rowsShown(), ['OPE-F']);
+      click(byId('cg-apop').querySelector('[data-cg-aclear]'));
+      assertEqual(rowsShown().length, 7, '« Tout effacer »');
+      click(option('cp'));
+      assertEqual(rowsShown().length, 0, 'CP > AE : aucune dans le périmètre InnovationS');
+      assertIncludes(byId('cg-root').textContent, 'Aucune OPE pour ce filtre');
+      assertTrue(!!byId('cg-reset'), '« Tout afficher » est là dès qu\'un filtre est posé');
+      click(byId('cg-reset'));
+      assertEqual(rowsShown().length, 7, '« Tout afficher » vide le filtre');
+      assertEqual(byId('cg-capl').querySelector('.cg-tag'), null);
+      openPanel();
+      byId('cg-apop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assertEqual(byId('cg-apop'), null, 'Échap');
+      openPanel();
+      click(byId('cg-tbl').querySelector('tr.cg-main'));
+      assertEqual(byId('cg-apop'), null, 'un clic ailleurs ferme le panneau ET ouvre la ligne cliquée');
+      assertEqual(byId('cg-tbl').querySelector('tr.cg-main').getAttribute('aria-expanded'), 'true');
+      openPanel();
+      click(byId('cg-apop').querySelector('[data-cg-aclose]'));
+      assertEqual(byId('cg-apop'), null, '« Voir N OPE » ferme');
+      unloadPage();
+    });
+
+    it('les programmes sont repliés à l\'ouverture, avec leurs totaux ; les totaux sont aussi la première ligne ; chercher ou filtrer déplie ; « Tout déplier » déplie tout', async function () {
+      await loadPage({}, { folded: true });
+      assertEqual(byId('cg-tbl').querySelectorAll('tr.cg-main').length, 0, 'aucune ligne d\'OPE tant qu\'un programme est replié');
+      const progs = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-prog'));
+      assertDeepEqual(progs.map(row => row.querySelector('b').textContent), ['P1', 'Sans projet']);
+      assertTrue(progs.every(row => row.getAttribute('aria-expanded') === 'false'));
+      assertIncludes(norm(progs[0].textContent), '6 OPE · 4 à vérifier');
+      assertIncludes(norm(byId('cg-tbl').querySelector('tr.cg-tot').textContent), 'Total7 OPE', 'la ligne de total dit combien d\'OPE (le texte brut n\'a pas d\'espace entre les cellules)');
       const search = byId('cg-search');
-      search.focus(); search.value = 'beta';
-      search.dispatchEvent(new Event('input', { bubbles: true }));
-      assertDeepEqual(rowsShown(), ['OPE-B']);
+      search.value = 'beta'; search.dispatchEvent(new Event('input', { bubbles: true }));
+      assertDeepEqual(rowsShown(), ['OPE-B'], 'la recherche déplie le programme qui a des lignes');
       assertEqual(byId('cg-search'), search, 'le champ n\'est pas recréé pendant la frappe (il garde son focus)');
-      const row = byId('cg-tbl').querySelector('tr.cg-main');
+      click(byId('cg-reset'));
+      assertEqual(byId('cg-tbl').querySelectorAll('tr.cg-main').length, 0, 'sans filtre, les programmes se replient comme avant');
+      const again = byId('cg-search'); // « Tout afficher » redessine la barre : on relit le champ
+      again.value = 'beta'; again.dispatchEvent(new Event('input', { bubbles: true }));
+      assertEqual(rowsShown().length, 1, 'la recherche déplie de nouveau');
+      click(byId('cg-tbl').querySelector('tr.cg-prog'));
+      assertEqual(rowsShown().length, 0, 'un programme replié à la main le reste, même filtré');
+      click(byId('cg-tbl').querySelector('tr.cg-prog'));
+      assertEqual(rowsShown().length, 1, 'rouvert à la main');
+      click(byId('cg-reset'));
+      assertEqual(rowsShown().length, 6, 'ce qu\'on a ouvert soi-même reste ouvert (P1), le reste se replie');
+      click(byId('cg-root').querySelector('[data-cg-pgall]'));
+      assertEqual(rowsShown().length, 7);
+      assertEqual(norm(byId('cg-root').querySelector('[data-cg-pgall]').textContent), 'Tout replier');
+      click(byId('cg-root').querySelector('[data-cg-pgall]'));
+      assertEqual(byId('cg-tbl').querySelectorAll('tr.cg-main').length, 0);
+      unloadPage();
+    });
+
+    it('les totaux affichés se somment : chaque programme est la somme de ses lignes, la première ligne la somme des programmes (cinq montants)', async function () {
+      await loadPage();
+      const rows = Array.from(byId('cg-tbl').querySelectorAll('tbody > tr.cg-prog, tbody > tr.cg-main, tbody > tr.cg-tot'));
+      const total = rows.find(row => row.classList.contains('cg-tot')), AMOUNTS = [1, 3, 5, 6, 8];
+      const sumOver = (list, i) => list.reduce((n, row) => n + amount(cellsOf(row)[i]), 0);
+      let current = null, groups = [];
+      rows.forEach(row => { if (row.classList.contains('cg-prog')) { current = { head: row, lines: [] }; groups.push(current); } else if (row.classList.contains('cg-main')) current.lines.push(row); });
+      assertEqual(groups.length, 2); assertTrue(groups.every(group => group.lines.length > 0), 'garde-fou : des lignes sous chaque programme');
+      AMOUNTS.forEach(i => {
+        groups.forEach(group => assertEqual(amount(cellsOf(group.head)[i]), sumOver(group.lines, i), 'programme, colonne ' + i));
+        assertEqual(amount(cellsOf(total)[i]), sumOver(groups.map(group => group.head), i), 'total, colonne ' + i);
+      });
+      assertEqual(amount(cellsOf(total)[3]), 1240000 - 90000, 'déclaré UB Invest de toutes les OPE d\'InnovationS (sans OPE-G, Idex)');
+      unloadPage();
+    });
+
+    it('entre deux colonnes voisines, un ✓ (elles concordent) ou une pastille orange avec l\'écart ; sans projet / sans OPE dits en toutes lettres', async function () {
+      await loadPage();
+      const link = (row, i) => cellsOf(row)[i];
+      const ok = cell => !!cell.querySelector('.cg-gl.is-ok') && !cell.querySelector('.cg-df');
+      const a = rowOfCode('OPE-A');
+      assertTrue(ok(link(a, 2)) && ok(link(a, 4)) && ok(link(a, 7)), 'OPE-A : tout concorde, trois ✓');
+      const b = rowOfCode('OPE-B');
+      assertEqual(norm(link(b, 2).textContent), '−30 000', 'fiche projet 450 000, UB Invest 420 000 : −30 000');
+      assertIncludes(link(b, 2).querySelector('.cg-df').title, 'Déclaré UB Invest − budget de la fiche projet');
+      assertTrue(ok(link(b, 4)) && ok(link(b, 7)));
+      const d = rowOfCode('OPE-D');
+      assertEqual(norm(link(d, 4).textContent), '+6 400', 'installé 86 400 pour 80 000 déclarés');
+      assertIncludes(link(d, 4).querySelector('.cg-df').title, 'Installé au-dessus de ce qui est déclaré');
+      const e = rowOfCode('OPE-E');
+      assertEqual(norm(link(e, 2).textContent), 'sans projet'); assertEqual(norm(cellsOf(e)[0].textContent).includes('Aucun projet'), true);
+      assertEqual(norm(cellsOf(e)[1].textContent), '—', 'pas de budget de fiche projet');
+      const none = rowOfProject('SANSLIGNE');
+      assertEqual(norm(link(none, 2).textContent), 'sans OPE'); assertEqual(norm(cellsOf(none)[0].textContent).includes('sans OPE'), true);
+      assertEqual(norm(cellsOf(none)[1].textContent), '60 000'); assertEqual(norm(cellsOf(none)[3].textContent), '—');
+      assertTrue(!!link(none, 4).querySelector('.cg-dash') && !!link(none, 7).querySelector('.cg-dash'), 'rien à comparer : un tiret, jamais un faux ✓');
+      assertTrue(!!link(rowOfCode('OPE-F'), 4).querySelector('.cg-dash'), 'déclaré 0 : pas d\'installé à comparer');
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
+      const g = rowOfCode('OPE-G');
+      assertEqual(norm(link(g, 7).textContent), '+15 000', 'payé 55 000 pour 40 000 engagés');
+      assertIncludes(link(g, 7).querySelector('.cg-df').title, 'Payé au-dessus de l\'engagé');
+      unloadPage();
+    });
+
+    it('les montants au-dessus du déclaré sont en orange ; le taux AE / CP est en % du déclaré UB Invest, avec la règle d\'arrondi du Dashboard', async function () {
+      await loadPage();
+      const a = cellsOf(rowOfCode('OPE-A'));
+      assertEqual(norm(a[9].textContent), '70 % / 60 %', 'engagé 210 000 et payé 180 000 sur 300 000 déclarés');
+      assertIncludes(norm(a[9].querySelector('.cg-rt').title), 'Engagé (AE) : 210 000 € sur 300 000 € déclarés à UB Invest');
+      assertEqual(a[6].classList.contains('cg-over'), false);
+      const f = cellsOf(rowOfCode('OPE-F'));
+      assertEqual(f[6].classList.contains('cg-over'), true, 'engagé 35 000 pour 0 déclaré : en orange');
+      assertEqual(norm(f[9].textContent), '— / —', 'rien de déclaré : pas de pourcentage, mais dit');
+      assertEqual(f[9].querySelectorAll('.cg-rt.is-over').length, 2);
+      assertEqual(norm(cellsOf(rowOfProject('SANSLIGNE'))[9].textContent), '—');
+      assertEqual(norm(cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[9].textContent), `${L().pctText(805000, 1150000)} / ${L().pctText(670000, 1150000)}`, 'le total, sans l\'OPE Idex : engagé 805 000 et payé 670 000 sur 1 150 000 déclarés');
+      unloadPage();
+    });
+
+    it('une ligne s\'ouvre au clic : « Écart | Où corriger » (un écart par ligne, ses boutons à droite), le détail par année seulement en creusant', async function () {
+      await loadPage();
+      const row = rowOfCode('OPE-B');
       click(row);
       assertEqual(row.getAttribute('aria-expanded'), 'true');
       const detail = row.nextElementSibling;
       assertEqual(detail.hidden, false);
       const text = norm(detail.textContent);
-      assertIncludes(text, 'Projets ≠ OPE');
-      assertIncludes(text, 'Projets 450 000 € · OPE 420 000 € · écart −30 000 €');
-      assertIncludes(text, 'Attribué par année');
-      assertIncludes(text, 'Consommation de l\'OPE');
-      assertTrue(detail.querySelector('[data-cg-ope-open]') && detail.querySelector('[data-cg-project]'), 'liens vers la ligne OPE et le projet');
+      assertIncludes(text, 'Écart'); assertIncludes(text, 'Où corriger');
+      assertIncludes(text, 'Budget du projet ≠ UB Invest · Fiche projet 450 000 € · UB Invest 420 000 € · écart −30 000 €');
+      assertTrue(!!detail.querySelector('[data-cg-project]') && !!detail.querySelector('[data-cg-mimport]'), 'où corriger : la fiche projet, ou l\'import');
+      assertTrue(!text.includes('Déclaré par année') && !text.includes('Consommation de l\'OPE'), 'le détail par année n\'est pas là d\'emblée');
+      const more = detail.querySelector('[data-cg-years]');
+      assertEqual(norm(more.textContent), 'Voir le détail par année');
+      click(more);
+      const open = norm(row.nextElementSibling.textContent);
+      assertIncludes(open, 'Déclaré par année'); assertIncludes(open, 'Consommation de l\'OPE'); assertIncludes(open, 'Fiche projet'); assertIncludes(open, 'UB Invest');
+      assertEqual(norm(row.nextElementSibling.querySelector('[data-cg-years]').textContent), 'Masquer le détail par année');
+      click(row.nextElementSibling.querySelector('[data-cg-years]'));
+      assertTrue(!norm(row.nextElementSibling.textContent).includes('Déclaré par année'));
       click(row);
       assertEqual(detail.hidden, true);
       unloadPage();
     });
 
-    it('le positionné est dit « retrouvé » (pas exporté) et jamais comparé à l\'engagé ; le cas 6 est gris', async function () {
-      await loadPage();
-      click(chip(6));
-      const row = byId('cg-tbl').querySelector('tr.cg-main');
-      assertIncludes(norm(row.textContent), 'OPE-D');
-      assertTrue(row.querySelector('.cg-cb.is-info'), 'cas 6 : pastille grise (à confirmer)');
-      click(row);
-      const text = norm(row.nextElementSibling.textContent);
-      assertIncludes(text, 'Positionné AE d\'UB Invest 86 400 € (retrouvé : engagé 80 000 € + disponible 6 400 €)');
-      assertIncludes(text, 'à confirmer avec l\'écran d\'UB Invest');
+    it('chaque anomalie dit ce qui ne va pas avec les mots d\'Antoine (déclaré, installé, restent à installer) et où le corriger', async function () {
+      const short = LIGNES(); short[0].Disponible_AE = 50000; short[6].Bailleur = ['L', 'Idex']; // OPE-A : 260 000 installés pour 300 000 déclarés
+      await loadPage({ Lignes_OPE: short });
+      const detailOf = row => { if (row.getAttribute('aria-expanded') !== 'true') click(row); return norm(row.nextElementSibling.textContent); };
+      const install = detailOf(rowOfCode('OPE-A'));
+      assertIncludes(install, 'Attribué non installé · Déclaré 300 000 € · installé 260 000 € · 40 000 € restent à installer');
+      assertTrue(!!rowOfCode('OPE-A').nextElementSibling.querySelector('[data-cg-ope-open]'), 'installation des fonds : la ligne OPE');
+      assertIncludes(detailOf(rowOfCode('OPE-E')), 'OPE sans projet · La ligne OPE (150 000 €) n\'est reliée à aucun projet.');
+      assertIncludes(detailOf(rowOfProject('SANSLIGNE')), 'Projet sans OPE · Le projet a 60 000 € de budget et aucune ligne OPE reliée.');
+      assertIncludes(detailOf(rowOfCode('OPE-F')), 'AE > attribué · Engagé 35 000 € · déclaré 0 € · dépasse de 35 000 € (rien n\'est déclaré à UB Invest pour cette OPE)');
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
+      assertIncludes(detailOf(rowOfCode('OPE-G')), 'CP > AE · Payé 55 000 € · engagé 40 000 € · +15 000 €');
+      assertIncludes(detailOf(rowOfCode('OPE-D')), '6 400 € de plus que le déclaré');
       assertTrue(!/Positionné − engagé|positionné − engagé/.test(byId('cg-root').textContent), 'positionné − engagé = disponible, par construction : jamais affiché comme un écart');
       unloadPage();
     });
 
-    it('le total de la table s\'explique : la barre du cas 8 donne affiché, hors financeur et lignes sans N° OPE', async function () {
-      await loadPage({ Lignes_OPE: withIdex().concat([ope(9, '', { Montant_attribue: 5000 })]) });
-      const legend = norm(byId('cg-root').querySelector('.cg-legend').textContent);
-      assertIncludes(legend, 'Affiché'); assertIncludes(legend, 'Autres financeurs'); assertIncludes(legend, 'Sans N° OPE ou en double'); assertIncludes(legend, 'Total de la table');
+    it('« Dans l\'import » ouvre le dossier qui porte l\'OPE ; sans dossier dans l\'import, le bouton le dit au lieu de ne rien faire', async function () {
+      await loadPage();
+      const row = rowOfCode('OPE-B');
+      click(row);
+      const button = row.nextElementSibling.querySelector('[data-cg-mimport]');
+      assertEqual(norm(button.textContent), 'Dans l\'import');
+      click(button);
+      assertEqual(button.disabled, true); assertEqual(norm(button.textContent), 'Pas dans l\'import');
+      assertIncludes(button.title, 'Aucun dossier');
       unloadPage();
+    });
+
+    it('la date des dernières données UB Invest est dans la légende (rien si aucun envoi validé) ; le bouton « Comparer à UB Invest » y est aussi', async function () {
+      await loadPage();
+      assertEqual(byId('cg-root').querySelector('.cg-capr .cg-cn'), null, 'aucun envoi validé dans le jeu d\'essai : pas de date inventée');
+      assertEqual(norm(byId('cg-root').querySelector('.cg-capr [data-cg-ub-toggle]').textContent), 'Comparer à UB Invest');
+      P().state.importLots = [{ Statut: 'Valide', Donnees_au: Date.UTC(2026, 11, 4) / 1000 }];
+      CG().refresh();
+      assertEqual(norm(byId('cg-root').querySelector('.cg-capr .cg-cn').textContent), 'Données UB Invest au 04/12/2026');
+      unloadPage();
+    });
+
+    it('mise en page à 1 100 px (feuilles et police du widget) : le tableau tient sans défilement latéral, une ligne par OPE, le nom du projet reste lisible', async function () {
+      await loadPage();
+      await visibly(async () => {
+        byId('app-dom').style.width = '1100px';
+        const barWidth = () => byId('cg-root').querySelector('.cg-top').getBoundingClientRect().width;
+        byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
+        click(byId('cg-tbl').querySelector('tr.cg-main'));
+        const box = byId('cg-tbl');
+        assertTrue(box.scrollWidth <= box.clientWidth + 1, 'pas de défilement latéral : ' + box.scrollWidth + ' pour ' + box.clientWidth);
+        const rows = Array.from(box.querySelectorAll('tr.cg-main, tr.cg-prog, tr.cg-tot'));
+        rows.forEach(row => assertTrue(row.getBoundingClientRect().height <= 56, 'une seule ligne par OPE (' + Math.round(row.getBoundingClientRect().height) + ' px) : ' + norm(row.textContent).slice(0, 40)));
+        Array.from(box.querySelectorAll('.cg-pn .cg-ref')).forEach(ref => assertTrue(ref.scrollWidth <= ref.clientWidth + 1, 'nom du projet coupé : ' + ref.textContent));
+        Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent) + ' (' + td.className + ', ' + td.scrollWidth + ' pour ' + td.clientWidth + ')'));
+        const bar = byId('cg-root').querySelector('.cg-top');
+        assertTrue(bar.getBoundingClientRect().height <= 70, 'la barre, bouton « Anomalies » compris, reste sur une ligne');
+        openPanel();
+        const pop = byId('cg-apop').getBoundingClientRect(), page = byId('cg-root').getBoundingClientRect();
+        assertTrue(pop.right <= page.right + 1 && pop.left >= page.left - 1, 'le panneau reste dans la page');
+      }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
+      unloadPage();
+    });
+
+    it('un nom de projet long n\'est jamais coupé par « … » : il passe à la ligne (le tableau tient toujours sans défilement latéral, les montants restent entiers)', async function () {
+      const LONG = 'Plateforme mutualisée de calcul scientifique à haute performance et de stockage de données de recherche';
+      const projets = PROJETS().map((row, i) => (i === 0 ? Object.assign({}, row, { Acronyme: LONG }) : row));
+      await loadPage({ Projets: projets });
+      await visibly(async () => {
+        byId('app-dom').style.width = '1100px';
+        const barWidth = () => byId('cg-root').querySelector('.cg-top').getBoundingClientRect().width;
+        byId('app-dom').style.width = (1100 + 1052 - barWidth()) + 'px';
+        const box = byId('cg-tbl');
+        const ref = Array.from(box.querySelectorAll('.cg-pn .cg-ref')).find(el => norm(el.textContent) === LONG);
+        assertTrue(!!ref, 'garde-fou : le projet au nom long est à l\'écran');
+        assertTrue(ref.scrollWidth <= ref.clientWidth + 1 && getComputedStyle(ref).textOverflow !== 'ellipsis' && getComputedStyle(ref.parentElement).textOverflow !== 'ellipsis', 'le nom est entier, sans « … »');
+        const line = parseFloat(getComputedStyle(ref).lineHeight) || 16;
+        assertTrue(ref.getBoundingClientRect().height > line * 1.5, 'il passe sur plusieurs lignes : ' + Math.round(ref.getBoundingClientRect().height) + ' px');
+        assertTrue(box.scrollWidth <= box.clientWidth + 1, 'toujours pas de défilement latéral : ' + box.scrollWidth + ' pour ' + box.clientWidth);
+        Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent)));
+      }, ['../css/fonts.css', '../style.css', '../kanban.css', '../css/controle-gestion.css']);
+      unloadPage();
+    });
+
+    it('le panneau « Anomalies » est un composant réutilisable : il rend les groupes qu\'on lui donne, sans rien savoir de la vue (la vue Structure le reprendra)', function () {
+      const groups = [{ label: 'Projets', items: [{ key: 'missing', label: 'Absent', glyph: '✕', tone: 'bad', count: 3, help: 'aide' }, { key: 'confirm', label: 'À confirmer', glyph: '?', tone: 'warn', count: 0 }] }];
+      const html = window.AnomaliesPanel.popHtml({ groups, selected: new Set(['missing']), shown: 1, noun: ['dossier', 'dossiers'] });
+      const host = document.createElement('div'); host.innerHTML = html;
+      assertEqual(host.querySelectorAll('[data-cg-afilter]').length, 2);
+      assertEqual(host.querySelector('[data-cg-afilter="missing"]').getAttribute('aria-checked'), 'true');
+      assertEqual(host.querySelector('[data-cg-afilter="confirm"]').classList.contains('is-zero'), true);
+      assertIncludes(norm(host.querySelector('.cg-apf').textContent), 'Voir 1 dossier');
+      assertTrue(!!host.querySelector('[data-cg-aclear]') && !!host.querySelector('[data-cg-aclose]'));
+      const tags = document.createElement('div'); tags.innerHTML = window.AnomaliesPanel.tagsHtml(groups, new Set(['missing']));
+      assertEqual(tags.querySelectorAll('.cg-tag').length, 1); assertEqual(tags.querySelector('[data-cg-aun]').getAttribute('data-cg-aun'), 'missing');
+      assertEqual(norm(new DOMParser().parseFromString(window.AnomaliesPanel.buttonHtml({ selected: new Set(), flagged: 7, open: false }), 'text/html').body.textContent), 'Anomalies 7');
+      assertEqual(norm(new DOMParser().parseFromString(window.AnomaliesPanel.buttonHtml({ selected: new Set(['x', 'y']), flagged: 7, open: true }), 'text/html').body.textContent), 'Anomalies 2');
     });
 
     it('le lien « Ouvrir le contrôle de gestion » de l\'onglet Écarts des alertes ouvre la page et ferme le tiroir ; « ← Dashboard » revient', async function () {
@@ -329,10 +611,29 @@
       unloadPage();
     });
 
-    it('sans montant UB Invest dans Lignes_OPE : un message clair, aucun tableau, aucune erreur', async function () {
+    it('« Lecture impossible » ne laisse pas dans une impasse : le bouton « Réessayer » relit les données et la page revient (zéro impasse)', async function () {
+      await loadPage();
+      const real = P().loadExpenses;
+      let fail = true;
+      P().loadExpenses = async function () { if (fail) throw new Error('réseau coupé'); return real.apply(this, arguments); };
+      try {
+        await CG().open();
+        assertIncludes(norm(byId('cg-root').textContent), 'Lecture impossible : réseau coupé');
+        const retry = byId('cg-root').querySelector('[role="alert"] [data-cg-retry]');
+        assertTrue(!!retry && /Réessayer/.test(retry.textContent), 'le message porte le bouton qui règle le problème');
+        fail = false;
+        click(retry);
+        await waitFor(() => CG().state.status === 'ready' && !!byId('cg-tbl') && !!byId('cg-tbl').querySelector('tr.cg-prog'), 'la page est revenue');
+        assertEqual(byId('cg-root').querySelector('[role="alert"]'), null);
+      } finally { P().loadExpenses = real; }
+      unloadPage();
+    });
+
+    it('sans montant UB Invest dans Lignes_OPE : un message clair, aucun tableau, aucun bouton Anomalies, aucune erreur', async function () {
       await loadPage({ Lignes_OPE: [{ id: 1, N_OPE: 'OPE-A' }] }, { noTable: true });
       assertIncludes(byId('cg-root').textContent, 'Aucun montant UB Invest');
       assertEqual(byId('cg-tbl'), null);
+      assertEqual(anomalyBtn(), null);
       unloadPage();
     });
   });
@@ -387,7 +688,7 @@
     });
   });
 
-  describe('Page Contrôle de gestion — comparer à UB Invest (bulle du bandeau « Attribué »)', function () {
+  describe('Page Contrôle de gestion — comparer à UB Invest (bulle de la légende du tableau)', function () {
     const ubBtn = () => byId('cg-root').querySelector('[data-cg-ub-toggle]');
     const ubIn = year => (byId('cg-ub') ? byId('cg-ub').querySelector(`[data-cg-ub-input="${year}"]`) : null);
     const typeIn = (input, text) => { input.value = text; input.dispatchEvent(new Event('change', { bubbles: true })); };
@@ -395,10 +696,10 @@
     const prefsWrites = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget');
     const openBubble = () => { click(ubBtn()); assertTrue(!!byId('cg-ub'), 'bulle ouverte'); };
 
-    it('un bouton dans l\'en-tête du bloc « Attribué » (aucune ligne ajoutée) ouvre une bulle : une ligne par année, un champ libre pour le total d\'UB Invest', async function () {
+    it('un bouton dans la légende du tableau (aucune ligne ajoutée) ouvre une bulle : une ligne par année, un champ libre pour le total d\'UB Invest', async function () {
       await loadPage();
       assertEqual(norm(ubBtn().textContent), 'Comparer à UB Invest');
-      assertTrue(!!ubBtn().closest('.cg-grp-h') && !!ubBtn().closest('.cg-grp.is-cmp'), 'dans l\'en-tête du groupe de l\'attribué');
+      assertTrue(!!ubBtn().closest('.cg-capr') && !!ubBtn().closest('.cg-capw'), 'à droite de la légende du tableau');
       assertEqual(byId('cg-ub'), null, 'fermée par défaut');
       assertEqual(ubBtn().getAttribute('aria-expanded'), 'false');
       openBubble();
