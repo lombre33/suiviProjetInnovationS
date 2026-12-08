@@ -157,11 +157,11 @@
       assertIncludes(text(detail.textContent), 'Hors import');
       assertIncludes(text(detail.textContent), 'aucun N° OPE');
       assertEqual(detail.querySelectorAll('[data-cg-sembed], [data-cg-simport], [data-cg-write]').length, 0, 'aucun bouton qui mènerait à une ligne d\'import qui n\'existe pas');
-      assertIncludes(text(detail.textContent), 'Projet absent du Dashboard', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
-      assertIncludes(text(detail.textContent), 'Créer le projet', 'ce qu\'il y a à faire est un bouton');
-      assertTrue(!/à la main/i.test(text(detail.textContent)), 'jamais « à la main » (Antoine, 08/12/2026) : un bouton agit');
-      const create = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(button => /Créer le projet/.test(button.textContent));
-      assertTrue(!!create, 'le bouton « Créer le projet » est là : ' + text(detail.textContent).slice(0, 300));
+      assertIncludes(text(detail.textContent), 'Projet absent de Grist', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
+      assertIncludes(text(detail.textContent), 'Créer dans Grist', 'ce qu\'il y a à faire est un bouton');
+      assertFalse(/À la main|Choix à faire/.test(text(detail.textContent)), 'jamais « à la main » (Antoine, 08/12/2026) : un bouton agit');
+      const create = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(button => /Créer dans Grist/.test(button.textContent));
+      assertTrue(!!create, 'le bouton « Créer dans Grist : … » est là : ' + text(detail.textContent).slice(0, 300));
       K().unloadPage();
     });
 
@@ -200,7 +200,7 @@
       await K().loadPage(make());
       K().toStructureOpen();
       K().click(byId('cg-abtn'));
-      const legends = Array.from(byId('cg-apop').querySelectorAll('.cg-legend')).filter(el => /:/.test(el.textContent) && /dossiers dans UB Invest|lignes d'export/.test(el.textContent));
+      const legends = Array.from(byId('cg-apop').querySelectorAll('.cg-legend')).filter(el => /:/.test(el.textContent) && /dossiers dans UB Invest|lignes d'UB Invest/.test(el.textContent));
       assertEqual(legends.length, 2, 'les deux bilans (dossiers, lignes) sont là');
       legends.forEach(legend => {
         const numbers = Array.from(legend.querySelector('span').querySelectorAll('b')).map(b => Number(b.textContent.replace(/\D+/g, ''))); // la 1re phrase du bilan ; la 2e (prêts à écrire / à jour) est un autre découpage

@@ -104,7 +104,7 @@
       const host = document.createElement('div');
       const gap = (tone, word, inner) => `<div class="cg-gap"><div class="cg-gf"><span class="cg-fx is-${tone}">${word}</span>${inner}</div></div>`;
       host.innerHTML = gap('manual', 'À la main', '<span class="cg-flabel">Créer le projet dans Grist</span>') + gap('choice', 'Choix à faire', '<span class="cg-flabel">Retirer IdEx</span>')
-        + gap('auto', 'Automatique', '<span class="cg-flabel">Relier OPE-X au projet</span>') + gap('choice', 'Choix à faire', '<button type="button" class="cg-act">Créer le projet</button>');
+        + gap('auto', 'Automatique', '<span class="cg-flabel is-auto">Relier OPE-X au projet</span>') + gap('choice', 'Choix à faire', '<button type="button" class="cg-act">Créer dans Grist : Projet X</button>');
       document.body.appendChild(host);
       try {
         const found = window.__auditDom().filter(item => item.kind === 'impasse').map(item => item.detail);
@@ -126,8 +126,8 @@
       const detail = K().byId('cg-stbl').querySelector('tr.cg-sw[data-cg-sd="' + row.getAttribute('data-cg-srow') + '"]');
       assertTrue(!!detail, 'son détail s\'ouvre');
       assertTrue(!/à la main/i.test(norm(detail.textContent)), 'jamais « à la main » : ' + norm(detail.textContent).slice(0, 300));
-      const button = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(item => /Créer le projet/.test(item.textContent));
-      assertTrue(!!button, 'le bouton « Créer le projet » : ' + norm(detail.textContent).slice(0, 300));
+      const button = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(item => /Créer dans Grist/.test(item.textContent));
+      assertTrue(!!button, 'le bouton « Créer dans Grist : … » : ' + norm(detail.textContent).slice(0, 300));
       const writes = window.__TEST_CALLS__.length;
       K().click(button);
       const modal = () => document.getElementById('cp-project-modal');

@@ -123,7 +123,7 @@
       open(key('A') + '|prog');
       assertDeepEqual(scopeRadios().map(r => r.getAttribute('data-ih-scope')), ['one', 'similar', 'column']);
       assertEqual(scopeRadios().find(r => r.checked).getAttribute('data-ih-scope'), 'one');
-      assertIncludes(scopeText(), 'l\'autre écart semblable'); assertIncludes(scopeText(), 'affichés, même valeur dans Grist et dans l\'export');
+      assertIncludes(scopeText(), 'l\'autre écart semblable'); assertIncludes(scopeText(), 'affichés, même valeur dans Grist et dans UB Invest');
       assertIncludes(scopeText(), 'toute la colonne « Programme »'); assertIncludes(scopeText(), '2 autres écarts affichés');
       open(key('A') + '|name');
       assertDeepEqual(scopeRadios().map(r => r.getAttribute('data-ih-scope')), ['one', 'column'], 'aucun nom semblable : seulement la colonne');
@@ -164,8 +164,8 @@
     it('les semblables : seulement les écarts qui disent la même chose (A et B, pas C) ; « Prendre l\'export » pose la valeur de l\'export', async function () {
       await setup();
       open(key('A') + '|prog'); choose(key('A') + '|prog', 'PUI'); pickScope('similar'); click(ok());
-      assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'Prendre l\'export pour 2 projets ?');
-      assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'même valeur dans Grist et dans l\'export'); assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'que le filtre masque');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'Prendre UB Invest pour 2 projets ?');
+      assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'même valeur dans Grist et dans UB Invest'); assertIncludes(byId('ih-edit').querySelector('.ih-edit-bulk').textContent, 'que le filtre masque');
       click(byId('ih-edit').querySelector('[data-ih-bulk-yes]'));
       assertEqual(state(key('A') + '|prog'), 'fill'); assertEqual(state(key('B') + '|prog'), 'fill', 'export pris');
       assertEqual(state(key('C') + '|prog'), 'conf', 'C ne dit pas la même chose : intact');

@@ -370,7 +370,7 @@
       if (!found.length) return;
       const same = found.length === 2 && near(found[0].d, found[1].d) && near(found[0].c, found[1].c);
       (same ? [{ label: 'AE et CP', c: found[0].c, d: found[0].d }] : found).forEach(({ label, c, d }) => {
-        add('warn', 'disponible', last, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)}) : l'export le calcule sur le positionné d'UB Invest (positionné − consommé), soit ${money(c + d)} positionnés pour ${money(attribue)} attribués`);
+        add('warn', 'disponible', last, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)}) : calculé par UB Invest sur le positionné (positionné − consommé), soit ${money(c + d)} positionnés pour ${money(attribue)} attribués`);
       });
     });
     const byProject = new Map();
@@ -391,7 +391,7 @@
     // les lignes restent dans l'import et chaque projet garde la sienne.
     projectsOfOpe.forEach(group => {
       const names = unique(group.map(projectKey));
-      if (names.length > 1) add('warn', 'ope-projets', group[0], `Le N° OPE ${text(group[0].N_OPE)} est partagé par ${names.length} projets dans l'export (normal pour une OPE RH) : ${unique(group.map(l => text(l.Projet))).slice(0, 4).join(' / ')}${names.length > 4 ? '…' : ''}`);
+      if (names.length > 1) add('warn', 'ope-projets', group[0], `Le N° OPE ${text(group[0].N_OPE)} est partagé par ${names.length} projets dans UB Invest (normal pour une OPE RH) : ${unique(group.map(l => text(l.Projet))).slice(0, 4).join(' / ')}${names.length > 4 ? '…' : ''}`);
     });
     return issues;
   }
@@ -668,7 +668,7 @@
       const R = global.ImportRattachements, chief = R ? R.familyChief(Array.from(byOpe.keys()), entry, ctx, rattachHelpers()) : null;
       if (chief) {
         const picked = ctx.projects.find(p => p.id === chief.id), opes = unique(Array.from(byOpe.values()).flat()).join(', ');
-        const reason = chief.exact ? `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci est le chef de file (${chief.family ? 'les autres lui sont déjà rattachées' : 'elle porte le titre complet de l\'export, les autres lui seront rattachées'})`
+        const reason = chief.exact ? `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci est le chef de file (${chief.family ? 'les autres lui sont déjà rattachées' : 'elle porte le titre complet d\'UB Invest, les autres lui seront rattachées'})`
           : `N° OPE ${opes} porté par ${byOpe.size} lignes de Grist : celle-ci a le titre complet le plus proche (${Math.round(chief.score * 100)} %)`;
         return { status: chief.exact ? 'sure' : 'maybe', rung: 1, byName: !chief.family, family: true, projectId: chief.id, candidates: [candidateOf(picked, chief.score || 1, chief.family ? 'N° OPE (famille)' : 'N° OPE + titre complet')].concat(candidates.filter(item => item.id !== chief.id)), reason, project: ctx.projectById.get(chief.id) };
       }
@@ -720,7 +720,7 @@
             reason: `N° décision ${numbers} partagé par ${hits.length} projets de même titre complet (${others}) : la ligne initiale est proposée` };
         }
         const candidates = ranked.map(({ p }) => candidateOf(p, 1, 'N° décision'));
-        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le titre complet de l\'export ne permet pas de choisir' };
+        return { status: 'conflict', rung: 2, projectId: null, candidates, reason: 'Ce N° décision est cité par plusieurs projets de Grist, et le titre complet d\'UB Invest ne permet pas de choisir' };
       }
     }
     // 3. nom
@@ -1362,7 +1362,7 @@
   function matchSeance(info, ctx, edits) {
     const I = ctx.instance, out = { state: 'none', name: info ? info.name : '', date: info ? info.date : '' };
     if (!I || !I.on || !info) return out;
-    if (!info.name || !info.date) return Object.assign(out, { state: 'partial', why: info.name ? 'L\'export ne donne pas la date de l\'instance.' : 'L\'export ne donne pas le nom de l\'instance.' });
+    if (!info.name || !info.date) return Object.assign(out, { state: 'partial', why: info.name ? 'UB Invest ne donne pas la date de l\'instance.' : 'UB Invest ne donne pas le nom de l\'instance.' });
     const nName = normalize(info.name), typeKey = INSTANCE_TYPE_PREFIX + nName;
     const mapped = edits && edits.get(typeKey), sameDay = (I.byDate.get(info.date) || []).map(s => s.label);
     let type = null, newType = false, candidates = [];

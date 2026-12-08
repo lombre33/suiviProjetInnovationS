@@ -145,7 +145,7 @@
   function consoTable(unit) {
     if (unit.attO === null || !unit.hasConso) return '';
     const row = (label, consumed, dispo, pos) => `<tr><td>${label}</td><td>${esc(plain(consumed))}</td><td>${esc(plain(dispo))}</td><td>${esc(plain(pos))}</td></tr>`;
-    return `<div><h3>Consommation de l'OPE</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th><th title="Installé sur l'OPE = le positionné d'UB Invest : consommé + disponible (retrouvé, pas une colonne de l'export). Seul le positionné AE se compare au déclaré.">Installé</th></tr></thead><tbody>`
+    return `<div><h3>Consommation de l'OPE</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th><th title="Installé sur l'OPE = le positionné d'UB Invest : consommé + disponible (retrouvé, pas une colonne d'UB Invest). Seul le positionné AE se compare au déclaré.">Installé</th></tr></thead><tbody>`
       + row('Engagé (AE)', unit.ae, unit.dispoAE, unit.posAE) + row('Payé (CP)', unit.cp, unit.dispoCP, unit.posCP) + '</tbody></table></div>'
       + `<p class="cg-note">Valable pour toute l'OPE : le consommé et le disponible ne se répartissent pas par financeur. Déclaré à UB Invest : ${esc(eur(unit.attO))}.</p></div>`;
   }
@@ -156,7 +156,7 @@
   function detailHtml(unit) {
     const dupId = dupFirst(unit.projects.map(project => project.id));
     const rows = [];
-    if (dupId) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-bad" aria-hidden="true">≡</span><p class="cg-gt" role="cell">${DUP().noteHtml(dupId)}</p><div class="cg-gf" role="cell"><span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}</div></div>`);
+    if (dupId) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-bad" aria-hidden="true">≡</span><p class="cg-gt" role="cell">${DUP().noteHtml(dupId)}</p><div class="cg-gf" role="cell">${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}</div></div>`);
     unit.cases.forEach(key => {
       const def = C.CASE_BY_KEY.get(key);
       rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-${def.tone}" aria-hidden="true">${esc(def.glyph)}</span><p class="cg-gt" role="cell"><b>${esc(def.label)}</b> · ${whyHtml(unit, key)}</p><div class="cg-gf" role="cell">${actsHtml(unit, key)}</div></div>`);
@@ -294,7 +294,7 @@
   }
   function topHtml() {
     const structure = state.view === 'structure';
-    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés au Dashboard']]
+    const views = [['montants', 'Montants', 'Attribué, engagé, payé : les cas à repérer par N° OPE'], ['structure', 'Structure', 'Structure UB Invest : Programme > Projet > Financements d\'UB Invest comparés à Grist']]
       .map(([key, label, title]) => `<button type="button" data-cg-view="${key}" class="${state.view === key ? 'is-on' : ''}" aria-pressed="${state.view === key}" title="${esc(title)}">${label}</button>`).join('');
     // Un seul bandeau : les entrées du sous-header (Dashboard | Import UB Invest | Contrôle de gestion) sont dans cette barre, la bande du haut est cachée (SubNav, INLINE).
     // Le bouton « Anomalies » remplace les grosses cartes du haut (Antoine, 08/12/2026) : dans la barre, jamais une ligne de plus ; le panneau se pose par-dessus la page.
@@ -362,10 +362,10 @@
   function structureNotesHtml(model) {
     const c = model.counts, confirm = c.projects.probable + c.projects.ambiguous;
     const linesRest = c.financements.ub - c.financements.ok - c.financements.missing - c.financements.inMissingProjects; // jamais un reste muet : s'il y en a, il est dit
-    // Les parties font le TOTAL (relecture indépendante du 08/12 : « 38 dossiers · 32 + 1 + 1 = 34 » : les 4 absents du Dashboard manquaient à la phrase) : retrouvés + à confirmer + absents + non affichés = dossiers.
-    return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest : <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.missing ? ` · <b>${c.projects.missing}</b> absent${c.projects.missing > 1 ? 's' : ''} du Dashboard` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
-      + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export : <b>${c.financements.ok}</b> dans le Dashboard${c.financements.missing ? ` · <b>${c.financements.missing}</b> manquante${c.financements.missing > 1 ? 's' : ''}` : ''}${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}${linesRest ? ` · <b>${linesRest}</b> autre${linesRest > 1 ? 's' : ''} (à confirmer)` : ''}</span></div>`
-      + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
+    // Les parties font le TOTAL (relecture indépendante du 08/12 : « 38 dossiers · 32 + 1 + 1 = 34 » : les 4 absents de Grist manquaient à la phrase) : retrouvés + à confirmer + absents + non affichés = dossiers.
+    return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest : <b>${c.projects.found}</b> retrouvés dans Grist${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.missing ? ` · <b>${c.projects.missing}</b> absent${c.projects.missing > 1 ? 's' : ''} de Grist` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
+      + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'UB Invest : <b>${c.financements.ok}</b> dans Grist${c.financements.missing ? ` · <b>${c.financements.missing}</b> manquante${c.financements.missing > 1 ? 's' : ''}` : ''}${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}${linesRest ? ` · <b>${linesRest}</b> autre${linesRest > 1 ? 's' : ''} (à confirmer)` : ''}</span></div>`
+      + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> à choisir (Grist ou UB Invest)</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> choisi${c.fixes.done > 1 ? 's' : ''}, à écrire</span>` : ''}</div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
   const ICON_TODO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 1.6 15 14H1z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#fff"/></svg>';
@@ -393,19 +393,19 @@
     const dupId = dupFirst(dupIdsOfNode(node));
     if (dupId) badges.push(DUP().flagHtml(dupId, 'cg-pill is-w'));
     if (impOpen(node)) badges.push(`<button type="button" class="cg-todo" data-cg-simport="${esc(node.key)}" title="${esc(impTitle(node))}" aria-label="${esc(IMP_LABEL.todo)}">${ICON_TODO}</button>`);
-    if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent du Dashboard</span>');
+    if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent de Grist</span>');
     else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
     const view = SC().programmeGapView(node);
     if (view) badges.push(`<span class="cg-pill is-w" title="${esc(view.title)}">${esc(view.pill)}</span>`);
     // Nom ou montant différent (jamais un ✓ « conforme » : Antoine, 07/12/2026) : une seule pastille, le détail dit lequel.
     // Un nom que l'import a coupé (08/12/2026) : pas un écart, une information grise ; le bouton « Rétablir » est dans le bandeau du détail.
-    if (node.nameCut && !node.nameGap) badges.push(`<span class="cg-pill is-d" title="${esc(`L'acronyme de Grist « ${node.nameCut.g} » est le début du nom de l'export : l'import l'avait coupé. « Rétablir le nom complet » dans le détail du projet.`)}">Nom coupé</span>`);
+    if (node.nameCut && !node.nameGap) badges.push(`<span class="cg-pill is-d" title="${esc(`L'acronyme de Grist « ${node.nameCut.g} » est le début de celui d'UB Invest : l'import l'avait coupé. « Prendre UB Invest : nom complet » dans le détail du projet.`)}">Acronyme coupé</span>`);
     if (node.titleGap) badges.push(`<span class="cg-pill is-w" title="${esc(`Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest. Le dossier reste à régler tant que les deux diffèrent.`)}">Titre différent</span>`);
     if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Acronyme et montant' : (node.nameGap ? (node.nameGap.identical.length ? 'Acronyme identique' : 'Acronyme différent') : 'Montant différent')}</span>`);
     const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
-    if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents du Dashboard">${plural(missing, 'manquant', 'manquants')}</span>`);
-    if (extra) badges.push(`<span class="cg-pill is-w" title="Dans le Dashboard, pas dans l'export d'UB Invest">${extra} en trop</span>`);
+    if (missing) badges.push(`<span class="cg-pill is-b" title="Financements d'UB Invest absents de Grist">${plural(missing, 'manquant', 'manquants')}</span>`);
+    if (extra) badges.push(`<span class="cg-pill is-w" title="Dans Grist, pas dans UB Invest">${extra} en trop</span>`);
     if (badges.length) return `<div class="cg-cases">${badges.join('')}</div>`;
     // Conforme, mais avec une OPE partagée : le total de Grist (25 200) n'est pas la part de ce dossier (14 000) ; la pastille grise dit pourquoi les deux nombres de la ligne diffèrent.
     const shared = node.opes.filter(ope => ope.state === 'ok' && ope.sharedN > 1);
@@ -432,7 +432,7 @@
   const codeRef = (node, code) => opeRef(code, ligneIdOf(node, code), node.key);
   // Une phrase du détail qui cite des projets de Grist par leur nom : chaque nom devient une référence (le texte reste échappé).
   const withProjectRefs = (text, refs) => (refs || []).reduce((html, ref) => html.split(esc(ref.label)).join(projectRef(ref)), esc(text));
-  const GLYPH = { ok: ['✓', 'is-ok', 'Identique de chaque côté'], diff: ['≠', 'is-warn', 'Écart'], miss: ['✕', 'is-bad', 'Manque dans le Dashboard'], extra: ['+', 'is-warn', 'Seulement dans le Dashboard'], ask: ['?', 'is-warn', 'À confirmer'], mute: ['·', 'is-mute', ''], cut: ['≈', 'is-mute', 'Nom coupé : l\'acronyme de Grist est le début du nom de l\'export'] };
+  const GLYPH = { ok: ['✓', 'is-ok', 'Identique de chaque côté'], diff: ['≠', 'is-warn', 'Écart'], miss: ['✕', 'is-bad', 'Manque dans Grist'], extra: ['+', 'is-warn', 'Seulement dans Grist'], ask: ['?', 'is-warn', 'À confirmer'], mute: ['·', 'is-mute', ''], cut: ['≈', 'is-mute', 'Acronyme coupé : l\'acronyme de Grist est le début du nom d\'UB Invest'] };
   const glyph = (kind, title) => { const [mark, tone, hint] = GLYPH[kind]; return `<span class="cg-gl ${tone}" title="${esc(title || hint)}">${mark}</span>`; };
   const projectGlyph = node => (node.status === 'missing' || node.status === 'blocked' ? 'miss' : (node.status !== 'found' ? 'ask' : (node.gaps || node.titleGap ? 'diff' : (node.nameCut ? 'cut' : 'ok'))));
   // Gravité d'un indicateur : le programme porte au moins celle du pire de ses projets (✓ et · = rien à signaler ; ? ≠ + = orange ; ✕ = manque).
@@ -450,7 +450,7 @@
     const pill = node.status === 'found' ? '' : `<span class="cg-pill ${ST_PILL[node.status]}">${esc(node.statusLabel)}</span> `;
     const more = node.family.length > 1 ? ` <span class="cg-none" title="${esc(node.family.slice(1).map(item => item.label).join(', '))}">+${node.family.length - 1} rattachée${node.family.length > 2 ? 's' : ''}</span>` : '';
     // Un acronyme GARDÉ (« volontairement différent », Antoine 07/12/2026) : pas d'alerte, le nom de Grist reste, et le nom que l'export lui donne est dit en petit dessous, en gris.
-    const kept = node.keptName ? `<small class="cg-kept" title="Nom que l'export UB Invest donne à ce projet : correspondance retenue, ce n'est pas un écart. Elle se retire dans l'import, fenêtre « Correspondances ».">UB Invest : « ${esc(node.keptName)} »</small>` : '';
+    const kept = node.keptName ? `<small class="cg-kept" title="Nom qu'UB Invest donne à ce projet : correspondance retenue, ce n'est pas un écart. Elle se retire dans l'import, fenêtre « Correspondances ».">UB Invest : « ${esc(node.keptName)} »</small>` : '';
     const left = node.project
       ? `${pill}<b>${projectRef(node.project)}</b>${more}${kept}`
       : `${pill}${node.candidates.length ? `<small class="cg-cands" title="${esc(node.candidates.map(item => item.label).join(' · '))}">${node.candidates.map(item => `<span class="cg-cand">${projectRef(item)}</span>`).join('')}</small>` : ''}`;
@@ -461,8 +461,9 @@
       + `<td class="cg-proj cg-rc"><b>${title}</b></td><td class="is-r cg-rc">${codes ? `${plural(codes, 'OPE', 'OPE')} · ${plural(lines, 'ligne', 'lignes')}` : '<span class="cg-none">sans N° OPE</span>'}</td>`
       + `<td class="is-r cg-rc">${codes ? esc(plain(node.ubAtt)) : '<span class="cg-none">—</span>'}</td><td>${sBadgesHtml(node)}</td></tr>`;
   }
-  // Les sortes de correctif : réglé tout seul à « Écrire », un choix à faire (toujours un bouton qui agit : poser le choix, écrire tout de suite, ou ouvrir la fiche / la ligne OPE / l'import), ou déjà posé au brouillon. Jamais « à la main » sans bouton.
-  const FIX_TONE = { auto: ['Automatique', 'L\'import le règle à « Écrire », rien à décider'], choice: ['Choix à faire', 'Un choix à faire dans l\'import (la review le propose)'], done: ['Posé au brouillon', 'Le choix est dans le brouillon de l\'import : il reste à « Écrire » (Ctrl+Z dans l\'import l\'annule)'] };
+  // Les trois sortes de correctif : réglé tout seul à « Écrire », un choix à faire dans l'import, ou à faire à la main dans Grist.
+  // Un correctif ne porte plus de mot-pastille (« Choix à faire », « Automatique », « À la main », « Posé au brouillon » : Antoine, 08/12/2026, « ce n'est pas clair pour l'utilisateur ») : il est ses boutons,
+  // dont le libellé dit le geste et d'où vient la valeur (« Garder Grist : X », « Prendre UB Invest : Y », « Créer dans Grist : Z »). Le dictionnaire est js/core/labels.js (CoreLabels).
   const OPE_WHY = { absente: 'absente de Grist', 'a-relier': 'à relier au projet', autre: 'portée par un autre projet' };
   // La bande d'un projet déplié (Antoine, 07/12/2026 : « tout est fouillis ») : UN tableau « Écart | Correctif » (chaque écart face à son correctif, un seul endroit), puis
   // « Dans l'import » (l'état du dossier dans la review, et le bouton pour l'y ouvrir), puis les liens vers les fiches. Le détail de chaque correctif est dans son infobulle.
@@ -509,23 +510,27 @@
   const writeCta = (node, key, fix) => {
     if (!node) return writeButton(key);
     const lost = lostColumn(node, fix);
-    if (lost) return blockedHtml(node, 'same', { why: `Ce choix ne peut pas s'écrire : la colonne ${lost} de Projets n'est pas modifiable par le widget (formule ou absente)`, label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon.' }, node.project ? `<button type="button" class="cg-act" data-cg-blocked="${esc(node.key)}" data-cg-bkind="bare">Ouvrir la fiche</button>` : '', `${node.key}|${GAP_CELL[fix.gap]}`);
+    if (lost) return blockedHtml(node, 'same', { why: `Ce choix ne peut pas s'écrire : la colonne « ${lost === 'Projet' ? 'Titre complet' : lost} » de Projets n'est pas modifiable par le widget (formule ou absente)`, label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon.' }, node.project ? `<button type="button" class="cg-act" data-cg-blocked="${esc(node.key)}" data-cg-bkind="bare">Ouvrir la fiche</button>` : '', `${node.key}|${GAP_CELL[fix.gap]}`);
     if (writableNode(node)) return writeButton(node.key);
     const kind = blockedKind(node);
     return blockedHtml(node, kind, BLOCKED[kind](node));
   };
+  // Le bouton d'un correctif réglé par « Écrire » : il porte le geste (« Créer dans Grist : OPE-… ») et ouvre la fenêtre « Écrire » de ce dossier ; un dossier qui ne peut pas s'écrire dit sa raison et porte le bouton qui la règle (writeCta).
+  const autoButton = (node, fix) => (writableNode(node)
+    ? `<button type="button" class="cg-act" data-cg-write="${esc(node.key)}" title="${esc(`Ouvre la fenêtre « Écrire dans Grist » pour ce projet : tu relis, tu valides, ça part. ${fix.how}`)}">${esc(fix.btn)}</button>`
+    : `<span class="cg-flabel">${esc(fix.btn)}</span>${writeCta(node, undefined, fix)}`);
   function fixCellHtml(node, fix, index) {
     if (!fix) return '';
-    const [word, help] = FIX_TONE[fix.tone];
-    const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join('');
-    // Avec des boutons, ce sont eux le correctif ; sans bouton, le libellé dit quoi faire ; posé au brouillon, on dit ce qui est prévu.
+    const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" data-cg-side="${esc(act.side || '')}" title="${esc(`${actTitle(act)} ${fix.how || ''}`.trim())}">${esc(act.label)}</button>`).join('');
     // Posé au brouillon : « Écrire maintenant » juste à côté (Antoine, 07/12/2026 : « me laisse pas dans une impasse ») ; il rouvre la fenêtre de confirmation de l'import.
-    const what = fix.done ? `<span class="cg-fdone">${esc(fix.done)}</span>${writeCta(node, undefined, fix)}` : (acts || `<span class="cg-flabel">${esc(fix.label)}</span>`);
-    return `<span class="cg-fx is-${fix.tone}" title="${esc(`${help}. ${fix.how}`)}">${esc(word)}</span>${what}`;
+    if (fix.done) return `<span class="cg-fdone">✓ ${esc(fix.done)}</span>${writeCta(node, undefined, fix)}`;
+    if (acts) return acts;
+    if (fix.tone === 'auto' && fix.btn) return autoButton(node, fix);
+    return `<span class="cg-flabel${fix.tone === 'auto' ? ' is-auto' : ''}" title="${esc(fix.how || '')}">${esc(fix.label)}</span>`;
   }
   function sWhyRowHtml(node) {
     const why = [];
-    if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent du Dashboard</b> : aucun projet de Grist ne correspond.' });
+    if (node.status === 'missing') why.push({ tone: 'bad', gap: 'projet', html: '<b>Projet absent de Grist</b> : UB Invest le liste, aucun projet de Grist ne correspond.' });
     else if (node.status !== 'found') why.push({ tone: 'warn', gap: 'projet', html: `<b>${esc(node.statusLabel)}</b> : ${esc(node.reason || 'rapprochement avec Grist à confirmer dans l\'import')}` });
     const gapView = SC().programmeGapView(node);
     if (gapView) why.push({ tone: 'warn', gap: 'programme', html: `<b>${esc(gapView.scale)}</b> : ${esc(gapView.why)}` });
@@ -537,11 +542,11 @@
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${withProjectRefs(ope.detail, ope.grist ? ope.grist.holderRefs : [])}` });
       ope.lines.filter(line => line.state === 'financeur').forEach(line => why.push({ tone: 'bad', gap: 'financeur', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : ${esc(line.note)}` }));
-      if (ope.extraFinanceurs.length) why.push({ tone: 'warn', gap: 'financeur', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : bailleur ${esc(ope.extraFinanceurs.join(', '))} noté dans Grist, absent de l'export.` });
+      if (ope.extraFinanceurs.length) why.push({ tone: 'warn', gap: 'financeur', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : bailleur ${esc(ope.extraFinanceurs.join(', '))} noté dans Grist, absent d'UB Invest.` });
     });
-    node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${codeRef(node, item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans l'export.` }));
+    node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${codeRef(node, item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans UB Invest.` }));
     const dupId = dupFirst(dupIdsOfNode(node));
-    if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `<span class="cg-fx is-choice" title="Compare les deux lignes et garde la bonne ; les autres sont supprimées de Projets (annulable)">Choix à faire</span>${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}` });
+    if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}` });
     const rows = pairFixes(why, node.fixes);
     const gaps = rows.length
       ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
@@ -560,12 +565,12 @@
     // Acronyme coupé par l'import (08/12/2026) : pas un écart, un seul geste dans le bandeau : rétablir le nom complet (au brouillon, puis la fenêtre « Écrire »).
     const cutIndex = node.fixes.findIndex(item => item.gap === 'coupe'), cutFix = cutIndex >= 0 ? node.fixes[cutIndex] : null;
     const cutHtml = !cutFix ? '' : (cutFix.done ? `<span class="cg-fdone">${esc(cutFix.done)}</span>${writeCta(node, undefined, cutFix)}`
-      : cutFix.acts.map((act, i) => `<button type="button" class="cg-act is-main" data-cg-fix="${esc(node.key)}|${cutIndex}|${i}" title="${esc(`${cutFix.how} ${actTitle(act)}`.trim())}">${esc(act.label)}</button>`).join(''));
+      : cutFix.acts.map((act, i) => `<button type="button" class="cg-act is-main" data-cg-fix="${esc(node.key)}|${cutIndex}|${i}" data-cg-side="${esc(act.side || '')}" title="${esc(`${cutFix.how} ${actTitle(act)}`.trim())}">${esc(act.label)}</button>`).join(''));
     // Un dossier à jour : la pastille suffit (la phrase « rien à écrire » la répéterait).
     const calm = imp.status === 'same' && !pend && !impGrist;
     // Un acronyme coupé n'est pas un écart (≈), mais « Aucun écart ✓ » serait faux à côté de « Rétablir le nom complet » : la bande dit ce qui est vrai.
     const noGap = node.nameCut
-      ? `<span class="cg-bstate">${glyph('cut')}Nom coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
+      ? `<span class="cg-bstate">${glyph('cut')}Acronyme coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
       : `<span class="cg-bstate">${glyph('ok', 'Identique de chaque côté')}Aucun écart</span><span class="cg-bsep" aria-hidden="true"></span>`;
     // Un dossier sans N° OPE n'est pas dans le tableau d'import (qui ne traite que les lignes avec N° OPE) : ni « Modifier la ligne ici », ni « Ouvrir dans l'import » (deux boutons qui ne mèneraient nulle part).
     const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ni à relier.</span></div></div>`;
@@ -622,7 +627,7 @@
         rows.push(`<tr class="cg-sd" data-cg-sd="${esc(node.key)}">${index === 0 ? sGristCells(node, ope, lines.length) : ''}${right}<td class="cg-spc">${index === 0 ? sharedPill(node, ope) : ''}</td></tr>`);
       });
     });
-    node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${OpeType.iconFor(item.code)}${opeRef(item.code, item.ligneId, node.key)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${projectRef({ id: item.projectId, label: item.project })}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans le Dashboard')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente de l'export d'UB Invest</span></td><td></td></tr>`));
+    node.extraOpes.forEach(item => rows.push(`<tr class="cg-sd is-extra" data-cg-sd="${esc(node.key)}"><td class="cg-proj cg-lc is-sub"><b>${OpeType.iconFor(item.code)}${opeRef(item.code, item.ligneId, node.key)}</b><small>${item.bailleurs.length ? `bailleur : ${esc(item.bailleurs.join(', '))} · ` : ''}${projectRef({ id: item.projectId, label: item.project })}</small></td><td class="is-r cg-lc">${esc(plain(item.att))}</td><td class="cg-mid">${glyph('extra', 'Seulement dans Grist')}</td><td colspan="3" class="cg-rc is-sub"><span class="cg-miss is-soft">absente d\'UB Invest</span></td><td></td></tr>`));
     rows.push(sWhyRowHtml(node)); // Antoine, 07/12/2026 : les OPE juste sous le projet, puis UN bandeau d'une ligne (écart + import + boutons)
     return rows.join('');
   }
@@ -649,15 +654,15 @@
     renderStructureTable();
   }
   // Ce que fait un bouton de correctif, dit vrai : écrit tout de suite (renommer, garder) ou posé au brouillon.
-  const actTitle = act => (act.immediate ? 'Écrit tout de suite dans Grist, seul : lot annulable dans l\'import' : 'Pose ce choix au brouillon de l\'import : rien n\'est écrit dans Grist avant « Écrire » (Ctrl+Z l\'annule dans l\'import)');
+  const actTitle = act => `${act.full && CoreLabels.clip(act.full) !== CoreLabels.text(act.full) ? `${CoreLabels.text(act.full)}. ` : ''}${act.immediate ? 'Écrit tout de suite dans Grist, seul : lot annulable dans l\'import.' : 'Retient ce choix : rien n\'est écrit dans Grist avant « Écrire » (Ctrl+Z l\'annule dans l\'import).'}`;
   function dupCountOf(group) {
     const n = group.projects.filter(node => dupFirst(dupIdsOfNode(node))).length;
     return n ? ` <span class="dup-count" title="Projets de ce programme présents deux fois dans Grist : la pastille « Doublon » du projet ouvre la fusion">${plural(n, 'doublon', 'doublons')}</span>` : '';
   }
   function sTableHtml(model, tree) {
     const head = '<colgroup><col style="width:23%"><col style="width:7.5%"><col style="width:3%"><col style="width:21%"><col style="width:21%"><col style="width:7%"><col style="width:17.5%"></colgroup>'
-      + '<thead><tr><th class="is-g is-cmp" colspan="2">Dashboard (Grist)</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest (export)</th><th></th></tr>'
-      + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit dans l\'export">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
+      + '<thead><tr><th class="is-g is-cmp" colspan="2">Grist</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest</th><th></th></tr>'
+      + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map((group, groupIndex) => {
       // Le « ≠ » du programme dit toujours pourquoi, avec les mêmes mots que la ligne du projet et la bande du détail (`programmeGapView`) : écriture différente (avec son bouton « Renommer en … »),
       // nom inconnu de Grist, ou l'écart d'un projet (autre programme).
@@ -671,17 +676,17 @@
       const gristName = group.gristProgrammes.length ? esc(group.gristProgrammes.join(', ')) : '<span class="cg-none">—</span>';
       const same = !!group.name && !group.mismatch && group.gristProgrammes.length >= 1;
       const ownKind = !group.name ? 'mute' : (group.mismatch ? 'diff' : (same ? 'ok' : 'mute'));
-      const ownHint = !group.name ? 'Pas de programme dans l\'export' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans l'export` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
+      const ownHint = !group.name ? 'Pas de programme dans UB Invest' : (group.spelling ? `Écrit « ${group.spelling.g} » dans Grist, « ${group.spelling.e} » dans UB Invest` : (group.mismatch ? 'Écart de programme : le détail des projets dit lequel' : (same ? 'Même programme de chaque côté' : '')));
       // Un parent n'est jamais plus rassurant que son pire enfant (Antoine, 08/12/2026 : « on a perdu le triangle à l'échelle d'un programme pour dire qu'il y a des soucis en dessous ») : le ✓ d'un programme
       // dont un projet a un écart devient l'indicateur orange, avec le nombre de projets concernés au survol ; un clic sur la ligne déplie les projets.
       const { kind: glyphKind, hint: glyphHint } = programmeGlyph(group, ownKind, ownHint);
       const pf = group.programmeFix;
       const fixCell = !pf ? '' : (pf.done ? `<span class="cg-fdone cg-pfd" title="${esc(pf.done)}">✓ Posé</span>${writeCta(findNode(structureModel(), pf.key), pf.key)}`
-        : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join(''));
+        : pf.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(pf.key)}|${pf.index}|${i}" data-cg-side="${esc(act.side || '')}" title="${esc(actTitle(act))}">${esc(act.label)}</button>`).join(''));
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       // Une seule ligne, jamais plus haute : le nom, ses pastilles et ses comptes se raccourcissent (points de suspension, le titre dit tout) AVANT que le bouton ne soit coupé.
       return (groupIndex ? '<tbody class="cg-air" aria-hidden="true"><tr><td colspan="7"></td></tr></tbody>' : '') + `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
-        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${hiddenOf(model, group.name) ? ` · <button type="button" class="cg-hidn" data-cg-hidgo title="Des dossiers de ce programme sont dans l'export mais non affichés : la liste et la raison sont en bas de page">${plural(hiddenOf(model, group.name), 'non affiché', 'non affichés')}</button>` : ''}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
+        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${hiddenOf(model, group.name) ? ` · <button type="button" class="cg-hidn" data-cg-hidgo title="Des dossiers de ce programme sont dans UB Invest mais non affichés : la liste et la raison sont en bas de page">${plural(hiddenOf(model, group.name), 'non affiché', 'non affichés')}</button>` : ''}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
@@ -693,7 +698,7 @@
     if (!list.length) return '';
     const rows = list.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.name)}</b></td><td>${esc(item.detail ? item.detail.charAt(0).toUpperCase() + item.detail.slice(1) : HID_WHY[item.why])}</td>`
       + `<td class="is-r">${item.why === 'financeur' ? '<button type="button" class="cg-act is-main" data-cg-hidfin>Les deux financeurs</button>' : (item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>')}</td></tr>`).join('');
-    return `<section aria-labelledby="cg-h-hid"><h3 class="cg-h" id="cg-h-hid">Dans l'export, non affichés<span>(${plural(list.length, 'dossier', 'dossiers')} : le total de l'export est ${model.counts.projects.exportTotal})</span></h3>`
+    return `<section aria-labelledby="cg-h-hid"><h3 class="cg-h" id="cg-h-hid">Dans UB Invest, non affichés<span>(${plural(list.length, 'dossier', 'dossiers')} : le total d'UB Invest est ${model.counts.projects.exportTotal})</span></h3>`
       + `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Titre complet</th><th>Pourquoi</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
   const normName = value => String(value == null ? '' : value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -701,9 +706,9 @@
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
-      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th title="Acronyme du projet (à défaut d'acronyme, son titre complet)">Acronyme (Dashboard)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${projectRef(item)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${item.lines.map(line => opeRef(line.code, line.ligneId)).join(', ')}${item.sharedLines.length ? ` <span class="cg-pill is-d" title="${esc(item.sharedLines.map(line => `${line.code} : portée par ${line.n} projets de Grist`).join(' · '))}. Le montant affiché est la part de ce projet, jamais le total de l'OPE.">Partagée ×${Math.max.apply(null, item.sharedLines.map(line => line.n))}</span>` : ''}</td><td class="is-r">${item.att === null ? '<span class="cg-none" title="Part de ce projet non saisie par ligne OPE : voir sa fiche">—</span>' : esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : l'export donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td>${DUP() && DUP().groupOfProject(item.id) ? `${DUP().mergeButtonHtml(item.id, 'cg-act')} ${DUP().dismissButtonHtml(item.id, 'cg-link')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
-    const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans l'export : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
-    return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans le Dashboard<span>(des projets avec une ligne OPE mais sans dossier dans l'export, des programmes sans projet dans l'export)</span></h3>${projects}${programmes}</section>`;
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th title="Acronyme du projet (à défaut d'acronyme, son titre complet)">Acronyme (Grist)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${projectRef(item)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${item.lines.map(line => opeRef(line.code, line.ligneId)).join(', ')}${item.sharedLines.length ? ` <span class="cg-pill is-d" title="${esc(item.sharedLines.map(line => `${line.code} : portée par ${line.n} projets de Grist`).join(' · '))}. Le montant affiché est la part de ce projet, jamais le total de l'OPE.">Partagée ×${Math.max.apply(null, item.sharedLines.map(line => line.n))}</span>` : ''}</td><td class="is-r">${item.att === null ? '<span class="cg-none" title="Part de ce projet non saisie par ligne OPE : voir sa fiche">—</span>' : esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : UB Invest donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td>${DUP() && DUP().groupOfProject(item.id) ? `${DUP().mergeButtonHtml(item.id, 'cg-act')} ${DUP().dismissButtonHtml(item.id, 'cg-link')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+    const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans UB Invest : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
+    return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans Grist<span>(des projets avec une ligne OPE mais sans dossier dans UB Invest, des programmes sans projet dans UB Invest)</span></h3>${projects}${programmes}</section>`;
   }
   // La ligne d'import prêtée au détail d'un dossier (#ih-root, déplacé par ImportHistoriquePage.embedRow) vit DANS le tableau : on la rend à sa vue avant de redessiner le tableau, puis on la remet.
   const IH = () => global.ImportHistoriquePage;
@@ -748,7 +753,7 @@
     const shown = tree.reduce((sum, group) => sum + group.projects.length, 0);
     const sum = $('cg-ssum'), reset = $('cg-sreset');
     // La légende du tableau : ce qui est affiché, puis les anomalies choisies en puces bleues que l'on retire d'un clic (le composant de la vue Montants), et la recherche en cours.
-    const hidden = model.counts.projects.excluded ? ` <button type="button" class="cg-hidtag" data-cg-hidgo title="Des dossiers de l'export ne sont pas affichés : la liste et la raison sont en bas de page">${plural(model.counts.projects.excluded, 'non affiché', 'non affichés')}</button>` : '';
+    const hidden = model.counts.projects.excluded ? ` <button type="button" class="cg-hidtag" data-cg-hidgo title="Des dossiers d'UB Invest ne sont pas affichés : la liste et la raison sont en bas de page">${plural(model.counts.projects.excluded, 'non affiché', 'non affichés')}</button>` : '';
     if (sum) sum.innerHTML = `${esc(plural(shown, 'projet', 'projets'))} sur ${model.counts.projects.exportTotal}${hidden}${AnomaliesPanel.tagsHtml(structureGroups(model), state.sFilter)}${state.sSearch ? ` <span class="cg-none">· recherche « ${esc(state.sSearch)} »</span>` : ''}`;
     if (reset) reset.hidden = !picked.length && !state.sSearch;
     const all = $('cg-spall');
@@ -757,13 +762,12 @@
   function structureHtml() {
     const model = structureModel();
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
-    if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
-    const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `${cutBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    if (!model.ready) return '<div class="cg-state"><p>Aucun fichier d\'UB Invest dans Grist pour l\'instant : rien à comparer.</p><button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import UB Invest</button></div>';
+    const lot = model.lot ? ` · dernier envoi : ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
+    return `${cutBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(Grist comparé à UB Invest${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
-      + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
-        + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+      + '<div class="cg-foot"><p><b>Lecture :</b> une ligne par dossier d\'UB Invest, comparée au projet de Grist. Lecture seule : rien n\'est écrit dans Grist avant « Écrire ».</p></div>';
   }
   // Le dossier dans l'import (Antoine, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau d'import, filtré sur ce dossier, avec « ← Contrôle de gestion »
   // pour revenir ici (la comparaison est alors recalculée avec ce qui a été fait). À défaut, l'ancien geste : l'import entier, la ligne repérée.
@@ -871,17 +875,17 @@
     const list = model && model.ready && model.cutNames ? model.cutNames : [];
     if (!list.length) return '<div id="cg-cutbar" hidden></div>';
     const names = list.slice(0, 2).map(item => `« ${esc(item.label)} »`).join(', ');
-    return `<div class="cg-notice is-warn" id="cg-cutbar" role="status"><span><b>${esc(plural(list.length, 'acronyme coupé', 'acronymes coupés'))}</b> à 40 caractères par l'import (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}) : le titre complet est intact.</span><button type="button" class="cg-act is-warn" data-cg-cutall title="Remet le nom complet dans l'acronyme de ${list.length} projet${list.length > 1 ? 's' : ''}, en un seul lot annulable dans l'import (nom de l'export quand le dossier est retrouvé, sinon titre complet de Grist)">Rétablir tous les noms coupés (${list.length})</button></div>`;
+    return `<div class="cg-notice is-warn" id="cg-cutbar" role="status"><span><b>${esc(plural(list.length, 'acronyme coupé', 'acronymes coupés'))}</b> à 40 caractères par l'import (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}) : le titre complet est intact.</span><button type="button" class="cg-act is-warn" data-cg-cutall title="Remet l'acronyme entier de ${list.length} projet${list.length > 1 ? 's' : ''}, en un seul lot annulable dans l'import (celui d'UB Invest quand le dossier est retrouvé, sinon le titre complet de Grist)">Rétablir les acronymes entiers (${list.length})</button></div>`;
   };
   async function restoreCutNames(button) {
     const model = structureModel(), list = model && model.cutNames ? model.cutNames : [], page = IH();
-    if (!list.length) { setNotice('Aucun nom coupé à rétablir.'); return; }
+    if (!list.length) { setNotice('Aucun acronyme coupé à rétablir.'); return; }
     if (!page || typeof page.restoreCutNamesNow !== 'function') { setNotice('✕ Non rétabli : l\'import n\'est pas disponible ici.'); return; }
     button.disabled = true; const label = button.textContent; button.textContent = 'Rétablissement…';
     let outcome = { ok: false, message: 'Écriture impossible.' };
-    try { outcome = await page.restoreCutNamesNow(list); } catch (err) { console.warn('Structure UB Invest : rétablissement des noms coupés impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
+    try { outcome = await page.restoreCutNamesNow(list); } catch (err) { console.warn('Structure UB Invest : rétablissement des acronymes coupés impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
     state.structure = null;
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Noms non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Acronymes non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
     setNotice(outcome.message);
     renderStructureTable(); // le bandeau suit à la relecture des tables (`tables-refreshed` → refreshAfterImport)
   }
