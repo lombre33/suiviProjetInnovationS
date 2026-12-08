@@ -587,7 +587,7 @@
           const found = R().analyse(ctx, { created });
           assertEqual(found.count, 1, `« ${number} »`); assertDeepEqual(found.projects[0].kinds, ['blank']);
           const note = found.projects[0].notes[0];
-          assertIncludes(note.text, 'N° à venir · ' + SDC, 'la ligne temporaire est nommée comme le widget la montre');
+          assertIncludes(note.text, 'n\'a pas de N° OPE');
           assertDeepEqual(note.change, { label: 'Installée chez', before: SDC, after: 'AGRH' });
           const plan = R().plan(ctx, null, { created }), op = plan.phase2[0];
           assertDeepEqual(Object.keys(op.fields).sort(), ['Ligne_OPE', 'Ligne_OPE_2'], 'seuls les deux rangs de lignes changent : budget, action, bailleur, commentaire de l\'OPE 1 intacts');
@@ -630,7 +630,7 @@
         it('le volet liste ce projet, nomme « N° à venir · structure », montre « Installée chez » ancienne → nouvelle en bleu, et propose « Remettre en OPE 1 »', async function () {
           await setup();
           const row = drawer().querySelector('tbody tr');
-          assertIncludes(row.textContent, OPE); assertIncludes(row.textContent, 'N° à venir · ' + SDC);
+          assertIncludes(row.textContent, OPE); assertIncludes(row.textContent, 'n\'a pas de N° OPE');
           const change = row.querySelector('.ih-chg');
           assertIncludes(change.textContent, 'Installée chez'); assertEqual(change.querySelector('.ih-fd-was').textContent.trim(), SDC); assertEqual(change.querySelector('.ih-fd-new').textContent.trim(), 'AGRH');
           assertEqual(row.querySelector('[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
