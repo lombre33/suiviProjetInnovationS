@@ -1342,12 +1342,13 @@
       });
     });
 
-    it('un reversement sans établissement connu : un tiret qui dit où le renseigner ; la recherche trouve un établissement', async function () {
+    it('un reversement sans établissement connu : l\'état orange « Partenaire non affecté » avec son bouton (jamais un tiret sans issue) ; la recherche trouve un établissement', async function () {
       await withTargets([], async () => {
         await loadColPage({ Lignes_OPE: COL_LIGNES().map(item => (item.id === 1 ? Object.assign({}, item, { Type_ligne_OPE: 'Reversement' }) : item)) });
-        const dim = colRow('OPE-FARE').querySelector('.opg-wy .opg-dim');
-        assertEqual(norm(dim.textContent), '—');
-        assertIncludes(dim.title, 'Convention');
+        const button = colRow('OPE-FARE').querySelector('.opg-wy [data-opg-assign]');
+        assertTrue(!!button, 'le bouton qui règle : affecter le partenaire');
+        assertEqual(norm(button.textContent), 'Partenaire non affecté');
+        assertEqual(colRow('OPE-FARE').querySelector('.opg-wy .opg-dim'), null, 'plus de tiret muet');
         unloadPage();
       });
       await withTargets(TARGETS, async () => {
@@ -1790,7 +1791,7 @@
       assertIncludes(first.cp.why, 'import BO');
       assertIncludes(first.att.why, 'de 2022 à 2026', 'UB Invest ne donne pas l\'attribué hors 2022-2026');
       const noDetail = years({ depenses: [] }, {});
-      assertIncludes(noDetail.rows[0].cp.why, 'Aucune dépense détaillée importée (import BO)', 'aucun détail du tout : le dit autrement que « cette année-là »');
+      assertIncludes(noDetail.rows[0].cp.why, 'L\'import BO n\'est pas encore écrit', 'aucun détail du tout : le dit autrement que « cette année-là », et dit pourquoi');
       assertTrue(noDetail.rows.every(row => row.cp.value === null && row.ae.value === null && row.dispo.value === null), 'sans détail BO : aucune valeur inventée par année');
       assertDeepEqual(noDetail.rest && [noDetail.rest.cp.value, noDetail.rest.ae.value], [15489, 15489], 'le cumul UB Invest va dans « Non réparti »');
       const zero = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2025, CP_consomme: 0, AE_consomme: 0 }] });
@@ -1845,6 +1846,34 @@
       const noCode = L().yearsOf({ ligne: scenarios[3].ligne, created: '2025-01-01', depenses: depenses(''), thisYear: 2026 });
       assertTrue(noCode.rows.every(row => row.cp.value === null) && !noCode.hasDetail, 'une ligne sans N° OPE ne se rattache à aucune dépense');
       assertTrue(L().yearsOf({ ligne: scenarios[0].ligne, created: '2024-05-01', depenses: depenses('A'), thisYear: 2026 }).rows.every(row => row.cp.value !== 9999), 'les dépenses d\'une autre OPE ne comptent pas');
+    });
+
+    // Antoine (08/12/2026, OPE-2025-0477 : tout le consommé en « Non réparti » alors que l'import BO venait d'être chargé) : le tableau dit OÙ EN EST l'import BO pour cette OPE.
+    it('où en est l\'import BO pour cette OPE : pas écrit / rien pour elle / dépenses sans exercice / daté — la note, les bulles et « Non réparti » le disent, jamais une valeur inventée', function () {
+      const empty = years({ depenses: [] });
+      assertEqual(empty.source, 'empty');
+      assertEqual(empty.note.text, 'Import BO pas encore écrit : le consommé n\'est pas daté.');
+      assertIncludes(empty.rest.why, 'pas encore écrit');
+      const other = years({ depenses: [{ Code_operation: 'OPE-AUTRE', Exercice: 2025, CP_consomme: 1, AE_consomme: 1 }] });
+      assertEqual(other.source, 'other');
+      assertEqual(other.note.text, 'Aucune dépense de cette OPE dans l\'import BO.');
+      assertIncludes(other.rows[0].cp.why, 'ne contient aucune dépense pour cette OPE');
+      assertIncludes(other.rest.why, 'rien pour cette OPE');
+      const undated = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 0, CP_consomme: 1000, AE_consomme: 1000 }, { Code_operation: 'OPE-2025-0477', Exercice: null, CP_consomme: 500, AE_consomme: 500 }] });
+      assertEqual(undated.source, 'undated');
+      assertEqual(undated.note.text, '2 dépenses de l\'import BO sans exercice : elles restent non réparties.');
+      assertDeepEqual([undated.rest.cp.value, undated.rest.ae.value], [15489, 15489], 'sans exercice, une dépense ne peut entrer dans aucune année : elle reste dans « Non réparti »');
+      assertIncludes(undated.rest.why, 'n\'ont pas d\'exercice');
+      const dated = years();
+      assertEqual(dated.source, 'ok');
+      assertEqual(dated.note, null, 'le détail daté couvre le cumul : rien à signaler');
+      assertEqual(dated.rest, null, '« Non réparti » ne garde que ce que les années n\'expliquent pas : ici rien');
+      const partial = years({ depenses: [{ Code_operation: 'OPE-2025-0477', Exercice: 2025, CP_consomme: 9800, AE_consomme: 12000 }] });
+      assertEqual(partial.source, 'ok');
+      assertDeepEqual([partial.rest.cp.value, partial.rest.ae.value], [5689, 3489], 'le reste = le cumul d\'UB Invest moins ce que l\'import BO date');
+      assertIncludes(partial.rest.why, 'ne retrouve pas');
+      const nothingSpent = years({ depenses: [] }, { ligne: { totalCPConsomme: 0, Consomme_AE: 0 } });
+      assertEqual(nothingSpent.note, null, 'rien de consommé : rien à dater, aucune note');
     });
 
     it('« Non réparti » : seulement quand il dit autre chose que le total ; le même total n\'est pas dit deux fois', function () {
@@ -1908,7 +1937,7 @@
       assertDeepEqual(rows[0], ['2025', '—', '5 000 €', '8 000 €', '—']);
       assertDeepEqual(rows.filter(row => row[0] === 'Non réparti')[0], ['Non réparti', '60 000 €', '15 000 €', '17 000 €', '—']);
       assertDeepEqual(rows[rows.length - 1], ['Total', '60 000 €', '20 000 €', '25 000 €', '35 000 €']);
-      assertIncludes(colRow('OPE-PARTIEL').querySelector('.opg-yl').title, 'aucune année n\'explique');
+      assertIncludes(colRow('OPE-PARTIEL').querySelector('.opg-yl').title, 'ne retrouve pas', 'la bulle de « Non réparti » : ce que le détail daté de l\'import BO ne retrouve pas');
       unloadPage();
     });
 
@@ -1947,4 +1976,278 @@
       });
     });
   });
+
+  // ===========================================================================================================
+  // 08/12/2026, 10:10 (Antoine) : « la colonne reversé à ne va pas chercher la bonne colonne, ça affiche les deux partenaires au lieu de celui lié à l'OPE ; faut aller chercher sur la table OPE
+  // pas Projet ici ». OPE-2026-0258 et 0259 d'un même projet affichaient toutes deux « BSA, Sciences Po » (les partenaires de la convention, ceux de TOUTES les OPE du projet).
+  // ===========================================================================================================
+  describe('Page OPE — « Reversé à » vient de la LIGNE OPE, jamais des partenaires du projet', function () {
+    const ETABS = [{ id: 1, Acronyme: 'BSA', Nom_complet: 'Bordeaux Sciences Agro' }, { id: 2, Acronyme: 'Sciences Po', Nom_complet: 'Sciences Po Bordeaux' }];
+    const SUDS = extra => proj(1, 'SUDS', Object.assign({ Programme: 1, Convention_de_reversement: true, Partenaire_s_convention_reversement: ['L', 1, 2], Convention_montant_partenaire_1: 30000, Convention_montant_partenaire_2: 20000 }, extra));
+    const REV = extra => Object.assign({ Bailleur: ['L', 1], Type_ligne_OPE: 'Reversement', Montant_attribue: 25000 }, extra);
+    const rvNames = code => Array.from(colRow(code).querySelectorAll('.opg-rv > *')).map(el => norm(el.textContent));
+    const withModal = async run => {
+      const real = window.ProjectModal.open, opened = [];
+      window.ProjectModal.open = (record, options) => { opened.push({ id: record && record.id, tab: options && options.tab }); };
+      try { await run(opened); } finally { window.ProjectModal.open = real; }
+    };
+    const load = (projets, lignes) => loadColPage({ Projets: projets, Lignes_OPE: lignes, Etablissements: ETABS, Depenses_OPE: [] });
+
+    it('le cas d\'Antoine : deux OPE d\'un même projet à deux partenaires — chacune montre le SIEN, que le projet les range dans deux rangs ou dans un seul', async function () {
+      const lignes = () => [ligne(1, 'OPE-2026-0258', REV({ Reverse_a_partenaire: 1 })), ligne(2, 'OPE-2026-0259', REV({ Reverse_a_partenaire: 2 }))];
+      for (const [name, projets] of [['deux rangs', [SUDS({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })]], ['un seul rang, deux lignes', [SUDS({ Ligne_OPE: ['L', 1, 2] })]]]) {
+        await load(projets, lignes());
+        assertDeepEqual(rvNames('OPE-2026-0258'), ['BSA'], `${name} : 0258 → BSA seul`);
+        assertDeepEqual(rvNames('OPE-2026-0259'), ['Sciences Po'], `${name} : 0259 → Sciences Po seul`);
+        assertEqual(colRow('OPE-2026-0258').querySelector('[data-opg-assign]'), null, 'un partenaire inscrit : pas d\'état orange');
+        unloadPage();
+      }
+    });
+
+    it('une ligne sans partenaire inscrit n\'emprunte JAMAIS ceux du projet : « Partenaire non affecté » (orange) et un bouton ; le nom d\'un partenaire du projet n\'apparaît pas sur la ligne', async function () {
+      await load([SUDS({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })], [ligne(1, 'OPE-2026-0258', REV()), ligne(2, 'OPE-2026-0259', REV({ Reverse_a_partenaire: 2 }))]);
+      const row = colRow('OPE-2026-0258');
+      const button = row.querySelector('.opg-wy [data-opg-assign]');
+      assertTrue(!!button && button.tagName === 'BUTTON', 'un vrai bouton');
+      assertEqual(norm(button.textContent), 'Partenaire non affecté');
+      assertEqual(row.querySelector('.opg-rv'), null, 'aucun partenaire nommé');
+      ['BSA', 'Sciences Po'].forEach(name => assertFalse(norm(row.textContent).includes(name), `${name} (partenaire du projet) n'est pas dit sur une ligne qui ne le porte pas`));
+      assertDeepEqual(rvNames('OPE-2026-0259'), ['Sciences Po'], 'l\'autre ligne garde le sien');
+      unloadPage();
+    });
+
+    it('le bouton règle : il ouvre la fiche du projet qui porte la ligne, onglet Convention (onglet Budget, où se coche la convention, si elle n\'est pas cochée) ; sans projet, rien à affecter', async function () {
+      await withModal(async opened => {
+        await load([SUDS({ Ligne_OPE: ['L', 1] })], [ligne(1, 'OPE-2026-0258', REV()), ligne(2, 'OPE-SANSPROJET', REV())]);
+        click(colRow('OPE-2026-0258').querySelector('[data-opg-assign]'));
+        assertDeepEqual(opened, [{ id: 1, tab: 'conventions' }], 'la fiche du projet, onglet Convention : c\'est là qu\'on dit quel partenaire reçoit quelle OPE');
+        const orphan = colRow('OPE-SANSPROJET');
+        assertEqual(orphan.querySelector('[data-opg-assign]'), null, 'aucun projet : pas de bouton qui ne mènerait nulle part');
+        assertEqual(norm(orphan.querySelector('.opg-wy .opg-dim').textContent), '—');
+        assertIncludes(orphan.querySelector('.opg-wy .opg-dim').title, 'Aucun projet');
+        unloadPage();
+        opened.length = 0;
+        await load([SUDS({ Ligne_OPE: ['L', 1], Convention_de_reversement: false })], [ligne(1, 'OPE-2026-0258', REV())]);
+        click(colRow('OPE-2026-0258').querySelector('[data-opg-assign]'));
+        assertDeepEqual(opened, [{ id: 1, tab: 'budget' }], 'convention pas cochée : l\'onglet Budget, où la cocher');
+        unloadPage();
+      });
+    });
+
+    it('règle générale (zéro impasse) : toute OPE de reversement montre ses partenaires, ou le bouton qui l\'affecte, ou (sans projet) un tiret expliqué — jamais une cellule muette ni la liste du projet', async function () {
+      const lignes = [
+        ligne(1, 'OPE-R1', REV({ Reverse_a_partenaire: 1 })), ligne(2, 'OPE-R2', REV({ Reverse_a_partenaire: 2, Reverse_a_partenaire_2: 1 })), ligne(3, 'OPE-R3', REV()),
+        ligne(4, 'OPE-R4', REV()), ligne(5, 'OPE-R5', REV({ Reverse_a: 1 }))
+      ];
+      const projets = [SUDS({ Ligne_OPE: ['L', 1, 2, 3] }), proj(2, 'AUTRE', { Programme: 1, Ligne_OPE: ['L', 5] })]; // R4 : aucun projet
+      await load(projets, lignes);
+      const seen = { names: 0, button: 0, dash: 0 };
+      Array.from(root().querySelectorAll('[data-opg-row]')).forEach(el => {
+        const code = el.querySelector('[data-opg-ope-open]').textContent, line = lignes.find(item => item.N_OPE === code);
+        const cell = el.querySelector('.opg-wy');
+        const names = Array.from(cell.querySelectorAll('.opg-rv > *')).map(item => norm(item.textContent)), button = cell.querySelector('[data-opg-assign]'), dash = cell.querySelector('.opg-dim');
+        assertTrue(names.length > 0 || !!button || (!!dash && dash.title.length > 10), `${code} : une réponse (noms, bouton ou tiret expliqué), pas une cellule muette`);
+        const own = [line.Reverse_a_partenaire, line.Reverse_a_partenaire_2].filter(Boolean).map(id => ETABS.find(item => item.id === id).Acronyme);
+        if (own.length) assertDeepEqual(names, own, `${code} : exactement les partenaires de sa ligne`);
+        else if (!line.Reverse_a) assertEqual(names.length, 0, `${code} : sans partenaire inscrit, aucun nom`);
+        seen.names += names.length ? 1 : 0; seen.button += button ? 1 : 0; seen.dash += dash && !names.length && !button ? 1 : 0;
+      });
+      assertTrue(seen.names >= 3 && seen.button >= 1 && seen.dash >= 1, 'le jeu couvre les trois réponses : ' + JSON.stringify(seen));
+      unloadPage();
+    });
+
+    it('à 1 100 px, « Partenaire non affecté » reste dans sa colonne (aucune coupure, aucun débordement) et la ligne ne grossit pas au-delà de deux lignes de texte', async function () {
+      await atWidth1100(async () => {
+        await load([SUDS({ Ligne_OPE: ['L', 1] })], [ligne(1, 'OPE-2026-0258', REV())]);
+        const row = colRow('OPE-2026-0258'), cell = row.querySelector('.opg-wy'), button = row.querySelector('[data-opg-assign]');
+        assertTrue(cell.scrollWidth <= cell.clientWidth + 1, 'dans la colonne');
+        assertTrue(getComputedStyle(button).color !== getComputedStyle(row.querySelector('.opg-lk')).color, 'orange : pas la couleur d\'un lien ni du texte');
+        assertTrue(button.getBoundingClientRect().right <= row.getBoundingClientRect().right, 'dans la ligne');
+        assertTrue(row.querySelector('.opg-rg').getBoundingClientRect().height <= 62, 'au plus deux lignes de texte : ' + row.querySelector('.opg-rg').getBoundingClientRect().height);
+        unloadPage();
+      });
+    });
+  });
+
+  // ===========================================================================================================
+  // 08/12/2026, 10:11 (Antoine) : « quand on a cliqué dans OPE sur le pourcentage, le volet qui s'ouvre en dessous ne se replie pas quand on replie le volet de l'OPE ».
+  // ===========================================================================================================
+  describe('Page OPE — volets : un sous-volet ne survit jamais à la fermeture de son parent', function () {
+    const SHARED = () => COL_PROJETS().concat([proj(8, 'ETA', { Programme: 2, Ligne_OPE: ['L', 2] })]); // OPE-DEUX (GAMMA, DELTA) et OPE-SAT (BETA, ETA) : deux lignes à « N projets »
+    const toggleOf = code => colRow(code).querySelector('[data-opg-toggle]');
+    const panels = code => colRow(code).querySelectorAll('.opg-pn').length;
+    const listOpen = code => !!colRow(code).querySelector('.opg-det');
+
+    it('replier « N projets » referme le tableau par année ouvert sous la ligne (le cas d\'Antoine) ; le refermer d\'abord ne touche pas au volet des projets', async function () {
+      await loadColPage({ Projets: SHARED() });
+      click(toggleOf('OPE-DEUX'));
+      click(pcOf('OPE-DEUX'));
+      assertTrue(listOpen('OPE-DEUX') && panels('OPE-DEUX') === 1, 'projets dépliés et tableau par année ouvert');
+      click(toggleOf('OPE-DEUX'));
+      assertFalse(listOpen('OPE-DEUX'), 'la liste des projets est repliée');
+      assertEqual(panels('OPE-DEUX'), 0, 'et le tableau par année avec elle');
+      assertEqual(P().state().amt, 0);
+      assertEqual(pcOf('OPE-DEUX').getAttribute('aria-expanded'), 'false', 'le % n\'annonce plus un volet ouvert');
+      click(toggleOf('OPE-DEUX')); click(pcOf('OPE-DEUX'));
+      click(root().querySelector('[data-opg-amt-close]'));
+      assertTrue(listOpen('OPE-DEUX') && panels('OPE-DEUX') === 0, '« Fermer » ne referme que le tableau : le volet parent reste ouvert');
+      unloadPage();
+    });
+
+    it('replier « N projets » referme aussi la confirmation de suppression ouverte sous la ligne', async function () {
+      await loadColPage({ Projets: SHARED() }); installDeletionMeta();
+      click(toggleOf('OPE-DEUX'));
+      click(colRow('OPE-DEUX').querySelector('[data-opg-del]'));
+      await waitPanel('confirmation');
+      assertTrue(panels('OPE-DEUX') >= 1 && listOpen('OPE-DEUX'));
+      click(toggleOf('OPE-DEUX'));
+      assertEqual(panels('OPE-DEUX'), 0, 'plus aucun panneau sous la ligne');
+      assertEqual(P().state().ask, null);
+      unloadPage();
+    });
+
+    it('un seul volet de projets à la fois : en ouvrir un autre ferme le premier ET ses sous-volets ; un tableau ouvert sur une ligne dont le volet n\'était pas ouvert reste', async function () {
+      await loadColPage({ Projets: SHARED() });
+      click(toggleOf('OPE-DEUX')); click(pcOf('OPE-DEUX'));
+      click(toggleOf('OPE-SAT'));
+      assertFalse(listOpen('OPE-DEUX'), 'le premier volet est refermé');
+      assertEqual(panels('OPE-DEUX'), 0, 'et son tableau par année avec lui');
+      assertTrue(listOpen('OPE-SAT'));
+      click(pcOf('OPE-SAT')); click(pcOf('OPE-DEUX'));
+      assertEqual(panels('OPE-DEUX'), 1, 'le tableau d\'une ligne dont le volet n\'est pas ouvert s\'ouvre');
+      assertEqual(P().state().amt, Number(colRow('OPE-DEUX').getAttribute('data-opg-row')));
+      click(toggleOf('OPE-SAT'));
+      assertEqual(panels('OPE-DEUX'), 1, 'replier le volet d\'une AUTRE ligne ne ferme pas ce tableau');
+      unloadPage();
+    });
+
+    it('règle générale : sur toutes les lignes à volet, ouvrir (projets + tableau), replier le parent ne laisse AUCUN panneau ; une ligne que les filtres cachent perd ses volets (ils ne reviennent pas avec elle)', async function () {
+      await loadColPage({ Projets: SHARED() });
+      const withToggle = Array.from(root().querySelectorAll('[data-opg-toggle]')).map(el => el.closest('[data-opg-row]').querySelector('[data-opg-ope-open]').textContent);
+      assertTrue(withToggle.length >= 2, 'le jeu a plusieurs lignes à volet : ' + withToggle.join(','));
+      for (const code of withToggle) {
+        click(toggleOf(code));
+        const amount = pcOf(code);
+        if (amount.matches('button')) click(amount);
+        click(toggleOf(code));
+        assertEqual(panels(code), 0, `${code} : le parent est replié, aucun sous-volet ne reste`);
+        assertFalse(listOpen(code), `${code} : liste repliée`);
+      }
+      click(toggleOf('OPE-DEUX')); click(pcOf('OPE-DEUX'));
+      const input = byId('opg-search');
+      setValue(input, 'OPE-FARE'); fire(input, 'input');
+      assertDeepEqual(codes(), ['OPE-FARE']);
+      setValue(input, ''); fire(input, 'input');
+      assertEqual(panels('OPE-DEUX'), 0, 'la ligne cachée puis revenue a perdu son tableau');
+      assertFalse(listOpen('OPE-DEUX'), 'et son volet de projets');
+      unloadPage();
+    });
+  });
+
+
+  // ===========================================================================================================
+  // 08/12/2026, 10:11 (Antoine, OPE-2025-0477) : tout le consommé tombait dans « Non réparti » alors que l'import BO venait d'être chargé. Le tableau dit où en est l'import BO pour la ligne
+  // (pas écrit, rien pour elle, dépenses sans exercice), avec le bouton qui l'ouvre, et relit Depenses_OPE à chaque ouverture (écrit depuis un autre onglet, ou après l'ouverture de la page).
+  // ===========================================================================================================
+  describe('Page OPE — tableau par année : où en est l\'import BO (Depenses_OPE)', function () {
+    const LIGNES = () => COL_LIGNES().concat([ligne(11, 'OPE-2025-0477', { Bailleur: ['L', 1], Montant_attribue: 50000, totalCPConsomme: 15489, Consomme_AE: 15489, Attribue_2025: 30000, Attribue_2026: 20000, Date_ouverture_OPE: UTC(2025, 7, 17) })]);
+    const BO = [{ id: 2, Exercice: 2025, Code_operation: 'OPE-2025-0477', Nature_depense: 'M10', CP_consomme: 9800, AE_consomme: 12000, Fournisseur: 'ACME', Date_creation: UTC(2025, 9, 1) },
+      { id: 3, Exercice: 2026, Code_operation: 'OPE-2025-0477', Nature_depense: 'M30', CP_consomme: 5689, AE_consomme: 3489, Fournisseur: 'Paie', Date_creation: UTC(2026, 3, 1) }];
+    const CODE = 'OPE-2025-0477';
+    const panelOf = () => colRow(CODE).querySelector('.opg-pn');
+    const rowsOfCode = () => Array.from(panelOf().querySelectorAll('tbody tr')).map(tr => Array.from(tr.children).map(td => norm(td.textContent)));
+    const withImportPage = async run => {
+      const page = window.ImportHistoriquePage, real = { open: page.open, render: page.render, tab: page.state.tab }, calls = [];
+      page.open = async () => { calls.push('open'); }; page.render = () => { calls.push('render'); };
+      try { await run(calls, page); } finally { page.open = real.open; page.render = real.render; page.state.tab = real.tab; }
+    };
+
+    it('import BO pas encore écrit (table vide) : une note orange sous les années, « Non réparti » porte le cumul avec sa bulle, et le bouton ouvre l\'import BO (onglet Import BO)', async function () {
+      await withImportPage(async (calls, page) => {
+        await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: [] });
+        click(pcOf(CODE));
+        const note = panelOf().querySelector('.opg-pnt');
+        assertEqual(norm(note.textContent), 'Import BO pas encore écrit : le consommé n\'est pas daté.');
+        const rest = rowsOfCode().find(row => row[0] === 'Non réparti');
+        assertDeepEqual(rest.slice(2, 4), ['15 489 €', '15 489 €'], 'le cumul d\'UB Invest, non daté');
+        assertIncludes(panelOf().querySelector('.opg-yl').title, 'pas encore écrit');
+        const button = panelOf().querySelector('[data-opg-bo]');
+        assertEqual(norm(button.textContent), 'Ouvrir l\'import BO');
+        click(button);
+        await waitFor(() => calls.includes('render'), 'import ouvert');
+        assertDeepEqual(calls, ['open', 'render']);
+        assertEqual(page.state.tab, 'bo', 'l\'onglet Import BO, le seul qui écrit le détail daté');
+        unloadPage();
+      });
+    });
+
+    it('import BO écrit mais sans cette OPE : la note le dit (aucune dépense de cette OPE) avec le même bouton', async function () {
+      await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: COL_DEPENSES() });
+      click(pcOf(CODE));
+      assertEqual(norm(panelOf().querySelector('.opg-pnt').textContent), 'Aucune dépense de cette OPE dans l\'import BO.');
+      assertTrue(!!panelOf().querySelector('[data-opg-bo]'));
+      unloadPage();
+    });
+
+    it('import BO écrit et daté pour cette OPE : les années sont remplies, « Non réparti » disparaît, ni note ni bouton', async function () {
+      await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: BO });
+      click(pcOf(CODE));
+      const rows = rowsOfCode();
+      assertDeepEqual(rows.slice(0, 2), [['2025', '30 000 €', '9 800 €', '12 000 €', '18 000 €'], ['2026', '20 000 €', '5 689 €', '3 489 €', '16 511 €']]);
+      assertFalse(rows.some(row => row[0] === 'Non réparti'), 'plus rien de non daté');
+      assertEqual(panelOf().querySelector('.opg-pnt'), null);
+      assertEqual(panelOf().querySelector('[data-opg-bo]'), null);
+      unloadPage();
+    });
+
+    it('dépenses de l\'import BO sans exercice : la note le dit et elles restent « Non réparti » (ce qui n\'a vraiment pas de date)', async function () {
+      await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: [{ id: 2, Exercice: 0, Code_operation: CODE, CP_consomme: 15489, AE_consomme: 15489 }] });
+      click(pcOf(CODE));
+      assertEqual(norm(panelOf().querySelector('.opg-pnt').textContent), '1 dépense de l\'import BO sans exercice : elle reste non répartie.');
+      assertDeepEqual(rowsOfCode().find(row => row[0] === 'Non réparti').slice(2, 4), ['15 489 €', '15 489 €']);
+      unloadPage();
+    });
+
+    it('le détail écrit APRÈS l\'ouverture de la page (autre onglet) est relu à l\'ouverture du tableau : la note disparaît et les années se remplissent', async function () {
+      await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: [] });
+      click(pcOf(CODE));
+      assertTrue(!!panelOf().querySelector('.opg-pnt'), 'au départ : import BO pas écrit');
+      click(panelOf().querySelector('[data-opg-amt-close]'));
+      window.__mockSetTable('Depenses_OPE', columnar(BO));
+      click(pcOf(CODE));
+      await waitFor(() => !panelOf().querySelector('.opg-pnt'), 'tableau relu avec l\'import BO');
+      assertDeepEqual(rowsOfCode()[0], ['2025', '30 000 €', '9 800 €', '12 000 €', '18 000 €']);
+      assertFalse(rowsOfCode().some(row => row[0] === 'Non réparti'));
+      unloadPage();
+    });
+
+    it('une relecture impossible garde le tableau tel quel (aucune erreur, aucune écriture)', async function () {
+      await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: BO });
+      const real = window.CoreGrist.getTable;
+      window.CoreGrist.getTable = async name => { if (name === 'Depenses_OPE') throw new Error('refusée'); return real.call(window.CoreGrist, name); };
+      try {
+        window.__TEST_CALLS__.length = 0;
+        click(pcOf(CODE));
+        await new Promise(resolve => setTimeout(resolve, 30));
+        assertEqual(rowsOfCode()[0][2], '9 800 €', 'le détail déjà lu reste affiché');
+        assertEqual(window.__TEST_CALLS__.length, 0, 'lecture seule');
+      } finally { window.CoreGrist.getTable = real; unloadPage(); }
+    });
+
+    it('à 1 100 px, la note et ses deux boutons tiennent dans le tableau (aucune coupure, la carte ne déborde pas)', async function () {
+      await atWidth1100(async () => {
+        await loadColPage({ Lignes_OPE: LIGNES(), Depenses_OPE: [] });
+        click(pcOf(CODE));
+        const panel = panelOf(), card = root().querySelector('.opg-card'), box = panel.getBoundingClientRect(), outer = card.getBoundingClientRect();
+        assertTrue(box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5, 'dans la carte');
+        assertTrue(panel.scrollWidth <= panel.clientWidth + 1, 'sans défilement de côté');
+        const note = panel.querySelector('.opg-pnt'), foot = panel.querySelector('.opg-pnf');
+        assertTrue(note.getBoundingClientRect().height <= 40, 'la note tient sur deux lignes : ' + note.getBoundingClientRect().height);
+        assertTrue(foot.getBoundingClientRect().right <= box.right + 0.5, 'les boutons restent dans le panneau');
+        assertTrue(Array.from(panel.querySelectorAll('td, th, button')).every(cell => cell.scrollWidth <= cell.clientWidth + 1), 'rien de coupé');
+        unloadPage();
+      });
+    });
+  });
+
 })();
