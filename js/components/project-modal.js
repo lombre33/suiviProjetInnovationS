@@ -206,10 +206,12 @@
           event.preventDefault();
           event.stopPropagation();
           list.classList.add('cp-hidden');
+          // La fiche projet ouverte (enregistrée) : la modale OPE ne montre que la part de CE projet dans le tableau du budget saisi.
+          const owner = input.closest('#cp-project-modal'), record = owner && owner._projectRecord;
           window.openEditOpeModal(ligne.id, saved => {
             input.value = displayValue(saved);
             input._cpRefSync();
-          });
+          }, { projectId: record && record.id });
           return;
         }
       }
