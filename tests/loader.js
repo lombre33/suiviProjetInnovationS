@@ -246,6 +246,7 @@ async function main() {
   await loadScript('suite-duplicates-ui.js');
   await loadScript('suite-navigation.js');
   await loadScript('suite-new-tab.js');
+  await loadScript('suite-new-tab-balayage.js');
   await loadScript('suite-subnav.js');
   await loadScript('suite-ope-types.js');
   await loadScript('suite-safe-schema.js');

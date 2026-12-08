@@ -239,7 +239,7 @@
         assertDeepEqual(inline().map(button => button.getAttribute('data-subnav')), ['dashboard', 'import', 'cg', 'ope', 'plan', 'rh'], 'les six entrées, dans la barre du contrôle');
         const planInline = inline().find(button => button.getAttribute('data-subnav') === 'plan');
         assertEqual(planInline.textContent.trim(), 'Plan', 'nom COURT dans la barre du contrôle (la place manque à 1 100 px)');
-        assertEqual(planInline.title, 'Plan d\'engagement', 'le nom entier reste au survol');
+        assertEqual(planInline.title.split('\n')[0], 'Plan d\'engagement', 'le nom entier reste au survol (en tête ; la phrase « clic molette » peut suivre)');
         assertEqual(inline().find(button => button.getAttribute('data-subnav') === 'import').textContent.trim(), 'Import UB Invest', 'les autres gardent leur nom entier');
         assertDeepEqual(inline().filter(button => button.classList.contains('is-active')).map(button => button.getAttribute('data-subnav')), ['cg']);
         assertEqual(inline().filter(button => button.getAttribute('aria-current') === 'page').length, 1, 'une seule entrée « page en cours »');
