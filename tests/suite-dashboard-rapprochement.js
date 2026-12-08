@@ -129,6 +129,70 @@
     });
   });
 
+  // Antoine (08/12/2026) : « aucun des deux chiffres ne match avec UB Invest, où j'ai 13 127 563,87 € ». Le chiffre « UB Invest » du rapprochement ne compte que le financeur choisi, sur l'envoi lu : l'écran doit DIRE de quel
+  // envoi (date), combien de lignes sont comptées, POURQUOI les autres ne le sont pas, et donner le total de tous les financeurs (celui qu'affiche UB Invest), au centime.
+  describe('Dashboard — rapprochement : d\'où vient le chiffre « UB Invest » (date de l\'export, lignes non comptées, tous financeurs)', function () {
+    const LOT = (day, hh) => `2026-12-${String(day).padStart(2, '0')}T${String(hh || 9).padStart(2, '0')}:00:00Z`;
+    const row = (id, code, financeur, amount, extra) => Object.assign({ id, N_OPE: code, Financeur: financeur, Montant_attribue: amount, Projet: `Projet ${code || id}`, Lot: LOT(4), Ligne_budgetaire: 'CRB / SO' }, extra);
+    const SECONDS = lot => Date.UTC(2026, 11, Number(lot.slice(8, 10)), Number(lot.slice(11, 13))) / 1000;
+
+    it('l\'envoi du 04/12 : date, lignes reçues et comptées, total de tous les financeurs au centime (13 127 563,87 €), chaque ligne non comptée a sa raison', function () {
+      const rows = [
+        row(1, 'OPE-A', 'InnovationS', 12201715.5), row(2, 'OPE-B', 'IdEx', 925848.37),
+        row(3, 'OPE-A', 'InnovationS', 111, { Lot: LOT(5) }),                       // même ligne, version plus récente (id plus grand) : l'ancienne est remplacée
+        row(4, 'OPE-R', 'InnovationS', 5000, { Lot: LOT(6) }),                      // envoi refusé
+        row(5, 'OPE-E', 'InnovationS', 7000, { Lot: 'essai 1' }),                    // envoi d'essai
+        row(6, 'OPE-T', 'InnovationS', 3000, { Retire_de_la_file: '2026-12-05T10:00:00Z' }),
+        row(7, '', '', null, { Projet: 'Projet sans financement' })                  // projet sans N° OPE : aucun montant
+      ].map(item => Object.assign({}, item));
+      const lots = [{ id: 1, Lot: LOT(4), Statut: 'Valide' }, { id: 2, Lot: LOT(5), Statut: 'Valide' }, { id: 3, Lot: LOT(6), Statut: 'Refuse' }];
+      const r = L().exportReading(rows, lots);
+      assertEqual(r.total, 7); assertEqual(r.read, 2, 'OPE-A (dernière version) et OPE-B');
+      assertEqual(r.date, SECONDS(LOT(5)), 'la date de l\'envoi le plus récent qui compte (le refusé et l\'essai n\'en font pas partie)');
+      assertEqual(r.amount, 111 + 925848.37, 'tous financeurs, dernière version de chaque ligne');
+      assertDeepEqual(r.skipped.map(item => [item.why, item.n]).sort(), [['ancienne', 1], ['lot', 1], ['lot', 1], ['retire', 1], ['sans-numero', 1]].sort(), 'chaque ligne écartée a sa raison');
+      assertEqual(L().eurExact(13127563.87), '13 127 563,87 €', 'le centime est montré');
+      assertEqual(L().eurExact(12201715), '12 201 715 €', 'pas de « ,00 »');
+      assertEqual(L().eurExact(-0.5), '-0,50 €');
+    });
+
+    it('sans export : rien (null) ; un export sans date de lot : date 0, jamais une date inventée', function () {
+      assertEqual(L().exportReading([], []), null);
+      assertEqual(L().exportReading(null, null), null);
+      const r = L().exportReading([row(1, 'OPE-A', 'InnovationS', 100, { Lot: '' })], []);
+      assertEqual(r.date, 0); assertEqual(r.read, 1);
+    });
+
+    it('général : sur 300 exports aléatoires, lignes comptées + lignes non comptées = lignes reçues, et le total lu est celui du rapprochement (tous financeurs)', function () {
+      let seed = 8122026;
+      const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+      const pick = list => list[Math.floor(rand() * list.length)];
+      const bad = [];
+      for (let n = 0; n < 300; n++) {
+        const rows = [], lots = [];
+        const count = 1 + Math.floor(rand() * 14);
+        for (let i = 1; i <= count; i++) {
+          const code = rand() > 0.15 ? `OPE-${1 + Math.floor(rand() * 6)}` : '';
+          rows.push(row(i, code, code ? pick(['InnovationS', 'IdEx', 'MESRI']) : '', code ? Math.round(rand() * 1e7) / 100 : null, {
+            Projet: `Projet ${1 + Math.floor(rand() * 4)}`, Lot: pick([LOT(2), LOT(4), LOT(5), 'essai 7', '']), Ligne_budgetaire: pick(['CRB / SO', 'CRB / FO']),
+            Retire_de_la_file: rand() > 0.9 ? '2026-12-06T10:00:00Z' : ''
+          }));
+        }
+        [LOT(2), LOT(4), LOT(5)].forEach((lot, index) => lots.push({ id: index + 1, Lot: lot, Statut: pick(['Valide', 'Valide', 'Refuse', 'Annule', 'A valider']) }));
+        const r = L().exportReading(rows, lots);
+        const skipped = r.skipped.reduce((sum, item) => sum + item.n, 0);
+        if (r.read + skipped !== r.total) bad.push(`jeu ${n} : ${r.read} + ${skipped} ≠ ${r.total}`);
+        const split = L().financeurSplit(L().exportLines(rows, lots));
+        let all = 0; split.forEach(group => group.forEach(item => { all += item.att; }));
+        if (Math.abs(all - r.amount) > 0.005) bad.push(`jeu ${n} : total lu ${r.amount} ≠ ${all}`);
+        const input = { dataset: L().buildDataset({ projets: [project(1, 'P', { c2026_M10_Fonctionnement: 1 })], programmes: PROGRAMMES, lignes: [], depenses: [] }), split };
+        const recon = split.size ? L().reconcileAttribue(input.dataset, input.split, { innovations: true, idex: true }) : null;
+        if (recon && Math.abs(recon.ubAll - r.amount) > 0.005) bad.push(`jeu ${n} : rapprochement ${recon.ubAll} ≠ ${r.amount}`);
+      }
+      assertDeepEqual(bad.slice(0, 5), [], 'jamais une ligne perdue sans raison, jamais un total différent de celui du rapprochement');
+    });
+  });
+
   // ===========================================================================================================
   // Page : la pastille de la ligne Total, le panneau sous elle, les OPE et les projets cités ouvrent leur fiche.
   const P = () => window.DashboardPage;
@@ -235,6 +299,104 @@
         labels.filter(label => rest.includes(label)).forEach(label => loose.push(label));
       });
       assertDeepEqual(loose, [], 'aucun N° OPE ni projet hors d\'un bouton (seule l\'OPE de l\'export, sans ligne dans Grist, n\'a pas de fiche à ouvrir)');
+      unload();
+    });
+
+    // Antoine (08/12/2026) : la ligne « Sans N° OPE » de « Saisi dans Projets » citait une cinquantaine de projets en texte brut, à la suite (« le pâté »). Règle (la même que pour l'OPE partagée de la vue Structure) :
+    // JAMAIS une liste de projets en texte ; au-delà de 2, « N projets » puis une ligne par projet (acronyme cliquable, montant saisi), du plus gros au plus petit, 5 visibles puis « Voir les N autres ».
+    const SAISIS = n => Array.from({ length: n }, (_, index) => { const rank = (index * 7) % n; return project(100 + index, `POSTE-${String(index + 1).padStart(2, '0')}`, { c2026_M10_Fonctionnement: (rank + 1) * 1000 }); }); // montants distincts, dans le désordre
+    const withSaisis = n => { const data = COFIN(); data.projets = data.projets.filter(item => item.Acronyme !== 'SAISI').concat(SAISIS(n)); return data; };
+    const subRows = () => Array.from(panel().querySelectorAll('tr.db-rc-proj'));
+    const labelOf = row => norm(row.querySelector('.db-acr').textContent), amountOf = row => norm(row.querySelectorAll('td')[2].textContent);
+
+    it('beaucoup de projets sans N° OPE : « 12 projets » puis une ligne par projet (acronyme cliquable + montant saisi), du plus gros au plus petit, 5 visibles et « Voir les 7 autres » ; jamais une liste en texte', async function () {
+      const data = withSaisis(12);
+      await load(data.projets, data.lignes, data.rows);
+      click(pill()); click(panel().querySelector('tr[data-db-recon-cause="saisi"]'));
+      const head = panel().querySelector('tr.db-rc-sub'), headText = norm(head.firstElementChild.textContent);
+      assertIncludes(headText, 'Sans N° OPE'); assertIncludes(headText, '12 projets');
+      assertEqual(head.querySelectorAll('[data-db-open-project]').length, 0, 'aucun projet cité sur la ligne d\'ensemble');
+      assertTrue(!/POSTE-\d\d.*POSTE-\d\d/.test(headText) && (headText.match(/,/g) || []).length === 0, 'ni liste ni virgules : ' + headText);
+      assertEqual(norm(head.querySelectorAll('td')[2].textContent), '+78 000 €', 'la ligne d\'ensemble porte le total saisi (1 000 + … + 12 000)');
+      assertEqual(head.querySelectorAll('button').length, 0, 'pas de bouton sur la ligne d\'ensemble : chaque projet a le sien');
+      assertEqual(subRows().length, 5, 'les 5 premiers projets seulement');
+      assertDeepEqual(subRows().map(labelOf), ['POSTE-06', 'POSTE-11', 'POSTE-04', 'POSTE-09', 'POSTE-02'], 'du plus gros montant (12 000, 11 000, 10 000…) au plus petit');
+    });
+
+    it('« Voir les 7 autres » montre tous les projets (toujours triés) et « Replier la liste » revient aux 5 ; le montant de chaque ligne recoupe le total ; chaque acronyme et chaque « Ouvrir » ouvre la fiche', async function () {
+      const data = withSaisis(12);
+      await load(data.projets, data.lignes, data.rows);
+      click(pill()); click(panel().querySelector('tr[data-db-recon-cause="saisi"]'));
+      const more = () => panel().querySelector('[data-db-recon-more]');
+      assertEqual(norm(more().textContent), 'Voir les 7 autres');
+      click(more());
+      assertEqual(subRows().length, 12, 'les 12 projets');
+      assertEqual(norm(more().textContent), 'Replier la liste');
+      const amounts = subRows().map(row => Number(amountOf(row).replace(/[^\d-]/g, '')));
+      assertDeepEqual(amounts, amounts.slice().sort((a, b) => b - a), 'tout est trié par montant décroissant');
+      assertEqual(amounts.reduce((sum, value) => sum + value, 0), 78000, 'les montants des lignes font le total de la cause');
+      assertTrue(subRows().every(row => !!row.querySelector('button.db-acr[data-db-open-project]') && !!row.querySelector('button.db-rc-act[data-db-open-project]')), 'chaque ligne : acronyme cliquable ET bouton « Ouvrir » (zéro impasse)');
+      const opened = [], real = window.ProjectModal.open;
+      window.ProjectModal.open = row => opened.push(row.id);
+      try {
+        click(subRows()[0].querySelector('button.db-acr')); click(subRows()[1].querySelector('button.db-rc-act'));
+      } finally { window.ProjectModal.open = real; }
+      assertDeepEqual(opened, [Number(subRows()[0].querySelector('button.db-acr').dataset.dbOpenProject), Number(subRows()[1].querySelector('button.db-acr').dataset.dbOpenProject)], 'les deux boutons ouvrent la fiche du projet de leur ligne');
+      click(more());
+      assertEqual(subRows().length, 5, 'replié : 5 lignes');
+      click(panel().querySelector('tr[data-db-recon-cause="saisi"]'));
+      click(panel().querySelector('tr[data-db-recon-cause="saisi"]'));
+      assertEqual(subRows().length, 5, 'la liste reste repliée quand on referme puis rouvre la cause');
+      unload();
+    });
+
+    it('règle générale : sur tout jeu, une ligne du panneau cite au plus 2 projets (boutons) et n\'en liste jamais en texte ; jusqu\'à 5 projets, une seule ligne, sans « Voir les autres »', async function () {
+      for (const n of [1, 2, 3, 5, 6, 30]) {
+        const data = withSaisis(n);
+        await load(data.projets, data.lignes, data.rows);
+        click(pill()); expandAll();
+        Array.from(panel().querySelectorAll('tr.db-rc-sub td:first-child')).forEach(cell => {
+          const cited = cell.querySelectorAll('[data-db-open-project]').length;
+          assertTrue(cited <= 2, `${n} projets saisis : ${cited} projets cités sur une seule ligne`);
+          const clone = cell.cloneNode(true); Array.from(clone.querySelectorAll('button')).forEach(button => button.remove());
+          assertTrue(!/POSTE-\d\d/.test(clone.textContent), `${n} projets saisis : un projet cité en texte, hors d'un bouton : ${norm(cell.textContent).slice(0, 80)}`);
+        });
+        const expectedRows = n > 2 ? Math.min(n, 5) : 0;
+        assertEqual(subRows().length, expectedRows, `${n} projets saisis : ${expectedRows} lignes de projet`);
+        assertEqual(!!panel().querySelector('[data-db-recon-more]'), n > 5, `${n} projets saisis : « Voir les autres » seulement au-delà de 5`);
+        unload();
+      }
+    });
+
+    it('le panneau dit d\'où vient le chiffre « UB Invest » : date de l\'export, lignes reçues et comptées, financeur compté ET total de tous les financeurs (celui d\'UB Invest) ; une ligne non comptée est expliquée avec un bouton', async function () {
+      const data = COFIN();
+      const dated = data.rows.map(item => Object.assign({ Lot: '2026-12-04T09:00:00Z' }, item));
+      await load(data.projets, data.lignes, dated);
+      click(pill());
+      const src = panel().querySelector('.db-rc-src');
+      assertTrue(!!src, 'le bloc « source » est dans le panneau');
+      const text = norm(src.textContent);
+      assertIncludes(text, 'Export UB Invest du 04/12/2026'); assertIncludes(text, '2 lignes reçues, 2 comptées');
+      assertIncludes(text, 'Financeur compté : InnovationS 158 000 €'); assertIncludes(text, 'tous financeurs : 332 000 €');
+      assertEqual(src.querySelectorAll('button').length, 0, 'rien de non compté : aucun bouton');
+      assertTrue(!/non comptées/.test(text), 'ni « non comptées » quand tout est compté');
+      unload();
+      // Une ligne d'un envoi d'essai et une ligne sans N° OPE : écartées, chacune avec sa raison ; l'essai se règle dans l'import.
+      const more = dated.concat([{ id: 9, N_OPE: 'OPE-ESSAI', Financeur: 'InnovationS', Montant_attribue: 900, Projet: 'Projet essai', Lot: 'essai 3' }, { id: 10, N_OPE: '', Financeur: '', Montant_attribue: null, Projet: 'Projet sans financement', Lot: '2026-12-04T09:00:00Z' }]);
+      await load(data.projets, data.lignes, more);
+      click(pill());
+      const src2 = panel().querySelector('.db-rc-src'), text2 = norm(src2.textContent);
+      assertIncludes(text2, '4 lignes reçues, 2 comptées'); assertIncludes(text2, 'non comptées : 1 d\'un envoi essai · 1 sans N° OPE (aucun montant)');
+      assertEqual(src2.querySelectorAll('button[data-db-import-open]').length, 1, 'un bouton « Ouvrir l\'import » règle l\'envoi d\'essai (zéro impasse)');
+      unload();
+    });
+
+    it('les montants du rapprochement gardent leurs centimes (13 127 563,87 €) pour se comparer à l\'écran d\'UB Invest', async function () {
+      const input = [project(1, 'CENTS', { Ligne_OPE: ['L', 1] })], lignes = [line(1, 'OPE-C', { Montant_attribue: 1000.5 })];
+      await load(input, lignes, [exp(1, 'OPE-C', 'InnovationS', 1000.25)].map(item => Object.assign({ Lot: '2026-12-04T09:00:00Z' }, item)));
+      click(pill());
+      const boxes = Array.from(panel().querySelectorAll('.db-rc-eq b')).map(el => norm(el.textContent));
+      assertEqual(boxes[0], '1 000,50 €', 'Dashboard au centime'); assertEqual(boxes[1], '1 000,25 €', 'UB Invest au centime');
       unload();
     });
 

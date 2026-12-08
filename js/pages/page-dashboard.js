@@ -46,7 +46,7 @@
   const table = name => (global.CoreState && CoreState.getTable(name)) || [];
 
   const state = Object.assign(L.defaultState(), {
-    openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), // jamais retenus : repliés à chaque ouverture
+    openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), reconMore: new Set(), // jamais retenus : repliés à chaque ouverture
     expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), opeDates: new Map(), importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
     ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
@@ -60,7 +60,7 @@
   let waitingCache = null; // projets en attente dans l'import (ImportWaitingLogic), recalculés seulement quand une donnée change
 
   function resetState() {
-    Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, ubTotals: { inn: {}, idex: {} } });
+    Object.assign(state, L.defaultState(), { openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), reconMore: new Set(), expenses: [], expensesState: 'idle', expensesAt: 0, expensesError: '', alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, ubTotals: { inn: {}, idex: {} } });
     model = null; alerts = null; control = null; recon = null; datasetCache = null; waitingCache = null;
     dropBi(); biFailure = null;
     clearTimeout(statusRefresh); statusRefresh = null;
@@ -572,7 +572,10 @@
       if (gaps.nodetail) parts.push(`${gaps.nodetail} sans détail de dépense`);
       notes.push(`${parts.join(', ')}.`);
     }
-    return notes.length ? `<p class="db-foot">${notes.join(' ')}</p>` : '';
+    // La source de chaque colonne, en clair (Antoine, 08/12/2026) ; le détail est dans la bulle « ? » de chaque en-tête.
+    const years = m.selYears.map(year => L.yearLabel(year)).join(', ');
+    const sources = `<p class="db-src"><b>D'où viennent les montants</b> · Attribué : lignes OPE de Grist, pas le total brut d'UB Invest · Consommé : dépenses détaillées (import BO) et cumul des lignes OPE · Années : ${esc(years)} · Financeur : ${esc(RECON_PERIMETER[bailleurMode()])}</p>`;
+    return sources + (notes.length ? `<p class="db-foot">${notes.join(' ')}</p>` : '');
   }
 
   // Ligne « Total » en tête de liste : les totaux restent visibles quand les graphiques sont repliés (c'est l'état par défaut).
@@ -580,7 +583,7 @@
   function hiddenNoYearHtml(m) {
     const hidden = m.hiddenNoYear;
     if (!hidden) return '';
-    const parts = [hidden.cons > 0 ? `${L.eur(hidden.cons)} de consommé ${m.measure} (cumulé, non daté)` : '', hidden.att > 0 ? `${L.eur(hidden.att)} d'attribué non réparti par année` : ''].filter(Boolean);
+    const parts = [hidden.cons > 0 ? `${L.eur(hidden.cons)} de consommé ${m.measure} (cumulé, non daté ; il est compté dès que toutes les années sont cochées)` : '', hidden.att > 0 ? `${L.eur(hidden.att)} d'attribué non réparti par année` : ''].filter(Boolean);
     return `<button type="button" class="db-nyhidden" data-db-year="${L.NO_YEAR}" title="${esc(`« Sans année » est décochée : ${parts.join(' et ')} ne sont pas comptés dans ce total. Un clic la recoche.`)}">Sans année masquée</button>`;
   }
   // Écart avec UB Invest (Antoine, 07/12/2026 : « le total attribué du Dashboard est supérieur au total d'UB Invest : pourquoi ? ») : une pastille sur la ligne Total, un panneau dessous qui décompose l'écart à l'euro près.
@@ -599,14 +602,44 @@
     const open = !!state.reconOpen, same = Math.abs(recon.gap) <= 0.5;
     return `<button type="button" class="db-rc-pill${same ? ' is-same' : ''}" data-db-recon aria-expanded="${open}" aria-controls="db-recon" title="${esc(same ? 'Le total attribué est celui d\'UB Invest (même financeur, toutes années).' : 'Le total attribué du Dashboard n\'est pas celui d\'UB Invest : cliquer pour voir pourquoi, à l\'euro près.')}">UB Invest ${same ? '✓' : esc(signedEur(recon.gap))}<svg class="db-chev" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>`;
   }
+  // Une cause cite ses projets : jusqu'à 2, en boutons sur la ligne ; au-delà, JAMAIS une liste en texte à la suite (Antoine, 08/12/2026 : « le pâté sur la ligne Sans N° OPE », une cinquantaine de projets) :
+  // la ligne dit « N projets » et dessous une ligne par projet (acronyme cliquable, montant saisi, bouton), du plus gros montant au plus petit, les 5 premières visibles puis « Voir les N autres ».
+  const RECON_VISIBLE = 5, RECON_INLINE = 2;
+  const reconKey = (kind, item) => `${kind}|${item.key || ''}`;
+  function reconProjectRows(kind, item, entries) {
+    const key = reconKey(kind, item), open = state.reconMore.has(key), shown = open ? entries : entries.slice(0, RECON_VISIBLE), rest = entries.length - RECON_VISIBLE;
+    const rows = shown.map(entry => `<tr class="db-rc-proj"><td><button type="button" class="db-acr" data-db-open-project="${esc(entry.id)}" title="Ouvrir la fiche projet">${esc(entry.label)}</button></td><td class="db-rc-r"></td>`
+      + `<td class="db-rc-r">${entry.amount === undefined ? '' : esc(signedEur(entry.amount))}</td><td class="db-rc-r">${kind === 'saisi' ? `<button type="button" class="db-rc-act" data-db-open-project="${esc(entry.id)}">Ouvrir</button>` : ''}</td></tr>`).join('');
+    const more = rest > 0 ? `<tr class="db-rc-more"><td colspan="4"><button type="button" class="db-rc-act" data-db-recon-more="${esc(key)}" aria-expanded="${open}">${open ? 'Replier la liste' : `Voir les ${rest} autres`}</button></td></tr>` : '';
+    return rows + more;
+  }
   function reconItemHtml(kind, item) {
+    const entries = kind === 'saisi' && item.shares && item.shares.length ? item.shares : item.projects.map(own => ({ id: own.id, label: own.label })).sort((a, b) => String(a.label).localeCompare(String(b.label), 'fr'));
+    const many = entries.length > RECON_INLINE;
     const code = item.ligneId ? `<button type="button" class="db-acr" data-db-ope-open="${esc(item.ligneId)}" title="Ouvrir la ligne OPE">${esc(item.code)}</button>` : `<b>${esc(item.code || 'Sans N° OPE')}</b>`;
-    const projects = item.projects.map(own => `<button type="button" class="db-acr" data-db-open-project="${esc(own.id)}" title="Ouvrir la fiche projet">${esc(own.label)}</button>`).join(', ');
-    const where = kind === 'export-seul' ? `UB Invest ${esc(L.eur(item.ub))}` : (kind === 'saisi' && !item.ub ? `saisi ${esc(L.eur(item.grist))}` : `Grist ${esc(L.eur(item.grist))} · UB Invest ${esc(L.eur(item.ub))}`);
+    const projects = many ? `${entries.length} projets` : item.projects.map(own => `<button type="button" class="db-acr" data-db-open-project="${esc(own.id)}" title="Ouvrir la fiche projet">${esc(own.label)}</button>`).join(', ');
+    // « saisi X » ne se redit pas : c'est déjà le montant de la colonne.
+    const where = kind === 'export-seul' ? `UB Invest ${esc(L.eur(item.ub))}` : (kind === 'saisi' && !item.ub ? '' : `Grist ${esc(L.eur(item.grist))} · UB Invest ${esc(L.eur(item.ub))}`);
     const action = RECON_CAUSES[kind][2];
+    // Plusieurs projets saisis : chaque ligne de projet porte son bouton « Ouvrir » (la ligne d'ensemble n'en a pas, il n'y aurait pas quel projet ouvrir).
     const button = kind === 'ecart' || kind === 'export-seul' ? `<button type="button" class="db-rc-act" data-db-import-open>${action}</button>`
-      : (kind === 'saisi' ? `<button type="button" class="db-rc-act" data-db-open-project="${esc(item.projects[0] ? item.projects[0].id : '')}">${action}</button>` : `<button type="button" class="db-rc-act" data-db-ope-open="${esc(item.ligneId)}">${action}</button>`);
-    return `<tr class="db-rc-sub"><td>${code}${projects ? ` · ${projects}` : ''} <span class="db-rc-muted">· ${where}</span></td><td class="db-rc-r"></td><td class="db-rc-r">${esc(signedEur(item.amount))}</td><td class="db-rc-r">${button}</td></tr>`;
+      : (kind === 'saisi' ? (many ? '' : `<button type="button" class="db-rc-act" data-db-open-project="${esc(item.projects[0] ? item.projects[0].id : '')}">${action}</button>`) : `<button type="button" class="db-rc-act" data-db-ope-open="${esc(item.ligneId)}">${action}</button>`);
+    return `<tr class="db-rc-sub"><td>${code}${projects ? ` · ${many ? `<span class="db-rc-muted">${projects}</span>` : projects}` : ''}${where ? ` <span class="db-rc-muted">· ${where}</span>` : ''}</td><td class="db-rc-r"></td><td class="db-rc-r">${esc(signedEur(item.amount))}</td><td class="db-rc-r">${button}</td></tr>`
+      + (many ? reconProjectRows(kind, item, entries) : '');
+  }
+  // D'où vient le chiffre « UB Invest » du rapprochement (Antoine, 08/12/2026 : « aucun des deux chiffres ne match avec UB Invest, où j'ai 13 127 563,87 € ») : la date de l'envoi lu, les lignes comptées et celles
+  // qui ne le sont pas (avec la raison, et un bouton quand l'import peut les rétablir), le financeur compté et le total de TOUS les financeurs, celui qu'affiche UB Invest.
+  const dateFr = seconds => (seconds ? new Date(seconds * 1000).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+  function reconSourceHtml() {
+    const reading = L.exportReading(state.importRows, state.importLots);
+    if (!reading) return '';
+    const fixable = reading.skipped.some(item => item.why === 'lot' || item.why === 'retire');
+    const skippedN = reading.skipped.reduce((sum, item) => sum + item.n, 0);
+    const why = reading.skipped.map(item => `${item.n} ${item.label}`).join(' · ');
+    const scope = RECON_PERIMETER[recon.perimeter], onlyOne = recon.perimeter !== 'both' && Math.abs(recon.ubAll - recon.ub) > 0.005;
+    return `<ul class="db-rc-src"><li><span>Export UB Invest${reading.date ? ` du <b>${esc(dateFr(reading.date))}</b>` : ''}</span><span class="db-rc-muted">· ${reading.total} lignes reçues, ${reading.read} comptées${skippedN ? ` · non comptées : ${esc(why)}` : ''}</span>`
+      + `${fixable ? ' <button type="button" class="db-rc-act" data-db-import-open>Ouvrir l\'import</button>' : ''}</li>`
+      + `<li><span>Financeur compté : <b>${esc(scope)}</b> ${esc(L.eurExact(recon.ub))}</span>${onlyOne ? `<span class="db-rc-muted">· tous financeurs : <b>${esc(L.eurExact(recon.ubAll))}</b>, le total que donne UB Invest</span>` : ''}</li></ul>`;
   }
   function reconHtml() {
     if (!recon || !state.reconOpen) return '';
@@ -617,7 +650,8 @@
     const same = Math.abs(recon.gap) <= 0.5;
     return `<div class="db-rc" id="db-recon" role="region" aria-label="Rapprochement avec UB Invest"><div class="db-rc-top"><h3>Rapprochement avec UB Invest</h3><span class="db-rc-scope">${esc(RECON_PERIMETER[recon.perimeter])} · toutes années, sans filtre de liste</span>`
       + `${global.HelpTooltip ? HelpTooltip.markup('Dashboard', 'Rapprochement', 'Le Dashboard additionne la ligne OPE de chaque projet (ou le montant saisi dans Projets quand il n\'y a pas de ligne chiffrée). UB Invest additionne les lignes de l\'export du même financeur. Chaque ligne du tableau est une cause ; leur somme fait exactement l\'écart.') : ''}</div>`
-      + `<div class="db-rc-eq"><div><small>Dashboard</small><b>${esc(L.eur(recon.dashboard))}</b></div><span aria-hidden="true">−</span><div><small>UB Invest</small><b>${esc(L.eur(recon.ub))}</b></div><span aria-hidden="true">=</span><div class="${same ? '' : 'is-gap'}"><small>Écart</small><b>${esc(same ? '0 €' : signedEur(recon.gap))}</b></div></div>`
+      + `<div class="db-rc-eq"><div><small>Dashboard</small><b>${esc(L.eurExact(recon.dashboard))}</b></div><span aria-hidden="true">−</span><div><small>UB Invest</small><b>${esc(L.eurExact(recon.ub))}</b></div><span aria-hidden="true">=</span><div class="${same ? '' : 'is-gap'}"><small>Écart</small><b>${esc(same ? '0 €' : signedEur(recon.gap))}</b></div></div>`
+      + reconSourceHtml()
       + (model && Math.abs(model.kpi.att - recon.dashboard) > 0.5 ? `<p class="db-rc-note">Le total affiché au-dessus (${esc(L.eur(model.kpi.att))}) ne compte que les années et filtres choisis ; ce rapprochement les compte toutes, comme UB Invest.</p>` : '')
       + (rows ? `<table class="db-rc-t"><thead><tr><th>Cause</th><th class="db-rc-r">OPE</th><th class="db-rc-r">Montant</th><th></th></tr></thead><tbody>${rows}<tr class="db-rc-sum"><td>Total des causes</td><td></td><td class="db-rc-r">${esc(signedEur(recon.total))}</td><td class="db-rc-r"><span class="db-rc-exact">${recon.exact ? '= l\'écart' : '≠ l\'écart'}</span></td></tr></tbody></table>` : '<p class="db-rc-none">Aucune différence : le total attribué est celui d\'UB Invest.</p>')
       + '</div>';
@@ -637,7 +671,14 @@
     // Avec les boutons de regroupement la place manque (l'en-tête ne grandit jamais) : « Acronyme » seul, l'infobulle dit le reste.
     const nameHead = full => `<span class="db-lhn" title="Acronyme du projet en gras (à défaut d'acronyme, son titre) ; son titre complet en dessous">${full ? 'Acronyme · titre complet' : 'Acronyme'}</span>`;
     const first = groupSeg || reatSeg ? `<span class="db-lhs">${groupSeg}${reatSeg}${nameHead(false)}</span>` : `<span class="db-lhs">${m.groupBy === 'axe' ? 'Axe' : 'Programme'} · ${nameHead(true)}</span>`;
-    const head = `<div class="db-row db-colhead">${first}<span aria-hidden="true">Statut du projet${help}</span><span class="db-lim-h" aria-hidden="true" title="Date limite de financement : saisie dans la fiche projet (jamais écrite par l'import). Replié, un dossier montre la plus lointaine de ses prolongations. Ne pas confondre avec la fin de l'OPE (UB Invest), sur les lignes OPE.">Date limite de financement</span><span aria-hidden="true">Consommation</span><span class="db-r" aria-hidden="true">Attribué</span><span class="db-r" aria-hidden="true">Consommé</span></div>`;
+    // D'où vient chaque colonne (Antoine, 08/12/2026 : « chaque colonne doit indiquer d'où elle base son total : Grist ? UB Invest ? aucun des deux chiffres ne match avec UB Invest ») : une bulle « ? » par colonne chiffrée,
+    // avec sa SOURCE et les filtres appliqués (années cochées, financeur du sous-header).
+    const filters = `Filtres appliqués : années ${m.selYears.map(year => L.yearLabel(year)).join(', ')} · financeur ${RECON_PERIMETER[bailleurMode()]}.`;
+    const tip = (key, text) => (global.HelpTooltip ? HelpTooltip.markup('Dashboard', key, `${text} ${filters}`) : '');
+    const SRC_ATT = 'Source : Grist. Somme des lignes OPE de chaque projet (montant attribué que l\'import écrit d\'après l\'export UB Invest, réparti par « Attribué AAAA ») ; à défaut de ligne chiffrée, le montant saisi dans la fiche projet. Ce n\'est pas le total brut d\'UB Invest : la pastille « UB Invest » de la ligne Total explique l\'écart.';
+    const SRC_CONS = 'Source : détail des dépenses par année (import BO, tableur mensuel) ; le cumul de la ligne OPE (export UB Invest, qui ne le date pas) est rangé « Sans année » et compté dès que toutes les années sont cochées. CP ou AE selon la mesure choisie.';
+    const SRC_RATE = 'Consommé ÷ attribué du même périmètre (mêmes années, même financeur). Orange au-dessus de 100 %.';
+    const head = `<div class="db-row db-colhead">${first}<span aria-hidden="true">Statut du projet${help}</span><span class="db-lim-h" aria-hidden="true" title="Date limite de financement : saisie dans la fiche projet (jamais écrite par l'import). Replié, un dossier montre la plus lointaine de ses prolongations. Ne pas confondre avec la fin de l'OPE (UB Invest), sur les lignes OPE.">Date limite de financement</span><span aria-hidden="true">Consommation${tip('Consommation', SRC_RATE)}</span><span class="db-r" aria-hidden="true">Attribué${tip('Attribué', SRC_ATT)}</span><span class="db-r" aria-hidden="true">Consommé${tip('Consommé', SRC_CONS)}</span></div>`;
     const total = totalHtml(m);
     if (!m.groups.length && !m.orphans) return `${head}<div class="db-card db-empty"><span>Aucun projet ne correspond à ces filtres.</span><button type="button" class="btn btn-secondary" data-db-reset>Réinitialiser les filtres</button></div>${footnoteHtml(m)}`;
     const volets = m.groupBy === 'axe' ? m.axeGroups.map(group => groupVolHtml(group, m, m.options.statuses, help, false)) : m.groups.map(group => volHtml(group, m, m.options.statuses, help));
@@ -648,7 +689,7 @@
   function renderBand(m) {
     const years = $('db-years');
     const yearHint = year => (year === L.NO_YEAR
-      ? ' title="Montants qu\'UB Invest ne rattache à aucune année : le consommé cumulé de la ligne OPE (l\'export ne le donne pas par année ; le détail de l\'import BO le date) et l\'attribué non réparti entre les années. Décochée : ces montants ne sont plus comptés (une note le dit)."'
+      ? ' title="Montants qu\'UB Invest ne rattache à aucune année : l\'attribué non réparti entre les années et le consommé cumulé de la ligne OPE (l\'export ne le donne pas par année ; le détail de l\'import BO le date). Décochée : ils ne sont plus comptés (une note le dit), sauf le consommé cumulé quand toutes les années sont cochées : il n\'est jamais ramené à 0 par une puce."'
       : (L.FUTURE_YEARS.includes(year) ? ' title="Année à venir du programme (jusqu\'en 2030) : décochée tant qu\'on ne la coche pas"' : ''));
     if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${yearHint(year)}>${esc(L.yearLabel(year))}</button>`).join('');
     // Le financeur n'est plus une puce du Dashboard : un seul filtre, dans le sous-header (js/core/subnav.js, 08/12/2026). Ici seulement sa bulle d'aide, qui dit ce que « Idex » change pour ce Dashboard.
@@ -1070,7 +1111,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-recon-more],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -1101,6 +1142,8 @@
       state.reconOpen = !state.reconOpen; render();
     } else if (target.dataset.dbReconCause !== undefined) {
       toggleSet(state.reconCauses, target.dataset.dbReconCause); render();
+    } else if (target.dataset.dbReconMore !== undefined) {
+      toggleSet(state.reconMore, target.dataset.dbReconMore); render();
     } else if (target.dataset.dbYear !== undefined) {
       state.years = L.toggleYear(state, Number(target.dataset.dbYear), model.years, model.defaultYears);
       render(); persist();
