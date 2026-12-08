@@ -126,15 +126,15 @@
       assertEqual(unitOf(run({ lignes: short }), 'OPE-A').inst, 260000);
     });
 
-    it('AE > attribué fusionne « consommé sans attribué » et « consommé au-dessus de l\'attribué » (déclaré 0 compris) ; CP > AE seulement au-delà d\'1 €', function () {
+    it('AE > attribué fusionne « consommé sans attribué » et « consommé au-dessus de l\'attribué » (déclaré 0 compris) ; CP > AE seulement au-delà de 0,50 € (égaux à 0,50 € près, comme le Dashboard)', function () {
       const over = LIGNES(); over[0].Consomme_AE = 305000; over[0].Disponible_AE = 0; // OPE-A : engagé 305 000 pour 300 000 déclarés
       assertTrue(casesOf(run({ lignes: over }), 'OPE-A').includes('ae'), 'engagé au-dessus du déclaré');
       assertTrue(!casesOf(run({ lignes: over }), 'OPE-A').includes('cp'), 'le payé reste sous l\'engagé');
       assertTrue(unitOf(run(), 'OPE-F').cases.includes('ae'), 'déclaré à 0 avec de l\'engagé : même anomalie');
-      const edge = LIGNES(); edge[6].totalCPConsomme = 40001; // OPE-G : payé = engagé + 1 €
-      assertTrue(!casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '1 € de plus : dans la tolérance');
-      edge[6].totalCPConsomme = 40002;
-      assertTrue(casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '2 € de plus : CP > AE');
+      const edge = LIGNES(); edge[6].totalCPConsomme = 40000.4; // OPE-G : payé = engagé + 0,40 €
+      assertTrue(!casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '0,40 € de plus : dans la tolérance (égaux à 0,50 € près)');
+      edge[6].totalCPConsomme = 40001;
+      assertTrue(casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '1 € de plus : CP > AE');
       const equal = LIGNES(); equal[0].Consomme_AE = 300000; equal[0].Disponible_AE = 0; equal[0].totalCPConsomme = 300000;
       assertDeepEqual(casesOf(run({ lignes: equal }), 'OPE-A'), [], 'engagé = déclaré, payé = engagé : rien');
     });
@@ -265,6 +265,8 @@
   const openPanel = () => { if (!byId('cg-apop')) click(anomalyBtn()); assertTrue(!!byId('cg-apop'), 'panneau ouvert'); };
   const rowOfCode = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.querySelector('.cg-code') && row.querySelector('.cg-code').textContent.includes(code));
   const rowOfProject = name => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => { const ref = row.querySelector('.cg-pn .cg-ref'); return ref && norm(ref.textContent) === name; });
+  // Un montant lu à l'écran, avec son signe (« −2 337 » → −2337, « +1 000 » → 1000) ; null s'il n'y a aucun chiffre (« — », « sans OPE »).
+  const signed = cell => { const text = norm(cell.textContent); return /\d/.test(text) ? (/^[−-]/.test(text) ? -1 : 1) * Number(text.replace(/[^\d]/g, '')) : null; };
   const amount = cell => { const text = norm(cell.textContent); return /\d/.test(text) ? Number(text.replace(/[^\d-]/g, '')) : 0; };
   // Colonnes d'une ligne : 0 nom · 1 fiche projet · 2 ✓/écart · 3 déclaré UB Invest · 4 ✓/écart · 5 installé · 6 engagé · 7 ✓/écart · 8 payé · 9 taux
   const cellsOf = row => Array.from(row.children);
@@ -313,19 +315,58 @@
       unloadPage();
     });
 
-    // Relecture indépendante n°3 (08/12) : la pastille « Installé − déclaré » d'un total ne recoupait pas les colonnes voisines (Total 4 009 382 → 3 500 500 affichait −394 500, pas −508 882) : elle ne compte, volontairement,
-    // que les OPE dont l'installé est connu. Règle générale : une pastille qui ne porte pas sur toutes les lignes le DIT à l'écran (légende) et au survol (combien d'OPE, quels montants), jamais seulement dans le code.
-    it('la pastille « installé » d\'un total dit sur combien d\'OPE elle porte (survol + légende) : l\'installé n\'est pas connu partout', async function () {
-      await loadPage();
-      const legend = norm(byId('cg-root').querySelector('.cg-foot p').textContent);
-      assertIncludes(legend, 'seulement les OPE où il est connu', 'la légende dit sur quelles OPE porte l\'écart « installé »');
-      const cells = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog')).map(row => row.querySelectorAll('td.cg-lk')[1]).filter(cell => cell && cell.querySelector('.cg-df'));
+    // Relecture indépendante n°3 (08/12) : la pastille « Installé − déclaré » d'un total ne recoupait pas les colonnes voisines (Total 4 009 382 → 3 500 500 affichait −394 500, pas −508 882).
+    // Règle (Antoine, 08/12 : jamais de ✓ entre deux montants qui diffèrent) : la pastille d'un total donne l'écart ENTRE LES DEUX MONTANTS AFFICHÉS ; quand une partie ne vient que d'OPE dont l'installé n'est pas connu,
+    // elle est grise (rien d'anormal) et le survol le dit ; un vrai écart sur les OPE où l'installé est connu reste orange.
+    it('la pastille « installé » d\'un total est l\'écart entre les deux montants affichés ; grise quand il ne vient que d\'OPE sans installé connu (le survol le dit), orange sinon', async function () {
+      const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]); // 50 000 déclarés, installé inconnu
+      const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
+      await loadPage({ Projets: projets, Lignes_OPE: lignes });
+      const cells = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog')).map(row => ({ row, cell: row.querySelectorAll('td.cg-lk')[1] })).filter(item => item.cell && item.cell.querySelector('.cg-df'));
       assertTrue(cells.length >= 1, 'garde-fou : au moins un total porte une pastille d\'écart « installé »');
-      cells.forEach(cell => {
-        const title = cell.querySelector('.cg-df').getAttribute('title');
-        assertTrue(/sur les \d+ OPE où l'installé est connu/.test(title), 'le survol dit sur combien d\'OPE : ' + title);
+      cells.forEach(({ row, cell }) => {
+        const pill = cell.querySelector('.cg-df'), money = Array.from(row.querySelectorAll('td.is-r')).map(td => signed(td)); // fiche projet, déclaré, installé, engagé, payé
+        assertEqual(signed(pill), money[2] - money[1], 'la pastille ' + norm(pill.textContent) + ' est l\'écart des deux colonnes voisines (installé ' + money[2] + ' − déclaré ' + money[1] + ')');
+        const title = pill.getAttribute('title');
         assertTrue(/ installés pour .* déclarés/.test(title), 'le survol donne les deux montants comparés : ' + title);
       });
+      const partial = cells.filter(({ cell }) => /n'est pas connu/.test(cell.querySelector('.cg-df').getAttribute('title')));
+      assertTrue(partial.length >= 1, 'garde-fou : un total mêle des OPE dont l\'installé n\'est pas connu : son survol le dit');
+      unloadPage();
+    });
+
+    // Antoine 08/12/2026 (capture : 201 923 → 199 586 avec un ✓ vert) : « entre les deux colonnes AE et CP, tout au vert même quand il y a des écarts » ; « et avoir le montant qui diffère ».
+    // Règle pour CHAQUE paire de colonnes voisines (fiche projet → UB Invest, UB Invest → installé, engagé → payé), lignes d'OPE, de programme et de total : montants égaux (à 0,50 € près) = ✓ vert ; sinon l'écart
+    // est TOUJOURS chiffré (« −2 337 »), en gris s'il est normal (payé < engagé : pas encore tout payé), en orange s'il est anormal ; jamais de ✓ entre deux montants qui diffèrent.
+    it('jamais de ✓ entre deux montants qui diffèrent : égaux = ✓, sinon l\'écart chiffré (gris si normal, orange si anormal), sur chaque paire de colonnes, ligne d\'OPE, de programme et de total', async function () {
+      await loadPage();
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]')); // OPE-G (payé > engagé) comprise
+      expandAll();
+      const rows = Array.from(byId('cg-tbl').querySelectorAll('tbody > tr.cg-main, tbody > tr.cg-prog, tbody > tr.cg-tot'));
+      assertTrue(rows.length >= 10, 'garde-fou : des lignes d\'OPE, de programme et de total (' + rows.length + ')');
+      const PAIRS = [[1, 2, 3, 'fiche projet → UB Invest'], [3, 4, 5, 'UB Invest → installé'], [6, 7, 8, 'engagé → payé']];
+      const seen = { ok: 0, mute: 0, warn: 0 }, wrong = [];
+      rows.forEach(row => {
+        const cells = Array.from(row.children), label = (row.classList.contains('cg-main') ? norm(row.querySelector('.cg-code').textContent) : norm(cells[0].textContent).slice(0, 14));
+        PAIRS.forEach(([a, l, b, name]) => {
+          const left = signed(cells[a]), right = signed(cells[b]), link = cells[l];
+          if (left === null || right === null) return; // un montant absent (« — ») : rien à comparer
+          const ok = link.querySelector('.cg-gl.is-ok'), pill = link.querySelector('.cg-df');
+          const equal = Math.abs(right - left) <= 0.5;
+          if (equal) { if (!ok || pill) wrong.push(`${label} · ${name} : ${left} = ${right} doit porter un ✓`); else seen.ok += 1; return; }
+          if (ok) { wrong.push(`${label} · ${name} : ✓ entre ${left} et ${right}`); return; }
+          if (!pill) { wrong.push(`${label} · ${name} : ${left} ≠ ${right} sans écart chiffré`); return; }
+          if (signed(pill) !== right - left) wrong.push(`${label} · ${name} : la pastille ${norm(pill.textContent)} n'est pas l'écart ${right - left}`);
+          const normal = l === 7 && right < left; // payé < engagé : pas encore tout payé
+          if (normal && !pill.classList.contains('is-mute')) wrong.push(`${label} · ${name} : l'écart normal ${norm(pill.textContent)} doit être gris`);
+          if (!normal && pill.classList.contains('is-mute') && !/n'est pas connu/.test(pill.getAttribute('title'))) wrong.push(`${label} · ${name} : l'écart anormal ${norm(pill.textContent)} ne doit pas être gris`);
+          seen[pill.classList.contains('is-mute') ? 'mute' : 'warn'] += 1;
+        });
+      });
+      assertDeepEqual(wrong, [], 'une paire de colonnes ne dit jamais « identiques » quand les montants diffèrent');
+      assertTrue(seen.ok >= 3 && seen.mute >= 1 && seen.warn >= 3, 'garde-fou : le jeu montre des ✓, des écarts gris et des écarts orange : ' + JSON.stringify(seen));
+      const ae = rows.find(row => row.classList.contains('cg-main') && /OPE-A/.test(row.textContent));
+      assertEqual(norm(ae.children[7].textContent), '−30 000', 'OPE-A : engagé 210 000, payé 180 000 : « −30 000 », en gris, jamais ✓');
       unloadPage();
     });
 
@@ -440,16 +481,20 @@
       unloadPage();
     });
 
-    it('entre deux colonnes voisines, un ✓ (elles concordent) ou une pastille orange avec l\'écart ; sans projet / sans OPE dits en toutes lettres', async function () {
+    it('entre deux colonnes voisines, un ✓ (montants identiques) ou l\'écart chiffré (gris s\'il est normal, orange sinon) ; sans projet / sans OPE dits en toutes lettres', async function () {
       await loadPage();
       const link = (row, i) => cellsOf(row)[i];
       const ok = cell => !!cell.querySelector('.cg-gl.is-ok') && !cell.querySelector('.cg-df');
       const a = rowOfCode('OPE-A');
-      assertTrue(ok(link(a, 2)) && ok(link(a, 4)) && ok(link(a, 7)), 'OPE-A : tout concorde, trois ✓');
+      assertTrue(ok(link(a, 2)) && ok(link(a, 4)), 'OPE-A : fiche projet = UB Invest = installé : deux ✓');
+      assertEqual(norm(link(a, 7).textContent), '−30 000', 'OPE-A : engagé 210 000, payé 180 000 : l\'écart chiffré, jamais un ✓');
+      assertTrue(link(a, 7).querySelector('.cg-df').classList.contains('is-mute') && !link(a, 7).querySelector('.cg-gl'), 'payé < engagé : écart normal, en gris, sans coche');
       const b = rowOfCode('OPE-B');
       assertEqual(norm(link(b, 2).textContent), '−30 000', 'fiche projet 450 000, UB Invest 420 000 : −30 000');
       assertIncludes(link(b, 2).querySelector('.cg-df').title, 'Déclaré UB Invest − budget de la fiche projet');
-      assertTrue(ok(link(b, 4)) && ok(link(b, 7)));
+      assertTrue(ok(link(b, 4)) && !ok(link(b, 7)), 'OPE-B : installé = déclaré (✓) ; engagé 300 000 ≠ payé 250 000 (écart chiffré, pas de ✓)');
+      const equalPaid = rowOfCode('OPE-D');
+      assertTrue(ok(link(equalPaid, 7)), 'OPE-D : engagé 80 000 = payé 80 000 : le seul cas du jeu où engagé → payé porte un ✓');
       const d = rowOfCode('OPE-D');
       assertEqual(norm(link(d, 4).textContent), '+6 400', 'installé 86 400 pour 80 000 déclarés');
       assertIncludes(link(d, 4).querySelector('.cg-df').title, 'Installé au-dessus de ce qui est déclaré');
@@ -465,6 +510,7 @@
       const g = rowOfCode('OPE-G');
       assertEqual(norm(link(g, 7).textContent), '+15 000', 'payé 55 000 pour 40 000 engagés');
       assertIncludes(link(g, 7).querySelector('.cg-df').title, 'Payé au-dessus de l\'engagé');
+      assertFalse(link(g, 7).querySelector('.cg-df').classList.contains('is-mute'), 'payé > engagé : orange, pas gris');
       unloadPage();
     });
 

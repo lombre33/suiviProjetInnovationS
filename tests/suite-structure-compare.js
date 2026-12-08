@@ -1727,7 +1727,7 @@
       });
 
       // Guide d'interface : « aucun paragraphe de plus de 2 lignes » (le long va dans une bulle « ? »). Relecture indépendante du 08/12 : la note de pied de la vue Montants en faisait 4, avec une phrase fausse sur le ✓.
-      FONTS.forEach(([fontName, font]) => it(`${fontName} : la note « Lecture » de la vue Montants tient sur deux lignes au plus, et dit ce que veut dire le ✓ entre l'engagé et le payé`, async function () {
+      FONTS.forEach(([fontName, font]) => it(`${fontName} : la note « Lecture » de la vue Montants tient sur deux lignes au plus, et dit ce que veut dire le ✓ (identiques) et l'écart gris entre l'engagé et le payé`, async function () {
         await withLayout1100(async () => {
           await loadPage(stressTables());
           const note = byId('cg-root').querySelector('.cg-foot p');
@@ -1735,7 +1735,9 @@
           const range = document.createRange(); range.selectNodeContents(note);
           const lines = new Set(Array.from(range.getClientRects()).map(rect => Math.round(rect.top))).size;
           assertTrue(lines <= 2, 'la note tient sur 2 lignes au plus (' + lines + ')');
-          assertIncludes(norm(note.textContent), 'le payé ne dépasse pas l\'engagé', 'le ✓ entre engagé et payé n\'est pas présenté comme « égaux »');
+          assertIncludes(norm(note.textContent), 'montants identiques', 'le ✓ ne veut dire qu\'une chose : les deux montants sont identiques');
+          assertIncludes(norm(note.textContent), 'pas encore tout payé', 'l\'écart gris entre engagé et payé est dit normal');
+          assertFalse(/concordent/.test(note.textContent), 'plus de « concordent » devant des montants qui diffèrent');
           unloadPage();
         }, font);
       }));
@@ -2008,6 +2010,34 @@
 
     // 07/12/2026 (Antoine, 14:38 : « partout où l'on parle de nom, il faut bien préciser, comme pour les dates, si on travaille sur l'acronyme ou le nom complet ») : une colonne qui montre le nom d'un projet dit « Acronyme » ou « Titre complet »,
     // jamais « Projet » tout court ; la recherche aussi dit sur quoi elle porte. Côté Grist c'est l'acronyme (à défaut d'acronyme, le titre) ; côté export c'est le titre complet, tel qu'UB Invest l'écrit.
+    // Antoine 08/12/2026 (capture : 201 923 → 199 586 avec un ✓ vert, vue Montants) : « jamais de ✓ entre deux montants qui diffèrent ». Balayage de TOUTES les lignes de la vue Structure (projets et OPE, dépliés) :
+    // chaque ✓ de la colonne du milieu a, de part et d'autre, le même montant (le côté d'UB Invest d'une OPE étant la somme de ses financements) ; la vue Montants a son propre balayage dans suite-controle-gestion.js.
+    it('balayage : aucun ✓ de la vue Structure entre deux montants qui diffèrent (projets et OPE, dépliés), sur un jeu qui mêle conforme, montant différent et OPE à plusieurs financements', async function () {
+      await loadPage(kicTables());
+      toStructureOpen();
+      Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main[data-cg-srow]')).forEach(row => { if (row.getAttribute('aria-expanded') !== 'true') click(row); });
+      const money = cell => { const text = norm(cell ? cell.textContent : ''); return /^\d[\d ]*$/.test(text) ? Number(text.replace(/\D/g, '')) : null; };
+      const lastRight = row => { const cells = row.querySelectorAll('td.is-r.cg-rc'); return money(cells[cells.length - 1]); };
+      let compared = 0, ticks = 0;
+      const wrong = [];
+      Array.from(byId('cg-stbl').querySelectorAll('table.cg-split tbody tr')).forEach(row => {
+        const mid = row.querySelector(':scope > td.cg-mid');
+        if (!mid || !mid.querySelector('.cg-gl.is-ok')) return;
+        ticks += 1;
+        const left = money(row.querySelector(':scope > td.is-r.cg-lc'));
+        const span = Number(mid.getAttribute('rowspan') || 1), rows = [row];
+        for (let next = row.nextElementSibling; next && rows.length < span; next = next.nextElementSibling) rows.push(next);
+        const rights = rows.map(lastRight);
+        if (left === null || rights.some(value => value === null)) return; // un côté sans montant (« — ») : rien à comparer
+        compared += 1;
+        const right = rights.reduce((sum, value) => sum + value, 0);
+        if (Math.abs(left - right) > 0.5) wrong.push(`${norm(row.textContent).slice(0, 40)} : ✓ entre ${left} et ${right}`);
+      });
+      assertDeepEqual(wrong, [], 'jamais de ✓ entre deux montants qui diffèrent');
+      assertTrue(ticks >= 3 && compared >= 3, 'garde-fou : le balayage a bien lu des ✓ (' + ticks + ') et comparé des montants (' + compared + ')');
+      unloadPage();
+    });
+
     it('noms de projet : chaque colonne dit « Acronyme » ou « Titre complet » (Montants, Structure, Seulement dans le Dashboard), jamais « Projet » tout court ; la recherche dit sur quoi elle porte', async function () {
       await loadPage(kicTables());
       const heads = scope => Array.from(scope.querySelectorAll('th')).map(th => norm(th.textContent)).filter(Boolean);

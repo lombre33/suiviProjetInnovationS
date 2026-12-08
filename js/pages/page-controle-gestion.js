@@ -57,7 +57,8 @@
   const same = (a, b) => Math.abs(a - b) <= C.TOLERANCE;
   const dpl = value => `${value > 0 ? '+' : '−'}${esc(plain(Math.abs(value)))}`;
   const DASH = '<span class="cg-dash" aria-hidden="true"></span>';
-  const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}" title="${esc(title)}">${text}</span>`;
+  // Une pastille d'écart : orange (à vérifier), ou grise quand l'écart est normal (`tone` = 'mute') ; jamais de ✓ entre deux montants qui diffèrent (Antoine, 08/12/2026).
+  const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}${tone === 'mute' ? ' is-mute' : ''}" title="${esc(title)}">${text}</span>`;
   const T_BUDGET = 'Déclaré UB Invest − budget de la fiche projet', T_INST = 'Installé sur l\'OPE − déclaré UB Invest', T_PAID = 'Payé (CP) − engagé (AE)';
   function linkBudget(unit) {
     if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
@@ -68,9 +69,15 @@
     if (unit.inst === null) return DASH;
     return same(unit.inst, unit.attO) ? glyph('ok', 'Tout le déclaré est installé sur l\'OPE') : diffPill(dpl(unit.inst - unit.attO), unit.inst < unit.attO ? `Reste à installer sur l'OPE : ${T_INST}` : `Installé au-dessus de ce qui est déclaré : ${T_INST}`);
   }
+  // Engagé → payé : ✓ seulement si les deux montants sont identiques ; payé < engagé = écart normal (pas encore tout payé), en gris ; payé > engagé = anomalie, en orange.
+  function paidLink(ae, cp, suffix) {
+    if (same(cp, ae)) return glyph('ok', 'Identiques : le payé est égal à l\'engagé');
+    if (cp > ae) return diffPill(dpl(cp - ae), `Payé au-dessus de l'engagé : ${T_PAID}${suffix}`);
+    return diffPill(dpl(cp - ae), `Pas encore tout payé (écart normal) : ${T_PAID}${suffix}`, 'mute');
+  }
   function linkPaid(unit) {
     if (unit.attO === null || !unit.hasConso) return DASH;
-    return unit.cp > unit.ae + C.TOLERANCE ? diffPill(dpl(unit.cp - unit.ae), `Payé au-dessus de l'engagé : ${T_PAID}`) : glyph('ok', 'Le payé ne dépasse pas l\'engagé');
+    return paidLink(unit.ae, unit.cp, '');
   }
   // Taux de consommation (Antoine, 08/12/2026) : engagé et payé en % du montant déclaré à UB Invest, avec la règle d'arrondi du Dashboard (jamais 0 % ni 100 % arrondis) ; orange au-dessus de 100 %.
   function rateHtml(ae, cp, att, known) {
@@ -85,8 +92,12 @@
   // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
   function totalCells(t) {
     const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
-    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.instBase) ? glyph('ok', 'Tout le déclaré est installé') : diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), sur les ${t.instN} OPE où l'installé est connu : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés. Les autres OPE ne comptent pas dans cet écart.`));
-    const paid = !t.withConso ? DASH : (t.cp > t.ae + C.TOLERANCE ? diffPill(dpl(t.cp - t.ae), `${T_PAID} (total)`) : glyph('ok', 'Le payé ne dépasse pas l\'engagé'));
+    // Installé (total) : le ✓ ne se pose que si les deux montants AFFICHÉS sont identiques ; sinon la pastille donne l'écart entre ces deux montants (jamais un autre chiffre) : orange s'il y a un vrai écart sur les OPE
+    // où l'installé est connu, grise quand il ne vient que d'OPE dont l'installé n'est pas connu (rien d'anormal à signaler), et le survol dit lequel.
+    const unknown = t.attO - t.instBase;
+    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.attO) ? glyph('ok', 'Identiques : tout le déclaré est installé')
+      : diffPill(dpl(t.inst - t.attO), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.attO)} déclarés${unknown > C.TOLERANCE ? `, dont ${eur(unknown)} déclarés sur ${t.units - t.instN} OPE où l'installé n'est pas connu` : ''}`, same(t.inst, t.instBase) ? 'mute' : undefined));
+    const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}</td>`
       + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
@@ -313,9 +324,9 @@
     if (btn) btn.setAttribute('aria-expanded', 'false');
   }
   function footHtml() {
-    // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Le ✓ entre l'engagé et le payé veut dire « le payé ne dépasse pas l'engagé », pas « égaux »
-    // (relecture indépendante du 08/12 : l'ancienne phrase disait « concordent » devant 530 100 et 365 700).
-    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = deux colonnes voisines concordent (engagé → payé : le payé ne dépasse pas l\'engagé) ; pastille orange = l\'écart. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest. Écart « installé » : seulement les OPE où il est connu.</p></div>';
+    // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Un ✓ ne se pose JAMAIS entre deux montants qui diffèrent (Antoine, 08/12/2026, capture 201 923 → 199 586 avec un ✓ vert) :
+    // égaux = ✓ vert ; écart normal (payé < engagé) = pastille grise ; écart anormal = pastille orange.
+    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = montants identiques ; écart gris = normal (payé &lt; engagé : pas encore tout payé) ; pastille orange = à vérifier. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
