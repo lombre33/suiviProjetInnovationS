@@ -624,7 +624,7 @@
   function sTableHtml(model, tree) {
     const head = '<colgroup><col style="width:23%"><col style="width:7.5%"><col style="width:3%"><col style="width:21%"><col style="width:21%"><col style="width:7%"><col style="width:17.5%"></colgroup>'
       + '<thead><tr><th class="is-g is-cmp" colspan="2">Grist</th><th class="cg-mid"></th><th class="is-g is-one" colspan="3">UB Invest</th><th></th></tr>'
-      + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit dans UB Invest">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
+      + '<tr><th title="Acronyme du projet dans Grist (à défaut d\'acronyme, son titre complet)">Acronyme · N° OPE</th><th class="is-r">Attribué</th><th class="cg-mid"></th><th title="Titre complet du projet, tel qu\'UB Invest l\'écrit">Titre complet · N° OPE</th><th>Financeur · ligne budgétaire</th><th class="is-r">Attribué</th><th>Écarts</th></tr></thead>';
     const body = tree.map((group, groupIndex) => {
       // Le « ≠ » du programme dit toujours pourquoi, avec les mêmes mots que la ligne du projet et la bande du détail (`programmeGapView`) : écriture différente (avec son bouton « Renommer en … »),
       // nom inconnu de Grist, ou l'écart d'un projet (autre programme).
@@ -720,13 +720,12 @@
   function structureHtml() {
     const model = structureModel();
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
-    if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'UB Invest l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
-    const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
+    if (!model.ready) return '<div class="cg-state"><p>Aucun fichier d\'UB Invest dans Grist pour l\'instant : rien à comparer.</p><button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import UB Invest</button></div>';
+    const lot = model.lot ? ` · dernier envoi : ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
     return `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé à Grist${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
-      + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui d\'UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
-        + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
+      + '<div class="cg-foot"><p><b>Lecture :</b> une ligne par dossier d\'UB Invest, comparée au projet de Grist. Lecture seule : rien n\'est écrit dans Grist avant « Écrire ».</p></div>';
   }
   // Le dossier dans l'import (Antoine, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau d'import, filtré sur ce dossier, avec « ← Contrôle de gestion »
   // pour revenir ici (la comparaison est alors recalculée avec ce qui a été fait). À défaut, l'ancien geste : l'import entier, la ligne repérée.

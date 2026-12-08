@@ -432,7 +432,7 @@
       const aliasKey = to => aliasKeyOf('prog', to);
       const renameFix = (from, to, programmeId, planned, how, keepable) => {
         const can = ctx.canRename !== false && !!programmeId;
-        const act = { act: 'rename', immediate: true, now: 'rename', applyOnly: !!planned, side: 'ub', label: LB.takeUb(to), change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
+        const act = { act: 'rename', immediate: true, now: 'rename', applyOnly: !!planned, side: planned ? '' : 'ub', label: planned ? LB.verbs.apply(to) : LB.takeUb(to), change: { type: 'rename', cell: node.progCell, programmeId: Number(programmeId), to } };
         const keep = keepable && !planned && programmeId ? { act: 'keep', immediate: true, now: 'keep', side: 'grist', programmeId: Number(programmeId), exportName: to, label: LB.keepGrist(from), change: { type: 'edit', id: aliasKey(to), value: String(programmeId) } } : null;
         const acts = (can ? [act] : []).concat(keep ? [keep] : []);
         add('programme', acts.length ? 'choice' : 'manual', planned ? `Renommage prévu : « ${from} » deviendra « ${to} »` : `Programme : « ${from} » dans Grist, « ${to} » dans UB Invest`,
@@ -465,7 +465,7 @@
         [{ act: 'titre', side: 'ub', label: LB.takeUb(node.titleGap.e), full: node.titleGap.e, change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.e } }, { act: 'titre', side: 'grist', label: LB.keepGrist(node.titleGap.g), full: node.titleGap.g, change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.g } }]);
       // Acronyme coupé par l'import : un seul geste, rétablir le nom complet (au brouillon de l'import, puis la fenêtre « Écrire »). Ce n'est pas un écart : `gaps` et les filtres ne le comptent pas.
       if (node.nameCut) add('coupe', 'choice', `Acronyme coupé : « ${node.nameCut.g} » dans Grist, « ${node.nameCut.e} » dans UB Invest`, 'L\'acronyme de Grist est le début du nom d\'UB Invest : l\'import l\'avait coupé à 40 caractères. La case « Acronyme » du dossier reprend le nom complet, puis « Écrire ».', '',
-        [{ act: 'acronyme', side: 'ub', label: LB.takeUb(node.nameCut.e), full: node.nameCut.e, change: { type: 'edit', id: `${node.key}|acr`, value: node.nameCut.e } }], node.acrEdited && IH.normalize(node.acrValue) === IH.normalize(node.nameCut.e) ? `Acronyme « ${node.nameCut.e} » à écrire` : '');
+        [{ act: 'acronyme', side: 'ub', label: LB.takeUb('nom complet'), full: node.nameCut.e, change: { type: 'edit', id: `${node.key}|acr`, value: node.nameCut.e } }], node.acrEdited && IH.normalize(node.acrValue) === IH.normalize(node.nameCut.e) ? `Acronyme « ${node.nameCut.e} » à écrire` : '');
       node.amountGaps.forEach(item => add('montant', 'choice', `Comparer le montant de ${item.code} dans l'import`, `Dans l'import : la case « Attribué » de ${item.code} (le montant de Grist ou celui d'UB Invest), puis « Écrire ».${item.shared ? ' OPE partagée : Grist porte le total de la ligne (tous les dossiers), UB Invest donne une part par dossier.' : ''}`, item.code));
       const matched = node.status === 'found';
       node.opes.forEach(ope => {

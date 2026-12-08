@@ -35,10 +35,10 @@
   function lineHtml(project, line) {
     const id = `${project.id}|${line.ligneId}`;
     const names = line.exportNames.map(name => `« ${esc(short(name))} »`).join(', ');
-    const why = !line.exportNames.length ? 'l\'export ne la cite pour aucun projet (choix posé depuis le Contrôle de gestion)'
+    const why = !line.exportNames.length ? 'UB Invest ne la cite pour aucun projet (choix posé depuis le Contrôle de gestion)'
       : (line.nearProject
-        ? `l'export la donne à ${names}, qui ressemble au projet « ${esc(short(line.nearProject))} » de Grist`
-        : `l'export la donne à ${names}`);
+        ? `UB Invest la donne à ${names}, qui ressemble au projet « ${esc(short(line.nearProject))} » de Grist`
+        : `UB Invest la donne à ${names}`);
     const btn = (value, label, title) => `<button type="button" class="ih-sv-btn is-${value}${line.decision === value ? ' is-on' : ''}" data-ih-sv-do="${value}" data-ih-sv-id="${esc(id)}" aria-pressed="${line.decision === value}" title="${esc(title)}">${label}</button>`;
     const act = line.blocked
       ? `<span class="ih-sv-note" title="La colonne ${esc(line.column)} de Projets est une formule : l'OPE ne peut pas être retirée ici.">non retirable : colonne en formule</span>`
@@ -58,9 +58,9 @@
     if (!shown()) return '';
     const i = info(), list = matching(i), open = isOpen(i);
     if (!list.length) return '';
-    const head = `<button type="button" class="ih-sv-head" data-ih-sv-toggle aria-expanded="${open}"><span class="ih-sv-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-sv-chip">Dans Grist</span> <b>${plural(i.projects.length, 'projet de Grist porte', 'projets de Grist portent')} des OPE que l'export donne à d'autres projets</b>${i.pending ? ` <span class="ih-sv-chip is-todo">${plural(i.pending, 'à régler', 'à régler')}</span>` : ' <span class="ih-sv-chip is-ok">✓ réglé</span>'}</button>`;
+    const head = `<button type="button" class="ih-sv-head" data-ih-sv-toggle aria-expanded="${open}"><span class="ih-sv-tg" aria-hidden="true">${open ? '▾' : '▸'}</span> <span class="ih-sv-chip">Dans Grist</span> <b>${plural(i.projects.length, 'projet de Grist porte', 'projets de Grist portent')} des OPE qu'UB Invest donne à d'autres projets</b>${i.pending ? ` <span class="ih-sv-chip is-todo">${plural(i.pending, 'à régler', 'à régler')}</span>` : ' <span class="ih-sv-chip is-ok">✓ réglé</span>'}</button>`;
     const body = open
-      ? `<p class="ih-sv-intro">La review compare aussi Grist avec l'export : ces OPE sont rangées dans un projet (son titre complet, en gras) que l'export ne leur associe pas. Choisis pour chacune ; rien n'est écrit sans « Écrire », annulable avec le lot.</p>${list.map(projectHtml).join('')}`
+      ? `<p class="ih-sv-intro">La review compare aussi Grist avec UB Invest : ces OPE sont rangées dans un projet (son titre complet, en gras) qu'UB Invest ne leur associe pas. Choisis pour chacune ; rien n'est écrit sans « Écrire », annulable avec le lot.</p>${list.map(projectHtml).join('')}`
       : '';
     return `<section class="ih-sv" data-ih-sv>${head}${body}</section>`;
   }

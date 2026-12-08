@@ -34,14 +34,14 @@
 
   function rowHtml(m) {
     const key = `${m.kind}|${m.n}`, forgotten = m.source === 'oublie';
-    const used = m.used ? ` · <span title="Combien de fois ce nom revient dans l'export chargé">${m.used} fois dans l'export</span>` : '';
+    const used = m.used ? ` · <span title="Combien de fois ce nom revient dans le fichier d\'UB Invest chargé">${m.used} fois dans UB Invest</span>` : '';
     const choose = forgotten ? `<span class="ih-co-to">${esc(m.targetLabel)}</span>`
       : `<select class="ih-co-select" data-ih-co-set="${esc(key)}" aria-label="Élément de Grist pour « ${esc(m.raw)} »">${options(m.kind).map(o => `<option value="${o.id}"${o.id === m.targetId ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
     const act = forgotten
       ? `<button type="button" class="ih-linkbtn" data-ih-co-undo="${esc(key)}">Rétablir</button>`
-      : `<button type="button" class="ih-linkbtn" data-ih-co-forget="${esc(key)}" title="L'export ne sera plus rapproché de cet élément par ce nom : la question sera reposée">Oublier</button>`;
+      : `<button type="button" class="ih-linkbtn" data-ih-co-forget="${esc(key)}" title="Ce nom d'UB Invest ne sera plus rapproché de cet élément : la question sera reposée">Oublier</button>`;
     return `<li class="ih-co-row${forgotten ? ' is-forgotten' : ''}${m.pendingWrite ? ' is-pending' : ''}" data-ih-co-row="${esc(key)}"><span class="ih-co-kind">${esc(m.kindLabel)}</span>`
-      + `<span class="ih-co-from" title="Le nom dans l'export UB Invest">« ${esc(m.raw)} »</span><span class="ih-co-arrow" aria-hidden="true">=</span>${choose}`
+      + `<span class="ih-co-from" title="Le nom dans UB Invest">« ${esc(m.raw)} »</span><span class="ih-co-arrow" aria-hidden="true">=</span>${choose}`
       + `<small class="ih-co-src is-${m.source}">${esc(SOURCE[m.source](m))}${used}</small>${act}</li>`;
   }
 
@@ -50,8 +50,8 @@
     const i = info();
     if (!i) return '';
     const summary = i.count ? plural(i.count, 'retenue', 'retenues') + (i.pending ? ` · ${i.pending} à écrire` : '') : 'aucune';
-    const body = `<p class="ih-co-intro">Les noms que l'export UB Invest donne à tes programmes, structures, instances et grands programmes (financeurs). Une correspondance est retenue dans la colonne « Noms UB Invest » de l'élément de Grist (créée à « Écrire », modifiable dans Grist) : le nom est reconnu à tous les imports suivants, sans question.</p>`
-      + (i.list.length ? `<ul class="ih-co-list">${i.list.map(rowHtml).join('')}</ul>` : '<p class="ih-muted">Aucune correspondance pour l\'instant. Quand tu corriges toutes les cases d\'un même nom de l\'export vers le même élément de Grist (« SPARK » → « SPARK-Bordeaux »), elle est retenue.</p>');
+    const body = `<p class="ih-co-intro">Les noms qu'UB Invest donne à tes programmes, structures, instances et grands programmes (financeurs). Une correspondance est retenue dans la colonne « Noms UB Invest » de l'élément de Grist (créée à « Écrire », modifiable dans Grist) : le nom est reconnu à tous les imports suivants, sans question.</p>`
+      + (i.list.length ? `<ul class="ih-co-list">${i.list.map(rowHtml).join('')}</ul>` : '<p class="ih-muted">Aucune correspondance pour l\'instant. Quand tu corriges toutes les cases d\'un même nom d\'UB Invest vers le même élément de Grist (« SPARK » → « SPARK-Bordeaux »), elle est retenue.</p>');
     return box('correspondances', 'Correspondances retenues', summary, body, false);
   }
   // L'entrée du menu ⋯ Outils.

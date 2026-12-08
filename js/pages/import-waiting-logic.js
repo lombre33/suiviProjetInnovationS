@@ -62,7 +62,7 @@
     const all = [], byOpe = new Map();
     const unresolved = row.state === 'tbd';
     const open = state => state === 'bad' || (state === 'conf' && !unresolved);
-    const gap = cell => `Grist « ${shown(cell.g)} » ≠ export « ${shown(cell.alt != null ? cell.alt : cell.raw)} »`;
+    const gap = cell => `Grist « ${shown(cell.g)} » ≠ UB Invest « ${shown(cell.alt != null ? cell.alt : cell.raw)} »`;
     if (unresolved) all.push(`${row.match && row.match.status === 'conflict' ? 'rapprochement à trancher' : 'rapprochement à confirmer'}${row.match && row.match.reason ? ` : ${row.match.reason}` : ''}`);
     Object.keys(row.cells || {}).forEach(k => {
       const cell = row.cells[k];

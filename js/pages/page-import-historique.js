@@ -56,7 +56,7 @@
     ['desc', 'Description UB Invest', 230, 'La description du projet, lue dans UB Invest.'],
     ['cmt', 'Commentaire UB Invest', 230, 'Le commentaire de la partie finance d\'UB Invest, par OPE.'],
     ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
-    ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après l\'export, et ce qui sera noté sur la ligne OPE.'],
+    ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après UB Invest, et ce qui sera noté sur la ligne OPE.'],
     ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.'],
     ['open', 'Ouverture OPE', 150, 'La date d\'ouverture de chaque OPE dans UB Invest, qui sera écrite dans « Date d\'ouverture de l\'OPE » de la ligne OPE (Lignes_OPE).'],
     ['limit', 'Date limite de financement', 190, 'La date limite saisie dans la fiche projet : l\'import ne la modifie jamais. Elle diffère de la fin de l\'OPE (colonne « Fin OPE »), notamment en cas de renouvellement.']
@@ -593,12 +593,12 @@
     return `<div class="ih-recon" data-ih-recon>
       <p class="ih-recon-head"><b>Rapprochement avec Grist</b><span class="ih-muted"> · ${plural(r.projects, 'projet', 'projets')}</span></p>
       <table class="ih-recon-t"><tbody>
-        <tr class="is-total"><td>Total de l'export UB Invest</td><td>${r.projects}</td><td>${euros(r.total)}</td></tr>
+        <tr class="is-total"><td>Total d'UB Invest</td><td>${r.projects}</td><td>${euros(r.total)}</td></tr>
         ${main('= déjà dans Grist', r.grist, '', 'Projets trouvés dans Grist (modifications et inchangés), même quand une case reste à régler.')}
         ${main('+ absents de Grist', r.absent, 'is-absent', 'Projets que Grist ne connaît pas encore : à ajouter. Ceux qui attendent à cause d\'une case à régler sont dans « à régler ».')}
         ${main('+ à confirmer', r.tbd, '', 'Le rapprochement avec un projet de Grist n\'est pas encore tranché : on ne sait pas si le projet y est.')}
         ${main('+ écartés', r.skip, '', 'Projets mis de côté : jamais écrits.')}
-        ${r.other ? `<tr class="is-main" title="Lignes de l'export qui ne sont dans aucun projet du tableau (sans nom de projet…)."><td>+ lignes sans projet</td><td></td><td>${euros(r.other)}</td></tr>` : ''}
+        ${r.other ? `<tr class="is-main" title="Lignes d'UB Invest qui ne sont dans aucun projet du tableau (sans nom de projet…)."><td>+ lignes sans projet</td><td></td><td>${euros(r.other)}</td></tr>` : ''}
       </tbody></table></div>`;
   }
   function chipAmounts() {
@@ -739,7 +739,7 @@
       <div class="ih-colpop-sorts">${sortBtn('asc', 'Plus petit d\'abord')}${sortBtn('desc', 'Plus grand d\'abord')}</div>
       ${reconcileHtml()}
       <p class="ih-colpop-total"><b>${euros(sumAmount(shown))}</b> attribués ${shownLabel(shown.length)} dans le tableau</p>
-      <div class="ih-colpop-foot"><span class="ih-muted">Somme des lignes de l'export.</span>${sorted ? `<button type="button" class="ih-link" data-ih-colclear>Effacer ici</button>` : ''}</div>
+      <div class="ih-colpop-foot"><span class="ih-muted">Somme des lignes d'UB Invest.</span>${sorted ? `<button type="button" class="ih-link" data-ih-colclear>Effacer ici</button>` : ''}</div>
     </div>`;
     }
     return `<div class="ih-colpop" id="ih-colpop" role="dialog" aria-label="Trier et filtrer : ${esc(label)}">
@@ -905,17 +905,17 @@
         const names = b && b.e.length ? b.e.concat(b.unknown.map(name => name + ' ?')) : raw.map(canonBailleur);
         return { line, names, fill: !!(written && b && b.on && (line.isNew || b.write) && b.e.length) };
       }).filter(item => item.names.length);
-      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun financeur dans l\'export.' };
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun financeur dans UB Invest.' };
       const write = shown.some(item => item.fill);
       return {
         empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.names.join(' + '))}`).join('<br>'),
-        status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur de l\'export ; déjà noté sur la ligne OPE ou rien à noter.'
+        status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur d\'UB Invest ; déjà noté sur la ligne OPE ou rien à noter.'
       };
     }
     // Ouverture OPE (07/12/2026, Antoine : « date ouverture OPE : stockée dans la table OPE ») : la date d'ouverture de chaque OPE dans UB Invest, écrite dans `Lignes_OPE.Date_ouverture_OPE` ; ce n'est ni le début du projet ni la création de la fiche.
     if (id === 'open') {
       const shown = row.lines.filter(line => line.opening && line.opening.e);
-      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucune date d\'ouverture dans l\'export.' };
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucune date d\'ouverture dans UB Invest.' };
       const write = shown.some(line => line.opening.e !== line.opening.g);
       return {
         empty: false, write, html: shown.map(line => `${opeTag(row, line)}${esc(dateFr(line.opening.e))}${line.opening.g && line.opening.g !== line.opening.e ? ` <small>avant : ${esc(dateFr(line.opening.g))}</small>` : ''}`).join('<br>'),
@@ -932,7 +932,7 @@
     }
     // Montants : l'attribué et le consommé / disponible de chaque OPE, tels que l'export les donne.
     const amt = row.lines.filter(line => line.amounts && Object.keys(line.amounts).some(k => k !== 'conflict' && line.amounts[k] != null));
-    if (!amt.length) return { empty: true, html: FAINT, write: false, status: 'Aucun montant dans l\'export.' };
+    if (!amt.length) return { empty: true, html: FAINT, write: false, status: 'Aucun montant dans UB Invest.' };
     const fmt = v => (v == null ? '—' : money(v) + ' €');
     const changed = row.lines.filter(line => amountIndex && amountIndex.has(row.key + '|' + line.ope));
     return {
@@ -981,7 +981,7 @@
   // Légende du volet « Couleurs » : une ligne par couleur, avec ce qu'elle veut dire pour l'écriture.
   function legendHtml() {
     const sw = (cls, label, hint) => `<span><i class="ih-sw c-${cls}"></i><span><b>${label}</b><em>${hint}</em></span></span>`;
-    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté', 'Ce qui sera créé dans Grist (projet, ligne OPE ou valeur).')}${sw('fill', 'Modifié', 'Valeur de l\'export prise : elle complète une cellule vide ou remplace celle de Grist.')}${sw('conf', 'Écart à régler', 'L\'export et Grist ne sont pas d\'accord : choisis ce que tu gardes (Grist ou l\'export). Le projet reste « À régler » et n\'est pas écrit tant que ce n\'est pas fait.')}${sw('bad', 'Anomalie à régler', 'Bloque l\'écriture du projet tant qu\'elle n\'est pas réglée.')}<span class="ih-hint">Clique sur une valeur du tableau pour la changer.</span></div>`;
+    return `<div class="ih-legend" aria-label="Légende">${sw('add', 'Ajouté', 'Ce qui sera créé dans Grist (projet, ligne OPE ou valeur).')}${sw('fill', 'Modifié', 'Valeur d\'UB Invest prise : elle complète une cellule vide ou remplace celle de Grist.')}${sw('conf', 'Écart à régler', 'UB Invest et Grist ne sont pas d\'accord : choisis ce que tu gardes (Grist ou UB Invest). Le projet reste « À régler » et n\'est pas écrit tant que ce n\'est pas fait.')}${sw('bad', 'Anomalie à régler', 'Bloque l\'écriture du projet tant qu\'elle n\'est pas réglée.')}<span class="ih-hint">Clique sur une valeur du tableau pour la changer.</span></div>`;
   }
 
   // Boutons d'une confirmation (30/11/2026, Antoine : deux liens de même couleur séparés par un espace, « pas clair du tout ») : le geste qui retire ou
@@ -1031,8 +1031,8 @@
     const gaps = t.rows.filter(r => r.status !== 'ok');
     const head = `<p class="${t.gaps ? 'ih-warn' : 'ih-okline'}"><strong>${t.gaps ? '⚠' : '✓'}</strong> Consommé UB Invest, comparé à la somme du détail BO : <strong>${t.gaps ? plural(t.gaps, 'OPE en écart', 'OPE en écart') : 'tous les OPE concordent'}</strong> sur ${t.rows.length}. Total AE ${money(t.total.export.ae)} / ${money(t.total.detail.ae)}, CP ${money(t.total.export.cp)} / ${money(t.total.detail.cp)} (export / détail).</p>`;
     const rows = gaps.slice(0, options && options.max || 30).map(r => `<tr><td class="ih-mono">${esc(r.ope)}</td><td>${esc(r.project)}</td><td class="ih-num">${money(r.exportAE)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailAE)}</td><td class="ih-num">${money(r.exportCP)}</td><td class="ih-num">${r.status === 'sans-detail' ? '—' : money(r.detailCP)}</td><td>${r.status === 'sans-detail' ? 'Aucun détail' : 'Écart de ' + money(r.diffAE) + ' AE, ' + money(r.diffCP) + ' CP'}</td></tr>`).join('');
-    const table = gaps.length ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>AE export</th><th>AE détail</th><th>CP export</th><th>CP détail</th><th></th></tr></thead><tbody>${rows}</tbody></table>${gaps.length > 30 ? `<p class="ih-muted">… et ${gaps.length - 30} autres.</p>` : ''}` : '';
-    const extra = t.extra.length ? `<p class="ih-muted">${plural(t.extra.length, 'N° OPE présent', 'N° OPE présents')} dans le détail BO mais pas dans l'export UB Invest.</p>` : '';
+    const table = gaps.length ? `<table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>AE UB Invest</th><th>AE détail BO</th><th>CP UB Invest</th><th>CP détail BO</th><th></th></tr></thead><tbody>${rows}</tbody></table>${gaps.length > 30 ? `<p class="ih-muted">… et ${gaps.length - 30} autres.</p>` : ''}` : '';
+    const extra = t.extra.length ? `<p class="ih-muted">${plural(t.extra.length, 'N° OPE présent', 'N° OPE présents')} dans le détail BO mais pas dans UB Invest.</p>` : '';
     return head + table + extra;
   }
 
@@ -1085,7 +1085,7 @@
     return `${added}<div class="ih-edit-comment"><label class="ih-edit-sub" for="ih-cmt-${esc(comment.id)}">${esc(label)}</label><textarea id="ih-cmt-${esc(comment.id)}" class="ih-in ih-comment" rows="3" data-ih-in="${esc(comment.id)}" data-ih-type="comment" data-ih-row="${esc(row.key)}" data-ih-orig="${esc(comment.g)}" aria-label="${esc(label)}">${esc(value)}</textarea><p class="ih-edit-note">${esc(note)} (${esc(column)}).</p></div>`;
   }
   // Appliquer un choix d'écart à plusieurs projets (01/12/2026, Antoine : « valider, valider pour toutes les valeurs similaires, valider pour toute la colonne, avec une confirmation ») :
-  // sous la liste « Garder Grist / Prendre l'export », trois portées (ce projet seulement, d'office ; les semblables ; toute la colonne parmi les projets affichés) puis le même « Valider » ;
+  // sous la liste « Garder Grist / Prendre UB Invest », trois portées (ce projet seulement, d'office ; les semblables ; toute la colonne parmi les projets affichés) puis le même « Valider » ;
   // hors « ce projet seulement », une confirmation en boutons colorés dit combien de projets sont touchés. Un seul Ctrl+Z défait le tout. La portée est oubliée à chaque case ouverte.
   const visibleKeySet = () => new Set(state.table.rows.filter(rowMatches).map(row => row.key));
   const scopeOf = () => (state.scope && state.scope.id === state.editing ? state.scope.value : 'one');
@@ -1095,17 +1095,17 @@
     const scope = scopeOf() === 'similar' && !similar.length ? 'one' : scopeOf() === 'column' && !column.length ? 'one' : scopeOf();
     const opt = (value, label, hint) => `<label class="ih-scope-opt"><input type="radio" name="ih-scope" data-ih-scope="${value}"${scope === value ? ' checked' : ''}> ${label}${hint ? ` <small>${hint}</small>` : ''}</label>`;
     return `<fieldset class="ih-scope"><legend class="ih-edit-sub">Appliquer ce choix à</legend>${opt('one', 'ce projet seulement')}`
-      + (similar.length ? opt('similar', `${similar.length === 1 ? 'l\'autre écart semblable' : `les ${similar.length} écarts semblables`}`, 'affichés, même valeur dans Grist et dans l\'export') : '')
+      + (similar.length ? opt('similar', `${similar.length === 1 ? 'l\'autre écart semblable' : `les ${similar.length} écarts semblables`}`, 'affichés, même valeur dans Grist et dans UB Invest') : '')
       + (column.length ? opt('column', `toute la colonne « ${esc(L.KIND_LABEL[cell.kind])} »`, `${plural(column.length, 'autre écart affiché', 'autres écarts affichés')}`) : '') + '</fieldset>';
   }
   const goBtn = (attrs, label) => `<button type="button" class="ih-cbtn is-go" ${attrs}>${label}</button>`;
   function bulkFootHtml(cell, pending) {
     const total = pending.n + 1, label = L.KIND_LABEL[cell.kind];
-    const what = pending.side === 'grist' ? 'garder Grist' : 'prendre l\'export';
-    return `<div class="ih-edit-foot ih-edit-bulk" role="alertdialog" aria-label="Confirmer"><p class="ih-edit-bulktext"><b>${what.charAt(0).toUpperCase() + what.slice(1)} pour ${plural(total, 'projet', 'projets')} ?</b> `
-      + `${pending.scope === 'similar' ? `Écarts « ${esc(label)} » affichés qui disent la même chose (même valeur dans Grist et dans l'export), pas ceux que le filtre masque.` : `Tous les écarts « ${esc(label)} » affichés dans le tableau, pas ceux que le filtre masque.`} `
+    const what = pending.side === 'grist' ? CoreLabels.keepGristFor(total) : CoreLabels.takeUbFor(total);
+    return `<div class="ih-edit-foot ih-edit-bulk" role="alertdialog" aria-label="Confirmer"><p class="ih-edit-bulktext"><b>${what} ?</b> `
+      + `${pending.scope === 'similar' ? `Écarts « ${esc(label)} » affichés qui disent la même chose (même valeur dans Grist et dans UB Invest), pas ceux que le filtre masque.` : `Tous les écarts « ${esc(label)} » affichés dans le tableau, pas ceux que le filtre masque.`} `
       + 'Rien n\'est écrit dans Grist avant « Écrire » ; un seul Ctrl+Z défait tout.</p>'
-      + `${confirmBtns(goBtn('data-ih-bulk-yes="1"', `Oui, ${what} pour ${total}`), keepBtn('data-ih-bulk-one="1"', 'Seulement celui-ci'))} <button type="button" class="btn btn-secondary" data-ih-bulk-no="1">Retour</button></div>`;
+      + `${confirmBtns(goBtn('data-ih-bulk-yes="1"', `Oui : ${what}`), keepBtn('data-ih-bulk-one="1"', 'Seulement celui-ci'))} <button type="button" class="btn btn-secondary" data-ih-bulk-no="1">Retour</button></div>`;
   }
   function editorHtml(cell, row) {
     const id = esc(cell.id), label = esc(L.KIND_LABEL[cell.kind]);
@@ -1136,10 +1136,10 @@
       // les valeurs entières sont dans les faits du haut du panneau, et l'explication de « nouveau projet » est dans la note sous la liste.
       // Point 20 (07/12/2026) : sur un titre complet ou un acronyme, le choix le dit (« Prendre le titre complet de l'export : … »), jamais seulement « l'export ». Une liste fermée ne passe pas à la ligne :
       // la valeur est raccourcie pour que le libellé entier tienne (70 signes ; la liste en montre une quinzaine de plus), la valeur entière est dite plus haut dans la fenêtre (« Dans Grist » / « Dans l'export », ou le tableau de contexte).
-      const nameWords = { name: 'le titre complet', acr: 'l\'acronyme' }[cell.kind] || null;
-      const keepLabel = nameWords ? `Garder ${nameWords} de Grist : ` : 'Garder Grist : ', takeLabel = nameWords ? `Prendre ${nameWords} de l'export : ` : 'Prendre l\'export : ';
-      const clip = (value, lead) => esc(shortLabel(shownValue(cell.kind, value), nameWords ? Math.max(14, 70 - lead.length) : 34));
-      const choices = [[cell.g, keepLabel + clip(cell.g, keepLabel)], [cell.alt, takeLabel + clip(cell.alt, takeLabel)]];
+      // 08/12/2026 (Antoine : « « garder grist : [acronyme] » ou « prendre l'import [acronyme] », c'est encore le même retour, ce n'est pas clair ») : le bouton dit le côté, toujours
+      // « Garder Grist : X » / « Prendre UB Invest : Y » (CoreLabels) ; le champ concerné (titre complet, acronyme…) est dit une fois, dans le titre de la fenêtre.
+      const wide = cell.kind === 'name' || cell.kind === 'acr' ? 48 : 40;
+      const choices = [[cell.g, esc(CoreLabels.keepGrist(shownValue(cell.kind, cell.g), wide))], [cell.alt, esc(CoreLabels.takeUb(shownValue(cell.kind, cell.alt), wide))]];
       // 03/12/2026 (Antoine : « un projet à part MAIS avec le projet similaire en projet parent ») : « nouveau projet » peut aussi être relié à un projet parent (le plus ancien des semblables est proposé, modifiable).
       if (notSame) { choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet']); if (canChild()) choices.push(['__child', 'Pas le même projet : nouveau, avec un projet parent…']); choices.push(['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']); }
       control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
@@ -1212,10 +1212,10 @@
   const startTitle = cell => (cell.v ? `Début (instance) : ${shownValue('start', cell.v)} · date de la séance d'instance rattachée (${cell.instance}).` : 'Début (instance) : aucune instance rattachée, donc pas de date de début.')
     + ' Pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (début opérationnel du projet).';
   const cellTitle = cell => (cell.kind === 'start' ? startTitle(cell) : cell.info ? endTitle(cell) : cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
-    : instanceAmbiguous(cell) ? 'Plusieurs décisions dans l\'export et plusieurs lignes réattribuées / prolongées de même titre complet : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
+    : instanceAmbiguous(cell) ? 'Plusieurs décisions dans UB Invest et plusieurs lignes réattribuées / prolongées de même titre complet : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
     : cellTitleBase(cell));
-  const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · Export : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
-    + (cell.via ? ` · L'export dit « ${cell.via} » : correspondance retenue (menu ⋯ Outils › Correspondances)` : '')
+  const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · UB Invest : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
+    + (cell.via ? ` · UB Invest dit « ${cell.via} » : correspondance retenue (menu ⋯ Outils › Correspondances)` : '')
     + (cell.willAdd ? ` · « ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.` : '')
     + (cell.kind === 'stat' && cell.state === 'same' && cell.g != null ? ' · Le statut d\'un projet qui existe déjà n\'est jamais changé par l\'import (il ne propose un statut que pour un projet créé).' : '');
 
@@ -1302,7 +1302,7 @@
     const bold = (html, on) => (on ? `<b>${html}</b>` : html);
     const inGrist = grist.length ? grist.map(item => bold(`${esc(`OPE ${item.rank} · `)}${opeIconOf(item.ope, item.id)}${esc(`${item.ope} · ${item.structure || '—'}`)}`, item.id === line.existingId)).join('<br>') : '<span class="ih-faint">aucune ligne OPE</span>';
     const inExport = exp.map(ope => bold(`${opeIcon(ope.ope)}${esc(`${ope.ope} · ${ope.structure || '—'}`)}`, ope.key === line.key)).join('<br>');
-    return editFact('OPE du projet dans Grist', inGrist) + editFact('OPE du projet dans l\'export', inExport);
+    return editFact('OPE du projet dans Grist', inGrist) + editFact('OPE du projet dans UB Invest', inExport);
   }
   function statusEditorHtml(row) {
     const match = row.match, d = decisionOf(row.key);
@@ -1378,7 +1378,7 @@
     let what, todo;
     if (m.status === 'conflict') {
       what = m.rung === 1 ? `Les N° OPE de ${exportName} sont déjà dans plusieurs projets de Grist : ${names}.`
-        : m.rung === 2 ? `Le N° de décision de ${exportName}${decisions ? ` (${esc(decisions)})` : ''} est cité par plusieurs projets de Grist : ${names}, et le titre complet de l'export ne permet pas de choisir.`
+        : m.rung === 2 ? `Le N° de décision de ${exportName}${decisions ? ` (${esc(decisions)})` : ''} est cité par plusieurs projets de Grist : ${names}, et le titre complet d'UB Invest ne permet pas de choisir.`
           : `Plusieurs projets de Grist portent le même titre complet que ${exportName} : ${names}.`;
       todo = 'Choisis ci-dessous le projet de Grist qui correspond à cette ligne. Si aucun ne convient, « Créer un nouveau projet ».';
     } else if (lead && nameLead(row)) {
@@ -1386,12 +1386,12 @@
       what = /^même titre complet/.test(why) ? `${exportName} porte le même titre complet que le projet ${q(lead)} déjà dans Grist.`
         : /^titre complet proche/.test(why) ? `Le titre complet de ${exportName} est proche (${pct} %) de celui du projet ${q(lead)} déjà dans Grist, sans être identique.`
           : `${exportName} rappelle l'acronyme du projet ${q(lead)} déjà dans Grist.`;
-      what += ' Mais aucun N° OPE ni N° de décision de l\'export n\'est déjà dans ce projet : le widget ne peut pas savoir si c\'est le même.';
+      what += ' Mais aucun N° OPE ni N° de décision d\'UB Invest n\'est déjà dans ce projet : le widget ne peut pas savoir si c\'est le même.';
       if (m.pool) what += ` Il a cherché parmi les ${m.pool.size} projets qui portent la même ligne OPE (${esc(m.pool.opes.join(', '))}), donc le même programme.`;
       todo = `Même projet ? Choisis « → ${esc(candidateName(lead))} » puis Valider : l'import le complète (ce qui est déjà rempli dans Grist ne change que si tu le décides). Sinon, « Créer un nouveau projet ».`;
     } else {
       what = `${esc(m.reason)}${names ? ` : ${names}` : ''}.`;
-      todo = 'Choisis la ligne de Grist qui correspond ; si l\'export est une prolongation ou une réattribution, indique son type plus bas.';
+      todo = 'Choisis la ligne de Grist qui correspond ; si UB Invest est une prolongation ou une réattribution, indique son type plus bas.';
     }
     return `<p><b>Le souci :</b> ${what}</p><p><b>À faire :</b> ${todo} Tant que ce n'est pas décidé, ce projet n'est pas écrit.</p>`;
   }
@@ -1437,7 +1437,7 @@
     const r = line.reverse;
     if (!r || !r.like || (!r.g && !r.write)) return '';
     const who = structureShown(r.g || r.e);
-    return ` <small class="ih-rev${r.write ? ' is-fill' : ''}" title="${esc(r.write ? `Ligne de reversement : l'export cite le partenaire « ${who} », qui sera écrit dans « Reversé à » (« Installé chez » n'est pas touchée).` : `Ligne de reversement : installée chez ${line.cell.v || '—'}, reversée à « ${who} ».`)}">→ ${esc(shortLabel(who, 36))}</small>`;
+    return ` <small class="ih-rev${r.write ? ' is-fill' : ''}" title="${esc(r.write ? `Ligne de reversement : UB Invest cite le partenaire « ${who} », qui sera écrit dans « Reversé à » (« Installé chez » n'est pas touchée).` : `Ligne de reversement : installée chez ${line.cell.v || '—'}, reversée à « ${who} ».`)}">→ ${esc(shortLabel(who, 36))}</small>`;
   };
   // Bailleur de la ligne OPE (30/11/2026) : dans la même ligne que le N° OPE (la hauteur de la puce ne change pas). InnovationS en gris discret ; tout autre financeur connu (Idex…) en gris soutenu, SANS orange
   // (07/12/2026, Antoine : « le orange est réservé aux erreurs ») ; orange seulement pour un financeur absent de Grands programmes (« MESRI ? ») ; liseré bleu quand il sera écrit sur la ligne OPE
@@ -1451,7 +1451,7 @@
     const unknown = b.unknown.length ? ` « ${b.unknown.join(', ')} » n'est pas dans les Grands programmes : ouvre la case de la ligne pour l'ajouter ou le rattacher à l'un d'eux.` : '';
     const added = (b.names || []).filter(item => item.state === 'add').map(item => item.name);
     const via = (b.names || []).filter(item => item.state === 'alias').map(item => `« ${item.raw} » = ${item.name}`);
-    const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur de l'export), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + (added.length ? ` ${added.join(', ')} sera ajouté aux Grands programmes à « Écrire ».` : '') + (via.length ? ` Rattaché : ${via.join(' ; ')}.` : '') + unknown : unknown.trim();
+    const title = b.e.length ? (fill ? `Bailleur de l'OPE : ${b.e.join(', ')} (financeur d'UB Invest), à noter dans « Bailleur » de la ligne OPE${b.g.length ? ` qui a déjà ${b.g.join(', ')}` : ''}.` : `Bailleur de l'OPE : ${b.g.join(', ')}, déjà noté dans Grist.`) + (added.length ? ` ${added.join(', ')} sera ajouté aux Grands programmes à « Écrire ».` : '') + (via.length ? ` Rattaché : ${via.join(' ; ')}.` : '') + unknown : unknown.trim();
     return ` <small class="ih-bail${other ? ' is-other' : ''}${b.unknown.length ? ' is-unknown' : ''}${fill ? ' is-fill' : ''}" title="${esc(title)}">${esc(shown)}</small>`;
   };
   // Financeur de l'export absent de Grands programmes (07/12/2026, Antoine : « c'est qui le truc de MESRI non noté ? ») : une phrase qui dit QUI et CE QUI MANQUE, et deux gestes, tous deux annulables (Ctrl+Z)
@@ -1467,7 +1467,7 @@
       const lines = plural(bailleurLinesOf(item.n), 'ligne OPE', 'lignes OPE'), name = `<b>${esc(shortLabel(item.raw, 30))}</b>`;
       if (item.state === 'unknown') {
         const picks = grands.map(g => [String(g.id), esc(g.name)]);
-        return `<div class="ih-edit-bail" data-ih-bail="${esc(item.n)}"><p class="ih-edit-problem">${name} n'est pas dans les Grands programmes : son bailleur n'est pas noté (${lines} de l'export).</p>`
+        return `<div class="ih-edit-bail" data-ih-bail="${esc(item.n)}"><p class="ih-edit-problem">${name} n'est pas dans les Grands programmes : son bailleur n'est pas noté (${lines} d'UB Invest).</p>`
           + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-bail-add="${esc(item.n)}" title="Crée « ${esc(item.raw)} » dans la table Grands programmes à « Écrire », puis le note comme bailleur de ${esc(lines)} (annulable avec le lot).">Ajouter ${esc(shortLabel(item.raw, 22))}</button>`
           + (picks.length ? closedList(`data-ih-bail-set="${esc(item.n)}" aria-label="Rattacher « ${esc(item.raw)} » à un grand programme" title="Le nom « ${esc(item.raw)} » sera reconnu comme ce grand programme, à cet import et aux suivants (colonne « Noms UB Invest » de Grands programmes)."`, picks, null, 'Rattacher à…') : '')
           + '</div></div>';
@@ -1497,11 +1497,11 @@
       const inner = `${row.lines.length > 1 || line.rank > 1 ? `${rankTag(row, line)} ` : ''}${refOpe(line.ope, line.existingId, 'ih-mono')}${line.shared ? ' <small class="ih-rank" title="OPE partagée par plusieurs projets (OPE RH) : rattachée à chacun">partagée</small>' : ''} · <span>${esc(c.v || c.raw || '—')}</span>${reverseTag(line)}${bailleurTag(line)}`
           + (line.state === 'bad' ? `<small class="err"${conflict ? ` title="${esc(nameTip(ownerOf(line.conflict)))}"` : ''}>${esc(conflict ? 'Déjà sur ' + line.conflict.owner + (line.conflict.ownerProgramme ? ' (' + line.conflict.ownerProgramme + ')' : '') : c.err)}</small>${!conflict && c.hint ? `<small class="hint">proche : ${esc(c.kind === 's' ? structureShown(c.hint) : c.hint)}</small>` : ''}` : '')
           + (c.state === 'conf' ? `<small class="alt">export : ${esc(c.alt)}</small>` : '')
-          + (c.replaces && c.g != null ? `<small class="src" title="${esc(`Ligne OPE sans N° OPE qui reçoit celui de l'export : sa structure d'avant (${c.g}) est remplacée par celle de l'export. Choisis celle de Grist dans la case pour la garder.`)}">avant : ${esc(c.g)}</small>` : '')
+          + (c.replaces && c.g != null ? `<small class="src" title="${esc(`Ligne OPE sans N° OPE qui reçoit celui d'UB Invest : sa structure d'avant (${c.g}) est remplacée par celle d'UB Invest. Choisis celle de Grist dans la case pour la garder.`)}">avant : ${esc(c.g)}</small>` : '')
           + (line.conflict && line.conflict.move ? `<small class="alt" title="${esc(`Cette OPE sera retirée de « ${nameTip(ownerOf(line.conflict))} » à « Écrire » (annulable avec le lot)`)}">retirée de ${esc(shortLabel(line.conflict.owner, 28))}</small>` : '')
           + (line.comment && line.comment.write ? `<span class="ih-cmt" title="${esc('Commentaire à écrire dans ' + line.comment.column + ' : ' + line.comment.final)}" aria-label="Commentaire de la ligne OPE à écrire">💬</span>` : '')
           + (state.showKids && line.decisions && line.decisions.length > 1 ? `<small class="ih-dec" title="Les décisions suivantes sont dessous">décision initiale ${esc(line.decisions[0].number || 'sans n°')}${line.decisions[0].date != null ? ' · ' + dayFr(line.decisions[0].date) : ''} · ${money(line.decisions[0].amount)} €</small>` : '');
-      return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc((line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist') + (c.via ? ` · L'export dit « ${c.via} » : correspondance retenue` : ''))}">${inner}</span>`;
+      return `<span class="ih-ln c-${line.state}${editing ? ' editing' : ''}" data-ih-cell="${esc(line.id)}" tabindex="0" title="${esc((line.isNew ? 'Nouvelle ligne OPE' : 'Ligne OPE déjà dans Grist') + (c.via ? ` · UB Invest dit « ${c.via} » : correspondance retenue` : ''))}">${inner}</span>`;
     }).join('');
     return `<td class="lines"><div class="ih-lines">${chips}</div></td>`;
   }
@@ -1527,7 +1527,7 @@
   // Deux faits « Dans Grist » / « Dans l'export » (valeurs en texte brut, null = vide) : une seule ligne quand les deux disent la même chose.
   const pairFacts = (gLabel, g, eLabel, e) => {
     const shown = value => (value == null ? '<span class="ih-faint">(vide)</span>' : esc(value));
-    if (g != null && e != null && String(g).trim() === String(e).trim()) return editFact('Grist et export', shown(g));
+    if (g != null && e != null && String(g).trim() === String(e).trim()) return editFact('Grist et UB Invest', shown(g));
     return editFact(gLabel, shown(g)) + editFact(eLabel, shown(e));
   };
   // Tableau de contexte (07/12/2026, Antoine, fenêtre « N° OPE … déjà utilisé » : « un tableau de contexte très simple : en lignes le projet de Grist et celui de l'export, en colonnes l'OPE indiqué sur
@@ -1577,7 +1577,7 @@
     const label = (name, what, project, programme) => `<th scope="row"><b>${refProject(esc(name), project ? project.id : 0, name)}</b><small>${esc([programme, what].filter(Boolean).join(' · '))}</small></th>`;
     const lines = gristProjects.slice(0, 4).map(project => `<tr>${label(project.name || project.label, 'Projet de Grist', project, project.programme)}<td>${gristCell(project)}</td><td>${exportCell(exportOpesOfGristProject(project, row))}</td></tr>`);
     const own = gristProjectIdOf(row) ? state.ctx.projectById.get(gristProjectIdOf(row)) : null;
-    lines.push(`<tr>${label(row.entry.name, 'Projet de l\'export', null, row.entry.programme)}<td>${own && !gristProjects.some(project => Number(project.id) === Number(own.id)) ? gristCell(own) : cell([])}</td><td>${exportCell(exportOpesOf(row.entry))}</td></tr>`);
+    lines.push(`<tr>${label(row.entry.name, 'Projet d\'UB Invest', null, row.entry.programme)}<td>${own && !gristProjects.some(project => Number(project.id) === Number(own.id)) ? gristCell(own) : cell([])}</td><td>${exportCell(exportOpesOf(row.entry))}</td></tr>`);
     return `<table class="ih-ctx"><thead><tr><th scope="col">${L.NAME_LABEL}</th><th scope="col">OPE Grist</th><th scope="col">OPE UB Invest</th></tr></thead><tbody>${lines.join('')}</tbody></table>`;
   }
   function editPanelHtml() {
@@ -1614,7 +1614,7 @@
       if (cell.kind !== 'name' && ![cell.g, cell.e].some(value => value != null && nameKey(shownValue(cell.kind, value)) === nameKey(row.entry.name))) subtitle = L.NAME_LABEL + ' : ' + row.entry.name; // un acronyme qui est le titre complet du projet : déjà dit par la ligne ; le sous-titre dit toujours de quel nom il s'agit (point 20)
       // Programme : ce que dit l'export est le nom de SA ligne, pas le programme de Grist auquel une correspondance le ramène (point 19 : « Grist et export : Pré-maturation » cachait « Prematuration »).
       const exportShown = cell.kind === 'prog' && row && row.entry && String(row.entry.programme || '').trim() ? String(row.entry.programme).trim() : (cell.e == null ? null : shownValue(cell.kind, cell.e));
-      facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans l\'export', exportShown)
+      facts = pairFacts('Dans Grist', cell.g == null ? null : shownValue(cell.kind, cell.g), 'Dans UB Invest', exportShown)
         + (line ? opesFact(row, line) : '')
         + (line && line.reverse && line.reverse.like ? editFact('Reversé à', line.reverse.g ? esc(structureShown(line.reverse.g)) : line.reverse.write ? `${esc(structureShown(line.reverse.e))} <small>(sera renseigné)</small>` : '<span class="ih-faint">(vide)</span>') : '')
         + (line && line.bailleur && line.bailleur.on && (line.bailleur.e.length || line.bailleur.g.length || line.bailleur.unknown.length) ? editFact('Bailleur', `${esc(line.bailleur.g.join(', ') || '—')}${line.bailleur.e.length && (line.isNew || line.bailleur.write) ? ` <small>(${line.isNew ? 'sera noté' : 'sera complété'} : ${esc(line.bailleur.add.join(', '))})</small>` : ''}`) : '');
@@ -1627,11 +1627,11 @@
       if (cell.state === 'bad' && cell.kind === 's' && global.StructureModal && cell.e) {
         extra = `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-edit-create-structure>+ Créer la structure « ${esc(shortLabel(cell.e, 40))} »…</button><span class="ih-muted">Elle est enregistrée dans Grist (table Structures) dès que tu valides sa fenêtre.</span></div>`;
       }
-      else if (cell.state === 'conf') soft = true, problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et l\'export ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et l\'export ne disent pas la même chose : laquelle garder ?';
+      else if (cell.state === 'conf') soft = true, problem = cell.kind === 'name' && hasGristProject(row) ? 'Grist et UB Invest ne disent pas la même chose : est-ce le même projet ? Si oui, laquelle garder ; sinon, crée-le comme nouveau projet.' : 'Grist et UB Invest ne disent pas la même chose : laquelle garder ?';
       else if (cell.willAdd) problem = `« ${cell.v} » n'est pas encore dans la liste de choix de ce champ : l'écriture l'y ajoutera.`;
       if (cell.kind === 'inst' && row.inst && row.inst.state !== 'none') {
         const m = row.inst;
-        facts = pairFacts('Dans Grist', cell.g == null ? null : cell.g, 'Instance de l\'export', m.name || '—')
+        facts = pairFacts('Dans Grist', cell.g == null ? null : cell.g, 'Instance d\'UB Invest', m.name || '—')
           + editFact('Date de l\'instance', m.date ? esc(dateFr(m.date)) : '—')
           + (m.state === 'found' && String(m.seance.label).trim() !== String(cell.g == null ? '' : cell.g).trim() ? editFact('Séance dans Grist', esc(m.seance.label)) : '');
         if (cell.none) problem = 'Ce projet n\'aura pas d\'instance rattachée : il peut être écrit comme cela.';
@@ -1649,7 +1649,7 @@
           // l'export qui portent ce nom ; la séance (la date) se règle ensuite ligne par ligne. « Créer une instance » est l'exception : sous la liste, en bouton discret.
           if (picks) extra = `<div class="ih-edit-create">${picks}</div>`;
           const sameName = state.table.rows.filter(item => item.inst && item.inst.state === 'type' && item.inst.nName === m.nName).length;
-          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont l'export dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; les séances (une par date) se rattachent d'elles-mêmes, et celles qui n'existent pas encore dans Grist sont créées à « Écrire » (annulable avec le lot).</p>`
+          typeAfter = `<p class="ih-edit-note ih-edit-added">Ton choix vaut pour <b>${plural(sameName, 'projet', 'projets')}</b> dont UB Invest dit « ${esc(m.name)} ». Le type d'instance est réglé une fois ; les séances (une par date) se rattachent d'elles-mêmes, et celles qui n'existent pas encore dans Grist sont créées à « Écrire » (annulable avec le lot).</p>`
             + `<div class="ih-edit-create"><button type="button" class="btn btn-secondary" data-ih-inst-newtype="${esc(m.typeKey)}" data-ih-date="${esc(m.date)}" data-ih-name="${esc(m.nName)}">Aucune ne convient : créer l'instance « ${esc(shortLabel(m.name, 24))} »</button><span class="ih-muted">Avec sa séance du ${esc(dateFr(m.date))} ; un clic, annulable (Ctrl+Z).</span></div>`;
         }
         if (!cell.none && noneBtn) { if (cell.pending === 'type') typeAfter += noneBtn; else extra = (extra || '') + noneBtn; }
@@ -1859,10 +1859,10 @@
       return true;
     };
     const goOther = editor.value === '__other' || editor.value === '__child', rowKeyOf = (findEditTarget(state.editing) || { row: {} }).row.key;
-    if (recordChoices(bulk ? `${bulk.side === 'grist' ? 'Grist gardé' : 'export pris'} pour ${bulk.cells.length + 1} projets (${L.KIND_LABEL[bulk.cells[0].kind].toLowerCase()})` : choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
+    if (recordChoices(bulk ? `${bulk.side === 'grist' ? 'Grist gardé' : 'UB Invest pris'} pour ${bulk.cells.length + 1} projets (${L.KIND_LABEL[bulk.cells[0].kind].toLowerCase()})` : choiceLabel(editor), commitAll)) { state.editing = goOther && rowKeyOf ? rowKeyOf + '|status' : null; state.editDraft = null; }
     state.scope = null; state.bulk = null;
     recompute(); render();
-    if (bulk) flash(`${bulk.side === 'grist' ? 'Grist gardé' : 'Valeur de l\'export prise'} pour ${bulk.cells.length + 1} projets (Ctrl+Z pour annuler d'un coup).`);
+    if (bulk) flash(`${bulk.side === 'grist' ? 'Grist gardé' : 'UB Invest pris'} pour ${bulk.cells.length + 1} projets (Ctrl+Z pour annuler d'un coup).`);
     if (renaming && exportName) flash(`« ${renaming.label} » sera renommé « ${exportName} » dans Grist à l'écriture (Ctrl+Z pour annuler).`);
   }
 
@@ -1896,7 +1896,7 @@
 
   function amountTd(row) {
     const a = amountOf(row);
-    return `<td class="ih-amt${a ? '' : ' ih-faint'}" title="${esc(a ? `Montant attribué total : ${euros(a)} (somme des lignes de l'export)` : 'Aucun montant attribué dans l\'export pour ce projet')}">${a ? esc(euros(a)) : '—'}</td>`;
+    return `<td class="ih-amt${a ? '' : ' ih-faint'}" title="${esc(a ? `Montant attribué total : ${euros(a)} (somme des lignes d'UB Invest)` : 'Aucun montant attribué dans UB Invest pour ce projet')}">${a ? esc(euros(a)) : '—'}</td>`;
   }
   function rowHtml(row) {
     return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${global.ImportRattachementsUI ? global.ImportRattachementsUI.rowsHtml(row, activeColumns().length + 2 + state.cols.size) : ''}${state.showKids ? childRowsHtml(row) : ''}`;
@@ -1908,9 +1908,9 @@
     const parts = displayFilterParts(), hidden = parts.length ? state.table.rows.filter(row => rowMatchesFilter(row, state.filter, null, true)).length : 0;
     if (hidden) return `Aucun projet ne correspond à ce filtre. <b>Masqués par :</b> ${esc(parts.join(', '))}. <button type="button" class="ih-link" data-ih-clear-filters>Effacer ces filtres</button>`;
     const gristPending = state.filter === 'todo' && global.ImportSensInverseUI ? global.ImportSensInverseUI.pendingCount() : 0;
-    if (gristPending) return `Aucun projet de l'export à régler. ${gristPending > 1 ? `Les ${gristPending} projets de Grist à vérifier sont` : 'Le projet de Grist à vérifier est'} juste en dessous.`;
+    if (gristPending) return `Aucun projet d'UB Invest à régler. ${gristPending > 1 ? `Les ${gristPending} projets de Grist à vérifier sont` : 'Le projet de Grist à vérifier est'} juste en dessous.`;
     const orphans = state.filter === 'rat' && global.ImportRattachementsUI ? (global.ImportRattachementsUI.orphansHtml().match(/data-ih-ra-orph-line=/g) || []).length : 0; // celles que le bloc montre vraiment (la recherche peut en cacher)
-    if (orphans) return `Aucun projet de l'export n'a de ligne de Grist à rattacher. ${orphans > 1 ? `Les ${orphans} lignes « Sans dossier » sont` : 'La ligne « Sans dossier » est'} juste en dessous.`;
+    if (orphans) return `Aucun projet d'UB Invest n'a de ligne de Grist à rattacher. ${orphans > 1 ? `Les ${orphans} lignes « Sans dossier » sont` : 'La ligne « Sans dossier » est'} juste en dessous.`;
     return parts.length ? 'Aucun projet dans cette catégorie, même sans les filtres d\'affichage.' : 'Aucun projet ne correspond à ce filtre.';
   }
 
@@ -1919,13 +1919,13 @@
   function tableHtml() {
     if (global.DuplicatesUI) global.DuplicatesUI.warm('import', dupRefresh);
     const visible = sortedRows(state.table.rows.filter(rowMatches));
-    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', L.NAME_LABEL)}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date de l\'export. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes de l'export">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', L.NAME_LABEL)}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date d\'UB Invest. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes d'UB Invest">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
     const withInst = activeColumns().some(([kind]) => kind === 'inst');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
-    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets de l'export sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
+    const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets d'UB Invest sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1124 : 996) + LINES_WIDTH + extraWidth}px"` : '';
     return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}${global.DuplicatesUI ? global.DuplicatesUI.recentHtml() : ''}`}`;
   }
@@ -1941,12 +1941,12 @@
     const absent$ = am.todo && am.todoAbsent && am.todoAbsent !== am.todo ? ` <span class="ih-amt-inline">(${eurosShort(am.todo)}<span class="ih-wide-only">, dont ${eurosShort(am.todoAbsent)} absents de Grist</span>)</span>` : money$(am.todo);
     const gristTodo = global.ImportSensInverseUI ? global.ImportSensInverseUI.pendingCount() : 0;
     const parts = [t.todo ? `<b class="is-bad">${t.todo} à régler</b>${absent$}` : gristTodo ? '' : '<span class="is-ok">rien à régler</span>'].filter(Boolean);
-    if (gristTodo) parts.push(`<b class="is-bad" title="Projets de Grist qui portent des OPE que l'export donne à d'autres projets : section « Dans Grist » sous le tableau. Ils comptent dans la puce « À régler » mais pas dans les projets de l'export.">${plural(gristTodo, 'projet de Grist à vérifier', 'projets de Grist à vérifier')}</b>`);
+    if (gristTodo) parts.push(`<b class="is-bad" title="Projets de Grist qui portent des OPE qu'UB Invest donne à d'autres projets : section « Dans Grist » sous le tableau. Ils comptent dans la puce « À régler » mais pas dans les projets d'UB Invest.">${plural(gristTodo, 'projet de Grist à vérifier', 'projets de Grist à vérifier')}</b>`);
     if (t.later) parts.push(`<span class="is-later" title="Mis de côté avec le bouton ⏱ : ni à régler, ni écrits. Puce « Plus tard » pour les retrouver.">${t.later} plus tard</span>${money$(am.later)}`);
     if (ready) parts.push(`${ready} à écrire${money$(am.ready)}`);
     if (same) parts.push(`${same} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
-    const title = `Chaque projet de l'export est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${same} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler (dont ${euros(am.todoAbsent)} de projets absents de Grist, le reste est déjà dans Grist), ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
+    const title = `Chaque projet d'UB Invest est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${same} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler (dont ${euros(am.todoAbsent)} de projets absents de Grist, le reste est déjà dans Grist), ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
   }
 
@@ -2040,8 +2040,8 @@
       + tile('rattaches', c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile('typesQualifies', c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile('opesRetirees', c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
-      + tile('grandsCrees', c.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés', false, 'Financeur de l\'export ajouté à la table Grands programmes pour noter le bailleur des lignes OPE (annulable avec le lot)')
-      + tile('correspondances', c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom que l\'export donne à un programme, une structure, une instance ou un financeur est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
+      + tile('grandsCrees', c.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés', false, 'Financeur d\'UB Invest ajouté à la table Grands programmes pour noter le bailleur des lignes OPE (annulable avec le lot)')
+      + tile('correspondances', c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom qu\'UB Invest donne à un programme, une structure, une instance ou un financeur est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
       + tile('programmesRenommes', c.programmesRenommes, 'programme renommé', 'programmes renommés', true, (t.renames || []).map(r => `« ${r.from} » → « ${r.to} »`).join(', ') + ' (détail ci-dessous)');
     const gaps = (plan.bailleursManquants || []).filter(g => g.name).length, statuts = plan.neededChoices ? plan.neededChoices.length : 0;
     const lines = [
@@ -2127,7 +2127,7 @@
         .concat(hidden ? [`<span class="ih-muted">+ ${plural(hidden, 'autre champ', 'autres champs')}</span>`] : []);
       return `<tr><td class="ih-mono">${esc(item.ope)}${item.kind === 'add' ? ' <span class="ih-tag is-ok">nouvelle ligne</span>' : ''}</td><td>${esc(names.get(item.entry) || '')}</td><td class="ih-chgs">${parts.join(' ')}</td></tr>`;
     }).join('');
-    const warn = conflicts.length ? `<p class="ih-warn"><strong>⚠</strong> ${plural(conflicts.length, 'N° OPE donne', 'N° OPE donnent')} un consommé différent d'une ligne de l'export à l'autre (la version la plus récente est retenue) : ${conflicts.slice(0, 6).map(c => `<span class="ih-mono">${esc(c.ope)}</span>`).join(', ')}${conflicts.length > 6 ? ', …' : ''}.</p>` : '';
+    const warn = conflicts.length ? `<p class="ih-warn"><strong>⚠</strong> ${plural(conflicts.length, 'N° OPE donne', 'N° OPE donnent')} un consommé différent d'une ligne d'UB Invest à l'autre (la version la plus récente est retenue) : ${conflicts.slice(0, 6).map(c => `<span class="ih-mono">${esc(c.ope)}</span>`).join(', ')}${conflicts.length > 6 ? ', …' : ''}.</p>` : '';
     const table = changes.length ? `<div class="ih-money"><table class="ih-table"><thead><tr><th>N° OPE</th><th>${L.NAME_LABEL}</th><th>Ce qui change dans Lignes_OPE</th></tr></thead><tbody>${rows}</tbody></table></div>${changes.length > MAX ? `<p class="ih-muted">… et ${changes.length - MAX} autres.</p>` : ''}` : '<p class="ih-muted">Aucun montant ne change.</p>';
     const review = (state.cards || []).some(card => card.status === 'A valider' && !card.excluded);
     return boxHtml('montants', 'Montants à écrire dans Lignes_OPE', changes.length ? plural(changes.length, 'ligne OPE', 'lignes OPE') : 'aucun changement', warn + table
@@ -2383,7 +2383,7 @@
     const pick = label => `<button type="button" class="btn ${f && f.phase === 'ready' ? 'btn-secondary' : 'btn-primary'}" id="ih-fd-pick">${label}</button>`;
     let body;
     if (!f) {
-      body = `<p>Chaque mois, charge l'export BO FD02 « Consommation détaillée des AE » (Excel) : rien n'est écrit avant ta relecture. <span class="ih-q" tabindex="0" role="img" aria-label="Comment les lignes sont retrouvées" title="Le fichier est lu ici, dans ton navigateur. Les lignes de ${L.DETAIL_TABLE} sont retrouvées par leur engagement (exercice, code opération, numéro d'EJ…), jamais supprimées ; tes commentaires restent sur leur ligne d'un import à l'autre.">?</span></p><p>${pick('Choisir le fichier FD02')}</p>${fdGristHtml()}`;
+      body = `<p>Chaque mois, charge le fichier BO FD02 « Consommation détaillée des AE » (Excel) : rien n'est écrit avant ta relecture. <span class="ih-q" tabindex="0" role="img" aria-label="Comment les lignes sont retrouvées" title="Le fichier est lu ici, dans ton navigateur. Les lignes de ${L.DETAIL_TABLE} sont retrouvées par leur engagement (exercice, code opération, numéro d'EJ…), jamais supprimées ; tes commentaires restent sur leur ligne d'un import à l'autre.">?</span></p><p>${pick('Choisir le fichier FD02')}</p>${fdGristHtml()}`;
     } else if (f.phase === 'reading') body = `<p class="ih-muted" role="status">Lecture de ${esc(f.name)}…</p>`;
     else if (f.phase === 'writing') body = `<p class="ih-muted" role="status">Écriture dans ${L.DETAIL_TABLE}…</p>`;
     else if (f.phase === 'error') {
@@ -2607,7 +2607,7 @@
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
     if (e.colonnesCorrespondances && e.colonnesCorrespondances.length) add(`Colonne « Noms UB Invest » créée dans ${e.colonnesCorrespondances.join(', ')} (les correspondances retenues par l'import).`);
-    if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom que l'export donne à un programme, une structure, une instance ou un financeur est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
+    if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom qu'UB Invest donne à un programme, une structure, une instance ou un financeur est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
     if (e.statutsAjoutes && e.statutsAjoutes.length) add(`${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${v} »`).join(', ')}.`);
     if (e.statutsNonAjoutes && e.statutsNonAjoutes.length) add(`Grist n'a pas pu ajouter ${e.statutsNonAjoutes.map(v => `« ${v} »`).join(', ')} à la liste de choix du statut du projet (droits sur la colonne ?) : à ajouter à la main, sinon il s'affiche en erreur.`, true);
     if (e.lotError) add(`Le lot n'a pas pu être marqué « Valide » dans ${L.LOTS_TABLE} : ${e.lotError}.`, true);
@@ -2773,13 +2773,13 @@
   function amountSummary() {
     if (!state.table) return '';
     const shown = shownRows(), total = sumAmount(shown);
-    return total ? `<span class="ih-amt-wrap"> · <button type="button" class="ih-amt-btn" data-ih-colmenu="amount" data-ih-from="summary" aria-haspopup="dialog" title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes de l'export). Cliquer : rapprochement avec Grist (déjà dans Grist + absents de Grist = total de l'export).`)}"><strong>${eurosShort(total)}</strong><span class="ih-wide-only"> attribués affichés</span> ▾</button></span>` : '';
+    return total ? `<span class="ih-amt-wrap"> · <button type="button" class="ih-amt-btn" data-ih-colmenu="amount" data-ih-from="summary" aria-haspopup="dialog" title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes d'UB Invest). Cliquer : rapprochement avec Grist (déjà dans Grist + absents de Grist = total d'UB Invest).`)}"><strong>${eurosShort(total)}</strong><span class="ih-wide-only"> attribués affichés</span> ▾</button></span>` : '';
   }
   function summaryHtml() {
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'UB Invest' : 'ligne d\'UB Invest'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
   // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois, dont l'OPE 1 est vide
@@ -2835,7 +2835,7 @@
   function stripHtml() {
     const issues = state.issues.length, blocked = state.table.rows.filter(r => r.match.status === 'blocked').length;
     return `<div class="ih-strip">${envoisHtml()}${montantsHtml()}`
-      + boxHtml('checks', 'Contrôles de l\'export', issues ? plural(issues, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
+      + boxHtml('checks', 'Contrôles d\'UB Invest', issues ? plural(issues, 'écart', 'écarts') + (blocked ? ` · ${plural(blocked, 'projet écarté', 'projets écartés')}` : '') : '7 sur 7 réussis', checksHtml(), false)
       + boxHtml('totals', 'Contrôle des totaux : UB Invest / BO', state.totals && state.totals.available ? (state.totals.gaps ? plural(state.totals.gaps, 'écart', 'écarts') : 'concordants') : 'détail BO absent', totalsHtml(), false)
       + rangsHtml()
       + boxHtml('legende', 'Couleurs', '', legendHtml(), false) + formHtml() + (global.ImportCorrespondancesUI ? global.ImportCorrespondancesUI.boxHtml(boxHtml) : '') + summaryHtml() + '</div>';
@@ -2858,7 +2858,7 @@
     if (state.phase === 'loading' || state.phase === 'idle') { root.innerHTML = '<p class="ih-empty" role="status">Lecture du journal et des projets…</p>'; return; }
     if (state.phase === 'missing') {
       root.innerHTML = `${plainHeaderHtml()}
-        <div class="ih-empty"><p><strong>La table ${L.SOURCE_TABLE} n'existe pas encore dans ce document.</strong></p><p class="ih-muted">Elle est créée une fois côté Grist (colonnes de l'export, puis un formulaire publié) : voir le dossier export-financier. Quand elle contient l'export, rouvre cette page.</p><button type="button" class="btn btn-secondary" id="ih-reload">Relire</button></div>`;
+        <div class="ih-empty"><p><strong>La table ${L.SOURCE_TABLE} n'existe pas encore dans ce document.</strong></p><p class="ih-muted">Elle est créée une fois côté Grist (colonnes d'UB Invest, puis un formulaire publié) : voir le dossier export-financier. Quand elle contient les lignes d'UB Invest, rouvre cette page.</p><button type="button" class="btn btn-secondary" id="ih-reload">Relire</button></div>`;
       return;
     }
     if (state.phase === 'error') {
@@ -2872,7 +2872,7 @@
       const busy = state.upload && state.upload.phase !== 'error';
       if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
       root.innerHTML = `${headerHtml()}${preparedHtml()}${resultHtml()}${uploadHtml()}${formHtml()}
-        ${busy ? '' : `<div class="ih-empty"><p><strong>Charge l'export Excel</strong></p><p class="ih-muted">Choisis le fichier d'export de tous les projets. Il est lu ici, dans ton navigateur, et ses lignes sont ajoutées à Grist. Tu verras ensuite un tableau, une ligne par projet, pour tout vérifier avant d'écrire.</p><button type="button" class="btn btn-primary" id="ih-pick">Choisir le fichier Excel</button><p class="ih-muted">Les lignes arrivent autrement (formulaire) ? <button type="button" class="ih-link" id="ih-reload">Relire</button></p></div>`}${lotsHtml()}`;
+        ${busy ? '' : `<div class="ih-empty"><p><strong>Charge le fichier Excel d'UB Invest</strong></p><p class="ih-muted">Choisis le fichier d'UB Invest de tous les projets. Il est lu ici, dans ton navigateur, et ses lignes sont ajoutées à Grist. Tu verras ensuite un tableau, une ligne par projet, pour tout vérifier avant d'écrire.</p><button type="button" class="btn btn-primary" id="ih-pick">Choisir le fichier Excel</button><p class="ih-muted">Les lignes arrivent autrement (formulaire) ? <button type="button" class="ih-link" id="ih-reload">Relire</button></p></div>`}${lotsHtml()}`;
       return;
     }
     if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }

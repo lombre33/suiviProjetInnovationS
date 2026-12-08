@@ -170,7 +170,7 @@
       assertEqual(document.querySelector('[data-ih-filter="rat"] .kanban-count').textContent, '2', 'la puce compte les 2 lignes « Sans dossier »');
       const text = emptyText();
       assertTrue(!/Masqués par/.test(text), 'le filtre financeur ne cache rien : pas de « Masqués par »');
-      assertIncludes(text, 'Aucun projet de l\'export n\'a de ligne de Grist à rattacher');
+      assertIncludes(text, 'Aucun projet d\'UB Invest n\'a de ligne de Grist à rattacher');
       assertIncludes(text, 'Les 2 lignes « Sans dossier » sont juste en dessous');
       assertEqual(document.querySelectorAll('[data-ih-ra-orph-line]').length, 2, 'et elles y sont');
       assertEqual(document.querySelector('[data-ih-clear-filters]'), null, 'rien à effacer');

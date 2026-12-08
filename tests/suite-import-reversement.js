@@ -198,7 +198,7 @@
       document.querySelectorAll('.ih-ln')[1].click();
       const panel = byId('ih-edit').textContent;
       assertIncludes(panel, 'OPE du projet dans Grist'); assertIncludes(panel, 'OPE 1 · OPE-2026-0258 · Science Po'); assertIncludes(panel, 'OPE 1 · OPE-2026-0259 · BSA');
-      assertIncludes(panel, 'OPE du projet dans l\'export'); assertIncludes(panel, 'OPE-2026-0258 · Science Po'); assertIncludes(panel, 'OPE-2026-0259 · Science Po');
+      assertIncludes(panel, 'OPE du projet dans UB Invest'); assertIncludes(panel, 'OPE-2026-0258 · Science Po'); assertIncludes(panel, 'OPE-2026-0259 · Science Po');
       assertEqual(byId('ih-edit').querySelectorAll('.ih-edit-fact dd b').length, 2, 'la ligne ouverte est en gras, côté Grist et côté export');
     });
 
