@@ -95,12 +95,14 @@
   // `ready: false` : l'export est vide ou illisible (rien à dire) ; jamais d'erreur.
   // Rejoue la page d'import jusqu'au tableau de review (lecture seule) : dernières versions de l'export, regroupement par projet, contexte Grist, rapprochement, tableau avec les choix du brouillon.
   // Partagé avec la comparaison de structure du Contrôle de gestion (StructureCompareLogic). Renvoie null quand l'export est vide ou que les fonctions de l'import manquent.
-  function replay(input) {
+  // `options.withBare` (contrôle de gestion) : les dossiers de l'export SANS N° OPE font aussi un projet à comparer ; l'import, lui, ne les traite pas.
+  function replay(input, options) {
     const IH = global.ImportHistoriqueLogic, K = global.ImportLotsLogic;
     if (!IH || !K || !input || !(input.rows || []).length) return null;
     const active = K.activeRows(input.rows, input.lots || []);
     const versions = IH.latestVersions(active);
-    const grouped = IH.groupProjects(versions.lines, IH.checkLines(versions.lines));
+    const all = options && options.withBare ? versions.lines.concat(versions.bare || []) : versions.lines;
+    const grouped = IH.groupProjects(all, IH.checkLines(all));
     const ctx = IH.buildContext({
       projets: input.projets || [], lignes: input.lignes || [], programmes: input.programmes || [], structures: input.structures || [],
       isFormula: input.isFormula, hasColumn: input.hasColumn, statusChoices: input.statusChoices, typeChoices: input.typeChoices,

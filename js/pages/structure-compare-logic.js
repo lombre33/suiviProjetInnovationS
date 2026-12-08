@@ -49,12 +49,46 @@
   // Libellé de projet de Grist (acronyme, à défaut le nom) : celui du Dashboard.
   const labelOf = project => (project ? project.label : '');
 
+  // Les dossiers de l'export que la vue ne montre PAS, et pourquoi (`why` : financeur, lot, retire, meme-nom, inconnu). `inconnu` ne doit jamais arriver : le test général du comptage le garantit.
+  // Un dossier se compte PAR PROGRAMME (un programme + un nom de projet) : la vue et UB Invest donnent le même nombre de projets pour chaque programme.
+  function excludedDossiers(input, nodes, allNodes, IH) {
+    const K = global.ImportLotsLogic, norm = IH.normalize;
+    const shown = new Set(nodes.map(node => `${norm(node.programme)}|${node.key}`)), shownAnywhere = new Set(nodes.map(node => node.key)), filtered = new Set(allNodes.map(node => node.key));
+    const status = new Map(((input && input.lots) || []).map(row => [text(row.Lot), row.Statut]));
+    const groups = K ? K.lotGroups(input.rows) : new Map();
+    const removedField = K ? K.REMOVED_FIELD : 'Retire_de_la_file';
+    const dossiers = new Map();
+    (input.rows || []).forEach(row => {
+      const key = norm(row.Projet);
+      if (!key) return;
+      const pair = `${norm(row.Programme)}|${key}`;
+      if (!dossiers.has(pair)) dossiers.set(pair, { key, rows: [] });
+      dossiers.get(pair).rows.push(row);
+    });
+    const out = [];
+    dossiers.forEach(({ key, rows }, pair) => {
+      if (shown.has(pair)) return;
+      const names = rows.map(row => text(row.Projet)).filter(Boolean), programmes = rows.map(row => text(row.Programme)).filter(Boolean);
+      const item = { key, name: names[0], programme: programmes[0] || '', why: 'inconnu', detail: '' };
+      const queued = rows.filter(row => !text(row[removedField]));
+      if (shownAnywhere.has(key)) { item.why = 'meme-nom'; item.detail = 'même nom d\'export qu\'un dossier d\'un autre programme : l\'import les regroupe en un seul projet'; }
+      else if (filtered.has(key)) { item.why = 'financeur'; item.detail = 'masqué par le filtre Financeur du sous-header'; }
+      else if (!queued.length) { item.why = 'retire'; item.detail = 'retiré de la file d\'attente de l\'import'; }
+      else if (K) {
+        const reasons = unique(queued.map(row => { const group = groups.get(text(row.Lot)); return group ? K.excludedReason(group, status.get(text(row.Lot))) : ''; }).filter(Boolean));
+        if (reasons.length) { item.why = 'lot'; item.detail = `envoi mis de côté (${reasons[0]})`; }
+      }
+      out.push(item);
+    });
+    return out.sort((a, b) => a.programme.localeCompare(b.programme, 'fr') || a.name.localeCompare(b.name, 'fr'));
+  }
+
   function compute(input) {
     const W = global.ImportWaitingLogic;
     const out = { ready: false, lot: '', programmes: [], extraProjects: [], extraProgrammes: [], counts: null };
     if (!W || !W.replay || !input) return out;
     let replayed = null;
-    try { replayed = W.replay(input); } catch (err) { console.warn('Structure UB Invest : calcul impossible :', err); return out; }
+    try { replayed = W.replay(input, { withBare: true }); } catch (err) { console.warn('Structure UB Invest : calcul impossible :', err); return out; }
     if (!replayed) return out;
     const { IH, ctx, table, versions } = replayed, draftChoices = (replayed.draft && replayed.draft.decisions) || new Map();
     const renamedTo = new Set((table.renames || []).map(item => item.to)); // programmes de Grist que le brouillon renomme comme l'export
@@ -117,9 +151,13 @@
       const entry = row.entry, match = row.match || {};
       const decided = row.target ? byId.get(Number(row.target.id)) || null : null;
       const guess = match.projectId != null ? byId.get(Number(match.projectId)) || null : null;
-      const mapped = decided || (row.decision && row.decision.action === 'create' ? null : guess);
+      // Un dossier SANS aucun N° OPE (UB Invest le liste sans financement) ne se rapproche que par son nom ; l'import ne le traite pas, donc aucun choix ne pourrait confirmer un rapprochement. Un nom qui ressemble
+      // à celui d'un projet DÉJÀ pris par un autre dossier (« formation des personnels… » contenu dans « Chargés de projets - formation des personnels… ») n'est jamais rapproché de force : le dossier est absent du Dashboard.
+      const bareEntry = entry.opes.length > 0 && entry.opes.every(ope => !ope.key);
+      const mapped = bareEntry && match.claimedBy ? null : (decided || (row.decision && row.decision.action === 'create' ? null : guess));
       let status;
-      if (!mapped) status = match.status === 'blocked' ? 'blocked' : (match.status === 'conflict' && !(row.decision && row.decision.action === 'create') ? 'ambiguous' : 'missing');
+      if (!mapped && bareEntry) status = 'missing';
+      else if (!mapped) status = match.status === 'blocked' ? 'blocked' : (match.status === 'conflict' && !(row.decision && row.decision.action === 'create') ? 'ambiguous' : 'missing');
       else status = match.status === 'sure' || (decided && row.state !== 'tbd') ? 'found' : 'probable';
       const root = mapped ? rootOf(mapped.id) : 0, family = root ? new Set(familyOf(root)) : new Set();
       const node = {
@@ -129,6 +167,8 @@
         candidates: status === 'ambiguous' || status === 'probable' ? (match.candidates || []).map(item => ({ id: item.id, label: item.label })) : [],
         claimedBy: match.claimedBy ? match.claimedBy.name : '', // un autre dossier de l'export a déjà retrouvé ce projet de Grist (par son N° OPE) : celui-ci attend un choix
         programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set(),
+        // Un dossier SANS aucun N° OPE (UB Invest le liste sans financement) : il se montre et se compare par son nom, mais l'import ne le traite pas (il ne traite que les lignes avec N° OPE).
+        bare: bareEntry,
         // Ce que le brouillon de l'import dit déjà : projet à créer, cellule Programme déjà corrigée (un correctif déjà posé n'est plus à proposer).
         // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
         imp: importOf(row),
@@ -138,6 +178,7 @@
         acrEdited: !!(row.cells && row.cells.acr && row.cells.acr.edited), acrValue: row.cells && row.cells.acr && row.cells.acr.edited ? text(row.cells.acr.v) : '',
         progEdited: !!(row.cells && row.cells.prog && row.cells.prog.edited), progValue: row.cells && row.cells.prog && row.cells.prog.edited ? text(row.cells.prog.v) : '', progCell: row.key + '|prog'
       };
+      if (node.bare) node.imp = { status: 'bare', anomalies: 0, causes: [], byOpe: {}, creates: false, gristPending: 0, writes: [] };
       // Programme : inconnu de Grist, ou différent de celui du projet retrouvé. Deux échelles (Antoine, 07/12/2026) : 1) le projet est-il dans le bon programme de Grist ? (`different`) ;
       // 2) le programme de Grist porte-t-il le nom d'UB Invest ? (`ecriture` : même programme, écrit autrement, un renommage règle ; `inconnu` : aucun programme de ce nom, parfois un proche).
       if (node.programme && ctx.programmeList.length) {
@@ -361,7 +402,10 @@
       const add = (gap, tone, label, how, code, acts, done) => fixes.push({ gap, tone: done ? 'done' : tone, label, how, code: code || '', acts: done ? [] : (acts || []), done: done || '' });
       const name = node.project ? labelOf(node.project) : '';
       const decide = (act, label, patch) => ({ act, label, change: { type: 'decision', key: node.key, patch } });
-      if (node.status === 'missing') {
+      if (node.bare) {
+        if (node.status !== 'found') add('projet', 'manual', node.status === 'missing' ? 'Créer le projet dans Grist' : 'Vérifier le rapprochement à la main', 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : à régler à la main dans la fiche du projet, ou quand son OPE existera.');
+      }
+      else if (node.status === 'missing') {
         // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
         if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée.');
         else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', 'Créer le projet', { mode: 'new' })], node.planned === 'chosen' ? 'Création prévue : le projet sera créé' : '');
@@ -566,6 +610,11 @@
     };
     nodes.forEach(node => node.fixes.forEach(fix => { if (fix.gap !== 'coupe') counts.fixes[fix.tone] += 1; })); // un nom coupé n'est pas un écart : son geste « Rétablir » n'entre pas dans le décompte des correctifs
     FILTERS.forEach(def => { counts.byFilter[def.key] = nodes.filter(node => node.flags.has(def.key)).length; });
+    // --- Jamais un dossier absorbé en silence (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue n'en montre que 3, sans message ») ---------------------------------------------------
+    // Tout dossier de l'export (toute ligne reçue qui porte un projet) est affiché, ou figure dans `excluded` avec SA raison : filtre Financeur, envoi mis de côté (essai, refusé, annulé, incomplet), projet
+    // retiré de la file de l'import. `counts.projects.exportTotal` = affichés + non affichés : le même nombre que dans UB Invest.
+    out.excluded = excludedDossiers(input, nodes, allNodes, IH);
+    counts.projects.excluded = out.excluded.length; counts.projects.exportTotal = nodes.length + out.excluded.length;
     const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
     out.programmes = programmes; out.extraProjects = extraProjects; out.extraProgrammes = extraProgrammes; out.counts = counts;

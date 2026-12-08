@@ -293,16 +293,20 @@
 
   // Le journal grossit à chaque envoi : on garde la dernière version de chaque ligne (plus grand id, comme la synthèse Grist).
   // Une ligne sans N° OPE n'est pas rattachable : elle est comptée à part.
+  // `bare` : les lignes SANS N° OPE (un projet d'UB Invest sans financement : le script d'export lui garde une ligne, N° OPE vide). L'import ne les traite pas (rien à rattacher par N° OPE), mais le contrôle de
+  // gestion les montre : un dossier de l'export n'est jamais absorbé en silence (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue en montre 3, sans message »).
   function latestVersions(rows) {
-    const byKey = new Map();
+    const byKey = new Map(), bareByKey = new Map();
     let ignored = 0;
     (rows || []).forEach(row => {
-      if (!text(row.N_OPE)) { ignored++; return; }
-      const key = lineKeyOf(row), previous = byKey.get(key);
-      if (!previous || Number(row.id) > Number(previous.id)) byKey.set(key, row);
+      const bare = !text(row.N_OPE);
+      if (bare) ignored++;
+      if (bare && !text(row.Projet)) return;
+      const target = bare ? bareByKey : byKey, key = lineKeyOf(row), previous = target.get(key);
+      if (!previous || Number(row.id) > Number(previous.id)) target.set(key, row);
     });
-    const lines = Array.from(byKey, ([key, row]) => Object.assign({}, row, { _key: key })).sort((a, b) => Number(a.id) - Number(b.id));
-    return { lines, ignored, total: (rows || []).length };
+    const withKey = map => Array.from(map, ([key, row]) => Object.assign({}, row, { _key: key })).sort((a, b) => Number(a.id) - Number(b.id));
+    return { lines: withKey(byKey), bare: withKey(bareByKey), ignored, total: (rows || []).length };
   }
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -372,7 +376,7 @@
       if (declared.length && JSON.stringify(declared) !== JSON.stringify(actual)) add('warn', 'financeurs', first, `Financeurs du projet « ${text(first.Financeurs_du_projet)} » ≠ ceux de ses lignes (${unique(group.map(l => text(l.Financeur))).join(', ')})`);
     });
     const projectsOfOpe = new Map();
-    lines.forEach(line => { if (text(line.Projet)) pushTo(projectsOfOpe, opeKey(line.N_OPE), line); });
+    lines.forEach(line => { if (text(line.Projet) && text(line.N_OPE)) pushTo(projectsOfOpe, opeKey(line.N_OPE), line); }); // sans N° OPE : aucun partage possible
     // Une OPE portée par plusieurs projets est normale (OPE RH : une par programme pour de nombreux projets, Antoine 26/11) : simple information,
     // les lignes restent dans l'import et chaque projet garde la sienne.
     projectsOfOpe.forEach(group => {
@@ -463,7 +467,7 @@
     lines.forEach(line => { if (text(line.Projet)) pushTo(groups, projectKey(line), line); else orphans.push(line); });
     // Une OPE partagée par plusieurs projets : ses montants valent pour l'OPE entière (somme des lignes de tous les projets), pas pour un seul projet.
     const linesOfOpe = new Map();
-    groups.forEach(group => group.forEach(line => pushTo(linesOfOpe, opeKey(line.N_OPE), line)));
+    groups.forEach(group => group.forEach(line => { if (text(line.N_OPE)) pushTo(linesOfOpe, opeKey(line.N_OPE), line); })); // une ligne sans N° OPE n'est partagée avec personne
     const sharedOpes = new Map();
     linesOfOpe.forEach((list, key) => { const n = unique(list.map(projectKey)).length; if (n > 1) sharedOpes.set(key, n); });
     const entries = Array.from(groups, ([key, group]) => {

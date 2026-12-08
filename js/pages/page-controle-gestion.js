@@ -345,14 +345,14 @@
   // Ce que disaient les trois grosses cartes en dehors des cases : le bilan, en gris sous les cases du panneau (chaque nombre n'est dit qu'une fois).
   function structureNotesHtml(model) {
     const c = model.counts, confirm = c.projects.probable + c.projects.ambiguous;
-    return `<div class="cg-legend"><span><b>${c.projects.ub}</b> dossiers dans UB Invest · <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
+    return `<div class="cg-legend"><span><b>${c.projects.exportTotal}</b> dossiers dans UB Invest · <b>${c.projects.found}</b> retrouvés dans le Dashboard${confirm ? ` · <b>${confirm}</b> à confirmer` : ''}${c.projects.excluded ? ` · <b>${c.projects.excluded}</b> non affiché${c.projects.excluded > 1 ? 's' : ''}` : ''}</span><span title="Dans la review de l'import : projets qui n'attendent plus que « Écrire » (prêts), ou déjà à jour"><b>${c.imp.ready}</b> prêts à écrire · <b>${c.imp.same}</b> à jour</span></div>`
       + `<div class="cg-legend"><span><b>${c.financements.ub}</b> lignes d'export · <b>${c.financements.ok}</b> dans le Dashboard${c.financements.inMissingProjects ? ` · <b>${c.financements.inMissingProjects}</b> dans des projets absents` : ''}</span></div>`
       + `<div class="cg-legend" title="Chaque écart propose son correctif, dans le détail d'un dossier"><span>Correctifs :</span><span><b>${c.fixes.auto}</b> réglés par « Écrire »</span><span><b>${c.fixes.choice}</b> choix à faire dans l'import</span><span><b>${c.fixes.manual}</b> à la main</span>${c.fixes.done ? `<span><b>${c.fixes.done}</b> posé${c.fixes.done > 1 ? 's' : ''} au brouillon</span>` : ''}</div>`;
   }
   const ST_PILL = { found: 'is-d', probable: 'is-w', ambiguous: 'is-w', blocked: 'is-b', missing: 'is-b' };
   const ICON_TODO = '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" focusable="false"><path d="M8 1.6 15 14H1z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="12" r=".9" fill="#fff"/></svg>';
   // Le dossier dans la review de l'import (Antoine, 07/12/2026) : « À régler » = au moins une case rouge ou orange, ou une ligne de Grist à vérifier.
-  const IMP_LABEL = { todo: 'À régler dans l\'import', later: 'Mis de côté (⏱ Plus tard)', ready: 'Prêt à écrire', same: 'À jour dans l\'import', skip: 'Écarté dans l\'import' };
+  const IMP_LABEL = { todo: 'À régler dans l\'import', later: 'Mis de côté (⏱ Plus tard)', ready: 'Prêt à écrire', same: 'À jour dans l\'import', skip: 'Écarté dans l\'import', bare: 'Hors import' };
   const impOpen = node => node.imp.status === 'todo' || node.imp.gristPending > 0;
   function impTitle(node) {
     const lines = [IMP_LABEL[node.imp.status] + (node.imp.gristPending ? ` · ${plural(node.imp.gristPending, 'ligne de Grist à vérifier', 'lignes de Grist à vérifier')}` : '')].concat(node.imp.causes.slice(0, 5).map(cause => `• ${cause}`));
@@ -515,7 +515,9 @@
     const noGap = node.nameCut
       ? `<span class="cg-bstate">${glyph('cut')}Nom coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
       : `<span class="cg-bstate">${glyph('ok', 'Identique de chaque côté')}Aucun écart</span><span class="cg-bsep" aria-hidden="true"></span>`;
-    const impBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span>${calm ? '' : `<span class="cg-how">${esc(impWhat + impGrist)}</span>`}`
+    // Un dossier sans N° OPE n'est pas dans le tableau d'import (qui ne traite que les lignes avec N° OPE) : ni « Modifier la ligne ici », ni « Ouvrir dans l'import » (deux boutons qui ne mèneraient nulle part).
+    const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ni à relier.</span></div></div>`;
+    const impBlock = node.bare ? bareBlock : `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span>${calm ? '' : `<span class="cg-how">${esc(impWhat + impGrist)}</span>`}`
       + `<span class="cg-impacts">${cutHtml}<button type="button" class="cg-act${embedOn && !cutHtml ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
       + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
@@ -560,6 +562,7 @@
   function sDetailRowsHtml(node) {
     const rows = [];
     node.opes.forEach(ope => {
+      if (ope.state === 'sans-numero') return; // aucune OPE : une ligne de tirets ne dirait rien, la bande dessous dit « sans financement, aucun N° OPE »
       const lines = ope.lines.length ? ope.lines : [{ financeur: '', ligne: '', att: 0, statuts: '', state: ope.state, note: '' }];
       lines.forEach((line, index) => {
         const flagged = line.state === 'financeur';
@@ -623,11 +626,23 @@
       const open = pgOpen(group.name), label = `${group.name || 'Sans programme'} : ${open ? 'replier' : 'déplier'} les ${plural(group.projects.length, 'projet', 'projets')}`;
       // Une seule ligne, jamais plus haute : le nom, ses pastilles et ses comptes se raccourcissent (points de suspension, le titre dit tout) AVANT que le bouton ne soit coupé.
       return (groupIndex ? '<tbody class="cg-air" aria-hidden="true"><tr><td colspan="7"></td></tr></tbody>' : '') + `<tbody class="cg-pg"><tr class="cg-prog" data-cg-spg="${esc(group.name)}" tabindex="0" aria-expanded="${open}" title="${esc(label)}"><td colspan="2" class="cg-lc"><span class="cg-chev" aria-hidden="true">›</span><b>${gristName}</b></td><td class="cg-mid">${glyph(glyphKind, glyphHint)}</td>`
-        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
+        + `<td colspan="4" class="cg-rc cg-pgc"><div class="cg-pgl"><span class="cg-pgn"><b>${group.name ? esc(group.name) : 'Sans programme'}</b>${gap}<span class="cg-none"> · ${plural(group.projects.length, 'projet', 'projets')}${hiddenOf(model, group.name) ? ` · <button type="button" class="cg-hidn" data-cg-hidgo title="Des dossiers de ce programme sont dans l'export mais non affichés : la liste et la raison sont en bas de page">${plural(hiddenOf(model, group.name), 'non affiché', 'non affichés')}</button>` : ''}${group.counts.gaps ? ` · ${plural(group.counts.gaps, 'écart', 'écarts')}` : ''}</span>${dupCountOf(group)}${group.counts.todo ? ` <span class="cg-pill is-b" title="${esc(`${plural(group.counts.todo, 'projet', 'projets')} de ce programme que la review de l'import garde en « À régler »`)}">${group.counts.todo} à régler</span>` : ''}</span>${fixCell ? `<span class="cg-pf">${fixCell}</span>` : ''}</div></td></tr></tbody>`
         + (open ? group.projects.map(node => `<tbody class="cg-st" data-cg-sgrp="${esc(node.key)}">${sRowHtml(node)}${state.sOpen.has(node.key) ? sDetailRowsHtml(node) : ''}</tbody>`).join('') : '');
     }).join('');
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
   }
+  // Les dossiers de l'export que la vue ne montre pas, chacun avec sa raison et un bouton qui règle (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue en montre 3, sans aucun message »).
+  const HID_WHY = { financeur: 'Masqué par le filtre Financeur du sous-header', lot: 'Envoi mis de côté', retire: 'Retiré de la file d\'attente de l\'import', 'meme-nom': 'Même nom qu\'un dossier d\'un autre programme', inconnu: 'Raison inconnue' };
+  function sHiddenHtml(model) {
+    const list = model.excluded || [];
+    if (!list.length) return '';
+    const rows = list.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.name)}</b></td><td>${esc(item.detail ? item.detail.charAt(0).toUpperCase() + item.detail.slice(1) : HID_WHY[item.why])}</td>`
+      + `<td class="is-r">${item.why === 'financeur' ? '<button type="button" class="cg-act is-main" data-cg-hidfin>Afficher les deux</button>' : (item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>')}</td></tr>`).join('');
+    return `<section aria-labelledby="cg-h-hid"><h3 class="cg-h" id="cg-h-hid">Dans l'export, non affichés<span>(${plural(list.length, 'dossier', 'dossiers')} : le total de l'export est ${model.counts.projects.exportTotal})</span></h3>`
+      + `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Titre complet</th><th>Pourquoi</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }
+  const normName = value => String(value == null ? '' : value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const hiddenOf = (model, programme) => (model.excluded || []).filter(item => normName(item.programme) === normName(programme)).length;
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
@@ -677,7 +692,8 @@
     const shown = tree.reduce((sum, group) => sum + group.projects.length, 0);
     const sum = $('cg-ssum'), reset = $('cg-sreset');
     // La légende du tableau : ce qui est affiché, puis les anomalies choisies en puces bleues que l'on retire d'un clic (le composant de la vue Montants), et la recherche en cours.
-    if (sum) sum.innerHTML = `${esc(plural(shown, 'projet', 'projets'))} sur ${model.counts.projects.ub}${AnomaliesPanel.tagsHtml(structureGroups(model), state.sFilter)}${state.sSearch ? ` <span class="cg-none">· recherche « ${esc(state.sSearch)} »</span>` : ''}`;
+    const hidden = model.counts.projects.excluded ? ` <button type="button" class="cg-hidtag" data-cg-hidgo title="Des dossiers de l'export ne sont pas affichés : la liste et la raison sont en bas de page">${plural(model.counts.projects.excluded, 'non affiché', 'non affichés')}</button>` : '';
+    if (sum) sum.innerHTML = `${esc(plural(shown, 'projet', 'projets'))} sur ${model.counts.projects.exportTotal}${hidden}${AnomaliesPanel.tagsHtml(structureGroups(model), state.sFilter)}${state.sSearch ? ` <span class="cg-none">· recherche « ${esc(state.sSearch)} »</span>` : ''}`;
     if (reset) reset.hidden = !picked.length && !state.sSearch;
     const all = $('cg-spall');
     if (all) { const every = tree.length > 0 && tree.every(group => pgOpen(group.name)); all.textContent = every ? 'Tout replier' : 'Tout déplier'; all.hidden = !tree.length; }
@@ -688,6 +704,7 @@
     if (!model.ready) return '<p class="cg-state">Aucun export UB Invest dans Grist pour l\'instant : le script d\'export l\'envoie dans <b>Import_Financements</b>, l\'import (Alt+Maj+I) le relit. Rien à comparer.</p>';
     const lot = model.lot ? ` · export du ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
     return `<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(UB Invest comparé au Dashboard${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+      + sHiddenHtml(model)
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> l\'arbre est celui de l\'export UB Invest (le même que l\'outil d\'import : une ligne par projet × financeur × N° OPE × ligne budgétaire). « Dans le Dashboard » = ce que Grist porte pour le dossier retrouvé par l\'import : le projet et ses lignes rattachées (Projet parent), leurs lignes OPE et le bailleur noté sur chaque ligne OPE. '
         + 'Les choix déjà faits dans l\'import (brouillon) sont pris en compte. Lecture seule : rien n\'est écrit dans Grist.</p></div>';
@@ -897,7 +914,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -912,6 +929,9 @@
     else if (target.hasAttribute('data-cg-years')) toggleYears(target);
     else if (target.hasAttribute('data-cg-mimport')) openUnitInImport(target);
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
+    else if (target.hasAttribute('data-cg-hidfin')) { if (global.SubNav) global.SubNav.setFinanceur('both'); else if (global.DashboardPage) global.DashboardPage.setBailleurs('both'); } // « Afficher les deux » : le filtre Financeur ne masque plus rien
+    else if (target.hasAttribute('data-cg-hidimp')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([]); } // les envois mis de côté et la file d'attente se règlent dans l'import
+    else if (target.hasAttribute('data-cg-hidgo')) { const section = $('cg-h-hid'); if (section && section.scrollIntoView) section.scrollIntoView({ block: 'start' }); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
     else if (target.hasAttribute('data-cg-sembed')) toggleEmbed(target.getAttribute('data-cg-sembed'));
     else if (target.hasAttribute('data-cg-blocked')) { const blocked = findNode(structureModel(), target.getAttribute('data-cg-blocked')); if (blocked) showEmbed(blocked); }

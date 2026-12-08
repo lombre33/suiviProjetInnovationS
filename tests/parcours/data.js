@@ -40,7 +40,7 @@ function build(base, profile, options) {
   const rand = rng(20261207);
   const pick = list => list[Math.floor(rand() * list.length)];
 
-  F.Programmes = columnar([{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'Soutien à l\'Accélération des Transferts' }, { id: 3, Programme: 'ORPH' }]);
+  F.Programmes = columnar([{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'Soutien à l\'Accélération des Transferts' }, { id: 3, Programme: 'ORPH' }, { id: 4, Programme: 'Acculturation et formation des personnels' }]);
   F.Grands_Programmes = columnar([{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }, { id: 3, Nom: 'MESRI' }]);
   F.Etablissements = columnar([{ id: 1, Acronyme: 'UBX', Nom_complet: 'Université de Bordeaux' }, { id: 2, Acronyme: 'CNRS', Nom_complet: 'Centre National de la Recherche Scientifique' },
     { id: 3, Acronyme: 'INSERM', Nom_complet: 'Institut National de la Santé et de la Recherche Médicale' }]);
@@ -175,6 +175,17 @@ function stress(projets, lignes) {
   lignes.push({ id: longLigne, N_OPE: 'OPE-2025-LONGACR', installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 7000 });
   projets.push(Object.assign({ id: nextProject(), Acronyme: LONG_ACR, Projet: LONG_ACR, Ligne_OPE: ['L', longLigne], c2025_M10_Fonctionnement: 7000 }, base));
   out.push({ projet: LONG_ACR, ope: 'OPE-2025-LONGACR', att: 7000 });
+  // Le programme « Acculturation et formation des personnels » (Antoine, 08/12/2026, 09:05 : « dans UB Invest 4 projets, la vue en montre 3, sans message ») : quatre projets dans UB Invest, dont un SANS aucune ligne de
+  // financement (N° OPE vide : le script d'export lui garde une ligne) au nom qui finit par « . » et qui est contenu dans le nom d'un autre. Plus un dossier IdEx seul : masqué par le filtre Financeur (InnovationS) tant qu'on ne choisit pas « Les deux ».
+  const ACC = 'Acculturation et formation des personnels';
+  [['Chargés de projets', 'Chargés de projets - formation des personnels à l\'innovation', 'OPE-ACC-1'], ['Innovation Managériale', 'Innovation Managériale', 'OPE-ACC-2'], ['Programmation 2024-2025', 'Programmation 2024-2025 - formation innovation', 'OPE-ACC-3']].forEach(([acr, title, ope]) => {
+    const ligne = nextLigne();
+    lignes.push({ id: ligne, N_OPE: ope, installe_chez: 1, Type_ligne_OPE: 'Projet', Bailleur: ['L', 1], Montant_attribue: 10000 });
+    projets.push(Object.assign({ id: nextProject(), Acronyme: acr, Projet: title, Programme: 4, Ligne_OPE: ['L', ligne], c2025_M10_Fonctionnement: 10000 }, base, { Programme: 4 }));
+    out.push({ projet: title, ope, att: 10000, extra: { Programme: ACC } });
+  });
+  out.push({ projet: 'formation des personnels à l\'innovation .', ope: '', att: null, extra: { Programme: ACC, Financeur: '', Ligne_budgetaire: '', Montant_attribue: null } });
+  out.push({ projet: 'Projet IdEx seul', ope: 'OPE-IDEX-SEUL', att: 20000, fin: 'IdEx', extra: { Programme: ACC } });
   return out;
 }
 
