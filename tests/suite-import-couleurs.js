@@ -157,7 +157,9 @@
     it('les fenêtres (récap, rattachements, sens inverse, correspondances, import) n\'emploient ni vert, ni rouge, ni violet, ni italique : seulement orange, bleu et gris', async function () {
       const read = async url => { const r = await fetch(url + '?col=' + Date.now()); if (!r.ok) throw new Error(`${url} : HTTP ${r.status}`); return r.text(); };
       const FORBIDDEN = /--ih-sure|#1a8f5e|#e5f6ee|#d84343|#fbe9e9|#6d4aad|#efe9fa|--success|--danger|font-style\s*:\s*italic/i;
-      const allowedRule = /\.ih-cbtn\.is-danger/; // le bouton qui CONFIRME une suppression reste rouge : une action, pas un état
+      // Deux exceptions : le bouton qui CONFIRME une suppression reste rouge (une action, pas un état) ; la pastille « Totaux conformes » du contrôle de l'import BO (08/12/2026) est verte :
+      // c'est un « 100 % exact » (la somme des lignes = la ligne de totaux du fichier), donc « validé » au sens du §5 (les ✓ du TABLEAU d'import UB Invest, eux, restent gris).
+      const allowedRule = /\.ih-cbtn\.is-danger|\.ih-fd-ctl\.is-ok/;
       const offenders = [];
       for (const url of SHEETS.slice(1)) {
         const css = (await read(url)).replace(/\/\*[\s\S]*?\*\//g, '');
