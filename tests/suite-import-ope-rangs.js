@@ -329,9 +329,22 @@
       assertTrue(/\.ih-vol:not\(\[open\]\) > \.ih-box-body\s*\{\s*display:\s*none/.test(css), 'la feuille cache le contenu d\'un volet fermé');
     });
 
-    it('aucun projet mal rangé : pas de puce', async function () {
+    it('la puce « Rangs OPE » est TOUJOURS dans la rangée des puces, avec son compteur, même à 0 (Antoine : « où est-ce ? »)', async function () {
       await setup([PROJETS()[2]]);
-      assertFalse(!!drawer());
+      assertTrue(!!drawer(), 'la puce est là sans projet mal rangé');
+      const summary = drawer().querySelector('summary').textContent;
+      assertIncludes(summary, 'Rangs OPE'); assertIncludes(summary, '0 projet');
+      assertTrue(drawer().classList.contains('is-ok'), 'ton calme : rien à régler');
+      assertIncludes(drawer().textContent, 'aucune OPE rangée deux fois', 'le volet dit ce qui a été contrôlé');
+      assertFalse(!!drawer().querySelector('[data-ih-rangs-all]'), 'aucun bouton sans rien à ranger');
+      const pills = Array.from(document.querySelectorAll('.ih-strip > .ih-vol')).map(box => box.getAttribute('data-ih-box'));
+      assertTrue(pills.indexOf('rangs') > pills.indexOf('totals') && pills.indexOf('rangs') < pills.indexOf('legende'), 'entre « Totaux » et « Couleurs » : ' + pills.join(', '));
+    });
+
+    it('avec des projets mal rangés, la puce passe en orange avec leur nombre', async function () {
+      await setup();
+      assertTrue(drawer().classList.contains('is-warn'));
+      assertIncludes(drawer().querySelector('summary').textContent, '2 projets');
     });
 
     it('« Remettre en OPE 1 » : le projet est rangé, tout ce que porte le rang descend avec lui, le lot est au journal avec les valeurs d\'avant', async function () {
@@ -368,7 +381,8 @@
       await waitFor(() => /2 projets remis en ordre/.test((document.querySelector('.ih-banner') || {}).textContent || ''), 'bandeau');
       const journal = (await CoreGrist.getTable('Import_Journal')).filter(row => row.Table_modifiee === 'Projets');
       assertEqual(journal.length, 2); assertEqual(new Set(journal.map(row => row.Lot)).size, 1, 'un seul lot');
-      assertFalse(!!drawer(), 'plus rien à ranger : la puce disparaît');
+      assertIncludes(drawer().querySelector('summary').textContent, '0 projet', 'plus rien à ranger : la puce reste, à 0');
+      assertFalse(drawer().querySelector('tbody'), 'plus de liste');
     });
 
     it('Grist refuse : le message dit pourquoi et propose « Relire Grist », le projet n\'est pas annoncé rangé', async function () {
