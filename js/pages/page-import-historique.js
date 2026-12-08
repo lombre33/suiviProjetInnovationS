@@ -2782,9 +2782,10 @@
     return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'export' : 'ligne d\'export'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
-  // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois ou dont l'OPE 1 est vide
-  // alors qu'un rang plus haut est rempli (ImportRangs). Le volet n'existe que s'il y en a ; chaque ligne porte son bouton, « Tout ranger » les règle d'un coup, en UN lot annulable.
-  // Les lignes de Lignes_OPE créées par un import (journal : ajouts non annulés) : seules celles-là peuvent prendre la place d'une OPE 1 sans N° OPE (rien n'est supposé sur une ligne posée à la main).
+  // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois, dont l'OPE 1 est vide
+  // alors qu'un rang plus haut est rempli, ou dont l'OPE 1 n'a pas de N° OPE (« N° à venir ») alors qu'une OPE réelle est rangée plus haut (ImportRangs). Le volet est toujours là et liste CHAQUE contrôle
+  // passé avec son résultat ; chaque projet trouvé porte son bouton, « Tout ranger » les règle d'un coup, en UN lot annulable.
+  // Les lignes de Lignes_OPE créées par un import (journal : ajouts non annulés) ne servent qu'à choisir, entre plusieurs OPE réelles rangées plus haut, celle que l'import a créée : le repérage n'en dépend pas.
   const createdLignes = () => new Set((state.journal || []).filter(row => row.Operation === 'ajout' && row.Table_modifiee === 'Lignes_OPE' && !row.Annule).map(row => Number(row.Ligne)));
   function rangsFound() {
     if (!state.ctx || !global.ImportRangs) return { projects: [], count: 0 };
@@ -2794,11 +2795,13 @@
   function rangsHtml() {
     const found = rangsFound();
     // Toujours dans la rangée des puces, même à 0 (08/12/2026, Antoine : « où est-ce ? ») : sa présence dit que le contrôle a tourné et que ce widget est la bonne version.
-    if (!found.count) {
-      const total = state.ctx ? state.ctx.projects.length : 0;
-      return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(0, 'projet', 'projets'),
-        `<p class="ih-muted">Contrôlé sur ${plural(total, 'projet', 'projets')} de Grist : aucune OPE rangée deux fois, aucun rang vide sous un rang rempli.</p>`, false);
-    }
+    const total = state.ctx ? state.ctx.projects.length : 0;
+    // Chaque contrôle passé est listé avec son résultat (Antoine, 08/12 12:29 : « Contrôlé sur 256 projets : aucune… » ne disait pas ce qui avait été regardé) : ✓ rien trouvé, ⚠ N projets.
+    const controls = `<ul class="ih-checks" aria-label="Contrôles passés sur ${plural(total, 'projet', 'projets')} de Grist">${global.ImportRangs.CONTROLS.map(control => {
+      const n = found.counts ? found.counts[control.kind] || 0 : 0;
+      return `<li class="${n ? 'is-warn' : 'is-ok'}" data-ih-rangs-control="${control.kind}"><span aria-hidden="true">${n ? '⚠' : '✓'}</span> ${esc(control.label)} <strong>${n ? plural(n, 'projet', 'projets') : 'aucun'}</strong></li>`;
+    }).join('')}</ul><p class="ih-muted ih-rg-scope">Contrôlé sur ${plural(total, 'projet', 'projets')} de Grist.</p>`;
+    if (!found.count) return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(0, 'projet', 'projets'), controls, false);
     const label = item => (!item.kinds.includes('dup') ? `Remettre en OPE ${item.fillRank}` : item.kinds.length > 1 ? 'Remettre en ordre' : 'Retirer le doublon');
     const opes = note => note.opes.map(ope => refOpe(ope.label, ope.id, 'ih-ctx-ope')).join(' ');
     const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
@@ -2807,7 +2810,7 @@
       <td><button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${state.writing ? ' disabled' : ''}>${label(item)}</button></td></tr>`).join('');
     const bar = `<p class="ih-rg-bar"><span class="ih-muted">Un projet range ses OPE sans trou ni doublon, l'OPE 1 d'abord.</span> <button type="button" class="btn btn-primary" data-ih-rangs-all${state.writing ? ' disabled' : ''}>Tout ranger</button></p>`;
     return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(found.count, 'projet', 'projets'),
-      `${bar}<div class="ih-money"><table class="ih-table"><thead><tr><th>${L.ACRONYM_LABEL}</th><th>Ce qui est mal rangé</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`, false);
+      `${controls}${bar}<div class="ih-money"><table class="ih-table"><thead><tr><th>${L.ACRONYM_LABEL}</th><th>Ce qui est mal rangé</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`, false);
   }
   // Remet en ordre les projets choisis (tous sans liste) : UNE écriture par projet, journalisée en un lot annulable (« Annuler ce lot » dans les lots écrits).
   async function fixRangs(ids) {

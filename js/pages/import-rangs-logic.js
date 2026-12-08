@@ -4,9 +4,10 @@
  * Un projet range ses lignes OPE dans quatre rangs (Ligne_OPE, Ligne_OPE_2…, voir CoreOpes). Deux états sont anormaux, et se réparent sans rien deviner :
  *  - « doublon » : le même N° OPE est rangé plus d'une fois sur le projet (deux rangs, ou deux lignes de Lignes_OPE qui portent ce N°) ;
  *  - « trou » : un rang est vide alors qu'un rang plus haut est rempli (OPE 1 vide, OPE 2 remplie).
- *  - « sans N° » (cas d'Antoine, 08/12) : le rang le plus bas ne porte qu'une ligne SANS N° OPE (OPE 1 créée à la main) alors que l'import a créé une ligne NUMÉROTÉE dans un rang plus haut (le journal
- *    d'import le dit : `options.created`, ids de Lignes_OPE créées par un lot). La ligne créée prend la place de la ligne sans numéro, qui reprend ce que la ligne créée n'a pas (jamais l'inverse) et
- *    quitte le projet (elle reste dans Lignes_OPE). Sans le journal, rien n'est supposé : une OPE 2 posée à la main n'est jamais fusionnée.
+ *  - « sans N° » (cas d'Antoine, 08/12) : une ligne SANS N° OPE (OPE 1 temporaire « N° à venir · structure », créée pour saisir le budget) alors qu'une ligne NUMÉROTÉE est rangée dans un rang plus haut du
+ *    même projet. Repéré SANS le journal d'import (Antoine, 12:29 : la pastille ne voyait rien) ; le journal (`options.created`, ids de Lignes_OPE créées par un lot) ne sert qu'à choisir, s'il y en a
+ *    plusieurs, la ligne que l'import a créée. La ligne numérotée prend la place de la ligne sans numéro, qui quitte le projet (elle reste dans Lignes_OPE) ; quand les deux lignes sont à ce seul
+ *    projet, la numérotée reprend aussi ce que la ligne sans numéro portait et qu'elle n'a pas (jamais l'inverse). Un clic par projet, lot annulable : une OPE 2 voulue telle quelle se laisse de côté.
  * La remise en ordre RETIRE le doublon du rang le plus haut (la ligne de Lignes_OPE n'est jamais supprimée) puis FAIT DESCENDRE chaque rang rempli dans le premier rang
  * vide, avec tout ce que le rang porte (action, bailleur, commentaire, montants). Rien d'autre n'est touché : un rang sans ligne qui porte un commentaire reste où il est.
  * Chaque projet = UNE modification de Projets, valeurs d'avant gardées (annulable avec le lot du journal). Pur : aucun accès à Grist.
@@ -46,27 +47,29 @@
     const opeOf = id => ({ label: opeLabel(id), id });
     // 0. Ligne sans N° OPE + ligne numérotée créée par l'import dans un rang plus haut : la seconde prend la place de la première (une paire par ligne sans numéro).
     const created = (options && options.created) || new Set(), lists = ranks.map(rank => idsOf(rank).slice()), pairs = [], lineOps = [];
-    const soleHolder = id => (ctx.projectsByLigne.get(id) || []).every(pid => pid === entry.id);
+    const soleHolder = id => (ctx.projectsByLigne.get(id) || []).every(pid => pid === entry.id);   // une ligne que d'autres projets rangent aussi n'est jamais modifiée (seul le rang de CE projet change)
     const numbered = id => { const ligne = ctx.ligneById.get(id); return !!ligne && !L().noOpeNumber(ligne.N_OPE); };
     const taken = new Set();
     lists.forEach((list, i) => list.slice().forEach(id => {
       const blankLine = ctx.ligneById.get(id);
-      if (!blankLine || numbered(id) || !soleHolder(id) || taken.has(id)) return;
-      for (let j = i + 1; j < lists.length; j++) {
-        const found = lists[j].find(other => created.has(other) && !taken.has(other) && numbered(other) && soleHolder(other));
-        if (found === undefined) continue;
-        taken.add(id); taken.add(found);
-        lists[i] = lists[i].map(item => (item === id ? found : item)); lists[j] = lists[j].filter(item => item !== found);
-        pairs.push({ rank: ranks[i], from: ranks[j], blank: id, ope: found, was: structureOf(id), now: structureOf(found) });
-        // La ligne créée reprend ce que la ligne sans numéro portait et qu'elle n'a pas (type, structure, dates…), sans rien remplacer.
-        const kept = ctx.ligneById.get(found), fields = {}, before = {};
-        Object.keys(blankLine).forEach(col => {
-          if (col === 'id' || col === 'N_OPE' || /^(manualSort|gristHelper_)/.test(col) || ctx.isFormula('Lignes_OPE', col)) return;
-          if (blank(kept[col]) && !blank(blankLine[col])) { fields[col] = blankLine[col]; before[col] = kept[col] === undefined ? null : kept[col]; }
-        });
-        if (Object.keys(fields).length) lineOps.push({ table: 'Lignes_OPE', kind: 'update', id: found, fields, before, label: `OPE ${text(kept.N_OPE)}`, entry: null, ranged: true });
-        return;
-      }
+      if (!blankLine || numbered(id) || taken.has(id)) return;
+      // Les lignes numérotées des rangs plus hauts, dans l'ordre des rangs : celle que l'import a créée d'abord (journal), sinon la plus proche.
+      const candidates = [];
+      for (let j = i + 1; j < lists.length; j++) lists[j].forEach(other => { if (!taken.has(other) && numbered(other)) candidates.push({ j, id: other }); });
+      const pick = candidates.find(item => created.has(item.id)) || candidates[0];
+      if (!pick) return;
+      const found = pick.id, j = pick.j;
+      taken.add(id); taken.add(found);
+      lists[i] = lists[i].map(item => (item === id ? found : item)); lists[j] = lists[j].filter(item => item !== found);
+      pairs.push({ rank: ranks[i], from: ranks[j], blank: id, ope: found, was: structureOf(id), now: structureOf(found), journal: created.has(found) });
+      // Les deux lignes sont à ce seul projet : la numérotée reprend ce que la ligne sans numéro portait et qu'elle n'a pas (type, structure, dates…), sans rien remplacer.
+      if (!soleHolder(id) || !soleHolder(found)) return;
+      const kept = ctx.ligneById.get(found), fields = {}, before = {};
+      Object.keys(blankLine).forEach(col => {
+        if (col === 'id' || col === 'N_OPE' || /^(manualSort|gristHelper_)/.test(col) || ctx.isFormula('Lignes_OPE', col)) return;
+        if (blank(kept[col]) && !blank(blankLine[col])) { fields[col] = blankLine[col]; before[col] = kept[col] === undefined ? null : kept[col]; }
+      });
+      if (Object.keys(fields).length) lineOps.push({ table: 'Lignes_OPE', kind: 'update', id: found, fields, before, label: `OPE ${text(kept.N_OPE)}`, entry: null, ranged: true });
     }));
     // 1. Doublons : un id déjà rangé, ou un N° OPE déjà rangé (par une autre ligne), est retiré du rang le plus haut.
     const seenIds = new Map(), seenKeys = new Map(), removed = []; // id / N° OPE (clé) -> premier rang où il est rangé
@@ -120,10 +123,19 @@
     return Object.assign({ fields, before, kinds, notes: unique, moves, removed, pairs, lineOps, fillRank }, entry);
   }
 
+  // Les contrôles passés sur chaque projet (le volet les liste TOUS, avec leur résultat : un contrôle qui ne trouve rien se voit aussi).
+  const CONTROLS = Object.freeze([
+    Object.freeze({ kind: 'dup', label: 'Même OPE rangée deux fois sur un projet' }),
+    Object.freeze({ kind: 'hole', label: 'Rang vide sous un rang rempli (OPE 1 vide, OPE 2 remplie)' }),
+    Object.freeze({ kind: 'blank', label: 'OPE sans N° OPE (« N° à venir ») avec une OPE réelle rangée plus haut' })
+  ]);
+
   // Tous les projets dont les rangs sont à remettre en ordre : [{ id, label, name, kinds, notes, … }]. Les projets en ordre n'y sont pas.
   function analyse(ctx, options) {
     const projects = (ctx && ctx.projects ? ctx.projects : []).map(project => analyseProject(ctx, { id: project.id, label: project.label, name: project.name }, options)).filter(item => item && Object.keys(item.fields).length);
-    return { projects, count: projects.length };
+    const counts = {};
+    CONTROLS.forEach(control => { counts[control.kind] = projects.filter(item => item.kinds.includes(control.kind)).length; });
+    return { projects, count: projects.length, counts };
   }
 
   // Le plan d'écriture (même forme que celui de l'import : L.execute le journalise en un lot annulable). `ids` : les projets choisis ; sans liste, tous.
@@ -135,5 +147,5 @@
     return { phase0: [], phase1, phase2, skipped: [], notReady: [], counts: { projetsRanges: phase2.length }, actionCount: phase1.length + phase2.length, neededRank: 1 };
   }
 
-  global.ImportRangs = { analyse, analyseProject, plan, hasContent };
+  global.ImportRangs = { analyse, analyseProject, plan, hasContent, CONTROLS };
 })(window);
