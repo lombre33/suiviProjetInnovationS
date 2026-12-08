@@ -6,18 +6,15 @@
  * (`.cp-error` : le champ à corriger est l'action) s'en passent.
  *
  * Deux contrôles complémentaires :
- *   - ici, dans le code : chaque gabarit qui pose un `role="alert"` contient un bouton ou un lien. Les messages qui n'en avaient pas AVANT cette règle sont listés dans `DETTE`
- *     (fichier → nombre), avec ce qu'il manque ; ce nombre ne peut que baisser : un nouveau message sans action fait échouer le test, un message réglé oblige à baisser le nombre ;
+ *   - ici, dans le code : chaque gabarit qui pose un `role="alert"` contient un bouton ou un lien. `DETTE` (fichier → nombre de messages
+ *     tolérés) est VIDE depuis le 08/12 : un nouveau message sans action fait échouer le test ;
  *   - à l'écran, dans le parcours réel (`node tests/run-parcours.js`, règle `impasse` de tests/parcours/audit-dom.js) : tout message affiché sans action est signalé.
  */
 (function () {
   'use strict';
 
-  // Messages d'alerte déjà là avant la règle, sans bouton ni lien : à corriger par le fil de chaque page (un bouton « Réessayer » ou l'action qui règle).
-  const DETTE = {
-    'js/pages/page-import-historique.js': 5,   // « non enregistré dans Grist » (ligne 233), « Écriture interrompue » (×2), message d'écriture en erreur, page en erreur de lecture : proposer de réécrire / de relire
-    'js/pages/page-administratif.js': 1        // notice « points à compléter » du courrier de visa : l'action (« Ouvrir quand même ») est à côté, pas dedans (modèle absent : « Choisir un modèle », illisible : « Réessayer » sont faits)
-  };
+  // Messages d'alerte tolérés par fichier (sans bouton ni lien) : vide depuis le 08/12 ; le nombre ne peut que baisser. Ajouter un fichier ici = reconnaître une impasse, à éviter.
+  const DETTE = {};   // dette soldée le 08/12 (import, contrôle de gestion, administratif corrigés) : plus aucune tolérance ; toute nouvelle alerte sans action fait échouer la suite
   const ACTION = /<button|<a\s|\bpick\(|\bagain\b/;
   const ALERT = /role=\\?["'](alert|alertdialog)\\?["']/g;
 

@@ -631,3 +631,49 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-embed .ih-t th:nth-child(3) { width:88px; } .ih-embed .ih-t th:nth-child(4) { width:108px; }
 .ih-embed .ih-t th:nth-child(5), .ih-embed .ih-t th:nth-child(6) { width:88px; } /* (07/12/2026) un en-tête de date passe sur deux lignes plutôt qu'être coupé, quelle que soit la police */ .ih-embed .ih-t th:nth-child(7) { width:112px; }
 .ih-embed .ih-t th.ih-th-amt { width:88px; }
+
+/* ---- Import BO : relecture des lignes de dépenses, lignes à régler, contrôle des totaux (08/12/2026) ----
+   Mêmes jetons que le reste de l'import : orange = souci, bleu = modification, gris = inchangé ; le vert dit « validé » seulement (totaux conformes). */
+.ih-fd-counts { margin:8px 0 6px; }
+.ih-fd-ctl { margin:6px 0; }
+.ih-fd-ctl p { margin:0 0 6px; font-size:13px; }
+.ih-fd-ctl.is-ok .ih-tag { color:var(--success-text); background:var(--success-soft); border:1px solid var(--success-soft-border); }
+.ih-fd-ctl.is-gap { padding:8px 12px; border-radius:10px; background:var(--ih-maybe-soft); }
+.ih-fd-gap { width:auto; min-width:60%; }
+.ih-fd-gap th, .ih-fd-gap td { background:transparent; }
+.ih-fd-num { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.ih-fd-pending { margin:8px 0 4px; max-height:none; }
+.ih-fd-pending tr.is-pending td { background:var(--ih-maybe-soft); }
+.ih-fd-pending tr.is-skip td { color:var(--ih-same); background:var(--ih-same-soft); }
+.ih-fd-objline { display:block; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ih-fd-read { display:block; font-weight:500; }
+.ih-fd-fix { display:inline-flex; gap:6px; align-items:center; }
+.ih-fd-in { width:150px; margin:0; height:28px; }
+.ih-fd-bad { display:block; margin-top:2px; font-size:12px; }
+.ih-fd-act { text-align:right; white-space:nowrap; width:1%; }
+.ih-fd-btn { height:28px; padding:0 10px; font-size:12.5px; }
+.ih-fd-note { margin:4px 0 8px; }
+/* relecture : une ligne = une ligne de dépenses ; la ligne de détail dessous (commentaire, clé partagée) seulement quand elle a quelque chose à dire */
+.ih-fd-lines { max-height:560px; margin:8px 0; }
+.ih-fd-table th { white-space:nowrap; }
+.ih-fd-table td { vertical-align:top; }
+.ih-fd-ope { white-space:nowrap; }
+.ih-fd-pj { min-width:110px; max-width:170px; }
+.ih-fd-pg { min-width:90px; max-width:150px; }
+.ih-fd-clip { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ih-fd-clip.is-wrap { white-space:normal; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
+.ih-fd-obj .ih-mono { display:block; }
+.ih-fd-obj .ih-chg { display:block; white-space:normal; }
+.ih-fd-plist { display:flex; flex-direction:column; gap:1px; margin-top:2px; }
+.ih-fd-was { color:var(--text-muted); font-weight:500; }
+.ih-fd-new { color:var(--ih-new); font-weight:700; }
+.ih-fd-row.is-mod td { background:var(--ih-new-soft); }
+.ih-fd-row.has-same td:first-child { box-shadow:inset 3px 0 0 var(--ih-maybe); }
+.ih-fd-row.flash td { animation:ih-flash 1.2s ease-out; }
+.ih-fd-sub td { padding:4px 8px 6px; background:var(--surface-sunken); font-size:12.5px; }
+.ih-fd-cmt b { color:var(--text-muted); margin-right:6px; }
+.ih-fd-same { display:inline-flex; gap:8px; align-items:center; margin-right:12px; }
+.ih-fd-edit { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.ih-fd-cin { flex:1 1 320px; width:auto; height:30px; margin:0; }
+.ih-fd-search { display:flex; gap:12px; align-items:center; margin:8px 0; }
+.ih-fd-search .ih-in { max-width:420px; height:32px; margin:0; }
