@@ -4,7 +4,7 @@
  *
  * Règle d'Antoine : la table d'origine reste propre (la ligne en trop disparaît tout de suite, aucune colonne « archivée »), mais tout est gardé
  * ici pour annuler. Une ligne d'historique = une suppression ou une fusion :
- *   Horodatage · Table_source ('Projets' | 'Lignes_OPE') · Motif ('fusion' | 'suppression') · Libelle · Statut ('Faite' | 'Annulée') · Auteur
+ *   Horodatage · Table_source ('Projets' | 'Lignes_OPE') · Motif ('fusion' | 'suppression' | 'retrait') · Libelle · Statut ('Faite' | 'Annulée') · Auteur
  *   Lignes      JSON : [{ id, fields }]  copie de chaque ligne supprimée, avec son identifiant d'origine (colonnes de données seulement) ;
  *   References  JSON : [{ table, column, row, avant, apres }]  colonnes Ref / RefList des AUTRES lignes qui pointaient dessus (reportées sur la
  *               ligne gardée pour une fusion, retirées pour une suppression) ;
@@ -12,7 +12,8 @@
  *
  * API (les écritures d'une suppression passent TOUTES par un seul applyUserActions : tout ou rien) :
  *   await DeletionHistory.prepare(io, { table, ids })   lit la structure du document et les colonnes qui pointent vers la table ;
- *   DeletionHistory.plan({ ...prepare, keepId?, label, motif?, changes?, at?, author? })   PURE : { ok, reason?, actions, entry, counts } ;
+ *   DeletionHistory.plan({ ...prepare, keepId?, label, motif?, changes?, at?, author?, detachOnly? })   PURE : { ok, reason?, actions, entry, counts } ;
+ *               `detachOnly` : retire seulement les références (« Retirer du projet »), la ligne reste ; l'annulation les rétablit ;
  *   await DeletionHistory.apply(io, plan)               écrit (table d'historique créée au besoin) → { entryId, counts } ;
  *   await DeletionHistory.undo(io, entryId)             recrée les lignes sous leur identifiant d'origine, rétablit les références ;
  *   await DeletionHistory.mark(io, { table, ids, label }) une décision qui ne supprime rien (« Pas un doublon », motif 'écarté') ;
@@ -146,11 +147,13 @@
     const failed = input.failed || [];
     if (failed.length) return refuse(`${failed.join(', ')} ${failed.length > 1 ? 'sont illisibles' : 'est illisible'} avec vos droits : les références ne pourraient pas être reportées`);
     if (!input.source) return refuse(`table ${table} illisible`);
+    // `detachOnly` : retirer la ou les lignes des références (ex. « Retirer du projet ») SANS les supprimer ; l'entrée d'historique n'a alors aucune ligne supprimée.
+    const detachOnly = !!input.detachOnly;
     const deleted = [];
     for (const id of ids) {
       const fields = rowOf(input.source, id, input.writable || []);
       if (!fields) return refuse(`ligne #${id} introuvable dans ${table}`);
-      deleted.push({ id, fields });
+      if (!detachOnly) deleted.push({ id, fields });
     }
     if (keepId && !(input.source.id || []).includes(keepId)) return refuse(`ligne gardée #${keepId} introuvable dans ${table}`);
     const gone = new Set(ids);
@@ -168,7 +171,7 @@
       grouped.get(key).ids.push(row.id); grouped.get(key).values.push(apres);
     }));
     const entry = {
-      Horodatage: input.at || new Date().toISOString(), Table_source: table, Motif: input.motif || (keepId ? 'fusion' : 'suppression'), Libelle: input.label || '',
+      Horodatage: input.at || new Date().toISOString(), Table_source: table, Motif: input.motif || (keepId ? 'fusion' : (detachOnly ? 'retrait' : 'suppression')), Libelle: input.label || '',
       Lignes: JSON.stringify(deleted), References: JSON.stringify(references),
       Modifs: keepId ? JSON.stringify({ id: keepId, changes: Object.fromEntries(changed.map(col => [col, changes[col]])) }) : '', // la ligne gardée est notée même sans champ repris
       Statut: DONE, Auteur: input.author || '', Annule_le: ''
@@ -176,10 +179,10 @@
     actions.push(['AddRecord', TABLE, null, entry]); // en premier : l'identifiant de l'historique est le premier retour
     if (keepId && changed.length) actions.push(['UpdateRecord', table, keepId, Object.fromEntries(changed.map(col => [col, changes[col].apres]))]);
     grouped.forEach(group => actions.push(['BulkUpdateRecord', group.table, group.ids, { [group.column]: group.values }]));
-    actions.push(['BulkRemoveRecord', table, ids]);
+    if (!detachOnly) actions.push(['BulkRemoveRecord', table, ids]);
     const where = new Map();
     references.forEach(ref => where.set(ref.table, (where.get(ref.table) || 0) + 1));
-    return { ok: true, actions, entry, counts: { deleted: ids.length, repointed: references.length, changed: changed.length, where: Object.fromEntries(where) } };
+    return { ok: true, actions, entry, counts: { deleted: detachOnly ? 0 : ids.length, repointed: references.length, changed: changed.length, where: Object.fromEntries(where) } };
   }
 
   async function apply(io, built) {
