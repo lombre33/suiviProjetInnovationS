@@ -59,11 +59,14 @@
       assertTrue(!!cardIn(columnSection('Conventions'), 'SIGNEX'), 'une convention encore en signature reste en Conventions');
     });
 
-    it('un Statut_Macro non reconnu n\'apparaît dans aucune colonne (pas de colonne "autre")', async function () {
+    it('un Statut_Macro non reconnu va dans la colonne « À classer » avec sa raison, jamais dans l\'une des cinq colonnes (08/12/2026 : plus aucun projet ne disparaît)', async function () {
       await loadFixtureState();
-      const allCards = document.querySelectorAll('#projects-kanban .project-card');
-      const acronyms = Array.from(allCards).map(c => c.querySelector('.project-acronym')?.textContent);
-      assertFalse(acronyms.includes('INCONNUX'), 'INCONNUX (Statut totalement inconnu) ne doit être affiché nulle part');
+      ['Instruction', 'Notifications', 'Conventions', 'Installation des fonds', 'Projet en cours'].forEach(label => {
+        assertFalse(!!cardIn(columnSection(label), 'INCONNUX'), `INCONNUX (statut totalement inconnu) ne doit pas être en ${label}`);
+      });
+      const card = cardIn(columnSection('À classer'), 'INCONNUX');
+      assertTrue(!!card, 'INCONNUX doit être dans la colonne « À classer »');
+      assertIncludes(card.querySelector('.project-substatus').textContent, 'Statut totalement inconnu', 'la raison dit le statut non reconnu');
     });
 
     it('Statut_Macro="En attente statut Notifications" (projet sans ligne Notifications liée) va en Instruction', async function () {

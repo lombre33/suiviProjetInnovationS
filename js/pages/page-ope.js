@@ -14,7 +14,7 @@
  * Maquette validée par Antoine (07/12/2026 13:04, « prends de la largeur, et du scroll [horizontal] si besoin ») :
  *  - Programme : colonne triable (clic sur l'en-tête) et filtrable (entonnoir), le ou les programmes des projets qui portent la ligne ;
  *  - Financeur : le filtre du sous-header (InnovationS / Idex / Les deux, `DashboardPage.bailleurMode()`, js/core/subnav.js ; 08/12 : plus de bascule dans la barre de la page) ;
- *  - « Reversé à » : sous « Pourquoi », les établissements d'une ligne de reversement, lus UNIQUEMENT par `OpeReversement.targetsOf` (une Structure ouvre sa fiche, un établissement n'en a pas) ;
+ *  - « Reversé à » : sous « Pourquoi », les établissements d'une ligne de reversement, lus UNIQUEMENT par `OpeReversement.targetsOf`, qui ne lit que la LIGNE OPE (jamais les partenaires de la convention du projet, ceux de toutes ses OPE ; une Structure ouvre sa fiche, un établissement n'en a pas) ; une ligne sans partenaire montre « Partenaire non affecté » + le bouton qui ouvre l'affectation (fiche du projet, onglet Convention) ;
  *  - « % consommé » : règle du Dashboard (`DashboardLogic.pctText`, jamais 0 % ni 100 % arrondis, orange quand le consommé dépasse l'attribué), un clic montre un tableau CP / AE / disponible PAR ANNÉE depuis l'ouverture de la ligne (OpeTypesLogic.yearsOf : import BO pour le consommé daté, import UB Invest pour l'attribué et les cumuls) ;
  *  - suppression d'une ligne OPE (vraie suppression, tout passe par `DeletionHistory` : historique commun, « Annuler » / Ctrl+Z la remet avec ses références) : poubelle sur chaque ligne,
  *    confirmation en bouton rouge qui dit d'où la ligne est retirée, refus expliqué quand la ligne porte des montants, des dépenses ou figure dans l'import ; filtre « Lignes vides » pour
@@ -69,6 +69,24 @@
     if (!state.filter) state.filter = state.model.counts.todo ? 'todo' : 'all';
   }
   const rowOf = id => (state.model ? state.model.rows.find(row => row.id === Number(id)) : null) || null;
+  // Les volets d'une ligne : la liste de ses projets (« N projets ») est le volet de l'OPE ; le tableau par année (clic sur le %) et la confirmation de suppression s'ouvrent SOUS elle.
+  // Règle d'Antoine (08/12/2026 : « quand on replie le volet de l'OPE, le volet du pourcentage ne se replie pas ») : un sous-volet ne survit jamais à la fermeture de son parent.
+  // Un seul volet de projets est ouvert à la fois : en ouvrir un autre ferme le précédent, donc aussi ses sous-volets. Une ligne que les filtres cachent perd ses volets (pruneVolets).
+  function collapseSubs(id) {
+    if (state.amt === id) state.amt = 0;
+    if (state.ask && state.ask.id === id) state.ask = null;
+  }
+  function setOpen(id) {
+    const before = state.open;
+    state.open = before === id ? 0 : id;
+    if (before && before !== state.open) collapseSubs(before);
+  }
+  function pruneVolets(rows) {
+    const shown = new Set(rows.map(row => row.id));
+    if (state.open && !shown.has(state.open)) state.open = 0;
+    if (state.amt && !shown.has(state.amt)) state.amt = 0;
+    if (state.ask && !shown.has(state.ask.id) && !state.busy) state.ask = null;
+  }
   const proposed = row => (!row.type && row.guess ? row.guess : '');
   const isChecked = row => (state.emptyMode ? state.delSel.has(row.id) : !!proposed(row) && (state.sel.has(row.id) ? state.sel.get(row.id) : row.sure));
   // Le financeur choisi est celui du sous-header (js/core/subnav.js ; le même que le Dashboard, retenu avec lui) ; une ligne sans bailleur noté est InnovationS (règle du Dashboard).
@@ -201,7 +219,7 @@
     const totalRow = `<tr class="is-total"><td>Total ${flag}</td>${yearCell({ value: total.att })}${yearCell({ value: total.cp }, over)}${yearCell({ value: total.ae })}${yearCell({ value: total.dispo })}</tr>`;
     return `<div class="opg-pn opg-pna${over ? ' is-warn' : ' is-grey'}" role="region" aria-label="Montants de ${esc(row.code || 'la ligne')} par année">`
       + `<table class="opg-yt"><thead><tr><th scope="col">Année</th><th scope="col">Attribué</th><th scope="col">CP</th><th scope="col">AE</th><th scope="col">Dispo (AE)</th></tr></thead><tbody>${data.rows.map(line).join('')}${rest}${totalRow}</tbody></table>`
-      + `<div class="opg-pnf"><button type="button" class="opg-btn" data-opg-amt-close>Fermer</button></div></div>`;
+      + `<div class="opg-pnf">${data.note ? `<span class="opg-pnt">${esc(data.note.text)}</span>` : ''}<span class="opg-pnb">${data.note ? '<button type="button" class="opg-btn" data-opg-bo>Ouvrir l\'import BO</button>' : ''}<button type="button" class="opg-btn" data-opg-amt-close>Fermer</button></span></div></div>`;
   }
   // Un nom d'établissement : une structure s'ouvre, un établissement n'a pas de fiche (le nom seul).
   function targetHtml(item) {
@@ -210,12 +228,26 @@
       ? `<button type="button" class="opg-lk opg-sm" data-opg-structure="${item.id}" title="${esc(`Ouvrir la fiche de ${item.name}`)}">${esc(item.name)}</button>`
       : `<span class="opg-tg" title="${esc(hint)}">${esc(item.name)}</span>`;
   }
+  // Une OPE de reversement dont la LIGNE n'a pas de partenaire inscrit : jamais ceux du projet (ils sont ceux de toutes ses OPE). État orange + le bouton qui règle (zéro impasse) : la fiche du
+  // projet qui porte la ligne, onglet Convention quand elle a une convention (c'est là qu'on dit quel partenaire reçoit quelle OPE), sinon l'onglet Budget pour la cocher. Sans projet : rien à affecter.
+  function unassignedHtml(row) {
+    if (!row.projects.length) return '<span class="opg-dim" title="Aucun projet ne porte cette ligne : il n\'y a pas de partenaire à lui affecter">—</span>';
+    return `<button type="button" class="opg-un" data-opg-assign="${row.id}" title="Aucun partenaire n'est inscrit sur cette ligne OPE : ouvrir la fiche du projet pour l'affecter (onglet Convention)">Partenaire non affecté</button>`;
+  }
+  // Le projet (et l'onglet) où affecter le partenaire de la ligne : le premier porteur qui a une convention, à défaut le premier porteur (onglet Budget, où la convention se coche).
+  function assignTarget(id) {
+    const row = rowOf(id), projets = table('Projets');
+    const carriers = (row ? row.projects : []).map(item => projets.find(project => Number(project.id) === Number(item.id))).filter(Boolean);
+    const withConvention = carriers.find(project => global.OpeReversement && OpeReversement.isOn(project));
+    const project = withConvention || carriers[0];
+    return project ? { project, tab: withConvention ? 'conventions' : 'budget' } : null;
+  }
   function whyCell(row) {
     const parts = [];
     if (row.why) parts.push(`<span class="opg-why">${row.unsure ? '<i class="opg-dot" aria-hidden="true"></i>' : ''}${esc(row.why)}</span>`);
     if (showsTargets(row)) {
       const found = targetsFor(row);
-      parts.push(found.length ? `<span class="opg-rv">${found.map(targetHtml).join('')}</span>` : '<span class="opg-dim" title="Aucun établissement renseigné (fenêtre du projet, onglet Convention)">—</span>');
+      parts.push(found.length ? `<span class="opg-rv">${found.map(targetHtml).join('')}</span>` : unassignedHtml(row));
     }
     return `<span class="opg-wy">${parts.join('')}</span>`;
   }
@@ -267,6 +299,7 @@
   }
   function tableHtml() {
     const rows = visibleRows();
+    pruneVolets(rows);
     const checkable = state.emptyMode ? rows : rows.filter(row => proposed(row) && row.sure);
     const all = checkable.length > 0 && checkable.every(row => isChecked(row));
     const sorted = state.progSort;
@@ -525,6 +558,25 @@
     state.depenses = [];
     try { state.depenses = (await CoreGrist.getTable('Depenses_OPE').catch(() => [])) || []; } catch (err) { state.depenses = []; }
   }
+  // Le tableau par année lit l'import BO : on le relit à chaque ouverture du tableau (l'import a pu être écrit depuis un autre onglet, ou après l'ouverture de la page). Silencieux : le tableau
+  // ne se redessine que si le détail a changé, jamais une panne de lecture (on garde ce qu'on avait).
+  const detailSignature = list => `${list.length}:${list.reduce((sum, item) => sum + (Number(item.CP_consomme) || 0) + (Number(item.AE_consomme) || 0), 0)}`;
+  async function refreshDepenses() {
+    let next = null;
+    try { next = await CoreGrist.getTable('Depenses_OPE'); } catch (err) { next = null; }
+    if (!Array.isArray(next) || detailSignature(next) === detailSignature(state.depenses)) return;
+    const countChanged = next.length !== state.depenses.length;
+    state.depenses = next;
+    if (countChanged) recompute();
+    if (state.amt) render();
+  }
+  // « Ouvrir l'import BO » : la page d'import, onglet « Import BO » (le seul qui écrit le détail daté de Depenses_OPE).
+  async function openBoImport() {
+    const page = global.ImportHistoriquePage;
+    if (!page || !page.open) return;
+    await page.open();
+    if (page.state && page.render) { page.state.tab = 'bo'; page.render(); }
+  }
   // Les grands programmes (Grands_Programmes) : le nom du bailleur d'une ligne OPE (`Lignes_OPE.Bailleur` est une liste de références) ; comme le Dashboard, illisible = pas de bailleur noté (InnovationS).
   async function loadGrands() {
     state.grands = [];
@@ -576,9 +628,10 @@
     else if (hit('[data-opg-bulkdel]')) deleteLines(deletionIds(), null);
     else if ((target = hit('[data-opg-ok]'))) { const row = rowOf(target.getAttribute('data-opg-ok')); if (row) apply([{ id: row.id, to: row.guess }], `${row.code || 'OPE'} typée ${row.guess}`); }
     else if ((target = hit('[data-opg-type]'))) { const [id, type] = target.getAttribute('data-opg-type').split('|'), row = rowOf(id); if (row) apply([{ id: row.id, to: type }], `${row.code || 'OPE'} typée ${type}`); }
-    else if ((target = hit('[data-opg-toggle]'))) { const id = Number(target.getAttribute('data-opg-toggle')); state.open = state.open === id ? 0 : id; render(); }
-    else if ((target = hit('[data-opg-amt]'))) { const id = Number(target.getAttribute('data-opg-amt')); state.amt = state.amt === id ? 0 : id; state.ask = null; render(); }
+    else if ((target = hit('[data-opg-toggle]'))) { setOpen(Number(target.getAttribute('data-opg-toggle'))); render(); }
+    else if ((target = hit('[data-opg-amt]'))) { const id = Number(target.getAttribute('data-opg-amt')); state.amt = state.amt === id ? 0 : id; state.ask = null; render(); if (state.amt) refreshDepenses(); }
     else if (hit('[data-opg-amt-close]')) { state.amt = 0; render(); }
+    else if (hit('[data-opg-bo]')) openBoImport();
     else if ((target = hit('[data-opg-del]'))) askDelete(Number(target.getAttribute('data-opg-del')));
     else if (hit('[data-opg-del-ok]')) { if (state.ask && state.ask.plan) deleteLines([state.ask.id], state.ask.plan); }
     else if (hit('[data-opg-detach]')) detachLine();
@@ -589,6 +642,10 @@
     else if (hit('[data-opg-undo]')) undo();
     else if ((target = hit('[data-opg-structure]'))) { if (typeof global.openEditStructureModal === 'function') global.openEditStructureModal(Number(target.getAttribute('data-opg-structure')), () => { recompute(); render(); }); }
     else if ((target = hit('[data-opg-ope-open]'))) { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.getAttribute('data-opg-ope-open')), () => { recompute(); render(); }); }
+    else if ((target = hit('[data-opg-assign]'))) {
+      const goal = assignTarget(Number(target.getAttribute('data-opg-assign')));
+      if (goal && global.ProjectModal && ProjectModal.open) ProjectModal.open(goal.project, { tab: goal.tab });
+    }
     else if ((target = hit('[data-opg-project]'))) {
       const project = table('Projets').find(item => String(item.id) === target.getAttribute('data-opg-project'));
       if (project && global.ProjectModal && ProjectModal.open) ProjectModal.open(project, { tab: 'budget' });

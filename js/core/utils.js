@@ -246,5 +246,12 @@
   // toutes les pages : chacune avait la sienne (« Sans acronyme » ici, le titre là, l'identifiant ailleurs).
   const trimmed = value => (value == null ? '' : String(value)).trim();
   function projectName(project, fallback) { const p = project || {}; return trimmed(p.Acronyme) || trimmed(p.Projet) || (fallback === undefined ? '' : fallback); }
-  global.CoreUtils = { trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  // Table que le document n'a PLUS (la table Notifications, supprimée par Antoine le 08/12/2026) : le widget ne la recrée jamais ; il le dit en une ligne et propose
+  // l'onglet voisin à la place des volets vides. `action` : { label, attr } (attr : l'attribut data-… que la page écoute).
+  function tableAbsent(name) { return !!(global.CoreGrist && typeof global.CoreGrist.tableAbsent === 'function' && global.CoreGrist.tableAbsent(name)); }
+  function absentTableNotice(name, action) {
+    return `<div class="absent-table"><p class="absent-table-text"><strong>Table ${escapeHtml(name)} absente.</strong> Cet onglet n'a plus de données.</p>` +
+      `<button type="button" class="absent-table-btn" ${action.attr}>${escapeHtml(action.label)}</button></div>`;
+  }
+  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
 })(window);
