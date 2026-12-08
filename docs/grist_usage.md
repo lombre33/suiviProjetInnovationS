@@ -471,7 +471,7 @@ Le Dashboard n'est pas concerné (autre fil).
 `date`, `Heure` et `Salle`, et crée les colonnes suivantes à la première ouverture de la page :
 `Mail_invitation_le` (Date), `CR_V0_le` (Date), `CR_V0_par` (→ `Annuaire`), `CR_PDF`
 (Attachments : version PDF du compte rendu, exportée à la main depuis GFS une fois le texte relu),
-`Mail_CR_le` (Date), `Duree_min` (Int, 07/12/2026 : durée propre à la séance, voir « Heure de fin d'une séance »), `Commentaire_cellule_op` (Text, 07/12/2026 : commentaire général de la cellule op, voir « Étape Cellule op »). **Depuis le 07/12/2026 la création automatique est SUSPENDUE** (voir « Création de structure suspendue » plus bas) : ces deux dernières colonnes sont à créer à la main dans Grist. Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
+`Mail_CR_le` (Date), `Duree_min` (Int, 07/12/2026 : durée propre à la séance, voir « Heure de fin d'une séance »), `Commentaire_cellule_op` (Text, 07/12/2026 : commentaire général de la cellule op, voir « Étape Cellule op »). Le 07/12/2026 la création automatique a été suspendue quelques heures puis **rétablie le 08/12** (voir « Interrupteur de la création de structure » plus bas). Depuis le 10/11/2026, `CR_lien_type` et `CR_lien` ne sont plus lues ni créées
 (le compte rendu se rédige dans GFS, intégré à la page) ; si elles existent déjà dans le document,
 elles sont simplement ignorées. Voir la section « Page Instances » plus bas.
 
@@ -704,12 +704,12 @@ une durée déjà enregistrée hors de cette liste reste affichée et cochée. T
 « CTO Innovation » dure **1 h 45** (`INSTANCE_RULES[].duree`) et les autres instances 3 h ; une durée
 enregistrée l'emporte. Le sélecteur d'heure de début, lui, est déjà au quart d'heure.
 
-**Création de structure suspendue (07/12/2026, incident).** Antoine a eu « Error accessing document … [MetaTableModel: tableData not yet loaded] » (document inutilisable) en ouvrant Instances, juste
-après la création de `Suivi_Instance.Duree_min` par le widget ; cause NON confirmée. Depuis, **ouvrir Instances n'écrit aucune structure** : ni table, ni colonne, ni conversion, ni `_grist_*`
-(y compris pour `Preferences_Widget`). Interrupteur : `InstancesData.config.autoSchema` (= `DEFAULT_AUTO_SCHEMA`, faux) ; `ensureSchema({ force: true })` reste la création voulue ; les tests de
-création rallument l'interrupteur (en-tête de `tests/suite-instances.js`). La page lit ce qui existe et dit quelle colonne créer à la main quand on veut écrire dedans (heure de fin :
-`Duree_min`, Entier ; commentaire général : `Commentaire_cellule_op`, Texte, table `Suivi_Instance`). Garde : `tests/suite-instances-schema-gel.js`. Ne rien remettre à vrai par défaut sans
-validation d'Antoine dans son Grist réel.
+**Interrupteur de la création de structure (07/12/2026, incident ; rétablie le 08/12).** Antoine a eu « Error accessing document … [MetaTableModel: tableData not yet loaded] » (document inutilisable)
+en ouvrant Instances, juste après la création de `Suivi_Instance.Duree_min` ; la création automatique a été coupée le temps de comprendre. **Cause (Antoine, 08/12) : une montée de version de Grist en cours
+sur l'instance Dinum, pas le widget.** La création est donc **rétablie** (le widget crée lui-même ce dont il a besoin, règle du 18/11), avec un interrupteur de secours :
+`InstancesData.config.autoSchema` (= `DEFAULT_AUTO_SCHEMA`, vrai). Coupé, ouvrir Instances n'écrit aucune structure (ni table, ni colonne, ni conversion, ni `_grist_*`, `Preferences_Widget` comprise) ;
+`ensureSchema({ force: true })` reste la création voulue. Quand une colonne manque vraiment (création refusée à un compte sans droit de structure, ou interrupteur coupé), la page dit laquelle créer
+à la main plutôt que d'écrire dans le vide (heure de fin : `Duree_min`, Entier ; commentaire général : `Commentaire_cellule_op`, Texte, table `Suivi_Instance`). Garde : `tests/suite-instances-schema-gel.js`.
 
 **Heure de fin d'une séance (07/12/2026, Antoine : « j'ai pu changer l'heure de début, par contre impossible de changer l'heure de fin »).** La fin n'était que
 « début + durée habituelle de l'instance », sans écriture possible (seul le paramétrage, qui change TOUTES les séances, y touchait). Désormais le bandeau montre
