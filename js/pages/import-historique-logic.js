@@ -1569,6 +1569,30 @@
   // Dates de fin (07/12/2026, Antoine) : l'import ne touche QUE la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, lue dans UB Invest). `Date_de_fin_Projet` (fin opérationnelle) ne compte pas, et
   // `Date_limite_financement` est saisie dans la fiche projet (elle diffère de la fin de l'OPE, notamment en cas de renouvellement) : aucune des deux n'est écrite, jamais, quoi qu'on choisisse.
   const NEVER_WRITTEN = { Projets: ['Date_debut_Projet', 'Date_de_fin_Projet', 'Date_limite_financement'] };
+  // Les rangs d'un projet sans certaines lignes OPE : { fields, before } (une colonne par rang qui en porte une, valeur d'avant gardée pour l'annulation). `existing` : mise à jour déjà prévue sur ce
+  // projet, dont les valeurs priment. Seules les listes de lignes changent : le budget, l'action et les commentaires du rang ne sont pas touchés, la ligne de Lignes_OPE n'est jamais supprimée.
+  function rankRemoval(owner, ligneIds, existing) {
+    const fields = {}, before = {};
+    slotRanks().forEach(rank => {
+      const column = slotColumn(rank), base = existing && column in existing.fields ? existing.fields[column] : owner[column], list = refListIds(base);
+      if (!list.some(id => ligneIds.has(id))) return;
+      fields[column] = ['L', ...list.filter(id => !ligneIds.has(id))];
+      before[column] = existing && column in (existing.before || {}) ? existing.before[column] : (owner[column] == null ? ['L'] : owner[column]);
+    });
+    return { fields, before };
+  }
+  // Retirer d'un projet de Grist des lignes OPE, TOUT DE SUITE (Contrôle de gestion, 10/12/2026, Antoine : « j'ai cliqué sur retirer une OPE et j'ai ce message ») : la mise à jour de Projets, sans passer par
+  // le tableau d'import (un dossier d'export sans N° OPE n'y a aucune ligne, aucun « Écrire » ne l'écrirait jamais). Rend { op } (à passer à `execute`, annulable avec son lot) ou { error } (la raison exacte).
+  function planRemoveOpes(ctx, projectId, ligneIds) {
+    const id = Number(projectId), owner = ctx && ctx.projectById ? ctx.projectById.get(id) : null;
+    if (!owner) return { error: 'Projet introuvable dans Grist : relance la comparaison.' };
+    const ids = new Set((ligneIds || []).map(Number)), { fields, before } = rankRemoval(owner, ids, null);
+    if (!Object.keys(fields).length) return { error: 'Cette OPE n\'est plus rangée dans ce projet : relance la comparaison.' };
+    const safe = writable(ctx, 'Projets', fields), lost = Object.keys(fields).filter(col => !(col in safe));
+    if (lost.length) return { error: `la colonne ${lost[0]} de Projets est une formule : le widget ne peut pas y écrire` };
+    const project = (ctx.projects || []).find(item => item.id === id);
+    return { op: { table: 'Projets', kind: 'update', id, fields: safe, before, label: project ? project.label : '#' + id, moved: true }, columns: Object.keys(safe) };
+  }
   function writable(ctx, table, fields) {
     const out = {}, never = NEVER_WRITTEN[table] || [];
     Object.keys(fields).forEach(col => { if (!never.includes(col) && (isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
@@ -1806,13 +1830,7 @@
         const owner = ctx.projectById.get(ownerId);
         if (!owner) return;
         const existing = phase2.find(op => op.table === 'Projets' && op.kind === 'update' && Number(op.id) === ownerId);
-        const fields = {}, before = {};
-        slotRanks().forEach(rank => {
-          const column = slotColumn(rank), base = existing && column in existing.fields ? existing.fields[column] : owner[column], list = refListIds(base);
-          if (!list.some(id => ligneIds.has(id))) return;
-          fields[column] = ['L', ...list.filter(id => !ligneIds.has(id))];
-          before[column] = existing && column in (existing.before || {}) ? existing.before[column] : (owner[column] == null ? ['L'] : owner[column]);
-        });
+        const { fields, before } = rankRemoval(owner, ligneIds, existing);
         const safe = writable(ctx, 'Projets', fields);
         if (!Object.keys(safe).length) return;
         Object.keys(before).forEach(col => { if (!(col in safe)) delete before[col]; });
@@ -2285,7 +2303,7 @@
     defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    writable, rankRemoval, planRemoveOpes, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

@@ -503,7 +503,8 @@
     later: node => ({ why: 'Dossier mis de côté (⏱ Plus tard)', label: 'Reprendre ce dossier', title: blockedWhy(node) }),
     skip: node => ({ why: 'Dossier écarté de l\'import', label: 'Remettre dans l\'import', title: blockedWhy(node) }),
     same: node => ({ why: node.imp.noOp ? `Rien ne s'écrit : ${node.imp.noOp}` : 'Rien ne s\'écrit : Grist a déjà cette valeur', label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon (Ctrl+Z dans l\'import fait la même chose).' }),
-    bare: node => ({ why: 'UB Invest liste ce projet sans N° OPE : l\'import ne l\'écrit pas', label: 'Ouvrir la fiche', title: blockedWhy(node) })
+    // Un dossier sans N° OPE n'a rien à écrire (aucune ligne d'import) : un choix resté au brouillon (« OPE confirmée dans ce projet ») se retire d'un bouton ; le retrait d'une OPE, lui, s'écrit tout de suite.
+    bare: () => ({ why: 'UB Invest liste ce projet sans N° OPE : rien à écrire pour ce choix', label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon (Ctrl+Z dans l\'import fait la même chose).' })
   };
   // Un choix qui vise une colonne que Grist n'accepte pas (formule, absente) : le dossier peut s'écrire pour d'autres raisons, ce choix-là jamais (il serait « posé » sans effet).
   const GAP_COLUMN = { nom: 'Acronyme', coupe: 'Acronyme', titre: 'Projet', programme: 'Programme' }, GAP_CELL = { nom: 'acr', coupe: 'acr', titre: 'name', programme: 'prog' };
@@ -516,7 +517,7 @@
     if (lost) return blockedHtml(node, 'same', { why: `Ce choix ne peut pas s'écrire : la colonne « ${lost === 'Projet' ? 'Titre complet' : lost} » de Projets n'est pas modifiable par le widget (formule ou absente)`, label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon.' }, node.project ? `<button type="button" class="cg-act" data-cg-blocked="${esc(node.key)}" data-cg-bkind="bare">Ouvrir la fiche</button>` : '', `${node.key}|${GAP_CELL[fix.gap]}`);
     if (writableNode(node)) return writeButton(node.key);
     const kind = blockedKind(node);
-    return blockedHtml(node, kind, BLOCKED[kind](node));
+    return blockedHtml(node, kind === 'bare' ? 'same' : kind, BLOCKED[kind](node), '', fix && fix.editId); // « bare » : même geste que « same » (annuler le choix) ; le bouton « Ouvrir la fiche » d'une colonne en formule garde son propre kind
   };
   // Le bouton d'un correctif réglé par « Écrire » : il porte le geste (« Créer dans Grist : OPE-… ») et ouvre la fenêtre « Écrire » de ce dossier ; un dossier qui ne peut pas s'écrire dit sa raison et porte le bouton qui la règle (writeCta).
   const autoButton = (node, fix) => (writableNode(node)
@@ -789,7 +790,7 @@
     if (act.local) { await applyLocal(act, node); return; }
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
@@ -905,7 +906,7 @@
     button.insertAdjacentElement('afterend', span);
   }
   async function applyNow(button, act, node, page) {
-    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur', amount = act.now === 'amount';
+    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur' || act.now === 'ope', amount = act.now === 'amount';
     button.textContent = keep ? 'Enregistrement…' : (create ? 'Création…' : (bailleur ? 'Retrait…' : (amount ? 'Écriture…' : 'Renommage…')));
     let outcome = { ok: false, message: '' };
     try {
@@ -914,7 +915,7 @@
       if (!placed) outcome = { ok: false, message: 'Le renommage n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.' };
       else {
         clearTimeout(awaitingTables); awaitingTables = setTimeout(() => { awaitingTables = null; }, 8000); // pas de redessin sur d'anciennes données pendant la relecture
-        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : (amount ? await page.takeAmountNow(act.take) : await page.renameProgrammeNow(act.change.programmeId))));
+        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? (act.now === 'ope' ? await page.removeOpeNow(act.projectId, act.ligneId) : await page.removeBailleurNow(act.ligneId, act.removeIds)) : (amount ? await page.takeAmountNow(act.take) : await page.renameProgrammeNow(act.change.programmeId))));
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }
