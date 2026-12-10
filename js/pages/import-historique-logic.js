@@ -1754,6 +1754,7 @@
     };
     table.rows.forEach(row => {
       if (scope && !scope.has(row.key)) return;
+      if (row.entry.bare) return; // un dossier SANS N° OPE n'est jamais écrit par « Écrire » : son rattachement s'écrit tout de suite (ImportHistoriquePage.linkProjectNow), le tableau ne le prête qu'au Contrôle de gestion
       const entry = row.entry;
       if (row.state === 'skip') { counts.misDeCote++; skipped.push({ entry, reason: row.decision.reason }); return; }
       if (row.state === 'tbd' || row.anomalies) { counts.aConfirmer++; notReady.push({ entry, status: row.match.status }); return; }

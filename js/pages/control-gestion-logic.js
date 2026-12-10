@@ -13,7 +13,10 @@
  * Sources : `Projets` (saisi, `typed` des OPE du jeu de données), `Lignes_OPE` (import UB Invest : `Montant_attribue`, `Attribue_2022…2026`, `Consomme_AE`,
  * `totalCPConsomme`, `Disponible_AE/CP`), `Depenses_OPE` (détail des dépenses). Le POSITIONNÉ n'est pas une colonne de l'export, mais il se retrouve exactement : le script d'export
  * (`resumer_ope`, dépôt script-export-ubinvest) lit `GET /api/gfc/opedata/<N° OPE>` (une ligne par exercice : `positionneAe`, `positionneCp`, `consommeAe`, `consommeCp`) et écrit
- * `Consommé = Σ consomme…` et `Disponible = Σ positionne… − Σ consomme…` (AE et CP séparément, tous exercices) : consommé + disponible = Σ positionne…, sans approximation.
+ * `Consommé = Σ consomme…` (tous exercices) et `Disponible = positionne… − consomme…` DU DERNIER EXERCICE (AE et CP séparément) : le positionné d'un exercice reprend le reste du précédent (le REPORT),
+ * jamais de l'argent neuf. Antoine (10/12/2026, OPE ANR-21-EXES-0004 : 25 000 € installés, le widget disait 47 890) : l'ancien script additionnait les positionnés de chaque exercice (25 000 + 22 889,75 de report), donc
+ * le même argent deux fois. Une réattribution passe toujours par un financement de plus sur un projet : elle s'ajoute au positionné du dernier exercice. L'installé = consommé cumulé + disponible reste donc la somme
+ * des financements, et ne bouge pas avec les reports annuels. La règle vit dans le script (`resumer_ope`, test `tests/test_resumer_ope.py` du dépôt script-export-ubinvest) ; ici, `inst = engagé AE + disponible AE`, jamais autre chose.
  * Antoine a confirmé le 08/12/2026 que « installé sur l'OPE » est ce positionné AE. L'AE et le CP sont deux champs distincts : seul l'AE se compare à l'attribué
  * (`Montant_attribue` = attribué AE).
  *

@@ -5,7 +5,7 @@
  * projet sans OPE, OPE sans projet, AE > attribué, CP > AE), puis le 10/12 une septième, « OPE sans engagement (AE = 0) » = les maillons cassés de la chaîne « fiche projet → déclaré UB Invest → installé sur l'OPE → engagé → payé » ; un bouton « Anomalies » dans la barre
  * remplace les grosses cartes ; un tableau en chaîne par programme. Le financeur (InnovationS par défaut, Idex, ou les deux) est la bascule du Dashboard. Règles pures : js/pages/control-gestion-logic.js ;
  * page : js/pages/page-controle-gestion.js ; panneau : js/pages/anomalies-panel.js.
- * Le positionné n'est pas exporté : le script d'export écrit disponible = Σ positionné − Σ consommé (AE et CP séparément), donc consommé + disponible le retrouve exactement ; c'est « l'installé sur l'OPE ». Données fictives.
+ * Le positionné n'est pas exporté : le script d'export écrit disponible = positionné − consommé du DERNIER exercice (le positionné d'un exercice reprend le report du précédent : jamais de cumul, 10/12/2026), donc consommé + disponible le retrouve ; c'est « l'installé sur l'OPE ». Données fictives.
  */
 (function () {
   'use strict';
@@ -112,6 +112,28 @@
       assertEqual(unitOf(run(), 'OPE-B').posCP, 420000, 'le positionné CP peut différer de l\'AE sans que rien soit faux : seul l\'AE se compare au déclaré');
       const lignes = LIGNES(); lignes[1].Disponible_CP = 999;
       assertDeepEqual(casesOf(run({ lignes }), 'OPE-B'), ['budget'], 'un positionné CP différent n\'ajoute aucune anomalie');
+    });
+
+    // Antoine, 10/12/2026 (OPE ANR-21-EXES-0004 : UB Invest 25 000 €, le widget « installé » 47 890 € et « +22 890 ») : UB Invest donne un positionné par exercice ; celui de 2025 est le REPORT de 2024 (pas de l'argent neuf). L'installé ne somme
+    // jamais les positionnés annuels : il vaut consommé cumulé + disponible du dernier exercice (le script d'export l'écrit ainsi), c'est-à-dire engagé AE + disponible AE, pour CHAQUE OPE, et reste la somme des financements.
+    it('général : l\'installé de chaque OPE = engagé AE + disponible AE (jamais autre chose) ; un report annuel (30 000 positionnés, 28 000 reportés) laisse l\'installé à 30 000 sans anomalie ; une réattribution de 10 000 l\'amène à 40 000', function () {
+      const report = ope(9, 'OPE-REPORT', { Montant_attribue: 30000, Attribue_2024: 30000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 27600, Disponible_CP: 27600 });
+      const lignes = LIGNES().concat([report]);
+      const projets = PROJETS().concat([proj(9, 'REPORT', { Ligne_OPE: ['L', 9], c2024_M10_Fonctionnement: 30000 })]);
+      const result = run({ lignes, projets });
+      result.units.filter(unit => unit.inst !== null).forEach(unit => assertEqual(unit.inst, unit.ae + unit.dispoAE, `${unit.codes[0]} : installé = engagé AE + disponible AE`));
+      assertEqual(unitOf(result, 'OPE-REPORT').inst, 30000, 'le report de 2025 n\'ajoute pas d\'argent à l\'installé');
+      assertDeepEqual(casesOf(result, 'OPE-REPORT'), [], 'installé = déclaré : aucune anomalie');
+      // La réattribution : un financement de plus sur un projet = 10 000 de plus déclarés ET positionnés.
+      const realloue = ope(9, 'OPE-REPORT', { Montant_attribue: 40000, Attribue_2024: 30000, Attribue_2025: 10000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 37600, Disponible_CP: 37600 });
+      const after = run({ lignes: LIGNES().concat([realloue]), projets: PROJETS().concat([proj(9, 'REPORT', { Ligne_OPE: ['L', 9], c2024_M10_Fonctionnement: 30000, c2025_M10_Fonctionnement: 10000 })]) });
+      assertEqual(unitOf(after, 'OPE-REPORT').inst, 40000);
+      assertDeepEqual(casesOf(after, 'OPE-REPORT'), [], 'déclaré 40 000 = installé 40 000');
+      // Si l'export dit encore 58 000 (ancien calcul : les positionnés additionnés), l'écart est montré tel quel : « attribué non installé », jamais caché.
+      const ancien = ope(9, 'OPE-REPORT', { Montant_attribue: 30000, Attribue_2024: 30000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 55600, Disponible_CP: 55600 });
+      const old = run({ lignes: LIGNES().concat([ancien]), projets });
+      assertEqual(unitOf(old, 'OPE-REPORT').inst, 58000);
+      assertTrue(casesOf(old, 'OPE-REPORT').includes('install'), 'l\'ancien calcul reste visible comme un écart à corriger à la source (le script)');
     });
 
     it('attribué non installé : seulement quand l\'export a écrit un disponible et un consommé, et pour un déclaré > 0 (pas de faux écart sur une ligne jamais importée) ; le reste à installer est dit', function () {

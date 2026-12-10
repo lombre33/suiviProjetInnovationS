@@ -629,6 +629,80 @@
       K().unloadPage();
     });
 
+    // --- 10/12/2026 (Antoine, « Suivi zoonoses » : dossier sans N° OPE « Absent de Grist » alors que le projet existe : « juste afficher la ligne d'import, l'UI de l'onglet Import, via un bouton dans Structure ») ----
+    // « Rattacher à un projet de Grist… » ouvre, SOUS le dossier, sa ligne d'import avec la liste « Quel projet de Grist ? » ; choisir un projet puis Valider ÉCRIT le lien tout de suite (aucune fenêtre « Écrire »).
+    const ATTACH = /^Rattacher à un projet de Grist/;
+    const embedOf = key => group(key).querySelector(`[data-cg-embed="${key}"]`);
+    const editorOf = key => { const host = embedOf(key); return host ? host.querySelector('#ih-edit [data-ih-type="status"]') : null; };
+    const rowsInImport = () => (IH().state.table ? IH().state.table.rows.map(row => row.key) : []);
+    it('Absent de Grist : « Rattacher à un projet de Grist… » ouvre la ligne d\'import du dossier (même sans N° OPE) avec sa liste de projets ; choisir un projet ÉCRIT le lien tout de suite et le dit', async function () {
+      const key = norm(BARE_NAME);
+      await open(bareTables(), key);
+      assertTrue(!!fixButton(key, ATTACH), 'le bouton est sur le dossier absent de Grist : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(key, /^Créer dans Grist/), '« Créer dans Grist » reste proposé à côté');
+      assertFalse(!!fixButton(key, /Ouvrir/), 'jamais un « Ouvrir »');
+      const importRowsBefore = rowsInImport().length;
+      K().click(fixButton(key, ATTACH));
+      await waitFor(() => !!editorOf(key), 'la ligne d\'import prêtée s\'ouvre avec sa liste « Quel projet de Grist ? »', 8000);
+      const options = Array.from(editorOf(key).querySelectorAll('option'));
+      assertTrue(options.some(option => option.value === 'p:70'), 'la liste porte les projets de Grist (dont le projet 70) : ' + options.length + ' choix');
+      assertFalse(options.some(option => /nouveau projet|ligne fille|Écarter|file d.attente/i.test(option.textContent)), 'seulement des projets : ce dossier n\'est pas écrit par « Écrire »');
+      assertTrue(/Quel projet de Grist/.test(K().norm(embedOf(key).textContent)), 'c\'est la fenêtre de l\'import : « Quel projet de Grist ? »');
+      assertDeepEqual(rowsInImport(), [key], 'pendant le prêt, le tableau ne contient que ce dossier');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      editorOf(key).value = 'p:70';
+      editorOf(key).dispatchEvent(new Event('change', { bubbles: true }));
+      K().click(embedOf(key).querySelector('[data-ih-edit-ok]'));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le lien s\'écrit dans Grist', 8000);
+      await waitFor(() => /✓/.test(resText(key)) || /même projet/.test(K().norm(embedOf(key) ? embedOf(key).textContent : '')), 'un message visible le dit', 6000);
+      refreshOff();
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: BARE_NAME }, 'le nom brut d\'UB Invest est relié au projet choisi, rien d\'autre');
+      assertFalse(projectModalShown(), 'aucune fenêtre de projet');
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /Dossiers_UB_Invest/.test(JSON.stringify(call))), 'au journal du lot (annulable)');
+      await waitFor(() => !fixButton(key, ATTACH), 'relié : plus « Absent de Grist »', 8000);
+      K().click(group(key).querySelector('[data-cg-sembed]') || document.body); // referme / rouvre : le tableau d'import n'a jamais gardé ce dossier
+      K().unloadPage();
+    });
+
+    it('le prêt d\'une ligne d\'un dossier sans N° OPE ne touche pas au tableau de l\'import : jamais écrit par « Écrire », jamais compté, rien au brouillon', async function () {
+      const key = norm(BARE_NAME);
+      await open(bareTables(), key);
+      K().click(fixButton(key, ATTACH));
+      await waitFor(() => !!editorOf(key), 'la ligne s\'ouvre', 8000);
+      const dossiersDeLImport = IH().state.entries.length;
+      assertTrue(dossiersDeLImport > 0 && !IH().state.entries.some(entry => entry.key === key), 'le dossier sans N° OPE n\'est pas parmi les dossiers de l\'import');
+      assertEqual(IH().state.table.plan.actionCount, 0, 'aucune écriture prévue par « Écrire » pour ce dossier');
+      assertFalse(IH().state.decisions.has(key), 'rien au brouillon pour ce dossier');
+      K().click(group(key).querySelector('[data-cg-sembed]'));
+      await waitFor(() => !embedOf(key), 'la ligne est rendue', 6000);
+      assertEqual(IH().state.table.projects, dossiersDeLImport, 'le tableau de l\'import redevient celui de tous ses dossiers');
+      assertFalse(rowsInImport().includes(key), 'le dossier sans N° OPE n\'y est pas');
+      K().unloadPage();
+    });
+
+    it('Grist refuse le rattachement : l\'erreur exacte se lit sous le dossier, rien n\'est écrit, le dossier reste « Absent de Grist » avec son bouton', async function () {
+      const key = norm(BARE_NAME);
+      await open(bareTables(), key);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'droits insuffisants sur la table Projets';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /UpdateRecord/.test(action[0]) && action[1] === 'Projets' && JSON.stringify(action).includes('Dossiers_UB_Invest'))) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(fixButton(key, ATTACH));
+        await waitFor(() => !!editorOf(key), 'la ligne s\'ouvre', 8000);
+        editorOf(key).value = 'p:70';
+        editorOf(key).dispatchEvent(new Event('change', { bubbles: true }));
+        K().click(embedOf(key).querySelector('[data-ih-edit-ok]'));
+        await waitFor(() => K().norm(embedOf(key) ? embedOf(key).textContent : '').includes(reason), 'l\'erreur exacte est écrite dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(projetsWith(from, 70).length, 0, 'rien n\'est écrit');
+      assertTrue(!!fixButton(key, ATTACH) || !!embedOf(key), 'le dossier n\'est pas devenu « trouvé » à tort');
+      K().unloadPage();
+    });
+
     // --- 10/12/2026 (Antoine, FdR « coproduits viti-vini » / Terhumen : « j'ai cliqué sur c'est le même projet et je suis arrivé sur Aucun écart, mais les acronymes ne sont pas identiques ») ------------------
     // « C'est le même projet » dit seulement QUEL projet de Grist est ce dossier (Projets.Dossiers_UB_Invest) ; l'écart d'acronyme reste orange tant que « Garder Grist » (nom retenu, Noms_UB_Invest) ou « Prendre UB Invest » ne l'a pas réglé.
     const SAME_BTN = /^C'est le même projet : Programmation 2027/, NOT_SAME = /^Pas le même projet/;
