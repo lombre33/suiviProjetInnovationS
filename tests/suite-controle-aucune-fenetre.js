@@ -164,6 +164,10 @@
           projets: k.PROJETS().concat([k.proj(88, 'Advancing Ebselen', { Programme: 1, Ligne_OPE: ['L', 81] }), k.proj(89, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 80] })]),
           rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
         },
+        'doublon (#88 saisi à la main et « Advancing Ebselen » portent la MÊME ligne OPE)': {
+          projets: k.PROJETS().concat([k.proj(88, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 80] }), k.proj(89, 'Advancing Ebselen', { Programme: 1, Ligne_OPE: ['L', 80] })]),
+          rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
+        },
         'même acronyme des deux côtés du croisement': {
           projets: k.PROJETS().concat([k.proj(88, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 80] }), k.proj(89, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 81] })]),
           rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
