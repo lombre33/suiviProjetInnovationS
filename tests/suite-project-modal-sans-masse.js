@@ -219,5 +219,27 @@
     });
   });
 
+  describe('Modale ligne OPE — « Sans masse » de la fiche projet, seulement quand elle est remplie', function () {
+    const flatTable = modal => Array.from(modal.querySelectorAll('[data-ope-budget] .cp-bud-table tr')).map(tr => Array.from(tr.children).map(cell => flat(cell.textContent)));
+    async function setup(extra) {
+      await loadFixtureState();
+      const lignes = window.CoreState.getTable('Lignes_OPE');
+      const target = lignes[0].id;
+      window.CoreState.setTable('Projets', [Object.assign({ id: 1, Acronyme: 'ALPHA', Projet: 'ALPHA', Type_projet: 'Projet', Ligne_OPE: ['L', target], c2026_M10_Fonctionnement: 1000 }, extra || {})]);
+      return target;
+    }
+    it('« sans masse » rempli : une ligne « Sans masse » entre les trois masses et le total, comptée dans le total du projet', async function () {
+      const id = await setup({ [SANS(2026)]: 500 });
+      const modal = window.openEditOpeModal(id);
+      const rows = flatTable(modal);
+      assertTrue(rows.some(cells => cells[0] === 'Sans masse'), 'la ligne « Sans masse » : ' + JSON.stringify(rows));
+      assertEqual(rows.find(cells => cells[0] === 'Total').slice(-1)[0], flat('1 500 €'), 'le total du projet compte le « sans masse »');
+    });
+    it('« sans masse » vide : aucune ligne de plus', async function () {
+      const id = await setup({ [SANS(2026)]: 0 });
+      assertFalse(flatTable(window.openEditOpeModal(id)).some(cells => cells[0] === 'Sans masse'));
+    });
+  });
+
   const nb = value => flat(Number(value).toLocaleString('fr-FR'));
 })();
