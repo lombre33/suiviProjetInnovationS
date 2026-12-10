@@ -74,6 +74,7 @@
 .opg-sg { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-width:30px; height:28px; padding:0 6px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); cursor:pointer; }
 .opg-sg:hover { border-color:var(--text-faint); }
 .opg-sg.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.opg-sg.is-on:hover { background:var(--surface); color:var(--text-muted); } /* au survol, le type posé se montre « décoché » : un clic le retire */
 .opg-sg.is-prop { border:1px dashed var(--accent); color:var(--accent); }
 .opg-wy { display:flex; flex-direction:column; justify-content:center; gap:2px; min-width:0; }
 .opg-why { display:inline-flex; align-items:center; color:var(--text-muted); font-size:12px; font-weight:600; }
