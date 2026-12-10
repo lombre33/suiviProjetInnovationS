@@ -61,8 +61,15 @@
     const status = new Map(((input && input.lots) || []).map(row => [text(row.Lot), row.Statut]));
     const groups = K ? K.lotGroups(input.rows) : new Map();
     const removedField = K ? K.REMOVED_FIELD : 'Retire_de_la_file';
+    // Les lignes COURANTES de l'export (dernière version de chaque ligne, envois valides) : c'est d'elles que dépend le financeur d'un dossier. Une ancienne version (autre financeur, avant correction de l'export) ne le
+    // rend pas « non affiché » : Antoine, 10/12/2026, « 1 non affiché lié à un autre financeur : pas nécessaire » (ligne du programme).
+    let currentIds = null;
+    try { const versions = IH.latestVersions(K ? K.activeRows(input.rows || [], input.lots || []) : (input.rows || [])); currentIds = new Set(versions.lines.concat(versions.bare || []).map(row => row.id)); } catch (err) { currentIds = null; }
     const dossiers = new Map();
+    // Les envois valides plus anciens que le dernier ne sont plus UB Invest (10/12/2026) : leurs dossiers ne sont jamais « non affichés », ils n'existent plus.
+    const older = new Set(K ? K.supersededRows(input.rows || [], input.lots || []) : []);
     (input.rows || []).forEach(row => {
+      if (older.has(row)) return;
       const key = norm(row.Projet);
       if (!key) return;
       const pair = `${norm(row.Programme)}|${key}`;
@@ -74,7 +81,8 @@
       if (shown.has(pair)) return;
       // Le filtre Financeur vaut pour TOUTE la page (Antoine, 10/12/2026 : « si le financeur n'est pas coché, ses dossiers n'apparaissent pas du tout sur la page ») : un dossier dont aucune ligne n'est du financeur coché
       // n'est pas « non affiché », il n'existe pas ici (ni dans la liste, ni dans le compteur, ni dans le total).
-      if (rowInScope && !rows.some(rowInScope)) return;
+      const currentRows = currentIds ? rows.filter(row => currentIds.has(row.id)) : [];
+      if (rowInScope && !(currentRows.length ? currentRows : rows).some(rowInScope)) return;
       const names = rows.map(row => text(row.Projet)).filter(Boolean), programmes = rows.map(row => text(row.Programme)).filter(Boolean);
       const item = { key, name: names[0], programme: programmes[0] || '', why: 'inconnu', detail: '' };
       const queued = rows.filter(row => !text(row[removedField]));
