@@ -535,7 +535,8 @@
       const lines = (opes ? opes.ligneIds(row) : refIds(row.Ligne_OPE)).map(id => ligneById.get(id)).filter(Boolean);
       const ope = lines.map(line => text(line.N_OPE)).filter(Boolean);
       const att = {};
-      YEARS.forEach(year => { att[year] = MASSES.reduce((sum, mass) => sum + num(row[`c${year}_${mass}`]), 0) + (opes ? opes.yearAmount(row, year, [2, 3, 4]) : 0); });
+      // Toutes les cases de la fiche, rangs 1 à 4 : les trois masses ET « sans masse » (`c{année}_M00_Sans_masse[_rang]`, la part que l'import UB Invest écrit pour chaque projet, 10/12/2026).
+      YEARS.forEach(year => { att[year] = opes ? opes.yearAmount(row, year) : MASSES.reduce((sum, mass) => sum + num(row[`c${year}_${mass}`]), 0); });
       const acronyme = text(row.Acronyme) || text(row.Projet) || `Projet ${row.id}`;
       // Type de la ligne (Projets.Type_projet, demande d'Antoine du 30/11/2026) : un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution).
       // `type` : { tag, kind, title } (étiquette à côté du nom), `label` : le nom avec son type (libellés d'accessibilité), `typeText` : ce que la recherche trouve en plus du nom.

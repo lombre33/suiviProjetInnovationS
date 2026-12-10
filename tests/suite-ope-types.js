@@ -819,7 +819,7 @@
       unloadPage();
     });
 
-    it('un clic sur le type voulu l\'écrit tout de suite (même sans type deviné) ; recliquer le type déjà posé n\'écrit rien ; on peut corriger une ligne déjà typée', async function () {
+    it('un clic sur le type voulu l\'écrit tout de suite (même sans type deviné) ; on peut corriger une ligne déjà typée (recliquer le type posé le RETIRE : test dédié plus bas)', async function () {
       await loadPage();
       click(rowEl('OPE-DEUX').querySelector('[data-opg-type$="|RH"]'));
       await waitFor(() => typeWrites().length === 1, 'écriture');
@@ -827,13 +827,91 @@
       assertEqual(stored(idOf('OPE-DEUX')), 'RH');
       window.__TEST_CALLS__.length = 0;
       click(chip('all'));
-      click(rowEl('OPE-DEUX').querySelector('[data-opg-type$="|RH"]'));
-      await wait(30);
-      assertEqual(typeWrites().length, 0, 'déjà RH : rien à écrire');
       click(rowEl('OPE-DEUX').querySelector('[data-opg-type$="|Reversement"]'));
       await waitFor(() => typeWrites().length === 1, 'correction');
       assertDeepEqual(written(), [[idOf('OPE-DEUX'), 'Reversement']]);
       assertEqual(rowEl('OPE-DEUX').querySelector('.opg-code [data-ope-type]').getAttribute('data-ope-type'), 'Reversement', 'le pictogramme suit');
+      unloadPage();
+    });
+
+    // Antoine, 10/12/2026 : « il faudrait pouvoir dé-typer une OPE pour la rebasculer dans « À typer » ». Recliquer le pictogramme du type posé le retire.
+    const countOf = key => Number((norm(chip(key).textContent).match(/(\d+)$/) || [0, 0])[1]);
+    const TYPED_THREE = { 'OPE-UNE': 'Projet', 'OPE-ING': 'Reversement', 'OPE-TYPEE': 'RH' };
+    const typedLignes = () => PAGE_LIGNES().map(item => (TYPED_THREE[item.N_OPE] ? Object.assign({}, item, { Type_ligne_OPE: TYPED_THREE[item.N_OPE] }) : item));
+    const snapshot = () => window.CoreState.getTable('Lignes_OPE').map(row => [row.id, row.Type_ligne_OPE || '']);
+
+    it('recliquer le type posé le retire, pour chacun des trois types : une seule écriture « vide » sur cette ligne, la ligne revient dans « À typer » (compteurs justes), aucune autre ligne ne bouge ; « Annuler » rétablit le type', async function () {
+      await loadPage({ Lignes_OPE: typedLignes() });
+      click(chip('all'));
+      for (const [code, type] of Object.entries(TYPED_THREE)) {
+        const id = idOf(code), todoBefore = countOf('todo'), typeBefore = countOf(type), others = snapshot().filter(([rowId]) => rowId !== id);
+        window.__TEST_CALLS__.length = 0;
+        const button = rowEl(code).querySelector(`[data-opg-type$="|${type}"]`);
+        assertEqual(button.getAttribute('aria-pressed'), 'true', `${code} : ${type} est le type posé`);
+        assertIncludes(button.getAttribute('title'), 'un clic retire le type', 'le bouton dit qu\'un clic retire le type');
+        click(button);
+        await waitFor(() => typeWrites().length === 1, `écriture pour ${code}`);
+        assertDeepEqual(written(), [[id, '']], `${code} : une seule écriture, le type vide`);
+        assertEqual(stored(id), '', `${code} : le type est retiré dans la table du widget`);
+        assertDeepEqual(snapshot().filter(([rowId]) => rowId !== id), others, `${code} : aucune autre ligne ne change`);
+        assertEqual(rowEl(code).querySelector('.opg-code [data-ope-type]'), null, `${code} : plus de pictogramme devant le N° OPE`);
+        assertEqual(rowEl(code).querySelector('[data-opg-type][aria-pressed="true"]'), null, `${code} : plus aucun bouton de type enfoncé`);
+        assertTrue(!!rowEl(code).querySelector('.opg-unt'), `${code} : l'icône « à choisir » est de retour`);
+        assertFalse(rowEl(code).querySelector('[data-opg-check]').checked, `${code} : revient décochée (« Valider N cochées » ne la retape pas d'office)`);
+        assertEqual(countOf('todo'), todoBefore + 1, 'une ligne de plus dans « À typer »');
+        assertEqual(countOf(type), typeBefore - 1, `une ligne de moins dans « ${type} »`);
+        assertIncludes(norm(root().querySelector('.opg-toast span').textContent), `${code} : type ${type} retiré, la ligne est dans « À typer »`);
+        click(chip('todo'));
+        assertTrue(codes().includes(code), `${code} est listée dans « À typer »`);
+        click(chip('all'));
+        window.__TEST_CALLS__.length = 0;
+        click(root().querySelector('[data-opg-undo]'));
+        await waitFor(() => typeWrites().length === 1, `annulation pour ${code}`);
+        assertDeepEqual(written(), [[id, type]], `${code} : « Annuler » remet ${type}`);
+        assertEqual(stored(id), type);
+        assertEqual(rowEl(code).querySelector('[data-opg-type][aria-pressed="true"]').getAttribute('data-opg-type'), `${id}|${type}`);
+        assertEqual(countOf('todo'), todoBefore, 'les compteurs sont revenus');
+      }
+      unloadPage();
+    });
+
+    it('dans le filtre du type, la ligne dé-typée quitte la liste (la bulle dit où elle est) ; Ctrl+Z la ramène', async function () {
+      await loadPage({ Lignes_OPE: typedLignes() });
+      click(chip('RH'));
+      assertTrue(codes().includes('OPE-TYPEE'));
+      click(rowEl('OPE-TYPEE').querySelector('[data-opg-type$="|RH"]'));
+      await waitFor(() => typeWrites().length === 1, 'écriture');
+      assertFalse(codes().includes('OPE-TYPEE'), 'la ligne n\'est plus dans « RH »');
+      assertEqual(countOf('RH'), 0);
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'la ligne est dans « À typer »');
+      window.__TEST_CALLS__.length = 0;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }));
+      await waitFor(() => stored(idOf('OPE-TYPEE')) === 'RH', 'Ctrl+Z');
+      assertDeepEqual(written(), [[idOf('OPE-TYPEE'), 'RH']]);
+      assertTrue(codes().includes('OPE-TYPEE'), 'revenue dans « RH »');
+      unloadPage();
+    });
+
+    it('Grist refuse le retrait : l\'erreur exacte est affichée, le type reste posé, « Réessayer » refait le geste', async function () {
+      await loadPage({ Lignes_OPE: typedLignes() });
+      click(chip('all'));
+      const original = window.grist.docApi.applyUserActions;
+      window.grist.docApi.applyUserActions = async function (actions) {
+        if (actions.some(action => action[0] === 'BulkUpdateRecord')) throw new Error('Droits insuffisants');
+        return original.apply(this, arguments);
+      };
+      try {
+        click(rowEl('OPE-TYPEE').querySelector('[data-opg-type$="|RH"]'));
+        await waitFor(() => root().querySelector('[data-opg-retry]'), 'message d\'erreur avec « Réessayer »');
+      } finally { window.grist.docApi.applyUserActions = original; }
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'Écriture impossible');
+      assertIncludes(norm(root().querySelector('.opg-toast span').textContent), 'Droits insuffisants');
+      assertEqual(stored(idOf('OPE-TYPEE')), 'RH', 'le type n\'a pas bougé');
+      assertEqual(root().querySelector('[data-opg-undo]'), null, 'rien à annuler');
+      window.__TEST_CALLS__.length = 0;
+      click(root().querySelector('[data-opg-retry]'));
+      await waitFor(() => stored(idOf('OPE-TYPEE')) === '', 'nouvel essai');
+      assertDeepEqual(written(), [[idOf('OPE-TYPEE'), '']]);
       unloadPage();
     });
 
