@@ -867,6 +867,26 @@
     });
   });
 
+  // L'import écrit la part de chaque projet « sans masse » (c{année}_M00_Sans_masse[_rang], 10/12/2026, sans toucher aux trois masses saisies) : le Dashboard la lit comme une masse de plus, partout où il lit la fiche.
+  describe('Dashboard — la part « sans masse » écrite par l\'import compte comme le budget saisi', function () {
+    const sansMasse = (year, amount, rank) => ({ [`c${year}_M00_Sans_masse${rank > 1 ? `_${rank}` : ''}`]: amount });
+    const entryOf = (ds, acr, state) => L().compute(ds, Object.assign({ years: L().YEARS.concat([L().NO_YEAR]) }, state || {})).groups.flatMap(group => group.projects).find(entry => entry.project.acronyme === acr);
+
+    it('un projet sans ligne OPE chiffrée dont le budget est « sans masse » (rang 1 et rang 2) a bien cet attribué, avec ou sans les trois masses à côté', function () {
+      const projets = [project(1, 'SEUL', Object.assign({}, sansMasse(2026, 5000), sansMasse(2027, 700, 2))), project(2, 'MIXTE', Object.assign({ c2026_M10_Fonctionnement: 1000 }, sansMasse(2026, 4000)))];
+      const ds = L().buildDataset({ projets, programmes: PROGRAMMES, lignes: [], depenses: [] });
+      assertEqual(entryOf(ds, 'SEUL').att, 5700, 'rang 1 + rang 2, « sans masse » seul'); assertEqual(entryOf(ds, 'MIXTE').att, 5000, 'une masse saisie + le reste « sans masse » : 1 000 + 4 000');
+      assertEqual(L().compute(ds, { years: [2026] }).kpi.att, 10000, 'le total affiché');
+    });
+
+    it('les parts d\'une OPE partagée écrites « sans masse » servent de poids : chaque projet compte sa part, comme avec des masses saisies', function () {
+      const world = (a, b) => L().buildDataset({ projets: [project(1, 'ALPHA', Object.assign({ Ligne_OPE: ['L', 1] }, sansMasse(2026, a))), project(2, 'BETA', Object.assign({ Ligne_OPE: ['L', 1] }, b == null ? {} : { c2026_M30_Personnel: b }))], programmes: PROGRAMMES, lignes: [line(1, 'OPE-RH', { Montant_attribue: 8000, Attribue_2026: 8000 })], depenses: [] });
+      const ds = world(3000, 1000);   // ALPHA : « sans masse » (écrit par l'import) ; BETA : une masse saisie
+      assertEqual(entryOf(ds, 'ALPHA').att, 6000); assertEqual(entryOf(ds, 'BETA').att, 2000); assertEqual(entryOf(ds, 'ALPHA').opes[0].part.weight, 0.75);
+      assertEqual(entryOf(world(3000, null), 'ALPHA').att, 8000, 'BETA sans part : la ligne reste sur son porteur');
+    });
+  });
+
   describe('Dashboard — page : une OPE partagée montre la part de chaque projet', function () {
     it('la ligne OPE de chaque projet dit « Part 75 % » (bulle : part, total de la ligne, nombre de projets, source), son attribué est sa part, et la ligne d\'un projet sans part saisie n\'a pas de pastille', async function () {
       const projets = [project(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 3000 }), project(2, 'BETA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 1000 }), project(3, 'GAMMA', { Ligne_OPE: ['L', 2] })];
