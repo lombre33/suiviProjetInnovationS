@@ -77,11 +77,13 @@
 
   // ===========================================================================================================
   describe('Envois du script — ce qui compte pour le tableau de contrôle', function () {
-    it('un envoi refusé ou annulé, l\'essai et un envoi incomplet ne comptent pas ; les lignes sans Lot comptent', function () {
+    it('un envoi refusé ou annulé, l\'essai et un envoi incomplet ne comptent pas ; une ligne sans Lot ne compte que s\'il n\'y a aucun envoi', function () {
       const rows = sent(T1, ['A']).concat(sent(T2, ['A', 'B']), sent(T3, ['A', 'B', 'C']).slice(0, 2), sent('essai', ['A']), [row('', 'OLD')]);
       const lots = [lotRow(1, T1, 'Refuse'), lotRow(2, T2, 'A valider'), lotRow(3, T3, 'A valider')];
       const kept = K().activeRows(rows, lots);
-      assertDeepEqual(kept.map(r => r.Lot), [T2, T2, '']);
+      // Le dernier envoi qui compte (T2) : une ligne sans Lot est d'avant les envois, elle ne compte plus dès qu'un envoi existe (UB Invest = son dernier envoi).
+      assertDeepEqual(kept.map(r => r.Lot), [T2, T2]);
+      assertDeepEqual(K().activeRows([row('', 'OLD')], []).map(r => r.Lot), [''], 'sans aucun envoi, les lignes d\'avant les lots comptent encore');
     });
 
     it('un envoi validé reste compté même s\'il paraît incomplet (déjà écrit dans Grist)', function () {
