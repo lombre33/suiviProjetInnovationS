@@ -32,6 +32,12 @@ L'essentiel :
 - Tout ce que le widget écrit seul (démarrage, migration) passe par `applyUserActions(…, { undo: false })` : jamais sur la pile Ctrl+Z.
 - Le nom d'un projet à l'écran passe par `CoreUtils.projectName(project)` (acronyme, sinon titre), jamais par un `Acronyme || Projet` recopié.
 
+## UB Invest est le référentiel : jamais réécrit, jamais déformé (règle d'Antoine, 10/12/2026 : « tu ne le ré-écris JAMAIS JAMAIS JAMAIS »)
+
+- **Le côté « UB Invest » n'affiche que ce que le DERNIER envoi du script contient, tel quel.** Chaque envoi pousse TOUTES ses lignes dans `Import_Financements`, qui garde les envois côte à côte : seules les lignes du dernier envoi valide (`ImportLotsLogic.activeRows`) sont lues, partout (contrôle, Dashboard, import, OPE). Une ligne d'un envoi plus ancien (variante de ligne budgétaire, projet renommé, ligne disparue) n'est plus UB Invest ; avant ce correctif, OPE-2026-0728 (un seul financement de 67 500 €) était lue trois fois (202 500 €).
+- **Le widget n'écrit jamais dans `Import_Financements`** hors l'ajout des envois tels quels, `Lot` et `Retire_de_la_file` : `js/core/source-guard.js` refuse toute autre action au point d'entrée unique (`docApi.applyUserActions`) ; `tests/suite-source-guard.js` balaie le code et échoue sur un nouveau chemin d'écriture.
+- Le total UB Invest d'un projet = le total de la ou des lignes OPE rattachées au projet, tel qu'UB Invest le donne ; aucune règle de calcul (déduplication, prorata…) ne s'invente sans l'accord d'Antoine (cause et correction en deux phrases, avant de coder).
+
 ## Conventions du dépôt
 
 - Travailler sur `main` et pousser sans PR ; `git fetch` / `git pull` avant de pousser (d'autres fils travaillent en parallèle).
