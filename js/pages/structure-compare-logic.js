@@ -355,6 +355,9 @@
     // (CoreOpes.noMassColumn), créée au premier usage par le widget ; les trois masses saisies ne sont JAMAIS touchées (la valeur écrite = la part de l'année moins ce qui est déjà saisi en masses).
     // Rend { take } (cellules { column, year, value, before, create }, dites une à une au retour) ou { takeWhy } : seule une case de rang qui porte plusieurs OPE, ou une colonne en formule, empêche d'écrire seul.
     const takePlanOf = (node, ope) => {
+      // « Aucune règle de calcul sans validation » (Antoine, 10/12/2026 ; fil expert) : la valeur écrite (part d'UB Invest moins les masses saisies, le reste posé sur l'année du N° OPE) n'est PAS validée. Même interrupteur
+      // que l'import (CoreOpes.shareRule.validated) : tant qu'il est faux, le widget n'écrit aucune part dans la fiche du projet et le dit, la raison à côté du bouton.
+      if (!(global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated)) return { takeWhy: 'la règle qui répartit le montant d\'UB Invest dans la fiche du projet n\'est pas validée : le widget ne l\'écrit pas' };
       const ligneId = ope.grist.ligneId, member = node.family.find(item => holdsLigne(item.id, ligneId));
       if (!member) return { takeWhy: 'aucun projet de ce dossier ne porte la ligne OPE' };
       const slot = (ctx.slotsByProject.get(Number(member.id)) || []).find(item => item.ids.includes(ligneId));
