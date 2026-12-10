@@ -208,7 +208,8 @@
       assertTrue(!!choice, 'une question est posée');
       const same = choice.acts.filter(act => /^C'est le même projet/.test(act.label));
       assertEqual(same.length, 2, 'un bouton « C\'est le même projet » par candidat : ' + choice.acts.map(act => act.label).join(' | '));
-      assertTrue(choice.acts.every(act => act.immediate), 'tous écrivent tout de suite, aucune fenêtre');
+      assertTrue(choice.acts.filter(act => act.act !== 'attach').every(act => act.immediate), 'tous écrivent tout de suite, aucune fenêtre (« Rattacher à un projet de Grist… » seul ouvre la ligne d\'import, où le choix s\'écrit tout de suite)');
+      assertTrue(choice.acts.some(act => act.act === 'attach' && /^Rattacher à un projet de Grist/.test(act.label)), 'et « Rattacher à un projet de Grist… » est proposé');
       assertTrue(choice.acts.some(act => /^Créer dans Grist/.test(act.label)), 'et « Créer dans Grist » reste proposé');
     });
 

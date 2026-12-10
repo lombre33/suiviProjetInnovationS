@@ -242,8 +242,24 @@
   }
 
   // Le tableau se déduit de ce qui est lu, des décisions de rapprochement et des valeurs corrigées : recalculé à chaque correction.
+  // Un dossier d'UB Invest SANS N° OPE (Antoine, 10/12/2026 : « Suivi zoonoses » absent de Grist alors que le projet existe) n'est pas dans le tableau de l'import (il n'a rien à rattacher par N° OPE) : le Contrôle de gestion
+  // peut pourtant lui prêter sa ligne (embedRow) pour choisir le projet de Grist. Le tableau ne contient alors que cette ligne ; elle n'est JAMAIS écrite par « Écrire » (planFromTable), son choix s'écrit tout de suite (linkProjectNow).
+  function bareDossier(key) {
+    if (!state.bareLines || !state.bareLines.length || !state.entries) return null;
+    if (!state.bareCache) {
+      const grouped = L.groupProjects(state.bareLines, L.checkLines(state.bareLines));
+      const entries = grouped.entries.filter(entry => entry.opes.length && entry.opes.every(ope => !ope.key) && !state.entries.some(other => other.key === entry.key));
+      entries.forEach(entry => { entry.bare = true; });
+      const matches = L.matchAll(state.entries.concat(entries), state.ctx);
+      state.bareCache = new Map(entries.map(entry => [entry.key, { entry, match: matches.get(entry.key) }]));
+    }
+    return state.bareCache.get(key) || null;
+  }
   function recompute() {
-    state.table = L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now(), scope: state.writeScope });
+    const bare = state.embed && state.embed.bareKey ? bareDossier(state.embed.bareKey) : null;
+    state.table = bare
+      ? L.buildTable({ entries: [bare.entry], matches: new Map([[bare.entry.key, bare.match]]), decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now() })
+      : L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now(), scope: state.writeScope });
     scheduleDraft();
     notifyEmbed();
   }
@@ -324,6 +340,7 @@
     // Un envoi refusé ou annulé, l'essai et un envoi incomplet ne comptent pas (ImportLotsLogic.activeRows).
     const active = K.activeRows(state.rows, state.lots);
     const versions = L.latestVersions(active);
+    state.bareLines = versions.bare || []; state.bareCache = null; // les dossiers sans N° OPE : hors du tableau, prêtés seulement au Contrôle de gestion (bareDossier)
     state.lines = versions.lines; state.ignored = versions.ignored; state.total = state.rows.length; state.setAside = state.rows.length - active.length;
     state.issues = L.checkLines(state.lines);
     const grouped = L.groupProjects(state.lines, state.issues);
@@ -481,7 +498,19 @@
   // ----------------------------------------------------------------------------------------------------------
 
   const decisionOf = key => state.decisions.get(key) || { mode: 'auto' };
-  function setDecision(key, patch) { state.decisions.set(key, Object.assign({}, decisionOf(key), patch)); state.ack = false; }
+  function setDecision(key, patch) {
+    if (state.embed && state.embed.bareKey === key) { chooseForBare(key, patch); return; } // un dossier sans N° OPE : le choix s'écrit tout de suite, il n'entre jamais au brouillon
+    state.decisions.set(key, Object.assign({}, decisionOf(key), patch)); state.ack = false;
+  }
+  // Le projet de Grist choisi pour un dossier sans N° OPE : « C'est le même projet » (lien Dossiers_UB_Invest), écrit, dit, annulable avec le lot ; l'erreur exacte s'affiche si Grist refuse.
+  function chooseForBare(key, patch) {
+    const found = bareDossier(key);
+    if (!found || patch.mode !== 'project' || !patch.projectId) return;
+    // linkProjectNow écrit, dit le résultat (state.result), relit Grist et prévient l'écran qui prête la ligne ; un refus sans message de sa part (« déjà relié ») se lit aussi.
+    Promise.resolve(linkProjectNow(Number(patch.projectId), found.entry.name)).then(outcome => {
+      if (outcome && outcome.ok === false) { state.result = { kind: 'error', message: 'Liaison impossible : ' + (outcome.message || 'raison inconnue') }; render(); notifyEmbed(); }
+    }).catch(err => failWrite(err));
+  }
   // 30/11/2026 (Antoine, ligne #49 : « la même erreur sort dans la colonne avec l'ID et dans la colonne projet ; quand je corrige, ça reste rouge à gauche ») : un projet « À confirmer »
   // avec une piste (nom proche) est comparé à ce projet de Grist ; corriger l'une de ses cases (Projet, programme, structure d'une OPE…) vaut accord sur cette piste. Le statut
   // passe au vert sans second clic : la case corrigée et la case Statut disent la même chose, une seule décision (annulable avec Ctrl+Z, comme les autres choix).
@@ -1339,7 +1368,19 @@
     const inExport = exp.map(ope => bold(`${opeIcon(ope.ope)}${esc(`${ope.ope} · ${ope.structure || '—'}`)}`, ope.key === line.key)).join('<br>');
     return editFact('OPE du projet dans Grist', inGrist) + editFact('OPE du projet dans UB Invest', inExport);
   }
+  // La liste « Quel projet de Grist ? » d'un dossier SANS N° OPE : les projets qui lui ressemblent d'abord, puis tous les autres (avec la recherche des longues listes). Pas de « nouveau projet », « ligne fille »
+  // ni « écarter » : ce dossier n'est pas écrit par « Écrire », son rattachement s'écrit dès qu'un projet est choisi (« Créer dans Grist : … » reste dans le bandeau du Contrôle de gestion).
+  function bareStatusEditorHtml(row) {
+    const match = row.match, candidates = (match.candidates || []).map(c => state.ctx.projects.find(p => p.id === c.id)).filter(Boolean);
+    const current = (match.status === 'sure' || match.status === 'maybe') && match.projectId ? 'p:' + match.projectId : null;
+    const item = p => ['p:' + p.id, `${esc(candidateName(p))}${p.name && p.label && p.name !== p.label ? ` (${esc(p.label)})` : ''}${tagOf(p) ? ' · ' + esc(tagOf(p)) : ''}`];
+    const rest = state.ctx.projects.filter(p => !candidates.some(c => c.id === p.id)).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    const groups = (candidates.length ? [{ group: 'Projets qui lui ressemblent', items: candidates.map(item) }] : []).concat([{ group: candidates.length ? 'Tous les autres projets de Grist' : 'Tous les projets de Grist', items: rest.map(item) }]);
+    return `<p class="ih-edit-sub">Projets de Grist : ${esc(L.NAME_LABEL.toLowerCase())} (${esc(L.ACRONYM_LABEL.toLowerCase())}) · programme · type</p>`
+      + listbox(`class="ih-in ih-list" data-ih-in="${esc(row.key)}|status" data-ih-type="status" data-ih-row="${esc(row.key)}" aria-label="Projet de Grist pour ${esc(row.entry.name)}"`, groups, current);
+  }
   function statusEditorHtml(row) {
+    if (row.entry.bare) return bareStatusEditorHtml(row);
     const match = row.match, d = decisionOf(row.key);
     let current = null;
     if (d.mode === 'skip') current = 'skip'; else if (d.mode === 'new') current = 'new'; else if (d.mode === 'other') current = 'other'; else if (d.mode === 'child') current = 'child';
@@ -4175,6 +4216,7 @@
     if (e.host && e.host.classList) e.host.classList.remove('ih-embed');
     Object.assign(state, { filter: e.saved.filter, search: e.saved.search, tab: e.saved.tab, dossier: e.saved.dossier, editing: null, colMenu: null, info: null });
     state.embed = null;
+    if (e.bareKey && state.entries && state.entries.length) recompute(); // le tableau redevient celui de l'import (la ligne d'un dossier sans N° OPE n'y a jamais sa place)
     return true;
   }
   async function embedRow(host, key, options) {
@@ -4185,13 +4227,19 @@
     if (refreshing) await refreshing; // les tables viennent d'être relues : la ligne prêtée se dessine sur les données à jour
     if (state.phase !== 'ready') await load();
     if (state.phase !== 'ready' || !state.table || !host.isConnected || (opts.stillWanted && !opts.stillWanted())) return false; // le conteneur peut avoir été redessiné pendant la lecture
-    const row = state.table.rows.find(item => item.key === key);
-    if (!row) return false;
+    if (state.embed && state.embed.bareKey && state.embed.bareKey !== key) { state.embed.bareKey = null; recompute(); } // le tableau prêté à un dossier sans N° OPE ne contient que lui
+    let row = state.table.rows.find(item => item.key === key);
+    if (!row && bareDossier(key)) {
+      if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, dossier: state.dossier } };
+      state.embed.bareKey = key; recompute();
+      row = state.table.rows.find(item => item.key === key);
+    }
+    if (!row) { if (state.embed && !state.embed.host) { state.embed = null; recompute(); } return false; }
     if (state.embedKey !== key) { state.embedDismissed = state.result; state.embedKey = key; } // le résultat d'une écriture d'avant ne se lit pas sous un autre dossier
     if (!state.embed) state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, dossier: state.dossier } };
     state.embed.host = host; state.embed.onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
     state.dossier = { keys: [row.key], label: opts.label || row.entry.name, back: null, backLabel: '' };
-    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.editing = null; state.colMenu = null; state.info = null;
+    state.tab = 'ubinvest'; state.filter = 'all'; state.search = ''; state.editing = opts.edit === 'status' ? row.key + '|status' : null; state.colMenu = null; state.info = null; // `edit` : « Rattacher à un projet de Grist… » ouvre tout de suite la liste « Quel projet de Grist ? »
     host.classList.add('ih-embed'); host.appendChild(root); root.classList.add('is-embedded');
     render();
     return true;

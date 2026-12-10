@@ -473,16 +473,18 @@
       const bareProject = node.bare && !!node.project;
       const fieldAct = (side, label, fields, what, shown) => ({ act: 'set-field', immediate: true, now: 'field', applyOnly: true, side, label, full: shown, write: { projectId: Number(node.project.id), fields, what, shown, label: node.project.label } });
       const openImport = label => ({ act: 'open-import', local: 'import', label: label || 'Ouvrir le dossier dans l\'import' });
+      // « Rattacher à un projet de Grist… » : la ligne d'import du dossier s'ouvre sous lui avec sa liste « Quel projet de Grist ? » (même interface que l'onglet Import) ; le choix s'écrit tout de suite pour un dossier sans N° OPE.
+      const attach = () => ({ act: 'attach', local: 'attach', side: '', label: LB.verbs.attach() });
       if (node.bare) {
         // Un dossier sans N° OPE : l'import ne le traite pas, donc aucun choix du brouillon ne peut l'écrire. Les boutons agissent sur Grist directement, sans fenêtre : créer le projet, ou retenir que c'est celui qui lui ressemble.
         if (node.status !== 'found') add('projet', 'choice', node.status === 'missing' ? 'Créer le projet dans Grist' : (node.candidates.length > 1 ? `Quel projet est « ${name} » ? Ou le créer` : `Rapprocher de « ${name} », ou créer le projet`), 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : les boutons écrivent dans Grist tout de suite (lot annulable dans l\'import), sans fenêtre.', '',
           // Plusieurs projets de Grist portent ce nom (même acronyme, titres proches) : un bouton « C'est le même projet : X » par candidat (trois au plus), jamais un seul choisi au hasard.
-          (node.candidates.length > 1 ? node.candidates.slice(0, 3) : (node.project ? [node.project] : [])).map(sameProject).concat([createProject()]));
+          (node.candidates.length > 1 ? node.candidates.slice(0, 3) : (node.project ? [node.project] : [])).map(sameProject).concat([attach(), createProject()]));
       }
       else if (node.status === 'missing') {
         // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
-        if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée.', '', [], '', LB.verbs.create(node.name));
-        else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [decide('create', LB.verbs.create(node.name), { mode: 'new' })], node.planned === 'chosen' ? 'Projet à créer dans Grist' : '');
+        if (node.planned === 'default') add('projet', 'auto', 'Créer le projet dans Grist', 'Rien à décider : « Écrire » dans l\'import le crée, ou « Rattacher » l\'attache à un projet de Grist.', '', [attach()], '', LB.verbs.create(node.name));
+        else add('projet', 'choice', 'Créer le projet dans Grist', 'Dans l\'import : « Nouveau projet », puis « Écrire ».', '', [attach(), decide('create', LB.verbs.create(node.name), { mode: 'new' })], node.planned === 'chosen' ? 'Projet à créer dans Grist' : '');
       }
       else if (node.status === 'probable' && node.claimedBy) add('projet', 'choice', `« ${name} » est déjà pris par « ${node.claimedBy} » : le garder, en choisir un autre ou créer`, 'Dans l\'import : « Autre projet… » ou « Nouveau projet ». Rien n\'est repris en silence : un projet de Grist retrouvé par un dossier ne va à un autre qu\'après confirmation.', '',
         [decide('create', LB.verbs.create(node.name), { mode: 'new' })].concat(node.candidates.slice(0, 3).map(item => decide(Number(item.id) === Number(node.project.id) ? 'confirm' : 'pick', candidateLabel(item), { mode: 'project', projectId: Number(item.id), confirmed: true }))));

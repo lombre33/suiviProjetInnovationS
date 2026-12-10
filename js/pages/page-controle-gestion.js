@@ -531,7 +531,7 @@
     // Posé au brouillon : « Écrire maintenant » juste à côté (Antoine, 07/12/2026 : « me laisse pas dans une impasse ») ; il rouvre la fenêtre de confirmation de l'import.
     if (fix.done) return `<span class="cg-fdone">✓ ${esc(fix.done)}</span>${writeCta(node, undefined, fix)}`;
     // Le seul cas où un bouton OUVRE une fiche au lieu d'écrire : le widget ne PEUT PAS écrire (colonne en formule, chiffre qui ne se découpe pas…) ; la raison est dite à côté du bouton, jamais en infobulle seule.
-    if (acts) return (fix.cannotWrite ? `<span class="cg-bwhy" role="status">${esc(fix.cannotWrite.charAt(0).toUpperCase() + fix.cannotWrite.slice(1))}</span>` : '') + acts;
+    if (acts) return (fix.cannotWrite ? `<span class="cg-bwhy" role="status">${esc(fix.cannotWrite.charAt(0).toUpperCase() + fix.cannotWrite.slice(1))}</span>` : '') + acts + (fix.tone === 'auto' && fix.btn ? autoButton(node, fix) : ''); // un correctif réglé par « Écrire » garde son bouton à côté de « Rattacher… »
     if (fix.tone === 'auto' && fix.btn) return autoButton(node, fix);
     return `<span class="cg-flabel${fix.tone === 'auto' ? ' is-auto' : ''}" title="${esc(fix.how || '')}">${esc(fix.label)}</span>`;
   }
@@ -580,7 +580,9 @@
       ? `<span class="cg-bstate">${glyph('cut')}Acronyme coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
       : `<span class="cg-bstate">${glyph('ok', 'Identique de chaque côté')}Aucun écart</span><span class="cg-bsep" aria-hidden="true"></span>`;
     // Un dossier sans N° OPE n'est pas dans le tableau d'import (qui ne traite que les lignes avec N° OPE) : ni « Modifier la ligne ici », ni « Ouvrir dans l'import » (deux boutons qui ne mèneraient nulle part).
-    const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ni à relier.</span></div></div>`;
+    const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ; son rattachement à un projet de Grist s'écrit tout de suite.</span>`
+      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier avec sa liste « Quel projet de Grist ? » : choisir un projet l\'écrit tout de suite'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button></span></div>`
+      + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     const impBlock = node.bare ? bareBlock : `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span>${calm ? '' : `<span class="cg-how">${esc(impWhat + impGrist)}</span>`}`
       + `<span class="cg-impacts">${cutHtml}<button type="button" class="cg-act${embedOn && !cutHtml ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
       + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
@@ -661,7 +663,7 @@
     renderStructureTable();
   }
   // Ce que fait un bouton de correctif, dit vrai : écrit tout de suite (renommer, garder) ou posé au brouillon.
-  const actTitle = act => `${act.full && CoreLabels.clip(act.full) !== CoreLabels.text(act.full) ? `${CoreLabels.text(act.full)}. ` : ''}${act.immediate ? 'Écrit tout de suite dans Grist, seul : lot annulable dans l\'import.' : 'Retient ce choix : rien n\'est écrit dans Grist avant « Écrire » (Ctrl+Z l\'annule dans l\'import).'}`;
+  const actTitle = act => act.local === 'attach' ? 'Ouvre ici la ligne d\'import de ce dossier, sa liste « Quel projet de Grist ? » déjà ouverte : le projet choisi s\'écrit tout de suite (lot annulable dans l\'import).' : `${act.full && CoreLabels.clip(act.full) !== CoreLabels.text(act.full) ? `${CoreLabels.text(act.full)}. ` : ''}${act.immediate ? 'Écrit tout de suite dans Grist, seul : lot annulable dans l\'import.' : 'Retient ce choix : rien n\'est écrit dans Grist avant « Écrire » (Ctrl+Z l\'annule dans l\'import).'}`;
   function dupCountOf(group) {
     const n = group.projects.filter(node => dupFirst(dupIdsOfNode(node))).length;
     return n ? ` <span class="dup-count" title="Projets de ce programme présents deux fois dans Grist : la pastille « Doublon » du projet ouvre la fusion">${plural(n, 'doublon', 'doublons')}</span>` : '';
@@ -728,7 +730,8 @@
     if (!slot) return Promise.resolve(false);
     const token = mountToken += 1, wait = slot.querySelector('.cg-embed-wait'), node = findNode(structureModel(), key);
     const fail = text => { if (wait && wait.isConnected) wait.textContent = text; };
-    return page.embedRow(slot, key, { label: node ? node.name : key, onChange: refreshAfterImport, stillWanted: () => token === mountToken && slot.isConnected }).then(ok => {
+    const edit = state.sAttach === key ? 'status' : ''; state.sAttach = null; // la liste « Quel projet de Grist ? » s'ouvre une seule fois, à la demande
+    return page.embedRow(slot, key, { label: node ? node.name : key, edit, onChange: refreshAfterImport, stillWanted: () => token === mountToken && slot.isConnected }).then(ok => {
       if (token !== mountToken) return false;
       if (ok) { if (wait) wait.remove(); } else fail('Ce dossier n\'est pas (ou plus) dans le tableau de l\'import.');
       return !!ok;
@@ -817,6 +820,11 @@
     parkImport(); renderPage();
     return mountImport();
   }
+  // « Rattacher à un projet de Grist… » : la ligne d'import du dossier s'ouvre sous lui, sa liste « Quel projet de Grist ? » déjà ouverte (Antoine, 10/12/2026 : « juste afficher la ligne d'import, l'UI de l'onglet Import, via un bouton dans Structure »).
+  async function attachDossier(node) {
+    state.sAttach = node.key;
+    return showEmbed(node);
+  }
   async function askWrite(node, redraw) {
     const page = IH();
     if (!page || !page.openWriteConfirm || !node) return { ok: false, reason: 'L\'import n\'est pas disponible ici.' };
@@ -874,6 +882,7 @@
     if (act.local === 'write') { await askWrite(findNode(structureModel(), node.key) || node, true); return; }
     if (act.local === 'project') { const row = table('Projets').find(item => item.id === act.projectId); if (row && global.ProjectModal && ProjectModal.open) ProjectModal.open(row, { tab: 'general' }); return; }
     if (act.local === 'import') { openInImport(node.key); return; }
+    if (act.local === 'attach') { await attachDossier(node); return; }
     if (act.local === 'create') { if (global.ProjectModal && ProjectModal.open) ProjectModal.open(null, { prefill: act.prefill }); }
   }
   // Pose le renommage au brouillon (sauf s'il y est déjà), l'écrit seul, puis laisse l'application relire Grist : la comparaison se redessine d'elle-même à ce moment (`tables-refreshed`).

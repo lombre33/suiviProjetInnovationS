@@ -88,7 +88,7 @@
       assertEqual(bare.imp.status, 'bare', 'il n\'est pas dans le tableau d\'import : jamais « prêt à écrire »');
       assertEqual(bare.status, 'missing', 'son nom est CONTENU dans celui du premier dossier (déjà pris) : il n\'est jamais rapproché de force de ce projet');
       assertEqual(bare.project, null);
-      assertDeepEqual(bare.fixes.map(fix => [fix.gap, fix.tone, fix.acts.map(act => act.act).join('+')]), [['projet', 'choice', 'create-project']], 'sa seule anomalie (absent du Dashboard) a un bouton qui agit (« Créer le projet », fenêtre préremplie) : l\'import ne le traite pas, donc jamais « à la main »');
+      assertDeepEqual(bare.fixes.map(fix => [fix.gap, fix.tone, fix.acts.map(act => act.act).join('+')]), [['projet', 'choice', 'attach+create-project']], 'sa seule anomalie (absent du Dashboard) a des boutons qui agissent (« Rattacher à un projet de Grist… », « Créer le projet », fenêtre préremplie) : l\'import ne le traite pas, donc jamais « à la main »');
       assertTrue(group.projects.filter(node => node !== bare).every(node => !node.bare), 'les autres ne sont pas touchés');
       // Son nom (« … . ») est CONTENU dans celui d'un autre dossier : aucun regroupement.
       assertTrue(group.projects.some(node => node.name === P1) && group.projects.some(node => node.name === P2), 'les deux noms, côte à côte');
@@ -163,7 +163,8 @@
       assertTrue(!!detail, 'le détail s\'ouvre');
       assertIncludes(text(detail.textContent), 'Hors import');
       assertIncludes(text(detail.textContent), 'aucun N° OPE');
-      assertEqual(detail.querySelectorAll('[data-cg-sembed], [data-cg-simport], [data-cg-write]').length, 0, 'aucun bouton qui mènerait à une ligne d\'import qui n\'existe pas');
+      assertEqual(detail.querySelectorAll('[data-cg-simport], [data-cg-write]').length, 0, 'ni « Ouvrir dans l\'import » ni « Écrire » : l\'import n\'écrit jamais ce dossier');
+      assertEqual(detail.querySelectorAll('[data-cg-sembed]').length, 1, 'mais sa ligne d\'import peut être prêtée ici (« Modifier la ligne ici ») pour choisir le projet de Grist : le choix s\'écrit tout de suite');
       assertIncludes(text(detail.textContent), 'Projet absent de Grist', 'son nom ressemble à celui du premier projet, déjà pris : jamais rapproché de force');
       assertIncludes(text(detail.textContent), 'Créer dans Grist', 'ce qu\'il y a à faire est un bouton');
       assertFalse(/À la main|Choix à faire/.test(text(detail.textContent)), 'jamais « à la main » (Antoine, 08/12/2026) : un bouton agit');
