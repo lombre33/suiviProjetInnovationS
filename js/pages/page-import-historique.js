@@ -3393,6 +3393,50 @@
   }
   const linkProjectNow = (projectId, exportName) => setLinkNow(projectId, exportName, true);
   const unlinkProjectNow = (projectId, exportName) => setLinkNow(projectId, exportName, false);
+  // « Garder Grist : X » / « Prendre UB Invest : Y » sur UN projet de Grist proposé pour un dossier sans N° OPE (Contrôle de gestion, 10/12/2026, Antoine : « pourquoi le faire en deux étapes ? ») : le dossier est RELIÉ au projet
+  // ET le nom est réglé dans le même geste, en UNE écriture (une ligne du journal, un lot annulable) : `mode` 'keep' retient le nom d'UB Invest (Noms_UB_Invest, plus d'alerte, le projet garde son acronyme), 'take' écrit
+  // le nom d'UB Invest dans Projets.Acronyme. Même colonnes que « C'est le même projet » puis « Garder » / « Prendre », sans l'étape du milieu. Rend { ok, message, lot }.
+  async function linkAndSettleNow(projectId, exportName, mode) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready' || !state.table) return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    const id = Number(projectId), name = String(exportName == null ? '' : exportName).trim(), wanted = L.normalize(name), projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
+    if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
+    if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
+    const AC = global.ImportCorrespondances, label = String(projet.Acronyme || projet.Projet || `#${id}`), fields = {}, before = {};
+    const links = L.linksOf(projet);
+    if (!links.some(item => L.normalize(item) === wanted)) { fields[L.LINK_COLUMN] = AC.join(links.concat([name])); before[L.LINK_COLUMN] = links.length ? AC.join(links) : ''; }
+    if (mode === 'keep') {
+      const aliases = AC.parse(projet[L.ALIAS_COLUMN]);
+      if (!aliases.some(item => L.normalize(item) === wanted)) { fields[L.ALIAS_COLUMN] = AC.join(aliases.concat([name])); before[L.ALIAS_COLUMN] = aliases.length ? AC.join(aliases) : ''; }
+    } else {
+      if (state.ctx && state.ctx.isFormula('Projets', 'Acronyme')) return { ok: false, message: 'la colonne Acronyme de Projets est une formule : le widget ne peut pas y écrire' };
+      if (String(projet.Acronyme == null ? '' : projet.Acronyme) !== name) { fields.Acronyme = name; before.Acronyme = projet.Acronyme == null ? '' : projet.Acronyme; }
+    }
+    if (!Object.keys(fields).length) return { ok: false, message: `« ${name} » est déjà relié à « ${label} » et son nom est déjà réglé.` };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const known = CoreGrist.knownColumns('Projets');
+      if (L.LINK_COLUMN in fields && !(known && known.has(L.LINK_COLUMN))) await CoreGrist.ensureColumns('Projets', [L.linkColumnDef()]);
+      if (L.ALIAS_COLUMN in fields) await ensureAliasColumns({ neededAliases: ['Projets'] });
+      const op = { table: 'Projets', kind: 'update', id, fields, before, label: mode === 'keep' ? `Dossier UB Invest « ${name} » relié à « ${label} », acronyme de Grist gardé` : `Dossier UB Invest « ${name} » relié à « ${label} », acronyme d'UB Invest repris` };
+      result = await L.execute({ phase0: [], phase1: [], phase2: [op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'liaison du dossier', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'liaison du dossier', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Liaison impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = mode === 'keep'
+      ? `✓ « ${name} » (UB Invest) est « ${label} » (Grist) : le projet garde son acronyme, plus aucun écart (lot ${result.lot}, annulable dans l'import).`
+      : `✓ « ${name} » (UB Invest) est « ${label} » (Grist) : l'acronyme du projet devient « ${name} » (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+  const linkAndKeepNow = (projectId, exportName) => linkAndSettleNow(projectId, exportName, 'keep');
+  const linkAndTakeNow = (projectId, exportName) => linkAndSettleNow(projectId, exportName, 'take');
   async function keepProjectNow(projectId, exportName) {
     return keepNow({ table: 'Projets', kind: 'proj', what: 'correspondance de projet', none: 'Aucune correspondance à retenir pour ce projet.' }, projectId, exportName, id => ((state.table.ctx.projects.find(item => item.id === id) || {}).label || id));
   }
@@ -4288,5 +4332,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

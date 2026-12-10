@@ -206,13 +206,20 @@
       const lookalikes = K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', { Projet: NEAR_TITLE, Programme: 1 }), K().proj(71, 'Programmation 2027 bis', { Projet: SAME_TITLE + ' (Paris)', Programme: 1 })]);
       const two = allNodes(S().compute(input({ rows: withBare(), projets: lookalikes }))).find(node => node.name === SAME_TITLE);
       assertTrue(!!two && two.status !== 'found', 'deux projets lui ressemblent : le widget ne devine pas (' + (two && two.status) + ')');
+      // « Pourquoi le faire en deux étapes ? » (Antoine, 10/12) : UNE ligne par projet proposé, ses deux boutons « Garder Grist : A » et « Prendre UB Invest : X » relient ET règlent le nom en un clic ; plus d'étape « C'est le même projet ».
       const choice = two.fixes.find(fix => fix.gap === 'projet');
       assertTrue(!!choice, 'une question est posée');
-      const same = choice.acts.filter(act => /^C'est le même projet/.test(act.label));
-      assertEqual(same.length, 2, 'un bouton « C\'est le même projet » par candidat : ' + choice.acts.map(act => act.label).join(' | '));
-      assertTrue(choice.acts.filter(act => act.act !== 'attach').every(act => act.immediate), 'tous écrivent tout de suite, aucune fenêtre (« Rattacher à un projet de Grist… » seul ouvre la ligne d\'import, où le choix s\'écrit tout de suite)');
+      assertTrue(choice.acts.filter(act => act.act !== 'attach').every(act => act.immediate), 'tout ce qui n\'ouvre pas la ligne d\'import écrit tout de suite, aucune fenêtre');
       assertTrue(choice.acts.some(act => act.act === 'attach' && /^Rattacher à un projet de Grist/.test(act.label)), 'et « Rattacher à un projet de Grist… » est proposé');
       assertTrue(choice.acts.some(act => /^Créer dans Grist/.test(act.label)), 'et « Créer dans Grist » reste proposé');
+      const rows = two.fixes.filter(fix => fix.gap === 'candidat');
+      assertDeepEqual(rows.map(fix => fix.who.id).sort(), [70, 71], 'une ligne par projet proposé : ' + rows.map(fix => fix.who && fix.who.label).join(' | '));
+      rows.forEach(fix => {
+        assertDeepEqual(fix.acts.map(act => act.act), ['link-keep', 'link-take'], 'deux gestes par projet : ' + fix.acts.map(act => act.label).join(' | '));
+        assertTrue(/^Garder Grist : /.test(fix.acts[0].label) && /^Prendre UB Invest : /.test(fix.acts[1].label), 'le côté est dit : ' + fix.acts.map(act => act.label).join(' | '));
+        assertTrue(fix.acts.every(act => act.immediate && act.applyOnly && act.projectId === fix.who.id && act.exportName === SAME_TITLE), 'chaque bouton écrit tout de suite, pour CE projet et CE dossier');
+      });
+      assertFalse(two.fixes.some(fix => fix.acts.some(act => /^C'est le même projet/.test(act.label))), 'plus de « C\'est le même projet » (acronymes différents) : l\'étape intermédiaire n\'existe plus');
     });
 
     it('dossier sans N° OPE dont le projet de Grist porte 3 OPE : chaque « Retirer OPE-… » écrit tout de suite (jamais un choix de brouillon que rien n\'écrit, jamais « Ouvrir la fiche »)', function () {
@@ -275,7 +282,7 @@
       }));
       const created = cells.some(cell => /Créer dans Grist : formation des personnels/.test(cell.textContent));
       assertTrue(created, 'le dossier sans N° OPE propose « Créer dans Grist : … » : ' + cells.map(cell => K().norm(cell.textContent).slice(0, 60)).filter(text => /formation/.test(text)).join(' | '));
-      assertTrue(cells.some(cell => /C'est le même projet : Programmation 2027/.test(cell.textContent)), 'et « C\'est le même projet : … » (jamais « Ouvrir « … » »)');
+      assertTrue(cells.some(cell => /Garder Grist : Programmation 2027/.test(cell.textContent)) && cells.some(cell => /Prendre UB Invest : formation des personnels/.test(cell.textContent)), 'et « Garder Grist : … » / « Prendre UB Invest : … » sur la ligne du projet proposé (jamais « Ouvrir « … » »)');
       K().unloadPage();
     });
   });

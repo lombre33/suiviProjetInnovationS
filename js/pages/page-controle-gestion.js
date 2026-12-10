@@ -481,7 +481,7 @@
       used.add(index);
       return Object.assign({ fix: fixes[index] }, item);
     });
-    fixes.forEach((fix, i) => { if (!used.has(i) && fix.gap !== 'coupe') rows.push({ tone: 'warn', html: `<b>${esc(fix.label)}</b>`, gap: fix.gap, code: fix.code, fix }); }); // « coupe » : pas un écart, son bouton est dans le bandeau
+    fixes.forEach((fix, i) => { if (!used.has(i) && fix.gap !== 'coupe') rows.push({ tone: 'warn', html: fix.who ? `<b>${esc(fix.label)}</b> ${projectRef({ id: fix.who.id, label: fix.who.label })}${fix.who.meta ? ` · ${esc(fix.who.meta)}` : ''}` : `<b>${esc(fix.label)}</b>`, gap: fix.gap, code: fix.code, fix }); }); // « coupe » : pas un écart, son bouton est dans le bandeau
     return rows;
   }
   const writeButton = key => `<button type="button" class="cg-act is-main" data-cg-write="${esc(key)}" title="Ouvre le récapitulatif « Écrire dans Grist » : tu relis, tu valides, ça part">Écrire maintenant</button>`;
@@ -797,7 +797,7 @@
     if (act.local) { await applyLocal(act, node); return; }
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.linkProjectNow === 'function' && typeof page.unlinkProjectNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.linkProjectNow === 'function' && typeof page.unlinkProjectNow === 'function' && typeof page.linkAndKeepNow === 'function' && typeof page.linkAndTakeNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
@@ -935,6 +935,8 @@
     keep: { busy: 'Enregistrement…', done: 'Retenu ✓', run: (act, page) => (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) },
     create: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProgrammeNow(act.exportName) },
     link: { busy: 'Enregistrement…', done: 'Relié ✓', run: (act, page) => page.linkProjectNow(act.projectId, act.exportName) },
+    linkkeep: { busy: 'Enregistrement…', done: 'Gardé ✓', run: (act, page) => page.linkAndKeepNow(act.projectId, act.exportName) },
+    linktake: { busy: 'Écriture…', done: 'Pris ✓', run: (act, page) => page.linkAndTakeNow(act.projectId, act.exportName) },
     unlink: { busy: 'Retrait…', done: 'Détaché ✓', run: (act, page) => page.unlinkProjectNow(act.projectId, act.exportName) },
     project: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProjectNow(act.prefill) },
     field: { busy: 'Écriture…', done: 'Écrit ✓', run: (act, page) => page.setProjectFieldsNow(act.write) },
