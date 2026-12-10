@@ -208,6 +208,7 @@ async function main() {
   await loadScript('suite-structure-compare.js');
   await loadScript('suite-controle-ecrire-bout-en-bout.js');
   await loadScript('suite-controle-jamais-a-la-main.js');
+  await loadScript('suite-clic-exterieur.js');
   await loadScript('suite-controle-aucune-fenetre.js');
   await loadScript('suite-retirer-ope-dossier-sans-numero.js');
   await loadScript('suite-import-part-sans-masse.js');

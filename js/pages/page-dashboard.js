@@ -1409,6 +1409,8 @@
     const view = $('view-dashboard');
     if (!view) return;
     view.addEventListener('click', onClick);
+    // Échap ferme le panneau « Alertes » même quand le focus est retombé sur la page (<body>) : l'écoute de la vue ne l'entendait que si le focus était dedans.
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.alertsOpen && !event.defaultPrevented) { event.preventDefault(); setAlertsOpen(false); } });
     view.addEventListener('keydown', event => {
       if (event.key === 'Escape' && state.alertsOpen) { event.stopPropagation(); setAlertsOpen(false); }
       // Les lignes du rapprochement qui se déplient se parcourent au clavier (Entrée ou Espace), comme au clic.
