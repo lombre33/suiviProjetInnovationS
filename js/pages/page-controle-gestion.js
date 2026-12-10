@@ -21,7 +21,7 @@
   const VIEW_ID = 'view-controle-gestion';
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, modelSig: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sNotice: '', sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, modelSig: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sNotice: '', sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null, rangs: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -152,7 +152,9 @@
     const projects = unit.projects.slice(0, 3).map(project => actBtn(unit.projects.length > 1 ? project.label : 'Fiche projet', `data-cg-project="${esc(project.id)}"`, `Ouvrir la fiche de ${project.label}, onglet Budget`));
     const lines = unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds)'));
     const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
-    return ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp) })[key].join('');
+    const acts = ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp) })[key];
+    // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
+    return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
   function yearsTable(unit) {
     const years = C.PROJECT_YEARS, all = L.OPE_YEARS;
@@ -766,6 +768,7 @@
     if (!model || !model.ready || model === state.sLast) return;
     const top = $('cg-top');
     if (top) top.outerHTML = topHtml(); // le nombre du bouton « Anomalies » (et son panneau ouvert) suit la comparaison recalculée
+    const rgBar = $('cg-rgbar'); if (rgBar) rgBar.outerHTML = rangsBarHtml(); // le bandeau des OPE mal rangées aussi
     const cutBar = $('cg-cutbar'); if (cutBar) cutBar.outerHTML = cutBarHtml(model); // le bandeau des noms coupés suit lui aussi (il disparaît quand plus rien n'est coupé)
     const owBar = $('cg-owbar'); if (owBar) owBar.outerHTML = overwrittenBarHtml(model); // et celui des acronymes écrasés
     renderStructureTable();
@@ -797,7 +800,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<div class="cg-state"><p>Aucun fichier d\'UB Invest dans Grist pour l\'instant : rien à comparer.</p><button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import UB Invest</button></div>';
     const lot = model.lot ? ` · dernier envoi : ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `${cutBarHtml(model)}${overwrittenBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(Grist comparé à UB Invest${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    return `${rangsBarHtml()}${cutBarHtml(model)}${overwrittenBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(Grist comparé à UB Invest${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> une ligne par dossier d\'UB Invest, comparée au projet de Grist. Lecture seule : rien n\'est écrit dans Grist avant « Écrire ».</p></div>';
@@ -926,6 +929,65 @@
     const names = list.slice(0, 2).map(item => `« ${esc(item.from)} » redevient « ${esc(item.to)} »`).join(' ; ');
     return `<div class="cg-notice is-warn" id="cg-owbar" role="status"><span><b>${esc(plural(list.length, 'acronyme écrasé', 'acronymes écrasés'))}</b> par une écriture passée (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}).</span><button type="button" class="cg-act is-warn" data-cg-owall title="Remet l'acronyme d'avant de ${list.length} projet${list.length > 1 ? 's' : ''}, tel que le journal de l'import l'a gardé, en un seul lot annulable dans l'import">Rétablir les acronymes d'avant (${list.length})</button></div>`;
   };
+  // Les OPE mal rangées d'un projet (Antoine, 10/12/2026, « 24h de l'innovation mars 2027 » : budget saisi en OPE 1, ligne OPE-2026-0673 rangée en OPE 2 ; Structure voit l'OPE, Montants dit « sans OPE ») :
+  // « un projet qui a une OPE 2 sans OPE 1, c'est un bug qui aurait dû être identifié ». Le contrôle de l'import (ImportRangs : doublon, trou, « N° à venir ») tourne ici aussi, sur les mêmes tables, et ses
+  // projets sont remis en ordre d'un clic (même plan que « Tout ranger » de l'import : un lot annulable, la ligne monte, le budget saisi reste où il est). Un projet dont les deux rangs ont saisi
+  // des valeurs différentes n'est jamais fusionné au hasard : il est dit avec sa raison, et sa fiche s'ouvre (le widget ne peut pas deviner lequel garder).
+  // Mémorisé par les tables lues (même objet = même résultat) ; seuls les projets que la page montre (financeur du sous-header) sont comptés.
+  function rangsModel() {
+    const R = global.ImportRangs, IHL = global.ImportHistoriqueLogic, P = global.DashboardPage;
+    if (!R || !IHL || !P) return null;
+    const aux = P.state.importAux || {}, projets = table('Projets'), lignes = table('Lignes_OPE'), programmes = table('Programmes'), journal = aux.journal || null;
+    const sig = [projets, lignes, programmes, journal, state.model];
+    if (state.rangs && state.rangs.sig.every((item, index) => item === sig[index])) return state.rangs.model;
+    let model = null;
+    try {
+      const grist = global.CoreGrist;
+      const ctx = IHL.buildContext({
+        projets, lignes, programmes, structures: aux.structures || [],
+        isFormula: (tableId, col) => !!grist && grist.isFormulaColumn(tableId, col),
+        hasColumn: (tableId, col) => { const known = grist && grist.knownColumns ? grist.knownColumns(tableId) : null; return !known || known.has(col); }
+      });
+      const m = state.model, shown = m && m.available ? new Set(m.units.flatMap(unit => unit.projects.map(project => Number(project.id)))) : null;
+      const byId = new Map(projets.map(row => [Number(row.id), row]));
+      const items = R.analyse(ctx, { created: R.createdBy(journal) }).projects.filter(item => !shown || shown.has(Number(item.id)))
+        .map(item => ({ id: Number(item.id), name: global.CoreUtils.projectName(byId.get(Number(item.id))) || item.label, kinds: item.kinds, notes: item.notes, blocked: item.blocked || '', fixable: Object.keys(item.fields).length > 0 }));
+      model = { items, fixable: items.filter(item => item.fixable), blocked: items.filter(item => item.blocked && !item.fixable) };
+    } catch (err) { console.warn('Contrôle de gestion : contrôle des rangs OPE impossible :', err); }
+    state.rangs = { sig, model };
+    return model;
+  }
+  const rangsActOf = unit => {
+    const model = rangsModel(), ids = model ? unit.projects.map(project => Number(project.id)).filter(id => model.fixable.some(item => item.id === id)) : [];
+    return ids.length ? actBtn('Remettre en ordre', `data-cg-rangs="${ids.join(',')}"`, 'Range les OPE de ce projet sans trou, l\'OPE 1 d\'abord : la ligne monte en OPE 1, le budget saisi reste où il est. Un lot annulable dans l\'import.') : '';
+  };
+  const rangsBarHtml = () => {
+    const model = rangsModel();
+    if (!model || !model.items.length) return '<div id="cg-rgbar" hidden></div>';
+    const names = items => items.slice(0, 2).map(item => refBtn(item.name, `data-cg-project="${esc(item.id)}"`, 'Ouvrir la fiche du projet')).join(', ') + (items.length > 2 ? ` +${items.length - 2}` : '');
+    const holeOnly = model.fixable.length > 0 && model.fixable.every(item => item.kinds.length === 1 && item.kinds[0] === 'hole');
+    const one = model.fixable.length === 1;
+    const what = holeOnly ? `${one ? 'a' : 'ont'} une OPE rangée en OPE 2 ou plus, sans OPE 1` : `${one ? 'a' : 'ont'} ${one ? 'ses' : 'leurs'} OPE mal rangées (trou, doublon ou « N° à venir »)`;
+    const fixLine = model.fixable.length
+      ? `<div class="cg-notice is-warn" role="status"><span><b>${esc(plural(model.fixable.length, 'projet', 'projets'))}</b> ${what} : ${names(model.fixable)}.</span>`
+        + `<button type="button" class="cg-act is-warn" data-cg-rangs="${model.fixable.map(item => item.id).join(',')}" title="Range les OPE de ${esc(plural(model.fixable.length, 'projet', 'projets'))} sans trou ni doublon, l'OPE 1 d'abord : la ligne monte, le budget saisi reste où il est. Un lot annulable dans l'import.">Remettre en ordre (${model.fixable.length})</button></div>` : '';
+    // Un projet dont l'OPE 1 et l'OPE 2 ont chacune saisi une valeur différente : le widget ne devine pas laquelle garder ; il le dit, avec la raison, et la fiche s'ouvre (seul recours : il ne peut pas écrire).
+    const stuck = model.blocked.map(item => `<div class="cg-notice is-warn" role="status"><span><b>${refBtn(item.name, `data-cg-project="${esc(item.id)}"`, 'Ouvrir la fiche du projet')}</b> : <span class="cg-bwhy">${esc(item.blocked)}</span>.</span>`
+      + `<button type="button" class="cg-act is-warn" data-cg-project="${esc(item.id)}" title="Les OPE de ce projet ne se rangent pas toutes seules : le widget ne choisit pas laquelle des deux valeurs garder. Ouvre la fiche pour en retirer une.">Ouvrir la fiche</button></div>`).join('');
+    return `<div id="cg-rgbar">${fixLine}${stuck}</div>`;
+  };
+  async function fixRangs(button, ids) {
+    const page = IH();
+    if (!page || typeof page.fixRangsNow !== 'function') { setNotice('✕ OPE non remises en ordre : l\'import n\'est pas disponible ici.'); return; }
+    button.disabled = true; button.textContent = 'Rangement…';
+    let outcome = { ok: false, message: 'Écriture impossible.' };
+    try { outcome = await page.fixRangsNow(ids); } catch (err) { console.warn('Contrôle de gestion : remise en ordre des OPE impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
+    state.rangs = null; state.structure = null;
+    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ OPE non remises en ordre : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    setNotice(outcome.message);
+    const bar = $('cg-rgbar'); if (bar) bar.outerHTML = rangsBarHtml(); // le bandeau suit tout de suite ; les montants, à la relecture des tables (`tables-refreshed`)
+    if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh();
+  }
   async function restoreNames(button, listKey, method, none) {
     const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();
     if (!list.length) { setNotice(none); return; }
@@ -1015,7 +1077,7 @@
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
       return;
     }
-    root.innerHTML = `${topHtml()}`
+    root.innerHTML = `${topHtml()}${rangsBarHtml()}${noticeHtml()}`
       + `<section aria-labelledby="cg-h-tab"><h3 class="cg-h visually-hidden" id="cg-h-tab">Par N° OPE</h3><div class="cg-capw"><div class="cg-cap"><div class="cg-capl" id="cg-capl"></div><div class="cg-capr">${capRightHtml()}</div></div>${state.ubOpen ? ubPopHtml() : ''}</div><div class="cg-tbl" id="cg-tbl"></div></section>`
       + footHtml() + dupRecent();
     renderTable();
@@ -1124,7 +1186,7 @@
     if (state.ubOpen) { event.preventDefault(); closeUbInPlace(); }
   }
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1147,6 +1209,7 @@
     else if (target.hasAttribute('data-cg-notice-close')) setNotice('');
     else if (target.hasAttribute('data-cg-cutall')) restoreCutNames(target);
     else if (target.hasAttribute('data-cg-owall')) restoreOverwrittenNames(target);
+    else if (target.hasAttribute('data-cg-rangs')) fixRangs(target, target.getAttribute('data-cg-rangs').split(',').map(Number).filter(Boolean));
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);

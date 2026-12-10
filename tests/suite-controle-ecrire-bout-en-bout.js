@@ -1068,5 +1068,122 @@
       K().unloadPage();
     });
 
+    // --- 10/12/2026 15:07 (Antoine, « 24h de l'innovation mars 2027 ») : budget de 15 000 € saisi sur l'OPE n° 1 de la fiche, ligne OPE-2026-0673 rangée sur l'OPE n° 2 ; Structure voit l'OPE, Montants dit « sans OPE ».
+    // « Si un projet a une OPE 2 ou plus sans OPE 1, c'est un bug qui aurait dû être identifié » : le contrôle de gestion le dit, et UN clic remet l'OPE en OPE 1 (la ligne monte, le budget reste), sans rien ouvrir, en un lot annulable.
+    const RANG_NAME = 'Les 24h de l\'innovation mars 2027';
+    const rangTables = options => {
+      const k = K(), empty = () => ({ Ligne_OPE: null, Ligne_OPE_2: null, Ligne_OPE_3: null, Ligne_OPE_4: null, c2026_M10_Fonctionnement: null, c2026_M10_Fonctionnement_2: null, Commentaire_ligne_OPE: '', Commentaire_ligne_OPE_2: '' });
+      const projets = [
+        k.proj(1, RANG_NAME, Object.assign(empty(), { Ligne_OPE_2: ['L', 1], c2026_M10_Fonctionnement: 15000, Commentaire_ligne_OPE_2: 'à suivre en mars' })),
+        k.proj(2, 'PROJET-EN-ORDRE', Object.assign(empty(), { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 20000 }))
+      ];
+      const lignes = [k.lg(1, 'OPE-2026-0673', { Montant_attribue: 15000 }), k.lg(2, 'OPE-2026-0100', { Montant_attribue: 20000 })];
+      const imports = [k.exp(1, RANG_NAME, 'OPE-2026-0673', 'InnovationS', { Montant_attribue: 15000 }), k.exp(2, 'PROJET-EN-ORDRE', 'OPE-2026-0100', 'InnovationS', { Montant_attribue: 20000 })];
+      if (options && options.stuck) {
+        projets.push(k.proj(3, 'DEUX-BUDGETS', Object.assign(empty(), { Ligne_OPE_2: ['L', 3], c2026_M10_Fonctionnement: 5000, c2026_M10_Fonctionnement_2: 9000 })));
+        lignes.push(k.lg(3, 'OPE-2026-0200', { Montant_attribue: 9000 }));
+        imports.push(k.exp(3, 'DEUX-BUDGETS', 'OPE-2026-0200', 'InnovationS', { Montant_attribue: 9000 }));
+      }
+      return { Projets: projets, Programmes: [{ id: 1, Programme: 'FARE' }], Lignes_OPE: lignes, Import_Financements: imports, Import_Journal: [] };
+    };
+    const rgBar = () => root().querySelector('#cg-rgbar:not([hidden])');
+    const rgButton = () => rgBar() && rgBar().querySelector('button[data-cg-rangs]');
+    const projetRow = async id => { const table = await window.grist.docApi.fetchTable('Projets'), at = table.id.indexOf(id); return Object.keys(table).reduce((row, col) => Object.assign(row, { [col]: table[col][at] }), {}); };
+    const unitsOf = name => window.ControlGestionPage.state.model.units.filter(unit => unit.projects.some(project => project.acronyme === name));
+    const openRang = async options => { const kit = K(); kit.unloadPage(); await kit.loadPage(rangTables(options), { schema: true }); await waitFor(() => !!rgBar(), 'le bandeau des OPE mal rangées est affiché', 6000); };
+
+    it('Antoine, « 24h de l\'innovation » : Montants dit « sans OPE » (budget en OPE 1, ligne en OPE 2) ; le bandeau le dit avec son bouton ; UN clic range la ligne en OPE 1, le budget reste, un message ✓ le dit, Montants retrouve l\'OPE, le lot est annulable', async function () {
+      await openRang();
+      assertEqual(unitsOf(RANG_NAME).length, 2, 'avant : deux lignes dans Montants (budget d\'un côté, ligne OPE de l\'autre)');
+      assertTrue(unitsOf(RANG_NAME).some(unit => unit.noLine), 'avant : « sans OPE »');
+      assertIncludes(K().norm(rgBar().textContent), '1 projet', K().norm(rgBar().textContent));
+      assertIncludes(K().norm(rgBar().textContent), RANG_NAME, 'le bandeau nomme le projet');
+      assertIncludes(K().norm(rgBar().textContent), 'sans OPE 1');
+      assertIncludes(K().norm(rgButton().textContent), 'Remettre en ordre (1)');
+      assertFalse(/Ouvrir/.test(K().norm(rgBar().textContent)), 'rien à ouvrir : le correctif écrit');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(rgButton());
+      await waitFor(() => dataWrites(from).filter(call => call.table === 'Projets').length >= 1, 'le projet s\'écrit', 8000);
+      await waitFor(() => /✓/.test(noticeText()), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = dataWrites(from).filter(call => call.table === 'Projets');
+      assertEqual(writes.length, 1, 'un seul projet est écrit (le projet en ordre n\'est pas touché) : ' + JSON.stringify(writes).slice(0, 300));
+      assertEqual(Number(writes[0].id), 1);
+      const row = await projetRow(1);
+      assertDeepEqual(row.Ligne_OPE, ['L', 1], 'la ligne est en OPE 1');
+      assertTrue(!row.Ligne_OPE_2 || row.Ligne_OPE_2.length <= 1, 'plus rien en OPE 2 : ' + JSON.stringify(row.Ligne_OPE_2));
+      assertEqual(row.c2026_M10_Fonctionnement, 15000, 'le budget saisi reste où il est');
+      assertEqual(row.Commentaire_ligne_OPE, 'à suivre en mars', 'ce que l\'OPE 2 portait de plus la suit');
+      assertDeepEqual((await projetRow(2)).Ligne_OPE, ['L', 2], 'le projet en ordre n\'est pas touché');
+      assertIncludes(noticeText(), '1 projet remis en ordre', noticeText());
+      assertIncludes(noticeText(), 'annulable', noticeText());
+      await waitFor(() => !rgBar(), 'le bandeau disparaît : plus rien de mal rangé', 6000);
+      await waitFor(() => unitsOf(RANG_NAME).length === 1, 'Montants relit les tables', 6000);
+      const unit = unitsOf(RANG_NAME)[0];
+      assertFalse(unit.noLine, 'plus « sans OPE »');
+      assertDeepEqual(unit.codes, ['OPE-2026-0673']);
+      assertEqual(unit.attP, 15000, 'le budget de la fiche est maintenant sur l\'OPE : plus d\'écart avec UB Invest');
+      assertTrue(!unit.cases.includes('sans-ope') && !unit.cases.includes('budget'), 'plus aucune anomalie : ' + unit.cases.join(','));
+      // Annulable : le plan d'annulation du lot remet exactement le projet comme avant.
+      const L = window.ImportHistoriqueLogic, journalTable = await window.grist.docApi.fetchTable('Import_Journal');
+      const rows = journalTable.id.map((id, index) => Object.keys(journalTable).reduce((acc, col) => Object.assign(acc, { [col]: journalTable[col][index] }), {}));
+      const lot = rows.map(item => item.Lot).filter(name => /^LOT-/.test(name)).pop();
+      assertTrue(!!lot, 'un lot est au journal : ' + rows.map(item => item.Lot).join(','));
+      const projetsNow = await window.grist.docApi.fetchTable('Projets'), asRows = projetsNow.id.map((id, index) => Object.keys(projetsNow).reduce((acc, col) => Object.assign(acc, { [col]: projetsNow[col][index] }), {}));
+      const undo = L.planUndo(rows, lot, { Projets: asRows });
+      const restore = undo.actions.find(action => action[1] === 'Projets' && action[2] === 1);
+      assertTrue(!!restore, 'annuler le lot remet le projet : ' + JSON.stringify(undo.actions).slice(0, 300));
+      assertDeepEqual(restore[3].Ligne_OPE_2, ['L', 1], 'la ligne retrouve son rang d\'avant'); assertTrue(!restore[3].Ligne_OPE || restore[3].Ligne_OPE.length <= 1, 'l\'OPE 1 retrouve son vide');
+      K().unloadPage();
+    });
+
+    it('le même bandeau est dans la vue Structure (une seule fois), avec le même bouton', async function () {
+      await openRang();
+      K().toStructureOpen();
+      assertTrue(!!rgBar(), 'le bandeau est dans Structure');
+      assertEqual(root().querySelectorAll('#cg-rgbar').length, 1);
+      assertIncludes(K().norm(rgButton().textContent), 'Remettre en ordre (1)');
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture : « ✕ OPE non remises en ordre » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
+      await openRang();
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Ligne_OPE en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /UpdateRecord/.test(action[0]) && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(rgButton());
+        await waitFor(() => /✕/.test(noticeText()), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(dataWrites(from).filter(call => call.table === 'Projets').length, 0, 'rien n\'est écrit');
+      assertIncludes(noticeText(), reason, 'la raison exacte : ' + noticeText());
+      assertIncludes(K().norm(rgButton().textContent), 'Réessayer');
+      assertDeepEqual((await projetRow(1)).Ligne_OPE_2, ['L', 1], 'le projet est intact');
+      K().unloadPage();
+    });
+
+    it('un projet dont l\'OPE 1 et l\'OPE 2 ont chacune saisi un budget différent : dit avec sa raison, jamais fusionné au hasard ; son seul bouton ouvre la fiche (le widget ne peut pas choisir), l\'autre projet se range seul', async function () {
+      await openRang({ stuck: true });
+      assertIncludes(K().norm(rgBar().textContent), 'DEUX-BUDGETS');
+      assertIncludes(K().norm(rgBar().textContent), 'chacune saisi une valeur différente'); assertIncludes(K().norm(rgBar().textContent), 'c2026 M10 Fonctionnement', 'la colonne en conflit est nommée');
+      assertTrue(!!rgBar().querySelector('.cg-act[data-cg-project="3"]'), 'zéro impasse : « Ouvrir la fiche » est là');
+      assertIncludes(K().norm(rgButton().textContent), 'Remettre en ordre (1)', 'le bouton ne range que ce qui se range');
+      assertEqual(rgButton().getAttribute('data-cg-rangs'), '1');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(rgButton());
+      await waitFor(() => /✓/.test(noticeText()), 'un message visible dit ce qui est écrit', 8000);
+      refreshOff();
+      assertEqual(dataWrites(from).filter(call => call.table === 'Projets').map(call => Number(call.id)).join(','), '1', 'seul le projet 1 est écrit');
+      const stuck = await projetRow(3);
+      assertDeepEqual(stuck.Ligne_OPE_2, ['L', 3], 'le projet bloqué n\'est pas touché'); assertEqual(stuck.c2026_M10_Fonctionnement, 5000); assertEqual(stuck.c2026_M10_Fonctionnement_2, 9000);
+      await waitFor(() => !!rgBar() && !rgBar().querySelector('button[data-cg-rangs]'), 'il ne reste que le projet à ranger à la main', 6000);
+      K().unloadPage();
+    });
+
   });
 })();

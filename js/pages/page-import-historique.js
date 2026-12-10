@@ -2868,7 +2868,7 @@
   // alors qu'un rang plus haut est rempli, ou dont l'OPE 1 n'a pas de N° OPE (« N° à venir ») alors qu'une OPE réelle est rangée plus haut (ImportRangs). Le volet est toujours là et liste CHAQUE contrôle
   // passé avec son résultat ; chaque projet trouvé porte son bouton, « Tout ranger » les règle d'un coup, en UN lot annulable.
   // Les lignes de Lignes_OPE créées par un import (journal : ajouts non annulés) ne servent qu'à choisir, entre plusieurs OPE réelles rangées plus haut, celle que l'import a créée : le repérage n'en dépend pas.
-  const createdLignes = () => new Set((state.journal || []).filter(row => row.Operation === 'ajout' && row.Table_modifiee === 'Lignes_OPE' && !row.Annule).map(row => Number(row.Ligne)));
+  const createdLignes = () => global.ImportRangs.createdBy(state.journal);
   function rangsFound() {
     if (!state.ctx || !global.ImportRangs) return { projects: [], count: 0 };
     if (state.rangsFor !== state.ctx || state.rangsJournal !== state.journal) { state.rangsFor = state.ctx; state.rangsJournal = state.journal; state.rangsFound = global.ImportRangs.analyse(state.ctx, { created: createdLignes() }); }
@@ -2889,7 +2889,8 @@
     const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
     const rows = found.projects.map(item => `<tr><td>${refProject(esc(nameOf(item)), item.id, item.name)}</td>
       <td><ul class="ih-rg-list">${item.notes.map(note => `<li>${opes(note)} <span class="ih-faint">·</span> <span>${esc(note.text)}</span> <span class="ih-faint">· ${esc(note.action)}</span>${note.change ? `<span class="ih-chg"><b>${esc(note.change.label)}</b> <s class="ih-fd-was">${esc(note.change.before)}</s> <span class="ih-fd-new">${esc(note.change.after)}</span></span>` : ''}</li>`).join('')}</ul></td>
-      <td><button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${state.writing ? ' disabled' : ''}>${label(item)}</button></td></tr>`).join('');
+      <td>${Object.keys(item.fields).length ? `<button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${state.writing ? ' disabled' : ''}>${label(item)}</button>`
+        : `<button type="button" class="btn btn-secondary ih-ref" data-ih-open-project="${item.id}" title="Le widget ne peut pas choisir quel budget garder : ouvre la fiche pour en retirer un.">Ouvrir la fiche</button>`}</td></tr>`).join('');
     const bar = `<p class="ih-rg-bar"><span class="ih-muted">Un projet range ses OPE sans trou ni doublon, l'OPE 1 d'abord.</span> <button type="button" class="btn btn-primary" data-ih-rangs-all${state.writing ? ' disabled' : ''}>Tout ranger</button></p>`;
     return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(found.count, 'projet', 'projets'),
       `${controls}${bar}<div class="ih-money"><table class="ih-table"><thead><tr><th>${L.ACRONYM_LABEL}</th><th>Ce qui est mal rangé</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`, false);
@@ -2912,6 +2913,31 @@
     CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets'); CoreGrist.invalidateTable('Lignes_OPE');
     await load();
     notifyChanged();
+  }
+
+  // « Remettre en ordre » depuis le Contrôle de gestion (Antoine, 10/12/2026, « 24h de l'innovation mars 2027 » : budget en OPE 1, ligne OPE-2026-0673 en OPE 2) : le même plan que « Tout ranger » de l'import
+  // (ImportRangs.plan), UN lot annulable, sans ouvrir ni fenêtre ni fiche. `ids` : les projets à ranger. Rend { ok, message, lot, written } ; un projet déjà en ordre n'est pas réécrit.
+  async function fixRangsNow(ids) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!state.ctx || !global.ImportRangs) return { ok: false, message: 'Les projets de Grist ne sont pas lus : réessaie dans un instant.' };
+    const plan = global.ImportRangs.plan(state.ctx, ids, { created: createdLignes() });
+    if (!plan.actionCount) return { ok: true, message: 'Rien à remettre en ordre : ces projets sont déjà à jour.', written: 0 };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute(plan, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'remise en ordre des OPE', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'remise en ordre des OPE', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Remise en ordre impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets'); CoreGrist.invalidateTable('Lignes_OPE');
+    const message = `✓ ${plural(plan.actionCount, 'projet remis en ordre', 'projets remis en ordre')} (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot, written: plan.actionCount };
   }
 
   function stripHtml() {
@@ -4332,5 +4358,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
