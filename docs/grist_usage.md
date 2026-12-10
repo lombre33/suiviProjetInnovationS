@@ -2233,3 +2233,17 @@ projet → InnovationS (on ne sait rien). Branchée dans `buildDataset` (`entry.
 **Le filtre ne change jamais un montant.** L'attribué d'une ligne OPE est celui de TOUT le N° OPE (somme des financeurs) ; l'engagé et le payé ne se répartissent pas par financeur (`financeurSplit`). Une OPE co-financée
 garde donc le même déclaré sous InnovationS et sous « Les deux » (jamais « AE > attribué » parce qu'un filtre cache l'attribué ; la pastille « plusieurs financeurs » le dit). Quand le déclaré de la ligne est 0 mais que
 l'export d'UB Invest en déclare un (`unit.exportAtt`), le détail de « AE > attribué » le dit (« 160 000 € déclarés par UB Invest , non écrits sur la ligne OPE ») au lieu de « rien n'est déclaré à UB Invest ».
+
+## Rapprochement avec UB Invest : du chiffre du site au chiffre du périmètre, ligne par ligne (10/12/2026)
+
+**Antoine 10/12 08:57** : la tuile « UB Invest · même périmètre » disait 12 262 572,87 € quand le site d'UB Invest, filtré sur InnovationS, dit 13 127 563,87 € (864 991 € d'écart, un nombre rond). Ses données ne se lisent pas depuis ici :
+le panneau (pastille « UB Invest » de la ligne Total) dit maintenant lui-même de quelles lignes l'écart est fait. **La chaîne** (`DashboardLogic.reconcileAttribue(dataset, split, state, { exportRaw })`, relue sur l'export
+AVANT le réglage des négatifs) : *Total d'UB Invest* (`ubRaw`, tous financeurs, toutes années, négatifs compris) − **①** autres financeurs = *UB Invest · financeur choisi* (`subtotal` : le chiffre que le site donne pour ce
+financeur) + **④** négatifs écartés (ceux du financeur choisi, remis dans le total) − **②** années non cochées − **③** hors des filtres de liste = *UB Invest dans ce périmètre* (la tuile). Chaque ligne se déplie en ce qui la
+compose (`details` : financeurs puis N° OPE pour ①, N° OPE pour ② et ③ avec le projet porteur, lignes négatives pour ④ ; 5 visibles puis « Voir les N autres ») ; ④ a son bouton qui agit (« Inclure les négatifs » = réglage Inclus).
+**Deux défauts trouvés en relisant** : (1) une ligne d'export SANS financeur (`item.unknown`) valait « autre financeur » côté UB Invest alors que le Dashboard la compte avec son OPE (InnovationS à défaut) : le montant sortait
+du chiffre d'UB Invest et une fausse cause « part d'un autre financeur » apparaissait ; elle suit désormais le financeur de son OPE tel que le Dashboard le lit (`entry.bailleur`). (2) Les négatifs écartés n'avaient aucune ligne : le
+« total d'UB Invest » du panneau n'était plus celui du site. Un montant négatif d'UB Invest, réglage « Inclus », est lu tel quel (le reste non daté ne descend sous 0 que pour un total négatif) et sa cause « Dans UB Invest, pas dans Grist » est
+chiffrée. **OPE partagée** : la règle du 08/12 (la PART du projet, jamais le total de l'OPE) vaut pour une comparaison projet par projet (vue Structure). Le rapprochement compare des OPE des deux côtés : la ligne OPE (total, portée par un
+seul projet) et la somme des lignes d'UB Invest de cette OPE (la part de chaque projet, additionnées) ; sous un filtre qui écarte le projet porteur, l'OPE sort ENTIÈRE des deux côtés (③). Tests : `tests/suite-dashboard-rapprochement.js`
+(deux describes en fin de fichier, 7 tests, vérifiés par 4 mutations).

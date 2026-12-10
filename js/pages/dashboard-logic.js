@@ -215,7 +215,8 @@
       if (!key) return;
       const name = text(line.Financeur) || NO_FINANCEUR;
       const group = byOpe.get(key) || new Map();
-      const item = group.get(fold(name)) || { name, inn: !!text(line.Financeur) && bailleurClass(name) === 'inn', att: 0, years: {} };
+      // `unknown` : la ligne ne dit pas qui finance (ce n'est pas « un autre financeur ») ; `code` : le N° OPE tel qu'il est écrit, pour les listes du rapprochement.
+      const item = group.get(fold(name)) || { name, code: text(line.N_OPE), unknown: !text(line.Financeur), inn: !!text(line.Financeur) && bailleurClass(name) === 'inn', att: 0, years: {} };
       item.att += num(line.Montant_attribue);
       OPE_YEARS.forEach(year => { item.years[year] = (item.years[year] || 0) + num(line[`Attribue_${year}`]); });
       group.set(fold(name), item);
@@ -635,14 +636,26 @@
   //   outside.autres  ① : lignes d'un autre financeur que celui choisi (toutes années) ;
   //   outside.annees  ② : années non cochées des lignes du financeur choisi (négatif seulement si une ligne d'UB Invest se contredit : années au-dessus de son total) ;
   //   outside.liste   ③ : OPE hors des filtres de liste (portées par un projet que programme / statut / recherche écartent, ou sans projet quand un filtre de liste est actif) ;
-  // et toujours : ubExport − ① − ② − ③ = ub (UB Invest dans le périmètre). Quand l'export n'est pas chargé : null.
+  //   outside.negatifs ④ : montants négatifs du financeur choisi, « écartés » ou « à part » (réglage Montants négatifs), absents de tous les totaux du widget alors qu'UB Invest les compte (+ : ils sont remis dans le total).
+  // et toujours : ubRaw − ① = subtotal (UB Invest pour le financeur choisi, toutes années : le chiffre que le site d'UB Invest donne), et subtotal + ④ − ② − ③ = ub (UB Invest dans le périmètre). ubRaw = le total d'UB Invest,
+  // négatifs compris ; sans `opts.exportRaw` (les lignes de l'export AVANT lecture des négatifs), ④ vaut 0 et ubRaw = ubExport. `details` : de quelles lignes chaque « hors filtres » est fait (financeurs puis OPE pour ①,
+  // OPE pour ② et ③, lignes négatives pour ④). Quand l'export n'est pas chargé : null.
   // dataset : buildDataset ; split : financeurSplit(lignes d'export) ; state : l'état du Dashboard. Résultat : { perimeter, scope: { years, listFiltered }, dashboard, ub, ubAll, ubExport, outside, gap, total, exact, causes: [{ kind, amount, items: [{ code, key, projects: [{ id, label }], shares: [{ id, lab
   const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul'];
-  function reconcileAttribue(dataset, split, rawState) {
+  function reconcileAttribue(dataset, split, rawState, opts) {
     if (!(split instanceof Map) || !split.size || !dataset || !Array.isArray(dataset.projects)) return null;
     const scope = scopeOf(dataset, rawState);
     const { selYears, includeInn, includeIdx, counted, passes, listFiltered } = scope;
-    const inPerimeter = item => financeurScope({ innovations: includeInn, idex: includeIdx }).keeps(item.inn ? 'inn' : 'idx');
+    const keeps = financeurScope({ innovations: includeInn, idex: includeIdx }).keeps;
+    // Une ligne d'export qui ne dit pas qui finance n'est pas « un autre financeur » : elle suit l'OPE, classée comme le Dashboard la classe (`entry.bailleur`, InnovationS à défaut), sinon un montant compté
+    // par le Dashboard sortait du chiffre d'UB Invest sans que rien ne le dise. Un financeur écrit dans la ligne reste celui de la ligne (OPE co-financée : la part de chacun).
+    const classOfKey = new Map(), ligneOfKey = new Map();
+    dataset.projects.forEach(project => project.opes.forEach(entry => entry.lines.forEach(line => {
+      if (!line.key) return;
+      if (!classOfKey.has(line.key)) classOfKey.set(line.key, bailleurClass(entry.bailleur));
+      if (!ligneOfKey.has(line.key)) ligneOfKey.set(line.key, line.id);
+    })));
+    const inPerimeter = (item, key) => keeps(item.unknown ? (classOfKey.get(key) || 'inn') : (item.inn ? 'inn' : 'idx'));
     const round = value => Math.round(value * 100) / 100;
     // « Sans année » : quand la puce n'est pas proposée (aucun projet n'a de montant sans année), ce reste d'UB Invest ne peut être décoché par personne : il reste dans le périmètre.
     const datedSel = selYears.filter(year => year !== NO_YEAR), noYearSel = selYears.includes(NO_YEAR) || !scope.availableYears.includes(NO_YEAR);
@@ -650,15 +663,26 @@
     const lineRest = line => Math.max(0, line.attAE - YEARS.reduce((sum, year) => sum + (line.attYears[year] || 0), 0));
     const lineScoped = line => datedSel.reduce((sum, year) => sum + (line.attYears[year] || 0), 0) + (noYearSel ? lineRest(line) : 0);
     // Ce que l'export d'UB Invest dit d'un financeur sur une OPE, dans les mêmes années (il ne date que 2022 à 2026 ; le reste de son total est « Sans année »).
-    const ubScoped = item => datedSel.filter(year => OPE_YEARS.includes(year)).reduce((sum, year) => sum + (item.years[year] || 0), 0)
-      + (noYearSel ? Math.max(0, item.att - OPE_YEARS.reduce((sum, year) => sum + (item.years[year] || 0), 0)) : 0);
+    // Le reste non daté ne descend sous 0 que pour un montant NÉGATIF d'UB Invest (réglage « Inclus » des négatifs : il doit compter comme sur le site) ; un reste négatif parce que les années dépassent le total d'une ligne
+    // positive est une incohérence d'UB Invest, dite par la cause « années au-dessus du total », jamais retranchée ici.
+    const ubScoped = item => {
+      const rest = item.att - OPE_YEARS.reduce((sum, year) => sum + (item.years[year] || 0), 0);
+      return datedSel.filter(year => OPE_YEARS.includes(year)).reduce((sum, year) => sum + (item.years[year] || 0), 0) + (noYearSel ? (item.att < 0 ? rest : Math.max(0, rest)) : 0);
+    };
     // Ce que Grist compte, par N° OPE normalisé ('' : un montant saisi sans N° OPE). Une ligne OPE n'est comptée que par le projet qui la porte (`ownLines`).
     // `outsideKeys` : les N° OPE que des projets écartés par les filtres de LISTE porteraient (même financeur) ; ils sortent du périmètre.
-    const byKey = new Map(), outsideKeys = new Set();
+    const byKey = new Map(), outsideKeys = new Set(), outsideProjects = new Map();
     const slot = (key, code) => { const item = byKey.get(key) || { key, code, ope: 0, typed: 0, projects: [], shares: new Map(), ligneId: 0 }; if (!item.code && code) item.code = code; byKey.set(key, item); return item; };
     const parts = [];
     dataset.projects.forEach(project => project.opes.filter(counted).forEach(entry => {
-      if (!passes(project)) { (entry.attSource === 'ope' ? (entry.ownLines || []).map(line => line.key) : [(entry.lines.find(line => line.key) || {}).key || '']).forEach(key => { if (key) outsideKeys.add(key); }); return; }
+      if (!passes(project)) {
+        (entry.attSource === 'ope' ? (entry.ownLines || []).map(line => line.key) : [(entry.lines.find(line => line.key) || {}).key || '']).forEach(key => {
+          if (!key) return;
+          outsideKeys.add(key);
+          const names = outsideProjects.get(key) || []; if (!names.includes(project.acronyme)) names.push(project.acronyme); outsideProjects.set(key, names);
+        });
+        return;
+      }
       const addProject = item => { if (!item.projects.some(own => own.id === project.id)) item.projects.push({ id: project.id, label: project.acronyme }); };
       if (entry.attSource === 'ope') {
         (entry.ownLines || []).forEach(line => {
@@ -680,7 +704,7 @@
         if (typedHere) { const share = item.shares.get(project.id) || { id: project.id, label: project.acronyme, amount: 0 }; share.amount += typedHere; item.shares.set(project.id, share); }
       }
     }));
-    const ubOf = key => { const group = split.get(key) || []; return { all: group.reduce((sum, item) => sum + ubScoped(item), 0), mine: group.filter(inPerimeter).reduce((sum, item) => sum + ubScoped(item), 0), known: split.has(key) }; };
+    const ubOf = key => { const group = split.get(key) || []; return { all: group.reduce((sum, item) => sum + ubScoped(item), 0), mine: group.filter(item => inPerimeter(item, key)).reduce((sum, item) => sum + ubScoped(item), 0), known: split.has(key) }; };
     const push = (item, kind, amount, grist, ub) => {
       if (Math.abs(amount) <= 0.5) return;
       // `shares` : pour un montant saisi, la part de chaque projet (du plus gros au plus petit) ; vide pour les autres causes (un montant d'OPE n'est pas découpé par projet).
@@ -697,20 +721,43 @@
       } else if (item.typed) push(item, 'saisi', item.typed - (ub.known ? ub.mine : 0), item.typed, ub.known ? ub.mine : 0);
     });
     // Ce qu'UB Invest a et que le Dashboard ne lit sur aucun projet : une cause... sauf quand un filtre de liste est actif (une OPE sans projet n'a ni programme, ni statut, ni nom : elle sort du périmètre).
-    let ubTotal = 0, ubAll = 0, ubExport = 0, autres = 0, annees = 0, liste = 0, listeN = 0;
+    let ubTotal = 0, ubAll = 0, ubExport = 0, ubRaw = 0, autres = 0, inRaw = 0, inScrub = 0, annees = 0, liste = 0, listeN = 0;
+    // Le détail de chaque ligne « hors filtres » (Antoine, 10/12/2026 : « je n'ai pas les mêmes chiffres que sur UB Invest, quelles lignes expliquent l'écart ? ») : les financeurs, puis les OPE, qui la composent.
+    const dAutres = new Map(), dAnnees = new Map(), dListe = new Map();
+    const addTo = (map, id, base, amount) => { const row = map.get(id) || Object.assign({ amount: 0 }, base); row.amount += amount; map.set(id, row); return row; };
+    // Le total d'UB Invest et la part des autres financeurs se lisent sur l'export TEL QU'UB INVEST LE DONNE (négatifs compris : `opts.exportRaw`), pour que le chiffre « UB Invest · financeur choisi » soit celui que
+    // le site d'UB Invest affiche. Les négatifs « écartés » ou « à part » n'entrent dans aucun total du widget : leur montant est une ligne à part (④), jamais un écart muet.
+    const rawSplit = opts && Array.isArray(opts.exportRaw) ? financeurSplit(opts.exportRaw) : split;
+    rawSplit.forEach((group, key) => group.forEach(item => {
+      ubRaw += item.att;
+      if (inPerimeter(item, key)) { inRaw += item.att; return; }
+      autres += item.att;
+      const fin = addTo(dAutres, fold(item.name), { name: item.name, opes: new Map() }, item.att);
+      addTo(fin.opes, key, { key, code: item.code, ligneId: ligneOfKey.get(key) || 0 }, item.att);
+    }));
     split.forEach((group, key) => {
       group.forEach(item => {
         ubExport += item.att;
-        if (!inPerimeter(item)) { autres += item.att; return; }
-        annees += item.att - ubScoped(item);
+        if (!inPerimeter(item, key)) return;
+        inScrub += item.att;
+        const over = item.att - ubScoped(item);
+        annees += over;
+        if (Math.abs(over) > 0.005) addTo(dAnnees, key, { key, code: item.code, ligneId: ligneOfKey.get(key) || 0 }, over);
       });
       const ub = ubOf(key);
       ubAll += ub.all;
       if (byKey.has(key)) { ubTotal += ub.mine; return; }
-      if (outsideKeys.has(key) || listFiltered) { if (Math.abs(ub.mine) > 0.005) { liste += ub.mine; listeN += 1; } return; }
+      if (outsideKeys.has(key) || listFiltered) {
+        if (Math.abs(ub.mine) > 0.005) { liste += ub.mine; listeN += 1; addTo(dListe, key, { key, code: group[0].code, ligneId: ligneOfKey.get(key) || 0, projects: (outsideProjects.get(key) || []).slice() }, ub.mine); }
+        return;
+      }
       ubTotal += ub.mine;
-      if (ub.mine > 0.5) parts.push({ kind: 'export-seul', key, code: key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });
+      if (Math.abs(ub.mine) > 0.5) parts.push({ kind: 'export-seul', key, code: key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
     });
+    // ④ Les montants négatifs du financeur choisi, remis dans le total (le widget les lit comme 0) ; la liste dit lesquels.
+    const negatifs = Math.abs(inScrub - inRaw) > 0.005 ? inScrub - inRaw : 0;
+    const negatives = opts && Array.isArray(opts.exportRaw) ? opts.exportRaw.filter(line => opeKey(line.N_OPE) && num(line.Montant_attribue) < 0 && inPerimeter({ unknown: !text(line.Financeur), inn: !!text(line.Financeur) && bailleurClass(line.Financeur) === 'inn' }, opeKey(line.N_OPE)))
+      .map(line => ({ key: opeKey(line.N_OPE), code: text(line.N_OPE), name: text(line.Financeur) || NO_FINANCEUR, amount: round(num(line.Montant_attribue)), ligneId: ligneOfKey.get(opeKey(line.N_OPE)) || 0 })) : [];
     let dashboard = 0;
     byKey.forEach(item => { dashboard += item.ope + item.typed; });
     parts.filter(part => part.kind === 'annees').forEach(part => { dashboard += part.amount; });
@@ -719,14 +766,20 @@
       return { kind, amount: round(items.reduce((sum, part) => sum + part.amount, 0)), items: items.map(part => Object.assign({}, part, { amount: round(part.amount), grist: round(part.grist), ub: round(part.ub) })) };
     }).filter(cause => cause.items.length);
     const gap = round(dashboard - ubTotal), total = round(causes.reduce((sum, cause) => sum + cause.amount, 0));
+    const rank = (a, b) => Math.abs(b.amount) - Math.abs(a.amount) || String(a.code).localeCompare(String(b.code), 'fr');
+    const listOf = map => Array.from(map.values()).map(row => Object.assign({}, row, { amount: round(row.amount) })).filter(row => Math.abs(row.amount) > 0.005).sort(rank);
+    const details = {
+      autres: Array.from(dAutres.values()).map(fin => ({ name: fin.name, amount: round(fin.amount), opes: listOf(fin.opes) })).filter(fin => Math.abs(fin.amount) > 0.005).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'fr')),
+      annees: listOf(dAnnees), liste: listOf(dListe), negatifs: negatives.sort((a, b) => a.amount - b.amount || String(a.code).localeCompare(String(b.code), 'fr'))
+    };
     return {
-      perimeter: includeIdx ? (includeInn ? 'both' : 'idex') : 'inn', scope: { years: selYears.slice(), listFiltered }, dashboard: round(dashboard), ub: round(ubTotal), ubAll: round(ubAll), ubExport: round(ubExport),
-      outside: { autres: round(autres), annees: round(annees), liste: round(liste), listeN }, gap, total, exact: Math.abs(gap - total) <= 0.5, causes
+      perimeter: includeIdx ? (includeInn ? 'both' : 'idex') : 'inn', scope: { years: selYears.slice(), listFiltered }, dashboard: round(dashboard), ub: round(ubTotal), ubAll: round(ubAll), ubExport: round(ubExport), ubRaw: round(ubRaw), subtotal: round(inRaw),
+      outside: { autres: round(autres), annees: round(annees), liste: round(liste), listeN, negatifs: round(negatifs) }, details, gap, total, exact: Math.abs(gap - total) <= 0.5, causes
     };
   }
 
   // Ce que le rapprochement lit de l'export (Antoine, 08/12/2026 : « aucun des deux chiffres ne match avec UB Invest, où j'ai 13 127 563,87 € ») : la DATE de l'envoi, combien de lignes reçues sont comptées et POURQUOI les
-  // autres ne le sont pas (jamais une ligne perdue en silence), et le total de TOUS les financeurs (c'est celui qu'affiche UB Invest ; le rapprochement ne compte que le financeur choisi).
+  // autres ne le sont pas (jamais une ligne perdue en silence), et le total de TOUS les financeurs, négatifs lus selon le réglage (le panneau écrit le total d'UB Invest négatifs compris, et ses négatifs écartés sur sa ligne ④ ; le rapprochement ne compte que le financeur choisi).
   // Invariant : lignes comptées + lignes non comptées = lignes reçues. Renvoie null sans export.
   //   { total, read, date (secondes, 0 si inconnue), amount (tous financeurs), skipped: [{ why: 'lot' | 'retire' | 'sans-numero' | 'ancienne', label, n }] }
   function exportReading(rows, lots) {
