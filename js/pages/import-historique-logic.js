@@ -252,6 +252,11 @@
   const FR_NUMBER = new Intl.NumberFormat('fr-FR'); // un seul formateur : toLocaleString('fr-FR') en recrée un à chaque appel (≈ 4 µs × des milliers de cellules à l'ouverture de l'import)
   const toNumber = value => { if (value == null || value === '') return null; const n = Number(value); return Number.isFinite(n) ? n : null; };
   // Mémorisée : la même chaîne (nom de projet, de programme…) est normalisée des milliers de fois pendant la comparaison avec Grist (pure, donc sans risque).
+  // Le nom d'UB Invest peut-il prendre la place du titre complet de Grist ? Jamais quand il est plus COURT et sans rapport avec lui (cas SPARK du 10/12/2026 : « Clinical diagnostic tool » ne devient pas « Advancing Ebselen ») ;
+  // un nom plus long, ou une variante du même titre choisie à la main, reste possible. Règle commune de la case (brouillon, fenêtre de choix, plan d'écriture).
+  function titleReplaceable(title, name) {
+    return !(normalize(name).length < normalize(title).length && diceNames(normalize(name), normalize(title)) < MIN_SIMILARITY);
+  }
   const normalizeCache = new Map();
   const normalize = value => {
     const raw = text(value);
@@ -560,7 +565,7 @@
   const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
   // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
   const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur, grandsProgrammes, seances, instanceTypes, withInstance }) {
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur, withShare, projectColumns, grandsProgrammes, seances, instanceTypes, withInstance }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -603,11 +608,13 @@
     const programmeLabels = new Map(programmeList.map(item => [item.id, item.label]));
     projects.forEach(item => { const ref = projectById.get(item.id).Programme; item.programme = !isEmptyRef(ref) && !Array.isArray(ref) ? (programmeLabels.get(Number(ref)) || '') : ''; });
     return {
-      withAmounts: !!withAmounts, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
+      withAmounts: !!withAmounts, withShare: !!withShare, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
       typeChoices: typeChoices && typeChoices.length ? typeChoices : DEFAULT_TYPE_CHOICES, // valeurs du Choice Projets.Type_projet (celles de Grist ; à défaut, les valeurs connues)
       isFormula: isFormula || (() => false), hasColumn: hasColumn || (() => true),
+      // Les colonnes de Projets que Grist connaît (« sans masse ») : le schéma quand il est lisible, sinon celles de la table lue ; `null` = inconnu (alors `hasColumn` répond).
+      projectColumns: typeof projectColumns === 'function' ? projectColumns : () => null,
       canRename: !isFormula || !isFormula('Programmes', 'Programme'), // le libellé d'un programme peut être réécrit tant que sa colonne n'est pas une formule
       instance: buildInstanceContext({ seances, instanceTypes, withInstance, hasColumn })
     };
@@ -966,6 +973,31 @@
     return ranks;
   }
 
+  // La part du projet dans une OPE, posée « sans masse » dans sa fiche (Antoine, 10/12/2026 : « la part de chaque projet est forcément dispo sur UB Invest puisque les attributions se font par projet » ; « une colonne
+  // "sans masse" plutôt que de deviner »). Elle vient des lignes de CE dossier pour cette OPE (jamais du total de l'OPE : une OPE partagée donne à chaque projet sa part), année par année (« Attribué AAAA »), le reste non
+  // réparti sur l'année du N° OPE ; les trois masses saisies dans la fiche ne sont JAMAIS touchées (CoreOpes.planNoMass : seul le reste va « sans masse »). Rend toujours un objet : `on` (la ligne en parle), `write` (une case change),
+  // `why` (la raison quand rien ne s'écrit : une case de rang qui porte plusieurs OPE ne se découpe pas, colonne calculée, aucun montant…), `cells` { column, year, value, before, create }, `wanted`, `unsplit`.
+  const SHARE_YEARS = YEAR_COLUMNS.map(id => Number(id.slice(-4)));
+  function buildShare(ctx, ope, rank, project, alone) {
+    const none = why => ({ on: false, write: false, why, rank, cells: [], wanted: {}, unsplit: null, total: 0 });
+    if (!ctx.withShare || !ctx.withAmounts || !global.CoreOpes) return none('');
+    if (!ope.ope) return none('Aucun N° OPE : rien à poser dans la fiche.');
+    const rows = ope.lines || [];
+    const years = {};
+    SHARE_YEARS.forEach(year => { years[year] = rows.reduce((total, line) => total + (toNumber(line[`Attribue_${year}`]) || 0), 0); });
+    const totals = rows.map(line => toNumber(line.Montant_attribue)).filter(value => value != null);
+    const total = totals.length ? totals.reduce((a, b) => a + b, 0) : null;
+    if (total === null && !Object.keys(years).some(year => years[year] !== 0)) return none('UB Invest ne donne aucun montant attribué à ce projet pour cette OPE.');
+    if (!alone) return Object.assign(none(`la case de l'OPE ${rank} porte plusieurs OPE : le montant ne se découpe pas`), { on: true });
+    const spread = global.CoreOpes.spreadShare({ total, years, code: ope.ope }, { tolerance: 0.5 });
+    if (spread.error) return Object.assign(none(spread.error), { on: true });
+    const planned = global.CoreOpes.planNoMass(project || null, rank, spread.wanted, { has: col => { const known = ctx.projectColumns(); return known ? known.has(col) : ctx.hasColumn('Projets', col); }, isFormula: col => ctx.isFormula('Projets', col) });
+    if (planned.why) return Object.assign(none(planned.why), { on: true, wanted: spread.wanted, unsplit: spread.unsplit, total: spread.total });
+    return { on: true, write: planned.cells.length > 0, why: '', rank, cells: planned.cells, typed: planned.typed, wanted: spread.wanted, unsplit: spread.unsplit, total: spread.total };
+  }
+  const SHARE_COLUMN = /^c\d{4}_M00_Sans_masse(?:_[2-4])?$/;
+  const isShareColumn = col => SHARE_COLUMN.test(String(col));
+
   function buildRow(entry, match, decisionRaw, edits, ctx, nowSeconds) {
     const decision = effectiveDecision(match, decisionRaw);
     const target = decision.action === 'link' ? ctx.projectById.get(decision.projectId) || null : null;
@@ -1015,7 +1047,13 @@
     // des pesticides… » dans Grist, « Assurance verte » dans UB Invest » : « c'est une alerte qui n'a pas de sens : si le nom UB Invest et l'acronyme de Grist correspondent, pas d'alerte sur le nom du tout »).
     // UB Invest ne donne qu'UN nom par projet, sans dire si c'est un acronyme ou un titre : égal à l'acronyme de Grist (ou à celui qu'on vient de choisir), ou à un nom retenu (`Noms_UB_Invest`), c'est le même nom.
     const ownNames = shownProject ? [normalize(shownProject.Acronyme)].concat(aliasFields(shownProject).aliasN, edits.has(key + '|acr') ? [normalize(edits.get(key + '|acr'))] : []).filter(Boolean) : [];
-    cell('name', entry.name, null, (a, b) => sameText(a, b) || (!edits.has(key + '|name') && ownNames.includes(normalize(b))));
+    // 10/12/2026 (Antoine, devant « Titre complet : Clinical diagnostic tool → Advancing Ebselen » dans la fenêtre « Écrire ») : le nom d'UB Invest ne REMPLACE jamais le titre complet d'un projet de Grist par un nom plus COURT
+    // (règle du contrôle de gestion, `titleGap.shorter`). Un choix « prendre le nom d'UB Invest » resté au brouillon (posé avant cette règle) est écarté : la case revient à ce que dit Grist. Un titre VIDE se complète toujours,
+    // et un nom plus long, choisi à la main, s'écrit.
+    const keepsTitle = !isNewHere && !!shownProject && text(shownProject.Projet) !== '' && edits.has(key + '|name') && !sameText(edits.get(key + '|name'), shownProject.Projet)
+      && !titleReplaceable(shownProject.Projet, edits.get(key + '|name'));
+    const nameEdits = keepsTitle ? new Map(Array.from(edits).filter(([id]) => id !== key + '|name')) : undefined;
+    cell('name', entry.name, null, (a, b) => sameText(a, b) || (!(nameEdits || edits).has(key + '|name') && ownNames.includes(normalize(b))), nameEdits);
     row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
@@ -1152,7 +1190,7 @@
       if (adopt && state === 'same') state = 'fill'; // la ligne du projet sans N° OPE reçoit celui de l'export
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, adopt, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, share: buildShare(ctx, ope, rank, shownProject, !gristLines.some(item => item.rank === rank && item.id !== existingId)), shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, adopt, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -1189,8 +1227,11 @@
     else {
       const changed = Object.keys(row.cells).some(k => row.cells[k].state === 'fill') || row.lines.some(line => line.isNew || line.needsLink || line.state === 'fill' || line.comment.write) || row.type.write || row.projectComment.write;
       const attaches = !!(row.rattach && row.rattach.pending);
+      // La part du projet (« sans masse ») change dans Grist : c'est une modification du projet, visible dans « À voir » et « Modifications » (jamais cachée parmi les « Inchangés »).
+      const shares = row.lines.some(line => line.share && line.share.write);
       row.structOnly = attaches && !changed; // seuls des rattachements changent : la pastille dit « Rattachement »
-      row.state = changed || attaches ? 'mod' : 'same';
+      row.shareOnly = shares && !changed && !attaches; // seul le budget du projet change : la pastille dit « Budget »
+      row.state = changed || attaches || shares ? 'mod' : 'same';
     }
     if (!skip) {
       // 01/12/2026 (Antoine : « un projet ayant une colonne en orange est dans « Modifications » au lieu d'être dans « À régler » : si orange quelque part → à régler ») : un écart (orange : Grist rempli
@@ -1583,7 +1624,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || isShareColumn(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
   // Dates de fin (07/12/2026, Antoine) : l'import ne touche QUE la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, lue dans UB Invest). `Date_de_fin_Projet` (fin opérationnelle) ne compte pas, et
   // `Date_limite_financement` est saisie dans la fiche projet (elle diffère de la fin de l'OPE, notamment en cas de renouvellement) : aucune des deux n'est écrite, jamais, quoi qu'on choisisse.
   const NEVER_WRITTEN = { Projets: ['Date_debut_Projet', 'Date_de_fin_Projet', 'Date_limite_financement'] };
@@ -1673,13 +1714,16 @@
     const noteUnknown = name => { if (!bailleursInconnus.some(item => normalize(item) === normalize(name))) bailleursInconnus.push(name); };
     const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
+    const neededShare = new Map(); // colonnes « sans masse » de Projets que ce plan écrit et qui n'existent pas encore : { colonne -> { rank, year } }, créées avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const moves = []; // { ownerId, ligneId } : OPE prises à un autre projet
+    // Les cases « sans masse » d'une ligne du tableau (la part de chaque OPE du projet), prêtes à écrire dans Projets : { column, year, rank, value, before, create }.
+    const sharesOf = row => row.lines.filter(line => line.share && line.share.write).flatMap(line => line.share.cells.map(cell => Object.assign({ rank: line.share.rank }, cell)));
     // Grands programmes à AJOUTER (choix « Ajouter MESRI », 07/12/2026) : seuls ceux qu'une ligne OPE écrite par ce plan cite sont créés (phase 0, avant les lignes) ; les lignes les citent par { tmp }.
     const usedGrands = new Map(); // tmp -> grand programme à créer
     const grandRef = id => (id > 0 ? id : { tmp: ctx.grands.byId.get(id).tmp });
     const useGrands = value => { if (Array.isArray(value)) value.forEach(item => { if (item && typeof item === 'object' && item.tmp && !usedGrands.has(item.tmp)) usedGrands.set(item.tmp, Array.from(ctx.grands.byId.values()).find(g => g.tmp === item.tmp)); }); };
-    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
+    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, partsEcrites: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     const scope = table.scope || null; // plan d'un seul dossier : ni renommage de programme, ni correspondance, ni rattachement d'autres dossiers
     (scope ? [] : (table.renames || [])).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
@@ -1795,6 +1839,7 @@
         if (c.stat.v && c.stat.willAdd && !neededChoices.includes(c.stat.v)) neededChoices.push(c.stat.v);
         const texts = ctx.withTexts ? textFields(row) : null;
         if (texts) { Object.assign(fields, texts); counts.textesEcrits++; neededTexts = true; }
+        sharesOf(row).forEach(cell => { fields[cell.column] = cell.value; if (cell.create) neededShare.set(cell.column, { rank: cell.rank, year: cell.year }); });
         if (row.type.write) fields.Type_projet = row.type.edit;
         if (row.parentId) fields[PARENT_COLUMN] = row.parentId;
         row.lines.forEach(line => { if (line.comment.write) { fields[line.comment.column] = line.comment.final; neededRank = Math.max(neededRank, line.rank); } });
@@ -1803,6 +1848,7 @@
         // Valeur par défaut de la colonne : créerait une ligne Notifications pour chaque projet importé. 0 = aucune.
         fields.remplissage_automatique_Notifications = 0;
         phase2.push({ table: 'Projets', kind: 'add', tmp: 'projet:' + entry.key, fields: writable(ctx, 'Projets', fields), label: entry.name, entry: entry.key });
+        if (sharesOf(row).length) counts.partsEcrites++;
         counts.projetsCrees++; changed = true;
       } else {
         const project = row.target, fields = {}, before = {};
@@ -1827,6 +1873,8 @@
         toAddByColumn.forEach((toAdd, column) => put(column, ['L', ...refListIds(project[column]), ...toAdd], project[column] == null ? ['L'] : project[column]));
         const texts = ctx.withTexts ? textFields(row) : null;
         if (texts) Object.keys(texts).forEach(col => put(col, texts[col], project[col] == null ? '' : project[col]));
+        const shareCells = sharesOf(row);
+        shareCells.forEach(cell => put(cell.column, cell.value, cell.before));
         const safe = writable(ctx, 'Projets', fields);
         lost = Object.keys(fields).filter(col => !(col in safe));
         row.lostCols = lost.slice(); // colonnes que ce dossier voulait écrire et que Grist n'accepte pas (formule ou absente) : le contrôle de gestion le dit au lieu de poser un choix qui ne s'écrira jamais
@@ -1835,8 +1883,9 @@
           phase2.push({ table: 'Projets', kind: 'update', id: project.id, fields: safe, before, label: ctx.projects.find(p => p.id === project.id).label, entry: entry.key });
           // Un projet dont seule la description ou le commentaire change n'est pas « complété » : il a son propre compteur.
           // (point 17) ni l'instance rattachée (compteur et tableau « Instances rattachées »), ni les textes : « complété » = nom, acronyme, programme, statut, type, commentaires, OPE rangées.
-          if (Object.keys(safe).some(col => !TEXT_IDS.has(col) && col !== SEANCE_COLUMN)) counts.projetsLies++;
+          if (Object.keys(safe).some(col => !TEXT_IDS.has(col) && col !== SEANCE_COLUMN && !isShareColumn(col))) counts.projetsLies++;
           if (texts) { counts.textesEcrits++; neededTexts = true; }
+          if (shareCells.some(cell => cell.column in safe)) { counts.partsEcrites++; shareCells.forEach(cell => { if (cell.create && cell.column in safe) neededShare.set(cell.column, { rank: cell.rank, year: cell.year }); }); }
           changed = true;
         }
       }
@@ -1884,7 +1933,7 @@
     });
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
     if (!scope && table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
-    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
+    return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededShare: Array.from(neededShare, ([column, at]) => ({ column, rank: at.rank, year: at.year })), neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -2261,6 +2310,7 @@
         if (PROJECT_FIELD_LABEL[col]) return PROJECT_FIELD_LABEL[col];
         if (slotRanks().some(rank => slotColumn(rank) === col)) return 'lignes OPE rangées';
         if (slotRanks().some(rank => opeCommentColumn(rank) === col)) return 'commentaire de ligne OPE';
+        if (isShareColumn(col)) return 'budget du projet (sans masse)';
         return col.replace(/_/g, ' ');
       });
       return labels.length ? labels : ['projet'];
@@ -2337,7 +2387,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, LINK_COLUMN, linkColumnDef, linksOf, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    defaultAcronyme, legacyAcronyme, isCutAcronyme, titleReplaceable, ALIAS_COLUMN, LINK_COLUMN, linkColumnDef, linksOf, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, rankRemoval, planRemoveOpes, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

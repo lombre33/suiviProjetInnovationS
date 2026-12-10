@@ -706,7 +706,7 @@
     refs._opes = [];
     const finSummary = document.createElement('div');
     finSummary.className = 'cp-fin-summary';
-    finSummary.innerHTML = '<span class="cp-fin-summary-label">Prévisionnel 2026–2029<span class="cp-fin-summary-count" data-ope-count></span></span><span class="cp-fin-summary-value" data-fin-summary>0 €</span>';
+    finSummary.innerHTML = '<span class="cp-fin-summary-label">Prévisionnel <span data-fin-range>2026–2029</span><span class="cp-fin-summary-count" data-ope-count></span></span><span class="cp-fin-summary-value" data-fin-summary>0 €</span>';
     panels.budget.appendChild(finSummary);
 
     const opesWrap = document.createElement('div');
@@ -851,35 +851,56 @@
       grid.appendChild(commentWrap);
       card.comment = commentWrap.querySelector('textarea');
 
-      // Répartition 2026-2029 × Fonctionnement / Investissement / Personnel
-      const natures = global.CoreOpes.NATURES, years = global.CoreOpes.YEARS;
+      // Répartition 2026-2029 × Fonctionnement / Investissement / Personnel. S'y ajoutent, seulement quand ils portent un montant dans la fiche, la ligne « Sans masse » (la part d'UB Invest pas encore répartie par
+      // masse, Antoine 10/12/2026 : « uniquement quand la colonne est non vide ») et les années d'avant 2026 ou d'après 2029 ; `card.shape` = { years, noMass }, relue de la fiche à l'ouverture (`card.setShape`).
       const tableWrap = document.createElement('div');
       tableWrap.className = 'cp-fin-wrap';
       const table = document.createElement('table');
       table.className = 'cp-fin';
-      table.innerHTML = `<thead><tr><th>Répartition</th>${years.map(y => `<th>${y}</th>`).join('')}<th>Total</th></tr></thead><tbody>` +
-        natures.map(n => {
-          const head = rank === 1
-            ? `<th><input value="${esc(DEFAULT_DETAIL_LABELS[n.key])}" aria-label="Intitulé ${esc(n.label)}"></th>`
-            : `<th scope="row">${esc(n.label)}</th>`;
-          return `<tr data-nature="${n.key}"${rank === 1 ? ` data-detail="${n.detail}"` : ''}>${head}${years.map(() => '<td></td>').join('')}<td class="cp-row-total" data-row-total="${n.detail}">0</td></tr>`;
-        }).join('') +
-        `</tbody><tfoot><tr><th>Total OPE ${rank}</th>${years.map(y => `<td data-total="${y}">0</td>`).join('')}<td data-grand-total>0</td></tr></tfoot>`;
-      table.querySelectorAll('tbody tr').forEach((tr, i) => {
-        years.forEach((year, yi) => {
-          const inp = document.createElement('input');
-          inp.type = 'text';
-          inp.inputMode = 'decimal';
-          inp.autocomplete = 'off';
-          inp.value = '0';
-          inp.dataset.fin = global.CoreOpes.amountColumn(rank, year, natures[i]);
-          inp.dataset.nature = natures[i].key;
-          inp.dataset.year = String(year);
-          inp.setAttribute('aria-label', `${natures[i].label} ${year}, OPE ${rank}`);
-          inp.oninput = () => { sanitizeNumericInput(inp); syncConventionAmounts(m); updateFinancialTotals(table); checkConvention7030(m); };
-          tr.children[yi + 1].appendChild(inp);
+      card.shape = { years: global.CoreOpes.YEARS.slice(), noMass: false };
+      const renderGrid = () => {
+        const natures = global.CoreOpes.NATURES.concat(card.shape.noMass ? [global.CoreOpes.NO_MASS] : []), years = card.shape.years;
+        // Ce que la personne a saisi (montants, intitulés des lignes de l'OPE 1) survit au redessin du tableau.
+        const kept = {}, labels = {};
+        table.querySelectorAll('[data-fin]').forEach(i => { kept[i.dataset.fin] = i.value; });
+        table.querySelectorAll('tbody tr[data-detail] th input').forEach(i => { labels[i.closest('tr').dataset.detail] = i.value; });
+        table.innerHTML = `<thead><tr><th>Répartition</th>${years.map(y => `<th>${y}</th>`).join('')}<th>Total</th></tr></thead><tbody>` +
+          natures.map(n => {
+            const head = n.key === 'S'
+              ? '<th scope="row"><span data-no-mass-label>Sans masse</span></th>'
+              : (rank === 1
+                ? `<th><input value="${esc(labels[n.detail] != null ? labels[n.detail] : DEFAULT_DETAIL_LABELS[n.key])}" aria-label="Intitulé ${esc(n.label)}"></th>`
+                : `<th scope="row">${esc(n.label)}</th>`);
+            return `<tr data-nature="${n.key}"${rank === 1 && n.key !== 'S' ? ` data-detail="${n.detail}"` : ''}>${head}${years.map(() => '<td></td>').join('')}<td class="cp-row-total" data-row-total="${n.key === 'S' ? 'sans-masse' : n.detail}">0</td></tr>`;
+          }).join('') +
+          `</tbody><tfoot><tr><th>Total OPE ${rank}</th>${years.map(y => `<td data-total="${y}">0</td>`).join('')}<td data-grand-total>0</td></tr></tfoot>`;
+        const noMassLabel = table.querySelector('[data-no-mass-label]');
+        if (noMassLabel) withHelp(noMassLabel, global.CoreOpes.noMassColumn(rank, years[0]), global.CoreOpes.NO_MASS_HELP);
+        table.querySelectorAll('tbody tr').forEach((tr, i) => {
+          years.forEach((year, yi) => {
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.inputMode = 'decimal';
+            inp.autocomplete = 'off';
+            inp.value = '0';
+            inp.dataset.fin = global.CoreOpes.amountColumn(rank, year, natures[i]);
+            inp.dataset.nature = natures[i].key;
+            inp.dataset.year = String(year);
+            if (!global.CoreOpes.isStandardColumn(inp.dataset.fin)) inp.dataset.finExtra = '1'; // « en plus » : écrit seulement quand la personne l'a changé
+            inp.setAttribute('aria-label', `${natures[i].label} ${year}, OPE ${rank}`);
+            if (kept[inp.dataset.fin] != null) inp.value = kept[inp.dataset.fin];
+            inp.oninput = () => { sanitizeNumericInput(inp); syncConventionAmounts(m); updateFinancialTotals(table); checkConvention7030(m); };
+            tr.children[yi + 1].appendChild(inp);
+          });
         });
-      });
+      };
+      card.setShape = shape => {
+        const next = { years: (shape && shape.years ? shape.years : global.CoreOpes.YEARS).slice(), noMass: !!(shape && shape.noMass) };
+        if (next.noMass === card.shape.noMass && next.years.join() === card.shape.years.join()) return;
+        card.shape = next;
+        renderGrid();
+      };
+      renderGrid();
       tableWrap.appendChild(table);
       body.appendChild(tableWrap);
       card.table = table;
@@ -896,7 +917,9 @@
       if (rank > 1) {
         const del = el.querySelector('.cp-ope-del'), confirm = el.querySelector('.cp-ope-confirm');
         del.onclick = () => {
-          if (!global.CoreOpes.hasData(readCardState(card))) { removeOpe(rank); return; }
+          const state = readCardState(card);
+          // Un montant « sans masse » ou d'une année en plus compte comme une donnée : on confirme avant de le perdre.
+          if (!global.CoreOpes.hasData(state) && !Object.values(state.cells).some(value => value)) { removeOpe(rank); return; }
           confirm.hidden = false;
           confirm.querySelector('[data-ope-confirm-keep]').focus();
         };
@@ -923,11 +946,13 @@
     // Ce que dit la carte, sous la forme de CoreOpes.read() (+ le texte affiché de la ligne et l'état déployé).
     function readCardState(card) {
       const id = Number(card.ref.input.dataset.id) || 0;
-      const amounts = {};
-      global.CoreOpes.NATURES.forEach(n => {
+      const amounts = {}, cells = {};
+      global.CoreOpes.ALL_NATURES.forEach(n => {
         amounts[n.key] = global.CoreOpes.YEARS.map(year => normaliseBudgetValue(card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`)?.value));
       });
-      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, open: card.open, partners: card.partners.slice(), tranches: card.tranches.map(tranche => Object.assign({}, tranche)) };
+      // Toutes les cases du tableau (années et « sans masse » en plus comprises), par masse et année : elles suivent l'OPE quand elle change de rang.
+      card.el.querySelectorAll('[data-fin]').forEach(i => { cells[`${i.dataset.nature}|${i.dataset.year}`] = normaliseBudgetValue(i.value); });
+      return { rank: card.rank, ligneIds: id ? [id] : [], ligneText: card.ref.input.value, action: card.select.value, bailleur: card.bailleur.value, comment: card.comment.value, amounts, cells, shape: { years: card.shape.years.slice(), noMass: card.shape.noMass }, open: card.open, partners: card.partners.slice(), tranches: card.tranches.map(tranche => Object.assign({}, tranche)) };
     }
     function applyCardState(card, state) {
       card.ref.input.dataset.id = state.ligneIds[0] ? String(state.ligneIds[0]) : '';
@@ -939,10 +964,15 @@
       card.partners = (state.partners || []).slice();
       card.tranches = (state.tranches || []).map(tranche => Object.assign({}, tranche));
       card._rvLineId = Number(card.ref.input.dataset.id) || 0; // la ligne est celle de l'état : rien à relire de Grist
-      global.CoreOpes.NATURES.forEach(n => global.CoreOpes.YEARS.forEach((year, yi) => {
+      if (state.shape) card.setShape(state.shape);
+      global.CoreOpes.ALL_NATURES.forEach(n => global.CoreOpes.YEARS.forEach((year, yi) => {
         const input = card.el.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`);
-        if (input) input.value = String(state.amounts[n.key][yi]);
+        if (input) input.value = String((state.amounts[n.key] || [])[yi] || 0);
       }));
+      Object.keys(state.cells || {}).forEach(key => {
+        const [nature, year] = key.split('|'), input = card.el.querySelector(`[data-fin][data-nature="${nature}"][data-year="${year}"]`);
+        if (input) input.value = String(state.cells[key]);
+      });
       card.setOpen(state.open !== false);
     }
     // Retirer l'OPE `rank` : les suivantes remontent d'un rang (leurs colonnes sont réécrites à l'enregistrement, la dernière est vidée).
@@ -1440,23 +1470,28 @@
   function refreshProjectTotals(m) {
     const CoreOpes = global.CoreOpes;
     const cards = [...m.querySelectorAll('.cp-ope')];
+    // Les années du total croisé : 2026-2029 plus celles que l'une des OPE montre en plus (d'avant 2026 ou d'après 2029, quand elles portent un montant).
+    const yearsAll = Array.from(new Set(CoreOpes.YEARS.concat(...cards.map(card => [...card.querySelectorAll('[data-fin]')].map(input => Number(input.dataset.year)))))).sort((a, b) => a - b);
+    const noMassAny = cards.some(card => !!card.querySelector('[data-fin][data-nature="S"]'));
     const opes = cards.map(card => {
       const grand = updateOpeTable(card.querySelector('table.cp-fin'));
       card.querySelector('[data-ope-sum]').textContent = eur(grand);
       refreshOpeHeader(card);
       const amounts = {};
-      CoreOpes.NATURES.forEach(n => {
-        amounts[n.key] = CoreOpes.YEARS.map(year => normaliseBudgetValue(card.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`)?.value));
+      CoreOpes.ALL_NATURES.forEach(n => {
+        amounts[n.key] = yearsAll.map(year => normaliseBudgetValue(card.querySelector(`[data-fin][data-nature="${n.key}"][data-year="${year}"]`)?.value));
       });
       const ligne = card.querySelector('input[data-ref]');
       return { rank: Number(card.dataset.opeRank), amounts, name: ligne && ligne.dataset.id ? ligne.value : '' };
     });
-    const combined = CoreOpes.combine(opes);
+    const combined = CoreOpes.combine(opes, yearsAll);
     const count = cards.length;
     refreshReversement(m);
 
     const summary = m.querySelector('[data-fin-summary]');
     if (summary) summary.textContent = eur(combined.grand);
+    const range = m.querySelector('[data-fin-range]');
+    if (range) range.textContent = `${yearsAll[0]}–${yearsAll[yearsAll.length - 1]}`;
     const countEl = m.querySelector('[data-ope-count]');
     if (countEl) countEl.textContent = count > 1 ? ` · ${count} OPE` : '';
     const badge = m.querySelector('[data-cp-tab="budget"] .cp-tab-count');
@@ -1479,12 +1514,12 @@
       return `<span style="--c:var(--ope-${o.rank})"><i></i>OPE ${o.rank} <b>${esc(eur(combined.byRank[i]))}</b>${share}</span>`;
     }).join('');
     const cell = value => (value ? fmtNumber(value) : '<span class="cp-zero">0</span>');
-    const years = CoreOpes.YEARS;
+    const years = yearsAll;
     const head = `<thead><tr><th>${mode === 'nature' ? 'Nature' : 'OPE'}</th>${years.map(y => `<th>${y}</th>`).join('')}<th>Total</th></tr></thead>`;
     const lines = mode === 'nature'
-      ? CoreOpes.NATURES.map(n => `<tr><th scope="row">${esc(n.label)}</th>${combined.byNature[n.key].map(v => `<td>${cell(v)}</td>`).join('')}<td class="cp-row-total">${fmtNumber(combined.byNature[n.key].reduce((a, b) => a + b, 0))}</td></tr>`)
+      ? CoreOpes.NATURES.concat(noMassAny ? [CoreOpes.NO_MASS] : []).map(n => `<tr><th scope="row">${esc(n.label)}</th>${combined.byNature[n.key].map(v => `<td>${cell(v)}</td>`).join('')}<td class="cp-row-total">${fmtNumber(combined.byNature[n.key].reduce((a, b) => a + b, 0))}</td></tr>`)
       : opes.map((o, i) => {
-        const byYear = years.map((year, yi) => CoreOpes.NATURES.reduce((sum, n) => sum + o.amounts[n.key][yi], 0));
+        const byYear = years.map((year, yi) => CoreOpes.ALL_NATURES.reduce((sum, n) => sum + o.amounts[n.key][yi], 0));
         return `<tr style="--c:var(--ope-${o.rank})"><th scope="row"><span class="cp-dot-ope"></span>OPE ${o.rank}${o.name ? ` · ${esc(o.name)}` : ''}</th>${byYear.map(v => `<td>${cell(v)}</td>`).join('')}<td class="cp-row-total">${fmtNumber(combined.byRank[i])}</td></tr>`;
       });
     const foot = `<tfoot><tr><th scope="row">Total projet</th>${combined.byYear.map(v => `<td>${fmtNumber(v)}</td>`).join('')}<td data-cross-grand>${fmtNumber(grand)}</td></tr></tfoot>`;
@@ -1793,6 +1828,8 @@
     m.querySelector('#cp-Convention_montant_partenaire_2').value = hasP2 ? text(savedP2) : String(total - (Number(m.querySelector('#cp-Convention_montant_partenaire_1').value) || 0));
     refs.Action_Ligne_OPE_a_faire.dispatchEvent(new Event('change'));
 
+    // « Sans masse » et les années d'avant 2026 ou d'après 2029 ne s'ajoutent aux tableaux que s'ils portent un montant (sans fiche : le tableau habituel).
+    refs._opes.forEach(card => card.setShape(global.CoreOpes.gridShape(record, card.rank)));
     m.querySelectorAll('[data-fin]').forEach(input => { input.value = normaliseBudgetValue(record?.[input.dataset.fin]); });
     refs._refreshOpeUi();
     refs._cofin.render(record);
@@ -1834,7 +1871,17 @@
       Description_rapide_projet: get('cp-Description_rapide_projet')
     };
     const saved = refs._opeCountToSave();
-    refs._opes.slice(0, saved).forEach(card => card.el.querySelectorAll('[data-fin]').forEach(i => { fields[i.dataset.fin] = normaliseBudgetValue(i.value); }));
+    const existingColumns = projectColumns(m._projectRecord);
+    refs._opes.slice(0, saved).forEach(card => card.el.querySelectorAll('[data-fin]').forEach(i => {
+      const column = i.dataset.fin, value = normaliseBudgetValue(i.value);
+      // Une case « en plus » (sans masse, année d'avant 2026 ou d'après 2029) ne s'écrit que si elle a changé (ou, colonne formule, jamais) : un enregistrement qui n'y touche pas la laisse telle quelle.
+      if (i.dataset.finExtra) {
+        const before = m.dataset.mode === 'edit' ? normaliseBudgetValue(m._projectRecord?.[column]) : 0;
+        if (value === before && (before !== 0 || !existingColumns.has(column) || m.dataset.mode !== 'edit')) return;
+        if (global.CoreGrist?.isFormulaColumn?.('Projets', column)) return;
+      }
+      fields[column] = value;
+    }));
     m.querySelectorAll('tbody tr[data-detail]').forEach(tr => fields[tr.dataset.detail] = tr.querySelector('th input').value);
     // OPE 2 à 4 : les montants viennent des [data-fin] ci-dessus ; la ligne, l'action et le commentaire se lisent sur chaque carte.
     // Bailleur de l'OPE 1 : colonne créée par le widget à l'enregistrement ; jamais écrite si elle n'existe pas (Grist refuserait tout l'enregistrement).
@@ -1850,7 +1897,7 @@
     if (m.dataset.mode === 'edit') {
       const existing = projectColumns(m._projectRecord);
       for (let rank = saved + 1; rank <= global.CoreOpes.MAX; rank += 1) {
-        global.CoreOpes.columnsOf(rank).filter(col => existing.has(col) && !global.CoreGrist?.isFormulaColumn?.('Projets', col)).forEach(col => {
+        global.CoreOpes.columnsOf(rank).concat(global.CoreOpes.extraColumnsOf(m._projectRecord, rank)).filter(col => existing.has(col) && !global.CoreGrist?.isFormulaColumn?.('Projets', col)).forEach(col => {
           fields[col] = col === global.CoreOpes.ligneColumn(rank) ? ['L'] : (/^c\d{4}_/.test(col) ? 0 : '');
         });
       }
@@ -1958,6 +2005,21 @@
       // `cause` : le diagnostic d'accès classe l'erreur de Grist (droit « structure » refusé…) au lieu de ce texte d'enveloppe.
       throw Object.assign(new Error(`les colonnes ${upTo > 2 ? `des OPE 2 à ${upTo}` : 'de l\'OPE 2'} n'ont pas pu être créées dans la table Projets (${error.message}).`),
         { cause: error, gristAccess: { op: 'write', table: 'Projets', columns: missing.map(col => col.id), what: `création des colonnes ${upTo > 2 ? `des OPE 2 à ${upTo}` : 'de l\'OPE 2'} dans Projets` } });
+    }
+  }
+
+  // Les colonnes de montants « en plus » qu'on s'apprête à écrire (une OPE qui change de rang emporte son « sans masse » et ses années anciennes) et que Projets n'a pas encore : créées d'abord,
+  // jamais un enregistrement refusé par Grist pour une colonne absente.
+  async function ensureExtraAmountColumns(m, fields) {
+    const existing = projectColumns(m._projectRecord), describe = col => global.CoreGrist?.getColumnDescription?.('Projets', col) || '';
+    // Seules les cases « en plus » : les colonnes 2026-2029 des trois masses ont leurs propres voies (2029 : totaux, rangs 2 à 4 : ensureOpeColumns).
+    const missing = Object.keys(fields).filter(col => !existing.has(col) && !global.CoreOpes.isStandardColumn(col)).map(col => global.CoreOpes.amountDefinition(col, describe)).filter(Boolean);
+    if (!missing.length) return;
+    try {
+      await global.CoreGrist.ensureColumns('Projets', missing);
+    } catch (error) {
+      throw Object.assign(new Error(`les colonnes de montants « sans masse » ou d'années anciennes n'ont pas pu être créées dans la table Projets (${error.message}).`),
+        { cause: error, gristAccess: { op: 'write', table: 'Projets', columns: missing.map(col => col.id), what: 'création des colonnes de montants dans Projets' } });
     }
   }
 
@@ -2131,6 +2193,7 @@
       if (global.CoreOpeTotals) await global.CoreOpeTotals.adaptAndNotify(opeCount);
       await ensureBailleurColumn(m);
       const fields = collectFields(m, refs);
+      await ensureExtraAmountColumns(m, fields);
       // Date à moitié tapée en modification : le champ n'est pas écrit (la date de la fiche reste ; l'écrire à null l'effacerait), le bandeau orange l'a dit.
       if (mode === 'edit') issues.dates.forEach(([key]) => delete fields[key]);
       if (mode === 'edit') await updateRecord('Projets', record.id, fields);

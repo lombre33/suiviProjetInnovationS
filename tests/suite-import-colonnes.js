@@ -70,12 +70,12 @@
       assertEqual(document.querySelectorAll('td.ih-xc').length, 0);
     });
 
-    it('le menu liste les sept colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
+    it('le menu liste les huit colonnes avec le nombre de projets qui ont une valeur ; il s\'ouvre au clic, Échap ou un clic ailleurs le ferme', async function () {
       await setup();
       click(menuBtn());
       assertFalse(byId('ih-cols-menu').hidden); assertEqual(menuBtn().getAttribute('aria-expanded'), 'true');
       const items = Array.from(document.querySelectorAll('#ih-cols-menu [data-ih-col]')).map(el => [el.getAttribute('data-ih-col'), el.children[0].textContent.replace(/✓/g, '').trim(), el.children[1].textContent.trim()]);
-      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2'], ['open', 'Ouverture OPE', '2'], ['limit', 'Date limite de financement', '0']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur et montants, aucun pour la date limite (fiche projet vide)');
+      assertDeepEqual(items, [['desc', 'Description UB Invest', '1'], ['cmt', 'Commentaire UB Invest', '1'], ['note', 'Commentaire ligne OPE', '1'], ['bail', 'Bailleur', '2'], ['amt', 'Montants', '2'], ['part', 'Budget du projet', '0'], ['open', 'Ouverture OPE', '2'], ['limit', 'Date limite de financement', '0']], 'projets qui ont une valeur : Alpha pour les textes, Alpha et l\'Observatoire pour bailleur, montants, aucun pour la date limite (fiche projet vide) ni pour le budget du projet (la part « sans masse » est éteinte dans ces tests : voir tests/loader.js)');
       byId('ih-root').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       assertTrue(byId('ih-cols-menu').hidden, 'Échap ferme');
       click(menuBtn()); assertFalse(byId('ih-cols-menu').hidden);

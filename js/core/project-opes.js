@@ -22,6 +22,12 @@
     Object.freeze({ key: 'I', mass: 'M20_Investissement', label: 'Investissement', detail: 'Details_depense_s_Investissement' }),
     Object.freeze({ key: 'P', mass: 'M30_Personnel', label: 'Personnel', detail: 'Details_depense_s_Personnel' })
   ]);
+  // « Sans masse » (Antoine, 10/12/2026 : « une colonne "sans masse" plutôt que de deviner et de risquer des erreurs ») : la part d'UB Invest qui n'est pas encore répartie entre Fonctionnement, Investissement et Personnel.
+  // Une colonne par année et par rang, comme les trois masses (`c2024_M00_Sans_masse`, `c2024_M00_Sans_masse_2`…) ; le widget ne la crée qu'au besoin (l'import UB Invest, « Prendre UB Invest »), la fiche projet ne l'affiche que
+  // lorsqu'elle porte un montant. Hors de NATURES : la fiche saisit trois masses, la quatrième ligne est un constat à répartir, pas une saisie courante.
+  const NO_MASS = Object.freeze({ key: 'S', mass: 'M00_Sans_masse', label: 'Sans masse', detail: '' });
+  const NO_MASS_HELP = 'Part de ce projet attribuée par UB Invest sans masse précisée (Fonctionnement, Investissement ou Personnel). Écrite par l\'import UB Invest : à répartir dans la fiche du projet, puis à vider.';
+  const ALL_NATURES = Object.freeze(NATURES.concat(NO_MASS));
   // Valeurs de la colonne Choice Action_Ligne_OPE_a_faire (les mêmes que OPE_OPTIONS dans la modale projet).
   const ACTION_CHOICES = Object.freeze(['Creation de ligne', 'Prolongation de ligne', 're-Abondement de ligne', 'à determiner']);
   const DEFAULT_ACTION = 'à determiner';
@@ -37,7 +43,7 @@
   const text = value => (value == null ? '' : String(value));
   const ranks = () => Array.from({ length: MAX }, (_, i) => i + 1);
   const suffix = rank => (rank > 1 ? `_${rank}` : '');
-  const natureOf = nature => (typeof nature === 'object' ? nature : NATURES.find(n => n.key === nature || n.mass === nature) || NATURES[nature]);
+  const natureOf = nature => (typeof nature === 'object' ? nature : ALL_NATURES.find(n => n.key === nature || n.mass === nature) || NATURES[nature]);
 
   const ligneColumn = rank => BASE.ligne + suffix(rank);
   const actionColumn = rank => BASE.action + suffix(rank);
@@ -179,7 +185,7 @@
     let columns = amountColumnCache.get(rank);
     if (!columns) {
       columns = {};
-      NATURES.forEach(nature => { columns[nature.key] = YEARS.map(year => amountColumn(rank, year, nature)); });
+      ALL_NATURES.forEach(nature => { columns[nature.key] = YEARS.map(year => amountColumn(rank, year, nature)); });
       amountColumnCache.set(rank, columns);
     }
     return columns;
@@ -190,7 +196,7 @@
     const row = project || {};
     const amounts = {};
     const columns = amountColumnsOf(rank);
-    NATURES.forEach(nature => { amounts[nature.key] = columns[nature.key].map(column => num(row[column])); });
+    ALL_NATURES.forEach(nature => { amounts[nature.key] = columns[nature.key].map(column => num(row[column])); });
     return {
       rank,
       ligneIds: refIds(row[ligneColumn(rank)]),
@@ -202,7 +208,7 @@
   }
 
   const sum = list => list.reduce((total, value) => total + value, 0);
-  const total = ope => sum(NATURES.map(nature => sum(ope.amounts[nature.key])));
+  const total = ope => sum(ALL_NATURES.map(nature => sum(ope.amounts[nature.key] || [])));
 
   // L'OPE existe-t-elle vraiment ? Une action « à déterminer » seule ne compte pas : c'est la valeur d'une OPE tout juste ajoutée.
   function hasData(ope) {
@@ -238,15 +244,16 @@
   // Montant attribué d'une année (n'importe laquelle, y compris avant 2026) sur les OPE demandées (toutes par défaut).
   function yearAmount(project, year, onlyRanks) {
     const row = project || {};
-    return sum((onlyRanks || ranks()).map(rank => sum(NATURES.map(nature => num(row[amountColumn(rank, year, nature)])))));
+    return sum((onlyRanks || ranks()).map(rank => sum(ALL_NATURES.map(nature => num(row[amountColumn(rank, year, nature)])))));
   }
 
   // Total croisé d'une liste d'OPE (forme de read()) : par nature × année, par année, par OPE et au global.
-  function combine(opes) {
-    const byNature = {};
-    NATURES.forEach(nature => { byNature[nature.key] = YEARS.map((year, i) => sum(opes.map(ope => ope.amounts[nature.key][i]))); });
-    const byYear = YEARS.map((year, i) => sum(NATURES.map(nature => byNature[nature.key][i])));
-    return { opes, byNature, byYear, byRank: opes.map(total), grand: sum(byYear) };
+  // `yearList` : les années des colonnes de `amounts` (2026-2029 par défaut ; la fiche projet y ajoute celles d'avant ou d'après qui portent un montant).
+  function combine(opes, yearList) {
+    const list = yearList || YEARS, byNature = {};
+    ALL_NATURES.forEach(nature => { byNature[nature.key] = list.map((year, i) => sum(opes.map(ope => num((ope.amounts[nature.key] || [])[i])))); });
+    const byYear = list.map((year, i) => sum(ALL_NATURES.map(nature => byNature[nature.key][i])));
+    return { opes, byNature, byYear, byRank: opes.map(total), grand: sum(byYear), years: list.slice() };
   }
 
   // Total croisé du projet : les OPE 1 à `upTo` (toutes par défaut) lues dans la ligne de Projets.
@@ -260,18 +267,18 @@
   //  - `divisible` = faux quand une case de rang porte PLUSIEURS lignes : son montant couvre toutes ces lignes, il ne se découpe pas (`total` vaut alors le montant du rang, à ne pas comparer ligne à ligne) ;
   //  - `held` = faux quand le projet ne porte pas la ligne (tout vaut 0) ; `years` = 2026-2029 plus toute année qui porte un montant, dans l'ordre.
   // Rend { held, divisible, ranks, covers, years, byNature: { F|I|P: { année: montant } }, byYear: { année: montant }, total }. Lecture seule, aucun accès au document.
-  const TYPED_COLUMN = /^c(\d{4})_(M10_Fonctionnement|M20_Investissement|M30_Personnel)(?:_([2-4]))?$/;
+  const TYPED_COLUMN = /^c(\d{4})_(M10_Fonctionnement|M20_Investissement|M30_Personnel|M00_Sans_masse)(?:_([2-4]))?$/;
   function typedShare(project, ligneId) {
     const row = project || {}, id = Number(ligneId);
     const slots = ranks().map(rank => ({ rank, ids: refIds(row[ligneColumn(rank)]) })).filter(slot => slot.ids.includes(id));
-    const share = { held: slots.length > 0, divisible: true, ranks: slots.map(slot => slot.rank), covers: slots.reduce((most, slot) => Math.max(most, slot.ids.length), 0), years: YEARS.slice(), byNature: { F: {}, I: {}, P: {} }, byYear: {}, total: 0 };
+    const share = { held: slots.length > 0, divisible: true, ranks: slots.map(slot => slot.rank), covers: slots.reduce((most, slot) => Math.max(most, slot.ids.length), 0), years: YEARS.slice(), byNature: { F: {}, I: {}, P: {}, S: {} }, byYear: {}, total: 0 };
     if (!slots.length) return share;
     share.divisible = slots.every(slot => slot.ids.length === 1);
     const wanted = new Set(slots.map(slot => slot.rank)), seen = new Set(YEARS);
     Object.keys(row).forEach(column => {
       const match = TYPED_COLUMN.exec(column);
       if (!match || !wanted.has(match[3] ? Number(match[3]) : 1)) return;
-      const nature = NATURES.find(item => item.mass === match[2]), year = Number(match[1]), amount = num(row[column]);
+      const nature = ALL_NATURES.find(item => item.mass === match[2]), year = Number(match[1]), amount = num(row[column]);
       share.byNature[nature.key][year] = (share.byNature[nature.key][year] || 0) + amount;
       share.byYear[year] = (share.byYear[year] || 0) + amount;
       share.total += amount;
@@ -279,6 +286,33 @@
     });
     share.years = Array.from(seen).sort((a, b) => a - b);
     return share;
+  }
+
+
+  // La fiche projet affiche 2026-2029 × trois masses ; elle y ajoute, seulement quand ils portent un montant, la ligne « Sans masse » et les années d'avant 2026 ou d'après 2029 (Antoine, 10/12/2026 : « dans la modale projet
+  // uniquement quand la colonne est non vide »). `gridShape` dit ce que la fiche doit montrer pour le rang `rank` d'après la ligne de Projets : { years, noMass }.
+  function gridShape(row, rank) {
+    const years = new Set(YEARS);
+    let noMass = false;
+    Object.keys(row || {}).forEach(column => {
+      const match = TYPED_COLUMN.exec(column);
+      if (!match || (match[3] ? Number(match[3]) : 1) !== rank || num(row[column]) === 0) return;
+      years.add(Number(match[1]));
+      if (match[2] === NO_MASS.mass) noMass = true;
+    });
+    return { years: Array.from(years).sort((a, b) => a - b), noMass };
+  }
+  // Une case que la fiche saisit toujours (2026-2029 × trois masses) ou une case « en plus » (sans masse, autre année) : seules les premières s'écrivent à chaque enregistrement.
+  const isStandardColumn = colId => { const match = TYPED_COLUMN.exec(text(colId)); return !!match && YEARS.includes(Number(match[1])) && match[2] !== NO_MASS.mass; };
+  // Les colonnes de montants « en plus » que la ligne de Projets porte pour ce rang (sans masse, autres années) : vidées avec l'OPE quand elle quitte le rang.
+  const extraColumnsOf = (row, rank) => Object.keys(row || {}).filter(column => { const match = TYPED_COLUMN.exec(column); return !!match && (match[3] ? Number(match[3]) : 1) === rank && !isStandardColumn(column); });
+  // Définition d'une colonne de montant « en plus » à créer (Numeric) : sans masse (avec sa bulle d'aide) ou une masse d'une année d'avant 2026 / d'après 2029 ; null si ce n'est pas une colonne de montant.
+  function amountDefinition(colId, describe) {
+    const match = TYPED_COLUMN.exec(text(colId));
+    if (!match) return null;
+    if (match[2] === NO_MASS.mass) return noMassDefinition(match[3] ? Number(match[3]) : 1, Number(match[1]));
+    const description = describe ? text(describe(baseColumn(colId))) : '';
+    return Object.assign({ id: text(colId), isFormula: false, type: 'Numeric' }, description ? { description } : {});
   }
 
   // Colonnes à créer dans Projets pour les OPE de rang 2 à `upTo` : celles que `existing` (Set de colId connus) n'a pas encore.
@@ -308,8 +342,64 @@
     description: 'Nature de la ligne OPE : Reversement (convention de reversement à un partenaire), RH (personnel) ou Projet (dépenses du projet).'
   });
 
+
+  // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+  // « Sans masse » (Antoine, 10/12/2026) : la part de chaque projet dans une OPE, telle qu'UB Invest la donne, posée dans la fiche SANS deviner la masse.
+  // « la part de chaque projet est forcément dispo sur UB Invest puisque les attributions se font par projet » ; « je te propose une colonne "sans masse" plutôt que de deviner et de risquer des erreurs ».
+  // Deux fonctions pures, partagées par l'import UB Invest (« Écrire ») et le correctif « Prendre UB Invest » du contrôle de gestion : une seule règle.
+  // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+  const NO_MASS_COLUMN = /^c(\d{4})_M00_Sans_masse(?:_([2-4]))?$/;
+  const noMassColumn = (rank, year) => amountColumn(rank, year, NO_MASS);
+  const isNoMassColumn = colId => NO_MASS_COLUMN.test(text(colId));
+  // Définition de la colonne à créer dans Projets (Numeric, bulle d'aide) : le widget la crée juste avant d'écrire, jamais avant (aucune colonne vide à tout hasard).
+  const noMassDefinition = (rank, year) => ({ id: noMassColumn(rank, year), isFormula: false, type: 'Numeric', description: NO_MASS_HELP });
+  const cents = value => Math.round(num(value) * 100) / 100;
+  const PROGRAM_YEARS = Object.freeze([2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
+
+  // Le montant attribué à UN projet pour UNE OPE, année par année : `years` = « Attribué AAAA » d'UB Invest, `total` = « Montant attribué » (toutes années). UB Invest ne répartit pas toujours tout par année
+  // (10/12/2026, OPE-2022-0452 : 1 175 300 € et aucune année) : le reste non réparti se pose sur l'année de l'OPE (celle de son numéro « OPE-2022-… »), jamais ailleurs, et la restitution le dit (`unsplit`).
+  // Rend { wanted: { année: montant }, unsplit: { year, amount } | null, total } ou { error } quand UB Invest répartit par année PLUS que le total attribué (rien ne se pose alors case par case).
+  function spreadShare(input, options) {
+    const o = options || {}, tolerance = o.tolerance == null ? 0.5 : o.tolerance, programYears = o.programYears || PROGRAM_YEARS;
+    const wanted = {};
+    let placed = 0;
+    Object.keys((input && input.years) || {}).forEach(year => { const amount = num(input.years[year]); if (amount !== 0) wanted[Number(year)] = cents(amount); placed += amount; });
+    const total = input && input.total != null && Number.isFinite(Number(input.total)) ? Number(input.total) : placed;
+    if (total - placed < -tolerance) return { error: 'UB Invest répartit par année plus que le total attribué : le montant ne se pose pas case par case' };
+    let unsplit = null;
+    if (total - placed > tolerance) {
+      const fromCode = Number((/OPE-(\d{4})-/i.exec(text(input && input.code)) || [])[1]);
+      const firstYear = Object.keys(wanted).map(Number).sort((a, b) => a - b).find(year => wanted[year] > 0);
+      const year = programYears.includes(fromCode) ? fromCode : (firstYear || programYears[0]);
+      unsplit = { year, amount: cents(total - placed) };
+      wanted[year] = cents((wanted[year] || 0) + unsplit.amount);
+    }
+    return { wanted, unsplit, total: cents(total) };
+  }
+
+  // Ce que la case « sans masse » du rang `rank` doit porter pour que la part du projet soit celle d'UB Invest : ce qu'UB Invest attribue pour l'année MOINS ce que la fiche a déjà réparti sur les trois masses
+  // (la fiche garde la main : une masse saisie n'est JAMAIS modifiée, le reste seul va « sans masse », jamais négatif). Une année que UB Invest ne cite plus et que « sans masse » porte encore est ramenée à 0.
+  //  - `row` : la ligne de Projets (null pour un projet qui n'existe pas encore) ; `wanted` : { année: montant } de spreadShare ;
+  //  - `options.has(colId)` : la colonne existe dans Projets (défaut : elle est dans `row`) ; `options.isFormula(colId)` : colonne calculée, impossible à écrire.
+  // Rend { cells: [{ column, year, value, before, create, typed }], typed: { année: total des trois masses } } ou { why } (colonne calculée : la raison exacte).
+  function planNoMass(row, rank, wanted, options) {
+    const o = options || {}, source = row || {};
+    const has = o.has || (col => col in source), formula = o.isFormula || (() => false);
+    const years = new Set(Object.keys(wanted || {}).map(Number));
+    Object.keys(source).forEach(col => { const match = NO_MASS_COLUMN.exec(col); if (match && (match[2] ? Number(match[2]) : 1) === rank && num(source[col]) !== 0) years.add(Number(match[1])); });
+    const cells = [], typed = {};
+    for (const year of Array.from(years).sort((a, b) => a - b)) {
+      typed[year] = cents(sum(NATURES.map(nature => num(source[amountColumn(rank, year, nature)]))));
+      const want = Math.max(0, cents(num((wanted || {})[year]) - typed[year])), column = noMassColumn(rank, year), exists = has(column), have = exists ? num(source[column]) : 0;
+      if (Math.abs(have - want) <= 0.005) continue;
+      if (exists && formula(column)) return { why: `la colonne ${column} de Projets est calculée : le widget ne peut pas l'écrire` };
+      cells.push({ column, year, value: want, before: exists ? (source[column] == null ? 0 : source[column]) : null, create: !exists, typed: typed[year] });
+    }
+    return { cells, typed };
+  }
+
   global.CoreOpes = {
-    MAX, YEARS, NATURES, ACTION_CHOICES, DEFAULT_ACTION, BAILLEURS, DEFAULT_BAILLEUR, BAILLEUR_HELP, bailleurs, bailleurColumn, bailleurDefinition, missingBailleurColumn, LINE_TYPE_COLUMN, LINE_TYPES, lineTypeColumn,
+    MAX, YEARS, NATURES, NO_MASS, NO_MASS_HELP, ALL_NATURES, PROGRAM_YEARS, noMassColumn, isNoMassColumn, noMassDefinition, spreadShare, planNoMass, gridShape, isStandardColumn, extraColumnsOf, amountDefinition, ACTION_CHOICES, DEFAULT_ACTION, BAILLEURS, DEFAULT_BAILLEUR, BAILLEUR_HELP, bailleurs, bailleurColumn, bailleurDefinition, missingBailleurColumn, LINE_TYPE_COLUMN, LINE_TYPES, lineTypeColumn,
     ranks, ligneColumn, actionColumn, commentColumn, amountColumn, installeColumn, baseColumn, columnsOf, createdColumnsOf, columnDefinitions, missingColumns, referenceDisplaySpecs, ensureDisplays, totalMassColumn, totalYearColumn, totalOpeColumn, crossColumn, totalDefinitions, crossDefinitions, missingTotalColumns, missingCrossColumns,
     ownedSpecs, ownedApplies, ownedColumns, ownedFormula, ownedLegacyFormula,
     refIds, read, total, hasData, count, ligneIds, yearAmount, combine, totals, typedShare

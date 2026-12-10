@@ -228,6 +228,8 @@ p.ih-edit-bail { margin:0 0 10px; }
 /* Barre d'écriture, collée en bas du tableau */
 .ih-actions-bar { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-card); }
 .ih-actions-bar .ih-note { flex:1 1 280px; font-size:13px; color:var(--text-muted); }
+.ih-lastwrite { display:block; margin-top:2px; font-size:11.5px; color:var(--text-muted); }
+.ih-lastwrite.is-error { color:var(--ih-maybe,#b45309); }
 .ih-ack { display:inline-flex; gap:6px; align-items:center; font-size:13px; font-weight:700; }
 #ih-write[disabled] { opacity:.5; cursor:not-allowed; }
 
