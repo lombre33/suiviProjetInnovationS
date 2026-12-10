@@ -149,5 +149,60 @@
       const rows = [send(lot(9), 'Projet RH', 'OPE-2024-0609', 'InnovationS', 4000, 'CRB / SO'), send(lot(9), 'Projet RH', 'OPE-2024-0609', 'InnovationS', 4000, 'CRB / AUTRE')];
       assertEqual(L().latestVersions(window.ImportLotsLogic.activeRows(rows, [])).lines.length, 2);
     });
+
+    // --- La boucle « avant / après » d'Antoine (10/12, OPE 0792 « Nouvelles céramiques » et OPE 0426) : après « Écrire maintenant », DEUX dossiers se lisaient « NanOVEctors_Lysoso ». ----------------------------------
+    // Une OPE vue sous deux noms dans deux envois donnait DEUX dossiers qui se rapprochent du MÊME projet de Grist (par le N° OPE) : chacun propose son nom, et corriger l'un défait l'autre, sans fin. Une OPE n'a qu'UN
+    // nom dans UB Invest, celui du dernier envoi : corriger un acronyme règle le dossier, il n'en reste aucun autre qui réclame l'ancien nom.
+    it('BOUCLE avant/après : une OPE renommée d\'un envoi à l\'autre est UN dossier, et « Prendre UB Invest » appliqué jusqu\'au bout converge en un seul clic (jamais l\'ancien nom qui revient)', function () {
+      const OPE_A = 'OPE-2026-0426', OPE_B = 'OPE-2026-0792', OLD = 'Nouvelles céramiques', NEW = 'NanOVEctors_Lysoso';
+      const rows = [
+        send(lot(8), OLD, OPE_A, 'InnovationS', 14000, 'CRB / SO'), send(lot(8), OLD, OPE_B, 'InnovationS', 13000, 'CRB / SO'),
+        send(lot(10), OLD, OPE_A, 'InnovationS', 14000, 'CRB / SO'), send(lot(10), NEW, OPE_B, 'InnovationS', 13000, 'CRB / SO')
+      ];
+      let projets = [
+        { id: 1, Acronyme: OLD, Projet: OLD, Programme: 1, Ligne_OPE: ['L', 1], Type_projet: 'Projet' },
+        { id: 2, Acronyme: OLD, Projet: OLD, Programme: 1, Ligne_OPE: ['L', 2], Type_projet: 'Projet' }
+      ];
+      const lignes = [
+        { id: 1, N_OPE: OPE_A, installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 14000, Bailleur: ['L'] },
+        { id: 2, N_OPE: OPE_B, installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 13000, Bailleur: ['L'] }
+      ];
+      const dossiers = model => model.programmes.flatMap(group => group.projects);
+      assertDeepEqual(dossiers(control(rows, projets, lignes)).map(node => node.name).sort(), [NEW, OLD].sort(), 'un dossier par OPE, au nom du dernier envoi');
+      let clicks = 0;
+      for (; clicks < 6; clicks += 1) {
+        const gap = dossiers(control(rows, projets, lignes)).find(node => node.nameGap && node.project);
+        if (!gap) break;
+        projets = projets.map(project => (Number(project.id) === Number(gap.project.id) ? Object.assign({}, project, { Acronyme: gap.name }) : project)); // « Prendre UB Invest : <nom> », un clic
+      }
+      assertEqual(clicks, 1, 'un seul clic règle tout (le projet de l\'OPE 0792 prend « ' + NEW + ' »), pas une boucle : ' + clicks + ' clics');
+      assertDeepEqual(projets.map(project => project.Acronyme), [OLD, NEW], 'le projet de l\'OPE 0426 garde son nom, celui de l\'OPE 0792 prend le nouveau');
+    });
+
+    // --- « Ingénierie InnovationS : 10 projets · 1 non affiché » (Antoine, 10/12 : « lié à un autre financeur, pas nécessaire ») : un dossier n'est « non affiché » à cause d'un financeur que s'il l'est DANS LE DERNIER ENVOI. ---
+    it('financeur décoché : un dossier dont l\'ancienne version d\'un ancien envoi avait un autre financeur n\'est jamais « non affiché » ; un dossier d\'un financeur décoché n\'est compté nulle part', function () {
+      const rows = [
+        send(lot(8), 'Projet X', 'OPE-2026-0300', 'IdEx', 5000, ''), send(lot(8), 'Projet Y', 'OPE-2026-0301', 'IdEx', 7000, ''), send(lot(8), 'Projet Z', 'OPE-2026-0302', 'IdEx', 900, ''), // Z a disparu d'UB Invest
+        send(lot(10), 'Projet X', 'OPE-2026-0300', 'InnovationS', 5000, ''), send(lot(10), 'Projet Y', 'OPE-2026-0301', 'IdEx', 7000, '')
+      ];
+      const projets = [
+        { id: 1, Acronyme: 'Projet X', Projet: 'Projet X', Programme: 1, Ligne_OPE: ['L', 1], Type_projet: 'Projet' },
+        { id: 2, Acronyme: 'Projet Y', Projet: 'Projet Y', Programme: 1, Ligne_OPE: ['L', 2], Type_projet: 'Projet' }
+      ];
+      const lignes = [
+        { id: 1, N_OPE: 'OPE-2026-0300', installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 5000, Bailleur: ['L', 1] },
+        { id: 2, N_OPE: 'OPE-2026-0301', installe_chez: 1, Type_ligne_OPE: 'Projet', Montant_attribue: 7000, Bailleur: ['L', 2] }
+      ];
+      const run = fin => S().compute({ rows, lots: [], projets, lignes, programmes: PROGRAMMES, structures: STRUCTURES, grandsProgrammes: [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }], fin, now: NOW });
+      const names = model => model.programmes.flatMap(group => group.projects).map(node => node.name).sort();
+      const inn = run('inn'), idex = run('idex'), both = run('both');
+      assertDeepEqual(names(inn), ['Projet X'], 'sous InnovationS : seul le dossier InnovationS du dernier envoi');
+      assertDeepEqual(inn.excluded, [], 'aucun « non affiché » : Projet Y (IdEx) n\'existe pas sous InnovationS : ' + JSON.stringify(inn.excluded));
+      assertEqual(inn.counts.projects.exportTotal, 1, 'le compteur ne compte pas le dossier du financeur décoché');
+      assertDeepEqual(names(idex), ['Projet Y'], 'sous IdEx : Projet X n\'est plus IdEx dans le dernier envoi, son ancienne version ne compte pas');
+      assertDeepEqual(idex.excluded, [], 'ni « non affiché » sous IdEx : ' + JSON.stringify(idex.excluded));
+      assertDeepEqual(names(both), ['Projet X', 'Projet Y']);
+      assertDeepEqual(both.excluded, [], 'Projet Z a disparu d\'UB Invest (dernier envoi) : il n\'est pas « non affiché », il n\'existe plus : ' + JSON.stringify(both.excluded));
+    });
   });
 })();

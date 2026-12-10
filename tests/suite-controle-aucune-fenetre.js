@@ -89,6 +89,8 @@
     return out;
   };
 
+  // La règle qui répartit le montant d'UB Invest dans la fiche du projet n'est pas validée par Antoine (fil expert, 10/12/2026) : en production « Prendre UB Invest : X € » n'écrit rien ; ce scénario lève l'interrupteur le temps du test.
+  const itRule = (title, body) => it(title, async function () { const before = window.CoreOpes.shareRule.validated; window.CoreOpes.shareRule.validated = true; try { await body.call(this); } finally { window.CoreOpes.shareRule.validated = before; } });
   describe('Contrôle de gestion — aucun correctif n\'ouvre une fenêtre ni ne se contente d\'« Ouvrir »', function () {
     it('général : dans chaque situation, aucun correctif ne passe par une fenêtre ou un « Ouvrir » sauf quand le widget ne peut pas écrire, et alors la raison est dite', function () {
       let seen = 0, excused = 0;
@@ -105,7 +107,7 @@
       assertTrue(excused >= 3, `${excused} correctifs « impossible d'écrire » : les situations en formule n'en produisent plus ?`);
     });
 
-    it('3e cas (OPE-2022-0452 partagée ×2, 1 175 300 € chez UB Invest, aucun budget dans la fiche) : un bouton « Prendre UB Invest : 1 175 300 € » qui écrit dans la colonne « sans masse » de l\'année (jamais une masse devinée, jamais « Ouvrir la fiche budget ») ; le reste non réparti va sur l\'année de l\'OPE', function () {
+    itRule('3e cas (OPE-2022-0452 partagée ×2, 1 175 300 € chez UB Invest, aucun budget dans la fiche) : un bouton « Prendre UB Invest : 1 175 300 € » qui écrit dans la colonne « sans masse » de l\'année (jamais une masse devinée, jamais « Ouvrir la fiche budget ») ; le reste non réparti va sur l\'année de l\'OPE', function () {
       const fix = amountFixOf(S().compute(fromTables(sharedTables({}))));
       assertTrue(!!fix, 'l\'écart de montant est là');
       assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : 1 175 300 €'], 'un seul bouton, qui écrit');

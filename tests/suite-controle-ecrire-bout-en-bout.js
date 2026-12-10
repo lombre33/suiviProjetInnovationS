@@ -94,6 +94,9 @@
   const CG_REFRESH = async () => { await sleep(500); window.ControlGestionPage.state.structure = null; window.ControlGestionPage.render(); await sleep(100); };
   const projetsWith = (from, id) => dataWrites(from).filter(call => call.table === 'Projets' && Number(call.id) === id);
 
+  // La règle qui répartit le montant d'UB Invest dans la fiche du projet n'est pas validée par Antoine (fil expert, 10/12/2026) : en production « Prendre UB Invest : X € » n'écrit rien (suite « règle non validée »),
+  // ces scénarios lèvent l'interrupteur le temps du test.
+  const itRule = (title, body) => it(title, async function () { const before = window.CoreOpes.shareRule.validated; window.CoreOpes.shareRule.validated = true; try { await body.call(this); } finally { window.CoreOpes.shareRule.validated = before; } });
   describe('Contrôle de gestion — « Écrire maintenant » de bout en bout : un correctif posé s\'écrit vraiment, ou dit pourquoi pas', function () {
     // --- Le cas d'Antoine : l'acronyme de Grist est plus long que le nom de l'export (« …Emploi Etudiant » / « … »). --------------------------------------------------------------
     const GIST_ACR = 'Fab Lab Coh@bit Emploi Etudiant', EXPORT_NAME = 'Fab Lab Coh@bit', KEY = 'fab lab coh bit';
@@ -486,7 +489,20 @@
     // Le retour : la ligne de bilan au-dessus du tableau (elle survit au redessin : la ligne corrigée disparaît dès que l'écart est réglé) ou, pour un échec, le message à côté du bouton.
     const resText = key => { const notice = root().querySelector('#cg-notice:not([hidden])'), node = group(key) && group(key).querySelector('.cg-res'); return K().norm(`${notice ? notice.textContent : ''} ${node ? node.textContent : ''}`); };
 
-    it('part de ce projet à 0 € dans Grist, 140 000 € chez UB Invest : une phrase claire, UN bouton qui écrit, jamais « Choix à faire » seul ni une fiche à ouvrir', async function () {
+    it('TANT QUE la règle de répartition n\'est pas validée (CoreOpes.shareRule.validated = faux, le défaut) : aucun « Prendre UB Invest : X € » ne s\'écrit, la raison est dite à côté du bouton, aucune colonne n\'est créée', async function () {
+      assertFalse(window.CoreOpes.shareRule.validated, 'le défaut du widget : règle non validée');
+      await open(rhTables(), RH_KEY());
+      const text = K().norm(group(RH_KEY()).textContent);
+      assertFalse(!!fixButton(RH_KEY(), /^Prendre UB Invest : 140 000/), 'aucun bouton qui écrit ce montant : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      assertIncludes(text, 'n\'est pas validée', 'la raison est dite : ' + text.slice(0, 500));
+      const from = window.__TEST_CALLS__.length;
+      await sleep(300);
+      assertEqual(dataWrites(from).length, 0, 'rien n\'est écrit');
+      assertFalse(window.__TEST_CALLS__.slice(from).some(call => /Sans_masse/.test(JSON.stringify(call))), 'aucune colonne « sans masse » créée');
+      K().unloadPage();
+    });
+
+    itRule('part de ce projet à 0 € dans Grist, 140 000 € chez UB Invest : une phrase claire, UN bouton qui écrit, jamais « Choix à faire » seul ni une fiche à ouvrir', async function () {
       await open(rhTables(), RH_KEY());
       const text = K().norm(group(RH_KEY()).textContent);
       assertIncludes(text, 'UB Invest attribue 140 000 € de cette OPE à ce projet ; dans Grist, la fiche du projet n\'a aucun budget sur cette OPE', 'la phrase : ' + text.slice(0, 600));
@@ -497,7 +513,7 @@
       K().unloadPage();
     });
 
-    it('« Prendre UB Invest : 140 000 € » écrit la fiche au rang de l\'OPE (Personnel pour une ligne RH), le dit, et reste annulable (valeur d\'avant au journal)', async function () {
+    itRule('« Prendre UB Invest : 140 000 € » écrit la fiche au rang de l\'OPE (Personnel pour une ligne RH), le dit, et reste annulable (valeur d\'avant au journal)', async function () {
       await open(rhTables(), RH_KEY());
       const from = window.__TEST_CALLS__.length;
       refreshOn();
@@ -516,7 +532,7 @@
       K().unloadPage();
     });
 
-    it('l\'OPE est au rang 2 du projet : la case écrite est celle du rang 2 (…_2), pas celle de l\'OPE 1', async function () {
+    itRule('l\'OPE est au rang 2 du projet : la case écrite est celle du rang 2 (…_2), pas celle de l\'OPE 1', async function () {
       await open(rhTables({ rank: 2 }), RH_KEY());
       const from = window.__TEST_CALLS__.length;
       K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
@@ -525,7 +541,7 @@
       K().unloadPage();
     });
 
-    it('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte est visible, le bouton devient « Réessayer »', async function () {
+    itRule('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte est visible, le bouton devient « Réessayer »', async function () {
       await open(rhTables(), RH_KEY());
       const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne c2022_M00_Sans_masse en lecture seule';
       api.applyUserActions = function (actions, ...rest) {
@@ -543,7 +559,7 @@
       K().unloadPage();
     });
 
-    it('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » écrit le reste dans « sans masse » (140 000 − 50 000 déjà saisis), sans toucher à aucune masse saisie, jamais « Ouvrir la fiche budget »', async function () {
+    itRule('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » écrit le reste dans « sans masse » (140 000 − 50 000 déjà saisis), sans toucher à aucune masse saisie, jamais « Ouvrir la fiche budget »', async function () {
       await open(rhTables({ typed: { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 } }), RH_KEY());
       assertFalse(!!fixButton(RH_KEY(), /Ouvrir/), 'aucun « Ouvrir » : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
       const from = window.__TEST_CALLS__.length;
@@ -558,7 +574,7 @@
 
     // --- 10/12/2026, 3e cas d'Antoine (« même problème ici », OPE-2022-0452 partagée ×2) : UB Invest attribue 1 175 300 € à ce projet sans le répartir par année, la fiche n'a aucun budget sur l'OPE, et le seul correctif
     // était « Ouvrir la fiche budget ». Le bouton « Prendre UB Invest : 1 175 300 € » écrit tout le montant ; le reste non réparti va sur l'année de l'OPE (2022), et le message le dit.
-    it('OPE sans répartition par année chez UB Invest : « Prendre UB Invest : 1 175 300 € » écrit tout le montant sur l\'année de l\'OPE, le dit, annulable ; jamais « Ouvrir la fiche budget »', async function () {
+    itRule('OPE sans répartition par année chez UB Invest : « Prendre UB Invest : 1 175 300 € » écrit tout le montant sur l\'année de l\'OPE, le dit, annulable ; jamais « Ouvrir la fiche budget »', async function () {
       await open(rhTables({ noYears: true, amount: 1175300 }), RH_KEY());
       assertFalse(!!fixButton(RH_KEY(), /Ouvrir/), 'aucun bouton « Ouvrir » : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
       const from = window.__TEST_CALLS__.length;
