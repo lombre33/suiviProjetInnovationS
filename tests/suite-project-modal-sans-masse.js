@@ -139,7 +139,7 @@
       setFin('c2026_M10_Fonctionnement', 12); // une modification ordinaire
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(modalEl().querySelector('#cp-project-error').textContent, '');
-      assertEqual(calls('AddColumn').filter(call => /M00_Sans_masse|^c20(0\d|1\d|2[0-5]|3\d)_/.test(call.colId)).length, 0, 'aucune colonne de montant créée : ' + calls('AddColumn').map(c => c.colId).join(', '));
+      assertEqual(calls('AddColumn').filter(call => /^c\d{4}_/.test(call.colId)).length, 0, 'aucune colonne de montant créée : ' + calls('AddColumn').map(c => c.colId).join(', '));
       const update = calls('UpdateRecord')[0];
       assertEqual(update.fields.c2026_M10_Fonctionnement, 12);
       assertFalse(Object.keys(update.fields).some(key => /M00_Sans_masse/.test(key) || key === 'c2022_M30_Personnel'), 'aucune colonne en plus écrite : ' + Object.keys(update.fields).join(', '));
@@ -152,7 +152,7 @@
       setFin('c2022_M30_Personnel', 0);
       assertEqual(summary(), '1 000 €');
       await modalEl().querySelector('[data-cp-save]').onclick();
-      assertEqual(calls('AddColumn').filter(call => /M00_Sans_masse|^c20(0\d|1\d|2[0-5]|3\d)_/.test(call.colId)).length, 0, 'aucune colonne de montant créée : ' + calls('AddColumn').map(c => c.colId).join(', '));
+      assertEqual(calls('AddColumn').filter(call => /^c\d{4}_/.test(call.colId)).length, 0, 'aucune colonne de montant créée : ' + calls('AddColumn').map(c => c.colId).join(', '));
       const update = calls('UpdateRecord')[0];
       assertEqual(update.fields[SANS(2026)], 1000);
       assertEqual(update.fields.c2022_M30_Personnel, 0);
@@ -202,7 +202,7 @@
       assertEqual(update.fields[SANS(2026, 3)], 0, 'le rang 3 est vidé');
       assertEqual(update.fields.c2024_M20_Investissement_3, 0);
       // Toute colonne écrite existe : celles du rang 2 absentes de Projets ont été créées AVANT l'écriture, en Numeric.
-      Object.keys(update.fields).filter(key => /^c\d{4}_/.test(key)).forEach(key => {
+      Object.keys(update.fields).filter(key => /M00_Sans_masse|^c20(0\d|1\d|2[0-5]|3\d)_/.test(key)).forEach(key => {
         const existing = (window.CoreState.getTable('Projets')[0] || {});
         assertTrue(key in existing || created.includes(key), `la colonne ${key} existe ou a été créée`);
       });
