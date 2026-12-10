@@ -72,8 +72,12 @@
   }
 
   // Les lignes qui comptent pour le tableau de contrôle : celles d'un envoi refusé ou annulé, l'essai, et un envoi encore incomplet qui n'est pas
-  // validé ne comptent pas (un export à moitié reçu ferait croire à des lignes disparues). Une ligne sans Lot (chargement d'avant les lots) compte.
-  function activeRows(sourceRows, lotRows) {
+  // validé ne comptent pas (un export à moitié reçu ferait croire à des lignes disparues).
+  // UB Invest EST ce que contient son DERNIER envoi (10/12/2026, Antoine : « le widget ne devrait JAMAIS afficher côté UB Invest quelque chose qui n'est pas sur UB Invest ») : chaque envoi du script pousse TOUTES ses
+  // lignes dans Import_Financements, qui garde les envois les uns à côté des autres. Seules les lignes du dernier envoi qui compte sont lues, telles quelles ; une ligne d'un envoi plus ancien (variante d'une ligne
+  // aujourd'hui différente, ligne disparue d'UB Invest) n'est plus UB Invest : OPE-2026-0728, un seul financement de 67 500 € chez UB Invest, était lu trois fois (202 500 €) à travers trois envois.
+  // Sans aucun Lot dans la table (chargements d'avant les lots), toutes les lignes comptent comme avant.
+  function liveRows(sourceRows, lotRows) {
     const status = new Map((lotRows || []).map(row => [text(row.Lot), row.Statut]));
     const groups = lotGroups(sourceRows);
     return (sourceRows || []).filter(row => {
@@ -85,13 +89,32 @@
       return !(group.incomplete && state !== 'Valide');
     });
   }
+  // Le dernier envoi qui compte : le plus récent par sa date (celle du Lot, sinon celle de l'export), puis par ses lignes les plus récentes. '' = aucun envoi (lignes d'avant les lots seulement).
+  function currentLot(sourceRows, lotRows) {
+    let best = null;
+    lotGroups(liveRows(sourceRows, lotRows)).forEach(group => {
+      const rank = [group.time || 0, Math.max(...group.ids)];
+      if (!best || rank[0] > best.rank[0] || (rank[0] === best.rank[0] && rank[1] > best.rank[1])) best = { lot: group.lot, rank };
+    });
+    return best ? best.lot : '';
+  }
+  function activeRows(sourceRows, lotRows) {
+    const live = liveRows(sourceRows, lotRows), newest = currentLot(sourceRows, lotRows);
+    return newest ? live.filter(row => text(row.Lot) === newest) : live;
+  }
+  // Les lignes d'envois valides mais plus anciens que le dernier : de l'historique, plus UB Invest (jamais montrées comme un dossier « non affiché »).
+  function supersededRows(sourceRows, lotRows) {
+    const current = new Set(activeRows(sourceRows, lotRows));
+    return liveRows(sourceRows, lotRows).filter(row => !current.has(row));
+  }
 
   // Explication d'un envoi mis de côté, pour la liste des envois (« essai », « incomplet », …) ; chaîne vide quand il compte.
-  function excludedReason(group, state) {
+  function excludedReason(group, state, newest) {
     if (group.trial) return 'essai : ignoré';
     if (state === 'Refuse') return 'refusé';
     if (state === 'Annule') return 'annulé';
     if (group.incomplete && state !== 'Valide') return `incomplet : ${group.count} lignes sur ${group.expected}, relance l'envoi en entier`;
+    if (newest && group.lot !== newest) return 'ancien : remplacé par le dernier envoi';
     return '';
   }
 
@@ -217,7 +240,7 @@
   }
 
   global.ImportLotsLogic = {
-    TYPE_MACRO, SOURCE_SCRIPT, COUNT_FIELD, COMPARED, isTrial, lotTime, lotGroups, planDiscovery, activeRows, excludedReason, referenceLot, compareLots, rowsOfLot,
+    TYPE_MACRO, SOURCE_SCRIPT, COUNT_FIELD, COMPARED, isTrial, lotTime, lotGroups, planDiscovery, activeRows, liveRows, currentLot, supersededRows, excludedReason, referenceLot, compareLots, rowsOfLot,
     lotCards, planRefusal, planRestore, amountChanges, pendingRowsOf, planRemoveProject, removedProjects, planRestoreRemoved, planClearQueue, queueSummary, REMOVED_FIELD
   };
 })(window);
