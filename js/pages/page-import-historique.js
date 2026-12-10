@@ -3381,6 +3381,33 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // « Retirer OPE-… de ce projet » (Contrôle de gestion, 10/12/2026, Antoine : « j'ai cliqué sur retirer une OPE et j'ai ce message : UB Invest liste ce projet sans N° OPE, l'import ne l'écrit pas ») : un dossier d'export sans
+  // N° OPE n'a aucune ligne dans le tableau d'import, donc aucun « Écrire » n'écrirait jamais le choix posé au brouillon. Le retrait s'écrit TOUT DE SUITE : une mise à jour de Projets (les rangs qui portent la ligne, valeur d'avant
+  // gardée au journal : annulable avec le lot, comme « Écrire »). La ligne OPE reste dans Lignes_OPE, le budget du rang n'est pas touché. Rend { ok, message, lot }.
+  async function removeOpeNow(projectId, ligneId) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    const planned = L.planRemoveOpes(state.ctx, projectId, [ligneId]);
+    if (planned.error) return { ok: false, message: planned.error };
+    const ligne = (state.tables.Lignes_OPE || []).find(row => Number(row.id) === Number(ligneId)), code = ligne ? (ligne.N_OPE || '#' + ligneId) : '#' + ligneId, name = planned.op.label;
+    planned.op.label = `OPE ${code} retirée du projet « ${name} »`;
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute({ phase0: [], phase1: [], phase2: [planned.op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'retrait d\'une OPE', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'retrait d\'une OPE', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Retrait impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = `✓ ${code} retirée du projet « ${name} » (lot ${result.lot}, annulable dans l'import) · la ligne OPE reste dans Lignes_OPE.`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
   // « Prendre UB Invest : X € » (Contrôle de gestion, 08/12/2026, Antoine : « je ne sais pas quel est le souci ni comment le corriger » : part de 0 € dans la fiche d'un projet, 133 000 € chez UB Invest) : écrit TOUT DE SUITE,
   // dans la fiche du projet qui porte l'OPE, les cases budget du rang de cette OPE (une masse, année par année). La valeur d'avant de chaque case est gardée au journal : annulable avec le lot, comme « Écrire ».
   // Rien n'est écrit si une case a changé depuis l'affichage (la page dit laquelle). Rend { ok, message, lot }.
@@ -4064,5 +4091,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

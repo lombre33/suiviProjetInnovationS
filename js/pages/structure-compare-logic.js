@@ -596,11 +596,18 @@
         const key = global.ImportSensInverse && global.ImportSensInverse.dropKey ? global.ImportSensInverse.dropKey(item.projectId, item.ligneId) : `gv|${item.projectId}|${item.ligneId}`;
         // Deux boutons, que la review de l'import propose déjà l'OPE ou non (07/12/2026, Antoine : « pourquoi à la main et pas un bouton ici ? ») : le choix se pose au brouillon, « Écrire » retire l'OPE de
         // ce projet (valeur d'avant gardée, annulable avec le lot ; la ligne OPE n'est pas supprimée). Seule une colonne en formule empêche le retrait : seul cas « à la main ».
-        const acts = item.blocked ? [] : [{ act: 'remove', side: 'ub', label: LB.takeUb(`retirer ${item.code} de ce projet`), change: { type: 'edit', id: key, value: 'remove' } }, { act: 'keep', side: 'grist', label: LB.keepGrist(`${item.code} reste dans ce projet`), change: { type: 'edit', id: key, value: 'keep' } }];
-        const done = item.review && item.review.decision ? (item.review.decision === 'remove' ? `${item.code} sera retirée de ce projet` : `${item.code} confirmée dans ce projet`) : '';
+        // Un dossier d'export SANS N° OPE n'a aucune ligne dans le tableau d'import : un choix posé au brouillon n'y serait jamais écrit (10/12/2026, Antoine : « j'ai cliqué sur retirer une OPE et j'ai ce message »).
+        // Son « Retirer » écrit donc TOUT DE SUITE le retrait dans Projets (lot annulable dans l'import) ; un ancien choix « retirer » resté au brouillon n'est plus « posé » : le bouton redonne le geste.
+        const removeAct = node.bare
+          ? { act: 'remove-ope', immediate: true, now: 'ope', applyOnly: true, side: 'ub', projectId: Number(item.projectId), ligneId: Number(item.ligneId), code: item.code, label: LB.takeUb(`retirer ${item.code} de ce projet`), change: { type: 'remove-ope', projectId: Number(item.projectId), ligneId: Number(item.ligneId) } }
+          : { act: 'remove', side: 'ub', label: LB.takeUb(`retirer ${item.code} de ce projet`), change: { type: 'edit', id: key, value: 'remove' } };
+        const acts = item.blocked ? [] : [removeAct, { act: 'keep', side: 'grist', label: LB.keepGrist(`${item.code} reste dans ce projet`), change: { type: 'edit', id: key, value: 'keep' } }];
+        const decided = item.review && item.review.decision && !(node.bare && item.review.decision === 'remove') ? item.review.decision : '';
+        const done = decided ? (decided === 'remove' ? `${item.code} sera retirée de ce projet` : `${item.code} confirmée dans ce projet`) : '';
         add('extra', 'choice', `Retirer ${item.code} de ce projet, ou confirmer qu'elle est bien ici`,
           item.blocked ? `La colonne ${item.blocked} de Projets est une formule : le retrait ne peut pas s'écrire ; le bouton ouvre la fiche du projet.` : 'Le choix se pose au brouillon de l\'import : « Écrire » retire l\'OPE de ce projet (annulable avec le lot) ; la ligne OPE n\'est pas supprimée.',
           item.code, item.blocked ? [openProject(item.projectId, 'Ouvrir la fiche du projet')] : acts, done, '', item.blocked ? `la colonne ${item.blocked} de Projets est une formule : le retrait ne peut pas s'écrire` : '');
+        fixes[fixes.length - 1].editId = key; // le choix du brouillon que « Annuler ce choix » retire (un dossier sans N° OPE n'a pas d'autre geste après « elle est bien ici »)
       });
       return fixes;
     };

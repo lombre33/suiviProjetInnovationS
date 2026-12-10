@@ -393,9 +393,19 @@
 .db-rc-out td:nth-child(2) { width:150px; }
 .db-rc-out td:nth-child(3) { width:190px; }
 .db-rc-out .db-rc-r { text-align:right; white-space:nowrap; }
-.db-rc-out .db-rc-offs td:first-child { padding-left:20px; }
+.db-rc-out .db-rc-offs td:first-child { padding-left:8px; }
+.db-rc-out .db-rc-offs { cursor:pointer; }
+.db-rc-out .db-rc-offs:hover td, .db-rc-out .db-rc-offs:focus-visible td { background:var(--surface-sunken); }
+.db-rc-out .db-rc-offs:focus-visible, .db-rc-ofin:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+.db-rc-out .db-rc-osub td { padding:4px 8px 4px 40px; background:var(--surface-sunken); border-bottom:0; font-size:12px; } /* ce qui compose une ligne « hors filtres » : financeurs, puis N° OPE */
+.db-rc-out .db-rc-osub.is-deep td:first-child { padding-left:64px; }
+.db-rc-out .db-rc-ofin { cursor:pointer; }
+.db-rc-out .db-rc-ofin:hover td { background:var(--surface); }
+.db-rc-out .db-rc-osub .db-acr { font-size:12px; }
+.db-rc-out .db-rc-omore td { padding-bottom:8px; }
+.db-rc-out .db-rc-ubsub td { font-weight:700; }
 .db-rc-out .db-rc-ubsum td { border-bottom:0; }
-.db-rc-n { display:inline-block; width:16px; color:var(--text-muted); }
+.db-rc-n { display:inline-block; width:22px; color:var(--text-muted); }
 .db-rc-t .db-rc-proj td { padding:4px 8px 4px 40px; border-bottom:0; background:var(--surface-sunken); font-size:12px; } /* une ligne par projet sous sa cause (jamais une liste en texte) */
 .db-rc-t .db-rc-proj .db-acr { font-size:12px; }
 .db-rc-t .db-rc-more td { padding:4px 8px 8px 40px; background:var(--surface-sunken); }
