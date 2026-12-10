@@ -9,6 +9,8 @@
  *   3. clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : chaque onglet, sous-onglet ou entrée de navigation AFFICHÉ (repéré par ce qu'il est : barre,
  *      sous-header, role="tab", classe « …-tab », attribut data-…-tab / -view) doit s'ouvrir dans un nouvel onglet sans rien changer ici ; en profil « realiste »,
  *      une entrée de chaque sorte est suivie jusqu'au NOUVEL onglet, qui doit afficher la même page et le même onglet (kind « nouvel-onglet ») ;
+ *   3 bis. menus et panneaux déroulants (règle d'Antoine, 10/12) : chaque bouton `aria-haspopup` + `aria-expanded` affiché, ouvert à la souris, se referme par un vrai clic sur l'en-tête du
+ *      widget et par Échap quand le focus est retombé sur la page (kind « menu-ouvert », profil « realiste ») ;
  *   4. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
  *
  * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--cpu=6] [--verbose]
@@ -271,6 +273,35 @@ async function main() {
       return out;
     };
 
+    // Menus et panneaux déroulants (règle d'Antoine, 10/12/2026 : « le panneau Anomalies ne se ferme pas quand on clique ailleurs ») : chaque bouton `aria-haspopup` + `aria-expanded` AFFICHÉ de la page, ouvert
+    // à la souris, doit se refermer par un vrai clic sur l'en-tête du widget (hors de toute page ; un voile plein écran le reçoit à sa place), puis, rouvert, à Échap quand le focus est retombé sur la page.
+    const menusSweep = async pageName => {
+      const openers = async () => { const all = await page.$$('[aria-haspopup][aria-expanded]'); const shown = []; for (const el of all) if (await el.isVisible().catch(() => false)) shown.push(el); return shown; };
+      const expandedOf = async index => { const el = (await openers())[index]; return el ? (await el.getAttribute('aria-expanded')) === 'true' : false; };
+      const total = Math.min((await openers()).length, 8);
+      for (let index = 0; index < total; index++) {
+        step = { page: pageName, label: `menu n°${index + 1}` };
+        const label = await page.evaluate(async i => { const el = Array.from(document.querySelectorAll('[aria-haspopup][aria-expanded]')).filter(e => e.getClientRects().length)[i]; return el ? ((el.id ? '#' + el.id + ' ' : '') + '« ' + (el.textContent || el.title || '').trim().slice(0, 24) + ' »') : ''; }, index);
+        if (!label) continue;
+        const press = async () => { const el = (await openers())[index]; if (!el) return false; await el.click({ timeout: 1500, noWaitAfter: true }); await sleep(180); return true; };
+        if (await expandedOf(index)) { await press().catch(() => {}); }
+        if (!(await press().catch(() => false)) || !(await expandedOf(index))) { await closeOverlays(); continue; }   // ne s'ouvre pas à ce stade (données, désactivé) : rien à éprouver
+        const brand = await page.evaluate(() => { const el = document.querySelector('#header h1'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.left + 6, y: r.top + r.height / 2 }; });
+        if (brand) {
+          await page.mouse.click(brand.x, brand.y); await sleep(200);
+          if (await expandedOf(index)) note(profile, pageName, step.label, { kind: 'menu-ouvert', where: label, sample: label, detail: `reste ouvert après un clic sur l'en-tête du widget (un clic ailleurs doit refermer tout menu ou panneau déroulant)` });
+        }
+        await closeOverlays();
+        if (await press().catch(() => false) && await expandedOf(index)) {
+          await page.evaluate(() => { if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); });
+          await page.keyboard.press('Escape'); await sleep(200);
+          if (await expandedOf(index)) note(profile, pageName, step.label, { kind: 'menu-ouvert', where: label, sample: label, detail: `reste ouvert après Échap quand le focus est retombé sur la page` });
+        }
+        await closeOverlays();
+        if (await expandedOf(index)) { await press().catch(() => {}); }
+      }
+    };
+
     for (const target of PAGES) {
       const open = async () => { await closeOverlays(); await target.open(page); await sleep(500); };
       try { await open(); } catch (err) { note(profile, target.name, 'ouverture', { kind: 'ouverture', where: target.name, detail: 'la page ne s\'ouvre pas : ' + String(err.message).split('\n')[0].slice(0, 120) }); continue; }
@@ -291,6 +322,7 @@ async function main() {
         if (geometry && geometry.lane && (geometry.left > geometry.leftmost + 1 || geometry.top > geometry.topmost + 1)) note(profile, target.name, 'à l\'ouverture', { kind: 'a-classer-place', where: 'colonne « À classer »', sample: 'colonne « À classer »', detail: `elle doit être la première colonne, en haut à gauche (elle est à ${Math.round(geometry.left)} / ${Math.round(geometry.top)} px, la première est à ${Math.round(geometry.leftmost)} / ${Math.round(geometry.topmost)} px)` });
       }
       await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
+      if (profile === 'realiste') await menusSweep(target.name).catch(err => note(profile, target.name, 'menus', { kind: 'menu-ouvert', where: 'balayage', detail: 'le balayage des menus a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
 
       const before = await snapshot().catch(() => null);
       const done = new Set();
