@@ -719,67 +719,73 @@
       K().unloadPage();
     });
 
-    // --- 10/12/2026 (Antoine, FdR « coproduits viti-vini » / Terhumen : « j'ai cliqué sur c'est le même projet et je suis arrivé sur Aucun écart, mais les acronymes ne sont pas identiques ») ------------------
-    // « C'est le même projet » dit seulement QUEL projet de Grist est ce dossier (Projets.Dossiers_UB_Invest) ; l'écart d'acronyme reste orange tant que « Garder Grist » (nom retenu, Noms_UB_Invest) ou « Prendre UB Invest » ne l'a pas réglé.
-    const SAME_BTN = /^C'est le même projet : Programmation 2027/, NOT_SAME = /^Pas le même projet/;
+    // --- 10/12/2026 12:11 (Antoine : « pourquoi le faire en deux étapes ? ») : « C'est le même projet » puis « Garder Grist » / « Prendre UB Invest » = deux clics pour une seule décision. Chaque projet de Grist proposé a SA ligne
+    // avec ses deux boutons ; chaque bouton relie le dossier à ce projet ET règle le nom en une seule écriture (un lot annulable). L'écart d'acronyme n'existe plus une fois le dossier relié.
+    // (Le cas « Acronyme identique » garde le seul bouton « C'est le même projet » : suite-controle-aucune-fenetre.js ; un lien déjà posé avant ce correctif garde « Pas le même projet » : test plus bas.)
+    const KEEP_BTN = /^Garder Grist : Programmation 2027/, TAKE_BTN = /^Prendre UB Invest : formation des personnels/, NOT_SAME = /^Pas le même projet/;
+    const OLD_STEP = /^C'est le même projet/;
     const greenOk = key => /Aucun écart/.test(K().norm(group(key).textContent));
-    it('« C\'est le même projet : … » ÉCRIT le lien (Dossiers_UB_Invest), le dit, sans fenêtre, et l\'écart d\'acronyme RESTE orange avec « Prendre UB Invest » / « Garder Grist » (jamais « Aucun écart »)', async function () {
+    const journalOf = async lot => { const table = await window.grist.docApi.fetchTable('Import_Journal'); return table.id.map((id, index) => Object.keys(table).reduce((row, col) => Object.assign(row, { [col]: table[col][index] }), {})).filter(row => row.Lot === lot); };
+    it('un dossier sans N° OPE proche d\'un projet de Grist : UNE ligne par projet, « Garder Grist » et « Prendre UB Invest » sur la même ligne, plus d\'étape « C\'est le même projet » entre les deux, aucun « Ouvrir »', async function () {
       const key = norm(SAME_TITLE);
       await open(bareTables(), key);
+      assertFalse(!!fixButton(key, OLD_STEP), 'plus de « C\'est le même projet » quand les acronymes diffèrent : ' + fixButtons(key).map(item => item.textContent).join(' | '));
       assertFalse(!!fixButton(key, /Ouvrir/), 'aucun « Ouvrir » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      const keep = fixButton(key, KEEP_BTN), take = fixButton(key, TAKE_BTN);
+      assertTrue(!!keep && !!take, 'les deux boutons sont là : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertEqual(keep.closest('.cg-gf'), take.closest('.cg-gf'), 'sur la MÊME ligne (un projet, ses deux gestes)');
+      const row = keep.closest('.cg-gap');
+      assertTrue(!!row.querySelector('.cg-gt .cg-ref[data-cg-project="70"]'), 'le projet proposé est nommé, cliquable, dans la phrase de la ligne : ' + K().norm(row.textContent));
+      assertTrue(!!fixButton(key, /^Rattacher à un projet de Grist/) && !!fixButton(key, /^Créer dans Grist/), 'et « Aucun de ces projets » reste : rattacher ou créer');
+      K().unloadPage();
+    });
+
+    it('« Garder Grist : … » relie le dossier ET retient le nom en UNE écriture (un lot annulable), le dit, sans fenêtre ; l\'écart n\'existe plus', async function () {
+      const key = norm(SAME_TITLE);
+      await open(bareTables(), key);
       const from = window.__TEST_CALLS__.length;
       refreshOn();
-      K().click(fixButton(key, SAME_BTN));
-      await waitFor(() => projetsWith(from, 70).length > 0, 'le lien s\'écrit', 8000);
+      K().click(fixButton(key, KEEP_BTN));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le lien et le nom s\'écrivent', 8000);
       await waitFor(() => /✓/.test(resText(key)), 'un message visible dit ce qui est écrit', 6000);
       refreshOff();
-      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: SAME_TITLE }, 'le nom brut d\'UB Invest est lié au projet, RIEN d\'autre (pas de nom retenu)');
-      assertIncludes(resText(key), 'même projet', resText(key));
-      assertIncludes(resText(key), 'acronyme', 'le message dit qu\'il reste à choisir l\'acronyme : ' + resText(key));
+      assertEqual(projetsWith(from, 70).length, 1, 'UNE seule écriture : ' + JSON.stringify(projetsWith(from, 70)));
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: SAME_TITLE, Noms_UB_Invest: SAME_TITLE }, 'le dossier est relié ET le nom d\'UB Invest retenu, rien d\'autre (l\'acronyme de Grist ne bouge pas)');
+      assertIncludes(resText(key), 'garde son acronyme', resText(key));
       assertFalse(projectModalShown(), 'aucune fenêtre');
-      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /Dossiers_UB_Invest/.test(JSON.stringify(call))), 'la valeur d\'avant est au journal (annulable)');
-      await waitFor(() => !fixButton(key, SAME_BTN), 'le dossier est relié : plus de question « quel projet »', 8000);
-      assertTrue(!!fixButton(key, ACR_UB), 'l\'écart d\'acronyme reste, avec « Prendre UB Invest » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
-      assertTrue(!!fixButton(key, ACR_GRIST), 'et « Garder Grist » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
-      assertTrue(!!fixButton(key, NOT_SAME), 'et « Pas le même projet » pour revenir en arrière : ' + fixButtons(key).map(item => item.textContent).join(' | '));
-      assertFalse(greenOk(key), 'jamais « Aucun écart » : les acronymes diffèrent');
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /Dossiers_UB_Invest/.test(JSON.stringify(call)) && /Noms_UB_Invest/.test(JSON.stringify(call))), 'la valeur d\'avant des DEUX colonnes est au journal (annulable)');
+      await waitFor(() => !fixButton(key, KEEP_BTN) && !fixButton(key, TAKE_BTN), 'plus aucun bouton à cliquer : le dossier est relié et son nom réglé', 8000);
+      assertFalse(!!fixButton(key, ACR_UB) || !!fixButton(key, ACR_GRIST), 'aucun écart d\'acronyme reste à régler');
       assertFalse(!!fixButton(key, /Ouvrir/), 'toujours aucun « Ouvrir »');
+      assertEqual(await acrOf(70), LIKE, 'l\'acronyme de Grist est intact');
       K().unloadPage();
     });
 
-    it('après « C\'est le même projet », « Garder Grist : … » retient le nom (Noms_UB_Invest) : SEULEMENT alors l\'écart disparaît (jamais avant)', async function () {
+    it('« Prendre UB Invest : … » relie le dossier ET écrit son nom comme acronyme en UNE écriture, annulable : le lot remet exactement le lien et l\'acronyme d\'avant', async function () {
       const key = norm(SAME_TITLE);
       await open(bareTables(), key);
-      refreshOn();
-      K().click(fixButton(key, SAME_BTN));
-      await waitFor(() => !!fixButton(key, ACR_GRIST), 'le lien est écrit et l\'écart d\'acronyme reste à régler', 8000);
       const from = window.__TEST_CALLS__.length;
-      K().click(fixButton(key, ACR_GRIST));
-      await waitFor(() => projetsWith(from, 70).length > 0, 'le nom retenu s\'écrit', 8000);
-      await waitFor(() => !fixButton(key, ACR_GRIST), 'l\'écart d\'acronyme disparaît une fois le nom retenu', 8000);
+      refreshOn();
+      K().click(fixButton(key, TAKE_BTN));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le lien et l\'acronyme s\'écrivent', 8000);
+      await waitFor(() => /✓/.test(resText(key)), 'un message visible dit ce qui est écrit', 6000);
       refreshOff();
-      assertIncludes(JSON.stringify(projetsWith(from, 70)[0].fields), SAME_TITLE, 'le nom d\'UB Invest est retenu sur le projet : ' + JSON.stringify(projetsWith(from, 70)[0].fields));
-      assertFalse(!!fixButton(key, ACR_UB), 'plus de « Prendre UB Invest » sur l\'acronyme');
+      assertEqual(projetsWith(from, 70).length, 1, 'UNE seule écriture : ' + JSON.stringify(projetsWith(from, 70)));
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: SAME_TITLE, Acronyme: SAME_TITLE });
+      assertEqual(await acrOf(70), SAME_TITLE, 'l\'acronyme du projet est le nom d\'UB Invest');
+      assertIncludes(resText(key), 'devient', resText(key));
+      await waitFor(() => !fixButton(key, KEEP_BTN) && !fixButton(key, TAKE_BTN), 'plus aucun bouton à cliquer', 8000);
+      // Annulable : le plan d'annulation du lot remet le lien vide et l'acronyme d'avant.
+      const lot = /lot (LOT-[0-9T]+)/.exec(resText(key));
+      assertTrue(!!lot, 'le message donne le lot : ' + resText(key));
+      const rows = await journalOf(lot[1]), projets = await window.grist.docApi.fetchTable('Projets');
+      const current = projets.id.map((id, index) => ({ id, Acronyme: projets.Acronyme[index], Dossiers_UB_Invest: projets.Dossiers_UB_Invest ? projets.Dossiers_UB_Invest[index] : '' }));
+      const undo = window.ImportHistoriqueLogic.planUndo(rows, lot[1], { Projets: current });
+      assertDeepEqual(undo.actions.map(action => [action[0], action[1], action[2], action[3]]), [['UpdateRecord', 'Projets', 70, { Dossiers_UB_Invest: '', Acronyme: LIKE }]], 'annuler le lot remet le lien vide et l\'acronyme d\'avant');
       K().unloadPage();
     });
 
-    it('« Pas le même projet » détache le dossier (Dossiers_UB_Invest vidé du nom), le dit, et la question « C\'est le même projet » revient', async function () {
-      const key = norm(SAME_TITLE);
-      await open(bareTables(), key);
-      refreshOn();
-      K().click(fixButton(key, SAME_BTN));
-      await waitFor(() => !!fixButton(key, NOT_SAME), 'le lien est écrit', 8000);
-      const from = window.__TEST_CALLS__.length;
-      K().click(fixButton(key, NOT_SAME));
-      await waitFor(() => projetsWith(from, 70).length > 0, 'le détachement s\'écrit', 8000);
-      await waitFor(() => !!fixButton(key, SAME_BTN), 'la question « quel projet » revient', 8000);
-      refreshOff();
-      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: '' }, 'le nom est retiré de la colonne');
-      assertFalse(projectModalShown(), 'aucune fenêtre');
-      K().unloadPage();
-    });
-
-    it('Grist refuse d\'écrire le lien : « ✕ » avec la raison exacte, rien n\'est écrit, le dossier reste à relier', async function () {
+    it('Grist refuse d\'écrire : « ✕ » avec la raison exacte, rien n\'est écrit, le dossier reste à relier (« Garder Grist » et « Prendre UB Invest » restent, « Réessayer »)', async function () {
       const key = norm(SAME_TITLE);
       await open(bareTables(), key);
       const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'droits insuffisants sur Projets.Dossiers_UB_Invest';
@@ -789,12 +795,31 @@
       };
       const from = window.__TEST_CALLS__.length;
       try {
-        K().click(fixButton(key, SAME_BTN));
+        K().click(fixButton(key, TAKE_BTN));
         await waitFor(() => /✕/.test(resText(key)), 'l\'échec est écrit dans la page', 8000);
       } finally { api.applyUserActions = original; }
       assertEqual(projetsWith(from, 70).length, 0, 'rien n\'est écrit');
       assertIncludes(resText(key), reason, 'la raison exacte : ' + resText(key));
       assertFalse(greenOk(key), 'jamais « Aucun écart » après un échec');
+      assertTrue(!!fixButton(key, KEEP_BTN), 'l\'autre geste reste proposé : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertEqual(await acrOf(70), LIKE, 'l\'acronyme est intact');
+      K().unloadPage();
+    });
+
+    it('un lien posé AVANT ce correctif (« C\'est le même projet » seul) : l\'écart d\'acronyme reste orange avec « Prendre UB Invest » / « Garder Grist » ET « Pas le même projet », qui détache le dossier (Dossiers_UB_Invest vidé du nom)', async function () {
+      const key = norm(SAME_TITLE);
+      const tables = bareTables(); tables.Projets = tables.Projets.map(item => (item.id === 70 ? Object.assign({}, item, { Dossiers_UB_Invest: SAME_TITLE }) : item));
+      await open(tables, key);
+      assertTrue(!!fixButton(key, ACR_UB) && !!fixButton(key, ACR_GRIST), 'l\'écart reste à régler : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertFalse(greenOk(key), 'jamais « Aucun écart » : les acronymes diffèrent');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(fixButton(key, NOT_SAME));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le détachement s\'écrit', 8000);
+      await waitFor(() => !!fixButton(key, KEEP_BTN), 'les deux gestes du projet proposé reviennent', 8000);
+      refreshOff();
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: '' }, 'le nom est retiré de la colonne');
+      assertFalse(projectModalShown(), 'aucune fenêtre');
       K().unloadPage();
     });
 

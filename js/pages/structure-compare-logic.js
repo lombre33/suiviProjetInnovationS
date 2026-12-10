@@ -488,9 +488,27 @@
       const attach = () => ({ act: 'attach', local: 'attach', side: '', label: LB.verbs.attach() });
       if (node.bare) {
         // Un dossier sans N° OPE : l'import ne le traite pas, donc aucun choix du brouillon ne peut l'écrire. Les boutons agissent sur Grist directement, sans fenêtre : créer le projet, ou retenir que c'est celui qui lui ressemble.
-        if (node.status !== 'found') add('projet', 'choice', node.status === 'missing' ? 'Créer le projet dans Grist' : (node.candidates.length > 1 ? `Quel projet est « ${name} » ? Ou le créer` : `Rapprocher de « ${name} », ou créer le projet`), 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : les boutons écrivent dans Grist tout de suite (lot annulable dans l\'import), sans fenêtre.', '',
-          // Plusieurs projets de Grist portent ce nom (même acronyme, titres proches) : un bouton « C'est le même projet : X » par candidat (trois au plus), jamais un seul choisi au hasard.
-          (node.candidates.length > 1 ? node.candidates.slice(0, 3) : (node.project ? [node.project] : [])).map(sameProject).concat([attach(), createProject()]));
+        if (node.status !== 'found') {
+          // « Pourquoi le faire en deux étapes ? » (Antoine, 10/12/2026) : UNE ligne par projet de Grist proposé (trois au plus, jamais un seul choisi au hasard) avec SES boutons, et chaque bouton relie le dossier à ce
+          // projet ET règle le nom en un seul clic annulable : « Garder Grist : A » (le projet garde son acronyme, plus d'alerte) ou « Prendre UB Invest : X » (le nom d'UB Invest devient son acronyme). Quand l'acronyme
+          // est déjà celui du dossier : un seul bouton, « C'est le même projet : A » (il n'y a rien à régler). Un acronyme porté par plusieurs projets de Grist n'est jamais « gardé » (il faut les distinguer).
+          const candidates = node.candidates.length > 1 ? node.candidates.slice(0, 3) : (node.project ? [node.project] : []);
+          const metaOf = item => { const codes = unique(familyOf(item.id).flatMap(id => codesOf(id)).map(entry => entry.code)); return [programmeOfProject(item.id), codes.slice(0, 2).join(', ') + (codes.length > 2 ? ` +${codes.length - 2}` : '')].filter(Boolean).join(' · '); };
+          const settleActs = project => {
+            const acronym = (byId.get(Number(project.id)) || {}).acronyme || project.label || project.name || '';
+            if (IH.normalize(acronym) === IH.normalize(node.name)) return [sameProject(project)];
+            const alike = ctx.projects.filter(item => IH.normalize(item.acronyme) === IH.normalize(acronym)).length > 1;
+            const settle = mode => ({ act: mode === 'keep' ? 'link-keep' : 'link-take', immediate: true, now: mode === 'keep' ? 'linkkeep' : 'linktake', applyOnly: true, side: mode === 'keep' ? 'grist' : 'ub', projectId: Number(project.id), exportName: node.name,
+              label: mode === 'keep' ? LB.keepGrist(acronym) : LB.takeUb(node.name), full: mode === 'keep' ? acronym : node.name });
+            return alike ? [settle('take')] : [settle('keep'), settle('take')];
+          };
+          add('projet', 'choice', node.status === 'missing' ? 'Créer le projet dans Grist' : (node.candidates.length > 1 ? `Quel projet est « ${name} » ? Ou le créer` : `Rapprocher de « ${name} », ou créer le projet`), 'UB Invest liste ce projet sans financement (aucun N° OPE) et l\'import ne traite que les lignes avec N° OPE : les boutons écrivent dans Grist tout de suite (lot annulable dans l\'import), sans fenêtre.', '',
+            [attach(), createProject()]);
+          candidates.forEach(project => {
+            add('candidat', 'choice', 'Même projet ?', 'Relie le dossier d\'UB Invest à ce projet de Grist et règle son acronyme en un seul clic, annulable dans l\'import.', '', settleActs(project));
+            fixes[fixes.length - 1].who = { id: Number(project.id), label: project.label || project.name, meta: metaOf(project) };
+          });
+        }
       }
       else if (node.status === 'missing') {
         // Un dossier sans projet de Grist que l'import ne rapproche de rien est créé tout seul à « Écrire » (l'import l'appelle « nouveau ») ; seule une création choisie à la main se dit « posée ».
