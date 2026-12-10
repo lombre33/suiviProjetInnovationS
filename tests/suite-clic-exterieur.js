@@ -126,6 +126,9 @@
     window.SubNav.sync();
   };
 
+  // Les mêmes pages, réutilisées par les autres balayages « toutes les pages » (tests/suite-copier-valeurs.js).
+  window.__pageScenes = { SCENES, cleanUp };
+
   describe('Menus et panneaux déroulants — un clic ailleurs et Échap les ferment, sur toutes les pages', function () {
     SCENES.forEach(scene => {
       it(`${scene.name} : chaque bouton qui ouvre un menu ou un panneau le referme au clic sur l'en-tête, le fond, la zone de la vue, un texte de la page, et à Échap`, async function () {
