@@ -189,7 +189,8 @@
     const want = proposed(row);
     return `<span class="opg-seg" role="group" aria-label="Type de ${esc(row.code || 'la ligne')}">${['RH', 'Projet', 'Reversement'].map(type => {
       const on = row.type === type, prop = want === type;
-      const label = prop ? `${type} (deviné : « Valider » l'écrit)` : type;
+      // Un clic sur le type posé le retire (Antoine, 10/12/2026) : la ligne revient dans « À typer ». Le nom du bouton le dit.
+      const label = on ? `${type} : un clic retire le type` : (prop ? `${type} (deviné : « Valider » l'écrit)` : type);
       return `<button type="button" class="opg-sg${on ? ' is-on' : (prop ? ' is-prop' : '')}" data-opg-type="${row.id}|${type}" aria-pressed="${on}" aria-label="${esc(label)}" title="${esc(label)}">${icon(TYPE_PATH(type), 14)}</button>`;
     }).join('')}</span>`;
   }
@@ -374,7 +375,8 @@
     state.busy = true;
     try {
       await write(todo);
-      todo.forEach(item => state.sel.delete(item.id));
+      // Un type retiré à la main revient décoché : la proposition reste visible (pointillés, « Valider »), mais « Valider N cochées » ne le retape pas d'office.
+      todo.forEach(item => { if (item.to) state.sel.delete(item.id); else state.sel.set(item.id, false); });
       state.hist.push({ kind: 'types', before });
       say(message, true);
     } catch (err) {
@@ -636,7 +638,11 @@
     }
     else if (hit('[data-opg-bulkdel]')) deleteLines(deletionIds(), null);
     else if ((target = hit('[data-opg-ok]'))) { const row = rowOf(target.getAttribute('data-opg-ok')); if (row) apply([{ id: row.id, to: row.guess }], `${row.code || 'OPE'} typée ${row.guess}`); }
-    else if ((target = hit('[data-opg-type]'))) { const [id, type] = target.getAttribute('data-opg-type').split('|'), row = rowOf(id); if (row) apply([{ id: row.id, to: type }], `${row.code || 'OPE'} typée ${type}`); }
+    else if ((target = hit('[data-opg-type]'))) {
+      const [id, type] = target.getAttribute('data-opg-type').split('|'), row = rowOf(id);
+      // Recliquer le type posé le retire : la ligne revient dans « À typer » (annulable : bulle « Annuler », Ctrl+Z).
+      if (row) apply([{ id: row.id, to: row.type === type ? '' : type }], row.type === type ? `${row.code || 'OPE'} : type ${type} retiré, la ligne est dans « À typer »` : `${row.code || 'OPE'} typée ${type}`);
+    }
     else if ((target = hit('[data-opg-toggle]'))) { setOpen(Number(target.getAttribute('data-opg-toggle'))); render(); }
     else if ((target = hit('[data-opg-amt]'))) { const id = Number(target.getAttribute('data-opg-amt')); state.amt = state.amt === id ? 0 : id; state.ask = null; render(); if (state.amt) refreshDepenses(); }
     else if (hit('[data-opg-amt-close]')) { state.amt = 0; render(); }
