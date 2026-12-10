@@ -2012,7 +2012,8 @@
   // jamais un enregistrement refusé par Grist pour une colonne absente.
   async function ensureExtraAmountColumns(m, fields) {
     const existing = projectColumns(m._projectRecord), describe = col => global.CoreGrist?.getColumnDescription?.('Projets', col) || '';
-    const missing = Object.keys(fields).filter(col => !existing.has(col)).map(col => global.CoreOpes.amountDefinition(col, describe)).filter(Boolean);
+    // Seules les cases « en plus » : les colonnes 2026-2029 des trois masses ont leurs propres voies (2029 : totaux, rangs 2 à 4 : ensureOpeColumns).
+    const missing = Object.keys(fields).filter(col => !existing.has(col) && !global.CoreOpes.isStandardColumn(col)).map(col => global.CoreOpes.amountDefinition(col, describe)).filter(Boolean);
     if (!missing.length) return;
     try {
       await global.CoreGrist.ensureColumns('Projets', missing);
