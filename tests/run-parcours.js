@@ -11,6 +11,8 @@
  *      une entrée de chaque sorte est suivie jusqu'au NOUVEL onglet, qui doit afficher la même page et le même onglet (kind « nouvel-onglet ») ;
  *   3 bis. menus et panneaux déroulants (règle d'Antoine, 10/12) : chaque bouton `aria-haspopup` + `aria-expanded` affiché, ouvert à la souris, se referme par un vrai clic sur l'en-tête du
  *      widget et par Échap quand le focus est retombé sur la page (kind « menu-ouvert », profil « realiste ») ;
+ *   3 ter. copier en un geste (règle d'Antoine, 10/12) : des N° OPE, montants et acronymes affichés, survolés à la souris, font apparaître la puce « copier » (dans l'écran, sans cacher le voisin),
+ *      un clic dessus copie la valeur exacte, elle se retire quand le pointeur s'éloigne (kind « copie », profil « realiste ») ;
  *   4. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
  *
  * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--cpu=6] [--verbose]
@@ -302,6 +304,107 @@ async function main() {
       }
     };
 
+    // Copier en un geste (règle d'Antoine, 10/12/2026 : « pouvoir copier facilement les numéros d'OPE, les montants et les acronymes ») : sur chaque page, des N° OPE, des montants exacts et des acronymes de projet
+    // AFFICHÉS (repérés par ce qu'ils sont, pas par la page), survolés à la souris pour de vrai, doivent faire apparaître la puce « copier » : dans l'écran, sans cacher le texte, l'icône ou le bouton d'à côté,
+    // et un clic dessus copie la valeur exacte ; elle se retire quand le pointeur s'en va (kind « copie », profil « realiste »).
+    const copySweep = async (pageName, root) => {
+      // Contrôle de gestion : les programmes sont repliés au départ, et leurs lignes (acronymes, N° OPE) n'existent qu'une fois dépliés : « Tout déplier » (refermé à la fin).
+      const unfoldAll = await page.$('[data-cg-pgall]').catch(() => null);
+      const unfolded = !!unfoldAll && /déplier/i.test((await unfoldAll.textContent().catch(() => '')) || '');
+      if (unfolded) { await unfoldAll.click({ timeout: 1500 }).catch(() => {}); await sleep(250); }
+      const picks = await page.evaluate(rootSel => {
+        const OPE = /^OPE-\d{4}-[0-9A-Za-z_-]{1,16}$/, AMT = /^[−-]?\d{1,3}(?:[\s  ]\d{3})*(?:,\d{1,2})?\s?€$|^[−-]?\d{1,3}(?:[\s  ]\d{3})+(?:,\d{1,2})?$/;
+        const textOf = el => (el.textContent || '').replace(/[\s  ]+/g, ' ').trim();
+        const base = document.querySelector(rootSel) || document.body;
+        const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[hidden], .hidden, .cp-hidden, input, textarea, select, svg, [data-no-copy]'); };
+        const NOT_A_REF = /drag|lastaction|visa|nextstep|comment|bud-|fd-|advance|project-id|projects$/;
+        const found = { ope: [], amount: [], acronym: [] };
+        base.querySelectorAll('*').forEach(el => {
+          if (!shown(el)) return;
+          if (el.tagName === 'BUTTON' && Array.from(el.attributes).some(a => /^data-[a-z-]*proj[a-z-]*$/.test(a.name) && !NOT_A_REF.test(a.name)) && !el.closest('.project-card')) {
+            const root = (el.querySelector('.project-acronym') || el).cloneNode(true);
+            root.querySelectorAll('small, .type-tag, svg, [aria-hidden="true"]').forEach(n => n.remove());
+            const label = textOf(root).replace(/ · [^·]+$/, '');
+            if (label && label !== 'Sans acronyme') found.acronym.push({ el, expected: label });
+            return;
+          }
+          if (el.childElementCount > 3) return;
+          const text = textOf(el);
+          if (!text || text.length > 40) return;
+          if (OPE.test(text)) found.ope.push({ el, expected: text });
+          else if (AMT.test(text)) found.amount.push({ el, expected: (/^[−-]/.test(text) ? '-' : '') + text.replace(/[^\d,]/g, '') });
+        });
+        const chosen = [];
+        Object.keys(found).forEach(kind => {
+          const list = found[kind];
+          const idx = Array.from(new Set([0, Math.floor(list.length / 2), list.length - 1])).filter(i => i >= 0 && i < list.length).slice(0, 2);
+          idx.forEach(i => chosen.push({ kind, el: list[i].el, expected: list[i].expected }));
+        });
+        return chosen.map((item, n) => { item.el.setAttribute('data-pcopy', String(n)); return { n, kind: item.kind, expected: item.expected, text: textOf(item.el).slice(0, 30) }; });
+      }, root).catch(() => []);
+      if (!picks.length) { if (unfolded) { const again = await page.$('[data-cg-pgall]'); if (again) await again.click({ timeout: 1500 }).catch(() => {}); } return; }
+      await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: text => { window.__copied.push(text); return Promise.resolve(); } } }); });
+      for (const pick of picks) {
+        step = { page: pageName, label: `copie de ${pick.kind} « ${pick.text} »` };
+        const where = `${pick.kind} « ${pick.text} »`;
+        const handle = await page.$(`[data-pcopy="${pick.n}"]`);
+        if (!handle) continue;
+        await handle.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
+        const box = await handle.boundingBox();
+        if (!box || box.y < 0 || box.y > 1580) continue;
+        const at = { x: box.x + Math.min(box.width / 2, 40), y: box.y + box.height / 2 };
+        // Une valeur recouverte par un autre élément (carte repliée, fenêtre derrière) ne se survole pas : ce n'est pas l'affaire de la puce, on passe à la suivante.
+        if (!(await page.evaluate(([x, y, n]) => { const top = document.elementFromPoint(x, y), target = document.querySelector(`[data-pcopy="${n}"]`); return !!top && !!target && (target.contains(top) || top.contains(target)); }, [at.x, at.y, pick.n]))) continue;
+        await page.mouse.move(2, 2); await sleep(60);
+        await page.mouse.move(at.x, at.y, { steps: 4 }); await sleep(420);
+        const chip = await page.evaluate(() => {
+          const c = document.querySelector('.copy-chip');
+          if (!c || c.hidden || getComputedStyle(c).opacity === '0') return null;
+          const r = c.getBoundingClientRect();
+          return { x: r.left, y: r.top, w: r.width, h: r.height, vw: window.innerWidth, vh: window.innerHeight };
+        });
+        if (!chip) {
+          // La page a pu bouger entre le calcul de la position et la fin du survol (défilement, redessin) : si le pointeur n'est plus sur la valeur, ce n'est pas un défaut de la puce.
+          const stillOver = await page.evaluate(([x, y, n]) => { const top = document.elementFromPoint(x, y), target = document.querySelector(`[data-pcopy="${n}"]`); return !!top && !!target && (target.contains(top) || top.contains(target)); }, [at.x, at.y, pick.n]);
+          if (!stillOver) continue;
+          note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `aucune puce « copier » au survol de ${where} (un N° OPE, un montant ou un acronyme doit se copier en un geste)` });
+          continue;
+        }
+        if (chip.x < 0 || chip.y < 0 || chip.x + chip.w > chip.vw || chip.y + chip.h > chip.vh) note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `la puce « copier » sort de l'écran (${Math.round(chip.x)}, ${Math.round(chip.y)})` });
+        // Ce que la puce recouvre : le texte, l'icône ou le bouton d'un AUTRE élément que la valeur survolée.
+        const hidden = await page.evaluate(n => {
+          const c = document.querySelector('.copy-chip'), target = document.querySelector(`[data-pcopy="${n}"]`);
+          const r = c.getBoundingClientRect(), inner = { l: r.left + 2, r: r.right - 2, t: r.top + 2, b: r.bottom - 2 };
+          c.style.pointerEvents = 'none';
+          const owns = el => el === c || c.contains(el) || target.contains(el) || el.contains(target);
+          let what = null;
+          for (const x of [inner.l, (inner.l + inner.r) / 2, inner.r]) for (const y of [inner.t, (inner.t + inner.b) / 2, inner.b]) {
+            document.elementsFromPoint(x, y).forEach(el => {
+              if (what || owns(el)) return;
+              if (el.matches('svg, img, input, select, textarea, button, a, [role="button"]')) { const cls = node => (node && typeof node.className === 'string' && node.className ? '.' + node.className.split(' ')[0] : ''); what = `${el.tagName.toLowerCase()}${cls(el)}${el.tagName.toLowerCase() === 'svg' || !cls(el) ? ' dans ' + (el.parentElement ? el.parentElement.tagName.toLowerCase() + cls(el.parentElement) : '') : ''}`; return; }
+              el.childNodes.forEach(node => {
+                if (what || node.nodeType !== 3 || !node.textContent.trim()) return;
+                const range = document.createRange(); range.selectNodeContents(node);
+                for (const q of range.getClientRects()) if (q.right > inner.l && q.left < inner.r && q.bottom > inner.t && q.top < inner.b) { what = `le texte « ${node.textContent.trim().slice(0, 24)} »`; return; }
+              });
+            });
+          }
+          c.style.pointerEvents = '';
+          return what;
+        }, pick.n);
+        if (hidden) note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `la puce « copier » de ${where} cache ${hidden} (elle doit se poser là où elle ne cache rien)` });
+        await page.mouse.click(chip.x + chip.w / 2, chip.y + chip.h / 2).catch(() => {}); await sleep(120);
+        const copied = await page.evaluate(() => (window.__copied || []).slice(-1)[0]);
+        if (copied !== pick.expected) note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `la puce copie « ${copied === undefined ? 'rien' : copied} » au lieu de « ${pick.expected} »` });
+        await page.mouse.move(2, 2); await sleep(config_copy_wait);
+        const still = await page.evaluate(() => { const c = document.querySelector('.copy-chip'); return !!(c && !c.hidden); });
+        if (still) note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `la puce « copier » reste affichée quand le pointeur s'éloigne (rien ne doit rester au repos)` });
+      }
+      await page.evaluate(() => document.querySelectorAll('[data-pcopy]').forEach(el => el.removeAttribute('data-pcopy')));
+      if (unfolded) { const again = await page.$('[data-cg-pgall]'); if (again) { await again.click({ timeout: 1500 }).catch(() => {}); await sleep(200); } }
+    };
+    const config_copy_wait = 1700;   // le temps que la puce affiche « Copié » (1,3 s) puis se retire
+
     for (const target of PAGES) {
       const open = async () => { await closeOverlays(); await target.open(page); await sleep(500); };
       try { await open(); } catch (err) { note(profile, target.name, 'ouverture', { kind: 'ouverture', where: target.name, detail: 'la page ne s\'ouvre pas : ' + String(err.message).split('\n')[0].slice(0, 120) }); continue; }
@@ -323,6 +426,7 @@ async function main() {
       }
       await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
       if (profile === 'realiste') await menusSweep(target.name).catch(err => note(profile, target.name, 'menus', { kind: 'menu-ouvert', where: 'balayage', detail: 'le balayage des menus a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
+      if (profile === 'realiste') await copySweep(target.name, target.root).catch(err => note(profile, target.name, 'copie', { kind: 'copie', where: 'balayage', detail: 'le balayage de la copie a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
 
       const before = await snapshot().catch(() => null);
       const done = new Set();
