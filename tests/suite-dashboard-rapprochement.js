@@ -764,4 +764,129 @@
       } finally { NA().setMode('ecartes'); unload(); }
     });
   });
+
+  // ===========================================================================================================
+  // Antoine, 10/12/2026 : « chaque projet sa part ? ça paraît logique, quel serait le souci ? » (la part vient d'UB Invest, écrite par l'import dans les colonnes de budget de Projets).
+  // Une OPE partagée dont CHAQUE projet a sa part saisie se répartit au prorata de ces parts : attribué (année par année) ET consommé ; le total de la ligne ne change pas. Tant qu'un projet n'a pas sa part,
+  // la ligne reste sur son porteur (règle d'avant : le total sur un projet, 0 sur les autres).
+  describe('Dashboard — OPE partagée : chaque projet compte SA part (attribué et consommé)', function () {
+    const depense = (id, code, year, cp, ae) => ({ id, Code_operation: code, Exercice: year, CP_consomme: cp, AE_consomme: ae == null ? cp : ae, Fournisseur: 'ACME', Libelle_objet: 'Achat', Date_creation: null });
+    const typed = amount => (amount == null ? {} : { c2026_M10_Fonctionnement: amount });
+    // Deux projets sur la ligne OPE-RH (8 000 € attribués en 2026, 4 000 € payés : 3 000 € détaillés en deux dépenses, 1 000 € sans détail), un troisième projet seul sur sa ligne.
+    const world = (alpha, beta, extra) => {
+      const projets = [project(1, 'ALPHA', Object.assign({ Ligne_OPE: ['L', 1] }, typed(alpha))), project(2, 'BETA', Object.assign({ Ligne_OPE: ['L', 1] }, typed(beta))), project(3, 'GAMMA', Object.assign({ Ligne_OPE: ['L', 2] }, typed(5000)))];
+      const lignes = [line(1, 'OPE-RH', { Montant_attribue: 8000, Attribue_2026: 8000, totalCPConsomme: 4000, Consomme_AE: 4000 }), line(2, 'OPE-G', { Montant_attribue: 5000, Attribue_2026: 5000, totalCPConsomme: 500, Consomme_AE: 500 })];
+      const depenses = [depense(1, 'OPE-RH', 2026, 2000), depense(2, 'OPE-RH', 2026, 1000), depense(3, 'OPE-G', 2026, 500)];
+      return L().buildDataset(Object.assign({ projets, programmes: PROGRAMMES, lignes, depenses }, extra || {}));
+    };
+    const ALL = () => L().YEARS.concat([L().NO_YEAR]);   // toutes les années, « Sans année » comprise : le consommé sans détail est compté
+    const entriesOf = (ds, state) => L().compute(ds, Object.assign({ years: ALL() }, state || {})).groups.flatMap(group => group.projects.flatMap(entry => [entry].concat(entry.kids || [])));
+    const rowOf = (ds, acr, state) => entriesOf(ds, state).find(entry => entry.project.acronyme === acr);
+
+    it('chaque projet compte sa part de la ligne (3 000 / 1 000 saisis → 75 % et 25 %) : attribué, consommé payé, consommé détaillé, et le total de la ligne est inchangé', function () {
+      const ds = world(3000, 1000);
+      const alpha = rowOf(ds, 'ALPHA'), beta = rowOf(ds, 'BETA');
+      assertEqual(alpha.att, 6000, 'ALPHA : 75 % de 8 000'); assertEqual(beta.att, 2000, 'BETA : 25 % de 8 000 (et non plus 0 €)');
+      assertEqual(alpha.cons, 3000, 'ALPHA : 75 % de 4 000 payés'); assertEqual(beta.cons, 1000, 'BETA : 25 % de 4 000 payés (et non plus 0 €)');
+      assertEqual(alpha.opes[0].part.weight, 0.75); assertEqual(beta.opes[0].part.weight, 0.25);
+      assertEqual(alpha.opes[0].part.total, 8000, 'le total de la ligne est dit'); assertEqual(alpha.opes[0].part.holders, 2);
+      assertEqual(alpha.pct, '50 %', 'le taux de consommation est celui de la ligne pour chacun (jamais « 150 % » parce que le consommé est resté sur un seul)');
+      assertEqual(beta.pct, '50 %');
+      const kpi = L().compute(ds, { years: ALL() }).kpi;
+      assertEqual(kpi.att, 6000 + 2000 + 5000, 'le total attribué est celui des lignes : 8 000 + 5 000'); assertEqual(kpi.cons, 4000 + 500, 'le total consommé aussi : 4 000 sur la ligne partagée + 500');
+      // les dépenses détaillées sont réparties : chaque projet voit sa part, la bulle dit le montant d'origine
+      const parts = row => row.expenses.map(expense => [expense.CP, expense.part]);
+      assertDeepEqual(alpha.opes[0].expenses.map(e => [e.CP, e.part]).sort(), [[1500, 0.75], [750, 0.75]].sort(), 'ALPHA : 75 % des deux dépenses (2 000 et 1 000)');
+      assertEqual(beta.opes[0].expenses.reduce((sum, e) => sum + e.CP, 0), 750, 'BETA : 25 % de 3 000 détaillés');
+      assertTrue(parts(alpha).length === 2 && parts(beta).length === 2, 'chaque projet a les deux dépenses');
+      assertEqual(alpha.opes[0].undetailed, 750, 'ALPHA : 75 % des 1 000 € payés sans détail'); assertEqual(beta.opes[0].undetailed, 250, 'BETA : 25 %');
+    });
+
+    it('tant qu\'un projet de la ligne n\'a pas sa part saisie, la ligne reste sur son porteur comme avant (le total sur le premier, 0 sur l\'autre) : rien ne bouge avant que l\'import ait écrit', function () {
+      [[3000, null], [null, 1000], [null, null], [3000, 0]].forEach(([a, b]) => {
+        const ds = world(a, b);
+        const alpha = rowOf(ds, 'ALPHA'), beta = rowOf(ds, 'BETA');
+        assertEqual(alpha.att, 8000, `${a}/${b} : le porteur garde le total`); assertEqual(beta.att, 0, `${a}/${b} : l'autre à 0 €`);
+        assertEqual(alpha.cons, 4000, `${a}/${b} : le consommé reste sur le porteur`); assertEqual(beta.cons, 0);
+        assertEqual(alpha.opes[0].part, null, `${a}/${b} : pas de part`);
+      });
+    });
+
+    it('règle générale : quelles que soient les parts saisies, les années cochées et le financeur, la répartition ne change AUCUN total (attribué, consommé) par rapport à la ligne sur son porteur', function () {
+      let checked = 0;
+      [[1, 1], [3000, 1000], [1, 9999], [250, 750], [0.6, 0.6]].forEach(([a, b]) => [[2026], [2025], [2025, 2026], undefined].forEach(years => [{}, { innovations: false, idex: true }, { innovations: true, idex: true }].forEach(f => {
+        const split = world(a, b), ref = world(a, null);                       // ref : un projet sans part → ligne sur son porteur
+        const state = Object.assign({ years }, f), tag = `${a}/${b} ${JSON.stringify(state)}`;
+        const x = L().compute(split, state), y = L().compute(ref, state);
+        assertTrue(Math.abs(x.kpi.att - y.kpi.att) < 0.005, `${tag} : attribué ${x.kpi.att} ≠ ${y.kpi.att}`);
+        assertTrue(Math.abs(x.kpi.cons - y.kpi.cons) < 0.005, `${tag} : consommé ${x.kpi.cons} ≠ ${y.kpi.cons}`);
+        const rows = entriesOf(split, state).filter(row => row.project.acronyme === 'ALPHA' || row.project.acronyme === 'BETA');
+        if (f.innovations !== false && years && years.includes(2026)) assertEqual(rows.filter(row => (row.opes[0] || {}).part).length, rows.length, `${tag} : les deux projets ont leur part`);
+        if (rows.length === 2 && rows.every(row => (row.opes[0] || {}).part)) {
+          assertTrue(Math.abs(rows.reduce((sum, row) => sum + row.opes[0].part.weight, 0) - 1) < 1e-9, `${tag} : les poids font 1`);
+          assertTrue(Math.abs(rows[0].opes[0].part.weight - a / (a + b)) < 1e-9, `${tag} : poids = part saisie / somme des parts`);
+        }
+        checked += 1;
+      })));
+      assertTrue(checked >= 50, checked + ' combinaisons');
+    });
+
+    it('le rapprochement avec UB Invest compte les parts : même total que la liste, aucun écart, et sous un filtre qui écarte un projet seule sa PART sort des deux côtés (③, avec son projet) ; jamais l\'OPE entière', function () {
+      const ds = world(3000, 1000);
+      const raw = [{ id: 1, N_OPE: 'OPE-RH', Financeur: 'InnovationS', Montant_attribue: 8000, Attribue_2026: 8000, Projet: 'ALPHA' }, { id: 2, N_OPE: 'OPE-G', Financeur: 'InnovationS', Montant_attribue: 5000, Attribue_2026: 5000, Projet: 'GAMMA' }];
+      const recon = state => L().reconcileAttribue(ds, L().financeurSplit(raw), state, { exportRaw: raw });
+      const all = recon({ years: [2026] });
+      assertEqual(all.dashboard, 13000); assertEqual(all.ub, 13000); assertEqual(all.gap, 0); assertTrue(all.exact, 'recoupe');
+      const alpha = recon({ years: [2026], search: 'alpha' });   // BETA (25 %) et GAMMA sont écartés
+      assertEqual(alpha.dashboard, L().compute(ds, { years: [2026], search: 'alpha' }).kpi.att, 'le total affiché');
+      assertEqual(alpha.dashboard, 6000, 'ALPHA : sa part'); assertEqual(alpha.ub, 6000, 'UB Invest au même périmètre : 75 % de la ligne, pas 8 000'); assertEqual(alpha.gap, 0);
+      assertEqual(alpha.outside.liste, 2000 + 5000, 'hors filtres de liste : la part de BETA et la ligne de GAMMA');
+      assertDeepEqual(alpha.details.liste.map(item => [item.code, item.amount, item.projects.join(',')]).sort(), [['OPE-G', 5000, 'GAMMA'], ['OPE-RH', 2000, 'BETA']].sort(), 'la part de BETA est nommée avec son projet');
+      assertTrue(alpha.exact);
+      const beta = recon({ years: [2026], search: 'beta' });
+      assertEqual(beta.dashboard, 2000); assertEqual(beta.ub, 2000); assertEqual(beta.gap, 0);
+    });
+
+    it('règle générale : sous chaque combinaison de parts, d\'années, de financeur et de filtre de liste, la chaîne du panneau recoupe à l\'euro près et le Dashboard du panneau est le total affiché', function () {
+      let checked = 0;
+      [[1, 1], [3000, 1000], [1, 9999], [null, 1000]].forEach(([a, b]) => ['ecartes', 'a-part', 'inclus'].forEach(mode => [[2026], [2025, 2026], [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, L().NO_YEAR]].forEach(years => [{}, { innovations: false, idex: true }].forEach(f => ['', 'alpha', 'beta', 'gamma', 'zzz'].forEach(search => {
+        const ds = world(a, b);
+        const raw = [{ id: 1, N_OPE: 'OPE-RH', Financeur: 'InnovationS', Montant_attribue: 8000, Attribue_2026: 8000, Projet: 'ALPHA' }, { id: 2, N_OPE: 'OPE-G', Financeur: 'InnovationS', Montant_attribue: 5000, Attribue_2026: 5000 }, { id: 3, N_OPE: 'OPE-IDEX', Financeur: 'IdEx', Montant_attribue: 900, Attribue_2026: 900 }];
+        const state = Object.assign({ years }, f, search ? { search } : {}), tag = `${a}/${b} ${mode} ${JSON.stringify(state)}`;
+        const r = L().reconcileAttribue(ds, L().financeurSplit(window.NegativeAmounts.apply('export', raw, mode)), state, { exportRaw: raw }), o = r.outside;
+        assertTrue(Math.abs(r.ubRaw - o.autres - r.subtotal) <= 0.005, `${tag} : ubRaw − autres`);
+        assertTrue(Math.abs(r.subtotal + o.negatifs - o.annees - o.liste - r.ub) <= 0.005, `${tag} : ${r.subtotal} + ${o.negatifs} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
+        assertTrue(Math.abs(r.details.liste.reduce((sum, row) => sum + row.amount, 0) - o.liste) <= 0.005, `${tag} : le détail de ③ recoupe`);
+        assertTrue(Math.abs(r.dashboard - L().compute(ds, state).kpi.att) <= 0.005, `${tag} : le Dashboard du panneau n'est pas le total affiché`);
+        assertTrue(r.exact, `${tag} : écart ${r.gap} ≠ causes ${r.total}`);
+        // UB Invest dit la même chose que la ligne (4 000 + 4 000 = 8 000) : avec des parts saisies, aucun filtre de liste ne crée d'écart (la part des projets écartés sort des DEUX côtés).
+        if (a != null && !f.idex && f.innovations !== false) assertTrue(Math.abs(r.gap) <= 0.005, `${tag} : écart ${r.gap} alors qu'UB Invest et la ligne disent la même chose`);
+        checked += 1;
+      })))));
+      assertTrue(checked >= 300, checked + ' combinaisons');
+    });
+  });
+
+  describe('Dashboard — page : une OPE partagée montre la part de chaque projet', function () {
+    it('la ligne OPE de chaque projet dit « Part 75 % » (bulle : part, total de la ligne, nombre de projets, source), son attribué est sa part, et la ligne d\'un projet sans part saisie n\'a pas de pastille', async function () {
+      const projets = [project(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 3000 }), project(2, 'BETA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 1000 }), project(3, 'GAMMA', { Ligne_OPE: ['L', 2] })];
+      const lignes = [line(1, 'OPE-RH', { Montant_attribue: 8000, Attribue_2026: 8000 }), line(2, 'OPE-G', { Montant_attribue: 500, Attribue_2026: 500 })];
+      try {
+        await load(projets, lignes, [], [2026]);
+        const prow = acr => Array.from(list().querySelectorAll('.db-prow')).find(row => norm(row.textContent).includes(acr));
+        const vol = list().querySelector('[data-db-vol][aria-expanded="false"]'); if (vol) click(vol);
+        assertTrue(/6 000 €/.test(norm(prow('ALPHA').querySelector('.db-att').textContent)), 'ALPHA : sa part de 8 000 €');
+        assertTrue(/2 000 €/.test(norm(prow('BETA').querySelector('.db-att').textContent)), 'BETA : sa part (plus 0 €)');
+        assertIncludes(prow('ALPHA').querySelector('.db-att').title, 'part du projet');
+        assertTrue(!prow('GAMMA').querySelector('.db-att').title.includes('part du projet'), 'un projet seul sur sa ligne : pas de part');
+        click(prow('ALPHA').querySelector('[data-db-exp]'));
+        const chips = Array.from(list().querySelectorAll('.db-orow .db-part'));
+        assertEqual(chips.length, 1, 'une pastille, sur la ligne d\'OPE d\'ALPHA');
+        assertEqual(norm(chips[0].textContent), 'Part 75 %');
+        ['75 %', 'OPE-RH', '2 projets', '8 000 €', 'budget saisi'].forEach(word => assertIncludes(chips[0].title, word));
+        click(prow('GAMMA').querySelector('[data-db-exp]'));
+        assertEqual(list().querySelectorAll('.db-orow .db-part').length, 1, 'GAMMA (seul sur sa ligne) n\'a pas de pastille');
+      } finally { unload(); }
+    });
+  });
 })();

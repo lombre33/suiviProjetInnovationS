@@ -223,6 +223,8 @@
     return `<button type="button" class="db-gap is-${gap.kind}" data-db-exp="${esc(project.id)}" title="${esc(gapTitle(gap))}" aria-expanded="${state.openExpenses.has(project.id)}" aria-label="${esc(`${project.label} : ${gapTitle(gap)}`)}">${gap.kind === 'nodetail' ? 'sans détail' : 'écart'}</button>`;
   }
 
+  // Une dépense d'une OPE partagée est comptée au prorata de la part du projet (copie dont `part` est le poids) : la bulle dit le montant d'origine.
+  const expensePartTitle = e => (e.part ? ` title="${esc(`Part du projet : ${String(Math.round(e.part * 1000) / 10).replace('.', ',')} % de la dépense (AE ${L.eur(e.AE / e.part)}, CP ${L.eur(e.CP / e.part)})`)}"` : '');
   function expensesHtml(list, extra, gap) {
     const note = amount => `<p class="db-exp-note">${esc(L.eur(amount))} consommés sur la ligne OPE sans détail de dépense (total de la ligne OPE, non ventilé par année).</p>`;
     const gapNote = gapNoteHtml(gap);
@@ -230,7 +232,7 @@
     const ae = list.reduce((sum, e) => sum + e.AE, 0), cp = list.reduce((sum, e) => sum + e.CP, 0);
     const rows = list.map(e => `<tr><td class="db-nowrap">${esc(e.date ? e.date.split('-').reverse().join('/') : '')}</td><td>${esc(e.fournisseur)}</td>` +
       `<td class="db-exp-obj" title="${esc(e.libelle)}">${esc(e.libelle)}</td><td class="db-nowrap">${esc(e.ej)}</td><td title="${esc(e.destinationLibelle)}">${esc(e.nature)}${e.destination ? ` · ${esc(e.destination)}` : ''}</td>` +
-      `<td>${esc(e.etat)}</td><td class="db-num">${e.AE ? esc(L.eur(e.AE)) : ''}</td><td class="db-num">${e.CP ? esc(L.eur(e.CP)) : ''}</td></tr>`).join('');
+      `<td>${esc(e.etat)}</td><td class="db-num"${expensePartTitle(e)}>${e.AE ? esc(L.eur(e.AE)) : ''}</td><td class="db-num"${expensePartTitle(e)}>${e.CP ? esc(L.eur(e.CP)) : ''}</td></tr>`).join('');
     return `<div class="db-exp-scroll"><table class="db-exp-table"><thead><tr><th>Date</th><th>Fournisseur</th><th>Objet</th><th>N° EJ</th><th>Nature · destination</th><th>État</th><th class="db-num">AE</th><th class="db-num">CP</th></tr></thead>` +
       `<tbody>${rows}</tbody><tfoot><tr><td colspan="6">${list.length} dépense${list.length > 1 ? 's' : ''}</td><td class="db-num">${esc(L.eur(ae))}</td><td class="db-num">${esc(L.eur(cp))}</td></tr></tfoot></table></div>` +
       (extra ? note(extra) : '') + gapNote;
@@ -269,11 +271,21 @@
     return `<th${extraClass ? ` class="${extraClass}"` : ''} aria-sort="${on ? (f.dir === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" class="db-sortbtn${on ? ' is-sorted' : ''}" data-db-opesort="${esc(ope.key)}:${key}" title="Trier par ${esc(label.toLowerCase())}">${esc(label)}${on ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ''}</button></th>`;
   }
   // D'où vient l'attribué d'une OPE (bulle sur le montant) : la ligne OPE (import UB Invest) par défaut, le saisi dans Projets en repli.
+  // Une OPE partagée dont chaque projet a sa part saisie (Antoine, 10/12/2026 : « chaque projet sa part ») : le projet compte sa part de la ligne, attribué ET consommé.
+  const partPct = part => `${String(Math.round(part.weight * 1000) / 10).replace('.', ',')} %`;
+  function partTitle(part) {
+    return `Part du projet : ${partPct(part)} de la ligne OPE ${part.code} partagée par ${part.holders} projets (total ${L.eur(part.total)}), d'après son budget saisi dans Projets. Le consommé est réparti de la même façon.`;
+  }
+  function partBadgeHtml(ope) {
+    return ope.part ? `<span class="db-part" tabindex="0" title="${esc(partTitle(ope.part))}">Part ${esc(partPct(ope.part))}</span>` : '';
+  }
   function attTitle(ope) {
+    if (ope.part) return partTitle(ope.part);
     if (ope.attSource !== 'ope') return ope.withoutLine ? 'Aucune ligne OPE reliée : attribué saisi dans Projets' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
     return ope.shared ? 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)' : 'Attribué d\'après la ligne OPE (import UB Invest)';
   }
   function projectAttTitle(entry) {
+    if ((entry.opes || []).some(ope => ope.part)) return 'Attribué d\'après la ligne OPE (import UB Invest) ; pour une OPE partagée, la part du projet (son budget saisi dans Projets)';
     if (entry.attShared) return 'Compris dans l\'attribué de l\'OPE porté par un autre projet (même ligne OPE)';
     if (entry.attSource === 'ope') return 'Attribué d\'après la ligne OPE (import UB Invest)';
     return entry.attSource === 'mixte' ? 'Attribué : ligne OPE (import UB Invest) pour certaines OPE, saisi dans Projets pour les autres' : 'Attribué saisi dans Projets (aucun montant UB Invest sur la ligne OPE)';
@@ -289,7 +301,7 @@
     const ae = rows.reduce((sum, e) => sum + e.AE, 0), cp = rows.reduce((sum, e) => sum + e.CP, 0);
     const body = rows.map(e => `<tr><td class="db-nowrap">${esc(e.date ? e.date.split('-').reverse().join('/') : '')}</td><td>${esc(e.fournisseur)}</td>` +
       `<td class="db-exp-obj" title="${esc(e.libelle)}">${esc(e.libelle)}</td><td class="db-nowrap">${esc(e.ej)}</td><td title="${esc(e.destinationLibelle)}">${esc(e.nature)}${e.destination ? ` · ${esc(e.destination)}` : ''}</td>` +
-      `<td>${esc(e.etat)}</td><td class="db-num">${e.AE ? esc(L.eur(e.AE)) : ''}</td><td class="db-num">${e.CP ? esc(L.eur(e.CP)) : ''}</td></tr>`).join('');
+      `<td>${esc(e.etat)}</td><td class="db-num"${expensePartTitle(e)}>${e.AE ? esc(L.eur(e.AE)) : ''}</td><td class="db-num"${expensePartTitle(e)}>${e.CP ? esc(L.eur(e.CP)) : ''}</td></tr>`).join('');
     return `<div class="db-mblock" data-db-masse="${esc(mass || 'autres')}">${head}<div class="db-exp-scroll"><table class="db-exp-table"><thead><tr>` +
       `${sortHead('date', 'Date', ope)}${sortHead('fournisseur', 'Fournisseur', ope)}${sortHead('libelle', 'Objet', ope)}${sortHead('ej', 'N° EJ', ope)}<th>Nature · destination</th><th>État</th>${sortHead('AE', 'AE', ope, 'db-num')}${sortHead('CP', 'CP', ope, 'db-num')}</tr></thead>` +
       `<tbody>${body}</tbody><tfoot><tr><td colspan="6">${rows.length} dépense${rows.length > 1 ? 's' : ''}</td><td class="db-num">${esc(L.eur(ae))}</td><td class="db-num">${esc(L.eur(cp))}</td></tr></tfoot></table></div></div>`;
@@ -417,7 +429,7 @@
     const caption = [ope.libelle, ope.withoutLine ? 'aucune ligne OPE' : ''].filter(Boolean).join(' · ');
     return `<div class="db-row db-orow${open ? ' is-open' : ''}" data-db-orow="${esc(ope.key)}">` +
       `<span class="db-name"><button type="button" class="db-ope-toggle" data-db-ope="${esc(ope.key)}" aria-expanded="${open}" aria-label="${esc(`Dépenses de l'OPE ${ope.rank} de ${entry.project.label}`)}">${ICON_CHEVRON}</button>` +
-      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${decs}${todo}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
+      `<span class="db-opn">${many === 'one' ? 'OPE' : `OPE ${ope.rank}`}</span>${ope.lines.length ? opeCodeButtons(ope.lines) : '<span class="db-ocode">(sans numéro)</span>'}${opeDatesHtml(ope)}${bailleur}${cofin}${partBadgeHtml(ope)}${decs}${todo}${caption ? `<span class="db-cap" title="${esc(caption)}">${esc(caption)}</span>` : ''}</span>` +
       `<span class="db-st"></span><span class="db-lim"></span><span class="db-pr">${progressHtml(ope.cons, ope.att, ope.pct, ope.over)}</span>` +
       `<span class="db-att" title="${esc(attTitle(ope))}">${esc(L.eur(ope.att))}</span><span class="db-cons${ope.over ? ' is-over' : ''}">${esc(L.eur(ope.cons))}</span></div>` +
       (open ? opePanelHtml(entry, ope) : '');

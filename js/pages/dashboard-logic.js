@@ -412,12 +412,13 @@
   // --- Écart entre la ligne OPE et le détail des dépenses -------------------------------------------
   // Une ligne OPE n'est évaluée que par le projet à qui ses dépenses sont rattachées (le premier qui la porte).
   // Résultat : null (rien à signaler) ou { kind: 'gap' | 'nodetail', CP, detailCP, diffCP, AE, detailAE, diffAE, withAE, items }.
-  function gapOf(project, opeOwner, withAE) {
+  function gapOf(project, weightOf, withAE) {
     const lines = new Map();
     project.opeLines.forEach(line => {
-      if (!line.key || opeOwner.get(line.key) !== project) return;
+      const weight = line.key ? weightOf(project, line.key) : 0;
+      if (!line.key || !weight) return;
       const merged = lines.get(line.key) || { code: line.code, CP: 0, AE: 0 };
-      merged.CP += line.CP; merged.AE += line.AE; lines.set(line.key, merged);
+      merged.CP += line.CP * weight; merged.AE += line.AE * weight; lines.set(line.key, merged);
     });
     const differs = (cp, ae) => Math.abs(cp) > GAP_TOLERANCE || (withAE && Math.abs(ae) > GAP_TOLERANCE);
     const total = { CP: 0, AE: 0, detailCP: 0, detailAE: 0, withDetail: false };
@@ -442,7 +443,34 @@
   // Une ligne OPE partagée (réattribution, OPE RH) porte l'attribué de toute l'OPE sur un seul projet, le même que pour son consommé (le premier sans parent) :
   // les autres projets qui la portent affichent 0 pour elle (`shared`), le total ne se compte pas deux fois. UB Invest ne donne pas de répartition par masse :
   // `attMasse` vaut null pour une OPE lue sur la ligne.
-  function resolveOpeAmounts(projects, opeOwner) {
+  // EXCEPTION (Antoine, 10/12/2026 : « chaque projet sa part ») : quand TOUS les projets d'une ligne OPE partagée ont leur part saisie dans Projets (`sharedParts`), chacun compte SA part de la ligne
+  // (`entry.part.weight` = sa part saisie / la somme des parts saisies) pour l'attribué, année par année, ET pour le consommé : le total de la ligne ne change pas, il est réparti au prorata des parts.
+  // Tant qu'un seul projet n'a pas sa part, la ligne reste sur son porteur (règle d'avant), donc rien ne bouge avant que l'import ait écrit les parts.
+  // Les parts des projets sur une ligne OPE PARTAGÉE : N° OPE normalisé → Map(id du projet → poids), poids = part saisie du projet (somme de ses colonnes de budget pour cette OPE) / somme des parts saisies.
+  // Seulement quand le partage est net, sinon la ligne garde son porteur : au moins deux projets, UNE seule ligne OPE (la même pour tous), un seul rang par projet qui ne porte que cette ligne (une case de rang
+  // qui porte plusieurs lignes ne se découpe pas), un attribué sur la ligne, et une part saisie > 0 pour CHAQUE projet (un projet sans part ferait disparaître son montant du total).
+  function sharedParts(projects) {
+    const byKey = new Map(), holders = new Map();
+    projects.forEach(project => project.ope.forEach(code => { const key = opeKey(code); if (!holders.has(key)) holders.set(key, new Set()); holders.get(key).add(project.id); }));
+    projects.forEach(project => project.opes.forEach(entry => entry.lines.forEach(line => {
+      if (!line.key) return;
+      const list = byKey.get(line.key) || [];
+      list.push({ project, entry, line });
+      byKey.set(line.key, list);
+    })));
+    const weights = new Map();
+    byKey.forEach((list, key) => {
+      const ids = new Set(list.map(item => item.project.id)), every = holders.get(key) || new Set();
+      if (ids.size < 2 || ids.size !== every.size || list.length !== ids.size) return;
+      if (new Set(list.map(item => item.line.id)).size !== 1 || !list.every(item => item.entry.lines.length === 1 && item.line.hasAttAE)) return;
+      const bases = list.map(item => YEARS.reduce((sum, year) => sum + ((item.entry.att || {})[year] || 0), 0));
+      if (!bases.every(base => base > 0.5)) return;
+      const sum = bases.reduce((total, base) => total + base, 0);
+      weights.set(key, new Map(list.map((item, i) => [item.project.id, bases[i] / sum])));
+    });
+    return weights;
+  }
+  function resolveOpeAmounts(projects, weightOf, partWeights) {
     projects.forEach(project => {
       const seen = new Set();
       let fromOpe = false;
@@ -450,17 +478,22 @@
         entry.typed = { att: entry.att, attMasse: entry.attMasse, budget: entry.budget };
         entry.attSource = 'projet';
         entry.shared = false;
+        entry.part = null;
         if (!entry.lines.length || !entry.lines.every(line => line.hasAttAE)) return;
-        const mine = entry.lines.filter(line => !seen.has(line.id) && (!line.key || opeOwner.get(line.key) === project));
+        const weight = line => (line.key ? weightOf(project, line.key) : 1);
+        const mine = entry.lines.filter(line => !seen.has(line.id) && weight(line) > 0);
         mine.forEach(line => seen.add(line.id));
         const att = {};
-        YEARS.forEach(year => { att[year] = mine.reduce((sum, line) => sum + (line.attYears[year] || 0), 0); });
+        YEARS.forEach(year => { att[year] = mine.reduce((sum, line) => sum + (line.attYears[year] || 0) * weight(line), 0); });
         // Le reste de l'attribué de la ligne que les années 2022-2030 ne portent pas : rangé dans « Sans année », comme le consommé cumulé de la ligne. Sans lui, un projet
         // qui a reçu 174 000 € en 2022 sur 332 000 € affichait 158 000 € attribués pour 249 748 € consommés : 158 % au lieu de 75 % (Antoine, 04/12/2026).
-        att[NO_YEAR] = mine.reduce((sum, line) => sum + Math.max(0, line.attAE - YEARS.reduce((total, year) => total + (line.attYears[year] || 0), 0)), 0);
+        att[NO_YEAR] = mine.reduce((sum, line) => sum + Math.max(0, line.attAE - YEARS.reduce((total, year) => total + (line.attYears[year] || 0), 0)) * weight(line), 0);
         entry.att = att;
         entry.ownLines = mine; // les lignes dont cette OPE compte l'attribué (le rapprochement avec UB Invest les relit une à une)
-        entry.budget = mine.reduce((sum, line) => sum + line.attAE, 0);
+        entry.budget = mine.reduce((sum, line) => sum + line.attAE * weight(line), 0);
+        // Une OPE partagée dont chaque projet a sa part saisie : le projet ne compte que SA part de la ligne (`part.weight`), jamais le total sur l'un et 0 sur les autres.
+        const shared = mine.length === 1 && mine[0].key ? partWeights.get(mine[0].key) : null;
+        if (shared) { entry.part = { weight: weight(mine[0]), total: mine[0].attAE, holders: shared.size, key: mine[0].key, code: mine[0].code }; }
         entry.attMasse = null;
         entry.attSource = 'ope';
         entry.shared = mine.length < entry.lines.length;
@@ -545,20 +578,23 @@
     });
     // Consommé cumulé d'une ligne OPE à compter dans les totaux : seulement pour le projet qui la porte (sinon une réattribution, ou un second projet
     // qui partage la ligne, le compterait une seconde fois). `totalCP` garde toutes les lignes du projet (alertes : l'argent de la ligne est le sien aussi).
-    projects.forEach(project => { project.ownedCP = project.opeLines.reduce((sum, line) => sum + (!line.key || opeOwner.get(line.key) === project ? line.CP : 0), 0); });
+    // Une OPE partagée dont chaque projet a sa part saisie se répartit au prorata de ces parts (`sharedParts`) ; sinon elle reste sur le projet qui la porte.
+    const partWeights = sharedParts(projects);
+    const weightOf = (project, key) => { const parts = key ? partWeights.get(key) : null; return parts ? (parts.get(project.id) || 0) : (!key || opeOwner.get(key) === project ? 1 : 0); };
+    projects.forEach(project => { project.ownedCP = project.opeLines.reduce((sum, line) => sum + line.CP * weightOf(project, line.key), 0); });
     // Un projet qui partage une ligne OPE avec un autre (réattribution et son projet d'origine, OPE RH partagée) reste listé même sans montant dans les années
     // choisies : son montant est compris dans celui de l'OPE du projet qui la porte, et le regroupement sous le projet d'origine doit rester lisible.
     const holders = new Map();
     projects.forEach(project => project.ope.forEach(code => { const key = opeKey(code); if (!holders.has(key)) holders.set(key, new Set()); holders.get(key).add(project.id); }));
     projects.forEach(project => { project.sharesLine = project.ope.some(code => holders.get(opeKey(code)).size > 1); });
-    resolveOpeAmounts(projects, opeOwner);
+    resolveOpeAmounts(projects, weightOf, partWeights);
     projects.forEach(project => project.opes.forEach(entry => {
       entry.financeurs = financeursOfOpe(financeurs, entry.lines.map(line => line.key));
       if (entry.bailleurFrom === 'projet') { // bailleur non noté sur la ligne OPE : l'export d'UB Invest dit qui finance (jamais InnovationS « par défaut » quand on sait que c'est le MESRI)
         const real = bailleurFromExport(financeurs, entry.lines.map(line => line.key));
         if (real) { entry.bailleur = real; entry.bailleurFrom = 'export'; }
       }
-      entry.decisions = entry.shared ? [] : decisionsOfOpe(decisions, entry.lines.map(line => line.key)); // une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué
+      entry.decisions = entry.shared || (entry.part && opeOwner.get(entry.part.key) !== project) ? [] : decisionsOfOpe(decisions, entry.lines.map(line => line.key)); // une OPE partagée n'affiche pas ses décisions sur le projet qui n'en porte pas l'attribué
       entry.exportDates = datesOfOpe(opeDates, entry.lines.map(line => line.key)); // les dates sont celles de l'OPE : elles se lisent aussi sur le projet qui la partage
     }));
 
@@ -574,17 +610,20 @@
         date: isoDate(row.Date_creation), fournisseur: text(row.Fournisseur), etat: text(row.Etat),
         AE: num(row.AE_consomme), CP: num(row.CP_consomme), domaine: text(row.Domaine), masse: masseOfLine(row)
       };
-      const owner = opeOwner.get(opeKey(row.Code_operation));
-      if (owner) { // détail par code opération, tous exercices (sert à la pastille « écart »)
-        const key = opeKey(row.Code_operation), detail = owner.detailByKey.get(key) || { CP: 0, AE: 0 };
-        detail.CP += expense.CP; detail.AE += expense.AE; owner.detailByKey.set(key, detail);
-      }
+      // Qui compte cette dépense : le projet qui porte la ligne OPE ; pour une OPE partagée dont chaque projet a sa part, chaque projet en compte SA part (copie au prorata, `part` = son poids).
+      const expenseKey = opeKey(row.Code_operation), parts = partWeights.get(expenseKey), owner = opeOwner.get(expenseKey);
+      const takers = parts ? Array.from(parts.entries()).map(([id, weight]) => ({ project: byId.get(id), weight })).filter(taker => taker.project) : (owner ? [{ project: owner, weight: 1 }] : []);
+      const shareOf = (weight) => (weight === 1 ? expense : Object.assign({}, expense, { AE: expense.AE * weight, CP: expense.CP * weight, part: weight }));
+      takers.forEach(({ project: taker, weight }) => { // détail par code opération, tous exercices (sert à la pastille « écart »)
+        const detail = taker.detailByKey.get(expenseKey) || { CP: 0, AE: 0 };
+        detail.CP += expense.CP * weight; detail.AE += expense.AE * weight; taker.detailByKey.set(expenseKey, detail);
+      });
       if (!YEARS.includes(year)) { // hors du bilan : ni compté ni rattaché, mais signalé
         outOfRange.count += 1; outOfRange.CP += expense.CP; outOfRange.AE += expense.AE;
-        if (owner) owner.detailedCP = (owner.detailedCP || 0) + expense.CP;
+        takers.forEach(({ project: taker, weight }) => { taker.detailedCP = (taker.detailedCP || 0) + expense.CP * weight; });
         return;
       }
-      if (owner) owner.expenses.push(expense); else orphans.push(expense);
+      if (takers.length) takers.forEach(({ project: taker, weight }) => taker.expenses.push(shareOf(weight))); else orphans.push(expense);
     });
 
     projects.forEach(project => {
@@ -594,7 +633,7 @@
       const detailedCP = project.expenses.reduce((sum, expense) => sum + expense.CP, 0) + (project.detailedCP || 0);
       project.undetailedCP = Math.max(0, project.ownedCP - detailedCP);
       project.cons.CP[NO_YEAR] = project.undetailedCP;
-      project.gap = depenses.length ? gapOf(project, opeOwner, withAE) : null;
+      project.gap = depenses.length ? gapOf(project, weightOf, withAE) : null;
       // Consommé de chaque OPE : ses dépenses par exercice, et le reliquat « sans année » ligne par ligne (une ligne posée sur deux rangs ne compte qu'une fois).
       const seenLines = new Set();
       project.opes.forEach(ope => {
@@ -604,11 +643,12 @@
         let undetailed = 0;
         ope.lines.forEach(line => {
           if (seenLines.has(line.id)) return;
-          if (line.key && opeOwner.get(line.key) !== project) return; // portée par un autre projet (sa mère ou le premier)
+          const weight = line.key ? weightOf(project, line.key) : 1;
+          if (!weight) return; // portée par un autre projet (sa mère ou le premier)
           seenLines.add(line.id);
           if (line.key) { keys.add(line.key); ope.keys.add(line.key); }
           const detail = line.key ? project.detailByKey.get(line.key) : null;
-          undetailed += Math.max(0, line.CP - (detail ? detail.CP : 0));
+          undetailed += Math.max(0, line.CP * weight - (detail ? detail.CP : 0));
         });
         project.expenses.forEach(expense => {
           if (!keys.has(expense.key)) return;
@@ -671,7 +711,7 @@
     };
     // Ce que Grist compte, par N° OPE normalisé ('' : un montant saisi sans N° OPE). Une ligne OPE n'est comptée que par le projet qui la porte (`ownLines`).
     // `outsideKeys` : les N° OPE que des projets écartés par les filtres de LISTE porteraient (même financeur) ; ils sortent du périmètre.
-    const byKey = new Map(), outsideKeys = new Set(), outsideProjects = new Map();
+    const byKey = new Map(), outsideKeys = new Set(), outsideProjects = new Map(), outsideShare = new Map();   // outsideShare : N° OPE → part (0 à 1) d'une OPE partagée que portent des projets écartés
     const slot = (key, code) => { const item = byKey.get(key) || { key, code, ope: 0, typed: 0, projects: [], shares: new Map(), ligneId: 0 }; if (!item.code && code) item.code = code; byKey.set(key, item); return item; };
     const parts = [];
     dataset.projects.forEach(project => project.opes.filter(counted).forEach(entry => {
@@ -679,6 +719,7 @@
         (entry.attSource === 'ope' ? (entry.ownLines || []).map(line => line.key) : [(entry.lines.find(line => line.key) || {}).key || '']).forEach(key => {
           if (!key) return;
           outsideKeys.add(key);
+          if (entry.part && entry.attSource === 'ope') outsideShare.set(key, (outsideShare.get(key) || 0) + entry.part.weight);
           const names = outsideProjects.get(key) || []; if (!names.includes(project.acronyme)) names.push(project.acronyme); outsideProjects.set(key, names);
         });
         return;
@@ -687,11 +728,13 @@
       if (entry.attSource === 'ope') {
         (entry.ownLines || []).forEach(line => {
           const item = slot(line.key, line.code);
+          // Une OPE partagée : ce projet n'en compte que sa part (`entry.part.weight`), les deux côtés sont lus au prorata (voir `ubOf`).
+          const weight = entry.part ? entry.part.weight : 1;
           const years = YEARS.reduce((sum, year) => sum + (line.attYears[year] || 0), 0), over = years - line.attAE;
           // « Années au-dessus du total » : seulement quand aucune année décochée ne porte de montant sur cette ligne (sinon le surplus se lit dans l'écart, année par année).
-          const annees = over > 0.5 && YEARS.every(year => selYears.includes(year) || !(line.attYears[year] > 0)) ? over : 0;
-          item.ope += lineScoped(line) - annees; item.ligneId = item.ligneId || line.id; addProject(item);
-          if (annees) parts.push({ kind: 'annees', key: line.key, code: line.code, projects: [{ id: project.id, label: project.acronyme }], grist: years, ub: line.attAE, amount: annees, ligneId: line.id });
+          const annees = (over > 0.5 && YEARS.every(year => selYears.includes(year) || !(line.attYears[year] > 0)) ? over : 0) * weight;
+          item.ope += lineScoped(line) * weight - annees; item.ligneId = item.ligneId || line.id; addProject(item);
+          if (annees) parts.push({ kind: 'annees', key: line.key, code: line.code, projects: [{ id: project.id, label: project.acronyme }], grist: years * weight, ub: line.attAE * weight, amount: annees, ligneId: line.id });
         });
       } else {
         const first = entry.lines.find(line => line.key);
@@ -704,7 +747,13 @@
         if (typedHere) { const share = item.shares.get(project.id) || { id: project.id, label: project.acronyme, amount: 0 }; share.amount += typedHere; item.shares.set(project.id, share); }
       }
     }));
-    const ubOf = key => { const group = split.get(key) || []; return { all: group.reduce((sum, item) => sum + ubScoped(item), 0), mine: group.filter(item => inPerimeter(item, key)).reduce((sum, item) => sum + ubScoped(item), 0), known: split.has(key) }; };
+    // Une OPE partagée dont certains projets sont écartés par un filtre de liste : UB Invest ne dit pas la part de chaque projet dans ce total, on retire celle des projets écartés (leurs parts saisies, comme le Dashboard
+    // les lit) ; `cut` = ce qui sort ainsi du périmètre (ligne ③). Sans projet écarté, `keep` vaut 1 : rien ne change.
+    const ubOf = key => {
+      const group = split.get(key) || [], keep = byKey.has(key) ? Math.max(0, 1 - (outsideShare.get(key) || 0)) : 1;
+      const mine = group.filter(item => inPerimeter(item, key)).reduce((sum, item) => sum + ubScoped(item), 0);
+      return { all: group.reduce((sum, item) => sum + ubScoped(item), 0) * keep, mine: mine * keep, cut: mine * (1 - keep), known: split.has(key) };
+    };
     const push = (item, kind, amount, grist, ub) => {
       if (Math.abs(amount) <= 0.5) return;
       // `shares` : pour un montant saisi, la part de chaque projet (du plus gros au plus petit) ; vide pour les autres causes (un montant d'OPE n'est pas découpé par projet).
@@ -746,7 +795,11 @@
       });
       const ub = ubOf(key);
       ubAll += ub.all;
-      if (byKey.has(key)) { ubTotal += ub.mine; return; }
+      if (byKey.has(key)) {
+        ubTotal += ub.mine;
+        if (Math.abs(ub.cut) > 0.005) { liste += ub.cut; listeN += 1; addTo(dListe, key, { key, code: group[0].code, ligneId: ligneOfKey.get(key) || 0, projects: (outsideProjects.get(key) || []).slice() }, ub.cut); }   // la part des projets écartés d'une OPE partagée
+        return;
+      }
       if (outsideKeys.has(key) || listFiltered) {
         if (Math.abs(ub.mine) > 0.005) { liste += ub.mine; listeN += 1; addTo(dListe, key, { key, code: group[0].code, ligneId: ligneOfKey.get(key) || 0, projects: (outsideProjects.get(key) || []).slice() }, ub.mine); }
         return;
@@ -942,7 +995,7 @@
         }
         return {
           key: `${entry.project.id}:${ope.rank}`, rank: ope.rank, codes: ope.lines.map(line => line.code).filter(Boolean), libelle: ope.lines.map(line => line.libelle).filter(Boolean).join(' · '),
-          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: (ope.exportDates && ope.exportDates.start) || '', ...endOfOpe(ope), attSource: ope.attSource, shared: !!ope.shared, financeurs: ope.financeurs || [], decisions: ope.decisions || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
+          withoutLine: ope.lines.length === 0, lines: ope.lines.map(line => ({ id: line.id, code: line.code })), start: (ope.exportDates && ope.exportDates.start) || '', ...endOfOpe(ope), attSource: ope.attSource, shared: !!ope.shared, part: ope.part || null, financeurs: ope.financeurs || [], decisions: ope.decisions || [], bailleur: ope.bailleur, att: t.att, cons: t.cons, over: t.dated > t.att, pct: pctText(t.cons, t.att),
           expenses: ope.expenses.filter(expense => selYears.includes(expense.year)), attMasse,
           undetailed: undatedConsCounted && measure === 'CP' ? (ope.cons.CP[NO_YEAR] || 0) : 0
         };
