@@ -1,16 +1,15 @@
 /**
- * Montants négatifs : filtre macro de toutes les pages Finance (Antoine, 08/12/2026 14:11 : « un filtre macro qui ne prend pas en compte les montants négatifs
- * et me les affiche à part. Par défaut : ni affichés, ni pris dans les totaux »).
+ * Montants négatifs : filtre macro de toutes les pages Finance.
+ * Antoine, 10/12/2026 : « c'est hors reporting InnovationS, donc à part un bouton dans le filtre en haut avec les programmes (afficher ou pas), sinon on ne les affiche jamais, ni d'un côté ni de l'autre » :
+ * une attribution négative est une recette venue d'un autre programme. DEUX états seulement (plus de puce, de panneau ni de ligne « à part » par défaut) :
+ *   'ecartes' (défaut) : jamais affichés ni comptés, côté Grist comme côté UB Invest, dans aucun total ni compteur ;
+ *   'inclus'           : le bouton « Afficher les négatifs » du filtre du Dashboard : lus comme tous les autres montants, partout.
+ * (08/12/2026, Antoine : « un filtre macro qui ne prend pas en compte les montants négatifs ». Le mode « à part » du 08/12 est supprimé.)
  *
  * UNE source de vérité, comme le périmètre des filtres (DashboardLogic.scopeOf) :
  *   - le RÉGLAGE (`mode()`, retenu par utilisateur : Preferences_Widget.Dash_negatifs, écrit par le Dashboard) ;
  *   - la LECTURE de chaque table de montants (`apply(source, lignes)`) : mêmes lignes, mais chaque montant négatif y vaut 0 tant que le mode n'est pas « inclus » ;
- *   - le REPÉRAGE (`scan(source, lignes)`) : la liste exacte de ce qui a été mis de côté, jamais perdue en silence (puce du sous-header, panneau « Montants négatifs »).
- *
- * Trois modes :
- *   'ecartes' (défaut) : les négatifs ne sont ni comptés ni affichés ; la puce du sous-header dit combien et combien d'euros sont écartés ;
- *   'a-part'           : hors des totaux, listés à part dans le panneau (un par un) ;
- *   'inclus'           : comptés comme tous les autres montants.
+ *   - le REPÉRAGE (`scan(source, lignes)`, `report`) : la liste exacte de ce qui est mis de côté (la bulle du bouton « Afficher les négatifs » dit combien et combien d'euros, au survol seulement).
  *
  * Trois sources lues (ce que les totaux additionnent) :
  *   'depenses' : Depenses_OPE (import BO) : Consommé AE / CP d'une dépense ;
@@ -25,10 +24,10 @@
 (function (global) {
   'use strict';
 
-  const MODES = ['ecartes', 'a-part', 'inclus'];
+  const MODES = ['ecartes', 'inclus'];
   const DEFAULT_MODE = 'ecartes';
-  const MODE_LABELS = { ecartes: 'Écartés', 'a-part': 'À part', inclus: 'Inclus' };
-  const MODE_SENTENCES = { ecartes: 'Ni comptés dans les totaux, ni listés.', 'a-part': 'Hors des totaux, listés à part.', inclus: 'Comptés comme tous les autres montants.' };
+  const MODE_LABELS = { ecartes: 'Masqués', inclus: 'Affichés' };
+  const MODE_SENTENCES = { ecartes: 'Ni affichés, ni comptés dans aucun total (hors reporting InnovationS).', inclus: 'Affichés et comptés comme tous les autres montants.' };
   const YEAR_COLUMN = /^Attribue_(\d{4})$/;
   // attribue : colonne du total attribué (et, si `years`, ses `Attribue_AAAA`) ; cp / ae : colonnes du consommé ; year : colonne de l'exercice d'une dépense.
   const SOURCES = {
@@ -49,7 +48,7 @@
     return true;
   }
   const onChange = fn => { listeners.add(fn); return () => listeners.delete(fn); };
-  // Préférence enregistrée : vide = défaut (écartés), sinon le nom du mode.
+  // Préférence enregistrée : vide = défaut (écartés), sinon le nom du mode ; l'ancien « à part » (08/12) n'existe plus : il redevient le défaut.
   const fromPref = value => { const text = String(value == null ? '' : value).trim(); return isMode(text) ? text : DEFAULT_MODE; };
   const toPref = value => (isMode(value) && value !== DEFAULT_MODE ? value : '');
 
