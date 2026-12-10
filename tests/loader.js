@@ -63,7 +63,7 @@ async function main() {
   // Dossier du widget pour js/components/pdf-viewer.js : pdf.js (signature/vendor/pdfjs) est chargé à la demande.
   window.SUIVI_ROOT = location.origin + '/';
   await loadScript('../js/components/help-tooltip.js');
-  await loadScript('../js/components/negative-panel.js');
+  await loadScript('../js/components/negative-toggle.js');
   await loadScript('../js/components/filter-combo.js');
   await loadScript('../js/components/search-select.js');
   await loadScript('../js/components/date-input.js');

@@ -1,17 +1,18 @@
 /**
- * Non-regression suite : filtre macro « Montants négatifs » — 08/12/2026.
+ * Non-regression suite : montants négatifs — 08/12/2026, REFAITE le 10/12/2026.
  *
- * Antoine (08/12, 14:11) : « il me faut un filtre macro qui ne prend pas en compte les montants négatifs et me les affiche à part. Par défaut : pas de prise en compte, ni affichés, ni pris dans
- * les totaux. » Réglage de TOUTES les pages Finance (une seule lecture : js/core/negative-amounts.js), puce dans le sous-header (js/components/negative-panel.js), retenu par utilisateur
- * (Preferences_Widget.Dash_negatifs, écrit par le Dashboard).
+ * Antoine (10/12) : « c'est hors reporting InnovationS, donc à part un bouton dans le filtre en haut avec les programmes (afficher ou pas), sinon on ne les affiche jamais, ni d'un côté ni de l'autre. »
+ * Deux états seulement (js/core/negative-amounts.js) : MASQUÉS (défaut : jamais comptés, jamais listés, aucune puce, aucune ligne ④) ou AFFICHÉS (lus comme tous les autres montants, partout) ;
+ * le bouton « Afficher les négatifs » est dans le filtre du Dashboard (js/components/negative-toggle.js), une puce bleue sur les autres vues Finance seulement quand ils sont affichés ;
+ * retenu par utilisateur (Preferences_Widget.Dash_negatifs, écrit par le Dashboard).
  *
  * Règles générales (pas seulement un cas) :
- *   1. un montant négatif d'une des trois tables lues (dépenses de l'import BO, lignes OPE, lignes d'export UB Invest) vaut 0 dans toutes les lectures tant que le mode n'est pas « inclus » ;
+ *   1. un montant négatif d'une des trois tables lues (dépenses de l'import BO, lignes OPE, lignes d'export UB Invest) vaut 0 dans toutes les lectures tant que le réglage n'est pas « affichés » ;
  *      la ligne reste (N° OPE, structure) ; un « Disponible » négatif n'est pas un montant négatif ;
  *   2. AUCUN fichier du widget ne lit ces tables en brut pour additionner : le contrôle est statique (une lecture non enveloppée échoue) ;
- *   3. sous chaque mode et chaque combinaison de filtres, tout total affiché est la somme des lignes sous les yeux ; hors « inclus », aucun montant, aucun total n'est négatif à cause d'eux ;
- *   4. rien n'est perdu en silence : la puce dit le nombre et la somme de ce qui est écarté, le panneau liste chaque montant (mode « À part ») ;
- *   5. le réglage est présent et actif sur CHAQUE vue Finance : un clic redessine la page affichée et se retient (Dash_negatifs).
+ *   3. sous chaque réglage et chaque combinaison de filtres, tout total affiché est la somme des lignes sous les yeux ; masqués, aucun montant, aucun total n'est négatif à cause d'eux ;
+ *   4. masqués, RIEN à l'écran n'en parle (ni puce, ni compte, ni ligne de rapprochement) ; affichés, la puce permet de revenir en arrière (zéro impasse) ;
+ *   5. le bouton est dans le filtre du Dashboard ; un clic redessine la page affichée et agit sur CHAQUE vue Finance ; il se retient (Dash_negatifs).
  */
 (function () {
   'use strict';
@@ -47,11 +48,11 @@
   const add = (list, key) => list.reduce((sum, item) => sum + (item[key] || 0), 0);
 
   describe('Montants négatifs — lecture unique (js/core/negative-amounts.js)', function () {
-    it('le défaut est « Écartés » ; trois modes ; la préférence vide = le défaut ; une valeur inconnue ne casse rien', function () {
-      assertDeepEqual(NA().MODES, ['ecartes', 'a-part', 'inclus']);
+    it('le défaut est « masqués » ; DEUX modes ; la préférence vide = le défaut ; une valeur inconnue (ou l\'ancien « à part ») ne casse rien et redonne le défaut', function () {
+      assertDeepEqual(NA().MODES, ['ecartes', 'inclus']);
       assertEqual(NA().DEFAULT_MODE, 'ecartes');
       assertEqual(NA().fromPref(''), 'ecartes'); assertEqual(NA().fromPref(undefined), 'ecartes'); assertEqual(NA().fromPref('n\'importe quoi'), 'ecartes');
-      assertEqual(NA().fromPref('a-part'), 'a-part'); assertEqual(NA().fromPref('inclus'), 'inclus');
+      assertEqual(NA().fromPref('a-part'), 'ecartes', 'l\'ancien mode « à part » (08/12) n\'existe plus'); assertEqual(NA().fromPref('inclus'), 'inclus');
       assertEqual(NA().toPref('ecartes'), '', 'le défaut ne s\'enregistre pas'); assertEqual(NA().toPref('inclus'), 'inclus'); assertEqual(NA().toPref('zzz'), '');
       assertEqual(NA().mode(), 'ecartes', 'au démarrage de la suite, le réglage est le défaut');
     });
@@ -74,9 +75,9 @@
       assertDeepEqual(NA().scan('inconnue', odd), [], 'une source inconnue ne repère rien'); assertDeepEqual(NA().scan('lignes', null), []);
     });
 
-    it('général : « Écartés » et « À part » lisent 0 à la place de chaque négatif (la ligne et son N° OPE restent) ; « Inclus » lit le tableau tel quel ; rien d\'autre ne change', function () {
+    it('général : « masqués » lit 0 à la place de chaque négatif (la ligne et son N° OPE restent) ; « affichés » lit le tableau tel quel ; rien d\'autre ne change', function () {
       const raw = RAW();
-      ['ecartes', 'a-part'].forEach(mode => {
+      ['ecartes'].forEach(mode => {
         const lignes = NA().apply('lignes', raw.lignes, mode), depenses = NA().apply('depenses', raw.depenses, mode), exportRows = NA().apply('export', raw.exportRows, mode);
         assertEqual(lignes.length, raw.lignes.length); assertEqual(depenses.length, raw.depenses.length); assertEqual(exportRows.length, raw.exportRows.length);
         assertDeepEqual(lignes.map(row => row.N_OPE), ['OPE-A', 'OPE-B'], 'les lignes restent');
@@ -108,8 +109,9 @@
       const seen = [], off = NA().onChange(mode => seen.push(mode));
       try {
         assertFalse(NA().setMode('ecartes'), 'déjà ce mode'); assertFalse(NA().setMode('zzz'), 'mode inconnu');
-        assertTrue(NA().setMode('inclus')); assertTrue(NA().setMode('a-part')); assertTrue(NA().setMode('ecartes'));
-        assertDeepEqual(seen, ['inclus', 'a-part', 'ecartes']);
+        assertFalse(NA().setMode('a-part'), 'l\'ancien mode n\'existe plus');
+        assertTrue(NA().setMode('inclus')); assertTrue(NA().setMode('ecartes'));
+        assertDeepEqual(seen, ['inclus', 'ecartes']);
       } finally { off(); NA().setMode('ecartes'); }
     });
 
@@ -133,7 +135,8 @@
       assertDeepEqual(problems, [], 'lectures brutes de montants : passer par NegativeAmounts.apply');
       // La présence : le script est chargé, la préférence est lue et écrite.
       const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
-      assertIncludes(html, 'js/core/negative-amounts.js'); assertIncludes(html, 'js/components/negative-panel.js');
+      assertIncludes(html, 'js/core/negative-amounts.js'); assertIncludes(html, 'js/components/negative-toggle.js'); assertFalse(/negative-panel\.js/.test(html), 'le panneau est supprimé');
+      assertTrue(/class="db-neg-slot"/.test(html), 'l\'emplacement du bouton est dans le filtre du Dashboard');
       assertTrue(html.indexOf('js/core/negative-amounts.js') < html.indexOf('js/pages/page-dashboard.js'), 'le réglage est chargé avant le Dashboard');
       assertTrue(/Dash_negatifs/.test(dash) && /NA\.toPref\(NA\.mode\(\)\)/.test(dash) && /NA\.fromPref\(row\.Dash_negatifs\)/.test(dash), 'préférence lue et écrite');
     });
@@ -162,14 +165,13 @@
           checked += 1;
         })));
       });
-      assertTrue(checked >= 200, `${checked} combinaisons`);
+      assertTrue(checked >= 144, `${checked} combinaisons`);   // 2 réglages × 6 jeux d'années × 3 financeurs × 4 listes
     });
 
     it('écarter change les totaux exactement de la somme écartée : Inclus − Écartés = la somme des négatifs de la période (attribué et consommé)', function () {
       const raw = RAW();
       const state = { years: [2025] };
-      const out = L().compute(datasetOf(raw, 'ecartes'), state).kpi, inn = L().compute(datasetOf(raw, 'inclus'), state).kpi, apart = L().compute(datasetOf(raw, 'a-part'), state).kpi;
-      assertEqual(JSON.stringify(out), JSON.stringify(apart), '« À part » ne compte pas plus que « Écartés » : hors des totaux');
+      const out = L().compute(datasetOf(raw, 'ecartes'), state).kpi, inn = L().compute(datasetOf(raw, 'inclus'), state).kpi;
       eq(out.cons, 3000, 'consommé 2025 sans la dépense de −500'); eq(inn.cons, 2500, 'consommé 2025 avec la dépense de −500');
       eq(inn.cons - out.cons, -500, 'Inclus − Écartés (consommé) = le négatif de 2025');
       eq(out.att, 10000, 'attribué'); eq(inn.att, out.att, 'le Dashboard ne compte déjà jamais l\'attribué total négatif d\'une ligne OPE (il lit alors le budget saisi) : même total sous chaque mode');
@@ -193,7 +195,6 @@
       const raw = RAW();
       const total = split => { let sum = 0; split.forEach(list => list.forEach(item => { sum += item.att; })); return sum; };
       eq(total(L().financeurSplit(NA().apply('export', raw.exportRows, 'ecartes'))), 10000, 'écartés');
-      eq(total(L().financeurSplit(NA().apply('export', raw.exportRows, 'a-part'))), 10000, 'à part');
       eq(total(L().financeurSplit(NA().apply('export', raw.exportRows, 'inclus'))), 9000, 'inclus');
       // `exportLines` (lecture partagée du Dashboard, de l'OPE et du panneau) suit le réglage courant.
       const rows = raw.exportRows.map(row => Object.assign({ Lot: '2026-12-01T09:00:00Z', Projet: 'Alpha', Programme: 'FARE' }, row));
@@ -205,56 +206,37 @@
     });
   });
 
-  describe('Montants négatifs — la puce et le panneau (js/components/negative-panel.js)', function () {
-    const P = () => window.NegativePanel;
-    const report = mode => Object.assign(NA().report({ lignes: RAW().lignes, depenses: RAW().depenses, export: RAW().exportRows }), { mode });
+  describe('Montants négatifs — le bouton du filtre et la puce (js/components/negative-toggle.js)', function () {
+    const T = () => window.NegativeToggle;
+    const report = () => NA().report({ lignes: RAW().lignes, depenses: RAW().depenses, export: RAW().exportRows });
+    const nodeOf = html => { const host = document.createElement('div'); host.innerHTML = html; return host; };
 
-    it('la puce dit le nombre et la somme écartés en 3 mots au plus + le montant ; grise par défaut, bleue dès que le réglage est modifié, jamais orange', function () {
-      const out = P().puceParts(report('ecartes')), apart = P().puceParts(report('a-part')), inn = P().puceParts(report('inclus'));
-      assertEqual(out.label, '3 négatifs écartés'); assertEqual(out.amount, '−5 500 €'); assertFalse(out.set, 'défaut = gris');
-      assertEqual(apart.label, '3 négatifs à part'); assertTrue(apart.set, 'modifié = bleu');
-      assertEqual(inn.label, '3 négatifs inclus'); assertTrue(inn.set);
-      [out, apart, inn].forEach(part => assertTrue(part.label.split(/\s+/).filter(word => !/^\d+$/.test(word)).length <= 3, `« ${part.label} » : 3 mots au plus (le chiffre n'en est pas un)`));
-      assertEqual(P().puceParts(Object.assign(report('ecartes'), { count: 1, total: -500 })).label, '1 négatif écarté', 'singulier');
-      assertEqual(P().puceParts({ mode: 'ecartes', count: 0, total: 0, bySource: [], list: [] }).label, 'Négatifs : aucun');
-      assertEqual(P().puceParts({ mode: 'ecartes', count: 0, total: 0, bySource: [], list: [], pending: true }).label, 'Négatifs : lecture…', 'jamais « aucun » avant d\'avoir lu');
-      const html = P().puceHtml(report('ecartes'));
-      assertIncludes(html, 'data-subnav-neg'); assertFalse(/is-set/.test(html), 'gris par défaut'); assertTrue(/is-set/.test(P().puceHtml(report('inclus'))));
+    it('masqués (défaut) : le bouton dit « Afficher les négatifs » (3 mots), n\'est pas enfoncé, ne montre AUCUN chiffre ; la puce n\'existe pas', function () {
+      NA().setMode('ecartes');
+      const host = nodeOf(T().buttonHtml(report())), button = host.querySelector('[data-neg-toggle]');
+      assertEqual(button.textContent.trim(), 'Afficher les négatifs'); assertTrue(button.textContent.trim().split(/\s+/).length <= 3, '3 mots au plus');
+      assertFalse(/\d/.test(button.textContent), 'aucun chiffre à l\'écran : le compte est dans la bulle, au survol seulement');
+      assertEqual(button.getAttribute('aria-pressed'), 'false'); assertFalse(button.classList.contains('is-on'));
+      assertIncludes(button.getAttribute('title'), '3 montants négatifs'); assertIncludes(button.getAttribute('title'), '5 500');
+      assertEqual(T().chipHtml(report()), '', 'masqués : aucune puce sur les autres pages');
     });
 
-    it('« Écartés » n\'affiche aucun montant à l\'écran (bilan par table seulement) ; « À part » les liste un par un, du plus négatif au moins négatif ; « Inclus » aussi', function () {
-      const host = document.createElement('div');
+    it('affichés : le bouton est enfoncé (bleu) et une puce bleue « Négatifs affichés » (2 mots) permet de revenir en arrière', function () {
       try {
-        host.innerHTML = P().html(report('ecartes'), {});
-        assertEqual(host.querySelectorAll('.neg-list').length, 0, 'Écartés : pas de liste');
-        assertEqual(host.querySelectorAll('.neg-modes [data-neg-mode]').length, 3); assertEqual(host.querySelector('[data-neg-mode="ecartes"]').getAttribute('aria-pressed'), 'true');
-        assertEqual(host.querySelector('.neg-hint [data-neg-mode="a-part"]').textContent.trim(), 'Afficher à part', 'zéro impasse : « Écartés » propose le geste qui les montre, pas une phrase');
-        assertDeepEqual(Array.from(host.querySelectorAll('.neg-t tbody tr')).map(tr => tr.firstElementChild.textContent), ['Dépenses BO', 'Lignes OPE', 'Export UB Invest', 'Total']);
-        host.innerHTML = P().html(report('a-part'), {});
-        const rows = Array.from(host.querySelectorAll('.neg-list tbody tr'));
-        assertEqual(rows.length, 3, 'une ligne par montant');
-        assertDeepEqual(rows.map(tr => tr.lastElementChild.textContent), ['−4 000 €', '−1 000 €', '−500 €']);
-        assertDeepEqual(rows.map(tr => tr.children[3].textContent), ['Attribué', 'Attribué', 'Consommé CP · AE']);
-        assertEqual(host.querySelector('[data-neg-mode="a-part"]').getAttribute('aria-pressed'), 'true');
-        host.innerHTML = P().html(report('inclus'), {});
-        assertEqual(host.querySelectorAll('.neg-list tbody tr').length, 3, 'Inclus : la liste aide à voir ce qui est compté');
-        host.innerHTML = P().html({ mode: 'a-part', count: 0, total: 0, bySource: [], list: [] }, {});
-        assertIncludes(host.textContent, 'Aucun montant négatif', 'état vide dit');
-      } finally { host.remove(); }
+        NA().setMode('inclus');
+        const button = nodeOf(T().buttonHtml(report())).querySelector('[data-neg-toggle]');
+        assertEqual(button.getAttribute('aria-pressed'), 'true'); assertTrue(button.classList.contains('is-on'));
+        const chip = nodeOf(T().chipHtml(report())).querySelector('[data-neg-toggle]');
+        assertEqual(chip.textContent.trim(), 'Négatifs affichés'); assertTrue(chip.classList.contains('is-set'), 'bleue'); assertEqual(chip.getAttribute('aria-pressed'), 'true');
+        assertIncludes(chip.getAttribute('title'), 'Clic : les masquer', 'la bulle dit comment revenir');
+      } finally { NA().setMode('ecartes'); }
     });
 
-    it('la liste montre 8 lignes puis « Voir les N autres » ; le N° OPE est un bouton seulement quand la ligne OPE existe', function () {
-      const many = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, N_OPE: `OPE-${i}`, Montant_attribue: -(i + 1) * 10 }));
-      const big = Object.assign(NA().report({ lignes: many }), { mode: 'a-part' });
-      const host = document.createElement('div');
-      try {
-        host.innerHTML = P().html(big, { more: false, knownOpe: code => code === 'OPE-11' });
-        assertEqual(host.querySelectorAll('.neg-list tbody tr').length, 8);
-        assertEqual(host.querySelector('[data-neg-more]').textContent.trim(), 'Voir les 4 autres');
-        host.innerHTML = P().html(big, { more: true, knownOpe: code => code === 'OPE-11' });
-        assertEqual(host.querySelectorAll('.neg-list tbody tr').length, 12); assertEqual(host.querySelector('[data-neg-more]').textContent.trim(), 'Voir moins');
-        assertEqual(host.querySelectorAll('[data-neg-ope]').length, 1, 'un seul N° OPE connu = un seul bouton'); assertEqual(host.querySelector('[data-neg-ope]').getAttribute('data-neg-ope'), 'OPE-11');
-      } finally { host.remove(); }
+    it('la bulle ne dit jamais « aucun » avant d\'avoir lu les dépenses, et dit « Aucun montant négatif » quand il n\'y en a pas', function () {
+      NA().setMode('ecartes');
+      assertIncludes(T().titleOf({ count: 0, total: 0, pending: true }), 'en cours de lecture');
+      assertIncludes(T().titleOf({ count: 0, total: 0, pending: false }), 'Aucun montant négatif');
+      assertIncludes(T().titleOf({ count: 1, total: -500, pending: false }), '1 montant négatif');
     });
   });
 
@@ -305,7 +287,6 @@
     await wait(30);
   }
   function cleanUp() {
-    try { window.NegativePanel.close(); } catch (err) { /* panneau absent */ }
     hideAll();
     NA().setMode('ecartes');
     DB().setBailleurs('inn');
@@ -313,64 +294,60 @@
     DB().resetState(); DB().resetPrefsRow();
     window.SubNav.sync();
   }
-  // Les puces que l'utilisateur VOIT : celle de la bande (si elle est affichée) et celle de la légende du contrôle de gestion.
+  // Les commandes « négatifs » que l'utilisateur VOIT : le bouton du filtre du Dashboard, la puce de la bande (si elle est affichée) et celle de la légende du contrôle de gestion.
   const visibleChips = entry => {
     const out = [], band = byId('subnav');
-    if (band && !band.hidden) out.push(...band.querySelectorAll('[data-subnav-neg]'));
+    if (band && !band.hidden) out.push(...band.querySelectorAll('[data-neg-toggle]'));
     const view = byId(entry.view);
-    if (view) out.push(...view.querySelectorAll('[data-subnav-neg]'));
+    if (view) out.push(...view.querySelectorAll('[data-neg-toggle]'));
     return out;
   };
   const chipText = chip => chip.textContent.replace(/\s+/g, ' ').trim();
+  // Tout ce que l'écran dit des négatifs en dehors du bouton : puce, compte, ligne du rapprochement.
+  const MENTION = /négatifs? (écartés?|à part|inclus|affichés)|Montants négatifs|④|\d+ négatifs?\b/i;
+  const screenText = entry => `${(byId('subnav') && !byId('subnav').hidden ? byId('subnav').textContent : '')} ${byId(entry.view).textContent}`.replace(/\s+/g, ' ');
 
-  describe('Montants négatifs — le réglage est sur chaque vue Finance et il agit', function () {
-    it('chaque vue Finance montre UNE puce « 3 négatifs écartés », grise par défaut (sous-header, ou légende du contrôle qui cache le sous-header)', async function () {
-      window.SubNav.wire();
-      await loadTables();
-      try {
-        await openView(VIEWS[0]); // le Dashboard lit les dépenses : la puce a de quoi compter
-        for (const entry of VIEWS) {
-          await openView(entry);
-          const chips = visibleChips(entry);
-          assertEqual(chips.length, 1, `${entry.name} : exactement une puce visible (trouvé ${chips.length})`);
-          assertEqual(chipText(chips[0]), '3 négatifs écartés −5 500 €', `${entry.name} : texte de la puce`);
-          assertFalse(chips[0].classList.contains('is-set'), `${entry.name} : grise par défaut`);
-          assertEqual(chips[0].getAttribute('aria-haspopup'), 'dialog');
-        }
-      } finally { cleanUp(); }
-    });
-
-    it('un clic sur la puce ouvre le panneau ; Échap et un clic ailleurs le ferment ; le panneau liste les trois modes', async function () {
+  describe('Montants négatifs — le bouton est dans le filtre du Dashboard et il agit sur chaque vue Finance', function () {
+    it('masqués par défaut : le Dashboard a son bouton dans le filtre, juste après les programmes ; AUCUNE vue Finance ne parle des négatifs (ni puce, ni compte, ni ligne ④)', async function () {
       window.SubNav.wire();
       await loadTables();
       try {
         await openView(VIEWS[0]);
-        const chip = visibleChips(VIEWS[0])[0];
-        click(chip);
-        const panel = byId('neg-panel');
-        assertTrue(!!panel && !panel.hidden, 'panneau ouvert'); assertEqual(panel.getAttribute('role'), 'dialog');
-        assertEqual(visibleChips(VIEWS[0])[0].getAttribute('aria-expanded'), 'true', 'aria-expanded suit');
-        assertDeepEqual(Array.from(panel.querySelectorAll('.neg-modes [data-neg-mode]')).map(button => button.textContent.trim()), ['Écartés', 'À part', 'Inclus']);
-        assertEqual(panel.querySelector('.neg-list'), null, 'Écartés : pas de liste');
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        assertTrue(panel.hidden, 'Échap ferme');
-        click(visibleChips(VIEWS[0])[0]); assertFalse(byId('neg-panel').hidden, 'rouvert');
-        click(byId('view-dashboard')); assertTrue(byId('neg-panel').hidden, 'un clic ailleurs ferme');
-        click(visibleChips(VIEWS[0])[0]); click(byId('neg-panel').querySelector('[data-neg-close]')); assertTrue(byId('neg-panel').hidden, 'la croix ferme');
-        click(visibleChips(VIEWS[0])[0]); assertFalse(byId('neg-panel').hidden, 'rouvert');
-        await openView(VIEWS[3]); assertTrue(byId('neg-panel').hidden, 'changer de page ferme le panneau (il ne suit pas dans une autre page)');
+        const bar = document.querySelector('#view-dashboard .db-filters'), button = bar.querySelector('.db-neg[data-neg-toggle]');
+        assertTrue(!!button, 'le bouton est dans le filtre du Dashboard');
+        assertTrue(!!(bar.querySelector('#db-filter-programme').compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING), 'après le champ « Programme »');
+        assertTrue(!!(button.compareDocumentPosition(bar.querySelector('#db-filter-statut')) & Node.DOCUMENT_POSITION_FOLLOWING), 'avant le champ « Statut »');
+        assertEqual(button.textContent.trim(), 'Afficher les négatifs'); assertEqual(button.getAttribute('aria-pressed'), 'false');
+        for (const entry of VIEWS) {
+          await openView(entry);
+          const found = visibleChips(entry);
+          assertEqual(found.length, entry === VIEWS[0] ? 1 : 0, `${entry.name} : ${entry === VIEWS[0] ? 'le seul contrôle est le bouton du filtre' : 'aucune puce tant que les négatifs sont masqués'} (trouvé ${found.length})`);
+          const said = screenText(entry).match(MENTION);
+          assertEqual(said, null, `${entry.name} : l'écran parle des négatifs alors qu'ils sont masqués (« ${said && said[0]} »)`);
+        }
       } finally { cleanUp(); }
     });
 
-    it('général : sur chaque vue, choisir « À part » puis « Inclus » redessine la page affichée avec les lignes lues par le réglage (Dashboard, contrôle, OPE) et se retient (Dash_negatifs)', async function () {
+    it('le Dashboard ne propose plus ni panneau « Montants négatifs » ni ligne ④ du rapprochement, masqués comme affichés', async function () {
+      window.SubNav.wire();
+      await loadTables();
+      try {
+        await openView(VIEWS[0]);
+        [NA().mode(), 'inclus'].forEach(mode => {
+          NA().setMode(mode);
+          assertEqual(byId('neg-panel'), null, 'plus de panneau');
+          assertEqual(document.querySelector('[data-neg-mode],[data-db-neg-inclus],[data-subnav-neg]'), null, 'plus de choix à trois états, ni de bouton « Inclure les négatifs »');
+        });
+      } finally { cleanUp(); }
+    });
+
+    it('général : un clic sur le bouton affiche les négatifs PARTOUT (Dashboard, contrôle, OPE) ; la puce bleue de l\'autre page les masque de nouveau ; le réglage se retient (Dash_negatifs)', async function () {
       window.SubNav.wire();
       await loadTables();
       const writes = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget');
       const dashboardCons = () => DB().getModel().kpi.cons;
       const controlAtt = () => window.ControlGestionPage.state.model.totals.attO;
       const opeAtt = () => window.OpePage.state().model.rows.reduce((sum, row) => sum + row.att, 0);
-      const choose = mode => { click(visibleChips(current)[0]); click(byId('neg-panel').querySelector(`[data-neg-mode="${mode}"]`)); };
-      let current = VIEWS[0];
       try {
         await openView(VIEWS[0]);
         await window.loadKanbanUserPreferences(); await window.loadDashboardUserPreferences();
@@ -381,27 +358,35 @@
           { entry: VIEWS[3], read: opeAtt, ecartes: 10000, inclus: 6000 }
         ];
         for (const probe of probes) {
-          current = probe.entry;
+          // Depuis le Dashboard : un clic sur le bouton du filtre.
+          await openView(VIEWS[0]);
+          eq(dashboardCons(), 3000, 'Dashboard : négatifs masqués');
+          click(visibleChips(VIEWS[0])[0]); await wait(20);
+          assertEqual(NA().mode(), 'inclus', `${probe.entry.name} : le bouton affiche les négatifs`);
+          assertEqual(visibleChips(VIEWS[0])[0].getAttribute('aria-pressed'), 'true', 'le bouton est enfoncé');
+          // Sur la page à tester : le total les compte, une puce bleue permet de revenir.
           await openView(probe.entry);
-          eq(probe.read(), probe.ecartes, `${probe.entry.name} : total avec les négatifs écartés`);
-          choose('a-part'); await wait(20);
-          assertEqual(NA().mode(), 'a-part'); eq(probe.read(), probe.ecartes, `${probe.entry.name} : « À part » ne compte pas dans le total`);
-          assertTrue(/à part/.test(chipText(visibleChips(probe.entry)[0])), `${probe.entry.name} : la puce dit « à part »`);
-          assertTrue(visibleChips(probe.entry)[0].classList.contains('is-set'), 'bleue');
-          assertEqual(byId('neg-panel').querySelectorAll('.neg-list tbody tr').length, 3, `${probe.entry.name} : le panneau liste les trois montants`);
-          choose('inclus'); await wait(20);
-          eq(probe.read(), probe.inclus, `${probe.entry.name} : « Inclus » compte le montant négatif`);
-          choose('ecartes'); await wait(20);
-          eq(probe.read(), probe.ecartes, `${probe.entry.name} : retour à « Écartés »`);
-          window.NegativePanel.close(); NA().setMode('ecartes');
+          eq(probe.read(), probe.inclus, `${probe.entry.name} : « affichés » compte le montant négatif`);
+          const chips = visibleChips(probe.entry);
+          if (probe.entry !== VIEWS[0]) {
+            assertEqual(chips.length, 1, `${probe.entry.name} : une puce pour revenir en arrière (trouvé ${chips.length})`);
+            assertEqual(chipText(chips[0]), 'Négatifs affichés'); assertTrue(chips[0].classList.contains('is-set'), 'bleue');
+            click(chips[0]); await wait(20);
+            assertEqual(NA().mode(), 'ecartes', `${probe.entry.name} : la puce masque de nouveau`);
+            eq(probe.read(), probe.ecartes, `${probe.entry.name} : retour à « masqués »`);
+            assertEqual(visibleChips(probe.entry).length, 0, `${probe.entry.name} : la puce disparaît avec eux`);
+            assertEqual(screenText(probe.entry).match(MENTION), null, `${probe.entry.name} : plus aucune mention`);
+          } else {
+            click(chips[0]); await wait(20);
+            assertEqual(NA().mode(), 'ecartes'); eq(probe.read(), probe.ecartes, 'Dashboard : retour à « masqués »');
+          }
+          NA().setMode('ecartes');
         }
-        // Retenu par utilisateur : « Inclus » s'écrit, le défaut ne s'écrit pas.
-        current = VIEWS[0]; await openView(VIEWS[0]);
-        choose('inclus'); await DB().savePreferences();
+        // Retenu par utilisateur : « affichés » s'écrit, le défaut ne s'écrit pas.
+        await openView(VIEWS[0]);
+        click(visibleChips(VIEWS[0])[0]); await DB().savePreferences();
         assertEqual(writes().slice(-1)[0].fields.Dash_negatifs, 'inclus', 'Dash_negatifs = inclus');
-        choose('a-part'); await DB().savePreferences();
-        assertEqual(writes().slice(-1)[0].fields.Dash_negatifs, 'a-part');
-        choose('ecartes'); await DB().savePreferences();
+        click(visibleChips(VIEWS[0])[0]); await DB().savePreferences();
         assertEqual(writes().slice(-1)[0].fields.Dash_negatifs, '', 'le défaut ne s\'enregistre pas');
       } finally { cleanUp(); }
     });
@@ -421,6 +406,14 @@
         await window.loadDashboardUserPreferences();
         assertEqual(NA().mode(), 'inclus', 'la préférence est réappliquée');
         eq(total(), 9000, 'inclus : l\'export du Dashboard a été relu avec le nouveau réglage');
+        // L'ancien réglage « à part » (08/12) d'une personne qui l'avait choisi : masqués, comme tout le monde.
+        rows.Preferences_Widget = [{ id: 1, Dash_negatifs: 'a-part' }];
+        Object.entries(rows).forEach(([name, list]) => window.__mockSetTable(name, columnar(list)));
+        const again = await window.CoreGrist.loadAllTables();
+        Object.entries(again).forEach(([name, data]) => window.CoreState.setTable(name, data));
+        await window.loadDashboardUserPreferences();
+        assertEqual(NA().mode(), 'ecartes', 'un ancien « à part » redonne le défaut (masqués)');
+        eq(total(), 10000, 'et l\'export est relu sans les négatifs');
       } finally { cleanUp(); }
     });
   });

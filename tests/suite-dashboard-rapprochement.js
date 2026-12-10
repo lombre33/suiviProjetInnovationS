@@ -617,7 +617,7 @@
       return { dataset: L().buildDataset({ projets, programmes: PROGS, lignes, depenses: [] }), raw };
     };
     const reading = (raw, mode) => L().financeurSplit(NA().apply('export', raw, mode));
-    const reconOf = (input, state, mode) => L().reconcileAttribue(input.dataset, reading(input.raw, mode), state, { exportRaw: input.raw });
+    const reconOf = (input, state, mode) => L().reconcileAttribue(input.dataset, reading(input.raw, mode), state);
     const STATES = () => {
       const years = [undefined, [2025], [2024, 2025], [2026], [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, L().NO_YEAR], [L().NO_YEAR]];
       const out = [];
@@ -638,40 +638,41 @@
       assertEqual(both.outside.autres, 0, 'les deux financeurs comptés : plus rien d\'« autre »');
     });
 
-    it('le chiffre « UB Invest · financeur choisi » est celui que donne UB Invest (négatifs compris) : total − autres financeurs ; les négatifs écartés sont une ligne ④ qui les remet dans le total', function () {
+    it('le chiffre « UB Invest · financeur choisi » = total d\'UB Invest − autres financeurs, lu sur le MÊME export que le Dashboard : négatifs masqués (défaut) ils ne sont dans aucun chiffre ni aucune liste, ni d\'un côté ni de l\'autre ; affichés ils sont comptés partout', function () {
       const input = world();
-      const ecartes = reconOf(input, { years: [2022, 2023, 2024, 2025, 2026] }, 'ecartes');
-      // Export brut : 7 000 + 3 000 + 6 000 + 2 000 + 900 + 2 500 + 1 500 − 300 − 50 = 22 550. Idex / MESRI / OPE-D : 3 000 + 6 000 + 900 + 1 500 − 50 = 11 350 ; reste InnovationS : 11 200 (OPE-C sans financeur et OPE-NEG −300 compris).
-      assertEqual(ecartes.ubRaw, 22550, 'le total d\'UB Invest, négatifs compris');
-      assertEqual(ecartes.outside.autres, 11350, 'les autres financeurs, lus tels qu\'UB Invest les donne (le −50 d\'Idex est dedans)');
-      assertEqual(ecartes.subtotal, 11200, 'UB Invest pour InnovationS, négatifs compris : le chiffre du site');
-      assertEqual(ecartes.outside.negatifs, 300, '④ : le −300 d\'InnovationS, écarté du widget');
-      assertEqual(ecartes.ub, 11500, 'UB Invest dans le périmètre : 11 200 + 300');
-      assertDeepEqual(ecartes.details.negatifs.map(item => [item.code, item.amount]), [['OPE-NEG', -300]], 'la liste dit lequel : seulement celui du financeur choisi');
-      const inclus = reconOf(input, { years: [2022, 2023, 2024, 2025, 2026] }, 'inclus');
-      assertEqual(inclus.outside.negatifs, 0, 'négatifs inclus : plus de ligne ④');
-      assertEqual(inclus.subtotal, 11200); assertEqual(inclus.ub, 11200, 'inclus : le chiffre du périmètre est celui du site');
+      const masques = reconOf(input, { years: [2022, 2023, 2024, 2025, 2026] }, 'ecartes');
+      // Export lu sans négatifs : 7 000 + 3 000 + 6 000 + 2 000 + 900 + 2 500 + 1 500 = 22 900. Idex / MESRI / OPE-D : 3 000 + 6 000 + 900 + 1 500 = 11 400 ; reste InnovationS : 11 500 (OPE-C sans financeur comprise).
+      assertEqual(masques.ubExport, 22900, 'le total d\'UB Invest, sans les négatifs (hors reporting InnovationS)');
+      assertEqual(masques.outside.autres, 11400, 'les autres financeurs : le −50 d\'Idex n\'y est pas');
+      assertEqual(masques.subtotal, 11500, 'UB Invest pour InnovationS : le −300 n\'y est pas');
+      assertEqual(masques.ub, 11500, 'UB Invest dans le périmètre = le sous-total : aucune ligne pour les négatifs');
+      assertEqual(masques.outside.negatifs, undefined, 'plus de ligne ④'); assertEqual(masques.details.negatifs, undefined, 'plus de liste de négatifs'); assertEqual(masques.ubRaw, undefined, 'plus de total « brut » : un seul total, celui du widget');
+      assertFalse(JSON.stringify(masques).includes('OPE-NEG'), 'masqués : aucune OPE à montant négatif nommée où que ce soit');
+      const affiches = reconOf(input, { years: [2022, 2023, 2024, 2025, 2026] }, 'inclus');
+      assertEqual(affiches.ubExport, 22550, 'affichés : le total d\'UB Invest, négatifs compris');
+      assertEqual(affiches.outside.autres, 11350, 'le −50 d\'Idex est dans « autres financeurs »'); assertEqual(affiches.subtotal, 11200, 'le −300 d\'InnovationS est dans le chiffre');
+      assertEqual(affiches.ub, 11200, 'affichés : le chiffre du périmètre est celui du site');
+      assertTrue(affiches.exact, 'la chaîne recoupe aussi avec les négatifs');
     });
 
     it('règle générale : sous chaque combinaison d\'années, de financeur, de filtres de liste et de réglage des négatifs, la chaîne recoupe à l\'euro près et chaque ligne « hors filtres » est la somme de ses lignes', function () {
       const input = world();
       let checked = 0;
-      ['ecartes', 'a-part', 'inclus'].forEach(mode => STATES().forEach(state => {
+      ['ecartes', 'inclus'].forEach(mode => STATES().forEach(state => {
         const r = reconOf(input, state, mode), tag = `${mode} ${JSON.stringify(state)}`, o = r.outside, d = r.details;
         const sum = rows => rows.reduce((total, row) => total + row.amount, 0);
-        assertTrue(near(r.ubRaw - o.autres, r.subtotal), `${tag} : ${r.ubRaw} − ${o.autres} ≠ ${r.subtotal}`);
-        assertTrue(near(r.subtotal + o.negatifs - o.annees - o.liste, r.ub), `${tag} : ${r.subtotal} + ${o.negatifs} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
+        assertTrue(near(r.ubExport - o.autres, r.subtotal), `${tag} : ${r.ubExport} − ${o.autres} ≠ ${r.subtotal}`);
+        assertTrue(near(r.subtotal - o.annees - o.liste, r.ub), `${tag} : ${r.subtotal} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
         assertTrue(near(sum(d.autres), o.autres), `${tag} : financeurs ${sum(d.autres)} ≠ ${o.autres}`);
         d.autres.forEach(fin => assertTrue(near(sum(fin.opes), fin.amount), `${tag} : ${fin.name} ${sum(fin.opes)} ≠ ${fin.amount}`));
         assertTrue(near(sum(d.annees), o.annees), `${tag} : années ${sum(d.annees)} ≠ ${o.annees}`);
         assertTrue(near(sum(d.liste), o.liste), `${tag} : liste ${sum(d.liste)} ≠ ${o.liste}`);
-        assertTrue(near(-sum(d.negatifs), o.negatifs) || mode === 'inclus', `${tag} : négatifs ${sum(d.negatifs)} ≠ ${o.negatifs}`);
         assertTrue(r.exact, `${tag} : écart ${r.gap} ≠ causes ${r.total}`);
         assertTrue(near(r.dashboard, L().compute(input.dataset, state).kpi.att), `${tag} : le Dashboard du panneau n'est pas le total affiché`);
-        if (mode === 'inclus') assertEqual(o.negatifs, 0, `${tag} : rien à remettre quand les négatifs sont inclus`);
+        assertEqual(o.negatifs, undefined, `${tag} : aucune ligne pour les négatifs`);
         checked += 1;
       }));
-      assertTrue(checked >= 150, `${checked} combinaisons`);
+      assertTrue(checked >= 100, `${checked} combinaisons`);   // 2 réglages des négatifs × 6 jeux d'années × 3 financeurs × 3 filtres de liste = 108
     });
 
     // La règle du 08/12 (OPE partagée : la PART du projet, jamais le total de l'OPE) vaut pour une comparaison PROJET PAR PROJET (vue Structure). Le rapprochement du total attribué compare des OPE des deux côtés : la ligne OPE (total
@@ -705,16 +706,17 @@
         expL(5, 'OPE-NEG', 'InnovationS', -3000, 'e'), expL(6, 'OPE-IDEX-3', 'IdEx', 1000, 'f'), expL(7, 'OPE-IDEX-4', 'IdEx', 900, 'g'), expL(8, 'OPE-IDEX-5', 'IdEx', 800, 'h'), expL(9, 'OPE-IDEX-6', 'IdEx', 700, 'i'), expL(10, 'OPE-IDEX-7', 'IdEx', 600, 'j')]
     });
 
-    it('la chaîne est écrite de bout en bout : total d\'UB Invest (négatifs compris), ① autres financeurs, « UB Invest · InnovationS » (le chiffre du site), ④ négatifs, UB Invest dans ce périmètre', async function () {
+    it('la chaîne est écrite de bout en bout : total d\'UB Invest, ① autres financeurs, « UB Invest · InnovationS » (le chiffre du site), UB Invest dans ce périmètre ; AUCUNE ligne ni mention des négatifs (masqués par défaut)', async function () {
       const d = data();
       await load(d.projets, d.lignes, d.rows);
       click(pill());
       const lines = outRowsAll();
-      assertIncludes(lines[0], 'Total d\'UB Invest'); assertIncludes(lines[0], '291 000 €', 'tous financeurs, négatifs compris : 158 000 + 90 000 + 30 000 + 12 000 − 3 000 + 1 000 + 900 + 800 + 700 + 600');
+      assertIncludes(lines[0], 'Total d\'UB Invest'); assertIncludes(lines[0], '294 000 €', 'tous financeurs, SANS le −3 000 (hors reporting InnovationS) : 158 000 + 90 000 + 30 000 + 12 000 + 1 000 + 900 + 800 + 700 + 600');
       assertTrue(/^[▸▾]\s*①/.test(lines[1]) && /Autres financeurs/.test(lines[1]) && /−136 000 €/.test(lines[1]), lines[1]);
-      assertIncludes(lines[2], 'UB Invest · InnovationS'); assertIncludes(lines[2], '155 000 €');   // 158 000 − 3 000 : ce que donne UB Invest pour InnovationS
-      assertTrue(/^[▸▾]\s*④/.test(lines[3]) && /Montants négatifs écartés/.test(lines[3]) && /\+3 000 €/.test(lines[3]) && /Inclure les négatifs/.test(lines[3]), lines[3]);
+      assertIncludes(lines[2], 'UB Invest · InnovationS'); assertIncludes(lines[2], '158 000 €');   // le −3 000 d'OPE-NEG n'y est pas : ni d'un côté ni de l'autre
       assertIncludes(lines[lines.length - 1], 'UB Invest dans ce périmètre'); assertIncludes(lines[lines.length - 1], '158 000 €');
+      assertEqual(lines.length, 4, lines.join(' | '));
+      assertEqual(panel().textContent.match(/④|négatif|OPE-NEG|Inclure/i), null, 'le panneau ne parle pas des négatifs');
       unload();
     });
 
@@ -745,22 +747,23 @@
       unload();
     });
 
-    it('④ : « Inclure les négatifs » agit (le réglage change, la ligne ④ disparaît, le chiffre du périmètre bouge) ; la ligne se déplie en N° OPE avec le montant négatif qu\'UB Invest porte', async function () {
+    it('négatifs AFFICHÉS (bouton du filtre) : ils sont comptés comme tous les autres montants, des DEUX côtés, dans le total d\'UB Invest, le chiffre du site et le périmètre ; toujours aucune ligne à part ; les masquer redonne le chiffre d\'avant', async function () {
       const d = data();
       try {
         await load(d.projets, d.lignes, d.rows);
         click(pill());
         const before = norm(panel().querySelector('.db-rc-ubsum').textContent);
-        click(mainRow('negatifs'));
-        const sub = Array.from(panel().querySelectorAll('.db-rc-out tr.db-rc-osub')).map(row => norm(row.textContent));
-        assertEqual(sub.length, 1, sub.join(' | '));
-        assertTrue(/OPE-NEG/.test(sub[0]) && /InnovationS/.test(sub[0]) && /−3 000 € dans UB Invest/.test(sub[0]) && /\+3 000 €/.test(sub[0]), sub[0]);
-        click(panel().querySelector('[data-db-neg-inclus]'));
-        assertEqual(NA().mode(), 'inclus', 'le réglage Montants négatifs est passé à « Inclus »');
+        assertTrue(/158 000 €/.test(before), before);
+        assertTrue(P().setNegatifs('inclus'), 'le bouton du filtre affiche les négatifs');
+        assertEqual(NA().mode(), 'inclus');
         assertTrue(!!panel(), 'le panneau reste ouvert');
-        assertTrue(!mainRow('negatifs'), 'plus de ligne ④ : les négatifs sont dans les totaux');
-        const after = norm(panel().querySelector('.db-rc-ubsum').textContent);
-        assertTrue(before !== after && /155 000 €/.test(after), `UB Invest dans ce périmètre : ${before} → ${after}`);
+        const lines = outRowsAll();
+        assertIncludes(lines[0], '291 000 €', 'affichés : 158 000 + 90 000 + 30 000 + 12 000 − 3 000 + 1 000 + 900 + 800 + 700 + 600');
+        assertIncludes(lines[2], 'UB Invest · InnovationS'); assertIncludes(lines[2], '155 000 €', 'affichés : 158 000 − 3 000, le chiffre que donne le site');
+        assertIncludes(lines[lines.length - 1], '155 000 €', 'le périmètre compte le négatif lui aussi');
+        assertEqual(panel().querySelector('[data-db-recon-out="negatifs"]'), null, 'jamais de ligne ④, même affichés');
+        assertTrue(P().setNegatifs('ecartes'));
+        assertTrue(/158 000 €/.test(norm(panel().querySelector('.db-rc-ubsum').textContent)), 'masqués de nouveau : le chiffre d\'avant');
       } finally { NA().setMode('ecartes'); unload(); }
     });
   });
@@ -834,7 +837,7 @@
     it('le rapprochement avec UB Invest compte les parts : même total que la liste, aucun écart, et sous un filtre qui écarte un projet seule sa PART sort des deux côtés (③, avec son projet) ; jamais l\'OPE entière', function () {
       const ds = world(3000, 1000);
       const raw = [{ id: 1, N_OPE: 'OPE-RH', Financeur: 'InnovationS', Montant_attribue: 8000, Attribue_2026: 8000, Projet: 'ALPHA' }, { id: 2, N_OPE: 'OPE-G', Financeur: 'InnovationS', Montant_attribue: 5000, Attribue_2026: 5000, Projet: 'GAMMA' }];
-      const recon = state => L().reconcileAttribue(ds, L().financeurSplit(raw), state, { exportRaw: raw });
+      const recon = state => L().reconcileAttribue(ds, L().financeurSplit(raw), state);
       const all = recon({ years: [2026] });
       assertEqual(all.dashboard, 13000); assertEqual(all.ub, 13000); assertEqual(all.gap, 0); assertTrue(all.exact, 'recoupe');
       const alpha = recon({ years: [2026], search: 'alpha' });   // BETA (25 %) et GAMMA sont écartés
@@ -849,13 +852,13 @@
 
     it('règle générale : sous chaque combinaison de parts, d\'années, de financeur et de filtre de liste, la chaîne du panneau recoupe à l\'euro près et le Dashboard du panneau est le total affiché', function () {
       let checked = 0;
-      [[1, 1], [3000, 1000], [1, 9999], [null, 1000]].forEach(([a, b]) => ['ecartes', 'a-part', 'inclus'].forEach(mode => [[2026], [2025, 2026], [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, L().NO_YEAR]].forEach(years => [{}, { innovations: false, idex: true }].forEach(f => ['', 'alpha', 'beta', 'gamma', 'zzz'].forEach(search => {
+      [[1, 1], [3000, 1000], [1, 9999], [null, 1000]].forEach(([a, b]) => ['ecartes', 'inclus'].forEach(mode => [[2026], [2025, 2026], [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030, L().NO_YEAR]].forEach(years => [{}, { innovations: false, idex: true }].forEach(f => ['', 'alpha', 'beta', 'gamma', 'zzz'].forEach(search => {
         const ds = world(a, b);
         const raw = [{ id: 1, N_OPE: 'OPE-RH', Financeur: 'InnovationS', Montant_attribue: 8000, Attribue_2026: 8000, Projet: 'ALPHA' }, { id: 2, N_OPE: 'OPE-G', Financeur: 'InnovationS', Montant_attribue: 5000, Attribue_2026: 5000 }, { id: 3, N_OPE: 'OPE-IDEX', Financeur: 'IdEx', Montant_attribue: 900, Attribue_2026: 900 }];
         const state = Object.assign({ years }, f, search ? { search } : {}), tag = `${a}/${b} ${mode} ${JSON.stringify(state)}`;
-        const r = L().reconcileAttribue(ds, L().financeurSplit(window.NegativeAmounts.apply('export', raw, mode)), state, { exportRaw: raw }), o = r.outside;
-        assertTrue(Math.abs(r.ubRaw - o.autres - r.subtotal) <= 0.005, `${tag} : ubRaw − autres`);
-        assertTrue(Math.abs(r.subtotal + o.negatifs - o.annees - o.liste - r.ub) <= 0.005, `${tag} : ${r.subtotal} + ${o.negatifs} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
+        const r = L().reconcileAttribue(ds, L().financeurSplit(window.NegativeAmounts.apply('export', raw, mode)), state), o = r.outside;
+        assertTrue(Math.abs(r.ubExport - o.autres - r.subtotal) <= 0.005, `${tag} : ubExport − autres`);
+        assertTrue(Math.abs(r.subtotal - o.annees - o.liste - r.ub) <= 0.005, `${tag} : ${r.subtotal} − ${o.annees} − ${o.liste} ≠ ${r.ub}`);
         assertTrue(Math.abs(r.details.liste.reduce((sum, row) => sum + row.amount, 0) - o.liste) <= 0.005, `${tag} : le détail de ③ recoupe`);
         assertTrue(Math.abs(r.dashboard - L().compute(ds, state).kpi.att) <= 0.005, `${tag} : le Dashboard du panneau n'est pas le total affiché`);
         assertTrue(r.exact, `${tag} : écart ${r.gap} ≠ causes ${r.total}`);
@@ -863,7 +866,7 @@
         if (a != null && !f.idex && f.innovations !== false) assertTrue(Math.abs(r.gap) <= 0.005, `${tag} : écart ${r.gap} alors qu'UB Invest et la ligne disent la même chose`);
         checked += 1;
       })))));
-      assertTrue(checked >= 300, checked + ' combinaisons');
+      assertTrue(checked >= 240, checked + ' combinaisons');   // 4 parts × 2 réglages × 3 jeux d'années × 2 financeurs × 5 recherches = 240
     });
   });
 
