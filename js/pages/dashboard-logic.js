@@ -677,13 +677,12 @@
   //   outside.autres  ① : lignes d'un autre financeur que celui choisi (toutes années) ;
   //   outside.annees  ② : années non cochées des lignes du financeur choisi (négatif seulement si une ligne d'UB Invest se contredit : années au-dessus de son total) ;
   //   outside.liste   ③ : OPE hors des filtres de liste (portées par un projet que programme / statut / recherche écartent, ou sans projet quand un filtre de liste est actif) ;
-  //   outside.negatifs ④ : montants négatifs du financeur choisi, « écartés » ou « à part » (réglage Montants négatifs), absents de tous les totaux du widget alors qu'UB Invest les compte (+ : ils sont remis dans le total).
-  // et toujours : ubRaw − ① = subtotal (UB Invest pour le financeur choisi, toutes années : le chiffre que le site d'UB Invest donne), et subtotal + ④ − ② − ③ = ub (UB Invest dans le périmètre). ubRaw = le total d'UB Invest,
-  // négatifs compris ; sans `opts.exportRaw` (les lignes de l'export AVANT lecture des négatifs), ④ vaut 0 et ubRaw = ubExport. `details` : de quelles lignes chaque « hors filtres » est fait (financeurs puis OPE pour ①,
-  // OPE pour ② et ③, lignes négatives pour ④). Quand l'export n'est pas chargé : null.
+  // et toujours : ubExport − ① = subtotal (UB Invest pour le financeur choisi, toutes années), et subtotal − ② − ③ = ub (UB Invest dans le périmètre). Les montants négatifs (recettes d'autres programmes, hors reporting InnovationS)
+  // n'ont AUCUNE ligne ici : le réglage « Afficher les négatifs » (NegativeAmounts) décide, en amont, si `split` les contient ; masqués, ils ne sont ni d'un côté ni de l'autre (Antoine, 10/12/2026). `details` : de quelles lignes
+  // chaque « hors filtres » est fait (financeurs puis OPE pour ①, OPE pour ② et ③). Quand l'export n'est pas chargé : null.
   // dataset : buildDataset ; split : financeurSplit(lignes d'export) ; state : l'état du Dashboard. Résultat : { perimeter, scope: { years, listFiltered }, dashboard, ub, ubAll, ubExport, outside, gap, total, exact, causes: [{ kind, amount, items: [{ code, key, projects: [{ id, label }], shares: [{ id, lab
   const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul'];
-  function reconcileAttribue(dataset, split, rawState, opts) {
+  function reconcileAttribue(dataset, split, rawState) {
     if (!(split instanceof Map) || !split.size || !dataset || !Array.isArray(dataset.projects)) return null;
     const scope = scopeOf(dataset, rawState);
     const { selYears, includeInn, includeIdx, counted, passes, listFiltered } = scope;
@@ -771,16 +770,13 @@
       } else if (item.typed) push(item, 'saisi', item.typed - (ub.known ? ub.mine : 0), item.typed, ub.known ? ub.mine : 0);
     });
     // Ce qu'UB Invest a et que le Dashboard ne lit sur aucun projet : une cause... sauf quand un filtre de liste est actif (une OPE sans projet n'a ni programme, ni statut, ni nom : elle sort du périmètre).
-    let ubTotal = 0, ubAll = 0, ubExport = 0, ubRaw = 0, autres = 0, inRaw = 0, inScrub = 0, annees = 0, liste = 0, listeN = 0;
+    let ubTotal = 0, ubAll = 0, ubExport = 0, autres = 0, inPer = 0, annees = 0, liste = 0, listeN = 0;
     // Le détail de chaque ligne « hors filtres » (Antoine, 10/12/2026 : « je n'ai pas les mêmes chiffres que sur UB Invest, quelles lignes expliquent l'écart ? ») : les financeurs, puis les OPE, qui la composent.
     const dAutres = new Map(), dAnnees = new Map(), dListe = new Map();
     const addTo = (map, id, base, amount) => { const row = map.get(id) || Object.assign({ amount: 0 }, base); row.amount += amount; map.set(id, row); return row; };
-    // Le total d'UB Invest et la part des autres financeurs se lisent sur l'export TEL QU'UB INVEST LE DONNE (négatifs compris : `opts.exportRaw`), pour que le chiffre « UB Invest · financeur choisi » soit celui que
-    // le site d'UB Invest affiche. Les négatifs « écartés » ou « à part » n'entrent dans aucun total du widget : leur montant est une ligne à part (④), jamais un écart muet.
-    const rawSplit = opts && Array.isArray(opts.exportRaw) ? financeurSplit(opts.exportRaw) : split;
-    rawSplit.forEach((group, key) => group.forEach(item => {
-      ubRaw += item.att;
-      if (inPerimeter(item, key)) { inRaw += item.att; return; }
+    // Le total d'UB Invest et la part des autres financeurs se lisent sur le MÊME export que le reste du widget (négatifs masqués ou affichés, jamais à moitié).
+    split.forEach((group, key) => group.forEach(item => {
+      if (inPerimeter(item, key)) return;
       autres += item.att;
       const fin = addTo(dAutres, fold(item.name), { name: item.name, opes: new Map() }, item.att);
       addTo(fin.opes, key, { key, code: item.code, ligneId: ligneOfKey.get(key) || 0 }, item.att);
@@ -789,7 +785,7 @@
       group.forEach(item => {
         ubExport += item.att;
         if (!inPerimeter(item, key)) return;
-        inScrub += item.att;
+        inPer += item.att;
         const over = item.att - ubScoped(item);
         annees += over;
         if (Math.abs(over) > 0.005) addTo(dAnnees, key, { key, code: item.code, ligneId: ligneOfKey.get(key) || 0 }, over);
@@ -808,10 +804,6 @@
       ubTotal += ub.mine;
       if (Math.abs(ub.mine) > 0.5) parts.push({ kind: 'export-seul', key, code: key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
     });
-    // ④ Les montants négatifs du financeur choisi, remis dans le total (le widget les lit comme 0) ; la liste dit lesquels.
-    const negatifs = Math.abs(inScrub - inRaw) > 0.005 ? inScrub - inRaw : 0;
-    const negatives = opts && Array.isArray(opts.exportRaw) ? opts.exportRaw.filter(line => opeKey(line.N_OPE) && num(line.Montant_attribue) < 0 && inPerimeter({ unknown: !text(line.Financeur), inn: !!text(line.Financeur) && bailleurClass(line.Financeur) === 'inn' }, opeKey(line.N_OPE)))
-      .map(line => ({ key: opeKey(line.N_OPE), code: text(line.N_OPE), name: text(line.Financeur) || NO_FINANCEUR, amount: round(num(line.Montant_attribue)), ligneId: ligneOfKey.get(opeKey(line.N_OPE)) || 0 })) : [];
     let dashboard = 0;
     byKey.forEach(item => { dashboard += item.ope + item.typed; });
     parts.filter(part => part.kind === 'annees').forEach(part => { dashboard += part.amount; });
@@ -824,11 +816,11 @@
     const listOf = map => Array.from(map.values()).map(row => Object.assign({}, row, { amount: round(row.amount) })).filter(row => Math.abs(row.amount) > 0.005).sort(rank);
     const details = {
       autres: Array.from(dAutres.values()).map(fin => ({ name: fin.name, amount: round(fin.amount), opes: listOf(fin.opes) })).filter(fin => Math.abs(fin.amount) > 0.005).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'fr')),
-      annees: listOf(dAnnees), liste: listOf(dListe), negatifs: negatives.sort((a, b) => a.amount - b.amount || String(a.code).localeCompare(String(b.code), 'fr'))
+      annees: listOf(dAnnees), liste: listOf(dListe)
     };
     return {
-      perimeter: includeIdx ? (includeInn ? 'both' : 'idex') : 'inn', scope: { years: selYears.slice(), listFiltered }, dashboard: round(dashboard), ub: round(ubTotal), ubAll: round(ubAll), ubExport: round(ubExport), ubRaw: round(ubRaw), subtotal: round(inRaw),
-      outside: { autres: round(autres), annees: round(annees), liste: round(liste), listeN, negatifs: round(negatifs) }, details, gap, total, exact: Math.abs(gap - total) <= 0.5, causes
+      perimeter: includeIdx ? (includeInn ? 'both' : 'idex') : 'inn', scope: { years: selYears.slice(), listFiltered }, dashboard: round(dashboard), ub: round(ubTotal), ubAll: round(ubAll), ubExport: round(ubExport), subtotal: round(inPer),
+      outside: { autres: round(autres), annees: round(annees), liste: round(liste), listeN }, details, gap, total, exact: Math.abs(gap - total) <= 0.5, causes
     };
   }
 

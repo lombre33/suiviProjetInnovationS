@@ -39,11 +39,10 @@
     const root = $(ROOT_ID);
     if (!root) return '';
     const key = KEY_OF_VIEW[visibleView()] || '';
-    if (lastKey !== null && key !== lastKey && global.NegativePanel && typeof global.NegativePanel.close === 'function') global.NegativePanel.close(); // un panneau ouvert ne suit pas dans une autre page
     lastKey = key;
     root.hidden = !key || !!INLINE[key];
     markFin(document);
-    if (global.NegativePanel && typeof global.NegativePanel.refreshChips === 'function') global.NegativePanel.refreshChips();
+    if (global.NegativeToggle && typeof global.NegativeToggle.refresh === 'function') global.NegativeToggle.refresh();
     buttons().forEach(button => {
       const here = button.getAttribute('data-subnav') === key;
       button.classList.toggle('is-active', here);
@@ -71,8 +70,8 @@
     markFin(copy);
     return copy.outerHTML;
   }
-  // Montants négatifs (08/12/2026) : la puce « N négatifs écartés » du sous-header (et sa copie dans la légende du contrôle de gestion) est dessinée par NegativePanel ; ici, seulement le relais.
-  const negHtml = () => `<span class="subnav-neg subnav-neg-inline">${global.NegativePanel && global.DashboardPage ? global.NegativePanel.puceHtml(global.DashboardPage.negativesReport()) : ''}</span>`;
+  // Montants négatifs (10/12/2026) : masqués par défaut, sans aucune mention ; affichés, une puce bleue (sous-header, et sa copie dans la légende du contrôle de gestion) permet de revenir en arrière. Dessinée par NegativeToggle ; ici, le relais.
+  const negHtml = () => `<span class="subnav-neg subnav-neg-inline">${global.NegativeToggle ? global.NegativeToggle.chipHtml() : ''}</span>`;
   // Change le réglage des montants négatifs de TOUTES les pages Finance, puis redessine celle qu'on regarde (comme le financeur : la page se refait avec les lignes lues par le réglage).
   function setNegatifs(mode) {
     const dashboard = global.DashboardPage;
@@ -131,7 +130,7 @@
   function wire() {
     if (wired) { sync(); return; }
     wired = true;
-    if (global.NegativePanel && typeof global.NegativePanel.wire === 'function') global.NegativePanel.wire();
+    if (global.NegativeToggle && typeof global.NegativeToggle.wire === 'function') global.NegativeToggle.wire();
     document.addEventListener('click', event => {
       const target = event.target && event.target.closest ? event.target : null;
       const fin = target ? target.closest('[data-subnav-fin]') : null;

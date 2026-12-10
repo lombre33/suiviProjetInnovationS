@@ -140,7 +140,7 @@
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
-      withAmounts: true, withShare: !global.__SUIVI_NO_BUDGET_SHARE__, projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
+      withAmounts: true, withShare: !global.__SUIVI_NO_BUDGET_SHARE__ && !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
       seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances
     });
     state.readAt = Date.now();

@@ -160,30 +160,57 @@
 
     // CI rouge du 08/12 au 10/12 (parcours, 14 « coupe ») : la puce « 1 négatif écarté −1 000 € » finissait à 1 110 px dans une fenêtre de 1 100 px. En local elle finissait à 1 094 px,
     // déjà DANS la marge de 24 px de la page : la bande n'avait aucune marge, et la CI (texte un peu plus large, hinting) la faisait déborder. On exige donc de la PLACE, pas « ça tient tout juste ».
-    it('largeur : à 1 100 px la puce « négatifs écartés » (jusqu\'à 12 négatifs, −12 345 €) reste dans la marge de la page ET la bande garde ≥ 40 px libres entre les entrées et le Financeur (la CI rend le texte plus large)', async function () {
+    // 10/12/2026 : la puce n'existe plus que sur les pages hors Dashboard et seulement quand les négatifs sont AFFICHÉS (« Négatifs affichés », sans chiffre) : mêmes marges exigées.
+    it('largeur : à 1 100 px la puce « Négatifs affichés » reste dans la marge de la page ET la bande garde ≥ 40 px libres entre les entrées et le Financeur (la CI rend le texte plus large) ; masqués, la bande ne montre rien', async function () {
       const restore = snapshot();
       const slot = () => bar().querySelector('.subnav-neg');
-      const before = slot().innerHTML;
+      const before = slot().innerHTML, mode = window.NegativeAmounts.mode();
       try {
         await visibly(() => {
           byId('app-dom').style.width = '1052px';
           showOnly('view-dashboard');
-          const reports = [
-            { count: 1, mode: 'ecartes', total: -1000 },
-            { count: 12, mode: 'ecartes', total: -12345 },
-            { count: 12, mode: 'a-part', total: -12345 }
-          ];
-          reports.forEach(report => {
-            slot().innerHTML = window.NegativePanel.puceHtml(report);
-            const box = bar().getBoundingClientRect(), chip = bar().querySelector('.neg-chip').getBoundingClientRect();
-            const tabsRight = bar().querySelector('.subnav-tabs').getBoundingClientRect().right, finLeft = bar().querySelector('.subnav-fin').getBoundingClientRect().left;
-            const text = bar().querySelector('.neg-chip').textContent.trim();
-            assertTrue(chip.right <= box.right - 24 + 0.5, '« ' + text + ' » finit à ' + Math.round(chip.right) + ' px, dans la marge de la page (limite ' + (Math.round(box.right) - 24) + ' px)');
-            assertTrue(finLeft - tabsRight >= 40, '« ' + text + ' » : seulement ' + Math.round(finLeft - tabsRight) + ' px libres entre les entrées et le Financeur (il en faut 40)');
-            assertEqual(Math.round(bar().getBoundingClientRect().height) <= 40, true, 'une seule ligne');
-          });
+          window.NegativeAmounts.setMode('ecartes');
+          slot().innerHTML = window.NegativeToggle.chipHtml();
+          assertEqual(bar().querySelector('.neg-chip'), null, 'masqués : aucune puce dans la bande');
+          assertEqual(Math.round(slot().getBoundingClientRect().width), 0, 'masqués : l\'emplacement ne prend aucune place');
+          const gapMasked = bar().querySelector('.subnav-fin').getBoundingClientRect().left - bar().querySelector('.subnav-tabs').getBoundingClientRect().right;
+          window.NegativeAmounts.setMode('inclus');
+          slot().innerHTML = window.NegativeToggle.chipHtml({ count: 12, total: -12345 });
+          const box = bar().getBoundingClientRect(), chip = bar().querySelector('.neg-chip').getBoundingClientRect();
+          const tabsRight = bar().querySelector('.subnav-tabs').getBoundingClientRect().right, finLeft = bar().querySelector('.subnav-fin').getBoundingClientRect().left;
+          const text = bar().querySelector('.neg-chip').textContent.trim();
+          assertTrue(chip.right <= box.right - 24 + 0.5, '« ' + text + ' » finit à ' + Math.round(chip.right) + ' px, dans la marge de la page (limite ' + (Math.round(box.right) - 24) + ' px)');
+          assertTrue(finLeft - tabsRight >= 40, '« ' + text + ' » : seulement ' + Math.round(finLeft - tabsRight) + ' px libres entre les entrées et le Financeur (il en faut 40 ; ' + Math.round(gapMasked) + ' sans puce)');
+          assertEqual(Math.round(bar().getBoundingClientRect().height) <= 40, true, 'une seule ligne');
         }, ['../style.css', '../css/fonts.css']);
-      } finally { slot().innerHTML = before; restore(); }
+      } finally { slot().innerHTML = before; window.NegativeAmounts.setMode(mode); restore(); }
+    });
+
+    // Antoine, 10/12/2026 : « un bouton dans le filtre en haut avec les programmes » ; règle du 19/09 : un nouveau contrôle va dans le bandeau existant, JAMAIS une ligne de plus. À 1 100 px le bandeau du Dashboard
+    // peut déjà passer sur deux lignes (les champs se partagent la place) : le bouton ne doit ni ajouter une ligne, ni sortir du bandeau, ni écraser un champ sous sa largeur minimale.
+    it('largeur : à 1 100 px le bouton « Afficher les négatifs » du filtre du Dashboard n\'ajoute pas de ligne au bandeau, reste dedans (rien ne déborde) et laisse ≥ 100 px à chaque champ', async function () {
+      const restore = snapshot();
+      const mode = window.NegativeAmounts.mode();
+      try {
+        await visibly(() => {
+          byId('app-dom').style.width = '1052px';
+          showOnly('view-dashboard');
+          const filters = document.querySelector('#view-dashboard .db-filters'), slot = filters.querySelector('.db-neg-slot');
+          [['ecartes', 'masqués'], ['inclus', 'affichés']].forEach(([next, label]) => {
+            window.NegativeAmounts.setMode(next);
+            window.NegativeToggle.refresh();
+            slot.style.display = 'none';
+            const without = Math.round(filters.getBoundingClientRect().height);
+            slot.style.display = '';
+            const box = filters.getBoundingClientRect(), button = filters.querySelector('.db-neg').getBoundingClientRect();
+            assertTrue(Math.round(box.height) <= without + 1, label + ' : le bandeau passe de ' + without + ' à ' + Math.round(box.height) + ' px : le bouton ajoute une ligne');
+            assertTrue(button.right <= box.right - 12 + 0.5 && button.left >= box.left, label + ' : le bouton (' + Math.round(button.left) + '–' + Math.round(button.right) + ' px) sort du bandeau (' + Math.round(box.left) + '–' + Math.round(box.right) + ' px)');
+            assertTrue(filters.scrollWidth <= filters.clientWidth + 1, label + ' : rien ne déborde du bandeau');
+            filters.querySelectorAll('.filter-combo input, .filter-search input').forEach(input => assertTrue(input.getBoundingClientRect().width >= 100, label + ' : un champ est écrasé à ' + Math.round(input.getBoundingClientRect().width) + ' px'));
+            assertEqual(Math.round(button.height), 36, label + ' : même hauteur que les champs');
+          });
+        }, ['../style.css', '../kanban.css', '../css/dashboard.css', '../css/fonts.css']);
+      } finally { window.NegativeAmounts.setMode(mode); window.NegativeToggle.refresh(); restore(); }
     });
 
     it('« Import UB Invest » ouvre la page d\'import et « Contrôle de gestion » le contrôle (comme Alt+Maj+I et Alt+Maj+G) ; sur la page déjà affichée, un clic ne relance rien', async function () {

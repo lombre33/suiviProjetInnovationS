@@ -2239,13 +2239,12 @@ l'export d'UB Invest en déclare un (`unit.exportAtt`), le détail de « AE > at
 ## Rapprochement avec UB Invest : du chiffre du site au chiffre du périmètre, ligne par ligne (10/12/2026)
 
 **Antoine 10/12 08:57** : la tuile « UB Invest · même périmètre » disait 12 262 572,87 € quand le site d'UB Invest, filtré sur InnovationS, dit 13 127 563,87 € (864 991 € d'écart, un nombre rond). Ses données ne se lisent pas depuis ici :
-le panneau (pastille « UB Invest » de la ligne Total) dit maintenant lui-même de quelles lignes l'écart est fait. **La chaîne** (`DashboardLogic.reconcileAttribue(dataset, split, state, { exportRaw })`, relue sur l'export
-AVANT le réglage des négatifs) : *Total d'UB Invest* (`ubRaw`, tous financeurs, toutes années, négatifs compris) − **①** autres financeurs = *UB Invest · financeur choisi* (`subtotal` : le chiffre que le site donne pour ce
-financeur) + **④** négatifs écartés (ceux du financeur choisi, remis dans le total) − **②** années non cochées − **③** hors des filtres de liste = *UB Invest dans ce périmètre* (la tuile). Chaque ligne se déplie en ce qui la
-compose (`details` : financeurs puis N° OPE pour ①, N° OPE pour ② et ③ avec le projet porteur, lignes négatives pour ④ ; 5 visibles puis « Voir les N autres ») ; ④ a son bouton qui agit (« Inclure les négatifs » = réglage Inclus).
+le panneau (pastille « UB Invest » de la ligne Total) dit maintenant lui-même de quelles lignes l'écart est fait. **La chaîne** (`DashboardLogic.reconcileAttribue(dataset, split, state)`, lue sur le MÊME export que le reste du widget) : *Total d'UB Invest* (`ubExport`, tous financeurs, toutes années) − **①** autres financeurs = *UB Invest · financeur
+choisi* (`subtotal` : le chiffre que le site donne pour ce financeur) − **②** années non cochées − **③** hors des filtres de liste = *UB Invest dans ce périmètre* (la tuile). Chaque ligne se déplie en ce qui la
+compose (`details` : financeurs puis N° OPE pour ①, N° OPE pour ② et ③ avec le projet porteur ; 5 visibles puis « Voir les N autres »). *(La ligne ④ « négatifs écartés » du 10/12 matin est supprimée l'après-midi : voir « Montants négatifs » plus bas.)*
 **Deux défauts trouvés en relisant** : (1) une ligne d'export SANS financeur (`item.unknown`) valait « autre financeur » côté UB Invest alors que le Dashboard la compte avec son OPE (InnovationS à défaut) : le montant sortait
 du chiffre d'UB Invest et une fausse cause « part d'un autre financeur » apparaissait ; elle suit désormais le financeur de son OPE tel que le Dashboard le lit (`entry.bailleur`). (2) Les négatifs écartés n'avaient aucune ligne : le
-« total d'UB Invest » du panneau n'était plus celui du site. Un montant négatif d'UB Invest, réglage « Inclus », est lu tel quel (le reste non daté ne descend sous 0 que pour un total négatif) et sa cause « Dans UB Invest, pas dans Grist » est
+« total d'UB Invest » du panneau n'était plus celui du site (réglé le 10/12 après-midi par le bouton « Afficher les négatifs », sans ligne ④). Un montant négatif d'UB Invest, négatifs affichés, est lu tel quel (le reste non daté ne descend sous 0 que pour un total négatif) et sa cause « Dans UB Invest, pas dans Grist » est
 chiffrée. **OPE partagée** : la règle du 08/12 (la PART du projet, jamais le total de l'OPE) vaut pour une comparaison projet par projet (vue Structure). Le rapprochement compare des OPE des deux côtés : la ligne OPE (total, portée par un
 seul projet) et la somme des lignes d'UB Invest de cette OPE (la part de chaque projet, additionnées) ; sous un filtre qui écarte le projet porteur, l'OPE sort ENTIÈRE des deux côtés (③). Tests : `tests/suite-dashboard-rapprochement.js`
 (deux describes en fin de fichier, 7 tests, vérifiés par 4 mutations).
@@ -2266,6 +2265,17 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
 - **Écran** : pastille grise « Part 75 % » sur la ligne OPE (bulle : part, total de la ligne, nombre de projets, source) ; la bulle des dépenses réparties dit le montant d'origine.
 - **Limite connue** : les colonnes de budget n'existent que pour 2026-2029 ; les années d'avant restent réparties au même prorata. Le détail par masse (Fonctionnement…) d'une part n'est pas affiché (UB Invest n'en donne pas).
 - Tests : fin de `tests/suite-dashboard-rapprochement.js` (« OPE partagée : chaque projet compte SA part », « page : une OPE partagée montre la part de chaque projet » ; 3 mutations).
+
+## Montants négatifs : un bouton dans le filtre du Dashboard, masqués partout par défaut (10/12/2026)
+
+**Antoine 10/12 12:46** : « les attributions négatives sont hors reporting InnovationS (des recettes d'autres programmes) : à part, un bouton dans le filtre en haut avec les programmes pour les afficher ou pas ; sinon on ne les affiche jamais, ni d'un côté ni de l'autre. »
+- **Deux états seulement** (`NegativeAmounts`, `js/core/negative-amounts.js`) : *masqués* (défaut : lus 0, jamais comptés, jamais listés, aucune puce, aucune ligne dans le rapprochement) ou *affichés* (lus comme tous les autres montants, des deux côtés, partout). L'ancien mode « à part »
+  (08/12) n'existe plus : une préférence `Dash_negatifs` = « a-part » redonne le défaut. La préférence reste par utilisateur (vide = masqués, « inclus » = affichés).
+- **Écran** (`NegativeToggle`, `js/components/negative-toggle.js`) : bouton « Afficher les négatifs » dans le filtre du Dashboard (`.db-neg`, juste après le champ Programme, bleu et enfoncé quand ils sont affichés) ; le compte et la somme sont dans la bulle, au survol seulement.
+  Sur les AUTRES vues Finance (sous-header, légende du contrôle) : rien tant qu'ils sont masqués ; affichés, une puce bleue « Négatifs affichés » (`.neg-chip`) permet de revenir en arrière (zéro impasse). Le panneau « Montants négatifs » et la ligne ④ du rapprochement sont supprimés.
+- **Lecture** : inchangée (`NegativeAmounts.apply('depenses'|'lignes'|'export', …)` enveloppe chaque lecture de montants, garde-fou statique dans `tests/suite-montants-negatifs.js`). Le total d'UB Invest du panneau est donc celui du widget : sans les négatifs il peut différer du site d'UB Invest (le site les compte) ;
+  le bouton les ajoute des deux côtés.
+- Tests : `tests/suite-montants-negatifs.js` (17), `tests/suite-dashboard-rapprochement.js` (plus de ④, panneau identique masqués / affichés), `tests/suite-subnav.js` (largeur du bandeau et de la puce à 1 100 px) ; vérifiés par 5 mutations.
 
 ## Menus et panneaux déroulants : un clic ailleurs et Échap les ferment (10/12/2026)
 
