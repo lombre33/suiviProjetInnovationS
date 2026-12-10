@@ -1180,4 +1180,112 @@
       unloadPage();
     });
   });
+
+  // ===========================================================================================================
+  // Les deux vues lisent les mêmes tables, au même moment (Antoine, 10/12/2026, « 24h de l'innovation mars 2027 » : Structure montrait OPE-2026-0673, Montants disait « Projet sans OPE »).
+  // Cause : la vue Structure se recalcule à chaque relecture de Grist (signature de ses tables), le modèle des montants gardait celui de l'ouverture de la page : une écriture faite depuis Structure ou l'import
+  // (rattacher, créer, écrire) ne changeait rien dans Montants. Le modèle compare maintenant ses sources à chaque affichage.
+  // La lecture « quelles OPE porte ce projet » de la vue Structure est `slotsByProject` (ImportHistoriqueLogic.buildContext, lue par StructureCompareLogic.codesOf) : tous les rangs de la fiche (Ligne_OPE à Ligne_OPE_4).
+  describe('Page Contrôle de gestion — Structure et Montants disent la même chose de chaque projet (les OPE qu\'il porte)', function () {
+    const IHL = () => window.ImportHistoriqueLogic;
+    // Ce que lit la vue Structure : pour chaque projet de Grist, les N° OPE de ses lignes (tous les rangs).
+    function structureCodes() {
+      const ctx = IHL().buildContext({ projets: window.CoreState.getTable('Projets'), lignes: window.CoreState.getTable('Lignes_OPE'), programmes: window.CoreState.getTable('Programmes') });
+      const out = new Map();
+      ctx.projects.forEach(project => {
+        const codes = (ctx.slotsByProject.get(project.id) || []).flatMap(slot => slot.ids).map(id => ctx.ligneById.get(id)).filter(Boolean).map(ligne => L().opeKey(ligne.N_OPE)).filter(Boolean);
+        out.set(project.id, Array.from(new Set(codes)).sort());
+      });
+      return out;
+    }
+    // Ce que dit la vue Montants du même projet : les N° OPE des lignes où il figure, et s'il a une ligne « Projet sans OPE ».
+    function montantsCodes() {
+      const model = CG().state.model, out = new Map();
+      model.units.forEach(unit => unit.projects.forEach(project => {
+        const item = out.get(project.id) || { codes: new Set(), noLine: false };
+        unit.keys.forEach(key => item.codes.add(key)); if (unit.noLine) item.noLine = true;
+        out.set(project.id, item);
+      }));
+      return out;
+    }
+    // La règle : un projet qui porte une OPE n'est JAMAIS « sans OPE » dans Montants et y retrouve exactement ses OPE ; un projet sans OPE y est « sans OPE » (s'il a un budget) et n'a aucun N° OPE.
+    function disagreements() {
+      const wrong = [], structure = structureCodes(), montants = montantsCodes();
+      structure.forEach((codes, id) => {
+        const seen = montants.get(id);
+        if (!seen) { if (codes.length) wrong.push(`#${id} : Structure lui voit ${codes.join(' + ')}, Montants ne le montre pas`); return; } // un projet sans budget ni ligne n'a pas de ligne dans Montants (rien à contrôler)
+        const label = (CG().state.model.units.find(unit => unit.projects.some(project => project.id === id)) || { projects: [{ label: '#' + id }] }).projects.find(project => project.id === id).label;
+        if (codes.length && seen.noLine) wrong.push(`${label} : Structure lui voit ${codes.join(' + ')}, Montants dit « sans OPE »`);
+        if (codes.length && codes.join('+') !== Array.from(seen.codes).sort().join('+')) wrong.push(`${label} : Structure ${codes.join(' + ') || '—'} / Montants ${Array.from(seen.codes).sort().join(' + ') || '—'}`);
+        if (!codes.length && seen.codes.size) wrong.push(`${label} : Structure ne lui voit aucune OPE, Montants ${Array.from(seen.codes).join(' + ')}`);
+      });
+      return wrong;
+    }
+    // Toutes les formes de rattachement que le widget sait écrire (rang 1 à 3, deux lignes, partagée, fils sans ligne, sans ligne), chacune avec son budget SUR LE MÊME RANG que sa ligne.
+    const SHAPES_PROJETS = () => [
+      proj(1, 'RANG1', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 100000 }),
+      proj(2, 'RANG2SEUL', { Ligne_OPE_2: ['L', 2], c2026_M10_Fonctionnement_2: 200000 }),
+      proj(3, 'DEUXLIGNES', { Ligne_OPE: ['L', 3], Ligne_OPE_3: ['L', 4], c2026_M10_Fonctionnement: 30000, c2026_M10_Fonctionnement_3: 40000 }),
+      proj(4, 'PARTAGE-A', { Ligne_OPE: ['L', 5], c2026_M10_Fonctionnement: 25000 }),
+      proj(5, 'PARTAGE-B', { Ligne_OPE: ['L', 5], c2026_M10_Fonctionnement: 25000 }),
+      proj(6, 'FILS-SANS-LIGNE', { Projet_Parent_le_cas_echeant_: 1, c2026_M10_Fonctionnement: 15000 }),
+      proj(7, 'SANS-LIGNE', { c2026_M10_Fonctionnement: 60000 })
+    ];
+    const SHAPES_LIGNES = () => [1, 2, 3, 4, 5].map(id => ope(id, 'OPE-S' + id, { Montant_attribue: id === 5 ? 50000 : id * 10000 + 90000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 1000, Disponible_CP: 1000 }));
+
+    it('pour chaque projet, quel que soit le rang où la fiche porte sa ligne OPE, Montants retrouve les mêmes OPE que Structure ; « sans OPE » seulement pour un projet qui n\'en a aucune', async function () {
+      await loadPage({ Projets: SHAPES_PROJETS(), Lignes_OPE: SHAPES_LIGNES() });
+      const structure = structureCodes();
+      assertTrue(structure.get(2).length === 1 && structure.get(3).length === 2 && structure.get(7).length === 0, 'garde-fou : Structure voit bien les OPE des rangs 2 et 3 : ' + JSON.stringify(Array.from(structure.entries())));
+      assertDeepEqual(disagreements(), [], 'les deux vues disent la même chose de chaque projet');
+      const sans = Array.from(CG().state.model.units).filter(unit => unit.noLine).map(unit => unit.projects[0].acronyme).sort();
+      assertDeepEqual(sans, ['FILS-SANS-LIGNE', 'SANS-LIGNE'], 'seuls les projets sans aucune ligne OPE sont « sans OPE »');
+      unloadPage();
+    });
+
+    it('Antoine : un projet « sans OPE » dans Montants reçoit son OPE par une écriture faite depuis la vue Structure : de retour dans Montants, il l\'a, sans rouvrir la page ni toucher au financeur', async function () {
+      await loadPage({ Projets: SHAPES_PROJETS(), Lignes_OPE: SHAPES_LIGNES() });
+      assertDeepEqual(CG().state.model.units.filter(unit => unit.noLine).map(unit => unit.projects[0].acronyme).sort(), ['FILS-SANS-LIGNE', 'SANS-LIGNE'], 'garde-fou : avant l\'écriture, SANS-LIGNE est « sans OPE »');
+      click(byId('cg-root').querySelector('[data-cg-view="structure"]'));
+      assertEqual(CG().state.view, 'structure');
+      // L'écriture (rattacher l'OPE d'UB Invest au projet) : Grist relu, puis l'application le dit (`tables-refreshed`), la vue Structure étant à l'écran.
+      const projets = SHAPES_PROJETS(); projets[6].Ligne_OPE = ['L', 6];
+      const lignes = SHAPES_LIGNES().concat([ope(6, 'OPE-2026-0673', { Montant_attribue: 60000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 1000, Disponible_CP: 1000 })]);
+      window.__mockSetTable('Projets', columnar(projets)); window.__mockSetTable('Lignes_OPE', columnar(lignes));
+      const loaded = await window.CoreGrist.loadAllTables();
+      Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
+      window.dispatchEvent(new CustomEvent('tables-refreshed', { detail: { source: 'import' } }));
+      click(byId('cg-root').querySelector('[data-cg-view="montants"]'));
+      await waitFor(() => !!byId('cg-tbl'), 'la vue Montants est revenue');
+      expandAll();
+      const row = rowOfProject('SANS-LIGNE');
+      assertTrue(!!row, 'garde-fou : la ligne du projet est affichée');
+      assertIncludes(norm(row.textContent), 'OPE-2026-0673', 'Montants montre l\'OPE que Structure voit');
+      assertTrue(!/sans OPE/.test(norm(row.textContent)), 'plus de « sans OPE » sur ce projet : ' + norm(row.textContent));
+      assertDeepEqual(disagreements(), [], 'les deux vues disent la même chose de chaque projet après l\'écriture');
+      unloadPage();
+    });
+
+    // Le seul écart qui reste entre les deux vues (budget saisi sur l'OPE n° 1 de la fiche, ligne OPE reliée sur l'OPE n° 2) : Montants ne dit plus « aucune ligne OPE », il dit où elle est. Aucun montant n'est déplacé
+    // (rattacher ce budget à la ligne d'un autre rang serait une règle de répartition : à valider par le fil expert puis Antoine).
+    it('budget saisi sur un rang de la fiche sans ligne, ligne OPE sur un autre rang : « sans OPE » dit alors où est la ligne (jamais « aucune ligne OPE » pour un projet qui en porte une), rien n\'est déplacé', async function () {
+      const projets = SHAPES_PROJETS().concat([proj(8, 'BUDGET-RANG1', { Ligne_OPE_2: ['L', 6], c2026_M10_Fonctionnement: 15000 })]);
+      const lignes = SHAPES_LIGNES().concat([ope(6, 'OPE-2026-0673', { Montant_attribue: 15000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 1000, Disponible_CP: 1000 })]);
+      await loadPage({ Projets: projets, Lignes_OPE: lignes });
+      const units = CG().state.model.units.filter(unit => unit.projects.some(project => project.acronyme === 'BUDGET-RANG1'));
+      const noLine = units.find(unit => unit.noLine), withLine = units.find(unit => !unit.noLine);
+      assertTrue(!!noLine && !!withLine, 'garde-fou : le budget et la ligne sont sur deux rangs, donc deux lignes dans Montants');
+      assertEqual(noLine.attP, 15000, 'le budget reste où la fiche le saisit, rien n\'est déplacé');
+      assertEqual(withLine.attP, 0);
+      assertDeepEqual(noLine.elsewhere.map(item => `${item.code}@${item.rank}`), ['OPE-2026-0673@2'], 'la ligne que le projet porte sur un autre rang');
+      assertDeepEqual(CG().state.model.units.filter(unit => unit.noLine && unit.projects[0].acronyme !== 'BUDGET-RANG1').map(unit => unit.elsewhere.length), [0, 0], 'un projet sans aucune ligne n\'a rien à dire de plus');
+      const row = rowOfProject('BUDGET-RANG1') && Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(item => item.getAttribute('data-cg-row') === noLine.id);
+      click(row);
+      const why = norm(row.nextElementSibling.textContent);
+      assertTrue(/OPE-2026-0673/.test(why) && /OPE n° 2/.test(why) && /OPE n° 1/.test(why), 'le constat dit où est la ligne : ' + why);
+      assertTrue(!/aucune ligne OPE reliée\./.test(why) , 'plus de « aucune ligne OPE » pour un projet qui en porte une : ' + why);
+      assertTrue(!!row.nextElementSibling.querySelector('.cg-ref[data-cg-ope-open]'), 'l\'OPE citée est cliquable');
+      unloadPage();
+    });
+  });
 })();
