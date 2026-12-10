@@ -89,7 +89,7 @@
   const state = freshState();
   function freshState() {
     return {
-      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
+      compact: readCompact(), dosOpen: new Map(), cols: readCols(), sort: readView().sort, colHide: readView().hide, colMenu: null, colsMenu: false, xOpen: new Set(), scope: null, writeScope: null, dossier: null, embed: null, embedKey: '', embedDismissed: null, bulk: null, phase: 'idle', error: '', rows: [], lines: [], ignored: 0, total: 0, issues: [], entries: [], orphans: [], ctx: null, matches: new Map(),
       decisions: new Map(), edits: new Map(), table: null, editing: null, applyAll: true, ack: false, nextBad: 0,
       filter: 'all', search: '', detail: [], totals: null, journal: [], lots: [], tables: {}, info: null, readAt: 0, writing: false,
       result: null, undo: null, openBoxes: new Set(), recapKey: null, _refocus: null, setAside: 0, discovered: [], form: null, formError: '', formAccept: false, formBusy: false, fd: null, fdAck: false, fdEdit: null, fdSearch: '', fdProjects: new Set(), fdCommentError: null, fdMasseError: null, rangsFor: null, rangsJournal: null, rangsFound: null,
@@ -235,7 +235,7 @@
 
   // Le tableau se déduit de ce qui est lu, des décisions de rapprochement et des valeurs corrigées : recalculé à chaque correction.
   function recompute() {
-    state.table = L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now() });
+    state.table = L.buildTable({ entries: state.entries, matches: state.matches, decisions: state.decisions, edits: state.edits, ctx: state.ctx, now: Date.now(), scope: state.writeScope });
     scheduleDraft();
     notifyEmbed();
   }
@@ -3136,13 +3136,13 @@
   // Tout refus et toute exception d'« Écrire » se lisent (08/12/2026, Antoine : « rien ne se passe, erreur silencieuse ») : le retour est la ligne ✕ du dossier prêté ou la bannière de l'import.
   function failWrite(err) {
     console.error('Import historique : écriture impossible :', err);
-    state.writing = false; state.ack = false; state.confirmWrite = false;
+    state.writing = false; state.ack = false; state.confirmWrite = false; if (state.writeScope) { state.writeScope = null; recompute(); } 
     state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture dans Grist' }) };
     try { render(); } catch (inner) { console.error(inner); }
     try { notifyEmbed(); } catch (inner) { console.error(inner); }
   }
   function refuseWrite(kind, message) {
-    state.confirmWrite = false; state.ack = false;
+    state.confirmWrite = false; state.ack = false; if (state.writeScope) { state.writeScope = null; recompute(); } 
     state.result = { kind, message };
     render(); notifyEmbed();
   }
@@ -3161,7 +3161,7 @@
         same = !!wanted && !!state.table && planSignature(state.table.plan) === wanted;
         if (!same) state.result = { kind: 'error', message: 'Le tableau datait de plus de 10 minutes : il vient d\'être relu depuis Grist et ce qui sera écrit a changé. Vérifie-le, puis écris.' };
       } catch (err) { state.result = { kind: 'error', message: 'Relecture de Grist impossible : ' + CoreUtils.failureReason(err, { op: 'read', table: L.SOURCE_TABLE }) }; }
-      if (!same) { state.ack = false; state.confirmWrite = false; render(); notifyEmbed(); return; }
+      if (!same) { state.ack = false; state.confirmWrite = false; if (state.writeScope) { state.writeScope = null; recompute(); } render(); notifyEmbed(); return; }
       t = state.table;
     }
     state.writing = true;
@@ -3188,7 +3188,7 @@
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'validation des lots', table: L.LOTS_TABLE }); }
       }
     } catch (err) { state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture des corrections dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }) }; }
-    state.writing = false; state.ack = false; state.confirmWrite = false;
+    state.writing = false; state.ack = false; state.confirmWrite = false; if (state.writeScope) { state.writeScope = null; recompute(); } 
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.
     // Écriture partielle : seuls les projets réellement écrits oublient leur « nouveau projet » ; un projet resté à régler garde son choix.
@@ -3241,6 +3241,41 @@
   }
   // Retient TOUT DE SUITE le nom que l'export donne à un projet dont l'acronyme est volontairement différent (Contrôle de gestion, 07/12/2026, Antoine : « on garde : la ligne prend le nom Grist, sans alerte,
   // et le nom UB Invest associé s'affiche en dessous »). Même chemin que pour un programme : la colonne Noms_UB_Invest de Projets (créée au besoin), journal et lot annulable.
+  // « C'est le même projet » (Contrôle de gestion, 10/12/2026) : relie TOUT DE SUITE un dossier d'UB Invest sans N° OPE à un projet de Grist (colonne Dossiers_UB_Invest de Projets, créée au besoin ; valeur d'avant
+  // au journal : lot annulable). Ce n'est PAS accepter l'écart d'acronyme : la ligne garde cet écart, « Garder Grist » le retient (Noms_UB_Invest). `unlinkProjectNow` défait le lien (« Pas le même projet »).
+  async function setLinkNow(projectId, exportName, add) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready' || !state.table) return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    const id = Number(projectId), name = String(exportName == null ? '' : exportName).trim(), wanted = L.normalize(name), projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
+    if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
+    if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
+    const AC = global.ImportCorrespondances, before = L.linksOf(projet), has = before.some(item => L.normalize(item) === wanted);
+    if (add && has) return { ok: false, message: `« ${name} » est déjà relié à « ${projet.Acronyme || projet.Projet} ».` };
+    if (!add && !has) return { ok: false, message: `« ${name} » n'est plus relié à ce projet.` };
+    const after = add ? before.concat([name]) : before.filter(item => L.normalize(item) !== wanted), label = String(projet.Acronyme || projet.Projet || `#${id}`);
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const known = CoreGrist.knownColumns('Projets');
+      if (!(known && known.has(L.LINK_COLUMN))) await CoreGrist.ensureColumns('Projets', [L.linkColumnDef()]);
+      const op = { table: 'Projets', kind: 'update', id, fields: { [L.LINK_COLUMN]: AC.join(after) }, before: { [L.LINK_COLUMN]: L.linksOf(projet).length ? AC.join(before) : '' }, label: add ? `Dossier UB Invest « ${name} » relié à « ${label} »` : `Dossier UB Invest « ${name} » détaché de « ${label} »` };
+      result = await L.execute({ phase0: [], phase1: [], phase2: [op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'liaison du dossier', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'liaison du dossier', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Liaison impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = add
+      ? `✓ C'est le même projet : « ${name} » (UB Invest) est « ${label} » (Grist), lot ${result.lot}, annulable dans l'import. Il reste à dire quel acronyme garder.`
+      : `✓ « ${name} » n'est plus relié à « ${label} » (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+  const linkProjectNow = (projectId, exportName) => setLinkNow(projectId, exportName, true);
+  const unlinkProjectNow = (projectId, exportName) => setLinkNow(projectId, exportName, false);
   async function keepProjectNow(projectId, exportName) {
     return keepNow({ table: 'Projets', kind: 'proj', what: 'correspondance de projet', none: 'Aucune correspondance à retenir pour ce projet.' }, projectId, exportName, id => ((state.table.ctx.projects.find(item => item.id === id) || {}).label || id));
   }
@@ -3425,7 +3460,11 @@
     take.cells.forEach(cell => { fields[cell.column] = cell.value; before[cell.column] = cell.before; });
     try {
       await ensureJournal();
-      const op = { table: 'Projets', kind: 'update', id, fields, before, label: `Budget de « ${take.label} » (OPE ${take.code}) : ${take.cells.length} case(s) reprise(s) d'UB Invest` };
+      // Colonnes « sans masse » créées par le widget au premier usage (Antoine, 18/11 : « le widget crée lui-même ce dont il a besoin ») : jamais « la colonne n'existe pas ».
+      const known = CoreGrist.knownColumns('Projets'), missing = take.cells.filter(cell => cell.create && !(known && known.has(cell.column)));
+      if (missing.length) await CoreGrist.ensureColumns('Projets', missing.map(cell => ({ id: cell.column, label: `Sans masse ${cell.year}${take.rank > 1 ? ' (OPE ' + take.rank + ')' : ''}`, type: 'Numeric', isFormula: false,
+        description: `Part du projet attribuée par UB Invest en ${cell.year}, sans masse (UB Invest ne dit pas Fonctionnement, Investissement ou Personnel). Écrite par « Prendre UB Invest » du contrôle de gestion ; les trois masses saisies ne sont jamais touchées.` })));
+      const op = { table: 'Projets', kind: 'update', id, fields, before, label: `Budget de « ${take.label} » (OPE ${take.code}) : ${take.cells.length} case(s) « sans masse » reprise(s) d'UB Invest` };
       result = await L.execute({ phase0: [], phase1: [], phase2: [op] }, io());
       if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'reprise du montant d\'UB Invest', table: 'Projets' });
     } catch (err) { failure = CoreUtils.failureReason(err, { what: 'reprise du montant d\'UB Invest', table: 'Projets' }); }
@@ -3433,7 +3472,7 @@
     if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
     const eurOf = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : value);
-    const massLabel = { M10_Fonctionnement: 'Fonctionnement', M20_Investissement: 'Investissement', M30_Personnel: 'Personnel' }[take.mass] || take.mass;
+    const massLabel = 'sans masse';
     const message = `✓ ${global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(take.total) : take.total} repris d'UB Invest dans la fiche de « ${take.label} » (OPE ${take.code}, rang ${take.rank}, ${massLabel}, ${take.cells.length} case${take.cells.length > 1 ? 's' : ''}) · lot ${result.lot}, annulable dans l'import.${take.unsplit ? ` UB Invest ne répartit pas ${eurOf(take.unsplit.amount)} par année : ils sont posés sur ${take.unsplit.year}, à répartir dans la fiche.` : ''}`;
     state.result = { kind: 'info', message };
     await load();
@@ -3723,10 +3762,11 @@
     if (!root) return;
     root.querySelectorAll('.ih-vol[open]').forEach(box => { if (box.getAttribute('data-ih-box') !== except) box.open = false; });
   }
-  function closeWriteModal() {
+  function closeWriteModal(keepScope) {
     state.confirmWrite = false;
     const modal = $('ih-write-modal');
     if (modal) modal.hidden = true;
+    if (state.writeScope && !keepScope) { state.writeScope = null; recompute(); render(); } // « Retour » : le plan est de nouveau celui de tout le tableau (« Écrire » le garde : write() l'écrit puis le lève)
   }
   // Ouvre la modale de la ligne OPE ou du projet de Grist ; à sa fermeture l'import relit Grist (les choix faits dans le tableau sont gardés) : un N° OPE ou un programme corrigé là-bas se voit ici aussitôt.
   async function refreshFromGrist() {
@@ -3898,7 +3938,7 @@
     else if (button.id === 'ih-upload-confirm') loadFile();
     else if (button.id === 'ih-upload-cancel') { state.upload = null; render(); }
     else if (button.id === 'ih-next') goToNextAnomaly();
-    else if (button.id === 'ih-write') { closeWriteModal(); write().catch(failWrite); }
+    else if (button.id === 'ih-write') { closeWriteModal(true); write().catch(failWrite); }
     else if (button.hasAttribute('data-ih-tab')) { state.tab = button.getAttribute('data-ih-tab') === 'bo' ? 'bo' : 'ubinvest'; state.editing = null; state.colMenu = null; state.undo = null; render(); }
     else if (button.hasAttribute('data-ih-kids')) { state.showKids = !state.showKids; state.editing = null; state.tools = false; render(); }
     else if (button.hasAttribute('data-ih-filter')) { const f = button.getAttribute('data-ih-filter'); state.filter = state.filter === f ? 'all' : f; state.editing = null; render(); }
@@ -4012,11 +4052,16 @@
   // Ouvre la fenêtre « Écrire dans Grist » (récapitulatif, case « J'ai relu », bouton) sans passer par la barre d'actions : le Contrôle de gestion l'ouvre tout de suite après un choix posé au brouillon (Antoine,
   // 07/12/2026 : « propose-le moi directement, comme ça je relis et pouf ça part »). `{ ok:false, reason }` quand rien n'est prêt à être écrit (dossiers encore à régler, tout déjà à jour) : la raison est celle
   // de l'infobulle du bouton « Écrire ». La fenêtre vit dans la page de l'import (ou dans la ligne d'import prêtée à un autre écran) : elle doit être affichée.
-  function openWriteConfirm() {
+  // `options.scope` : les clés des dossiers à écrire (« Écrire maintenant » d'un dossier du Contrôle de gestion : ce dossier, et lui seul ; 10/12/2026, Antoine : « quand je clique sur écrire maintenant ça change
+  // aussi sur l'autre projet » : le plan reprenait aussi les choix posés plus tôt sur d'autres dossiers). La fenêtre n'annonce et n'écrit que ce plan-là ; fermée ou écrite, le plan redevient celui de tout le tableau.
+  function openWriteConfirm(options) {
+    const scope = options && Array.isArray(options.scope) && options.scope.length ? options.scope.slice() : null;
+    if (state.phase === 'ready' && !state.writing && (scope || state.writeScope)) { state.writeScope = scope; recompute(); render(); }
     const open = $('ih-write-open'), modal = $('ih-write-modal');
-    if (state.phase !== 'ready' || !open || !modal) return { ok: false, reason: 'L\'import n\'est pas affiché.' };
-    if (state.writing) return { ok: false, reason: 'Une écriture est déjà en cours.' };
-    if (open.disabled) return { ok: false, reason: open.getAttribute('title') || 'Rien n\'est prêt à être écrit.' };
+    const refuse = reason => { if (state.writeScope) { state.writeScope = null; recompute(); render(); } return { ok: false, reason }; };
+    if (state.phase !== 'ready' || !open || !modal) return refuse('L\'import n\'est pas affiché.');
+    if (state.writing) return refuse('Une écriture est déjà en cours.');
+    if (open.disabled) return refuse(open.getAttribute('title') || 'Rien n\'est prêt à être écrit.');
     state.confirmWrite = true; modal.hidden = false;
     const ack = $('ih-ack'); if (ack) ack.focus();
     return { ok: true, reason: '' };
@@ -4091,5 +4136,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

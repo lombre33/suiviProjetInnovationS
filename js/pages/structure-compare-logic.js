@@ -27,6 +27,8 @@
   const ATT_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'export donne un « Attribué AAAA » (colonnes Attribue_AAAA)
   const TYPED_MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel']; // les trois masses saisies dans la fiche projet (colonnes c{année}_{masse}[_rang])
   const TYPED_YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
+  // La colonne « sans masse » de l'année pour le rang de l'OPE (Antoine, 10/12/2026 : « jamais deviner la masse ») : UB Invest ne donne aucune masse. Créée au premier usage (`create`) ; mêmes noms que le fil des imports.
+  const noMassColumn = (rank, year) => `c${year}_M00_Sans_masse${rank > 1 ? '_' + rank : ''}`;
   const unique = list => Array.from(new Set(list));
   const fmtEur = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} €`);
   // Une liste de noms dans une phrase ne dépasse jamais deux noms (une OPE partagée par 11 projets ferait un paragraphe) : « A, B et 9 autres ».
@@ -55,7 +57,7 @@
 
   // Les dossiers de l'export que la vue ne montre PAS, et pourquoi (`why` : financeur, lot, retire, meme-nom, inconnu). `inconnu` ne doit jamais arriver : le test général du comptage le garantit.
   // Un dossier se compte PAR PROGRAMME (un programme + un nom de projet) : la vue et UB Invest donnent le même nombre de projets pour chaque programme.
-  function excludedDossiers(input, nodes, allNodes, IH) {
+  function excludedDossiers(input, nodes, allNodes, IH, rowInScope) {
     const K = global.ImportLotsLogic, norm = IH.normalize;
     const shown = new Set(nodes.map(node => `${norm(node.programme)}|${node.key}`)), shownAnywhere = new Set(nodes.map(node => node.key)), filtered = new Set(allNodes.map(node => node.key));
     const status = new Map(((input && input.lots) || []).map(row => [text(row.Lot), row.Statut]));
@@ -72,11 +74,14 @@
     const out = [];
     dossiers.forEach(({ key, rows }, pair) => {
       if (shown.has(pair)) return;
+      // Le filtre Financeur vaut pour TOUTE la page (Antoine, 10/12/2026 : « si le financeur n'est pas coché, ses dossiers n'apparaissent pas du tout sur la page ») : un dossier dont aucune ligne n'est du financeur coché
+      // n'est pas « non affiché », il n'existe pas ici (ni dans la liste, ni dans le compteur, ni dans le total).
+      if (rowInScope && !rows.some(rowInScope)) return;
       const names = rows.map(row => text(row.Projet)).filter(Boolean), programmes = rows.map(row => text(row.Programme)).filter(Boolean);
       const item = { key, name: names[0], programme: programmes[0] || '', why: 'inconnu', detail: '' };
       const queued = rows.filter(row => !text(row[removedField]));
       if (shownAnywhere.has(key)) { item.why = 'meme-nom'; item.detail = 'même nom d\'UB Invest qu\'un dossier d\'un autre programme : l\'import les regroupe en un seul projet'; }
-      else if (filtered.has(key)) { item.why = 'financeur'; item.detail = `masqué par le filtre Financeur (${input.fin === 'idex' ? 'IdEx' : 'InnovationS'} seulement)`; }
+      else if (filtered.has(key)) return; // masqué par le filtre Financeur : n'apparaît nulle part (règle ci-dessus)
       else if (!queued.length) { item.why = 'retire'; item.detail = 'retiré de la file d\'attente de l\'import'; }
       else if (K) {
         const reasons = unique(queued.map(row => { const group = groups.get(text(row.Lot)); return group ? K.excludedReason(group, status.get(text(row.Lot))) : ''; }).filter(Boolean));
@@ -109,6 +114,7 @@
     // n'est écrite nulle part : le nom diffère bel et bien dans Grist, c'est un écart à dire (Renommer / Garder), pas un nom retenu.
     const deducedAliases = new Set(((table.correspondances && table.correspondances.list) || []).filter(m => m.kind === 'prog' && m.source === 'deduit').map(m => `${m.targetId}|${m.n}`));
     const aliasesOfProject = new Map(((table.ctx || ctx).projects || []).map(project => [project.id, project.aliasN || []])); // les noms que l'export donne à chaque projet, retenus (Garder)
+    const linksOfProject = new Map(((table.ctx || ctx).projects || []).map(project => [project.id, project.linkN || []])); // les dossiers d'UB Invest RELIÉS à ce projet (« C'est le même projet »), sans que l'écart d'acronyme soit accepté
     const aliasesOfProgramme = new Map(((table.ctx || ctx).programmeList || []).map(p => [p.id, (p.aliasN || []).filter(n => !deducedAliases.has(`${p.id}|${n}`))]));
 
     // --- Les projets de Grist, leurs familles et leurs lignes OPE ----------------------------------------------------------------------
@@ -338,25 +344,19 @@
       const share = global.CoreOpes.typedShare(ctx.projectById.get(projectId), ligneId);
       return share.divisible ? share.total : null;
     };
-    // « Prendre UB Invest : X € » : ce que le bouton écrirait dans la fiche du projet qui porte la ligne (cases du rang de cette OPE : une masse, année par année, d'après l'« Attribué AAAA » de l'export).
-    // Rend { take } (cellules { column, value, before }, dites une à une au retour) ou { takeWhy } (la raison pour laquelle rien ne s'écrit seul). Prudence : jamais sur une case de rang qui porte plusieurs OPE,
-    // jamais quand la fiche répartit déjà ce budget sur plusieurs masses (laquelle garder ?), jamais quand UB Invest ne répartit pas tout par année, jamais sur une colonne absente ou en formule.
+    // « Prendre UB Invest : X € » : ce que le bouton écrirait dans la fiche du projet qui porte la ligne (colonne « sans masse » du rang de cette OPE, année par année, d'après l'« Attribué AAAA » de l'export).
+    // Antoine, 10/12/2026 : « jamais deviner la masse » (OPE-2022-0452 : le bouton visait c2022_M30_Personnel, colonne absente) → UB Invest ne donne aucune masse, la part va dans la colonne « sans masse » de l'année
+    // (CoreOpes.noMassColumn), créée au premier usage par le widget ; les trois masses saisies ne sont JAMAIS touchées (la valeur écrite = la part de l'année moins ce qui est déjà saisi en masses).
+    // Rend { take } (cellules { column, year, value, before, create }, dites une à une au retour) ou { takeWhy } : seule une case de rang qui porte plusieurs OPE, ou une colonne en formule, empêche d'écrire seul.
     const takePlanOf = (node, ope) => {
       const ligneId = ope.grist.ligneId, member = node.family.find(item => holdsLigne(item.id, ligneId));
       if (!member) return { takeWhy: 'aucun projet de ce dossier ne porte la ligne OPE' };
       const slot = (ctx.slotsByProject.get(Number(member.id)) || []).find(item => item.ids.includes(ligneId));
       if (!slot || slot.ids.length > 1) return { takeWhy: 'la case de ce rang porte plusieurs OPE : le montant ne se découpe pas' };
-      const raw = ctx.projectById.get(Number(member.id)) || {}, suffix = slot.rank > 1 ? `_${slot.rank}` : '', column = (year, mass) => `c${year}_${mass}${suffix}`;
-      const known = col => ctx.hasColumn('Projets', col) && !ctx.isFormula('Projets', col);
-      const massTotals = TYPED_MASSES.map(mass => ({ mass, total: TYPED_YEARS.reduce((sum, year) => sum + num(raw[column(year, mass)]), 0) }));
-      const used = massTotals.filter(item => Math.abs(item.total) > 0.005);
-      if (used.length > 1) return { takeWhy: 'la fiche répartit déjà ce budget sur plusieurs masses : laquelle garder ?' };
-      const ligne = ctx.ligneById.get(ligneId), isRH = !!ligne && text(ligne.Type_ligne_OPE) === 'RH';
-      const mass = used.length ? used[0].mass : (isRH ? 'M30_Personnel' : 'M10_Fonctionnement');
+      const raw = ctx.projectById.get(Number(member.id)) || {}, suffix = slot.rank > 1 ? `_${slot.rank}` : '';
       const wanted = ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: ope.lines.reduce((sum, line) => sum + num(line.years[year]), 0) }), {});
       const placed = ATT_YEARS.reduce((sum, year) => sum + wanted[year], 0);
-      // UB Invest ne répartit pas tout par année (10/12/2026, Antoine, OPE-2022-0452 : « 1 175 300 € chez UB Invest, aucun budget dans la fiche » et seulement « Ouvrir la fiche budget ») : le reste non réparti se pose sur
-      // l'année de l'OPE (celle de son numéro, « OPE-2022-… » → 2022), le total de la fiche est alors celui d'UB Invest ; le message le dit pour que la répartition se précise dans la fiche. Jamais deviné au-delà.
+      // UB Invest ne répartit pas toujours tout par année : le reste se pose sur l'année de l'OPE (celle de son numéro, « OPE-2022-… » → 2022), le total de la fiche est celui d'UB Invest, le message le dit.
       let unsplit = null;
       if (ope.att - placed < -AMOUNT_TOLERANCE) return { takeWhy: 'UB Invest répartit par année plus que le total attribué : le montant ne se pose pas case par case' };
       if (ope.att - placed > AMOUNT_TOLERANCE) {
@@ -365,15 +365,17 @@
         unsplit = { year, amount: ope.att - placed };
         wanted[year] = (wanted[year] || 0) + unsplit.amount;
       }
+      // La colonne « sans masse » de l'année (c{année}_M00_Sans_masse[_rang], même nom que le fil des imports) : valeur écrite = la part de l'année moins ce qui est déjà saisi en masses (jamais touchées).
       const cells = [];
       for (const year of TYPED_YEARS) {
-        const col = column(year, mass), want = wanted[year] || 0, have = num(raw[col]);
+        const typed = TYPED_MASSES.reduce((sum, mass) => sum + num(raw[`c${year}_${mass}${suffix}`]), 0), want = Math.max(0, (wanted[year] || 0) - typed);
+        const column = noMassColumn(slot.rank, year), exists = ctx.hasColumn('Projets', column), have = num(raw[column]);
         if (Math.abs(have - want) <= 0.005) continue;
-        if (!known(col)) return { takeWhy: `la colonne ${col} de Projets n'existe pas ou n'est pas modifiable par le widget` };
-        cells.push({ column: col, value: want, before: raw[col] == null ? 0 : raw[col] });
+        if (exists && ctx.isFormula('Projets', column)) return { takeWhy: `la colonne ${column} de Projets est une formule : le widget ne peut pas y écrire` };
+        cells.push({ column, year, value: want, before: raw[column] == null ? 0 : raw[column], create: !exists });
       }
       if (!cells.length) return { takeWhy: 'les cases de la fiche portent déjà ces montants : l\'écart vient d\'ailleurs' };
-      return { take: { projectId: Number(member.id), label: labelOf(byId.get(Number(member.id))), rank: slot.rank, mass, cells, total: ope.att, code: ope.code, unsplit } };
+      return { take: { projectId: Number(member.id), label: labelOf(byId.get(Number(member.id))), rank: slot.rank, mass: '', cells, total: ope.att, code: ope.code, unsplit } };
     };
     nodes.forEach(node => node.opes.forEach(ope => {
       // Les projets d'une même famille (le projet et ses lignes rattachées : prolongation, réattribution) ne sont qu'UN dossier : une OPE portée par la mère et sa fille n'est pas « partagée » pour autant.
@@ -401,11 +403,16 @@
       // retenu dans Projets.Noms_UB_Invest. Ce n'est plus un écart ; `keptName` dit le nom d'UB Invest à montrer sous celui de Grist.
       const kept = !!exportName && (aliasesOfProject.get(Number(node.project.id)) || []).includes(exportName);
       node.keptName = kept && exportName !== node.gristName ? node.name : '';
+      node.linked = !kept && !!exportName && (linksOfProject.get(Number(node.project.id)) || []).includes(exportName);
       // Un acronyme que le WIDGET a lui-même raccourci (Antoine, 08/12/2026 : « le nom a l'air le même, il a été tronqué par le widget lui-même ») : l'import coupait le nom de l'export à 40 caractères (et
       // avant « - »). Ce n'est pas un écart de nom : la ligne le dit en gris (« Acronyme coupé ») et propose de rétablir le nom complet.
       const cut = !!exportName && !!node.gristName && exportName !== node.gristName && !kept && IH.isCutAcronyme(node.name, node.gristName);
       node.nameCut = cut ? { g: node.project.label, e: IH.defaultAcronyme(node.name) } : null;
       if (exportName && node.gristName && exportName !== node.gristName && !kept && !cut) node.nameGap = { g: node.project.label, e: node.name, identical: [] };
+      // Une information, une seule fois (Antoine, 10/12/2026, NanOVEctors_Lysoso : « Titre complet différent » en double de « Acronyme différent », mêmes boutons, plus une pastille « Titre différent ») : UB Invest ne donne qu'UN nom,
+      // comparé à l'acronyme. Dès que la ligne « Acronyme » parle (écart ou nom coupé), la ligne et la pastille « Titre » disparaissent : régler l'acronyme règle aussi la case « Titre complet » de l'import (`titleCovered`).
+      node.titleCovered = !!node.titleGap && !!(node.nameGap || node.nameCut);
+      if (node.titleCovered) node.titleGap = null;
       node.opes.forEach(ope => {
         ope.amountGap = null;
         if (ope.state !== 'ok' || !ope.key || !ope.grist) return;
@@ -473,7 +480,9 @@
       // ne s'appliquent pas à un projet que l'import ajoute, il se complète ensuite dans sa fiche (Antoine, 10/12/2026 : « dans le cadre des imports, pas besoin de passer par la modale »).
       const createProject = () => ({ act: 'create-project', immediate: true, now: 'project', applyOnly: true, side: '', label: LB.verbs.create(node.name), prefill: { titre: node.name, acronyme: IH.defaultAcronyme(node.name), programmeId: programmeIdOf() } });
       // « C'est le même projet : X » : le dossier d'UB Invest est ce projet de Grist ; la correspondance est retenue TOUT DE SUITE (colonne Noms_UB_Invest de Projets, lot annulable), jamais une fiche à ouvrir pour vérifier.
-      const sameProject = project => ({ act: 'keep', immediate: true, now: 'keep', side: 'grist', kind: 'proj', projectId: Number(project.id), exportName: node.name, label: LB.verbs.same(project.label || project.name), full: project.label, change: { type: 'edit', id: aliasKeyOf('proj', node.name), value: String(project.id) } });
+      // « C'est le même projet » RELIE le dossier au projet (colonne Dossiers_UB_Invest) ; cela n'accepte PAS que les acronymes diffèrent : l'écart d'acronyme reste, « Garder Grist » le retient (Antoine, 10/12/2026).
+      const sameProject = project => ({ act: 'link', immediate: true, now: 'link', applyOnly: true, side: 'grist', projectId: Number(project.id), exportName: node.name, label: LB.verbs.same(project.label || project.name), full: project.label });
+      const notSame = () => ({ act: 'unlink', immediate: true, now: 'unlink', applyOnly: true, side: '', projectId: Number(node.project.id), exportName: node.name, label: LB.verbs.notSame() });
       // Un dossier SANS N° OPE n'est jamais écrit par « Écrire » (l'import ne le traite pas) : un choix posé au brouillon n'aboutirait nulle part. Ses écarts de programme, de titre complet et d'acronyme
       // s'écrivent donc TOUT DE SUITE dans la fiche du projet (journal et lot annulable dans l'import), comme « Créer dans Grist » : un clic, un message, aucune fenêtre.
       const bareProject = node.bare && !!node.project;
@@ -535,13 +544,15 @@
           `Dans l'import : la case « Acronyme » de ce dossier, puis « Écrire ». Tant que l'acronyme de Grist n'est pas le nom d'UB Invest, le dossier n'est jamais « conforme ».${alike ? ` Le même acronyme sert à ${alike} autre${alike > 1 ? 's' : ''} projet${alike > 1 ? 's' : ''} de Grist : ce ne sont pas des doublons, il faut les distinguer.` : ''}`,
           '', [bareProject ? fieldAct('ub', LB.takeUb(node.nameGap.e), { Acronyme: node.name }, 'Acronyme', node.nameGap.e) : { act: 'acronyme', side: 'ub', label: LB.takeUb(node.nameGap.e), full: node.nameGap.e, change: { type: 'edit', id: `${node.key}|acr`, value: node.name } }]
             // Deux gestes : prendre le nom de l'export comme acronyme, ou GARDER celui de Grist (la correspondance est retenue, plus d'alerte ; seulement quand l'acronyme est propre à ce projet).
-            .concat(!alike && !take ? [{ act: 'keep', immediate: true, now: 'keep', side: 'grist', kind: 'proj', projectId: Number(node.project.id), exportName: node.name, label: LB.keepGrist(node.project.label), full: node.project.label, change: { type: 'edit', id: aliasKeyOf('proj', node.name), value: String(node.project.id) } }] : []),
+            .concat(!alike && !take ? [{ act: 'keep', immediate: true, now: 'keep', side: 'grist', kind: 'proj', projectId: Number(node.project.id), exportName: node.name, label: LB.keepGrist(node.project.label), full: node.project.label, change: { type: 'edit', id: aliasKeyOf('proj', node.name), value: String(node.project.id) } }] : [])
+            // Le lien a été posé par « C'est le même projet » : un clic de trop se défait ici (Antoine, zéro impasse).
+            .concat(node.bare && node.linked ? [notSame()] : []),
           node.acrEdited && take ? `Acronyme « ${node.nameGap.e} » à écrire` : '');
       }
       // Titre complet différent : deux gestes, prendre le titre d'UB Invest (écrit dans Projets au « Écrire ») ou garder celui de Grist (la case redevient identique). Ce n'est pas compté dans `gaps` : l'état « À régler » du dossier le porte déjà.
       // JAMAIS « Prendre UB Invest » quand le nom d'UB Invest est plus COURT que le titre de Grist (Antoine, 10/12/2026 : UB Invest ne donne qu'un nom, souvent court ; il ne remplace pas un titre complet) : seul « Garder Grist »
       // est proposé, et la ligne « Acronyme » règle le reste (prendre ce nom comme acronyme, ou le retenir) ; quand elle est là, la ligne du titre se tait (une information, une seule fois).
-      if (node.titleGap && !(node.titleGap.shorter && node.nameGap)) add('titre', 'choice', `Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest`, 'Dans l\'import : la case « Titre complet » de ce dossier (orange tant que le nom d\'UB Invest ne correspond ni à l\'acronyme ni au titre) ; le dossier n\'est pas écrit tant qu\'elle reste orange.', '',
+      if (node.titleGap) add('titre', 'choice', `Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest`, 'Dans l\'import : la case « Titre complet » de ce dossier (orange tant que le nom d\'UB Invest ne correspond ni à l\'acronyme ni au titre) ; le dossier n\'est pas écrit tant qu\'elle reste orange.', '',
         (node.titleGap.shorter ? [] : [bareProject ? fieldAct('ub', LB.takeUb(node.titleGap.e), { Projet: node.titleGap.e }, 'Titre complet', node.titleGap.e) : { act: 'titre', side: 'ub', label: LB.takeUb(node.titleGap.e), full: node.titleGap.e, change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.e } }]).concat([
           { act: 'titre', side: 'grist', label: LB.keepGrist(node.titleGap.g), full: node.titleGap.g, change: { type: 'edit', id: `${node.key}|name`, value: node.titleGap.g } }]));
       // Acronyme coupé par l'import : un seul geste, rétablir le nom complet (au brouillon de l'import, puis la fenêtre « Écrire »). Ce n'est pas un écart : `gaps` et les filtres ne le comptent pas.
@@ -727,7 +738,7 @@
     // --- Jamais un dossier absorbé en silence (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue n'en montre que 3, sans message ») ---------------------------------------------------
     // Tout dossier de l'export (toute ligne reçue qui porte un projet) est affiché, ou figure dans `excluded` avec SA raison : filtre Financeur, envoi mis de côté (essai, refusé, annulé, incomplet), projet
     // retiré de la file de l'import. `counts.projects.exportTotal` = affichés + non affichés : le même nombre que dans UB Invest.
-    out.excluded = excludedDossiers(input, nodes, allNodes, IH);
+    out.excluded = excludedDossiers(input, nodes, allNodes, IH, row => finKeeps(text(row.Financeur)));
     counts.projects.excluded = out.excluded.length; counts.projects.exportTotal = nodes.length + out.excluded.length;
     const lots = versions && versions.lines ? versions.lines.map(line => text(line.Lot)).filter(Boolean).sort() : [];
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';

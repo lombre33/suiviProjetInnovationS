@@ -147,7 +147,8 @@
         { why: 'nom = acronyme à la casse et aux accents près : aucune alerte', acr: 'PHENIRS4Stevia', title: 'Projet PHENIRS 4 Stévia', ub: 'phenirs4stevia', gap: false, title_gap: false, acr_gap: false },
         { why: 'nom plus court que le titre et ≠ acronyme : une ligne « Acronyme », jamais de bouton sur le titre', acr: 'ASSURVERTE', title: LONG_TITLE, ub: 'Assurance verte', gap: true, title_gap: false, acr_gap: true },
         { why: 'nom = titre complet (≠ acronyme) : pas d\'alerte de titre, l\'acronyme dit l\'écart', acr: 'AV', title: 'Assurance verte', ub: 'Assurance verte', gap: true, title_gap: false, acr_gap: true },
-        { why: 'nom plus long, ne correspond à rien : acronyme ET titre, « Prendre UB Invest » possible sur le titre', acr: 'Fab Lab', title: 'Fab Lab', ub: 'Fab Lab Coh@bit', gap: true, title_gap: true, acr_gap: true }
+        { why: 'nom plus long, ne correspond à rien (NanOVEctors_Lysoso / Nouvelles céramiques) : UNE ligne « Acronyme différent », jamais « Titre complet différent » en double ni sa pastille', acr: 'Fab Lab', title: 'Fab Lab', ub: 'Fab Lab Coh@bit', gap: true, title_gap: false, acr_gap: true },
+        { why: 'acronyme ET titre identiques, nom d\'UB Invest autre (cas NanOVEctors_Lysoso, capture d\'Antoine) : une seule ligne', acr: 'NanOVEctors_Lysoso', title: 'NanOVEctors_Lysoso', ub: 'Nouvelles céramiques', gap: true, title_gap: false, acr_gap: true }
       ];
       for (const item of cases) {
         const key = window.ImportHistoriqueLogic.normalize(item.ub);
@@ -158,6 +159,7 @@
         }, key);
         const text = K().norm(group(key).textContent), shown = fixButtons(key).map(button => button.textContent).join(' | ');
         assertEqual(/Titre complet différent/.test(text), item.title_gap, `${item.why} : ligne « Titre complet différent » — ${text.slice(0, 250)}`);
+        assertTrue(!/Titre différent/.test(text), `${item.why} : jamais la pastille « Titre différent » — ${text.slice(0, 250)}`);
         assertEqual(/Acronyme différent/.test(text), item.acr_gap, `${item.why} : ligne « Acronyme différent » — ${text.slice(0, 250)}`);
         assertEqual(!!fixButton(key, TITLE_UB), item.title_gap, `${item.why} : « Prendre UB Invest » sur le titre — ${shown}`);
         assertEqual(!!fixButton(key, TITLE_GRIST), item.title_gap, `${item.why} : « Garder Grist » sur le titre — ${shown}`);
@@ -264,17 +266,17 @@
       K().unloadPage();
     });
 
-    it('nom d\'UB Invest plus LONG que le titre de Grist (aucune correspondance) : « Prendre UB Invest » sur le titre écrit le titre, le nom pris comme acronyme écrit l\'acronyme', async function () {
+    it('nom d\'UB Invest plus LONG que le titre de Grist (aucune correspondance) : une seule ligne « Acronyme différent » ; « Prendre UB Invest » écrit l\'acronyme, le titre complet n\'est pas touché', async function () {
       const tables = fabLab();
       tables.Projets = tables.Projets.map(item => (item.id === 1 ? Object.assign({}, item, { Acronyme: 'Fab Lab', Projet: 'Fab Lab' }) : item));
       await open(tables, KEY);
-      assertTrue(!!fixButton(KEY, TITLE_UB) && !!fixButton(KEY, TITLE_GRIST), 'le titre a ses deux boutons : ' + fixButtons(KEY).map(item => item.textContent).join(' | '));
-      await clickFix(KEY, TITLE_UB);
+      assertTrue(!fixButton(KEY, TITLE_UB) && !fixButton(KEY, TITLE_GRIST), 'aucun bouton sur le titre (une information, une fois) : ' + fixButtons(KEY).map(item => item.textContent).join(' | '));
       const { from, modal } = await clickFix(KEY, ACR_UB);
       assertTrue(modal, 'la fenêtre s\'ouvre');
       await confirmAndWrite();
       const fields = Object.assign({}, ...projetsWith(from, 1).map(call => call.fields));
-      assertEqual(fields.Acronyme, EXPORT_NAME); assertEqual(fields.Projet, EXPORT_NAME);
+      assertEqual(fields.Acronyme, EXPORT_NAME);
+      assertTrue(fields.Projet === undefined || fields.Projet === 'Fab Lab', 'le titre complet de Grist n\'est pas remplacé par le nom d\'UB Invest : ' + JSON.stringify(fields));
       K().unloadPage();
     });
 
@@ -505,11 +507,12 @@
       refreshOff();
       const writes = projetsWith(from, 50);
       assertEqual(writes.length, 1, JSON.stringify(dataWrites(from)).slice(0, 300));
-      assertDeepEqual(writes[0].fields, { c2022_M30_Personnel: 140000 }, 'la case du rang 1, masse Personnel, année 2022');
+      assertDeepEqual(writes[0].fields, { c2022_M00_Sans_masse: 140000 }, 'la colonne « sans masse » du rang 1, année 2022 (jamais une masse devinée)');
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => call.type === 'AddColumn' && call.table === 'Projets' && /M00_Sans_masse/.test(JSON.stringify(call))), 'la colonne est créée au premier usage : ' + JSON.stringify(window.__TEST_CALLS__.slice(from).filter(call => call.type === 'AddColumn')).slice(0, 300));
       assertIncludes(resText(RH_KEY()), '140 000', 'le message dit le montant : ' + resText(RH_KEY()));
       assertIncludes(resText(RH_KEY()), 'annulable', 'le message dit que c\'est annulable : ' + resText(RH_KEY()));
       const journal = window.__TEST_CALLS__.slice(from).filter(call => /Import_Journal/.test(JSON.stringify(call)));
-      assertTrue(journal.length > 0 && /c2022_M30_Personnel/.test(JSON.stringify(journal)), 'la valeur d\'avant est au journal (lot annulable) : ' + JSON.stringify(journal).slice(0, 300));
+      assertTrue(journal.length > 0 && /c2022_M00_Sans_masse/.test(JSON.stringify(journal)), 'la valeur d\'avant est au journal (lot annulable) : ' + JSON.stringify(journal).slice(0, 300));
       K().unloadPage();
     });
 
@@ -518,13 +521,13 @@
       const from = window.__TEST_CALLS__.length;
       K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
       await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
-      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M30_Personnel_2: 140000 }, 'rang 2 : colonne suffixée _2');
+      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M00_Sans_masse_2: 140000 }, 'rang 2 : colonne suffixée _2');
       K().unloadPage();
     });
 
     it('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte est visible, le bouton devient « Réessayer »', async function () {
       await open(rhTables(), RH_KEY());
-      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne c2022_M30_Personnel en lecture seule';
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne c2022_M00_Sans_masse en lecture seule';
       api.applyUserActions = function (actions, ...rest) {
         if ((actions || []).some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets')) return Promise.reject(new Error(reason));
         return original.call(api, actions, ...rest);
@@ -540,13 +543,16 @@
       K().unloadPage();
     });
 
-    it('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » n\'est pas proposé, la raison est DITE à côté du bouton, « Ouvrir la fiche budget » reste (le widget ne choisit pas la masse à la place de la personne)', async function () {
+    it('la fiche répartit déjà le budget sur plusieurs masses : « Prendre UB Invest » écrit le reste dans « sans masse » (140 000 − 50 000 déjà saisis), sans toucher à aucune masse saisie, jamais « Ouvrir la fiche budget »', async function () {
       await open(rhTables({ typed: { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 } }), RH_KEY());
-      assertFalse(!!fixButton(RH_KEY(), /^Prendre UB Invest/), 'pas de bouton qui écraserait deux masses');
-      assertTrue(!!fixButton(RH_KEY(), /Ouvrir la fiche budget/), '« Ouvrir la fiche budget » reste : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
-      const gap = Array.from(group(RH_KEY()).querySelectorAll('.cg-gap')).find(item => /fiche du projet en porte/.test(K().norm(item.textContent)));
-      assertTrue(!!gap, 'la phrase dit ce que porte la fiche : ' + K().norm(group(RH_KEY()).textContent).slice(0, 500));
-      assertIncludes(K().norm(gap.querySelector('.cg-gf').textContent), 'Prendre UB Invest » n\'est pas possible', 'la raison est visible à côté du bouton : ' + K().norm(gap.querySelector('.cg-gf').textContent));
+      assertFalse(!!fixButton(RH_KEY(), /Ouvrir/), 'aucun « Ouvrir » : ' + fixButtons(RH_KEY()).map(item => item.textContent).join(' | '));
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(fixButton(RH_KEY(), /^Prendre UB Invest/));
+      await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
+      await waitFor(() => /✓/.test(resText(RH_KEY())), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M00_Sans_masse: 90000 }, 'le reste (UB Invest − masses saisies) dans « sans masse » ; Fonctionnement et Personnel ne sont pas touchés');
       K().unloadPage();
     });
 
@@ -561,11 +567,11 @@
       await waitFor(() => projetsWith(from, 50).length > 0, 'l\'écriture part', 8000);
       await waitFor(() => /✓/.test(resText(RH_KEY())), 'un message visible dit ce qui est écrit', 6000);
       refreshOff();
-      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M30_Personnel: 1175300 }, 'tout le montant sur l\'année de l\'OPE (2022), masse Personnel');
+      assertDeepEqual(projetsWith(from, 50)[0].fields, { c2022_M00_Sans_masse: 1175300 }, 'tout le montant sur l\'année de l\'OPE (2022), colonne « sans masse » (jamais une masse devinée : Personnel n\'est pas la bonne colonne)');
       assertIncludes(resText(RH_KEY()), 'ne répartit pas', 'le message dit que la répartition par année manque : ' + resText(RH_KEY()));
       assertIncludes(resText(RH_KEY()), '2022', resText(RH_KEY()));
       assertIncludes(resText(RH_KEY()), 'annulable', resText(RH_KEY()));
-      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /c2022_M30_Personnel/.test(JSON.stringify(call))), 'la valeur d\'avant est au journal');
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /c2022_M00_Sans_masse/.test(JSON.stringify(call))), 'la valeur d\'avant est au journal');
       K().unloadPage();
     });
 
@@ -623,20 +629,131 @@
       K().unloadPage();
     });
 
-    it('dossier sans N° OPE au titre proche d\'un projet : « C\'est le même projet : … » retient la correspondance tout de suite (Noms_UB_Invest), le dit, et le dossier est alors retrouvé ; jamais « Ouvrir »', async function () {
+    // --- 10/12/2026 (Antoine, FdR « coproduits viti-vini » / Terhumen : « j'ai cliqué sur c'est le même projet et je suis arrivé sur Aucun écart, mais les acronymes ne sont pas identiques ») ------------------
+    // « C'est le même projet » dit seulement QUEL projet de Grist est ce dossier (Projets.Dossiers_UB_Invest) ; l'écart d'acronyme reste orange tant que « Garder Grist » (nom retenu, Noms_UB_Invest) ou « Prendre UB Invest » ne l'a pas réglé.
+    const SAME_BTN = /^C'est le même projet : Programmation 2027/, NOT_SAME = /^Pas le même projet/;
+    const greenOk = key => /Aucun écart/.test(K().norm(group(key).textContent));
+    it('« C\'est le même projet : … » ÉCRIT le lien (Dossiers_UB_Invest), le dit, sans fenêtre, et l\'écart d\'acronyme RESTE orange avec « Prendre UB Invest » / « Garder Grist » (jamais « Aucun écart »)', async function () {
       const key = norm(SAME_TITLE);
       await open(bareTables(), key);
       assertFalse(!!fixButton(key, /Ouvrir/), 'aucun « Ouvrir » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
       const from = window.__TEST_CALLS__.length;
       refreshOn();
-      K().click(fixButton(key, /^C'est le même projet : Programmation 2027/));
-      await waitFor(() => projetsWith(from, 70).length > 0, 'la correspondance s\'écrit', 8000);
+      K().click(fixButton(key, SAME_BTN));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le lien s\'écrit', 8000);
       await waitFor(() => /✓/.test(resText(key)), 'un message visible dit ce qui est écrit', 6000);
       refreshOff();
-      assertIncludes(JSON.stringify(projetsWith(from, 70)[0].fields), SAME_TITLE, 'le nom d\'UB Invest est retenu sur le projet : ' + JSON.stringify(projetsWith(from, 70)[0].fields));
-      assertIncludes(resText(key), 'Correspondance retenue', resText(key));
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: SAME_TITLE }, 'le nom brut d\'UB Invest est lié au projet, RIEN d\'autre (pas de nom retenu)');
+      assertIncludes(resText(key), 'même projet', resText(key));
+      assertIncludes(resText(key), 'acronyme', 'le message dit qu\'il reste à choisir l\'acronyme : ' + resText(key));
       assertFalse(projectModalShown(), 'aucune fenêtre');
-      await waitFor(() => !fixButton(key, /^C'est le même projet/), 'une fois retenu, le dossier est retrouvé : plus de question', 8000);
+      assertTrue(window.__TEST_CALLS__.slice(from).some(call => /Import_Journal/.test(JSON.stringify(call)) && /Dossiers_UB_Invest/.test(JSON.stringify(call))), 'la valeur d\'avant est au journal (annulable)');
+      await waitFor(() => !fixButton(key, SAME_BTN), 'le dossier est relié : plus de question « quel projet »', 8000);
+      assertTrue(!!fixButton(key, ACR_UB), 'l\'écart d\'acronyme reste, avec « Prendre UB Invest » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(key, ACR_GRIST), 'et « Garder Grist » : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertTrue(!!fixButton(key, NOT_SAME), 'et « Pas le même projet » pour revenir en arrière : ' + fixButtons(key).map(item => item.textContent).join(' | '));
+      assertFalse(greenOk(key), 'jamais « Aucun écart » : les acronymes diffèrent');
+      assertFalse(!!fixButton(key, /Ouvrir/), 'toujours aucun « Ouvrir »');
+      K().unloadPage();
+    });
+
+    it('après « C\'est le même projet », « Garder Grist : … » retient le nom (Noms_UB_Invest) : SEULEMENT alors l\'écart disparaît (jamais avant)', async function () {
+      const key = norm(SAME_TITLE);
+      await open(bareTables(), key);
+      refreshOn();
+      K().click(fixButton(key, SAME_BTN));
+      await waitFor(() => !!fixButton(key, ACR_GRIST), 'le lien est écrit et l\'écart d\'acronyme reste à régler', 8000);
+      const from = window.__TEST_CALLS__.length;
+      K().click(fixButton(key, ACR_GRIST));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le nom retenu s\'écrit', 8000);
+      await waitFor(() => !fixButton(key, ACR_GRIST), 'l\'écart d\'acronyme disparaît une fois le nom retenu', 8000);
+      refreshOff();
+      assertIncludes(JSON.stringify(projetsWith(from, 70)[0].fields), SAME_TITLE, 'le nom d\'UB Invest est retenu sur le projet : ' + JSON.stringify(projetsWith(from, 70)[0].fields));
+      assertFalse(!!fixButton(key, ACR_UB), 'plus de « Prendre UB Invest » sur l\'acronyme');
+      K().unloadPage();
+    });
+
+    it('« Pas le même projet » détache le dossier (Dossiers_UB_Invest vidé du nom), le dit, et la question « C\'est le même projet » revient', async function () {
+      const key = norm(SAME_TITLE);
+      await open(bareTables(), key);
+      refreshOn();
+      K().click(fixButton(key, SAME_BTN));
+      await waitFor(() => !!fixButton(key, NOT_SAME), 'le lien est écrit', 8000);
+      const from = window.__TEST_CALLS__.length;
+      K().click(fixButton(key, NOT_SAME));
+      await waitFor(() => projetsWith(from, 70).length > 0, 'le détachement s\'écrit', 8000);
+      await waitFor(() => !!fixButton(key, SAME_BTN), 'la question « quel projet » revient', 8000);
+      refreshOff();
+      assertDeepEqual(projetsWith(from, 70)[0].fields, { Dossiers_UB_Invest: '' }, 'le nom est retiré de la colonne');
+      assertFalse(projectModalShown(), 'aucune fenêtre');
+      K().unloadPage();
+    });
+
+    it('Grist refuse d\'écrire le lien : « ✕ » avec la raison exacte, rien n\'est écrit, le dossier reste à relier', async function () {
+      const key = norm(SAME_TITLE);
+      await open(bareTables(), key);
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'droits insuffisants sur Projets.Dossiers_UB_Invest';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => action[0] === 'UpdateRecord' && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(fixButton(key, SAME_BTN));
+        await waitFor(() => /✕/.test(resText(key)), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(projetsWith(from, 70).length, 0, 'rien n\'est écrit');
+      assertIncludes(resText(key), reason, 'la raison exacte : ' + resText(key));
+      assertFalse(greenOk(key), 'jamais « Aucun écart » après un échec');
+      K().unloadPage();
+    });
+
+    // --- 10/12/2026 (Antoine, NanOVEctors_Lysoso / Nouvelles céramiques : « pas les mêmes montants, pas les mêmes OPE et pourtant le changement de l'un change l'autre, ça fait 3 fois que je corrige ») ---------------
+    // Deux projets de Grist dont les noms sont CROISÉS par rapport à UB Invest : chacun porte l'acronyme de l'autre. Le dossier se retrouve par son N° OPE (jamais par le nom), l'écriture d'un acronyme ne touche que SON projet.
+    const CROSS_A = 'Nouvelles céramiques', CROSS_B = 'NanOVEctors_Lysoso', OPE_A = 'OPE-2024-0426', OPE_B = 'OPE-2025-0792';
+    const crossTables = () => {
+      const k = K(), tables = k.stressTables();
+      tables.Lignes_OPE = tables.Lignes_OPE.concat([k.lg(80, OPE_A, { Montant_attribue: 14000 }), k.lg(81, OPE_B, { Montant_attribue: 13000 })]);
+      // Grist : le projet de l'OPE 0426 s'appelle « NanOVEctors_Lysoso », celui de l'OPE 0792 « Nouvelles céramiques » ; UB Invest dit l'inverse.
+      tables.Projets = tables.Projets.concat([k.proj(80, CROSS_B, { Ligne_OPE: ['L', 80] }), k.proj(81, CROSS_A, { Ligne_OPE: ['L', 81] })]);
+      tables.Import_Financements = tables.Import_Financements.concat([k.exp(95, CROSS_A, OPE_A, 'InnovationS', { Montant_attribue: 14000 }), k.exp(96, CROSS_B, OPE_B, 'InnovationS', { Montant_attribue: 13000 })]);
+      return tables;
+    };
+    const acrWrites = from => dataWrites(from).filter(call => call.table === 'Projets' && call.fields && call.fields.Acronyme !== undefined);
+    const A_UB = /^Prendre UB Invest : Nouvelles céramiques/, B_UB = /^Prendre UB Invest : NanOVEctors_Lysoso/;
+    // Les lignes du journal du lot (Import_Journal) pour une table : une ligne par opération de l'import (les migrations du widget au démarrage n'y sont pas).
+    const journalOps = (from, table) => window.__TEST_CALLS__.slice(from).filter(call => call.type === 'AddRecord' && call.table === 'Import_Journal' && call.fields && new RegExp(table).test(JSON.stringify(call.fields)));
+    const openRow = async key => { if (!group(key) || !fixButtons(key).length) { K().click(K().byId('cg-stbl').querySelector(`[data-cg-srow="${key}"]`)); await waitFor(() => !!group(key) && fixButtons(key).length > 0, key + ' : le dossier est déplié', 6000); } };
+    it('noms CROISÉS (projet de l\'OPE 0426 nommé comme le dossier de l\'OPE 0792 et inversement) : chaque dossier est rapproché par son N° OPE ; « Écrire maintenant » sur l\'un n\'écrit QUE son projet (jamais le choix posé plus tôt sur l\'autre), l\'autre reste intact puis s\'écrit à son tour', async function () {
+      const keyA = norm(CROSS_A), keyB = norm(CROSS_B);
+      await open(crossTables(), keyB);
+      // Chaque dossier est devant SON projet (par l'OPE).
+      assertIncludes(K().norm(group(keyB).textContent), OPE_B, 'le dossier « ' + CROSS_B + ' » porte son OPE : ' + K().norm(group(keyB).textContent).slice(0, 300));
+      // 1. Un choix est posé sur le dossier B (« Prendre UB Invest ») puis laissé en attente : « Retour » dans la fenêtre.
+      const pending = await clickFix(keyB, B_UB);
+      assertTrue(pending.modal, 'la fenêtre « Écrire » s\'ouvre pour B');
+      K().click(writeModal().querySelector('[data-ih-write-cancel]'));
+      await waitFor(() => !modalOpen(), 'retour : la fenêtre se ferme', 4000);
+      // 2. « Écrire maintenant » sur le dossier A : seul le projet de l'OPE 0426 (id 80) est écrit.
+      await openRow(keyA);
+      const from = window.__TEST_CALLS__.length;
+      const { modal } = await clickFix(keyA, A_UB);
+      assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre pour A');
+      assertFalse(/NanOVEctors_Lysoso/.test(K().norm(writeModal().textContent)) && /OPE-2025-0792/.test(K().norm(writeModal().textContent)), 'la fenêtre n\'annonce pas l\'écriture de l\'autre dossier : ' + K().norm(writeModal().textContent).slice(0, 400));
+      await confirmAndWrite();
+      assertDeepEqual(acrWrites(from).map(call => [Number(call.id), call.fields.Acronyme]), [[80, CROSS_A]], 'SEUL le projet de l\'OPE ' + OPE_A + ' (id 80) reçoit son acronyme, jamais celui de l\'OPE ' + OPE_B + ' (choix en attente) : ' + JSON.stringify(dataWrites(from).filter(call => call.table === 'Projets')).slice(0, 600));
+      assertEqual(journalOps(from, 'Projets').length, 1, 'le lot du journal n\'écrit qu\'UN projet (ce dossier) : ' + JSON.stringify(journalOps(from, 'Projets')).slice(0, 400));
+      // 3. Le choix du dossier B est toujours en attente (« à écrire »), intact : « Écrire maintenant » sur B l'écrit à son tour, sur SON projet (id 81) seulement.
+      await CG_REFRESH();
+      if (!group(keyB) || !K().norm(group(keyB).textContent).includes(OPE_B)) K().click(K().byId('cg-stbl').querySelector(`[data-cg-srow="${keyB}"]`));
+      await waitFor(() => !!group(keyB) && K().norm(group(keyB).textContent).includes(OPE_B), 'le dossier B est déplié (son OPE s\'affiche)', 6000);
+      assertFalse(new RegExp(OPE_A).test(K().norm(group(keyB).textContent)), 'le dossier B ne montre pas l\'OPE de l\'autre');
+      assertIncludes(K().norm(group(keyB).textContent), 'à écrire', 'le choix du dossier B attend toujours : ' + K().norm(group(keyB).textContent).slice(0, 400));
+      const second = window.__TEST_CALLS__.length;
+      K().click(group(keyB).querySelector('[data-cg-write]'));
+      await waitFor(modalOpen, 'la fenêtre « Écrire » s\'ouvre pour B', 8000);
+      await confirmAndWrite();
+      assertDeepEqual(acrWrites(second).map(call => [Number(call.id), call.fields.Acronyme]), [[81, CROSS_B]], 'seul le projet de l\'OPE ' + OPE_B + ' (id 81) reçoit son acronyme : ' + JSON.stringify(dataWrites(second).filter(call => call.table === 'Projets')).slice(0, 400));
       K().unloadPage();
     });
 

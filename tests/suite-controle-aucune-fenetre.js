@@ -105,20 +105,88 @@
       assertTrue(excused >= 3, `${excused} correctifs « impossible d'écrire » : les situations en formule n'en produisent plus ?`);
     });
 
-    it('3e cas (OPE-2022-0452 partagée ×2, 1 175 300 € chez UB Invest, aucun budget dans la fiche) : un bouton « Prendre UB Invest : 1 175 300 € » qui écrit, jamais « Ouvrir la fiche budget » ; le reste non réparti va sur l\'année de l\'OPE', function () {
+    it('3e cas (OPE-2022-0452 partagée ×2, 1 175 300 € chez UB Invest, aucun budget dans la fiche) : un bouton « Prendre UB Invest : 1 175 300 € » qui écrit dans la colonne « sans masse » de l\'année (jamais une masse devinée, jamais « Ouvrir la fiche budget ») ; le reste non réparti va sur l\'année de l\'OPE', function () {
       const fix = amountFixOf(S().compute(fromTables(sharedTables({}))));
       assertTrue(!!fix, 'l\'écart de montant est là');
       assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : 1 175 300 €'], 'un seul bouton, qui écrit');
       assertEqual(fix.cannotWrite, '', 'rien d\'impossible');
       const take = fix.acts[0].take;
-      assertDeepEqual(take.cells.map(cell => [cell.column, cell.value]), [['c2022_M30_Personnel', 1175300]], 'tout le montant sur 2022, masse Personnel (ligne RH)');
+      assertDeepEqual(take.cells.map(cell => [cell.column, cell.value]), [['c2022_M00_Sans_masse', 1175300]], 'tout le montant sur 2022, colonne « sans masse » (UB Invest ne donne aucune masse)');
+      assertTrue(take.cells.every(cell => !/M10|M20|M30/.test(cell.column)), 'aucune masse saisie n\'est visée : ' + take.cells.map(cell => cell.column).join(', '));
       assertDeepEqual(take.unsplit, { year: 2022, amount: 1175300 }, 'le reste non réparti est dit');
       const partial = amountFixOf(S().compute(fromTables(sharedTables({ Attribue_2023: 300000 }))));
-      assertDeepEqual(partial.acts[0].take.cells.map(cell => [cell.column, cell.value]), [['c2022_M30_Personnel', 875300], ['c2023_M30_Personnel', 300000]], 'ce qu\'UB Invest répartit est repris tel quel, le reste va sur 2022');
-      // Ce que le widget ne peut vraiment pas choisir : la fiche répartit déjà le budget sur deux masses. Le bouton ouvre la fiche, la raison est dite.
+      assertDeepEqual(partial.acts[0].take.cells.map(cell => [cell.column, cell.value]), [['c2022_M00_Sans_masse', 875300], ['c2023_M00_Sans_masse', 300000]], 'ce qu\'UB Invest répartit est repris tel quel, le reste va sur 2022');
+      // La fiche répartit déjà le budget sur deux masses : ce qui est saisi n'est jamais touché, « sans masse » prend la différence ; plus aucun « Ouvrir ».
       const masses = amountFixOf(S().compute(fromTables(sharedTables({ Attribue_2022: 1175300 }, { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 }))));
-      assertDeepEqual(masses.acts.map(act => act.local), ['budget'], 'la fiche budget s\'ouvre');
-      assertIncludes(masses.cannotWrite, 'laquelle garder', 'et la raison est dite : ' + masses.cannotWrite);
+      assertEqual(masses.cannotWrite, '', 'rien d\'impossible : ' + masses.cannotWrite);
+      assertDeepEqual(masses.acts.map(act => act.local || ''), [''], 'aucune fenêtre');
+      assertDeepEqual(masses.acts[0].take.cells.map(cell => [cell.column, cell.value]), [['c2022_M00_Sans_masse', 1125300]], 'part de l\'année moins les masses déjà saisies (1 175 300 − 50 000)');
+    });
+
+    it('général (Antoine, FdR « coproduits viti-vini » / Terhumen) : relier un dossier à un projet (Dossiers_UB_Invest) ne règle JAMAIS l\'acronyme : écart orange tant que le nom n\'est pas retenu (Noms_UB_Invest) ; jamais « Aucun écart » avec des acronymes différents', function () {
+      const proj = extra => K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', Object.assign({ Projet: 'Un autre titre complet', Programme: 1 }, extra))]);
+      const nodeOf = (projets, rows) => allNodes(S().compute(input({ rows: rows || withBare(), projets }))).find(node => node.name === SAME_TITLE);
+      // Relié seulement : le dossier est retrouvé, mais l'acronyme de Grist n'est pas le nom d'UB Invest → écart, avec les trois gestes.
+      const linked = nodeOf(proj({ Dossiers_UB_Invest: SAME_TITLE }));
+      assertEqual(linked.status, 'found', 'le lien retrouve le dossier');
+      assertTrue(!!linked.nameGap, 'l\'écart d\'acronyme reste : ' + JSON.stringify(linked.gaps));
+      assertTrue(linked.gaps > 0 || (linked.gaps && linked.gaps.length > 0), 'le dossier compte un écart (jamais vert)');
+      const fix = linked.fixes.find(item => item.gap === 'nom');
+      assertTrue(!!fix, 'un correctif sur le nom : ' + linked.fixes.map(item => item.gap).join(' | '));
+      assertTrue(fix.acts.some(act => /^Garder Grist/.test(act.label)), 'avec « Garder Grist : … » : ' + fix.acts.map(act => act.label).join(' | '));
+      assertTrue(fix.acts.some(act => /^Prendre UB Invest/.test(act.label)), 'avec « Prendre UB Invest : … » : ' + fix.acts.map(act => act.label).join(' | '));
+      const undo = fix.acts.find(act => act.now === 'unlink');
+      assertTrue(!!undo && undo.immediate && /^Pas le même projet/.test(undo.label), 'et « Pas le même projet » qui détache, tout de suite : ' + fix.acts.map(act => act.label).join(' | '));
+      assertEqual(fix.acts.filter(act => act.local).length, 0, 'aucune fenêtre');
+      // Nom retenu (« Garder Grist ») : l'écart disparaît, le nom d'UB Invest reste visible en gris.
+      const kept = nodeOf(proj({ Dossiers_UB_Invest: SAME_TITLE, Noms_UB_Invest: SAME_TITLE }));
+      assertEqual(kept.status, 'found');
+      assertTrue(!kept.nameGap, 'nom retenu : plus d\'écart d\'acronyme');
+      // Le nom d'UB Invest est l'acronyme de Grist (casse, accents, espaces près) : lien ou pas, aucun écart.
+      const same = nodeOf(proj({ Dossiers_UB_Invest: SAME_TITLE }).map(row => row.id === 70 ? Object.assign({}, row, { Acronyme: 'FORMATION des personnels à l\'innovation  2027' }) : row));
+      assertEqual(same.status, 'found');
+      assertTrue(!same.nameGap, 'acronyme = nom d\'UB Invest : aucun écart');
+      // Détaché (lien retiré) : plus relié, la question « quel projet » revient.
+      const detached = nodeOf(proj({ Dossiers_UB_Invest: '' }).map(row => row.id === 70 ? Object.assign({}, row, { Projet: NEAR_TITLE }) : row));
+      assertTrue(detached.status !== 'found' || !detached.linked, 'sans lien, le dossier n\'est pas relié');
+    });
+
+    it('général (Antoine, « Clinical diagnostic tool » : « aucun dossier de ce nom dans UB Invest ») : le côté UB Invest n\'affiche JAMAIS que des valeurs de l\'export (nom du dossier, « Prendre UB Invest : X »), même quand Grist porte, ailleurs, un projet de ce nom ou que les noms sont croisés', function () {
+      const k = K();
+      const lignes = k.LIGNES().concat([k.lg(80, 'OPE-2026-0697', { Montant_attribue: 75000 }), k.lg(81, 'OPE-SPARK-INCIA', { Montant_attribue: 40000 })]);
+      const ex = (id, name, ope, att) => k.exp(id, name, ope, 'InnovationS', { Montant_attribue: att });
+      const variants = {
+        'un projet de Grist porte le nom qu\'UB Invest n\'a pas (SPARK)': {
+          projets: k.PROJETS().concat([k.proj(88, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 81] }), k.proj(89, 'Advancing Ebselen', { Programme: 1, Ligne_OPE: ['L', 80] })]),
+          rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
+        },
+        'noms croisés': {
+          projets: k.PROJETS().concat([k.proj(88, 'Advancing Ebselen', { Programme: 1, Ligne_OPE: ['L', 81] }), k.proj(89, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 80] })]),
+          rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
+        },
+        'même acronyme des deux côtés du croisement': {
+          projets: k.PROJETS().concat([k.proj(88, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 80] }), k.proj(89, 'Clinical diagnostic tool', { Programme: 1, Ligne_OPE: ['L', 81] })]),
+          rows: k.ROWS().concat([ex(70, 'Advancing Ebselen', 'OPE-2026-0697', 75000), ex(71, 'SPARK Bordeaux', 'OPE-SPARK-INCIA', 40000)])
+        }
+      };
+      Object.keys(variants).forEach(name => {
+        const v = variants[name], exportNames = new Set(v.rows.map(row => String(row.Projet)));
+        const model = S().compute(input({ rows: v.rows, projets: v.projets, lignes }));
+        assertTrue(model.ready, name + ' : la comparaison est prête');
+        let seen = 0;
+        allNodes(model).forEach(node => {
+          seen += 1;
+          assertTrue(exportNames.has(node.name), `${name} : le nom du côté UB Invest « ${node.name} » n'est pas une valeur de l'export`);
+          node.fixes.forEach(fix => (fix.acts || []).forEach(act => {
+            const taken = /^Prendre UB Invest : (.+?)(?: · .*)?$/.exec(act.label || '');
+            if (taken && fix.gap === 'nom') assertTrue(exportNames.has(taken[1]), `${name} : « ${act.label} » propose une valeur qui n'est pas dans l'export`);
+          }));
+        });
+        assertTrue(seen >= 2, name + ' : des dossiers sont comparés');
+        const ebselen = allNodes(model).find(node => node.name === 'Advancing Ebselen');
+        assertTrue(!!ebselen && ebselen.opes.some(ope => ope.code === 'OPE-2026-0697'), name + ' : le dossier « Advancing Ebselen » est devant son OPE');
+        assertTrue(!allNodes(model).some(node => node.name === 'Clinical diagnostic tool'), name + ' : « Clinical diagnostic tool » n\'est pas un dossier d\'UB Invest');
+      });
     });
 
     it('PHENIRS4Stevia : un dossier sans N° OPE dont le nom est l\'acronyme d\'un projet de Grist est retrouvé tout de suite, sans « À confirmer », sans alerte de nom (titre complet très différent) ; avec deux projets aux titres proches, la question est posée avec un bouton par projet', function () {

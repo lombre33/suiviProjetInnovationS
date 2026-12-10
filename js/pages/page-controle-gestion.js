@@ -404,7 +404,7 @@
     // Nom ou montant différent (jamais un ✓ « conforme » : Antoine, 07/12/2026) : une seule pastille, le détail dit lequel.
     // Un nom que l'import a coupé (08/12/2026) : pas un écart, une information grise ; le bouton « Rétablir » est dans le bandeau du détail.
     if (node.nameCut && !node.nameGap) badges.push(`<span class="cg-pill is-d" title="${esc(`L'acronyme de Grist « ${node.nameCut.g} » est le début de celui d'UB Invest : l'import l'avait coupé. « Prendre UB Invest : nom complet » dans le détail du projet.`)}">Acronyme coupé</span>`);
-    if (node.titleGap && !(node.titleGap.shorter && node.nameGap)) badges.push(`<span class="cg-pill is-w" title="${esc(`Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest. Le dossier reste à régler tant que le nom d'UB Invest ne correspond ni à l'acronyme ni au titre.`)}">Titre différent</span>`);
+    if (node.titleGap) badges.push(`<span class="cg-pill is-w" title="${esc(`Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest. Le dossier reste à régler tant que le nom d'UB Invest ne correspond ni à l'acronyme ni au titre.`)}">Titre différent</span>`);
     if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Acronyme et montant' : (node.nameGap ? (node.nameGap.identical.length ? 'Acronyme identique' : 'Acronyme différent') : 'Montant différent')}</span>`);
     const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
@@ -501,7 +501,7 @@
   //   same : le plan n'écrit rien (valeur déjà identique, colonne non écrivable) → « Annuler ce choix » · bare : dossier sans N° OPE, que l'import ne traite pas → « Ouvrir la fiche ».
   const BLOCKED = {
     // Le nom d'UB Invest plus court que le titre de Grist : la ligne « Titre complet » se tait (UB Invest n'a pas de titre complet), c'est la ligne « Acronyme différent » qui règle le dossier : la raison le dit avec ces mots.
-    todo: node => ({ why: node.titleGap && node.titleGap.shorter && node.nameGap ? 'Le nom d\'UB Invest n\'est pas l\'acronyme de Grist : règle la ligne « Acronyme différent »' : (node.imp.causes && node.imp.causes[0]) || 'Une autre case du dossier reste à trancher', label: 'Régler ce dossier', title: blockedWhy(node) }),
+    todo: node => ({ why: node.titleCovered ? 'Le nom d\'UB Invest n\'est pas l\'acronyme de Grist : règle la ligne « Acronyme différent »' : (node.imp.causes && node.imp.causes[0]) || 'Une autre case du dossier reste à trancher', label: 'Régler ce dossier', title: blockedWhy(node) }),
     later: node => ({ why: 'Dossier mis de côté (⏱ Plus tard)', label: 'Reprendre ce dossier', title: blockedWhy(node) }),
     skip: node => ({ why: 'Dossier écarté de l\'import', label: 'Remettre dans l\'import', title: blockedWhy(node) }),
     same: node => ({ why: node.imp.noOp ? `Rien ne s'écrit : ${node.imp.noOp}` : 'Rien ne s\'écrit : Grist a déjà cette valeur', label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon (Ctrl+Z dans l\'import fait la même chose).' }),
@@ -544,7 +544,7 @@
     if (node.nameGap) why.push({ tone: 'warn', gap: 'nom', html: node.nameGap.identical.length
       ? `<b>Acronyme identique, à distinguer</b> : « ${esc(node.nameGap.g)} » est aussi l'acronyme de ${node.nameGap.identical.length} autre${node.nameGap.identical.length > 1 ? 's' : ''} projet${node.nameGap.identical.length > 1 ? 's' : ''} de Grist ; UB Invest dit « ${esc(node.nameGap.e)} ».`
       : `<b>Acronyme différent</b> : « ${esc(node.nameGap.g)} » dans Grist, « ${esc(node.nameGap.e)} » dans UB Invest.` });
-    if (node.titleGap && !(node.titleGap.shorter && node.nameGap)) why.push({ tone: 'warn', gap: 'titre', html: `<b>Titre complet différent</b> : « ${esc(node.titleGap.g)} » dans Grist, « ${esc(node.titleGap.e)} » dans UB Invest.` });
+    if (node.titleGap) why.push({ tone: 'warn', gap: 'titre', html: `<b>Titre complet différent</b> : « ${esc(node.titleGap.g)} » dans Grist, « ${esc(node.titleGap.e)} » dans UB Invest.` });
     node.amountGaps.forEach(item => why.push({ tone: 'warn', gap: 'montant', code: item.code, html: `<b>${codeRef(node, item.code)}</b> : ${esc(gapWords(item))}${item.byPart ? ` (OPE partagée ×${item.sharedN} : chaque côté compte la part de ce projet)` : ''}.` }));
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${withProjectRefs(ope.detail, ope.grist ? ope.grist.holderRefs : [])}` });
@@ -699,14 +699,14 @@
     return `<table class="cg-split">${head}${body}</table>${tree.length ? '' : '<div class="cg-empty">Aucun projet pour ce filtre.</div>'}`;
   }
   // Les dossiers de l'export que la vue ne montre pas, chacun avec sa raison et un bouton qui règle (Antoine, 08/12/2026 : « dans UB Invest j'ai 4 projets, la vue en montre 3, sans aucun message »).
-  const HID_WHY = { financeur: 'Masqué par le filtre Financeur', lot: 'Envoi mis de côté', retire: 'Retiré de la file d\'attente de l\'import', 'meme-nom': 'Même nom qu\'un dossier d\'un autre programme', inconnu: 'Raison inconnue' };
+  const HID_WHY = { lot: 'Envoi mis de côté', retire: 'Retiré de la file d\'attente de l\'import', 'meme-nom': 'Même nom qu\'un dossier d\'un autre programme', inconnu: 'Raison inconnue' };
   function sHiddenHtml(model) {
     const list = model.excluded || [];
     if (!list.length) return '';
     const rows = list.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${esc(item.name)}</b></td><td>${esc(item.detail ? item.detail.charAt(0).toUpperCase() + item.detail.slice(1) : HID_WHY[item.why])}</td>`
-      + `<td class="is-r">${item.why === 'financeur' ? '<button type="button" class="cg-act is-main" data-cg-hidfin>Les deux financeurs</button>' : (item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>')}</td></tr>`).join('');
+      + `<td class="is-r">${item.why === 'meme-nom' ? `<button type="button" class="cg-act is-main" data-cg-simport="${esc(item.key)}">Ouvrir dans l'import</button>` : '<button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import</button>'}</td></tr>`).join('');
     return `<section aria-labelledby="cg-h-hid"><h3 class="cg-h" id="cg-h-hid">Dans UB Invest, non affichés<span>(${plural(list.length, 'dossier', 'dossiers')} : le total d'UB Invest est ${model.counts.projects.exportTotal})</span></h3>`
-      + `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Titre complet</th><th>Pourquoi</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+      + `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th>Nom dans UB Invest</th><th>Pourquoi</th><th></th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }
   const normName = value => String(value == null ? '' : value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const hiddenOf = (model, programme) => (model.excluded || []).filter(item => normName(item.programme) === normName(programme)).length;
@@ -793,7 +793,7 @@
     if (act.local) { await applyLocal(act, node); return; }
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.linkProjectNow === 'function' && typeof page.unlinkProjectNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
@@ -830,7 +830,7 @@
       shown = await mountImport();
     }
     if (!shown) { await page.openOnDossier([node.key], { label: node.name, back: () => open(), backLabel: 'Contrôle de gestion' }); }
-    return page.openWriteConfirm();
+    return page.openWriteConfirm({ scope: [node.key] }); // « Écrire maintenant » d'un dossier n'écrit que ce dossier (jamais les choix posés plus tôt sur d'autres)
   }
   // Le geste du bouton orange d'un correctif qui ne s'écrit pas (voir BLOCKED) : il règle ce qui bloque, puis, si le dossier est enfin écrivable, ouvre la fenêtre « Écrire » ; sinon la ligne d'import
   // du dossier s'ouvre sur ce qui reste. Rien n'est écrit dans Grist ici : ce ne sont que des choix du brouillon (annulables, Ctrl+Z).
@@ -914,6 +914,8 @@
   const NOW_KINDS = {
     keep: { busy: 'Enregistrement…', done: 'Retenu ✓', run: (act, page) => (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) },
     create: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProgrammeNow(act.exportName) },
+    link: { busy: 'Enregistrement…', done: 'Relié ✓', run: (act, page) => page.linkProjectNow(act.projectId, act.exportName) },
+    unlink: { busy: 'Retrait…', done: 'Détaché ✓', run: (act, page) => page.unlinkProjectNow(act.projectId, act.exportName) },
     project: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProjectNow(act.prefill) },
     field: { busy: 'Écriture…', done: 'Écrit ✓', run: (act, page) => page.setProjectFieldsNow(act.write) },
     bailleur: { busy: 'Retrait…', done: 'Retiré ✓', run: (act, page) => page.removeBailleurNow(act.ligneId, act.removeIds) },
@@ -1064,7 +1066,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-spg],[data-cg-spall],[data-cg-hidfin],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1079,7 +1081,6 @@
     else if (target.hasAttribute('data-cg-years')) toggleYears(target);
     else if (target.hasAttribute('data-cg-mimport')) openUnitInImport(target);
     else if (target.hasAttribute('data-cg-sreset')) { state.sFilter.clear(); state.sSearch = ''; render(); }
-    else if (target.hasAttribute('data-cg-hidfin')) { if (global.SubNav) global.SubNav.setFinanceur('both'); else if (global.DashboardPage) global.DashboardPage.setBailleurs('both'); } // « Afficher les deux » : le filtre Financeur ne masque plus rien
     else if (target.hasAttribute('data-cg-hidimp')) { if (global.DashboardPage && global.DashboardPage.openImportOn) global.DashboardPage.openImportOn([]); } // les envois mis de côté et la file d'attente se règlent dans l'import
     else if (target.hasAttribute('data-cg-hidgo')) { const section = $('cg-h-hid'); if (section && section.scrollIntoView) section.scrollIntoView({ block: 'start' }); }
     else if (target.hasAttribute('data-cg-simport')) openInImport(target.getAttribute('data-cg-simport'));
