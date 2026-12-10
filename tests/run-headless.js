@@ -83,7 +83,7 @@ async function main() {
 
       const only = (process.argv.find(a => a.startsWith('--only=')) || '').slice('--only='.length);
       await page.goto(`${baseUrl}/tests/index.html${only ? '?only=' + encodeURIComponent(only) : ''}`, { waitUntil: 'load' });
-      await page.waitForSelector('#test-summary', { timeout: 180000 }); // la suite grossit : 60 s sont devenues justes (≈ 75 s en local)
+      await page.waitForSelector('#test-summary', { timeout: 420000 }); // la suite grossit : 60 s, puis 180 s sont devenues justes (≈ 3 min en local le 10/12 : deux passages sur trois ont fini à 180,0 s, sans test rouge)
 
       const summary = await page.$eval('#test-summary', el => ({
         passed: Number(el.dataset.passed),

@@ -54,19 +54,19 @@ button,input,select,textarea { font:inherit; }
 .subnav { display:flex; align-items:center; margin:0 -24px 12px; padding:4px 24px; background:var(--surface); border-bottom:1px solid var(--border); }
 .subnav[hidden] { display:none; }
 .subnav-tabs { display:flex; gap:2px; height:28px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
-.subnav-btn { appearance:none; border:0; background:transparent; height:24px; padding:0 12px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
+.subnav-btn { appearance:none; border:0; background:transparent; height:24px; padding:0 9px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .subnav-btn:hover { color:var(--text); }
 .subnav-btn.is-active { background:var(--surface); color:var(--accent); box-shadow:var(--shadow-card); }
 .subnav-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 /* Financeur (08/12/2026, Antoine : « UN filtre par financeur, dans le sous-header, sur toutes les vues Finance ») : InnovationS / Idex / Les deux, le même choix que DashboardPage.bailleurMode(), à droite de la bande (aucune ligne de plus). */
 .subnav-fin { display:flex; align-items:center; gap:2px; height:28px; margin-left:auto; padding:2px; border-radius:999px; background:var(--surface-sunken); flex:none; }
-.subnav-fin-lbl { font-size:12px; font-weight:700; color:var(--text-muted); padding:0 4px 0 10px; }
-.subnav-fin .subnav-btn { padding:0 10px; }
+.subnav-fin-lbl { font-size:12px; font-weight:700; color:var(--text-muted); padding:0 2px 0 6px; }
+.subnav-fin .subnav-btn { padding:0 8px; }
 .subnav-fin .subnav-btn.is-active { background:var(--accent); color:#fff; box-shadow:none; }
 /* Montants négatifs (08/12/2026) : une puce à droite du financeur (gris = écartés par défaut, bleu = réglage modifié) et son panneau. Une classe `neg-` n'existe nulle part ailleurs. */
-.subnav-neg { display:flex; align-items:center; flex:none; margin-left:8px; }
+.subnav-neg { display:flex; align-items:center; flex:none; margin-left:6px; }
 .subnav-neg-inline { margin-left:0; display:inline-flex; vertical-align:middle; }
-.neg-chip { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
+.neg-chip { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
 .neg-chip:hover { background:var(--surface-sunken); color:var(--text); }
 .neg-chip.is-set { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
 .neg-chip:focus-visible, .neg-more:focus-visible, .neg-ref:focus-visible, .neg-x:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }

@@ -158,6 +158,34 @@
       } finally { restore(); }
     });
 
+    // CI rouge du 08/12 au 10/12 (parcours, 14 « coupe ») : la puce « 1 négatif écarté −1 000 € » finissait à 1 110 px dans une fenêtre de 1 100 px. En local elle finissait à 1 094 px,
+    // déjà DANS la marge de 24 px de la page : la bande n'avait aucune marge, et la CI (texte un peu plus large, hinting) la faisait déborder. On exige donc de la PLACE, pas « ça tient tout juste ».
+    it('largeur : à 1 100 px la puce « négatifs écartés » (jusqu\'à 12 négatifs, −12 345 €) reste dans la marge de la page ET la bande garde ≥ 40 px libres entre les entrées et le Financeur (la CI rend le texte plus large)', async function () {
+      const restore = snapshot();
+      const slot = () => bar().querySelector('.subnav-neg');
+      const before = slot().innerHTML;
+      try {
+        await visibly(() => {
+          byId('app-dom').style.width = '1052px';
+          showOnly('view-dashboard');
+          const reports = [
+            { count: 1, mode: 'ecartes', total: -1000 },
+            { count: 12, mode: 'ecartes', total: -12345 },
+            { count: 12, mode: 'a-part', total: -12345 }
+          ];
+          reports.forEach(report => {
+            slot().innerHTML = window.NegativePanel.puceHtml(report);
+            const box = bar().getBoundingClientRect(), chip = bar().querySelector('.neg-chip').getBoundingClientRect();
+            const tabsRight = bar().querySelector('.subnav-tabs').getBoundingClientRect().right, finLeft = bar().querySelector('.subnav-fin').getBoundingClientRect().left;
+            const text = bar().querySelector('.neg-chip').textContent.trim();
+            assertTrue(chip.right <= box.right - 24 + 0.5, '« ' + text + ' » finit à ' + Math.round(chip.right) + ' px, dans la marge de la page (limite ' + (Math.round(box.right) - 24) + ' px)');
+            assertTrue(finLeft - tabsRight >= 40, '« ' + text + ' » : seulement ' + Math.round(finLeft - tabsRight) + ' px libres entre les entrées et le Financeur (il en faut 40)');
+            assertEqual(Math.round(bar().getBoundingClientRect().height) <= 40, true, 'une seule ligne');
+          });
+        }, ['../style.css', '../css/fonts.css']);
+      } finally { slot().innerHTML = before; restore(); }
+    });
+
     it('« Import UB Invest » ouvre la page d\'import et « Contrôle de gestion » le contrôle (comme Alt+Maj+I et Alt+Maj+G) ; sur la page déjà affichée, un clic ne relance rien', async function () {
       const restore = snapshot();
       try {
