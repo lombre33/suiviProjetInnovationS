@@ -47,7 +47,7 @@
         ['Prendre l\'import : Farm Lab', 'button'], ['Prendre l\'export : Farm Lab', 'button'], ['Dans l\'export UB Invest : Farm Lab', 'any']
       ];
       bad.forEach(([text, kind]) => assertTrue(LB().lint(text, kind).length > 0, `« ${text} » doit être repéré`));
-      const good = [LB().keepGrist('A'), LB().takeUb('B'), LB().verbs.create('C'), LB().verbs.confirm('D'), LB().verbs.pick('E'), LB().verbs.apply('F'), LB().differs('Titre complet', 'a', 'b'), 'Relier OPE-X à ce projet'];
+      const good = [LB().keepGrist('A'), LB().takeUb('B'), LB().verbs.create('C'), LB().verbs.confirm('D'), LB().verbs.same('D'), LB().verbs.pick('E'), LB().verbs.apply('F'), LB().differs('Titre complet', 'a', 'b'), 'Relier OPE-X à ce projet'];
       good.forEach(text => assertDeepEqual(LB().lint(text, 'button'), [], `« ${text} » est un libellé clair`));
     });
   });
