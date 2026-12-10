@@ -1287,5 +1287,66 @@
       assertTrue(!!row.nextElementSibling.querySelector('.cg-ref[data-cg-ope-open]'), 'l\'OPE citée est cliquable');
       unloadPage();
     });
+
+    // « Plus globalement, si un projet a une OPE 2 ou plus sans OPE 1, c'est un bug qui aurait déjà dû être identifié » (Antoine, 10/12/2026) : le contrôle de l'import (ImportRangs) ne voyait pas un OPE 1 qui porte
+    // seulement le budget saisi (il ne cherchait que les rangs ENTIÈREMENT vides) : le projet « 24h de l'innovation » passait au travers. Il est maintenant dit dans le contrôle de gestion, avec son bouton.
+    const holeOf = project => { // indépendant du widget : une ligne rangée à un rang dont le rang d'avant n'a aucune ligne
+      const has = rank => { const value = project[rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE']; return Array.isArray(value) && value.length > 1; };
+      return [2, 3, 4].some(rank => has(rank) && !has(rank - 1)) || (![1, 2, 3, 4].some(has) ? false : !has(1));
+    };
+    const reported = () => { // ce que l'écran dit : les projets du bandeau (à remettre en ordre) et ceux « à ranger à la main »
+      const bar = byId('cg-rgbar'), ids = new Set(), stuck = new Set();
+      Array.from(bar.querySelectorAll('[data-cg-rangs]')).forEach(button => button.getAttribute('data-cg-rangs').split(',').forEach(id => ids.add(Number(id))));
+      Array.from(bar.querySelectorAll('.cg-act[data-cg-project]')).forEach(button => stuck.add(Number(button.getAttribute('data-cg-project'))));
+      return { fix: ids, stuck };
+    };
+    const HOLES = () => SHAPES_PROJETS().concat([
+      proj(8, 'BUDGET-RANG1', { Ligne_OPE_2: ['L', 6], c2026_M10_Fonctionnement: 15000 }),
+      proj(9, 'DEUX-BUDGETS', { Ligne_OPE_2: ['L', 7], c2026_M10_Fonctionnement: 5000, c2026_M10_Fonctionnement_2: 9000 })
+    ]);
+    const HOLES_LIGNES = () => SHAPES_LIGNES().concat([
+      ope(6, 'OPE-2026-0673', { Montant_attribue: 15000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 1000, Disponible_CP: 1000 }),
+      ope(7, 'OPE-2026-0674', { Montant_attribue: 9000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 1000, Disponible_CP: 1000 })
+    ]);
+
+    it('tout projet qui range une OPE en OPE 2 ou plus sans OPE 1 est dit dans Montants (budget saisi en OPE 1 compris), avec son bouton ; un projet en ordre n\'y est jamais', async function () {
+      const projets = HOLES();
+      await loadPage({ Projets: projets, Lignes_OPE: HOLES_LIGNES() });
+      const expected = projets.filter(holeOf).map(project => project.id).sort((a, b) => a - b);
+      assertDeepEqual(expected, [2, 3, 8, 9], 'garde-fou : les projets mal rangés du jeu (rang 2 seul, OPE 1 et 3 sans la 2, budget en OPE 1 + ligne en OPE 2, deux budgets)');
+      const said = reported(), all = Array.from(new Set([...said.fix, ...said.stuck])).sort((a, b) => a - b);
+      assertDeepEqual(all, expected, 'le bandeau dit exactement les projets mal rangés, ni plus ni moins');
+      assertDeepEqual(Array.from(said.fix).sort((a, b) => a - b), [2, 3, 8], 'trois se remettent en ordre d\'un clic');
+      assertDeepEqual(Array.from(said.stuck), [9], 'celui dont l\'OPE 1 et l\'OPE 2 ont chacune saisi un budget est dit à part, avec sa raison');
+      const barText = norm(byId('cg-rgbar').textContent);
+      assertTrue(/3 projets/.test(barText) && /Remettre en ordre \(3\)/.test(barText), 'le bandeau compte et nomme le geste : ' + barText);
+      assertTrue(/DEUX-BUDGETS/.test(barText) && /chacune saisi une valeur différente/.test(barText) && /c2026 M10 Fonctionnement/.test(barText), 'le projet bloqué dit pourquoi : ' + barText);
+      // Zéro impasse : chaque projet dit a un bouton ; le bloqué ouvre sa fiche (le widget ne peut pas choisir quel budget garder).
+      assertTrue(!!byId('cg-rgbar').querySelector('.cg-act[data-cg-project="9"]'), 'le projet à ranger à la main a son bouton');
+      unloadPage();
+    });
+
+    it('un projet dont les rangs sont en ordre n\'allume aucun bandeau', async function () {
+      await loadPage({ Projets: SHAPES_PROJETS().filter(project => !holeOf(project)), Lignes_OPE: SHAPES_LIGNES() });
+      assertTrue(byId('cg-rgbar').hidden && !byId('cg-rgbar').children.length, 'aucun bandeau : ' + byId('cg-rgbar').outerHTML.slice(0, 200));
+      unloadPage();
+    });
+
+    it('sur la ligne « sans OPE » du projet comme sur sa ligne OPE « Budget ≠ UB Invest », le détail propose « Remettre en ordre » (la cause et son geste au même endroit)', async function () {
+      await loadPage({ Projets: HOLES(), Lignes_OPE: HOLES_LIGNES() });
+      const units = CG().state.model.units.filter(unit => unit.projects.some(project => project.acronyme === 'BUDGET-RANG1'));
+      assertEqual(units.length, 2, 'garde-fou : deux lignes (budget d\'un côté, ligne OPE de l\'autre)');
+      units.forEach(unit => {
+        const row = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(item => item.getAttribute('data-cg-row') === unit.id);
+        click(row);
+        const button = row.nextElementSibling.querySelector('[data-cg-rangs="8"]');
+        assertTrue(!!button, `${unit.noLine ? 'ligne « sans OPE »' : 'ligne OPE'} : bouton « Remettre en ordre » : ` + norm(row.nextElementSibling.textContent).slice(0, 300));
+        assertEqual(norm(button.textContent), 'Remettre en ordre');
+      });
+      // Un projet en ordre n'a pas ce bouton dans son détail.
+      const other = CG().state.model.units.find(unit => unit.projects.some(project => project.acronyme === 'PARTAGE-A'));
+      if (other) { const row = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(item => item.getAttribute('data-cg-row') === other.id); click(row); assertFalse(!!row.nextElementSibling.querySelector('[data-cg-rangs]'), 'un projet en ordre n\'a pas le bouton'); }
+      unloadPage();
+    });
   });
 })();

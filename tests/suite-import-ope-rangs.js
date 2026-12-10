@@ -270,6 +270,63 @@
       assertFalse('Commentaire_ligne_OPE_2' in op.fields, 'le commentaire reste où il est');
     });
 
+    // Antoine, 10/12/2026 (« 24h de l'innovation mars 2027 » : budget en OPE 1, ligne OPE-2026-0673 en OPE 2 ; « un projet qui a une OPE 2 sans OPE 1, c'est un bug qui aurait dû être identifié ») :
+    // un rang SANS LIGNE qui porte le budget saisi n'était pas « vide », donc jamais repéré comme un trou.
+    it('OPE 1 sans ligne mais avec son budget, ligne en OPE 2 : repéré comme trou ; la ligne monte en OPE 1, le budget y reste, ce que l\'OPE 2 portait de plus la suit', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 3], c2026_M10_Fonctionnement: 15000, c2026_M10_Fonctionnement_2: 0, Bailleur: 'InnovationS', Bailleur_2: 'Idex', Commentaire_ligne_OPE: '', Commentaire_ligne_OPE_2: 'à suivre' })];
+      const ctx = mk(projets, LIGNES);
+      const found = R().analyse(ctx);
+      assertEqual(found.count, 1, 'le projet est listé');
+      assertDeepEqual(found.projects[0].kinds, ['hole']);
+      assertIncludes(found.projects[0].notes[0].text, 'son budget y est saisi');
+      const op = R().plan(ctx, [10]).phase2[0];
+      assertDeepEqual(op.fields.Ligne_OPE, ['L', 3]); assertDeepEqual(op.fields.Ligne_OPE_2, ['L']);
+      assertFalse('c2026_M10_Fonctionnement' in op.fields, 'le budget de l\'OPE 1 n\'est pas touché');
+      assertEqual(op.fields.Bailleur, 'Idex', 'le bailleur par défaut de l\'OPE 1 cède la place à celui de l\'OPE 2'); assertEqual(op.fields.Bailleur_2, 'InnovationS');
+      assertEqual(op.fields.Commentaire_ligne_OPE, 'à suivre'); assertEqual(op.fields.Commentaire_ligne_OPE_2, '');
+      assertDeepEqual(op.before.Ligne_OPE, ['L'], 'valeurs d\'avant gardées : annulable'); assertDeepEqual(op.before.Ligne_OPE_2, ['L', 3]);
+      const after = mk([Object.assign({}, projets[0], op.fields)], LIGNES);
+      assertEqual(R().analyse(after).count, 0, 'une fois rangé, plus rien à ranger');
+    });
+
+    it('OPE 1 sans ligne et OPE 2 qui ont chacune saisi un budget différent : le projet est listé avec la raison, rien ne s\'écrit (jamais deux budgets fusionnés au hasard)', function () {
+      const projets = [baseProject({ Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 3], c2026_M10_Fonctionnement: 15000, c2026_M10_Fonctionnement_2: 9000 })];
+      const ctx = mk(projets, LIGNES);
+      const found = R().analyse(ctx);
+      assertEqual(found.count, 1, 'listé : un trou ne se tait jamais');
+      assertTrue(!!found.projects[0].blocked && /c2026 M10 Fonctionnement/.test(found.projects[0].blocked), 'la raison est dite : ' + found.projects[0].blocked);
+      assertEqual(R().plan(ctx, null).actionCount, 0, 'rien n\'est écrit');
+    });
+
+    // Règle générale (Antoine, 10/12/2026) : quels que soient les rangs où un projet range ses lignes, et où il saisit son budget, tout trou est repéré et la remise en ordre le comble sans perdre ni déplacer un budget.
+    it('balayage : pour chaque façon de ranger une ligne (rangs 1 à 3) et de saisir un budget (rangs 1 à 3), tout rang sans ligne sous une ligne est repéré ; la remise en ordre ne laisse plus de trou, garde chaque budget où il est saisi et ne perd aucune ligne', function () {
+      const LIG = [ligneOf(1, 'OPE-A'), ligneOf(2, 'OPE-B'), ligneOf(3, 'OPE-C')];   // une OPE par rang : jamais deux fois la même (ce serait un doublon, autre contrôle)
+      const rankSets = [[1], [2], [3], [1, 2], [1, 3], [2, 3], [1, 2, 3]], budgetSets = [[1], [2], [3], [1, 2], [2, 3], []];
+      let checked = 0;
+      rankSets.forEach(lines => budgetSets.forEach(budgets => {
+        const ids = [1, 2, 3];
+        const extra = {};   // un vrai document a les quatre rangs de colonnes, même vides
+        [1, 2, 3, 4].forEach(rank => { extra[rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE'] = null; extra['c2026_M10_Fonctionnement' + (rank > 1 ? '_' + rank : '')] = null; });
+        lines.forEach((rank, index) => { extra[rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE'] = ['L', ids[index]]; });
+        budgets.forEach(rank => { extra['c2026_M10_Fonctionnement' + (rank > 1 ? '_' + rank : '')] = 1000 * rank; });
+        const projets = [baseProject(extra)], ctx = mk(projets, LIG);
+        const hole = lines.some(rank => rank > 1 && !lines.includes(rank - 1)) || Math.min(...lines) > 1;
+        const found = R().analyse(ctx), label = `lignes ${JSON.stringify(lines)}, budgets ${JSON.stringify(budgets)}`;
+        assertEqual(found.count > 0, hole, `${label} : trou ${hole ? 'repéré' : 'absent'}`);
+        checked += 1;
+        if (!hole) return;
+        const op = R().plan(ctx, [10]).phase2[0];
+        if (!op) { assertTrue(!!found.projects[0].blocked, `${label} : sans écriture, la raison est dite`); return; }
+        const fixed = Object.assign({}, projets[0], op.fields);
+        assertEqual(R().analyse(mk([fixed], LIG)).count, 0, `${label} : plus aucun trou après la remise en ordre`);
+        const keysOf = project => [1, 2, 3, 4].flatMap(rank => (Array.isArray(project[rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE']) ? project[rank > 1 ? 'Ligne_OPE_' + rank : 'Ligne_OPE'].slice(1) : []));
+        assertDeepEqual(keysOf(fixed).sort(), keysOf(projets[0]).sort(), `${label} : aucune ligne perdue`);
+        const total = project => [1, 2, 3, 4].reduce((sum, rank) => sum + (Number(project['c2026_M10_Fonctionnement' + (rank > 1 ? '_' + rank : '')]) || 0), 0);
+        assertEqual(total(fixed), total(projets[0]), `${label} : aucun budget perdu ni ajouté`);
+      }));
+      assertEqual(checked, rankSets.length * budgetSets.length);
+    });
+
     it('une ligne OPE sans N° OPE n\'est jamais prise pour un doublon', function () {
       const lignes = [ligneOf(1, ''), ligneOf(2, '')];
       const ctx = mk([baseProject({ Ligne_OPE: ['L', 1], Ligne_OPE_2: ['L', 2] })], lignes);
@@ -320,6 +377,25 @@
       assertEqual(rows[1].querySelector('button[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
       assertTrue(!!rows[0].querySelector('[data-ih-open-project="10"]'), 'le projet ouvre sa fiche');
       assertTrue(!!rows[0].querySelector('[data-ih-open-ope="2"]'), 'l\'OPE ouvre sa ligne');
+    });
+
+    // Antoine, 10/12/2026 (« 24h de l'innovation mars 2027 ») : l'OPE 1 qui ne porte que le budget saisi était prise pour un rang « rempli » : le trou n'était jamais listé.
+    it('un OPE 1 sans ligne qui porte son budget, sous une ligne rangée en OPE 2, est listé et se remet en OPE 1 ; deux budgets différents : « Ouvrir la fiche », jamais un bouton qui n\'écrit rien', async function () {
+      await setup([
+        baseProject({ id: 20, Acronyme: 'BUDGET1', Projet: 'Projet Budget 1', Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 3], c2026_M10_Fonctionnement: 15000, c2026_M10_Fonctionnement_2: null }),
+        baseProject({ id: 21, Acronyme: 'DEUXB', Projet: 'Projet Deux budgets', Ligne_OPE: ['L'], Ligne_OPE_2: ['L', 4], c2026_M10_Fonctionnement: 5000, c2026_M10_Fonctionnement_2: 9000 })
+      ]);
+      assertIncludes(drawer().querySelector('summary').textContent, '2 projets');
+      const rows = drawer().querySelectorAll('tbody tr');
+      assertEqual(rows.length, 2);
+      assertEqual(rows[0].querySelector('button[data-ih-rangs]').textContent.trim(), 'Remettre en OPE 1');
+      assertFalse(!!rows[1].querySelector('button[data-ih-rangs]'), 'le projet aux deux budgets n\'a pas de bouton qui n\'écrit rien');
+      assertEqual(rows[1].querySelector('button.btn[data-ih-open-project="21"]').textContent.trim(), 'Ouvrir la fiche', 'zéro impasse : sa fiche s\'ouvre');
+      assertIncludes(rows[1].textContent, 'c2026 M10 Fonctionnement', 'la raison est dite');
+      click(drawer().querySelector('[data-ih-rangs-all]'));
+      await waitFor(async () => (await projet(20)).Ligne_OPE.length === 2, 'le projet 20 est rangé', 6000);
+      assertDeepEqual((await projet(21)).Ligne_OPE_2, ['L', 4], 'le projet aux deux budgets n\'est pas touché');
+      assertEqual((await projet(20)).c2026_M10_Fonctionnement, 15000, 'le budget reste en OPE 1');
     });
 
     // Le ✕ d'un volet FERMÉ (pastilles « Formulaire » / « Correspondances », sans puce) sortait de la fenêtre à 1100 px dès qu'une puce de plus s'ajoutait à la bande : le parcours
