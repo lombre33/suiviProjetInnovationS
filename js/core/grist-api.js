@@ -193,6 +193,8 @@
         if (!window.grist) throw new Error(`Grist API non disponible après ${timeoutMs} ms : le widget n'est pas ouvert dans Grist (ou le script grist-plugin-api.js est bloqué par le réseau ou le navigateur)`);
         await (global.PerfTrace ? global.PerfTrace.track('grist.ready (accès au document)', () => window.grist.ready({ requiredAccess: 'full' })) : window.grist.ready({ requiredAccess: 'full' }));
         gristInstance = window.grist;
+        // Le référentiel UB Invest (Import_Financements) n'est jamais réécrit : refus centralisé, au plus près de Grist, donc valable pour toutes les pages, l'annulation et les widgets imbriqués (js/core/source-guard.js).
+        if (global.SourceGuard) global.SourceGuard.install(gristInstance.docApi);
         // Annuler / rétablir (js/core/undo.js) : branché AVANT l'instrumentation d'accès, donc au plus près de Grist ; les refus d'écriture restent annotés par celle-ci.
         if (global.CoreUndo) global.CoreUndo.install(gristInstance.docApi);
         // Chaque lecture / écriture ratée est enregistrée avec son contexte (table, ligne, colonnes) pour expliquer le refus en clair.

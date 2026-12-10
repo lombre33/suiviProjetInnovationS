@@ -833,13 +833,13 @@
     const all = Array.isArray(rows) ? rows : [];
     if (!all.length || !K || !IH) return null;
     const removedField = K.REMOVED_FIELD, status = new Map((Array.isArray(lots) ? lots : []).map(row => [text(row.Lot), row.Statut]));
-    const active = K.activeRows(all, lots || []), kept = new Set(active), groups = K.lotGroups(all);
+    const active = K.activeRows(all, lots || []), kept = new Set(active), groups = K.lotGroups(all), newest = K.currentLot(all, lots || []);
     const skipped = [];
     const add = (why, label, n) => { if (n > 0) skipped.push({ why, label, n }); };
     add('retire', 'retirées de la file d\'attente de l\'import', all.filter(row => text(row[removedField])).length);
     const byReason = new Map();
     all.filter(row => !text(row[removedField]) && !kept.has(row)).forEach(row => {
-      const group = groups.get(text(row.Lot)), reason = group ? K.excludedReason(group, status.get(text(row.Lot))) : '';
+      const group = groups.get(text(row.Lot)), reason = group ? K.excludedReason(group, status.get(text(row.Lot)), newest) : (newest ? 'ancien : remplacé par le dernier envoi' : '');
       const word = (reason || 'mis de côté').split(/[\s:]/)[0];
       byReason.set(word, (byReason.get(word) || 0) + 1);
     });
