@@ -4,9 +4,9 @@
  * Demande d'Antoine (04/12/2026) : « une page dédiée, un vrai dashboard dédié au contrôle de gestion », puis (07-08/12/2026) « repartir des anomalies que l'on veut soulever,
  * on en fait une structure, et après on avance sur l'UI ». Une ligne par N° OPE (un N° OPE = une ligne de `Lignes_OPE`) ; la CHAÎNE DES CHIFFRES, de gauche à droite, avec ses mots à lui :
  *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO`, `Lignes_OPE.Montant_attribue`) → installé sur l'OPE (`inst`, le positionné AE d'UB Invest) → engagé (AE) → payé (CP).
- * Une anomalie est un MAILLON CASSÉ de cette chaîne (six, rangées en deux familles) :
+ * Une anomalie est un MAILLON CASSÉ de cette chaîne (sept, rangées en deux familles) :
  *   Budget : budget ≠ UB Invest · attribué non installé · projet sans OPE · OPE sans projet
- *   Consommation : AE > attribué · CP > AE
+ *   Consommation : AE > attribué · CP > AE · OPE sans engagement (AE = 0)
  * Mises de côté par Antoine (08/12/2026, calculées mais plus affichées) : les années qui ne font pas le total, le consommé qui diffère du détail des dépenses (`unit.aside`).
  * Le total de la table `Lignes_OPE` (`bar`) n'est plus affiché non plus ; « Comparer à UB Invest » (totaux saisis à la main) reste.
  *
@@ -30,7 +30,7 @@
   const sum = list => list.reduce((total, value) => total + value, 0);
   const near = (a, b) => Math.abs(a - b) <= TOLERANCE;
 
-  // Les six anomalies. `key` : identifiant stable (filtre, tests) ; `tone` : bad = un maillon manque, warn = un écart de montant ; `glyph` : le signe de la pastille ; `family` : le groupe du panneau « Anomalies ».
+  // Les sept anomalies (la septième, « OPE sans engagement », ajoutée le 10/12/2026 sur demande d'Antoine). `key` : identifiant stable (filtre, tests) ; `tone` : bad = un maillon manque, warn = un écart de montant ; `glyph` : le signe de la pastille ; `family` : le groupe du panneau « Anomalies ».
   // Les mots sont ceux d'Antoine (08/12/2026) : « Projets ≠ OPE », « Hors suivi », « Positionné », « dépasse l'attribué » ne lui parlaient pas.
   const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }];
   const CASES = [
@@ -39,7 +39,8 @@
     { key: 'sans-ope', family: 'budget', label: 'Projet sans OPE', glyph: '✕', tone: 'bad', help: 'Un projet a un budget saisi mais aucune ligne OPE n\'y est reliée : le montant n\'est comparable à rien.' },
     { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
     { key: 'ae', family: 'conso', label: 'AE > attribué', glyph: '>', tone: 'warn', help: 'L\'engagé (AE) dépasse le montant déclaré à UB Invest, y compris quand celui-ci est à 0.' },
-    { key: 'cp', family: 'conso', label: 'CP > AE', glyph: '>', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' }
+    { key: 'cp', family: 'conso', label: 'CP > AE', glyph: '>', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' },
+    { key: 'ae0', family: 'conso', label: 'OPE sans engagement (AE = 0)', glyph: '0', tone: 'warn', help: 'Un montant est attribué à cette OPE, mais rien n\'est engagé (AE = 0), alors que le dernier import UB Invest a bien écrit ses montants (positionné, payé).' }
   ];
   const CASE_BY_KEY = new Map(CASES.map(item => [item.key, item]));
   // Écarts mis de côté : toujours calculés (`unit.aside`), jamais affichés.
@@ -68,6 +69,9 @@
     if (hasLine && !hasProject) found.push('sans-projet');
     if (hasLine && unit.ae > unit.attO + TOLERANCE) found.push('ae');
     if (hasLine && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push('cp');
+    // Rien d'engagé alors qu'un montant est déclaré (Antoine, 10/12/2026) : seulement quand l'export a écrit des montants pour cette OPE (`hasConso` : un consommé, un payé ou un disponible > 0), jamais sur une ligne
+    // jamais importée dont l'engagé vaut 0 faute de donnée ; et seulement avec la colonne de l'engagé (`withAE`), sinon tout serait à 0.
+    if (hasLine && ctx.withAE && unit.hasConso && unit.attO > TOLERANCE && unit.ae <= TOLERANCE) found.push('ae0');
     return found;
   }
   // Ce qu'Antoine a mis de côté : les années qui ne font pas le total, le consommé qui diffère du détail des dépenses. `ctx` : { withAE, hasDetailTable }.

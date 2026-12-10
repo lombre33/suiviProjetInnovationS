@@ -741,7 +741,9 @@
       }
       return { status: 'conflict', rung: 3, projectId: null, candidates, pool: poolInfo, reason: `Plusieurs projets de Grist portent ce nom${poolNote}` };
     }
-    if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, projectId: scored[0].project.id, candidates, pool: poolInfo, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)${poolNote}` };
+    // `retained` : le nom de l'export EST le nom que Grist donne à ce projet (titre complet identique, acronyme identique, ou correspondance retenue dans Noms_UB_Invest) et aucun autre projet ne le porte (deux projets au même nom
+    // sont rendus plus haut) : le contrôle de gestion n'a plus rien à confirmer pour un dossier sans N° OPE. Un projet créé depuis le contrôle (même titre complet) est donc retrouvé tout de suite, sans reposer la question.
+    if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, retained: scored[0].why === 'nom UB Invest retenu' || scored[0].why === 'même acronyme' || scored[0].why === 'même titre complet', projectId: scored[0].project.id, candidates, pool: poolInfo, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)${poolNote}` };
     // 4. rien
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
   }
@@ -1000,7 +1002,11 @@
       return { err: 'Structure inconnue dans Grist', hint: near ? near.label : '' };
     };
     const cell = (kind, e, check, same, cellEdits) => (row.cells[kind] = evalCell({ id: key + '|' + kind, kind, g: g[kind], e, neu: isNewHere, edits: cellEdits || edits, check, same }));
-    cell('name', entry.name, null, sameText);
+    // « Titre complet différent » seulement si le nom de l'export ne correspond à RIEN de ce que Grist appelle ainsi le projet (Antoine, 10/12/2026, devant « Titre complet différent : « Assurance verte et réduction
+    // des pesticides… » dans Grist, « Assurance verte » dans UB Invest » : « c'est une alerte qui n'a pas de sens : si le nom UB Invest et l'acronyme de Grist correspondent, pas d'alerte sur le nom du tout »).
+    // UB Invest ne donne qu'UN nom par projet, sans dire si c'est un acronyme ou un titre : égal à l'acronyme de Grist (ou à celui qu'on vient de choisir), ou à un nom retenu (`Noms_UB_Invest`), c'est le même nom.
+    const ownNames = shownProject ? [normalize(shownProject.Acronyme)].concat(aliasFields(shownProject).aliasN, edits.has(key + '|acr') ? [normalize(edits.get(key + '|acr'))] : []).filter(Boolean) : [];
+    cell('name', entry.name, null, (a, b) => sameText(a, b) || (!edits.has(key + '|name') && ownNames.includes(normalize(b))));
     row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
     cell('acr', isNewHere ? defaultAcronyme(entry.name) : null, null, sameText);
     cell('prog', entry.programme ? canonProgramme(entry.programme) : null, programmeCheck);
@@ -1573,6 +1579,23 @@
     const out = {}, never = NEVER_WRITTEN[table] || [];
     Object.keys(fields).forEach(col => { if (!never.includes(col) && (isSlotColumn(table, col) || ctx.hasColumn(table, col)) && !ctx.isFormula(table, col)) out[col] = fields[col]; });
     return out;
+  }
+
+  // Créer un projet SEUL, sans la fenêtre de création (Contrôle de gestion, 10/12/2026, Antoine : « dans le cadre des imports, pas besoin de passer par la modale, l'outil fait les ajouts directement dans Grist, c'est
+  // tout l'intérêt de l'outil d'import ») : les mêmes champs que l'import donne à un projet qu'il crée (titre complet, acronyme, programme, aucune OPE, aucune notification), prêts à écrire en UNE opération annulable avec
+  // son lot. Les champs de la fenêtre projet (porteur, budget, date limite…) ne sont PAS exigés ici : le projet se complète ensuite dans sa fiche. Rend { op } ou { error } (la raison exacte, dite à l'écran).
+  const CREATED_FROM_CONTROL_NOTE = 'Créé depuis le contrôle de gestion (UB Invest) : à compléter (porteur, instance, budget…).';
+  function planCreateProject(ctx, spec) {
+    const title = text(spec && spec.titre);
+    if (!title) return { error: 'Aucun titre de projet à créer.' };
+    const same = (ctx.projects || []).find(item => item.nName === normalize(title));
+    if (same) return { error: `Le projet « ${same.label} » existe déjà dans Grist.`, existing: same };
+    const fields = writable(ctx, 'Projets', {
+      Projet: title, Acronyme: text(spec.acronyme) || defaultAcronyme(title), Programme: Number(spec.programmeId) || 0, Ligne_OPE: ['L'],
+      comentaire_general_Suivi_projet: CREATED_FROM_CONTROL_NOTE, remplissage_automatique_Notifications: 0
+    });
+    if (!('Projet' in fields)) return { error: 'la colonne « Titre complet » de Projets n\'est pas modifiable par le widget (formule ou absente)' };
+    return { op: { table: 'Projets', kind: 'add', tmp: 'projet:control:' + normalize(title), fields, label: `Projet « ${title} » créé depuis le contrôle de gestion` } };
   }
 
   // Montants à écrire sur une ligne OPE : seulement ce qui change par rapport à la ligne de Grist (`current`, null pour une ligne à créer). L'export
@@ -2285,7 +2308,7 @@
     defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    writable, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    writable, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);

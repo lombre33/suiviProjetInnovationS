@@ -124,6 +124,7 @@
       const why = unit.attO > 0 ? '' : (unit.exportAtt > 0 ? ` · ${strong(unit.exportAtt)} déclarés par UB Invest, ${orange('non écrits sur la ligne OPE')}` : ' (rien n\'est déclaré à UB Invest pour cette OPE)');
       return `Engagé ${strong(unit.ae)} · déclaré ${strong(unit.attO)} · dépasse de ${orange(esc(eur(unit.ae - unit.attO)))}${why}`;
     }
+    if (key === 'ae0') return `Déclaré ${strong(unit.attO)} · engagé ${orange('0 €')} · ${orange('rien n\'est engagé')} sur cette OPE${unit.dispoAE > C.TOLERANCE ? ` (${strong(unit.dispoAE)} disponibles)` : ''}`;
     return `Payé ${strong(unit.cp)} · engagé ${strong(unit.ae)} · ${orange(esc(signed(unit.cp - unit.ae)))}`;
   }
   const actBtn = (label, attrs, title) => `<button type="button" class="cg-act" ${attrs} title="${esc(title)}">${esc(label)}</button>`;
@@ -132,7 +133,7 @@
     const projects = unit.projects.slice(0, 3).map(project => actBtn(unit.projects.length > 1 ? project.label : 'Fiche projet', `data-cg-project="${esc(project.id)}"`, `Ouvrir la fiche de ${project.label}, onglet Budget`));
     const lines = unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds)'));
     const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
-    return ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp) })[key].join('');
+    return ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp) })[key].join('');
   }
   function yearsTable(unit) {
     const years = C.PROJECT_YEARS, all = L.OPE_YEARS;
@@ -403,7 +404,7 @@
     // Nom ou montant différent (jamais un ✓ « conforme » : Antoine, 07/12/2026) : une seule pastille, le détail dit lequel.
     // Un nom que l'import a coupé (08/12/2026) : pas un écart, une information grise ; le bouton « Rétablir » est dans le bandeau du détail.
     if (node.nameCut && !node.nameGap) badges.push(`<span class="cg-pill is-d" title="${esc(`L'acronyme de Grist « ${node.nameCut.g} » est le début de celui d'UB Invest : l'import l'avait coupé. « Prendre UB Invest : nom complet » dans le détail du projet.`)}">Acronyme coupé</span>`);
-    if (node.titleGap) badges.push(`<span class="cg-pill is-w" title="${esc(`Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest. Le dossier reste à régler tant que les deux diffèrent.`)}">Titre différent</span>`);
+    if (node.titleGap && !(node.titleGap.shorter && node.nameGap)) badges.push(`<span class="cg-pill is-w" title="${esc(`Titre complet : « ${node.titleGap.g} » dans Grist, « ${node.titleGap.e} » dans UB Invest. Le dossier reste à régler tant que le nom d'UB Invest ne correspond ni à l'acronyme ni au titre.`)}">Titre différent</span>`);
     if (node.nameGap || node.amountGaps.length) badges.push(`<span class="cg-pill is-w" title="${esc(valuesTitle(node))}">${node.nameGap && node.amountGaps.length ? 'Acronyme et montant' : (node.nameGap ? (node.nameGap.identical.length ? 'Acronyme identique' : 'Acronyme différent') : 'Montant différent')}</span>`);
     const missing = node.opes.filter(ope => ['absente', 'a-relier', 'autre'].includes(ope.state)).length + node.opes.reduce((sum, ope) => sum + ope.lines.filter(line => line.state === 'financeur').length, 0);
     const extra = node.extraOpes.length + node.opes.reduce((sum, ope) => sum + ope.extraFinanceurs.length, 0);
@@ -499,7 +500,8 @@
   //   todo : une autre case du dossier reste à trancher → « Régler ce dossier » (ouvre sa ligne d'import) · later : mis de côté (⏱) → « Reprendre ce dossier » · skip : écarté → « Remettre dans l'import »
   //   same : le plan n'écrit rien (valeur déjà identique, colonne non écrivable) → « Annuler ce choix » · bare : dossier sans N° OPE, que l'import ne traite pas → « Ouvrir la fiche ».
   const BLOCKED = {
-    todo: node => ({ why: (node.imp.causes && node.imp.causes[0]) || 'Une autre case du dossier reste à trancher', label: 'Régler ce dossier', title: blockedWhy(node) }),
+    // Le nom d'UB Invest plus court que le titre de Grist : la ligne « Titre complet » se tait (UB Invest n'a pas de titre complet), c'est la ligne « Acronyme différent » qui règle le dossier : la raison le dit avec ces mots.
+    todo: node => ({ why: node.titleGap && node.titleGap.shorter && node.nameGap ? 'Le nom d\'UB Invest n\'est pas l\'acronyme de Grist : règle la ligne « Acronyme différent »' : (node.imp.causes && node.imp.causes[0]) || 'Une autre case du dossier reste à trancher', label: 'Régler ce dossier', title: blockedWhy(node) }),
     later: node => ({ why: 'Dossier mis de côté (⏱ Plus tard)', label: 'Reprendre ce dossier', title: blockedWhy(node) }),
     skip: node => ({ why: 'Dossier écarté de l\'import', label: 'Remettre dans l\'import', title: blockedWhy(node) }),
     same: node => ({ why: node.imp.noOp ? `Rien ne s'écrit : ${node.imp.noOp}` : 'Rien ne s\'écrit : Grist a déjà cette valeur', label: 'Annuler ce choix', title: 'Retire le choix posé au brouillon (Ctrl+Z dans l\'import fait la même chose).' }),
@@ -527,7 +529,8 @@
     const acts = fix.acts.map((act, i) => `<button type="button" class="cg-act" data-cg-fix="${esc(node.key)}|${index}|${i}" data-cg-side="${esc(act.side || '')}" title="${esc(`${actTitle(act)} ${fix.how || ''}`.trim())}">${esc(act.label)}</button>`).join('');
     // Posé au brouillon : « Écrire maintenant » juste à côté (Antoine, 07/12/2026 : « me laisse pas dans une impasse ») ; il rouvre la fenêtre de confirmation de l'import.
     if (fix.done) return `<span class="cg-fdone">✓ ${esc(fix.done)}</span>${writeCta(node, undefined, fix)}`;
-    if (acts) return acts;
+    // Le seul cas où un bouton OUVRE une fiche au lieu d'écrire : le widget ne PEUT PAS écrire (colonne en formule, chiffre qui ne se découpe pas…) ; la raison est dite à côté du bouton, jamais en infobulle seule.
+    if (acts) return (fix.cannotWrite ? `<span class="cg-bwhy" role="status">${esc(fix.cannotWrite.charAt(0).toUpperCase() + fix.cannotWrite.slice(1))}</span>` : '') + acts;
     if (fix.tone === 'auto' && fix.btn) return autoButton(node, fix);
     return `<span class="cg-flabel${fix.tone === 'auto' ? ' is-auto' : ''}" title="${esc(fix.how || '')}">${esc(fix.label)}</span>`;
   }
@@ -540,7 +543,7 @@
     if (node.nameGap) why.push({ tone: 'warn', gap: 'nom', html: node.nameGap.identical.length
       ? `<b>Acronyme identique, à distinguer</b> : « ${esc(node.nameGap.g)} » est aussi l'acronyme de ${node.nameGap.identical.length} autre${node.nameGap.identical.length > 1 ? 's' : ''} projet${node.nameGap.identical.length > 1 ? 's' : ''} de Grist ; UB Invest dit « ${esc(node.nameGap.e)} ».`
       : `<b>Acronyme différent</b> : « ${esc(node.nameGap.g)} » dans Grist, « ${esc(node.nameGap.e)} » dans UB Invest.` });
-    if (node.titleGap) why.push({ tone: 'warn', gap: 'titre', html: `<b>Titre complet différent</b> : « ${esc(node.titleGap.g)} » dans Grist, « ${esc(node.titleGap.e)} » dans UB Invest.` });
+    if (node.titleGap && !(node.titleGap.shorter && node.nameGap)) why.push({ tone: 'warn', gap: 'titre', html: `<b>Titre complet différent</b> : « ${esc(node.titleGap.g)} » dans Grist, « ${esc(node.titleGap.e)} » dans UB Invest.` });
     node.amountGaps.forEach(item => why.push({ tone: 'warn', gap: 'montant', code: item.code, html: `<b>${codeRef(node, item.code)}</b> : ${esc(gapWords(item))}${item.byPart ? ` (OPE partagée ×${item.sharedN} : chaque côté compte la part de ce projet)` : ''}.` }));
     node.opes.forEach(ope => {
       if (ope.state === 'absente' || ope.state === 'a-relier' || ope.state === 'autre') why.push({ tone: 'bad', gap: 'ope', code: ope.code, html: `<b>${codeRef(node, ope.code)}</b> : ${esc(OPE_WHY[ope.state])}. ${withProjectRefs(ope.detail, ope.grist ? ope.grist.holderRefs : [])}` });
@@ -789,12 +792,14 @@
     if (act.local) { await applyLocal(act, node); return; }
     button.disabled = true;
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
-    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
+    if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
     if (!placed) { button.disabled = false; button.textContent = 'Non posé : à faire dans l\'import'; button.title = 'Le choix n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.'; return; }
     state.structure = null;
+    // Un dossier sans N° OPE n'est jamais écrit par « Écrire » : un choix qui garde la valeur de Grist ne demande aucune écriture, il règle l'écart et le dit (jamais la ligne d'import, qui n'existe pas pour lui).
+    if (node.bare) { setNotice(`✓ ${act.label} : l'écart est réglé, rien à écrire dans Grist.`); renderStructureTable(); return; }
     // Un dossier qui reste « À régler » ne sera pas écrit : pas de fenêtre « Écrire » qui écrirait autre chose en silence ; sa ligne d'import s'ouvre, avec ce qui reste à trancher.
     const fresh = findNode(structureModel(), node.key);
     if (fresh && lostColumn(fresh, fix)) { renderStructureTable(); return; } // ce choix vise une colonne non écrivable : le correctif le dit (raison + « Annuler ce choix »), la fenêtre « Écrire » n'écrirait pas ce choix
@@ -904,9 +909,19 @@
     span.textContent = String(message || '');
     button.insertAdjacentElement('afterend', span);
   }
+  // Les gestes immédiats : le texte du bouton pendant l'écriture, puis une fois écrit, et l'écriture elle-même (l'import la fait avec son journal et un lot annulable). Un nouveau geste = une ligne ici.
+  const NOW_KINDS = {
+    keep: { busy: 'Enregistrement…', done: 'Retenu ✓', run: (act, page) => (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) },
+    create: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProgrammeNow(act.exportName) },
+    project: { busy: 'Création…', done: 'Créé ✓', run: (act, page) => page.createProjectNow(act.prefill) },
+    field: { busy: 'Écriture…', done: 'Écrit ✓', run: (act, page) => page.setProjectFieldsNow(act.write) },
+    bailleur: { busy: 'Retrait…', done: 'Retiré ✓', run: (act, page) => page.removeBailleurNow(act.ligneId, act.removeIds) },
+    amount: { busy: 'Écriture…', done: 'Écrit ✓', run: (act, page) => page.takeAmountNow(act.take) },
+    rename: { busy: 'Renommage…', done: 'Renommé ✓', run: (act, page) => page.renameProgrammeNow(act.change.programmeId) }
+  };
   async function applyNow(button, act, node, page) {
-    const keep = act.now === 'keep', create = act.now === 'create', bailleur = act.now === 'bailleur', amount = act.now === 'amount';
-    button.textContent = keep ? 'Enregistrement…' : (create ? 'Création…' : (bailleur ? 'Retrait…' : (amount ? 'Écriture…' : 'Renommage…')));
+    const kind = NOW_KINDS[act.now] || NOW_KINDS.rename;
+    button.textContent = kind.busy;
     let outcome = { ok: false, message: '' };
     try {
       let placed = !!act.applyOnly;
@@ -914,12 +929,12 @@
       if (!placed) outcome = { ok: false, message: 'Le renommage n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.' };
       else {
         clearTimeout(awaitingTables); awaitingTables = setTimeout(() => { awaitingTables = null; }, 8000); // pas de redessin sur d'anciennes données pendant la relecture
-        outcome = keep ? await (act.kind === 'proj' ? page.keepProjectNow(act.projectId, act.exportName) : page.keepProgrammeNow(act.programmeId, act.exportName)) : (create ? await page.createProgrammeNow(act.exportName) : (bailleur ? await page.removeBailleurNow(act.ligneId, act.removeIds) : (amount ? await page.takeAmountNow(act.take) : await page.renameProgrammeNow(act.change.programmeId))));
+        outcome = await kind.run(act, page);
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }
     if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; showResult(button, `✕ Non écrit : ${outcome.message || 'le correctif n\'a pas pu s\'appliquer ; ouvre le dossier dans l\'import'}`, true); return; }
-    button.textContent = keep ? 'Retenu ✓' : (create ? 'Créé ✓' : (bailleur ? 'Retiré ✓' : (amount ? 'Écrit ✓' : 'Renommé ✓'))); button.title = outcome.message; showResult(button, outcome.message); setNotice(outcome.message);
+    button.textContent = kind.done; button.title = outcome.message; showResult(button, outcome.message); setNotice(outcome.message);
   }
   // Un clic sur la ligne du projet déplie (ou replie) d'un seul geste les deux côtés : les lignes de détail s'insèrent dans le même <tbody>, sous les mêmes colonnes.
   function toggleStructureRow(row) {

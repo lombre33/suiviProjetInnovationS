@@ -9,7 +9,7 @@
  *   1. aucun correctif n'a le ton « manual », aucun compteur « à la main » ;
  *   2. tout correctif est « auto » (l'import le règle à « Écrire »), déjà posé (« done »), ou porte au moins un bouton ;
  *   3. aucun texte visible du contrôle de gestion ne dit « à la main » / « manuellement » (le code des deux fichiers est balayé, commentaires exclus) ;
- *   4. « Créer le projet » ouvre la fenêtre de création préremplie (titre complet, acronyme par défaut, programme), sans rien écrire.
+ *   4. « Créer dans Grist : X » d'un dossier sans N° OPE écrit le projet tout de suite (titre complet, acronyme par défaut, programme), SANS fenêtre (10/12/2026, Antoine : « pas besoin de passer par la modale »).
  */
 (function () {
   'use strict';
@@ -49,7 +49,7 @@
           seen += 1;
           assertTrue(fix.tone !== 'manual', `${scenario.nom} / ${node.name} / ${fix.gap} : ton « manual » (« ${fix.label} »)`);
           assertTrue(fix.tone === 'auto' || fix.tone === 'done' || fix.acts.length > 0, `${scenario.nom} / ${node.name} / ${fix.gap} : « ${fix.label} » n'a aucun bouton`);
-          fix.acts.forEach(act => assertTrue(!!act.label && !!(act.change || act.local), `${scenario.nom} / ${node.name} : un bouton porte son libellé et son geste`));
+          fix.acts.forEach(act => assertTrue(!!act.label && !!(act.change || act.local || act.immediate), `${scenario.nom} / ${node.name} : un bouton porte son libellé et son geste`));
         }));
         assertEqual(Object.keys(model.counts.fixes).join(','), 'auto,choice,done', `${scenario.nom} : plus de compteur « à la main »`);
       });
@@ -64,7 +64,7 @@
       assertFalse(impasse({ tone: 'choice', acts: [{ label: 'Ouvrir la fiche' }] }));
     });
 
-    it('chaque situation « le widget ne peut pas écrire » a son bouton qui OUVRE ce qu\'il faut : dossier sans N° OPE → créer le projet / ouvrir la fiche ; colonne en formule → fiche du projet, ligne OPE ou import', function () {
+    it('chaque situation a son bouton : dossier sans N° OPE → « Créer dans Grist » écrit tout de suite ; colonne en formule (le widget ne PEUT pas écrire) → la raison est dite et la fiche du projet s\'ouvre', function () {
       const kinds = fix => fix.acts.map(act => act.act);
       const bare = allNodes(S().compute(input({ rows: bareRows() }))).find(node => node.name === BARE_NAME);
       assertTrue(!!bare && bare.bare, 'le dossier sans N° OPE est dans la comparaison');
@@ -76,7 +76,9 @@
       assertEqual(act.prefill.programmeId, 1, 'le programme FARE de Grist');
       const blocked = allNodes(S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' })));
       const beta = blocked.find(node => node.name === 'Projet Beta');
-      assertEqual(kinds(beta.fixes.find(fix => fix.gap === 'extra'))[0], 'open-project', 'OPE en trop sur une colonne en formule : la fiche du projet s\'ouvre');
+      const extra = beta.fixes.find(fix => fix.gap === 'extra');
+      assertEqual(kinds(extra)[0], 'open-project', 'OPE en trop sur une colonne en formule : la fiche du projet s\'ouvre');
+      assertTrue(extra.cannotWrite.length > 20, 'et la raison est dite : ' + extra.cannotWrite);
       const noBailleur = allNodes(S().compute(input())).find(node => node.name === 'Projet Beta').fixes.find(fix => fix.gap === 'financeur');
       assertTrue(noBailleur.acts.length > 0, 'bailleur en trop : un bouton');
     });
@@ -113,8 +115,7 @@
       } finally { host.remove(); }
     });
 
-    it('à l\'écran : « Créer le projet » d\'un dossier sans N° OPE ouvre la création préremplie (titre complet, acronyme, programme), rien n\'est écrit tant qu\'on ne valide pas', async function () {
-      assertTrue(!!window.ProjectModal && typeof window.ProjectModal.open === 'function', 'la fenêtre projet est chargée');
+    it('à l\'écran : « Créer dans Grist » d\'un dossier sans N° OPE écrit le projet TOUT DE SUITE (titre complet, acronyme, programme), sans ouvrir la fenêtre de création, et le dit', async function () {
       const tables = K().stressTables();
       tables.Import_Financements = tables.Import_Financements.concat([K().exp(91, BARE_NAME, '', '', { Programme: 'FARE', Montant_attribue: null, Ligne_budgetaire: '', Financeur: '' })]);
       K().unloadPage();
@@ -128,19 +129,16 @@
       assertTrue(!/à la main/i.test(norm(detail.textContent)), 'jamais « à la main » : ' + norm(detail.textContent).slice(0, 300));
       const button = Array.from(detail.querySelectorAll('[data-cg-fix]')).find(item => /Créer dans Grist/.test(item.textContent));
       assertTrue(!!button, 'le bouton « Créer dans Grist : … » : ' + norm(detail.textContent).slice(0, 300));
-      const writes = window.__TEST_CALLS__.length;
+      const from = window.__TEST_CALLS__.length;
       K().click(button);
-      const modal = () => document.getElementById('cp-project-modal');
-      await waitFor(() => !!modal() && !modal().classList.contains('cp-hidden'), 'la fenêtre de création s\'ouvre', 4000);
-      assertEqual(modal().dataset.mode, 'create', 'création, pas modification');
-      const title = document.getElementById('cp-Projet'), acronym = document.getElementById('cp-Acronyme');
-      assertEqual(title.value, BARE_NAME, 'titre complet repris de l\'export');
-      assertEqual(acronym.value, window.ImportHistoriqueLogic.defaultAcronyme(BARE_NAME), 'acronyme par défaut, jamais coupé');
-      const calls = window.__TEST_CALLS__.slice(writes).filter(call => /"(AddRecord|BulkAddRecord|UpdateRecord|BulkUpdateRecord|RemoveRecord)"/.test(JSON.stringify(call)));
-      assertEqual(calls.length, 0, 'rien n\'est écrit tant que « Créer le projet » n\'est pas validé dans la fenêtre');
-      const close = modal().querySelector('[data-cp-close]');
-      if (close) close.click();
-      modal().classList.add('cp-hidden');
+      await waitFor(() => window.__TEST_CALLS__.slice(from).some(call => call.type === 'AddRecord' && call.table === 'Projets'), 'le projet s\'écrit dans Grist', 8000);
+      const added = window.__TEST_CALLS__.slice(from).find(call => call.type === 'AddRecord' && call.table === 'Projets');
+      assertEqual(added.fields.Projet, BARE_NAME, 'titre complet repris de l\'export');
+      assertEqual(added.fields.Acronyme, window.ImportHistoriqueLogic.defaultAcronyme(BARE_NAME), 'acronyme par défaut, jamais coupé');
+      assertEqual(added.fields.Programme, 1, 'le programme FARE de Grist');
+      const modal = document.getElementById('cp-project-modal');
+      assertTrue(!modal || modal.classList.contains('cp-hidden'), 'aucune fenêtre de création ne s\'ouvre');
+      await waitFor(() => /✓/.test(norm(detail.parentNode.textContent)) || /Créé ✓/.test(norm(button.textContent)), 'un message visible le dit', 6000);
       K().unloadPage();
     });
   });
