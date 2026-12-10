@@ -83,7 +83,9 @@
   // Instance et date de l'instance de la décision (30/11/2026, Antoine : « le script d'import récupère désormais l'instance avec son nom et sa date pour pouvoir remplir la colonne instance
   // rapportée ») : deux textes facultatifs de l'export. Une seule valeur est reprise telle quelle ; plusieurs décisions donnent une ligne « n° de décision : valeur » par décision.
   const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text'],
-    ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text']];
+    ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text'],
+    // Installé d'une OPE = son « Montant total » chez UB Invest, lu tel quel par le script (R5, Antoine 10/12/2026 ; montantHtOpe) : jamais recalculé ici. Facultatif : un export plus ancien n'en a pas.
+    ['Installe', 'Installé', 'Numeric']];
   const SOURCE_COLUMNS = SOURCE_FIELDS.concat(OPTIONAL_FIELDS).map(([id, label, type]) => ({ id, label, type }))
     .concat([{ id: 'Cle_ligne', type: 'Text' }, { id: 'Exporte_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot', type: 'Text' },
       // Nombre de lignes de l'envoi du script (champ « Lignes du lot » du formulaire) : permet de repérer un envoi arrivé à moitié.

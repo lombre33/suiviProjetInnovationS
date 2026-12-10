@@ -214,6 +214,7 @@ async function main() {
   await loadScript('suite-copier-valeurs.js');
   await loadScript('suite-controle-aucune-fenetre.js');
   await loadScript('suite-retirer-ope-dossier-sans-numero.js');
+  await loadScript('suite-import-installe-ub-invest.js');
   await loadScript('suite-import-part-sans-masse.js');
   await loadScript('suite-project-modal-sans-masse.js');
   await loadScript('suite-ecrire-retour-embarque.js');
