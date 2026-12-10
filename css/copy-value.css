@@ -1,0 +1,13 @@
+/* Puce « copier » partagée (js/core/copy-value.js) : UN élément pour tout le widget, posé à côté de la valeur survolée, jamais dans un tableau ni au repos.
+   Gris au repos, bleu au survol (bleu = ce qu'on touche) ; aucune couleur d'état : copier n'est ni un souci (orange) ni une validation (vert). */
+.copy-chip { position:fixed; z-index:1200; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:5px; min-width:20px; height:20px; padding:0 3px; margin:0;
+  border:1px solid var(--border-strong, #c3cad6); border-radius:5px; background:var(--surface, #fff); color:var(--text-muted, #626c7f); font-family:inherit; font-size:11px; font-weight:600; line-height:1; white-space:nowrap;
+  box-shadow:0 1px 4px rgba(27, 36, 48, .16); cursor:pointer; opacity:0; transition:opacity .08s ease-out; }
+.copy-chip[hidden] { display:none; }
+.copy-chip.is-on { opacity:1; }
+.copy-chip svg { flex:none; display:block; }
+.copy-chip:hover { color:var(--accent, #2f6fed); border-color:var(--accent, #2f6fed); }
+.copy-chip.has-label { padding:0 7px 0 5px; background:var(--surface-sunken, #eef1f6); color:var(--text, #1b2430); }
+.copy-chip.is-failed { color:var(--text, #1b2430); }
+@media print { .copy-chip { display:none; } }
+@media (prefers-reduced-motion: reduce) { .copy-chip { transition:none; } }
