@@ -739,6 +739,7 @@
     out.ready = true; out.lot = lots.length ? lots[lots.length - 1] : '';
     out.programmes = programmes; out.extraProjects = extraProjects; out.extraProgrammes = extraProgrammes; out.counts = counts;
     out.cutNames = cutNamesOf(ctx, allNodes || nodes);
+    out.overwritten = overwrittenNamesOf(ctx, allNodes || nodes, input.journal);
     return out;
   }
 
@@ -762,6 +763,52 @@
       if (project) out.push({ id, label: project.label, from: project.acronyme, to, source: 'export' });
     });
     return out.filter(item => item.to && item.to !== item.from).sort((a, b) => String(a.label).localeCompare(String(b.label), 'fr'));
+  }
+
+  // Les acronymes ÉCRASÉS (Antoine, 10/12/2026, SPARK : « Advancing Ebselen » sur trois projets de Grist, « NanOVEctors_Lysoso » sur deux) : une écriture passée a mis le nom d'UN dossier d'UB Invest dans l'acronyme
+  // d'UN AUTRE projet. Le journal de l'import a gardé l'acronyme d'avant (`Avant`) : il est rendu ici pour être remis en un clic annulable. On ne propose JAMAIS à partir d'un doute, seulement quand le journal le prouve :
+  //   - la dernière écriture NON annulée du journal sur l'acronyme de ce projet a mis exactement l'acronyme d'aujourd'hui (rien ne l'a changé depuis) ;
+  //   - ce nom n'est celui d'aucun dossier relié à ce projet (un nom pris volontairement à UB Invest n'est jamais écrasé) ;
+  //   - ce nom est celui d'un dossier relié à UN AUTRE projet, ou porté par un autre projet de Grist (c'est ce qui prouve le croisement : un renommage normal d'UB Invest ne l'est pas) ;
+  //   - la dernière écriture n'est pas elle-même un rétablissement (l'inverse exact d'une écriture plus ancienne : sinon le bandeau proposerait de défaire sa propre réparation).
+  // Rend [{ id, label, from, to, lot, at }] : `from` = l'acronyme d'aujourd'hui, `to` = celui d'avant ; vide quand le journal ne dit rien.
+  function overwrittenNamesOf(ctx, nodes, journal) {
+    const IH = global.ImportHistoriqueLogic;
+    if (!IH || !ctx || !Array.isArray(journal) || !journal.length) return [];
+    const parse = raw => { try { const value = JSON.parse(raw || 'null'); return value && typeof value === 'object' ? value : null; } catch (err) { return null; } };
+    const history = new Map();
+    journal.filter(row => row && row.Table_modifiee === 'Projets' && row.Operation === 'modif' && !row.Annule).sort((a, b) => Number(a.id) - Number(b.id)).forEach(row => {
+      const before = parse(row.Avant), after = parse(row.Apres);
+      if (!before || !after || typeof before.Acronyme !== 'string' || typeof after.Acronyme !== 'string' || before.Acronyme === after.Acronyme) return;
+      const id = Number(row.Ligne);
+      if (!history.has(id)) history.set(id, []);
+      history.get(id).push({ from: before.Acronyme, to: after.Acronyme, lot: text(row.Lot), at: text(row.Horodatage) });
+    });
+    if (!history.size) return [];
+    const attached = new Map(); // projet de Grist -> ses dossiers d'UB Invest retrouvés
+    (nodes || []).forEach(node => {
+      if (!node.project || node.status !== 'found') return;
+      const id = Number(node.project.id);
+      if (!attached.has(id)) attached.set(id, []);
+      attached.get(id).push(node);
+    });
+    const ownersOfName = new Map(); // nom d'un dossier d'UB Invest -> projets de Grist auxquels il est relié
+    attached.forEach((list, id) => list.forEach(node => { const key = IH.normalize(node.name); if (!key) return; if (!ownersOfName.has(key)) ownersOfName.set(key, new Set()); ownersOfName.get(key).add(id); }));
+    const carriers = new Map(); // acronyme normalisé -> projets de Grist qui le portent
+    (ctx.projects || []).forEach(project => { const key = IH.normalize(project.acronyme); if (!key) return; if (!carriers.has(key)) carriers.set(key, new Set()); carriers.get(key).add(Number(project.id)); });
+    const out = [];
+    (ctx.projects || []).forEach(project => {
+      const id = Number(project.id), list = history.get(id);
+      if (!list || !list.length || !project.acronyme) return;
+      const last = list[list.length - 1], key = IH.normalize(project.acronyme);
+      if (last.to !== project.acronyme || !last.from || IH.normalize(last.from) === key) return;
+      if (list.slice(0, -1).some(op => op.from === last.to && op.to === last.from)) return; // un rétablissement : l'inverse exact d'une écriture plus ancienne
+      if ((attached.get(id) || []).some(node => IH.normalize(node.name) === key || !node.nameGap)) return; // son propre dossier porte ce nom (ou n'a aucun écart de nom) : pas écrasé
+      const foreign = Array.from(ownersOfName.get(key) || []).some(other => other !== id) || Array.from(carriers.get(key) || []).some(other => other !== id);
+      if (!foreign) return;
+      out.push({ id, label: project.label, from: project.acronyme, to: last.from, lot: last.lot, at: last.at });
+    });
+    return out.sort((a, b) => String(a.label).localeCompare(String(b.label), 'fr') || a.id - b.id);
   }
 
   // Rejoue un bouton de correctif sur les choix de l'import : `stores` = { decisions, edits (Maps de la page d'import), table }. Rien n'est écrit dans Grist ; faux quand le choix n'a pas pu se poser.
@@ -811,5 +858,5 @@
     return { pill: GAP_PILL.different, scale: 'Programme du projet', why: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest.`, title: `« ${gap.g} » dans Grist, « ${gap.e} » dans UB Invest : le projet n'est pas dans le programme d'UB Invest.` };
   }
 
-  global.StructureCompareLogic = { compute, filterTree, applyAct, programmeGapView, FILTERS, STATUS, FIN_STATE, AMOUNT_TOLERANCE };
+  global.StructureCompareLogic = { compute, filterTree, applyAct, programmeGapView, overwrittenNamesOf, FILTERS, STATUS, FIN_STATE, AMOUNT_TOLERANCE };
 })(window);

@@ -99,13 +99,14 @@
   //  - attribué par financeur : dernières versions de Import_Financements (DashboardLogic.exportLines) ;
   //  - projets en attente dans l'import : l'export, le brouillon de tri et les tables dont l'import rapproche (ImportWaitingLogic).
   async function loadImportData() {
-    ['Import_Financements', 'Import_Lots', 'Import_Brouillon'].forEach(name => CoreGrist.invalidateTable && CoreGrist.invalidateTable(name));
+    ['Import_Financements', 'Import_Lots', 'Import_Brouillon', 'Import_Journal'].forEach(name => CoreGrist.invalidateTable && CoreGrist.invalidateTable(name));
     const rows = (await CoreGrist.getTable('Import_Financements').catch(() => [])) || [];
     const lots = rows.length ? (await CoreGrist.getTable('Import_Lots').catch(() => [])) || [] : [];
     const aux = {};
     if (rows.length) {
       const read = async name => (await CoreGrist.getTable(name).catch(() => null)) || null;
       aux.draft = (await read('Import_Brouillon')) || [];
+      aux.journal = (await read('Import_Journal')) || []; // l'acronyme d'avant de chaque projet (acronymes écrasés)
       aux.structures = (await read('Structures')) || [];
       aux.seances = await read('Suivi_Instance');
       aux.instanceTypes = (await read('Instances')) || [];
@@ -906,13 +907,14 @@
   // Mémorisé : recalculé seulement quand l'export, le brouillon (Grist ou copie du navigateur) ou les tables de Grist changent.
   // Les données de la page d'import, telles que la page les lit (export, lots, brouillon, tables de Grist) : de quoi rejouer la review (ImportWaitingLogic) pour les alertes du Dashboard et pour la
   // comparaison de structure du Contrôle de gestion. null tant qu'aucun export n'est chargé.
+  const NO_JOURNAL = []; // un seul tableau vide : la comparaison mémorisée compare les entrées par identité
   function importInputs() {
     const W = global.ImportWaitingLogic;
     if (!W || !state.importRows.length) return null;
     const aux = state.importAux || {};
     const grist = global.CoreGrist;
     return {
-      rows: state.importRows, lots: state.importLots, draftJson: W.pickDraft(aux.draft, W.readLocalDraft()),
+      rows: state.importRows, lots: state.importLots, journal: aux.journal || NO_JOURNAL, draftJson: W.pickDraft(aux.draft, W.readLocalDraft()),
       projets: table('Projets'), lignes: table('Lignes_OPE'), programmes: table('Programmes'), structures: aux.structures || [], grandsProgrammes: state.grands,
       seances: aux.seances || undefined, instanceTypes: aux.instanceTypes || [],
       isFormula: (tableId, col) => !!grist && grist.isFormulaColumn(tableId, col),

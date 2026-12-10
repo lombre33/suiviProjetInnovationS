@@ -346,7 +346,7 @@
     const input = P.importInputs();
     if (!input) return { ready: false, empty: true };
     input.fin = P.bailleurMode(); // le financeur du sous-header : les dossiers d'un autre financeur ne sont ni listés ni comptés
-    const sig = [input.rows, input.lots, input.projets, input.lignes, input.programmes, input.grandsProgrammes, input.draftJson, input.fin];
+    const sig = [input.rows, input.lots, input.projets, input.lignes, input.programmes, input.grandsProgrammes, input.draftJson, input.fin, input.journal];
     if (state.structure && state.structure.sig.every((item, index) => item === sig[index])) return state.structure.model;
     const model = SC().compute(input);
     state.structure = { sig, model };
@@ -745,6 +745,7 @@
     const top = $('cg-top');
     if (top) top.outerHTML = topHtml(); // le nombre du bouton « Anomalies » (et son panneau ouvert) suit la comparaison recalculée
     const cutBar = $('cg-cutbar'); if (cutBar) cutBar.outerHTML = cutBarHtml(model); // le bandeau des noms coupés suit lui aussi (il disparaît quand plus rien n'est coupé)
+    const owBar = $('cg-owbar'); if (owBar) owBar.outerHTML = overwrittenBarHtml(model); // et celui des acronymes écrasés
     renderStructureTable();
   }
   function toggleEmbed(key) {
@@ -774,7 +775,7 @@
     if (!model) return '<p class="cg-state">Comparaison indisponible.</p>';
     if (!model.ready) return '<div class="cg-state"><p>Aucun fichier d\'UB Invest dans Grist pour l\'instant : rien à comparer.</p><button type="button" class="cg-act is-main" data-cg-hidimp>Ouvrir l\'import UB Invest</button></div>';
     const lot = model.lot ? ` · dernier envoi : ${esc(model.lot.slice(0, 10).split('-').reverse().join('/'))}` : '';
-    return `${cutBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(Grist comparé à UB Invest${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
+    return `${cutBarHtml(model)}${overwrittenBarHtml(model)}${noticeHtml()}<section aria-labelledby="cg-h-st"><div class="cg-tbhead"><h3 class="cg-h" id="cg-h-st">Programme &gt; Projet &gt; Financements<span>(Grist comparé à UB Invest${lot})</span></h3><span class="cg-sum" id="cg-ssum"></span><button type="button" class="cg-reset" id="cg-sreset" data-cg-sreset hidden>Tout afficher</button><button type="button" class="cg-reset" id="cg-spall" data-cg-spall>Tout déplier</button></div><div class="cg-tbl" id="cg-stbl"></div></section>`
       + sHiddenHtml(model)
       + sExtraHtml(model)
       + '<div class="cg-foot"><p><b>Lecture :</b> une ligne par dossier d\'UB Invest, comparée au projet de Grist. Lecture seule : rien n\'est écrit dans Grist avant « Écrire ».</p></div>';
@@ -895,18 +896,28 @@
     const names = list.slice(0, 2).map(item => `« ${esc(item.label)} »`).join(', ');
     return `<div class="cg-notice is-warn" id="cg-cutbar" role="status"><span><b>${esc(plural(list.length, 'acronyme coupé', 'acronymes coupés'))}</b> à 40 caractères par l'import (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}) : le titre complet est intact.</span><button type="button" class="cg-act is-warn" data-cg-cutall title="Remet l'acronyme entier de ${list.length} projet${list.length > 1 ? 's' : ''}, en un seul lot annulable dans l'import (celui d'UB Invest quand le dossier est retrouvé, sinon le titre complet de Grist)">Rétablir les acronymes entiers (${list.length})</button></div>`;
   };
-  async function restoreCutNames(button) {
-    const model = structureModel(), list = model && model.cutNames ? model.cutNames : [], page = IH();
-    if (!list.length) { setNotice('Aucun acronyme coupé à rétablir.'); return; }
-    if (!page || typeof page.restoreCutNamesNow !== 'function') { setNotice('✕ Non rétabli : l\'import n\'est pas disponible ici.'); return; }
+  // Les acronymes ÉCRASÉS (10/12/2026, SPARK : trois projets de Grist appelés « Advancing Ebselen ») : le nom d'un dossier d'UB Invest avait été écrit sur un autre projet. Le journal de l'import a gardé l'acronyme d'avant :
+  // UNE ligne orange au-dessus du tableau (elle n'existe que si le journal le prouve) et UN bouton qui remet les acronymes d'avant, en un lot annulable.
+  const overwrittenBarHtml = model => {
+    const list = model && model.ready && model.overwritten ? model.overwritten : [];
+    if (!list.length) return '<div id="cg-owbar" hidden></div>';
+    const names = list.slice(0, 2).map(item => `« ${esc(item.from)} » redevient « ${esc(item.to)} »`).join(' ; ');
+    return `<div class="cg-notice is-warn" id="cg-owbar" role="status"><span><b>${esc(plural(list.length, 'acronyme écrasé', 'acronymes écrasés'))}</b> par une écriture passée (${names}${list.length > 2 ? ` +${list.length - 2}` : ''}).</span><button type="button" class="cg-act is-warn" data-cg-owall title="Remet l'acronyme d'avant de ${list.length} projet${list.length > 1 ? 's' : ''}, tel que le journal de l'import l'a gardé, en un seul lot annulable dans l'import">Rétablir les acronymes d'avant (${list.length})</button></div>`;
+  };
+  async function restoreNames(button, listKey, method, none) {
+    const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();
+    if (!list.length) { setNotice(none); return; }
+    if (!page || typeof page[method] !== 'function') { setNotice('✕ Non rétabli : l\'import n\'est pas disponible ici.'); return; }
     button.disabled = true; const label = button.textContent; button.textContent = 'Rétablissement…';
     let outcome = { ok: false, message: 'Écriture impossible.' };
-    try { outcome = await page.restoreCutNamesNow(list); } catch (err) { console.warn('Structure UB Invest : rétablissement des acronymes coupés impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
+    try { outcome = await page[method](list); } catch (err) { console.warn('Structure UB Invest : rétablissement des acronymes impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
     state.structure = null;
     if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Acronymes non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
     setNotice(outcome.message);
     renderStructureTable(); // le bandeau suit à la relecture des tables (`tables-refreshed` → refreshAfterImport)
   }
+  const restoreCutNames = button => restoreNames(button, 'cutNames', 'restoreCutNamesNow', 'Aucun acronyme coupé à rétablir.');
+  const restoreOverwrittenNames = button => restoreNames(button, 'overwritten', 'restoreOverwrittenNamesNow', 'Aucun acronyme écrasé à rétablir.');
   const noticeHtml = () => (state.sNotice ? `<div class="cg-notice" id="cg-notice" role="status"><span>${esc(state.sNotice)}</span><button type="button" class="cg-act" data-cg-notice-close>Fermer</button></div>` : '<div id="cg-notice" hidden></div>');
   function setNotice(message) { state.sNotice = String(message || ''); const host = $('cg-notice'); if (host) host.outerHTML = noticeHtml(); }
   // Le retour d'un geste immédiat, dit en toutes lettres à côté du bouton (jamais seulement en infobulle) : ✓ ce qui a été écrit, ou ✕ la raison exacte ; le bouton reste (« Réessayer »).
@@ -1075,7 +1086,7 @@
     const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
     if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
     if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1097,6 +1108,7 @@
     else if (target.hasAttribute('data-cg-blocked')) resolveBlocked(target);
     else if (target.hasAttribute('data-cg-notice-close')) setNotice('');
     else if (target.hasAttribute('data-cg-cutall')) restoreCutNames(target);
+    else if (target.hasAttribute('data-cg-owall')) restoreOverwrittenNames(target);
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();
     else if (target.hasAttribute('data-cg-fix')) applyFix(target);
