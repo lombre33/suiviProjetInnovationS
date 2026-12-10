@@ -61,14 +61,18 @@
         const result = model(jeu);
         assertTrue(result.ready, jeu.nom + ' : comparaison calculée');
         const raw = new Map();
-        jeu.rows.forEach(row => { const key = norm(row.Projet); if (!key) return; const prog = norm(row.Programme); if (!raw.has(prog)) raw.set(prog, new Set()); raw.get(prog).add(key); });
+        // Le filtre Financeur vaut pour toute la page (Antoine, 10/12/2026) : un dossier d'un financeur décoché n'existe pas ici, ni parmi les affichés, ni parmi les non affichés, ni dans le total.
+        const scope = window.DashboardLogic.financeurScope(jeu.fin === 'inn' || jeu.fin === 'idex' ? jeu.fin : 'both');
+        const inScope = jeu.rows.filter(row => scope.counted({ bailleur: row.Financeur }));
+        inScope.forEach(row => { const key = norm(row.Projet); if (!key) return; const prog = norm(row.Programme); if (!raw.has(prog)) raw.set(prog, new Set()); raw.get(prog).add(key); });
         raw.forEach((names, prog) => {
           const shown = result.programmes.filter(group => norm(group.name) === prog).reduce((sum, group) => sum + group.projects.length, 0);
           const excluded = result.excluded.filter(item => norm(item.programme) === prog).length;
           assertEqual(shown + excluded, names.size, `${jeu.nom} : programme « ${prog} », ${names.size} projets dans l'export, ${shown} affichés + ${excluded} non affichés`);
         });
-        const pairs = new Set(jeu.rows.filter(row => norm(row.Projet)).map(row => `${norm(row.Programme)}|${norm(row.Projet)}`));
+        const pairs = new Set(inScope.filter(row => norm(row.Projet)).map(row => `${norm(row.Programme)}|${norm(row.Projet)}`));
         assertEqual(result.counts.projects.exportTotal, pairs.size, jeu.nom + ' : le total de l\'export est le même dans la vue');
+        assertEqual(result.excluded.filter(item => item.why === 'financeur').length, 0, jeu.nom + ' : jamais un dossier « masqué par le filtre Financeur » dans les non affichés');
         assertEqual(result.excluded.filter(item => item.why === 'inconnu').length, 0, jeu.nom + ' : tout dossier non affiché a sa raison (' + JSON.stringify(result.excluded.filter(item => item.why === 'inconnu')) + ')');
         result.excluded.forEach(item => assertTrue(!!item.name && !!item.detail, jeu.nom + ' : « ' + item.name + ' » dit pourquoi'));
       });
@@ -90,12 +94,15 @@
       assertTrue(group.projects.some(node => node.name === P1) && group.projects.some(node => node.name === P2), 'les deux noms, côte à côte');
     });
 
-    it('un dossier masqué par le filtre Financeur est « non affiché » avec cette raison (jamais disparu) ; « Les deux » le montre', function () {
+    it('un dossier d\'un financeur décoché n\'apparaît nulle part (ni affiché, ni « non affiché », ni dans le total) ; « Les deux » le montre', function () {
       const hidden = model(JEUX()[1]);
-      assertDeepEqual(hidden.excluded.map(item => [item.name, item.why]), [['Projet IdEx seul', 'financeur']]);
+      assertDeepEqual(hidden.excluded.map(item => [item.name, item.why]), [], 'aucun dossier « masqué par le filtre » : il n\'est pas listé');
+      assertEqual(hidden.counts.projects.excluded, 0, 'le compteur ne le compte pas');
+      assertEqual(hidden.counts.projects.exportTotal, 4, 'le total d\'UB Invest ne le compte pas non plus');
       assertEqual(hidden.programmes.find(item => item.name === ACC).projects.length, 4, 'les quatre autres restent');
       const both = model(JEUX()[2]);
       assertEqual(both.excluded.length, 0);
+      assertEqual(both.counts.projects.exportTotal, 5);
       assertEqual(both.programmes.find(item => item.name === ACC).projects.length, 5, 'avec « Les deux » : cinq projets');
     });
 
@@ -165,27 +172,43 @@
       K().unloadPage();
     });
 
-    it('un dossier masqué par le filtre Financeur : « 1 non affiché » sur le programme, dans la légende et en bas de page avec sa raison ; « Les deux financeurs » le montre', async function () {
-      const tables = accTables();
-      tables.Import_Financements = accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC })]);
-      await K().loadPage(tables, { fin: 'inn' });
-      K().toStructureOpen();
-      assertIncludes(text(groupRow().textContent), '4 projets', 'quatre affichés');
-      assertIncludes(text(groupRow().textContent), '1 non affiché', 'et le cinquième est dit sur la ligne du programme');
-      assertIncludes(text(byId('cg-ssum').textContent), '4 projets sur 5');
-      assertIncludes(text(byId('cg-ssum').textContent), '1 non affiché');
-      assertTrue(!!section(), 'la section « non affichés » existe');
-      const block = section().closest('section');
-      assertIncludes(text(block.textContent), 'Projet IdEx seul');
-      assertIncludes(text(block.textContent), 'filtre Financeur (InnovationS seulement)', 'la raison est dite en clair, avec le réglage en cours');
-      assertTrue(!/sous-header/i.test(text(byId('cg-root').textContent)), 'aucun jargon de code à l\'écran (« sous-header »)');
-      const buttons = Array.from(block.querySelectorAll('button')).map(button => text(button.textContent));
-      assertDeepEqual(buttons, ['Les deux financeurs'], 'un bouton qui règle (zéro impasse)');
-      K().click(block.querySelector('[data-cg-hidfin]'));
-      await waitFor(() => !section() && /5 projets/.test(text(groupRow().textContent)), 'le dossier est affiché avec « Les deux »');
-      assertEqual(byId('cg-ssum').querySelector('.cg-hidtag'), null, 'plus de « non affiché »');
-      assertTrue(Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main')).some(row => /Projet IdEx seul/.test(row.textContent)), 'la ligne du projet est là');
-      K().unloadPage();
+    // Règle générale (Antoine, 10/12/2026 : « si le financeur n'est pas coché, alors ses dossiers n'apparaissent pas du tout sur la page ») : sous un filtre Financeur, aucune ligne du financeur décoché, nulle part
+    // sur le contrôle de gestion (Montants et Structure, section « non affichés » comprise), et aucun compteur « non affiché » pour eux. Le financeur coché les remontre.
+    it('sous filtre Financeur, aucune ligne d\'un financeur décoché nulle part sur la page (Montants, Structure, « non affichés », compteurs) ; « Les deux » les remontre', async function () {
+      const IDEX = ['Projet IdEx seul', 'OPE-IDEX', 'Projet IdEx Grist', 'OPE-IDEX-G'], INN = ['Chargés de projets', 'OPE-ACC-1'];
+      const make = () => {
+        const tables = accTables();
+        tables.Import_Financements = accRows().concat([K().exp(9, 'Projet IdEx seul', 'OPE-IDEX', 'IdEx', { Programme: ACC }), K().exp(10, 'Projet IdEx Grist', 'OPE-IDEX-G', 'IdEx', { Programme: ACC })]);
+        tables.Projets = tables.Projets.concat([K().proj(8, 'Projet IdEx Grist', { Programme: 4, Ligne_OPE: ['L', 8] })]);
+        tables.Lignes_OPE = tables.Lignes_OPE.concat([Object.assign(K().lg(8, 'OPE-IDEX-G', { Bailleur: ['L', 2] }), { Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 })]);
+        return tables;
+      };
+      const seen = names => { const text = K().norm(byId('cg-root').textContent); return names.filter(name => text.includes(K().norm(name))); };
+      const noTrace = () => { const text = K().norm(byId('cg-root').textContent); return !/non affich|masqué par le filtre|masquée/.test(text); };
+      const views = async fin => {
+        await K().loadPage(make(), { fin });
+        const montants = byId('cg-root') ? K().norm(byId('cg-root').textContent) : '';
+        const m = { names: seen(IDEX.concat(INN)), trace: noTrace(), text: montants };
+        K().toStructureOpen();
+        Array.from(byId('cg-stbl').querySelectorAll('tr.cg-main[data-cg-srow]')).forEach(row => { if (row.getAttribute('aria-expanded') !== 'true') K().click(row); }); // chaque projet déplié : ses N° OPE aussi sont à l'écran
+        const s = { names: seen(IDEX.concat(INN)), trace: !/non affich|masqué par le filtre/.test(K().norm(byId('cg-root').textContent)), hidden: !!section(), tag: !!byId('cg-ssum').querySelector('.cg-hidtag'), sum: K().norm(byId('cg-ssum').textContent) };
+        K().unloadPage();
+        return { m, s };
+      };
+      const inn = await views('inn');
+      assertDeepEqual(inn.m.names.filter(name => IDEX.includes(name)), [], 'Montants sous InnovationS : aucune ligne IdEx : ' + inn.m.names.join(' | '));
+      assertDeepEqual(inn.s.names.filter(name => IDEX.includes(name)), [], 'Structure sous InnovationS : aucune ligne IdEx : ' + inn.s.names.join(' | '));
+      assertFalse(inn.s.hidden, 'aucune section « non affichés » pour un financeur décoché');
+      assertFalse(inn.s.tag, 'aucun compteur « non affiché » pour lui');
+      assertTrue(inn.s.trace, 'aucune mention « masqué par le filtre Financeur » : ' + inn.s.sum);
+      assertTrue(inn.s.names.includes('Chargés de projets') || inn.s.names.includes('OPE-ACC-1'), 'les dossiers du financeur coché sont là (le test ne passe pas à vide)');
+      const idex = await views('idex');
+      assertDeepEqual(idex.m.names.filter(name => INN.includes(name)), [], 'Montants sous IdEx : aucune ligne InnovationS : ' + idex.m.names.join(' | '));
+      assertDeepEqual(idex.s.names.filter(name => INN.includes(name)), [], 'Structure sous IdEx : aucune ligne InnovationS : ' + idex.s.names.join(' | '));
+      assertFalse(idex.s.hidden, 'aucune section « non affichés » pour InnovationS décoché');
+      assertTrue(idex.s.names.some(name => IDEX.includes(name)), 'les dossiers IdEx sont là');
+      const both = await views('both');
+      assertTrue(IDEX.every(name => both.s.names.includes(name)) && INN.every(name => both.s.names.includes(name)), 'avec « Les deux » : tout est là : ' + both.s.names.join(' | '));
     });
 
     // Relecture indépendante du 08/12 : « 38 dossiers · 32 retrouvés · 1 à confirmer · 1 non affiché » donnait 34, et « 42 lignes · 30 + 8 » donnait 38 : un bilan dont les parties ne font pas le total se lit comme un oubli.

@@ -45,6 +45,7 @@
     confirm: what => `Confirmer ${GRIST} : ${clip(what)}`,
     // Dossier d'UB Invest et projet de Grist = le MÊME projet (10/12/2026, Antoine : « je comprends pas le besoin de « ouvrir » ici ? ») : un seul geste, la correspondance est retenue.
     same: what => `C'est le même projet : ${clip(what)}`,
+    notSame: () => 'Pas le même projet',
     pick: what => `Choisir ${GRIST} : ${clip(what)}`,
     open: what => `Ouvrir ${clip(what)}`,
     copy: what => `Copier : ${clip(what)}`

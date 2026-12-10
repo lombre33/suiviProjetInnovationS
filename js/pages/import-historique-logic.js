@@ -537,8 +537,17 @@
   // Correspondances retenues (04/12/2026, Antoine : « SPARK se mappe sur SPARK-Bordeaux : est-ce que l'outil peut le retenir ? ») : les noms que l'export donne à un programme, une structure ou une
   // instance de Grist sont dans une colonne de cet élément (`Noms_UB_Invest`, « SPARK ; SPARK Bordeaux »), créée par le widget. Voir import-correspondances-logic.js.
   const ALIAS_COLUMN = 'Noms_UB_Invest';
+  // « C'est le même projet » (Antoine, 10/12/2026 : « j'ai cliqué sur c'est le même projet et la ligne passe au ✓ alors que les acronymes diffèrent ») : relier un dossier sans N° OPE à un projet de Grist n'est PAS accepter que
+  // leurs acronymes diffèrent. Deux faits, deux colonnes de Projets : `Dossiers_UB_Invest` = « ce nom d'UB Invest est ce projet » (le dossier est retrouvé ; l'écart d'acronyme reste à trancher) ; `Noms_UB_Invest` =
+  // « et cet acronyme différent me convient » (« Garder Grist » : plus d'alerte). Un nom de `Noms_UB_Invest` relie aussi (rien à re-relier).
+  const LINK_COLUMN = 'Dossiers_UB_Invest';
+  const linkColumnDef = () => ({
+    id: LINK_COLUMN, label: 'Dossiers UB Invest', type: 'Text', isFormula: false,
+    description: 'Les noms de dossiers d\'UB Invest que tu as reliés à ce projet (« C\'est le même projet »), séparés par « ; ». Le dossier est retrouvé sans qu\'on te le redemande ; l\'écart d\'acronyme reste à trancher (« Garder Grist » le retient dans « Noms UB Invest »).'
+  });
   const aliasesOf = row => text(row && row[ALIAS_COLUMN]).split(/[;\n]+/).map(item => item.trim()).filter(Boolean);
-  const aliasFields = row => { const aliases = aliasesOf(row); return { aliases, aliasText: text(row && row[ALIAS_COLUMN]), aliasN: unique(aliases.map(normalize).filter(Boolean)) }; };
+  const linksOf = row => text(row && row[LINK_COLUMN]).split(/[;\n]+/).map(item => item.trim()).filter(Boolean);
+  const aliasFields = row => { const aliases = aliasesOf(row), links = linksOf(row); return { aliases, aliasText: text(row && row[ALIAS_COLUMN]), aliasN: unique(aliases.map(normalize).filter(Boolean)), links, linkText: text(row && row[LINK_COLUMN]), linkN: unique(links.map(normalize).filter(Boolean)) }; };
   const opeCommentKey = (rowKey, opeKey) => `${rowKey}|oc|${opeKey}`;
   const projectCommentKey = rowKey => `${rowKey}|pc`;
   const trimEnd = value => text(value).replace(/\s+$/g, '');
@@ -628,7 +637,7 @@
   function nameScore(name, project) {
     let score = 0, why = '';
     if (project.nName) { const s = name === project.nName ? 1 : diceNames(name, project.nName); if (s > score) { score = s; why = s === 1 ? 'même titre complet' : 'titre complet proche'; } }
-    if (name && (project.aliasN || []).includes(name)) { score = 1; why = 'nom UB Invest retenu'; } // correspondance retenue : ce nom d'export EST ce projet
+    if (name && ((project.aliasN || []).includes(name) || (project.linkN || []).includes(name))) { score = 1; why = 'nom UB Invest retenu'; } // correspondance retenue : ce nom d'export EST ce projet
     if (project.nAcr) {
       const whole = (' ' + name + ' ').includes(' ' + project.nAcr + ' ') && project.nAcr.length >= 3;
       const s = name === project.nAcr ? 1 : (whole ? 0.9 : diceNames(name, project.nAcr));
@@ -769,7 +778,7 @@
       if (list.length < 2) return;
       const project = ctx.projects.find(p => p.id === projectId);
       if (!project) return;
-      const ownName = item => { const n = normalize(item.entry.name); return !!n && (n === project.nName || (!!project.nAcr && n === project.nAcr) || (project.aliasN || []).includes(n)); };
+      const ownName = item => { const n = normalize(item.entry.name); return !!n && (n === project.nName || (!!project.nAcr && n === project.nAcr) || ((project.aliasN || []).includes(n) || (project.linkN || []).includes(n))); };
       const named = list.filter(ownName), byOpe = list.filter(item => item.match.rung === 1 && item.match.status === 'sure');
       let owner, downgrade;
       if (named.length) { owner = named[0]; downgrade = item => !ownName(item); }
@@ -1459,7 +1468,7 @@
     return Object.assign({}, ctx, { grands: Object.assign({}, ctx.grands, { byN, byId }) });
   }
 
-  function buildTable({ entries, matches, decisions, edits, ctx, now }) {
+  function buildTable({ entries, matches, decisions, edits, ctx, now, scope }) {
     const nowSeconds = Math.floor((now || Date.now()) / 1000), editMap = edits || new Map(), decisionMap = decisions || new Map();
     const renamed = applyRenames(ctx, editMap);
     ctx = renamed.ctx;
@@ -1492,6 +1501,9 @@
     table.orphans = global.ImportRattachements ? global.ImportRattachements.orphanLines(ctx, editMap, rattachHelpers()) : null; // lignes « Sans dossier » : ni OPE ni parent, que l'export ne cite pas
     // Review dans les deux sens (04/12/2026) : les projets de Grist qui portent des OPE que l'export donne à un autre projet (voir import-sens-inverse-logic.js).
     table.extras = global.ImportSensInverse ? global.ImportSensInverse.extras(ctx, rows, editMap, Object.assign(rattachHelpers(), { opeKey })) : null;
+    // `scope` (clés de dossiers) : « Écrire maintenant » d'un dossier du Contrôle de gestion n'écrit QUE ce dossier (Antoine, 10/12/2026 : « quand je clique sur écrire maintenant ça change aussi l'autre projet » :
+    // le plan d'écriture reprenait tous les dossiers prêts du brouillon). Sans `scope`, le plan est celui de tout le tableau, comme avant.
+    table.scope = scope && scope.length ? new Set(scope) : null;
     table.plan = planFromTable(table, ctx);
     // Les « Modifications » que le plan n'écrit pas passent en « Inchangés » (voir planFromTable) : un seul compte, celui de ce qui s'écrit vraiment.
     const noOp = rows.filter(row => row.noOpWhy);
@@ -1668,12 +1680,13 @@
     const grandRef = id => (id > 0 ? id : { tmp: ctx.grands.byId.get(id).tmp });
     const useGrands = value => { if (Array.isArray(value)) value.forEach(item => { if (item && typeof item === 'object' && item.tmp && !usedGrands.has(item.tmp)) usedGrands.set(item.tmp, Array.from(ctx.grands.byId.values()).find(g => g.tmp === item.tmp)); }); };
     const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, textesEcrits: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
-    (table.renames || []).forEach(rename => {
+    const scope = table.scope || null; // plan d'un seul dossier : ni renommage de programme, ni correspondance, ni rattachement d'autres dossiers
+    (scope ? [] : (table.renames || [])).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
       counts.programmesRenommes++;
     });
     // Correspondances retenues (04/12/2026) : une mise à jour de la colonne Noms_UB_Invest par programme, structure ou instance dont les noms changent (valeur d'avant gardée : annulable avec le lot).
-    const co = table.correspondances;
+    const co = scope ? null : table.correspondances;
     (co ? co.ops : []).forEach(op => { phase1.push(op); counts.correspondances++; });
     const opeRef = new Map(); // N° OPE (clé) -> id existant ou { tmp }
     const programmeId = label => { const p = ctx.programmeList.find(item => item.label === label); return p ? p.id : 0; };
@@ -1696,6 +1709,7 @@
       return { tmp: m.tmp };
     };
     table.rows.forEach(row => {
+      if (scope && !scope.has(row.key)) return;
       const entry = row.entry;
       if (row.state === 'skip') { counts.misDeCote++; skipped.push({ entry, reason: row.decision.reason }); return; }
       if (row.state === 'tbd' || row.anomalies) { counts.aConfirmer++; notReady.push({ entry, status: row.match.status }); return; }
@@ -1845,7 +1859,7 @@
     });
     // Retrait des OPE déplacées : UNE mise à jour par projet d'origine (ses rangs Ligne_OPE, Ligne_OPE_2… sans les lignes déplacées), fusionnée avec une mise à jour déjà prévue sur ce projet, valeur d'avant
     // gardée pour l'annulation du lot. Placé après les écritures des projets qui reçoivent l'OPE : si l'une échoue, l'OPE n'est pas déjà retirée de son projet.
-    if (table.extras && global.ImportSensInverse) global.ImportSensInverse.removals(table.extras).forEach(item => moves.push(item)); // retraits décidés depuis « Dans Grist, à vérifier »
+    if (!scope && table.extras && global.ImportSensInverse) global.ImportSensInverse.removals(table.extras).forEach(item => moves.push(item)); // retraits décidés depuis « Dans Grist, à vérifier »
     if (moves.length) {
       const byOwner = new Map();
       moves.forEach(({ ownerId, ligneId }) => { if (!byOwner.has(ownerId)) byOwner.set(ownerId, new Set()); byOwner.get(ownerId).add(ligneId); });
@@ -1869,7 +1883,7 @@
       counts.grandsCrees++; grandsAjoutes.push(item.name);
     });
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
-    if (table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
+    if (!scope && table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
     return { phase0, phase1, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phase2.length, neededRank, neededAmounts, neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
   }
 
@@ -2323,7 +2337,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, LINK_COLUMN, linkColumnDef, linksOf, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, rankRemoval, planRemoveOpes, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

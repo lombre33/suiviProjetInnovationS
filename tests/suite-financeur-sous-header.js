@@ -199,7 +199,7 @@
         assertEqual(norm(byId('cg-ssum').textContent), '2 projets sur 2', 'le compteur suit le financeur');
         fin('idex');
         // Le compte est celui de l'EXPORT (jamais un dossier absorbé en silence, Antoine 08/12) : « 1 projet sur 2 » et le dossier de l'autre financeur est dit « non affiché », pas oublié.
-        assertEqual(norm(byId('cg-ssum').textContent), '1 projet sur 2 1 non affiché', 'Structure : le compteur dit le total de l\'export et le dossier masqué par le filtre');
+        assertEqual(norm(byId('cg-ssum').textContent), '1 projet sur 1', 'Structure : le dossier du financeur décoché n\'est ni affiché, ni compté, ni dit « non affiché » (Antoine, 10/12)');
       } finally { cleanUp(); }
     });
   });
