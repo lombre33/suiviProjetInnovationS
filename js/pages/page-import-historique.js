@@ -58,6 +58,7 @@
     ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
     ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après UB Invest, et ce qui sera noté sur la ligne OPE.'],
     ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.'],
+    ['part', 'Budget du projet', 250, 'La part de ce projet dans chaque OPE d\'après UB Invest, année par année : écrite « sans masse » dans la fiche projet (colonne « Sans masse »). Rien n\'est deviné : tu la répartis ensuite entre Fonctionnement, Investissement et Personnel.'],
     ['open', 'Ouverture OPE', 150, 'La date d\'ouverture de chaque OPE dans UB Invest, qui sera écrite dans « Date d\'ouverture de l\'OPE » de la ligne OPE (Lignes_OPE).'],
     ['limit', 'Date limite de financement', 190, 'La date limite saisie dans la fiche projet : l\'import ne la modifie jamais. Elle diffère de la fin de l\'OPE (colonne « Fin OPE »), notamment en cas de renouvellement.']
   ];
@@ -117,6 +118,13 @@
 
   async function readTable(name) { try { return await CoreGrist.getTable(name); } catch (err) { return null; } }
 
+  // Les colonnes de Projets : le schéma lu par le widget ; à défaut (métadonnées illisibles), celles que la table lue a rendues (toutes les colonnes de chaque ligne) ; sinon inconnues.
+  function projectColumnSet(rows) {
+    const known = CoreGrist.knownColumns('Projets');
+    if (known) return known;
+    const first = (rows || state.tables.Projets || [])[0];
+    return first ? new Set(Object.keys(first)) : null;
+  }
   async function readGrist() {
     await CoreGrist.ready();
     // Séances (Suivi_Instance) et instances (Instances) : pour rapprocher l'instance et la date de l'export ; une table illisible (null) coupe seulement cette fonction.
@@ -132,7 +140,7 @@
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
-      withAmounts: true, withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
+      withAmounts: true, withShare: !global.__SUIVI_NO_BUDGET_SHARE__, projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
       seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances
     });
     state.readAt = Date.now();
@@ -642,6 +650,7 @@
   function statusLabelOf(row) {
     if (row.later) return 'Plus tard';
     if (row.anomalies > 0 && ['add', 'mod', 'same'].includes(row.state)) return 'À régler';
+    if (row.shareOnly && row.state === 'mod') return 'Budget';
     return row.structOnly && row.state === 'mod' ? 'Rattachement' : ROW_LABEL[row.state];
   }
   // Les valeurs de la colonne pour cette ligne, telles qu'elles s'affichent dans le tableau.
@@ -913,6 +922,29 @@
         status: write ? 'Le bailleur sera noté dans « Bailleur » de la ligne OPE (Grands programmes).' : 'Financeur d\'UB Invest ; déjà noté sur la ligne OPE ou rien à noter.'
       };
     }
+    // Budget du projet (10/12/2026, Antoine : « la part de chaque projet est forcément dispo sur UB Invest » ; « une colonne "sans masse" plutôt que de deviner ») : la part du projet dans chaque OPE, année par année, posée dans
+    // les colonnes « sans masse » de Projets. Les trois masses saisies dans la fiche ne sont jamais touchées : seul ce qu'elles ne couvrent pas va « sans masse ».
+    if (id === 'part') {
+      const shown = row.lines.filter(line => line.share && line.share.on);
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucune part de ce projet à poser dans la fiche (aucun montant dans UB Invest).' };
+      const write = written && shown.some(line => line.share.write);
+      const yearsOf = line => Object.keys(line.share.wanted).map(Number).filter(year => line.share.wanted[year] !== 0).sort((a, b) => a - b);
+      const status = shown.map(line => {
+        const share = line.share, head = `${line.ope} : `;
+        if (share.why) return `${head}pas écrit, ${share.why}`;
+        if (!share.write) return `${head}déjà dans la fiche, identique.`;
+        return `${head}${share.cells.map(cell => `${cell.year} → ${money(cell.value)} € sans masse${cell.typed ? ` (${money(cell.typed)} € déjà répartis par masse)` : ''}${cell.before != null && Number(cell.before) !== 0 ? `, avant ${money(cell.before)} €` : ''}`).join(' ; ')}${share.unsplit ? `. UB Invest ne donne pas l'année de ${money(share.unsplit.amount)} € : posés sur ${share.unsplit.year}, l'année du N° OPE` : ''}.`;
+      }).join(' ');
+      return {
+        empty: false, write,
+        html: shown.map(line => {
+          const years = yearsOf(line);
+          const body = line.share.why && !years.length ? '<small>pas écrit</small>' : years.map(year => `${year} : ${money(line.share.wanted[year])} €`).join(' · ') + (line.share.why ? ' <small>pas écrit</small>' : '');
+          return `${opeTag(row, line)}${body}`;
+        }).join('<br>'),
+        status: (write ? 'Sera écrit « sans masse » dans la fiche du projet (annulable avec le lot). ' : 'Rien à écrire. ') + status
+      };
+    }
     // Ouverture OPE (07/12/2026, Antoine : « date ouverture OPE : stockée dans la table OPE ») : la date d'ouverture de chaque OPE dans UB Invest, écrite dans `Lignes_OPE.Date_ouverture_OPE` ; ce n'est ni le début du projet ni la création de la fiche.
     if (id === 'open') {
       const shown = row.lines.filter(line => line.opening && line.opening.e);
@@ -1140,7 +1172,9 @@
       // 08/12/2026 (Antoine : « « garder grist : [acronyme] » ou « prendre l'import [acronyme] », c'est encore le même retour, ce n'est pas clair ») : le bouton dit le côté, toujours
       // « Garder Grist : X » / « Prendre UB Invest : Y » (CoreLabels) ; le champ concerné (titre complet, acronyme…) est dit une fois, dans le titre de la fenêtre.
       const wide = cell.kind === 'name' || cell.kind === 'acr' ? 48 : 40;
-      const choices = [[cell.g, esc(CoreLabels.keepGrist(shownValue(cell.kind, cell.g), wide))], [cell.alt, esc(CoreLabels.takeUb(shownValue(cell.kind, cell.alt), wide))]];
+      // Le nom d'UB Invest ne remplace jamais le titre complet d'un projet de Grist par un nom plus COURT (Antoine, 10/12/2026) : pas de « Prendre UB Invest » dans ce cas.
+      const choices = [[cell.g, esc(CoreLabels.keepGrist(shownValue(cell.kind, cell.g), wide))]];
+      if (!(notSame && cell.g != null && cell.alt != null && L.normalize(cell.alt).length < L.normalize(cell.g).length)) choices.push([cell.alt, esc(CoreLabels.takeUb(shownValue(cell.kind, cell.alt), wide))]);
       // 03/12/2026 (Antoine : « un projet à part MAIS avec le projet similaire en projet parent ») : « nouveau projet » peut aussi être relié à un projet parent (le plus ancien des semblables est proposé, modifiable).
       if (notSame) { choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet']); if (canChild()) choices.push(['__child', 'Pas le même projet : nouveau, avec un projet parent…']); choices.push(['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']); }
       control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
@@ -1997,6 +2031,10 @@
     if (!row) return footNote();
     // Point 21 (07/12/2026) : la barre dit ce que « Écrire » fera de CE dossier avec les mêmes chiffres que le bouton : un dossier « inchangé » dont la description ou les montants s'écrivent est prêt, pas « à jour ».
     const mine = pendingWrite(row), ready = row.anomalies > 0 ? false : (row.state === 'mod' || row.state === 'add' || mine), others = Math.max(0, (t.toWrite != null ? t.toWrite : t.ready) - (ready ? 1 : 0));
+    // 10/12/2026 (Antoine : « il ne s'est rien passé ») : quand ce dossier n'a rien à écrire mais « Écrire » écrit d'AUTRES projets, la barre les nomme (acronyme de Grist, sinon nom de l'export) : on sait ce qui part.
+    const otherNames = t.rows.filter(item => item.key !== row.key && item.state !== 'skip' && !(item.anomalies > 0) && (item.state === 'mod' || item.state === 'add' || pendingWrite(item)))
+      .map(item => (item.target ? CoreUtils.projectName(item.target) : item.entry.name)).filter(Boolean);
+    const namesOf = otherNames.length ? ` (${otherNames.slice(0, 3).map(name => shortLabel(name, 28)).join(', ')}${otherNames.length > 3 ? '…' : ''})` : '';
     const with$ = others ? ` avec ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : '';
     if (row.state === 'skip') return 'Écarté : « Écrire » ne l\'écrit pas.';
     if (row.anomalies > 0 && row.later) return 'Mis de côté (⏱) : « Écrire » ne l\'écrit pas.';
@@ -2007,7 +2045,7 @@
         : `<button type="button" class="ih-todo-btn" data-ih-ra-toggle="${esc(row.key)}" title="Ouvre les lignes de Grist de ce projet">${esc(item.label)}</button>`)).join(' ');
       return `<b class="ih-todo-lead">À trancher :</b> ${buttons}${others ? ` · « Écrire » écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}` : ''}`;
     }
-    if (!ready) return others ? `Rien à écrire pour ce dossier : « Écrire » écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}.` : 'À jour : rien à écrire pour ce dossier.';
+    if (!ready) return others ? `Rien à écrire pour ce dossier : « Écrire » écrit ${plural(others, 'autre projet prêt', 'autres projets prêts')}${esc(namesOf)}.` : 'À jour : rien à écrire pour ce dossier.';
     const what = row.writes && row.writes.length ? ` (${row.writes.slice(0, 3).join(', ')}${row.writes.length > 3 ? '…' : ''})` : '';
     return `Prêt : « Écrire » l'écrit${what}${with$}.`;
   }
@@ -2038,6 +2076,7 @@
     const tile = (key, n, one, many, warn, hint) => (n ? `<${RECAP_UI() ? 'button type="button"' : 'div'} class="ih-kpi${warn ? ' is-warn' : ''}${RECAP_UI() && RECAP_UI().isOn(key) ? ' is-on' : ''}"${hint ? ` title="${esc(hint)}"` : ''}${RECAP_UI() ? RECAP_UI().tileAttrs(key) : ''}><b>${n}</b> <span>${n > 1 ? many : one}</span></${RECAP_UI() ? 'button' : 'div'}>` : '');
     const tiles = tile('projetsCrees', c.projetsCrees, 'projet créé', 'projets créés') + tile('projetsLies', c.projetsLies, 'projet complété', 'projets complétés') + tile('opesCreees', c.opesCreees, 'ligne OPE créée', 'lignes OPE créées') + tile('opesCompletees', c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')
       + tile('montantsEcrits', c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile('bailleursEcrits', c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile('reversesEcrits', c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
+      + tile('partsEcrites', c.partsEcrites, 'projet avec son budget « sans masse »', 'projets avec leur budget « sans masse »', false, 'La part de chaque projet dans ses OPE, année par année, d\'après UB Invest, posée « sans masse » dans la fiche projet (annulable avec le lot)')
       + tile('rattaches', c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile('typesQualifies', c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile('opesRetirees', c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
@@ -2052,7 +2091,7 @@
       statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
     ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
-    const note = state.flash || (state.embed ? embedNote() : footNote());
+    const note = (state.flash || (state.embed ? embedNote() : footNote())) + lastWriteHtml();
     const toWrite = t.toWrite != null ? t.toWrite : t.ready;
     const label = toWrite ? `Écrire ${plural(toWrite, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
@@ -2607,6 +2646,7 @@
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
+    if (e.colonnesParts && e.colonnesParts.length) add(`${plural(e.colonnesParts.length, 'colonne « Sans masse » créée', 'colonnes « Sans masse » créées')} dans Projets (${e.colonnesParts.slice(0, 4).join(', ')}${e.colonnesParts.length > 4 ? '…' : ''}).`);
     if (e.colonnesCorrespondances && e.colonnesCorrespondances.length) add(`Colonne « Noms UB Invest » créée dans ${e.colonnesCorrespondances.join(', ')} (les correspondances retenues par l'import).`);
     if (e.correspondances) add(`${plural(e.correspondances, 'correspondance retenue', 'correspondances retenues')} : le nom qu'UB Invest donne à un programme, une structure, une instance ou un financeur est reconnu aux imports suivants (menu ⋯ Outils › Correspondances).`);
     if (e.statutsAjoutes && e.statutsAjoutes.length) add(`${e.statutsAjoutes.length > 1 ? 'Statuts ajoutés' : 'Statut ajouté'} à la liste de choix : ${e.statutsAjoutes.map(v => `« ${v} »`).join(', ')}.`);
@@ -2999,6 +3039,21 @@
     return { created: false, converted: rows.length, lost: Array.from(new Set(lost)) };
   }
 
+  // « Sans masse » (10/12/2026) : les colonnes `c{année}_M00_Sans_masse[_rang]` de Projets que ce plan écrit et qui n'existent pas encore sont créées juste avant d'écrire (Numeric, avec leur bulle d'aide).
+  async function ensureShareColumns(plan) {
+    const needed = (plan && plan.neededShare) || [];
+    if (!needed.length || !global.CoreOpes) return [];
+    const known = projectColumnSet();
+    const missing = needed.filter(item => !known || !known.has(item.column)).map(item => global.CoreOpes.noMassDefinition(item.rank, item.year));
+    if (!missing.length) return [];
+    try { await CoreGrist.ensureColumns('Projets', missing); }
+    catch (error) {
+      throw Object.assign(new Error(`les colonnes « sans masse » n'ont pas pu être créées dans la table Projets (${error.message}). Rien n'a été écrit.`),
+        { cause: error, gristAccess: { op: 'write', table: 'Projets', columns: missing.map(col => col.id), what: 'création des colonnes « sans masse » dans Projets' } });
+    }
+    return missing.map(col => col.id);
+  }
+
   // Description et commentaire finance d'UB Invest (30/11/2026) : leurs deux colonnes de Projets sont créées par le widget juste avant d'écrire (texte simple, avec une bulle d'aide).
   async function ensureTextColumns(plan) {
     if (!plan.neededTexts) return [];
@@ -3133,17 +3188,33 @@
   // Ce que « Écrire » ferait, sans les objets de l'export : deux plans identiques écrivent exactement la même chose.
   const planSignature = plan => { try { return JSON.stringify([plan.phase0 || [], plan.phase1, plan.phase2], (key, value) => (key === 'entry' ? undefined : value)); } catch (err) { return ''; } };
 
+  // Journal des demandes d'« Écrire » (10/12/2026, Antoine : « il ne s'est rien passé, erreur silencieuse » depuis 3 jours) : chaque demande, son plan et ce que Grist a répondu, gardés dans la page (`window.__SUIVI_WRITE_LOG__`,
+  // console) et RÉSUMÉS à côté du bouton, quoi qu'il arrive ensuite à la ligne de retour (relecture, redessin de l'écran qui accueille l'import).
+  function noteWrite(kind, text) {
+    const entry = { at: new Date().toISOString(), kind, text: String(text) };
+    state.lastWrite = entry;
+    try { (global.__SUIVI_WRITE_LOG__ = global.__SUIVI_WRITE_LOG__ || []).push(entry); if (global.__SUIVI_WRITE_LOG__.length > 50) global.__SUIVI_WRITE_LOG__.shift(); } catch (err) { /* journal facultatif */ }
+    try { console.info('Import historique : écriture', kind, '-', entry.text); } catch (err) { /* console absente */ }
+  }
+  function lastWriteHtml() {
+    const w = state.lastWrite;
+    if (!w) return '';
+    const glyph = w.kind === 'ok' ? '✓' : w.kind === 'start' ? '…' : w.kind === 'info' ? 'ⓘ' : '✕';
+    return `<small class="ih-lastwrite is-${w.kind}" data-ih-lastwrite title="${esc(w.text)}">Dernière demande d'écriture, ${esc(embedClock(w.at))} : ${glyph} ${esc(shortLabel(w.text, 140))}</small>`;
+  }
   // Tout refus et toute exception d'« Écrire » se lisent (08/12/2026, Antoine : « rien ne se passe, erreur silencieuse ») : le retour est la ligne ✕ du dossier prêté ou la bannière de l'import.
   function failWrite(err) {
     console.error('Import historique : écriture impossible :', err);
     state.writing = false; state.ack = false; state.confirmWrite = false;
     state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture dans Grist' }) };
+    noteWrite('error', state.result.message);
     try { render(); } catch (inner) { console.error(inner); }
     try { notifyEmbed(); } catch (inner) { console.error(inner); }
   }
   function refuseWrite(kind, message) {
     state.confirmWrite = false; state.ack = false;
     state.result = { kind, message };
+    noteWrite(kind === 'info' ? 'info' : 'error', message);
     render(); notifyEmbed();
   }
   async function write() {
@@ -3166,6 +3237,7 @@
     }
     state.writing = true;
     const plan = t.plan;
+    noteWrite('start', `${plural(plan.actionCount, 'action', 'actions')} envoyée${plan.actionCount > 1 ? 's' : ''} à Grist (${plural(t.toWrite != null ? t.toWrite : t.ready, 'projet', 'projets')}).`);
     const writeBtn = $('ih-write'); if (writeBtn) { writeBtn.disabled = true; writeBtn.textContent = 'Écriture en cours…'; }
     let written = false;
     try {
@@ -3175,19 +3247,23 @@
       const reverseColumns = await ensureReverseColumn(t.plan);
       const bailleurColumn = await ensureBailleurColumn(t.plan);
       const textColumns = await ensureTextColumns(t.plan);
+      const shareColumns = await ensureShareColumns(t.plan);
       const aliasColumns = await ensureAliasColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesParts = shareColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };
       written = !result.error;
+      noteWrite(result.error ? 'error' : 'ok', result.error
+        ? 'écriture interrompue : ' + CoreUtils.failureReason(result.error, { what: 'écriture dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE })
+        : `${plural(result.ajouts.Projets.length + result.modifs.Projets.length, 'projet écrit', 'projets écrits')} (lot ${result.lot}).`);
       if (written && !t.todo && !t.later) {
         try { await validateLots(t, result); }
         catch (err) { result.lotError = CoreUtils.failureReason(err, { what: 'validation des lots', table: L.LOTS_TABLE }); }
       }
-    } catch (err) { state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture des corrections dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }) }; }
+    } catch (err) { state.result = { kind: 'error', message: 'Écriture impossible : ' + CoreUtils.failureReason(err, { what: 'écriture des corrections dans ' + L.SOURCE_TABLE, table: L.SOURCE_TABLE }) }; noteWrite('error', state.result.message); }
     state.writing = false; state.ack = false; state.confirmWrite = false;
     // Tout est écrit : un « nouveau projet » forcé ferait un doublon, on l'oublie. Les autres choix et les corrections restent,
     // sinon le tableau relu re-signalerait les mêmes anomalies sur des projets déjà traités.

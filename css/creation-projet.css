@@ -193,6 +193,8 @@
 .cp-fin-summary-label { font-size:11.5px; font-weight:700; color:var(--text-muted,#667085); }
 .cp-fin-summary-count { color:var(--text,#1b2430); }
 .cp-fin-summary-value { font-size:19px; font-weight:800; color:var(--accent-hover,#2558c4); }
+/* Avec des années d'avant 2026 ou d'après 2029 en plus (seulement si elles portent un montant), le tableau défile au lieu de déborder de la fenêtre. */
+.cp-fin-wrap { overflow-x:auto; max-width:100%; }
 .cp-fin { width:100%; overflow:hidden; border:1px solid var(--border,#dde2ea); border-radius:var(--radius-sm,7px); border-spacing:0; background:var(--surface,#fff); font-size:12.5px; }
 .cp-fin th, .cp-fin td { padding:9px 10px; border-right:1px solid var(--border,#dde2ea); border-bottom:1px solid var(--border,#dde2ea); text-align:left; }
 .cp-fin th:last-child, .cp-fin td:last-child { border-right:0; }
