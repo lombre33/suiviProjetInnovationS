@@ -41,6 +41,13 @@
   const withAcronym = () => K().PROJETS().concat([K().proj(72, ACRO, { Projet: ACRO_TITLE, Programme: 1 })]);
   const withTwoAcronyms = () => withAcronym().concat([K().proj(73, ACRO, { Projet: ACRO_TITLE + ' (copie)', Programme: 1 })]);
   const withAcronymRow = () => K().ROWS().concat([bare(94, ACRO)]);
+  // Fil des imports (10/12) : un dossier sans N° OPE dont le projet de Grist porte 3 OPE : « Retirer OPE-… » s'écrit tout de suite (jeu de tests/suite-retirer-ope-dossier-sans-numero.js).
+  const DELTA = 'Projet Delta';
+  const deltaTables = () => ({
+    Projets: K().PROJETS().concat([K().proj(9, DELTA, { Ligne_OPE: ['L', 30], Ligne_OPE_2: ['L', 31], Ligne_OPE_3: ['L', 32], c2025_M10_Fonctionnement: 4000 })]),
+    Lignes_OPE: K().LIGNES().concat([K().lg(30, 'OPE-DELTA-1'), K().lg(31, 'OPE-DELTA-2'), K().lg(32, 'OPE-DELTA-3')]),
+    Import_Financements: K().ROWS().concat([bare(95, DELTA)])
+  });
   // OPE partagée ×2 (le 3e cas d'Antoine, OPE-2022-0452) : UB Invest attribue 1 175 300 € à ce projet SANS le répartir par année, la fiche du projet n'a aucun budget sur l'OPE.
   const RH = 'Pilotage RH InnovationS', RH_OPE = 'OPE-2022-0452';
   const sharedTables = (expExtra, projExtra) => {
@@ -60,6 +67,7 @@
     { nom: 'dossier sans N° OPE, même titre complet à 100 % (retrouvé)', model: () => S().compute(input({ rows: withBare(), projets: withSameTitle() })) },
     { nom: 'dossier sans N° OPE dont le nom est l\'acronyme d\'un projet de Grist (PHENIRS4Stevia)', model: () => S().compute(input({ rows: withAcronymRow(), projets: withAcronym() })) },
     { nom: 'dossier sans N° OPE dont le nom est l\'acronyme de DEUX projets de Grist', model: () => S().compute(input({ rows: withAcronymRow(), projets: withTwoAcronyms() })) },
+    { nom: 'dossier sans N° OPE dont le projet de Grist porte 3 OPE (retrait immédiat)', model: () => S().compute(fromTables(deltaTables())) },
     { nom: 'dossier sans N° OPE retrouvé par la correspondance retenue', model: () => S().compute(input({ rows: withBare(), projets: withAlias() })) },
     { nom: 'colonne Programme de Programmes en formule', model: () => S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' })) },
     { nom: 'colonne Ligne_OPE_2 de Projets en formule', model: () => S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' })) },
@@ -130,6 +138,18 @@
       assertEqual(same.length, 2, 'un bouton « C\'est le même projet » par candidat : ' + choice.acts.map(act => act.label).join(' | '));
       assertTrue(choice.acts.every(act => act.immediate), 'tous écrivent tout de suite, aucune fenêtre');
       assertTrue(choice.acts.some(act => /^Créer dans Grist/.test(act.label)), 'et « Créer dans Grist » reste proposé');
+    });
+
+    it('dossier sans N° OPE dont le projet de Grist porte 3 OPE : chaque « Retirer OPE-… » écrit tout de suite (jamais un choix de brouillon que rien n\'écrit, jamais « Ouvrir la fiche »)', function () {
+      const delta = allNodes(S().compute(fromTables(deltaTables()))).find(node => node.name === DELTA);
+      assertTrue(!!delta && delta.bare && !!delta.project, 'le dossier est rapproché de son projet de Grist');
+      const fixes = delta.fixes.filter(fix => fix.gap === 'extra');
+      assertEqual(fixes.length, 3, 'une ligne par OPE en trop');
+      fixes.forEach(fix => {
+        const remove = fix.acts.find(act => /retirer/i.test(act.label));
+        assertTrue(!!remove && remove.immediate === true, `${fix.code} : « Retirer » s'écrit tout de suite`);
+        assertEqual(fix.acts.filter(opens).length, 0, `${fix.code} : aucun bouton qui ouvre une fiche ou une fenêtre`);
+      });
     });
 
     it('le détecteur : une fenêtre ou un « Ouvrir » sans raison est signalé ; avec la raison, un bouton qui écrit ou un correctif automatique ne l\'est pas', function () {
