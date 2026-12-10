@@ -2,7 +2,7 @@
  * Non-regression suite : page « Contrôle de gestion » (04/12/2026, refaite le 08/12/2026).
  *
  * Antoine (08/12/2026) : « repartir des anomalies que l'on veut soulever, on en fait une structure, et après on avance sur l'UI » : six anomalies (budget du projet ≠ UB Invest, attribué non installé,
- * projet sans OPE, OPE sans projet, AE > attribué, CP > AE) = les maillons cassés de la chaîne « fiche projet → déclaré UB Invest → installé sur l'OPE → engagé → payé » ; un bouton « Anomalies » dans la barre
+ * projet sans OPE, OPE sans projet, AE > attribué, CP > AE), puis le 10/12 une septième, « OPE sans engagement (AE = 0) » = les maillons cassés de la chaîne « fiche projet → déclaré UB Invest → installé sur l'OPE → engagé → payé » ; un bouton « Anomalies » dans la barre
  * remplace les grosses cartes ; un tableau en chaîne par programme. Le financeur (InnovationS par défaut, Idex, ou les deux) est la bascule du Dashboard. Règles pures : js/pages/control-gestion-logic.js ;
  * page : js/pages/page-controle-gestion.js ; panneau : js/pages/anomalies-panel.js.
  * Le positionné n'est pas exporté : le script d'export écrit disponible = Σ positionné − Σ consommé (AE et CP séparément), donc consommé + disponible le retrouve exactement ; c'est « l'installé sur l'OPE ». Données fictives.
@@ -45,7 +45,7 @@
   const unitOf = (result, code) => result.units.find(unit => unit.codes.includes(code));
   const casesOf = (result, code) => unitOf(result, code).cases.slice().sort();
 
-  describe('Contrôle de gestion — les six anomalies, par N° OPE', function () {
+  describe('Contrôle de gestion — les sept anomalies, par N° OPE', function () {
     it('chaque anomalie se déclenche sur la bonne OPE et seulement sur elle (ligne sans projet et projet sans ligne comprises)', function () {
       const result = run();
       assertEqual(result.available, true);
@@ -61,11 +61,11 @@
       assertDeepEqual(noLine.cases, ['sans-ope']);
       assertEqual(noLine.attO, null, 'pas de montant UB Invest à comparer');
       assertEqual(noLine.attP, 60000);
-      assertDeepEqual(result.counts, { budget: 2, install: 1, 'sans-ope': 1, 'sans-projet': 1, ae: 1, cp: 1 });
+      assertDeepEqual(result.counts, { budget: 2, install: 1, 'sans-ope': 1, 'sans-projet': 1, ae: 1, cp: 1, ae0: 0 });
     });
 
-    it('la liste est celle d\'Antoine, dans ses mots : six anomalies en deux familles, aucun des mots qu\'il ne comprenait pas', function () {
-      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE']);
+    it('la liste est celle d\'Antoine, dans ses mots : sept anomalies en deux familles, aucun des mots qu\'il ne comprenait pas', function () {
+      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)']);
       assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso']);
       G().CASES.forEach(def => {
         assertTrue(G().FAMILIES.some(family => family.key === def.family), def.key + ' a une famille');
@@ -137,6 +137,50 @@
       assertTrue(casesOf(run({ lignes: edge }), 'OPE-G').includes('cp'), '1 € de plus : CP > AE');
       const equal = LIGNES(); equal[0].Consomme_AE = 300000; equal[0].Disponible_AE = 0; equal[0].totalCPConsomme = 300000;
       assertDeepEqual(casesOf(run({ lignes: equal }), 'OPE-A'), [], 'engagé = déclaré, payé = engagé : rien');
+    });
+
+    // 10/12/2026 (Antoine, carte « OPE sans engagement ») : un montant est déclaré à UB Invest et rien n'est engagé. Famille Consommation, à côté de « AE > attribué » et « CP > AE ».
+    const unengaged = (extra) => LIGNES().concat([ope(8, 'OPE-H', Object.assign({ Montant_attribue: 70000, Attribue_2025: 70000, Disponible_AE: 70000, Disponible_CP: 70000 }, extra))]);
+    const withH = (lignes) => ({ lignes, projets: PROJETS().concat([proj(9, 'THETA', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 70000 })]) });
+    it('« OPE sans engagement (AE = 0) » : un montant déclaré, des montants écrits par l\'export (disponible), rien d\'engagé ; jamais sur une OPE jamais importée, sans montant déclaré, déjà engagée ou sans colonne d\'engagé', function () {
+      const code = 'OPE-H';
+      assertDeepEqual(casesOf(run(withH(unengaged())), code), ['ae0'], 'déclaré 70 000, disponible 70 000, engagé 0 : seule cette anomalie');
+      assertDeepEqual(casesOf(run(withH(unengaged({ Consomme_AE: 100, Disponible_AE: 69900 }))), code), [], 'dès que de l\'argent est engagé : plus d\'anomalie');
+      assertDeepEqual(casesOf(run(withH(unengaged({ Disponible_AE: 0, Disponible_CP: 0 }))), code).filter(key => key === 'ae0'), [], 'rien écrit par l\'export (ni consommé, ni payé, ni disponible) : engagé inconnu, pas un engagé à 0');
+      assertDeepEqual(casesOf(run(withH(unengaged({ Montant_attribue: 0, Attribue_2025: 0 }))), code).filter(key => key === 'ae0'), [], 'rien de déclaré : rien à engager');
+      assertDeepEqual(casesOf(run(withH(unengaged({ Consomme_AE: 0.3 }))), code), ['ae0'], 'un engagé de 0,30 € est dans la tolérance de 0,50 € : c\'est encore « rien d\'engagé »');
+      const noAE = unengaged().map(item => { const copy = Object.assign({}, item); delete copy.Consomme_AE; return copy; });
+      const result = run(withH(noAE));
+      assertTrue(!result.withAE && result.units.every(unit => !unit.cases.includes('ae0')), 'sans colonne d\'engagé, aucune OPE n\'est « sans engagement » (tout serait à 0)');
+    });
+
+    it('« OPE sans engagement » suit le financeur choisi comme toutes les anomalies : une OPE Idex n\'est ni listée ni comptée sous InnovationS, elle l\'est sous Idex et sous « les deux »', function () {
+      const lignes = unengaged({ Bailleur: ['L', 'Idex'] });
+      const h = view => run(Object.assign(withH(lignes), { bailleur: view }));
+      assertEqual(h({ innovations: true, idex: false }).counts.ae0, 0, 'InnovationS seul : masquée');
+      assertTrue(!unitOf(h({ innovations: true, idex: false }), 'OPE-H'), 'ni listée');
+      assertEqual(h({ innovations: false, idex: true }).counts.ae0, 1, 'Idex seul : comptée');
+      assertEqual(h({ innovations: true, idex: true }).counts.ae0, 1, 'les deux : comptée');
+      assertEqual(h({ innovations: true, idex: true }).counts.ae0, h({ innovations: true, idex: true }).units.filter(unit => unit.cases.includes('ae0')).length, 'le compteur est le nombre de lignes listées');
+    });
+
+    it('chaque anomalie a sa famille, son signe, son aide, et la page sait la dire et la corriger : « Écart » et « Où corriger » pour CHAQUE clé de CASES', async function () {
+      const all = LIGNES().concat([ope(8, 'OPE-H', { Montant_attribue: 70000, Attribue_2025: 70000, Disponible_AE: 70000, Disponible_CP: 70000 })]);
+      all[6].Bailleur = ['L', 'InnovationS'];
+      await loadPage({ Lignes_OPE: all, Projets: PROJETS().concat([proj(9, 'THETA', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 70000 })]) });
+      const seen = new Set();
+      Array.from(byId('cg-root').querySelectorAll('tr[data-cg-row]')).forEach(row => { if (row.getAttribute('aria-expanded') !== 'true') click(row); });
+      Array.from(byId('cg-root').querySelectorAll('.cg-gap')).forEach(gap => {
+        const label = norm(gap.querySelector('.cg-gt b').textContent), def = G().CASES.find(item => item.label === label);
+        assertTrue(!!def, `anomalie inconnue dans le détail : ${label}`);
+        seen.add(def.key);
+        assertTrue(norm(gap.querySelector('.cg-gt').textContent).length > label.length + 10, `${label} : une phrase qui dit l\'écart`);
+        assertTrue(gap.querySelectorAll('.cg-gf button').length > 0, `${label} : au moins un bouton « Où corriger »`);
+      });
+      assertTrue(seen.has('ae0'), 'OPE-H montre son écart « OPE sans engagement » : ' + Array.from(seen).join(','));
+      const h = Array.from(byId('cg-root').querySelectorAll('.cg-gap')).find(gap => /OPE sans engagement/.test(gap.textContent));
+      assertIncludes(norm(h.querySelector('.cg-gt').textContent), 'Déclaré 70 000 € · engagé 0 € · rien n\'est engagé sur cette OPE (70 000 € disponibles)');
+      unloadPage();
     });
 
     it('mis de côté par Antoine : le consommé qui diffère du détail des dépenses et les années qui ne font pas le total restent calculés, jamais affichés comme anomalies', function () {
@@ -370,7 +414,7 @@
       unloadPage();
     });
 
-    it('un bouton « Anomalies » dans la barre (pas une ligne de plus) dit combien de lignes sont à vérifier ; son panneau range les six anomalies en deux familles, avec leur nombre', async function () {
+    it('un bouton « Anomalies » dans la barre (pas une ligne de plus) dit combien de lignes sont à vérifier ; son panneau range les sept anomalies en deux familles, avec leur nombre', async function () {
       await loadPage();
       const btn = anomalyBtn(), top = byId('cg-top');
       assertTrue(!!btn && top.contains(btn) && top.querySelector('.filter-search'), 'dans la barre, avec la recherche');
@@ -381,7 +425,7 @@
       const pop = byId('cg-apop');
       assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation']);
       const lines = Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => `${norm(el.querySelector('.cg-al').textContent)}=${norm(el.querySelector('.cg-an').textContent)}`);
-      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
+      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
       assertEqual(option('cp').classList.contains('is-zero'), true, 'une anomalie à 0 est estompée');
       assertTrue(Array.from(pop.querySelectorAll('[role="checkbox"]')).every(el => el.getAttribute('aria-checked') === 'false'));
       assertIncludes(norm(pop.querySelector('.cg-apf').textContent), 'Voir 7 OPE');
@@ -431,6 +475,23 @@
       openPanel();
       click(byId('cg-apop').querySelector('[data-cg-aclose]'));
       assertEqual(byId('cg-apop'), null, '« Voir N OPE » ferme');
+      unloadPage();
+    });
+
+    it('« OPE sans engagement (AE = 0) » se coche comme les autres : la ligne reste, la puce se pose dans la légende, le détail dit l\'écart et propose un bouton', async function () {
+      const all = LIGNES().concat([ope(8, 'OPE-H', { Montant_attribue: 70000, Attribue_2025: 70000, Disponible_AE: 70000, Disponible_CP: 70000 })]);
+      all[6].Bailleur = ['L', 'InnovationS'];
+      await loadPage({ Lignes_OPE: all, Projets: PROJETS().concat([proj(9, 'THETA', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 70000 })]) });
+      openPanel();
+      assertEqual(norm(option('ae0').querySelector('.cg-an').textContent), '1', 'le compteur du panneau');
+      assertEqual(option('ae0').classList.contains('is-zero'), false, 'une anomalie qui a un cas n\'est pas estompée');
+      click(option('ae0'));
+      assertDeepEqual(rowsShown(), ['OPE-H'], 'cocher l\'anomalie ne laisse que l\'OPE sans engagement');
+      assertEqual(option('ae0').getAttribute('aria-checked'), 'true');
+      assertIncludes(norm(byId('cg-capl').querySelector('.cg-tag').textContent), 'OPE sans engagement (AE = 0)');
+      assertEqual(norm(anomalyBtn().textContent), 'Anomalies 1');
+      click(byId('cg-capl').querySelector('[data-cg-aun="ae0"]'));
+      assertTrue(rowsShown().length > 1, 'la croix de la puce rétablit toutes les lignes');
       unloadPage();
     });
 

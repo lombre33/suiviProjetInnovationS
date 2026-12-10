@@ -1,0 +1,187 @@
+/**
+ * Non-regression suite : aucun correctif du Contrôle de gestion n'ouvre une fenêtre ni ne se contente d'« Ouvrir » — 10/12/2026.
+ *
+ * Antoine (10/12, 2 captures) : « je comprends pas le besoin de « ouvrir » ici ? la modif ne peut pas être faite par un bouton d'action comme le reste ? » puis « ça m'ouvre la modale que je ne peux pas
+ * valider… dans le cadre des imports, pour moi pas besoin de passer par la modale : l'outil fait les ajouts directement dans Grist, c'est tout l'intérêt de l'outil d'import. »
+ *
+ * Règle générale (jeux de situations, pas seulement les deux cas signalés) :
+ *   1. un correctif ÉCRIT (tout de suite avec un lot annulable, ou au brouillon puis « Écrire ») : aucun bouton ne passe par la fenêtre projet, la fiche budget, la fenêtre d'une ligne OPE ni la création
+ *      préremplie, et aucun ne se contente d'« Ouvrir » ;
+ *   2. la SEULE exception est un correctif que le widget ne PEUT pas écrire (colonne en formule, chiffre qui ne se découpe pas, ligne illisible) : il porte `cannotWrite`, la raison exacte, DITE à l'écran
+ *      à côté de son bouton (jamais en infobulle seule) ;
+ *   3. à l'écran : tout bouton « Ouvrir… » d'un correctif est accompagné de cette raison.
+ */
+(function () {
+  'use strict';
+
+  const K = () => window.__cgKit;
+  const S = () => window.StructureCompareLogic;
+
+  const input = extra => Object.assign({
+    rows: K().ROWS(), lots: [], projets: K().PROJETS(), lignes: K().LIGNES(), programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'SAT' }, { id: 3, Programme: 'ORPH' }],
+    structures: [{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'Laboratoire un' }], grandsProgrammes: [{ id: 1, Nom: 'InnovationS' }, { id: 2, Nom: 'IdEx' }], now: Date.UTC(2026, 11, 10)
+  }, extra);
+  const fromTables = (tables, extra) => input(Object.assign({ rows: tables.Import_Financements, projets: tables.Projets, lignes: tables.Lignes_OPE }, tables.Programmes ? { programmes: tables.Programmes } : {}, extra));
+  const allNodes = model => model.programmes.flatMap(group => group.projects);
+
+  // Un dossier d'UB Invest sans aucun N° OPE : jamais rapproché de force (cas 2 d'Antoine), ou rapproché par son titre complet à 100 % sans être confirmé (cas 1 : « À confirmer : même titre complet (100 %) »).
+  const BARE = 'Un dossier sans financement ni N° OPE';
+  const SAME_TITLE = 'formation des personnels à l\'innovation 2027';
+  const bare = (id, name, programme) => K().exp(id, name, '', '', { Programme: programme || 'FARE', Montant_attribue: null, Ligne_budgetaire: '', Financeur: '' });
+  const withBare = () => K().ROWS().concat([bare(90, BARE), bare(92, SAME_TITLE, 'SAT')]);
+  // Un projet de Grist au titre PROCHE (pas identique) : « À confirmer ». Au titre identique, le dossier est retrouvé tout de suite (rien à confirmer).
+  const NEAR_TITLE = SAME_TITLE + ' (Bordeaux)';
+  const withLookalike = () => K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', { Projet: NEAR_TITLE, Programme: 1 })]);
+  const withSameTitle = () => K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', { Projet: SAME_TITLE, Programme: 1 })]);
+  // Le même dossier une fois « C'est le même projet » écrit : retrouvé par la correspondance retenue, avec un titre et un programme qui diffèrent encore.
+  const withAlias = () => K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', { Projet: 'Un autre titre complet', Programme: 1, Noms_UB_Invest: SAME_TITLE })]);
+
+  // « PHENIRS4Stevia » (Antoine, 10/12) : un dossier sans N° OPE dont le nom est l'ACRONYME d'un projet de Grist (titre complet très différent) : retrouvé tout de suite, sans « À confirmer » ni alerte de nom.
+  const ACRO = 'PHENIRS4Stevia', ACRO_TITLE = 'Phénotypage haut débit et réduction des intrants chez la stévia : vers une filière régionale';
+  const withAcronym = () => K().PROJETS().concat([K().proj(72, ACRO, { Projet: ACRO_TITLE, Programme: 1 })]);
+  const withTwoAcronyms = () => withAcronym().concat([K().proj(73, ACRO, { Projet: ACRO_TITLE + ' (copie)', Programme: 1 })]);
+  const withAcronymRow = () => K().ROWS().concat([bare(94, ACRO)]);
+  // OPE partagée ×2 (le 3e cas d'Antoine, OPE-2022-0452) : UB Invest attribue 1 175 300 € à ce projet SANS le répartir par année, la fiche du projet n'a aucun budget sur l'OPE.
+  const RH = 'Pilotage RH InnovationS', RH_OPE = 'OPE-2022-0452';
+  const sharedTables = (expExtra, projExtra) => {
+    const k = K();
+    return {
+      Projets: k.PROJETS().concat([k.proj(50, RH, Object.assign({ Ligne_OPE: ['L', 51] }, projExtra || {})), k.proj(51, 'Autre projet RH', { Ligne_OPE: ['L', 51], c2022_M30_Personnel: 160000 })]),
+      Lignes_OPE: k.withAmounts().concat([k.lg(51, RH_OPE, { Type_ligne_OPE: 'RH', Bailleur: ['L', 1], Montant_attribue: 1335300 })]),
+      Import_Financements: k.ROWS().concat([k.exp(90, RH, RH_OPE, 'InnovationS', Object.assign({ Montant_attribue: 1175300, Ligne_budgetaire: 'INNOVATIONS · RH' }, expExtra)), k.exp(91, 'Autre projet RH', RH_OPE, 'InnovationS', { Montant_attribue: 160000, Attribue_2022: 160000, Ligne_budgetaire: 'INNOVATIONS · RH' })])
+    };
+  };
+  const amountFixOf = model => allNodes(model).find(node => node.name === RH).fixes.find(fix => fix.gap === 'montant');
+
+  const SCENARIOS = () => [
+    { nom: 'jeu de base', model: () => S().compute(input()) },
+    { nom: 'dossier sans N° OPE, sans projet de Grist', model: () => S().compute(input({ rows: withBare() })) },
+    { nom: 'dossier sans N° OPE, titre proche (À confirmer)', model: () => S().compute(input({ rows: withBare(), projets: withLookalike() })) },
+    { nom: 'dossier sans N° OPE, même titre complet à 100 % (retrouvé)', model: () => S().compute(input({ rows: withBare(), projets: withSameTitle() })) },
+    { nom: 'dossier sans N° OPE dont le nom est l\'acronyme d\'un projet de Grist (PHENIRS4Stevia)', model: () => S().compute(input({ rows: withAcronymRow(), projets: withAcronym() })) },
+    { nom: 'dossier sans N° OPE dont le nom est l\'acronyme de DEUX projets de Grist', model: () => S().compute(input({ rows: withAcronymRow(), projets: withTwoAcronyms() })) },
+    { nom: 'dossier sans N° OPE retrouvé par la correspondance retenue', model: () => S().compute(input({ rows: withBare(), projets: withAlias() })) },
+    { nom: 'colonne Programme de Programmes en formule', model: () => S().compute(input({ isFormula: (table, column) => table === 'Programmes' && column === 'Programme' })) },
+    { nom: 'colonne Ligne_OPE_2 de Projets en formule', model: () => S().compute(input({ isFormula: (table, column) => table === 'Projets' && column === 'Ligne_OPE_2' })) },
+    { nom: 'toutes les colonnes de Projets et Programmes en formule', model: () => S().compute(input({ rows: withBare(), projets: withAlias(), isFormula: table => table === 'Projets' || table === 'Programmes' })) },
+    { nom: 'OPE partagée ×2, UB Invest sans répartition par année, fiche sans budget (3e cas)', model: () => S().compute(fromTables(sharedTables({}))) },
+    { nom: 'OPE partagée ×2, fiche déjà répartie sur deux masses', model: () => S().compute(fromTables(sharedTables({ Attribue_2022: 1175300 }, { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 }))) },
+    { nom: 'jeu de stress (OPE partagée ×11, noms longs, acronymes coupés)', model: () => S().compute(fromTables(K().stressTables())) },
+    { nom: 'jeu de stress + dossiers sans N° OPE', model: () => { const t = K().stressTables(); t.Import_Financements = t.Import_Financements.concat([bare(91, BARE), bare(93, SAME_TITLE, 'SAT')]); return S().compute(fromTables(t)); } }
+  ];
+
+  // Ce qui n'écrit pas : une fenêtre (fiche projet, fiche budget, ligne OPE), la création préremplie, ou le dossier à ouvrir dans l'import ; et tout libellé qui dit « Ouvrir ».
+  const OPENING = ['project', 'budget', 'ope', 'create', 'import'];
+  const opens = act => OPENING.includes(act.local) || /^Ouvrir( |$)/.test(act.label || '');
+  // Les manquements d'un correctif ; vide = conforme.
+  const violations = fix => {
+    const out = [], openers = fix.acts.filter(opens), reason = String(fix.cannotWrite || '');
+    if (openers.length && reason.length < 20) out.push(`« ${openers.map(act => act.label).join(' | ')} » ouvre une fenêtre au lieu d'écrire, sans dire pourquoi le widget ne peut pas écrire`);
+    if (reason && !openers.length && !fix.acts.length) out.push('une raison « impossible d\'écrire » sans aucun bouton');
+    return out;
+  };
+
+  describe('Contrôle de gestion — aucun correctif n\'ouvre une fenêtre ni ne se contente d\'« Ouvrir »', function () {
+    it('général : dans chaque situation, aucun correctif ne passe par une fenêtre ou un « Ouvrir » sauf quand le widget ne peut pas écrire, et alors la raison est dite', function () {
+      let seen = 0, excused = 0;
+      SCENARIOS().forEach(scenario => {
+        const model = scenario.model();
+        assertTrue(model.ready, `${scenario.nom} : la comparaison est prête`);
+        allNodes(model).forEach(node => node.fixes.forEach(fix => {
+          seen += 1;
+          if (fix.cannotWrite) excused += 1;
+          assertDeepEqual(violations(fix), [], `${scenario.nom} / ${node.name} / ${fix.gap} : « ${fix.label} »`);
+        }));
+      });
+      assertTrue(seen >= 90, `${seen} correctifs examinés : les situations ne produisent plus rien ?`);
+      assertTrue(excused >= 3, `${excused} correctifs « impossible d'écrire » : les situations en formule n'en produisent plus ?`);
+    });
+
+    it('3e cas (OPE-2022-0452 partagée ×2, 1 175 300 € chez UB Invest, aucun budget dans la fiche) : un bouton « Prendre UB Invest : 1 175 300 € » qui écrit, jamais « Ouvrir la fiche budget » ; le reste non réparti va sur l\'année de l\'OPE', function () {
+      const fix = amountFixOf(S().compute(fromTables(sharedTables({}))));
+      assertTrue(!!fix, 'l\'écart de montant est là');
+      assertDeepEqual(fix.acts.map(act => act.label), ['Prendre UB Invest : 1 175 300 €'], 'un seul bouton, qui écrit');
+      assertEqual(fix.cannotWrite, '', 'rien d\'impossible');
+      const take = fix.acts[0].take;
+      assertDeepEqual(take.cells.map(cell => [cell.column, cell.value]), [['c2022_M30_Personnel', 1175300]], 'tout le montant sur 2022, masse Personnel (ligne RH)');
+      assertDeepEqual(take.unsplit, { year: 2022, amount: 1175300 }, 'le reste non réparti est dit');
+      const partial = amountFixOf(S().compute(fromTables(sharedTables({ Attribue_2023: 300000 }))));
+      assertDeepEqual(partial.acts[0].take.cells.map(cell => [cell.column, cell.value]), [['c2022_M30_Personnel', 875300], ['c2023_M30_Personnel', 300000]], 'ce qu\'UB Invest répartit est repris tel quel, le reste va sur 2022');
+      // Ce que le widget ne peut vraiment pas choisir : la fiche répartit déjà le budget sur deux masses. Le bouton ouvre la fiche, la raison est dite.
+      const masses = amountFixOf(S().compute(fromTables(sharedTables({ Attribue_2022: 1175300 }, { c2022_M10_Fonctionnement: 20000, c2022_M30_Personnel: 30000 }))));
+      assertDeepEqual(masses.acts.map(act => act.local), ['budget'], 'la fiche budget s\'ouvre');
+      assertIncludes(masses.cannotWrite, 'laquelle garder', 'et la raison est dite : ' + masses.cannotWrite);
+    });
+
+    it('PHENIRS4Stevia : un dossier sans N° OPE dont le nom est l\'acronyme d\'un projet de Grist est retrouvé tout de suite, sans « À confirmer », sans alerte de nom (titre complet très différent) ; avec deux projets aux titres proches, la question est posée avec un bouton par projet', function () {
+      const one = allNodes(S().compute(input({ rows: withAcronymRow(), projets: withAcronym() }))).find(node => node.name === ACRO);
+      assertTrue(!!one, 'le dossier est dans la vue');
+      assertEqual(one.status, 'found', 'retrouvé par son acronyme : rien à confirmer');
+      assertEqual(one.project && one.project.label, ACRO);
+      assertTrue(!one.nameGap && !one.titleGap, 'aucune alerte de nom : le nom d\'UB Invest est l\'acronyme de Grist');
+      assertDeepEqual(one.fixes.filter(fix => ['projet', 'nom', 'titre'].includes(fix.gap)).map(fix => fix.gap), [], 'aucun correctif de nom ni de projet');
+      // Deux projets de Grist aux titres proches : le widget ne devine pas, un bouton « C'est le même projet » par candidat (+ créer), tous écrivent.
+      const lookalikes = K().PROJETS().concat([K().proj(70, 'Programmation 2027 - formation innovation', { Projet: NEAR_TITLE, Programme: 1 }), K().proj(71, 'Programmation 2027 bis', { Projet: SAME_TITLE + ' (Paris)', Programme: 1 })]);
+      const two = allNodes(S().compute(input({ rows: withBare(), projets: lookalikes }))).find(node => node.name === SAME_TITLE);
+      assertTrue(!!two && two.status !== 'found', 'deux projets lui ressemblent : le widget ne devine pas (' + (two && two.status) + ')');
+      const choice = two.fixes.find(fix => fix.gap === 'projet');
+      assertTrue(!!choice, 'une question est posée');
+      const same = choice.acts.filter(act => /^C'est le même projet/.test(act.label));
+      assertEqual(same.length, 2, 'un bouton « C\'est le même projet » par candidat : ' + choice.acts.map(act => act.label).join(' | '));
+      assertTrue(choice.acts.every(act => act.immediate), 'tous écrivent tout de suite, aucune fenêtre');
+      assertTrue(choice.acts.some(act => /^Créer dans Grist/.test(act.label)), 'et « Créer dans Grist » reste proposé');
+    });
+
+    it('le détecteur : une fenêtre ou un « Ouvrir » sans raison est signalé ; avec la raison, un bouton qui écrit ou un correctif automatique ne l\'est pas', function () {
+      const reason = 'la colonne Programme de la table Programmes est une formule : le widget ne peut pas y écrire';
+      assertEqual(violations({ acts: [{ label: 'Ouvrir la fiche du projet', local: 'project' }] }).length, 1, 'fiche projet sans raison');
+      assertEqual(violations({ acts: [{ label: 'Ouvrir la fiche budget', local: 'budget' }] }).length, 1, 'fiche budget sans raison');
+      assertEqual(violations({ acts: [{ label: 'Ouvrir la ligne OPE-1', local: 'ope' }] }).length, 1, 'ligne OPE sans raison');
+      assertEqual(violations({ acts: [{ label: 'Créer dans Grist : X', local: 'create' }] }).length, 1, 'création préremplie (fenêtre) sans raison');
+      assertEqual(violations({ acts: [{ label: 'Corriger dans l\'import', local: 'import' }] }).length, 1, 'ouvrir le dossier dans l\'import sans raison');
+      assertEqual(violations({ acts: [{ label: 'Ouvrir « X »' }] }).length, 1, 'un libellé « Ouvrir » sans geste connu');
+      assertEqual(violations({ acts: [{ label: 'Ouvrir la fiche du projet', local: 'project' }], cannotWrite: reason }).length, 0, 'avec la raison');
+      assertEqual(violations({ acts: [{ label: 'Créer dans Grist : X', immediate: true }] }).length, 0, 'un bouton qui écrit');
+      assertEqual(violations({ acts: [{ label: 'Prendre UB Invest : 1 000 € sur OPE-1', local: 'write' }] }).length, 0, 'la fenêtre « Écrire » de l\'import est la confirmation de l\'écriture, pas une fenêtre de saisie');
+      assertEqual(violations({ acts: [] }).length, 0, 'un correctif automatique');
+    });
+
+    // Le parcours (tests/run-parcours.js) applique la même règle à l'écran réel : sa règle `ouvrir` voit un « Ouvrir… » sans raison, jamais un bouton qui écrit ni un « Ouvrir » accompagné de sa raison.
+    it('la règle `ouvrir` du parcours signale un « Ouvrir… » sans raison, jamais un bouton qui écrit ni un « Ouvrir » avec sa raison', async function () {
+      if (!window.__auditDom) await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = 'parcours/audit-dom.js'; script.onload = resolve; script.onerror = () => reject(new Error('audit-dom.js introuvable')); document.head.appendChild(script); });
+      const host = document.createElement('div');
+      const gap = inner => `<div class="cg-gap"><div class="cg-gf">${inner}</div></div>`;
+      host.innerHTML = gap('<button type="button" class="cg-act">Ouvrir la fiche budget</button>')
+        + gap('<span class="cg-bwhy">« Prendre UB Invest » n\'est pas possible : la fiche répartit déjà ce budget sur plusieurs masses</span><button type="button" class="cg-act">Ouvrir la fiche budget</button>')
+        + gap('<button type="button" class="cg-act">Prendre UB Invest : 1 175 300 €</button>');
+      document.body.appendChild(host);
+      try {
+        const found = window.__auditDom().filter(item => item.kind === 'ouvrir').map(item => item.detail);
+        assertEqual(found.length, 1, 'un seul « Ouvrir » sans raison : ' + found.join(' | '));
+        assertTrue(/sans la raison/.test(found[0]), found[0]);
+      } finally { host.remove(); }
+    });
+
+    it('à l\'écran : tout bouton « Ouvrir… » d\'un correctif a sa raison à côté de lui ; aucun bouton qui écrit ne s\'appelle « Ouvrir »', async function () {
+      const tables = K().stressTables();
+      tables.Import_Financements = tables.Import_Financements.concat([bare(91, BARE), bare(93, SAME_TITLE, 'SAT')]);
+      tables.Projets = tables.Projets.concat([K().proj(71, 'Programmation 2027 - formation innovation', { Projet: NEAR_TITLE, Programme: 1 })]);
+      K().unloadPage();
+      await K().loadPage(tables, { schema: true });
+      K().toStructureOpen();
+      Array.from(K().byId('cg-stbl').querySelectorAll('tr.cg-main')).forEach(row => { if (row.getAttribute('aria-expanded') !== 'true') K().click(row.querySelector('.cg-chev') || row); });
+      const cells = Array.from(K().byId('cg-stbl').querySelectorAll('.cg-gf'));
+      assertTrue(cells.length >= 10, `${cells.length} correctifs affichés : les dossiers sont dépliés ?`);
+      let openers = 0;
+      cells.forEach(cell => Array.from(cell.querySelectorAll('button')).forEach(button => {
+        if (!/^Ouvrir( |$)/.test(button.textContent.trim())) return;
+        openers += 1;
+        assertTrue(!!cell.querySelector('.cg-bwhy') && cell.querySelector('.cg-bwhy').textContent.trim().length > 20, `« ${button.textContent.trim()} » sans la raison à côté : ${K().norm(cell.textContent).slice(0, 200)}`);
+      }));
+      const created = cells.some(cell => /Créer dans Grist : formation des personnels/.test(cell.textContent));
+      assertTrue(created, 'le dossier sans N° OPE propose « Créer dans Grist : … » : ' + cells.map(cell => K().norm(cell.textContent).slice(0, 60)).filter(text => /formation/.test(text)).join(' | '));
+      assertTrue(cells.some(cell => /C'est le même projet : Programmation 2027/.test(cell.textContent)), 'et « C\'est le même projet : … » (jamais « Ouvrir « … » »)');
+      K().unloadPage();
+    });
+  });
+})();

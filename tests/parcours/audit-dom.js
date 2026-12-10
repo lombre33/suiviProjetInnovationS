@@ -11,6 +11,8 @@
  *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ; un correctif du contrôle de gestion
  *                est « automatique » ou porte un bouton, jamais « à la main » ;
  *                « Compris », « Fermer », « Garder » ne règlent rien ; seuls les messages de saisie d'un formulaire (`allowedAlerts`) s'en passent : le champ est l'action ;
+ *   ouvrir     : aucun correctif du contrôle de gestion ne se contente d'« Ouvrir… » (fiche, ligne OPE, import) : il écrit d'un clic ; seul un correctif que le widget ne peut pas écrire garde ce bouton, avec la raison dite à côté
+ *                (règle d'Antoine, 10/12 : « la modif ne peut pas être faite par un bouton d'action comme le reste ? ») ; garde-fou général : tests/suite-controle-aucune-fenetre.js ;
  *   nouvel-onglet : toute entrée de navigation visible (onglet de la barre, entrée du sous-header, onglet ou vue d'une page) est inscrite au registre de js/core/new-tab.js,
  *                donc s'ouvre dans un nouvel onglet au clic molette / Ctrl+clic (règle d'Antoine, 30/11 puis 08/12) : voir __navControls() plus bas ;
  *   libelle    : un bouton ou une pastille ne dit jamais « Choix à faire », « À la main », « Automatique », « Garder « X » », « Prendre l'import » ni « l'export » comme un côté ; un bouton qui choisit un côté dit
@@ -126,6 +128,13 @@
       const label = (cell.textContent || '').replace(/\s+/g, ' ').trim();
       if (/à la main|manuellement/i.test(label)) add('impasse', cell, '« à la main » : un correctif a toujours un bouton qui agit (ouvrir la fiche, la ligne OPE, l\'import ou créer)');
       else if (!cell.querySelector('button, a[href], .is-auto')) add('impasse', cell, 'correctif sans aucun bouton : « ' + label.slice(0, 70) + ' »');
+      // « Ouvrir… » : un correctif écrit (Antoine, 10/12/2026 : « la modif ne peut pas être faite par un bouton d'action comme le reste ? »). Un bouton qui ouvre une fiche n'existe que pour un correctif que le widget ne PEUT pas écrire,
+      // et la raison est alors dite à côté (`.cg-bwhy`, plus de 20 signes).
+      cell.querySelectorAll('button').forEach(button => {
+        if (!/^Ouvrir( |$)/.test((button.textContent || '').trim())) return;
+        const why = cell.querySelector('.cg-bwhy');
+        if (!why || (why.textContent || '').trim().length <= 20) add('ouvrir', button, 'bouton « ' + (button.textContent || '').trim().slice(0, 50) + ' » sans la raison pour laquelle le widget ne peut pas écrire : un correctif écrit d\'un clic');
+      });
     });
     // --- libellés ambigus : le dictionnaire commun (CoreLabels) dit ce qui est interdit sur un bouton ou une pastille ---
     if (window.CoreLabels && typeof window.CoreLabels.lint === 'function') {

@@ -3246,9 +3246,13 @@
   }
   async function keepNow(nature, targetId, exportName, labelOf) {
     const id = Number(targetId), key = global.ImportCorrespondances.overrideKey(nature.kind, L.normalize(exportName)), t = state.table;
-    const op = t && t.correspondances ? t.correspondances.ops.find(item => item.table === nature.table && item.id === id) : null;
+    const found = t && t.correspondances ? t.correspondances.ops.find(item => item.table === nature.table && item.id === id) : null;
     if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
-    if (!op) return { ok: false, message: nature.none };
+    if (!found) return { ok: false, message: nature.none };
+    // Un dossier sans N° OPE n'est pas dans le tableau d'import : le plan ne connaît alors que le nom NORMALISÉ (« formation des personnels a l innovation 2027 »). C'est le nom de l'export, tel qu'il s'écrit, qui est retenu
+    // (il s'affiche sous le nom de Grist) : la forme normalisée est remplacée par `exportName`.
+    const AC = global.ImportCorrespondances, wanted = L.normalize(exportName);
+    const op = AC && found.fields && AC.COLUMN in found.fields ? Object.assign({}, found, { fields: Object.assign({}, found.fields, { [AC.COLUMN]: AC.join(AC.parse(found.fields[AC.COLUMN]).map(item => (L.normalize(item) === wanted ? String(exportName).trim() : item))) }) }) : found;
     state.writing = true;
     let result = null, failure = '';
     try {
@@ -3288,6 +3292,62 @@
     if (failure) { state.result = { kind: 'error', message: 'Création impossible : ' + failure }; render(); return { ok: false, message: failure }; }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Programmes');
     const message = `✓ Programme « ${label} » créé (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
+  // Crée TOUT DE SUITE un projet de Grist à partir d'un dossier d'UB Invest (Contrôle de gestion, 10/12/2026, Antoine : « ça m'ouvre la modale que je ne peux pas valider… dans le cadre des imports, l'outil fait les
+  // ajouts directement dans Grist ») : titre complet, acronyme et programme du dossier, aucune OPE (le dossier n'en a pas), la ligne est écrite avec le journal et le lot annulable de « Écrire ». Aucune fenêtre : la
+  // fiche du projet se complète ensuite (porteur, budget…). `spec` : { titre, acronyme, programmeId }. Rend { ok, message, lot }.
+  async function createProjectNow(spec) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready' || !state.table) return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    const planned = L.planCreateProject(state.table.ctx, spec || {});
+    if (planned.error) return { ok: false, message: planned.error };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute({ phase0: [], phase1: [], phase2: [planned.op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'création du projet', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'création du projet', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Création impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = `✓ Projet « ${spec.titre} » créé dans Grist (lot ${result.lot}, annulable dans l'import). Il reste à compléter dans sa fiche : porteur, budget…`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot };
+  }
+
+  // Écrit TOUT DE SUITE une ou plusieurs colonnes de la fiche d'un projet que l'import ne traite pas : un dossier sans N° OPE (Contrôle de gestion, 10/12/2026, Antoine : « l'outil fait les ajouts directement dans
+  // Grist »). `spec` : { projectId, fields: { colonne: valeur }, what: 'Programme', shown: 'SAT', label: 'acronyme du projet' }. La valeur d'avant de chaque colonne est gardée au journal : annulable avec le lot, comme
+  // « Écrire ». Rien n'est écrit si la colonne n'est pas modifiable par le widget (formule, absente) : la raison exacte est rendue. Rend { ok, message, lot }.
+  async function setProjectFieldsNow(spec) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready' || !state.table) return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    const id = Number(spec && spec.projectId), fields = (spec && spec.fields) || {}, projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
+    if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
+    const usable = L.writable(state.table.ctx, 'Projets', fields), lost = Object.keys(fields).filter(col => !(col in usable));
+    if (!Object.keys(fields).length || lost.length) return { ok: false, message: lost.length ? `la colonne ${lost.join(', ')} de Projets n'est pas modifiable par le widget (formule ou absente)` : 'Aucune valeur à écrire.' };
+    const before = {};
+    Object.keys(fields).forEach(col => { before[col] = projet[col] == null || (Array.isArray(projet[col]) && !projet[col].length) ? (typeof fields[col] === 'number' ? 0 : '') : projet[col]; });
+    if (Object.keys(fields).every(col => JSON.stringify(before[col]) === JSON.stringify(fields[col]))) return { ok: false, message: `Grist a déjà cette valeur (${spec.what} de « ${spec.label} »).` };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      const op = { table: 'Projets', kind: 'update', id, fields, before, label: `${spec.what} de « ${spec.label} » repris d'UB Invest (depuis le contrôle de gestion)` };
+      result = await L.execute({ phase0: [], phase1: [], phase2: [op] }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: `écriture de ${spec.what}`, table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: `écriture de ${spec.what}`, table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const message = `✓ ${spec.what} de « ${spec.label} » : « ${spec.shown} » écrit dans Grist (lot ${result.lot}, annulable dans l'import).`;
     state.result = { kind: 'info', message };
     await load();
     notifyChanged();
@@ -3345,8 +3405,9 @@
     state.writing = false;
     if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const eurOf = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : value);
     const massLabel = { M10_Fonctionnement: 'Fonctionnement', M20_Investissement: 'Investissement', M30_Personnel: 'Personnel' }[take.mass] || take.mass;
-    const message = `✓ ${global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(take.total) : take.total} repris d'UB Invest dans la fiche de « ${take.label} » (OPE ${take.code}, rang ${take.rank}, ${massLabel}, ${take.cells.length} case${take.cells.length > 1 ? 's' : ''}) · lot ${result.lot}, annulable dans l'import.`;
+    const message = `✓ ${global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(take.total) : take.total} repris d'UB Invest dans la fiche de « ${take.label} » (OPE ${take.code}, rang ${take.rank}, ${massLabel}, ${take.cells.length} case${take.cells.length > 1 ? 's' : ''}) · lot ${result.lot}, annulable dans l'import.${take.unsplit ? ` UB Invest ne répartit pas ${eurOf(take.unsplit.amount)} par année : ils sont posés sur ${take.unsplit.year}, à répartir dans la fiche.` : ''}`;
     state.result = { kind: 'info', message };
     await load();
     notifyChanged();
@@ -4003,5 +4064,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, removeBailleurNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
