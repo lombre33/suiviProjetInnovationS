@@ -2029,7 +2029,8 @@
       await waitFor(() => document.querySelectorAll('.ih-tr').length === 1, 'journal chargé');
       const lot = (await grist('Import_Journal')).find(r => r.Operation === 'chargement').Lot;
       const lines = await grist('Import_Financements');
-      await CoreGrist.gristInstance.docApi.applyUserActions(lines.map(r => ['RemoveRecord', 'Import_Financements', r.id]));
+      // Quelqu'un d'autre retire les lignes dans Grist (le widget, lui, ne le fait que pour défaire un chargement : source-guard.js) : le test joue cet acteur extérieur.
+      await window.SourceGuard.allowRemoval(() => CoreGrist.gristInstance.docApi.applyUserActions(lines.map(r => ['RemoveRecord', 'Import_Financements', r.id])));
       CoreGrist.invalidateTable('Import_Financements');
       await P().load();
       const summary = document.querySelector('[data-ih-box="lots"] summary');

@@ -209,20 +209,25 @@
     const SECONDS = lot => Date.UTC(2026, 11, Number(lot.slice(8, 10)), Number(lot.slice(11, 13))) / 1000;
 
     it('l\'envoi du 04/12 : date, lignes reçues et comptées, total de tous les financeurs au centime (13 127 563,87 €), chaque ligne non comptée a sa raison', function () {
+      // 10/12/2026 (Antoine : « UB Invest c'est le référentiel ») : seul le DERNIER envoi qui compte est lu (le 05/12) ; les lignes des envois plus anciens (04/12) ne sont plus UB Invest, même une ligne
+      // qu'UB Invest ne porte plus (OPE-G) : elles sont comptées « d'un envoi ancien », jamais additionnées.
       const rows = [
         row(1, 'OPE-A', 'InnovationS', 12201715.5), row(2, 'OPE-B', 'IdEx', 925848.37),
-        row(3, 'OPE-A', 'InnovationS', 111, { Lot: LOT(5) }),                       // même ligne, version plus récente (id plus grand) : l'ancienne est remplacée
+        row(3, 'OPE-A', 'InnovationS', 111, { Lot: LOT(5) }),                       // même ligne dans le dernier envoi : la version du 04/12 est ancienne
+        row(8, 'OPE-B', 'IdEx', 925848.37, { Lot: LOT(5) }),
+        row(9, 'OPE-G', 'InnovationS', 4242),                                       // ligne du 04/12 que le dernier envoi ne contient plus : UB Invest ne la porte plus
         row(4, 'OPE-R', 'InnovationS', 5000, { Lot: LOT(6) }),                      // envoi refusé
         row(5, 'OPE-E', 'InnovationS', 7000, { Lot: 'essai 1' }),                    // envoi d'essai
-        row(6, 'OPE-T', 'InnovationS', 3000, { Retire_de_la_file: '2026-12-05T10:00:00Z' }),
-        row(7, '', '', null, { Projet: 'Projet sans financement' })                  // projet sans N° OPE : aucun montant
+        row(6, 'OPE-T', 'InnovationS', 3000, { Lot: LOT(5), Retire_de_la_file: '2026-12-05T10:00:00Z' }),
+        row(7, '', '', null, { Projet: 'Projet sans financement', Lot: LOT(5) })    // projet sans N° OPE : aucun montant
       ].map(item => Object.assign({}, item));
       const lots = [{ id: 1, Lot: LOT(4), Statut: 'Valide' }, { id: 2, Lot: LOT(5), Statut: 'Valide' }, { id: 3, Lot: LOT(6), Statut: 'Refuse' }];
       const r = L().exportReading(rows, lots);
-      assertEqual(r.total, 7); assertEqual(r.read, 2, 'OPE-A (dernière version) et OPE-B');
+      assertEqual(r.total, 9); assertEqual(r.read, 2, 'OPE-A et OPE-B, telles que le dernier envoi les porte');
       assertEqual(r.date, SECONDS(LOT(5)), 'la date de l\'envoi le plus récent qui compte (le refusé et l\'essai n\'en font pas partie)');
-      assertEqual(r.amount, 111 + 925848.37, 'tous financeurs, dernière version de chaque ligne');
-      assertDeepEqual(r.skipped.map(item => [item.why, item.n]).sort(), [['ancienne', 1], ['lot', 1], ['lot', 1], ['retire', 1], ['sans-numero', 1]].sort(), 'chaque ligne écartée a sa raison');
+      assertEqual(r.amount, 111 + 925848.37, 'tous financeurs, lignes du dernier envoi seulement');
+      assertDeepEqual(r.skipped.map(item => [item.why, item.n]).sort(), [['lot', 1], ['lot', 1], ['lot', 3], ['retire', 1], ['sans-numero', 1]].sort(), 'chaque ligne écartée a sa raison (3 lignes d\'un envoi ancien, 1 refusé, 1 essai)');
+      assertTrue(r.skipped.some(item => item.n === 3 && /ancien/.test(item.label)), 'la raison dit « ancien » : ' + JSON.stringify(r.skipped));
       assertEqual(L().eurExact(13127563.87), '13 127 563,87 €', 'le centime est montré');
       assertEqual(L().eurExact(12201715), '12 201 715 €', 'pas de « ,00 »');
       assertEqual(L().eurExact(-0.5), '-0,50 €');

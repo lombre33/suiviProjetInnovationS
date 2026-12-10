@@ -831,8 +831,39 @@
       K().unloadPage();
     });
 
+    // --- 10/12/2026 12:16 (Antoine, avant/après « qui tourne en boucle ») : les DEUX projets de Grist portent le MÊME acronyme « Nouvelles céramiques » ; UB Invest nomme l'un « NanOVEctors_Lysoso » (OPE 0792) et
+    // l'autre « Nouvelles céramiques » (OPE 0426). Après « Écrire maintenant » sur 0792, Antoine voyait LES DEUX projets nommés « NanOVEctors_Lysoso ». L'écriture se fait par l'id de ligne Grist : une seule ligne bouge.
+    const sameAcrTables = () => {
+      const k = K(), tables = k.stressTables();
+      tables.Lignes_OPE = tables.Lignes_OPE.concat([k.lg(80, OPE_A, { Montant_attribue: 14000 }), k.lg(81, OPE_B, { Montant_attribue: 13000 })]);
+      tables.Projets = tables.Projets.concat([k.proj(80, CROSS_A, { Ligne_OPE: ['L', 80] }), k.proj(81, CROSS_A, { Ligne_OPE: ['L', 81] })]);
+      tables.Import_Financements = tables.Import_Financements.concat([k.exp(95, CROSS_A, OPE_A, 'InnovationS', { Montant_attribue: 14000 }), k.exp(96, CROSS_B, OPE_B, 'InnovationS', { Montant_attribue: 13000 })]);
+      return tables;
+    };
+    // La table du mock, relue comme Grist la rend (colonnes) : l'acronyme d'une ligne de Projets, par son id.
+    const acrOf = async id => { const table = await window.grist.docApi.fetchTable('Projets'); return table.Acronyme[table.id.indexOf(id)]; };
+    it('MÊME acronyme dans Grist sur deux projets (OPE 0426 et OPE 0792) : « Écrire maintenant » sur le dossier de l\'OPE 0792 ne change QUE ce projet (id 81), l\'autre garde son acronyme et reste « Aucun écart »', async function () {
+      const keyA = norm(CROSS_A), keyB = norm(CROSS_B);
+      await open(sameAcrTables(), keyB);
+      const from = window.__TEST_CALLS__.length;
+      const { modal } = await clickFix(keyB, B_UB);
+      assertTrue(modal, 'la fenêtre « Écrire » s\'ouvre');
+      await confirmAndWrite();
+      assertDeepEqual(acrWrites(from).map(call => [Number(call.id), call.fields.Acronyme]), [[81, CROSS_B]], 'une seule ligne écrite : ' + JSON.stringify(dataWrites(from).filter(call => call.table === 'Projets')).slice(0, 500));
+      assertEqual(await acrOf(80), CROSS_A, 'le projet de l\'OPE 0426 garde « ' + CROSS_A + ' »');
+      assertEqual(await acrOf(81), CROSS_B, 'le projet de l\'OPE 0792 prend « ' + CROSS_B + ' »');
+      // La page, relue : le dossier de l'OPE 0426 n'a aucun écart d'acronyme (il ne propose rien d'écrire).
+      await CG_REFRESH();
+      K().click(K().byId('cg-stbl').querySelector(`[data-cg-srow="${keyA}"]`));
+      await waitFor(() => !!group(keyA), 'le dossier « ' + CROSS_A + ' » est déplié', 6000);
+      const textA = K().norm(group(keyA).textContent);
+      assertTrue(!/Acronyme différent/.test(textA), 'aucun écart d\'acronyme sur le dossier de l\'OPE 0426 : ' + textA.slice(0, 400));
+      assertTrue(!fixButtons(keyA).some(item => /Prendre UB Invest|Garder Grist/.test(item.textContent)), 'rien à écrire sur lui : ' + fixButtons(keyA).map(item => item.textContent).join(' | '));
+      K().unloadPage();
+    });
+
     // Un dossier sans N° OPE retrouvé : « Écrire » ne l'écrit jamais (l'import ne traite que les lignes avec N° OPE), donc programme, titre complet et acronyme s'écrivent tout de suite dans la fiche du projet.
-    const PROG_UB = { gap: /Programme/, text: /^Prendre UB Invest/ };
+    const PROG_UB ={ gap: /Programme/, text: /^Prendre UB Invest/ };
     it('dossier sans N° OPE retrouvé, programme différent : « Prendre UB Invest : SAT » écrit le programme du projet tout de suite (lot annulable) et le dit', async function () {
       const key = norm(SAME_TITLE);
       await open(bareTables({ alias: true, programme: 'SAT' }), key);
