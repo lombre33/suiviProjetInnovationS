@@ -174,13 +174,16 @@
   }
 
   // --- Tableau ---------------------------------------------------------------------------------------------
-  function rowHtml(unit) {
+  function rowHtml(unit, level) {
     const open = state.open.has(unit.id), first = unit.projects[0], hasLine = unit.attO !== null;
     const name = first ? `<span class="cg-pn">${refBtn(first.label, `data-cg-project="${esc(first.id)}"`, `${first.label} : ouvrir la fiche du projet`)}</span>${unit.projects.length > 1 ? `<span class="cg-none cg-more">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none cg-pn">Aucun projet</span>';
     const code = unit.codes.length ? `<span class="cg-code">${unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ')}</span>` : '<span class="cg-none cg-code">sans OPE</span>';
     const dupFlagHtml = DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '';
+    // Un fils dit de qui il dépend (Antoine, 10/12/2026), cliquable comme tout projet affiché ; rangé sous son parent, il est en retrait (niveau 1, 2…).
+    const mother = unit.mother ? `<span class="cg-att">rattaché à ${refBtn(unit.mother.label, `data-cg-project="${esc(unit.mother.id)}"`, `${unit.mother.label} : ouvrir la fiche du projet`)}</span>` : '';
+    const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
     const money = (value, over, why) => `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`;
-    return `<tr class="cg-main" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}</div></div></td>`
+    return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
       + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${cell(unit.inst)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
       + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
@@ -198,7 +201,7 @@
       + '<tr><th title="Le nom du projet est son acronyme (le titre complet se lit en ouvrant la fiche)">Acronyme · N° OPE</th><th class="is-r">Déclaré projet Grist</th><th class="is-r" colspan="2">Déclaré UB Invest</th><th class="is-r" colspan="2">Installé sur l\'OPE</th><th class="is-r">Engagé (AE)</th><th class="is-r" colspan="2">Payé (CP)</th>'
       + '<th class="is-r" title="Engagé et payé, en % du montant déclaré à UB Invest">Taux AE / CP</th></tr></thead>';
     const total = `<tr class="cg-tot"><td class="cg-who"><div class="cg-wh"><b>Total</b><small>${plural(units.length, 'OPE', 'OPE')}</small></div></td>${totalCells(C.totalsOf(units))}</tr>`;
-    const body = groups.map(group => { const open = groupOpen(group.name); return groupRowHtml(group, open) + (open ? group.units.map(rowHtml).join('') : ''); }).join('');
+    const body = groups.map(group => { const open = groupOpen(group.name); return groupRowHtml(group, open) + (open ? group.units.map(unit => rowHtml(unit, group.depth.get(unit.id) || 0)).join('') : ''); }).join('');
     return `<table class="cg-chain-t"><colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>${head}<tbody>${units.length ? total + body : ''}</tbody></table>${units.length ? '' : '<div class="cg-empty">Aucune OPE pour ce filtre.</div>'}`;
   }
   const anomalyGroups = m => C.FAMILIES.map(family => ({ label: family.label, items: C.CASES.filter(def => def.family === family.key).map(def => ({ key: def.key, label: def.label, glyph: def.glyph, tone: def.tone, count: m.counts[def.key] || 0, help: def.help })) }));

@@ -107,7 +107,22 @@
     });
     const rank = name => (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0));
     return Array.from(groups.values()).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'fr'))
-      .map(group => Object.assign(group, { totals: totalsOf(group.units), flagged: group.units.filter(unit => unit.cases.length).length }));
+      .map(group => { const nested = nestKids(group.units); return Object.assign(group, { units: nested.units, depth: nested.depth, totals: totalsOf(group.units), flagged: group.units.filter(unit => unit.cases.length).length }); });
+  }
+  // La hiérarchie de Structure (Antoine, 10/12/2026 : « parent, puis ses fils en retrait avec « rattaché à … » ») : un fils se range SOUS son parent, dans la même liste seulement (même programme, filtres compris :
+  // un fils d'un autre programme ou dont le parent est filtré garde sa place, avec son « rattaché à … » sans retrait). AFFICHAGE SEULEMENT : l'ordre change, jamais les montants, les totaux ni les anomalies (comment compter
+  // le fils sous l'OPE du parent est une règle à valider par le fil expert puis Antoine). Une chaîne qui boucle (A fils de B, B fils de A) n'est jamais rangée. Retourne { units: dans l'ordre, depth: Map id → niveau }.
+  function nestKids(list) {
+    const byId = new Map(list.map(unit => [unit.id, unit]));
+    const hasMother = unit => !!(unit.motherUnitId && unit.motherUnitId !== unit.id && byId.has(unit.motherUnitId));
+    const looping = unit => { const seen = new Set([unit.id]); let cur = unit; while (hasMother(cur)) { cur = byId.get(cur.motherUnitId); if (seen.has(cur.id)) return true; seen.add(cur.id); } return false; };
+    const nestable = new Set(list.filter(unit => hasMother(unit) && !looping(unit)).map(unit => unit.id));
+    const kids = new Map();
+    list.forEach(unit => { if (nestable.has(unit.id)) { if (!kids.has(unit.motherUnitId)) kids.set(unit.motherUnitId, []); kids.get(unit.motherUnitId).push(unit); } });
+    const ordered = [], depth = new Map();
+    const walk = (unit, level) => { ordered.push(unit); depth.set(unit.id, level); (kids.get(unit.id) || []).forEach(kid => walk(kid, level + 1)); };
+    list.filter(unit => !nestable.has(unit.id)).forEach(unit => walk(unit, 0));
+    return { units: ordered, depth };
   }
   // Date (AAAA-MM-JJ) des dernières données UB Invest : le plus récent envoi VALIDÉ (`Import_Lots`) ; sa « Donnees_au » (date de l'export) à défaut sa date de réception. '' = inconnue.
   function lastImportDate(lots) {
@@ -211,6 +226,21 @@
     const severity = unit => (unit.cases.some(key => CASE_BY_KEY.get(key).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
     const sortKey = unit => unit.codes[0] || `~${unit.projects[0] ? unit.projects[0].acronyme : ''}`;
     shown.sort((a, b) => severity(a) - severity(b) || sortKey(a).localeCompare(sortKey(b), 'fr'));
+    // « rattaché à … » (Antoine, 10/12/2026) : le projet affiché d'une unité qui a un `Projet parent` hors de l'unité. `mother` = le parent (toujours dit, même sans unité à lui) ; `motherUnitId` = l'unité qui porte ce parent
+    // (celle qui a une ligne OPE d'abord), dans le périmètre affiché : c'est sous elle que le tableau range le fils. Rien d'autre n'en dépend : aucun montant, aucune anomalie.
+    const projectById = new Map(dataset.projects.map(project => [project.id, project]));
+    const unitsOfProject = new Map();
+    shown.forEach(unit => unit.projects.forEach(project => { if (!unitsOfProject.has(project.id)) unitsOfProject.set(project.id, []); unitsOfProject.get(project.id).push(unit); }));
+    units.forEach(unit => {
+      unit.mother = null; unit.motherUnitId = '';
+      const raw = unit.projects[0] ? projectById.get(unit.projects[0].id) : null;
+      const parent = raw && raw.parentId && raw.parentId !== raw.id ? projectById.get(raw.parentId) : null;
+      if (!parent || unit.projects.some(project => project.id === parent.id)) return; // le parent et le fils d'une même OPE (réattribution) sont déjà dans la même ligne
+      unit.mother = { id: parent.id, label: parent.acronyme };
+      const held = (unitsOfProject.get(parent.id) || []).filter(other => other !== unit);
+      const best = held.find(other => !other.noLine) || held[0];
+      if (best) unit.motherUnitId = best.id;
+    });
     const counts = {};
     CASES.forEach(item => { counts[item.key] = shown.filter(unit => unit.cases.includes(item.key)).length; });
     const totals = Object.assign(totalsOf(shown), { ok: shown.filter(unit => !unit.cases.length).length });

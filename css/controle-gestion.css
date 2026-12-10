@@ -322,6 +322,12 @@ small.cg-miss { display:block; }
 .cg-pn .cg-ref { display:inline; max-width:100%; text-align:left; white-space:normal; }
 .cg-chain-t .cg-code { flex:none; display:inline-flex; align-items:center; gap:4px; font-size:12px; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums; }
 .cg-more { flex:none; font-size:12px; }
+/* Hiérarchie de la vue Montants, la même que Structure (Antoine, 10/12/2026) : le fils sous son parent, en retrait (↳), et « rattaché à <parent> » en gris à côté de son nom. Rien de coloré : ce n'est pas un écart. */
+.cg-att { flex:none; font-size:12px; font-weight:600; color:var(--text-muted); }
+.cg-att .cg-ref { color:inherit; }
+.cg-chain-t tr.cg-main.cg-kid-1 > td.cg-who { padding-left:44px; }
+.cg-chain-t tr.cg-main.cg-kid-2 > td.cg-who { padding-left:64px; }
+.cg-kid .cg-wh::before { content:'↳'; flex:none; margin-left:-16px; color:var(--text-faint); font-weight:800; }
 .cg-df { display:inline-flex; align-items:center; height:22px; padding:0 7px; border-radius:999px; background:var(--warning-soft); color:var(--warning); font-size:11.5px; font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .cg-df.is-bad { border:1px solid var(--warning-soft-border); }
 .cg-df.is-mute { background:var(--surface-sunken); color:var(--text-muted); } /* écart normal (payé < engagé) : gris, pas de ✓ */
