@@ -2266,3 +2266,18 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
 - **Écran** : pastille grise « Part 75 % » sur la ligne OPE (bulle : part, total de la ligne, nombre de projets, source) ; la bulle des dépenses réparties dit le montant d'origine.
 - **Limite connue** : les colonnes de budget n'existent que pour 2026-2029 ; les années d'avant restent réparties au même prorata. Le détail par masse (Fonctionnement…) d'une part n'est pas affiché (UB Invest n'en donne pas).
 - Tests : fin de `tests/suite-dashboard-rapprochement.js` (« OPE partagée : chaque projet compte SA part », « page : une OPE partagée montre la part de chaque projet » ; 3 mutations).
+
+## Menus et panneaux déroulants : un clic ailleurs et Échap les ferment (10/12/2026)
+
+Antoine (10/12, « un détail non urgent ») : le panneau du bouton « Anomalies » s'ouvrait mais ne se fermait pas au clic ailleurs ; il fallait retourner sur le bouton. **Cause** : la page n'écoutait les clics que dans sa propre zone
+(`#cg-root`, `#ih-root` : `root.addEventListener('click', …)`) ; un clic sur l'en-tête, le sous-header ou le fond de page n'arrivait jamais jusqu'à elle, et Échap n'était entendu que si le focus était dans la page. Mesuré dans un vrai navigateur
+sur le Contrôle de gestion : un clic ailleurs fermait le panneau sur une ligne du tableau ou la légende, mais pas sur le titre du widget, la marge ni le fond sous le tableau.
+
+**Règle (toute page, présente ou future)** : un bouton qui ouvre un menu, une bulle ou un panneau porte `aria-haspopup` et `aria-expanded` ; la page écoute le **document** (`document.addEventListener('click', …, true)` en capture, et `keydown` pour Échap), pas seulement sa
+racine ; la fermeture retire la fenêtre sans tout redessiner (la ligne cliquée reste vivante) ; un panneau plein écran (`aria-modal`, comme les Alertes du Dashboard ou le menu des Instances) est refermé par son voile. Corrigés : Contrôle de gestion
+(`closeOutside` / `escapeOutside` : Anomalies, bulle « Comparer à UB Invest », « Partagée ×N »), Import UB Invest (`closeMenusOutside` / `escapeMenusOutside` : Outils, Colonnes, menu d'une colonne, bulle d'aide, bilan ; le bouton « X k€ attribués » porte désormais
+`aria-expanded`), Dashboard (Échap ferme les Alertes même focus sur la page). Déjà bons : Administratif (popovers, écoute document), OPE, Dashboard (voile).
+
+**Garde-fous** : `tests/suite-clic-exterieur.js` éprouve chaque `[aria-haspopup]` affiché de six pages (Contrôle Montants et Structure, Dashboard, Import, OPE, Administratif) : ouvrir, puis un vrai clic (appui, relâchement, clic) sur l'en-tête, le fond de page, la zone de la vue,
+un texte de la page, et Échap sur `<body>` ; il compte ce qu'il vérifie et refuse un bouton sans `aria-expanded` (impossible de savoir s'il est ouvert). La page de test n'a pas de mise en page : « affiché » = sans `hidden` / `.hidden`. Le parcours du vrai
+navigateur (règle `menu-ouvert`, `menusSweep` de `tests/run-parcours.js`) refait la même chose avec la souris : clic sur le titre du widget, puis Échap focus retombé sur la page. Les deux échouent sur l'ancien code (vérifié par mutation).

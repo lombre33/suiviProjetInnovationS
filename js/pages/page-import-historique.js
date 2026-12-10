@@ -2855,7 +2855,7 @@
   function amountSummary() {
     if (!state.table) return '';
     const shown = shownRows(), total = sumAmount(shown);
-    return total ? `<span class="ih-amt-wrap"> · <button type="button" class="ih-amt-btn" data-ih-colmenu="amount" data-ih-from="summary" aria-haspopup="dialog" title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes d'UB Invest). Cliquer : rapprochement avec Grist (déjà dans Grist + absents de Grist = total d'UB Invest).`)}"><strong>${eurosShort(total)}</strong><span class="ih-wide-only"> attribués affichés</span> ▾</button></span>` : '';
+    return total ? `<span class="ih-amt-wrap"> · <button type="button" class="ih-amt-btn" data-ih-colmenu="amount" data-ih-from="summary" aria-haspopup="dialog" aria-expanded="${!!(state.colMenu && state.colMenu.col === 'amount' && state.colMenu.from === 'summary')}" title="${esc(`${euros(total)} attribués ${shownLabel(shown.length)} dans le tableau (somme des lignes d'UB Invest). Cliquer : rapprochement avec Grist (déjà dans Grist + absents de Grist = total d'UB Invest).`)}"><strong>${eurosShort(total)}</strong><span class="ih-wide-only"> attribués affichés</span> ▾</button></span>` : '';
   }
   function summaryHtml() {
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
@@ -3903,15 +3903,29 @@
     const project = projectId && state.ctx ? state.ctx.projectById.get(projectId) : null;
     if (project && global.ProjectModal && typeof global.ProjectModal.open === 'function') { global.ProjectModal.open(project); whenModalCloses('cp-project-modal', 'cp-hidden', refreshFromGrist); }
   }
-  function onClick(event) {
+  // Un clic ailleurs ferme les menus et bulles de la page (Outils, Colonnes, menu d'une colonne, bulle d'aide, bilan), OÙ QU'IL SOIT : sur la page, mais aussi sur l'en-tête, le sous-header ou le fond
+  // (Antoine, 10/12/2026 : un panneau déroulant qui ne se ferme qu'en retournant sur son bouton). L'écoute est sur le DOCUMENT, en capture : celle de la page (`#ih-root`) ne voit pas les clics hors d'elle.
+  // Ces fermetures retirent seulement la fenêtre : la ligne cliquée reste vivante (rien n'est redessiné).
+  function closeMenusOutside(event) {
     const target = event.target;
+    if (!target || !target.closest) return;
     if (state.tools && !target.closest('.ih-tools')) closeTools();
     if (state.colsMenu && !target.closest('.ih-cols')) closeCols();
-    if (!target.closest('.ih-vol')) closeDrawers();
-    if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     if (state.info && !target.closest('.ih-bubble') && !target.closest('[data-ih-info]')) closeInfo();
     if (state.colMenu && !target.closest('.ih-colpop') && !target.closest('[data-ih-colmenu]')) closeColMenu();
     if (state.bilanPop && !target.closest('.ih-pop') && !target.closest('[data-ih-bilan-pop]') && !target.closest('#ih-write-modal')) closeBilanPop();
+  }
+  // Échap ferme le menu ouvert même quand le focus est retombé sur la page (<body>) : la page ne l'écoutait que si le focus était dedans.
+  function escapeMenusOutside(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+    if (!(state.tools || state.colsMenu || state.colMenu || state.bilanPop)) return;
+    event.preventDefault();
+    closeTools(); closeCols(); closeColMenu(); closeBilanPop();
+  }
+  function onClick(event) {
+    const target = event.target;
+    if (!target.closest('.ih-vol')) closeDrawers();
+    if (state.editing && !target.closest('.ih-edit') && !target.closest('[data-ih-cell]')) closeEdit(); // un clic ailleurs abandonne la saisie, sans rien appliquer
     const ref = target.closest && target.closest('[data-ih-open-ope], [data-ih-open-project]');
     if (ref) { event.preventDefault(); event.stopPropagation(); openReference(ref); return; } // une référence (N° OPE, projet) ouvre sa modale, jamais la fenêtre de choix de la case qui la contient
     if (global.ImportRattachementsUI && global.ImportRattachementsUI.onClick(event)) return; // bloc « Dans Grist » sous un projet (rattachements, 04/12/2026)
@@ -4117,6 +4131,7 @@
   }
 
   let wired = false;
+  let outsideWired = false;
   function wire() {
     const root = rootEl || $('ih-root');
     if (!root || wired === root) return;
@@ -4125,6 +4140,7 @@
     root.addEventListener('input', onInput);
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', onKeydown);
+    if (!outsideWired) { outsideWired = true; document.addEventListener('click', closeMenusOutside, true); document.addEventListener('keydown', escapeMenusOutside); } // une fois pour toutes : l'écoute est sur le document
     root.addEventListener('toggle', onToggle, true);
     root.addEventListener('pointerdown', startEditDrag);
     root.addEventListener('dblclick', event => { if (event.target.closest && event.target.closest('[data-ih-drag]') && !event.target.closest('button')) { resetEditPos(); return; } });

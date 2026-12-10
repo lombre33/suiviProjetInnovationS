@@ -1070,11 +1070,24 @@
   // Le panneau « Anomalies » sert les deux vues : chacune a ses filtres choisis et ses programmes refermés à la main.
   const filterSet = () => (state.view === 'structure' ? state.sFilter : state.filter);
   const shutSet = () => (state.view === 'structure' ? state.sPgShut : state.pgShut);
+  // Un clic ailleurs ferme les panneaux déroulants de la page (« Anomalies », bulle « Comparer à UB Invest », « Partagée ×N »), OÙ QU'IL SOIT : sur la page, mais aussi sur l'en-tête, le sous-header ou
+  // le fond (Antoine, 10/12/2026 : « le panneau Anomalies ne se ferme pas quand on clique ailleurs, il faut recliquer sur le bouton »). L'écoute est sur le DOCUMENT, en capture : celle de la page
+  // (`#cg-root`) ne voyait pas les clics hors d'elle, ni ceux d'un élément qui arrête la propagation. Le panneau se retire sans tout redessiner : la ligne cliquée reste vivante.
+  function closeOutside(event) {
+    const hit = event.target && event.target.closest ? event.target : null;
+    if (!hit) return;
+    if (!hit.closest('.cg-shp, [data-cg-shared]')) closeSharedPops(null);
+    if (state.aOpen && !hit.closest('#cg-apop, #cg-abtn')) closePanelInPlace();
+    if (state.ubOpen && !hit.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace();
+  }
+  // Échap ferme le panneau ouvert même quand le focus est retombé sur la page (<body>) : la page ne l'écoutait que si le focus était dedans.
+  function escapeOutside(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    if (document.querySelector('.cg-shp:not([hidden])')) { event.preventDefault(); closeSharedPops(null); return; }
+    if (state.aOpen) { event.preventDefault(); closePanelInPlace(); return; }
+    if (state.ubOpen) { event.preventDefault(); closeUbInPlace(); }
+  }
   function onClick(event) {
-    if (event.target.closest && !event.target.closest('.cg-shp, [data-cg-shared]')) closeSharedPops(null);
-    const inPanel = event.target.closest ? event.target.closest('#cg-apop, #cg-abtn') : null;
-    if (state.aOpen && !inPanel) closePanelInPlace(); // un clic ailleurs ferme le panneau « Anomalies » sans tout redessiner : la ligne cliquée reste vivante
-    if (state.ubOpen && event.target.closest && !event.target.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace(); // un clic ailleurs ferme la bulle (sans tout redessiner : la ligne cliquée reste vivante)
     const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
@@ -1131,6 +1144,9 @@
       if ((event.key === 'Enter' || event.key === ' ') && event.target.matches && event.target.matches('tr.cg-main, tr.cg-prog')) { event.preventDefault(); if (event.target.hasAttribute('data-cg-pg')) toggleGroup(event.target); else if (event.target.hasAttribute('data-cg-spg')) toggleProgramme(event.target); else if (event.target.hasAttribute('data-cg-srow')) toggleStructureRow(event.target); else toggleRow(event.target); }
     });
   }
+
+  document.addEventListener('click', closeOutside, true);
+  document.addEventListener('keydown', escapeOutside);
 
   // Alt+Maj+G : ouvre la page (cachée, comme l'import en Alt+Maj+I).
   document.addEventListener('keydown', event => {
