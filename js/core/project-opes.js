@@ -398,8 +398,12 @@
     return { cells, typed };
   }
 
+  // Règle « sans masse » (valeur = part UB Invest de l'année − masses saisies, reste non réparti sur l'année du N° OPE) : NON VALIDÉE (fil expert, 10/12/2026 : « aucune règle de calcul sans validation »). Tant que
+  // `validated` est faux, l'import n'écrit AUCUNE part dans la fiche des projets ; un seul interrupteur à passer à vrai quand Antoine a validé la règle (les tests le lèvent pour leurs propres scénarios).
+  const shareRule = { validated: false };
+
   global.CoreOpes = {
-    MAX, YEARS, NATURES, NO_MASS, NO_MASS_HELP, ALL_NATURES, PROGRAM_YEARS, noMassColumn, isNoMassColumn, noMassDefinition, spreadShare, planNoMass, gridShape, isStandardColumn, extraColumnsOf, amountDefinition, ACTION_CHOICES, DEFAULT_ACTION, BAILLEURS, DEFAULT_BAILLEUR, BAILLEUR_HELP, bailleurs, bailleurColumn, bailleurDefinition, missingBailleurColumn, LINE_TYPE_COLUMN, LINE_TYPES, lineTypeColumn,
+    shareRule, MAX, YEARS, NATURES, NO_MASS, NO_MASS_HELP, ALL_NATURES, PROGRAM_YEARS, noMassColumn, isNoMassColumn, noMassDefinition, spreadShare, planNoMass, gridShape, isStandardColumn, extraColumnsOf, amountDefinition, ACTION_CHOICES, DEFAULT_ACTION, BAILLEURS, DEFAULT_BAILLEUR, BAILLEUR_HELP, bailleurs, bailleurColumn, bailleurDefinition, missingBailleurColumn, LINE_TYPE_COLUMN, LINE_TYPES, lineTypeColumn,
     ranks, ligneColumn, actionColumn, commentColumn, amountColumn, installeColumn, baseColumn, columnsOf, createdColumnsOf, columnDefinitions, missingColumns, referenceDisplaySpecs, ensureDisplays, totalMassColumn, totalYearColumn, totalOpeColumn, crossColumn, totalDefinitions, crossDefinitions, missingTotalColumns, missingCrossColumns,
     ownedSpecs, ownedApplies, ownedColumns, ownedFormula, ownedLegacyFormula,
     refIds, read, total, hasData, count, ligneIds, yearAmount, combine, totals, typedShare

@@ -218,7 +218,8 @@
       line('Projet Alpha', 'OPE-2024-0001', 100000, { 2024: 60000, 2025: 40000 }), line('Projet Beta', 'OPE-2024-0001', 50000, { 2024: 50000 }), line('Projet Gamma', 'OPE-2022-0452', 1175300)
     ]);
     async function setup() {
-      window.__SUIVI_NO_BUDGET_SHARE__ = false; // le défaut du widget : la part de chaque projet s'écrit (les autres suites l'éteignent, voir tests/loader.js)
+      window.__SUIVI_NO_BUDGET_SHARE__ = false; // les autres suites l'éteignent (voir tests/loader.js)
+      window.CoreOpes.shareRule.validated = true; // la règle n'est pas validée par Antoine : en production l'import n'écrit rien (test « tant que la règle n'est pas validée »), ces scénarios la lèvent
       try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ }
       window.__mockSetTable('Import_Financements', columnar(JOURNAL()));
       window.__mockSetTable('Projets', columnar(PROJETS()));
@@ -227,7 +228,7 @@
       P().resetState();
       await P().open();
     }
-    const clean = () => { window.__SUIVI_NO_BUDGET_SHARE__ = true; try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
+    const clean = () => { window.__SUIVI_NO_BUDGET_SHARE__ = true; window.CoreOpes.shareRule.validated = false; try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
     const withClean = body => async function () { try { await body(); } finally { clean(); } };
     const ack = () => { const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); };
     const projectRow = async id => (await window.CoreGrist.getTable('Projets')).find(item => item.id === id);
@@ -248,6 +249,20 @@
       assertTrue(alpha.classList.contains('is-write'), 'sera écrit : barre bleue');
       assertIncludes(plain(gamma.getAttribute('title')), '2022 → 1 075 300 € sans masse'); assertIncludes(plain(gamma.getAttribute('title')), '100 000 € déjà répartis par masse');
       assertIncludes(plain(gamma.getAttribute('title')), 'posés sur 2022, l\'année du N° OPE');
+    }));
+
+    it('TANT QUE la règle « sans masse » n\'est pas validée par Antoine (défaut du widget : CoreOpes.shareRule.validated = faux), l\'import n\'écrit aucune part et ne crée aucune colonne', withClean(async function () {
+      const showAll = () => { const chip = document.querySelector('[data-ih-filter="all"]'); if (chip) chip.click(); };
+      const budgetPills = () => Array.from(document.querySelectorAll('.ih-pill')).filter(pill => /^\s*Budget\s*$/.test(pill.textContent)).length;
+      await setup(); showAll();
+      assertTrue(budgetPills() > 0, 'contrôle : une fois la règle validée, des projets n\'ont que leur budget à écrire (pastille « Budget »)');
+      window.CoreOpes.shareRule.validated = false; // le défaut en production
+      P().resetState(); await P().open(); showAll();
+      assertEqual(budgetPills(), 0, 'aucune pastille « Budget » : aucune part à écrire tant que la règle n\'est pas validée');
+      window.__TEST_CALLS__.length = 0;
+      const button = byId('ih-write');
+      if (button && !button.disabled) { ack(); click(button); await waitFor(() => !P().state.writing, 'fin de l\'écriture', 8000); }
+      assertEqual(window.__TEST_CALLS__.filter(call => /Sans_masse/.test(JSON.stringify(call))).length, 0, 'ni colonne « sans masse » créée, ni case écrite');
     }));
 
     it('« Écrire » crée les colonnes « sans masse » AVANT d\'écrire (Numeric, avec bulle d\'aide), pose la part de chaque projet, laisse la masse saisie, garde la valeur d\'avant au journal et le dit', withClean(async function () {
