@@ -21,6 +21,9 @@ function loadScript(url) {
 async function main() {
   // Test-only scripts, must load before the app's core so window.grist exists
   // before CoreGrist.ready() starts polling for it.
+  // La part de chaque projet « sans masse » (10/12/2026) s'écrit dans Projets à chaque import : les fixtures des autres suites, dont les projets n'ont pas ces colonnes, la verraient partout. Elle est donc
+  // éteinte par défaut dans ces tests ; la suite « Sans masse » (suite-import-part-sans-masse.js) la rallume pour ses propres tests de page.
+  window.__SUIVI_NO_BUDGET_SHARE__ = true;
   await loadScript('fixtures.js');
   await loadScript('fixtures-xlsx.js');
   await loadScript('mock-grist.js');
@@ -207,6 +210,9 @@ async function main() {
   await loadScript('suite-controle-jamais-a-la-main.js');
   await loadScript('suite-controle-aucune-fenetre.js');
   await loadScript('suite-retirer-ope-dossier-sans-numero.js');
+  await loadScript('suite-import-part-sans-masse.js');
+  await loadScript('suite-project-modal-sans-masse.js');
+  await loadScript('suite-ecrire-retour-embarque.js');
   await loadScript('suite-filtres-partout.js');
   await loadScript('suite-montants-negatifs.js');
   await loadScript('suite-libelles-clairs.js');

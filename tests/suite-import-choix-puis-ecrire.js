@@ -194,7 +194,7 @@
     const rowP = () => rowOf('Prospective Partenariale');
     const optionsOf = select => Array.from(select.options).map(option => norm(option.textContent));
 
-    it('« Quel projet de Grist ? » : rattacher à un candidat, puis le nom passe en orange et propose « Prendre l\'export » ; « Écrire » écrit le rattachement et le nom ; la fenêtre ne propose pas de variante en une étape', async function () {
+    it('« Quel projet de Grist ? » : rattacher à un candidat, puis le nom (plus court, sans rapport) passe en orange et ne propose que « Garder Grist » ; « Écrire » écrit le rattachement, jamais le titre ; la fenêtre ne propose pas de variante en une étape', async function () {
       await setupProspective();
       let row = rowP();
       assertEqual(row.state, 'tbd', 'le N° décision est cité par deux projets de Grist : à trancher'); assertEqual(row.match.status, 'conflict');
@@ -214,29 +214,23 @@
       assertEqual(row.cells.name.state, 'conf', 'le nom de Grist et celui de l\'import diffèrent : la case Nom est orange (la proposition vient maintenant)');
       assertEqual(row.cells.name.alt, 'Prospective Partenariale', 'et propose le nom de l\'import');
       assertEqual(byId('ih-write-open').textContent.trim(), 'Rien à écrire', 'tant que le nom n\'est pas tranché, le projet n\'est pas écrit');
-      // Étape 2 : la fenêtre de la case Nom propose « Garder Grist » / « Prendre l'export ».
+      // Étape 2 (règle d'Antoine du 10/12/2026 : le nom d'UB Invest ne remplace JAMAIS un titre complet par un nom plus court sans rapport) : la fenêtre de la case Nom ne propose que « Garder Grist ».
       document.querySelector(`[data-ih-cell="${row.cells.name.id}"]`).click();
       const nameWindow = norm(byId('ih-edit').textContent);
-      assertIncludes(nameWindow, 'Prendre UB Invest : Prospective Partenariale'); assertIncludes(nameWindow, 'Garder Grist');
+      assertIncludes(nameWindow, 'Garder Grist'); assertFalse(nameWindow.includes('Prendre UB Invest'), 'pas de « Prendre UB Invest » sur un nom plus court et sans rapport : ' + nameWindow.slice(0, 300));
       P().state.editing = null; P().render();
-      await P().applyChoices('nom : prendre l\'import', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.alt); return true; });
+      // Un « prendre l'import » resté au brouillon (posé avant la règle) est écarté : le titre de Grist reste, la case reste à trancher.
+      await P().applyChoices('nom : prendre l\'import (ancien brouillon)', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.alt); return true; });
+      assertEqual(rowP().cells.name.state, 'conf', 'le brouillon qui voulait écraser le titre est écarté');
+      await P().applyChoices('nom : garder Grist', st => { st.edits.set(rowP().cells.name.id, rowP().cells.name.g); return true; });
       row = rowP();
-      assertEqual(row.cells.name.state, 'fill', 'le nom est un choix fait : bleu (modification)'); assertEqual(row.anomalies, 0);
+      assertEqual(row.cells.name.state, 'same', 'le titre de Grist est gardé'); assertEqual(row.anomalies, 0);
       assertEqual(byId('ih-write-open').textContent.trim(), 'Écrire 1 projet…');
-      // Le récap d'écriture : le nom change, en bleu (« Nom », l'ancien nom, le nouveau).
-      click(byId('ih-write-open'));
-      click(document.querySelector('#ih-write-modal [data-ih-recap="projetsLies"]'));
-      const rc = document.querySelector('#ih-write-modal [data-ih-rc="projetsLies"]');
-      assertTrue(!!rc, 'le tableau « Projets complétés »');
-      const rcText = norm(rc.textContent);
-      assertIncludes(rcText, 'Titre complet'); assertIncludes(rcText, NAME_GRIST); assertIncludes(rcText, 'Prospective Partenariale');
-      assertTrue(Array.from(rc.querySelectorAll('.ih-rc-line.is-add')).some(el => norm(el.textContent).includes('Prospective Partenariale')), 'le nouveau nom est en bleu (ajout / modification)');
-      click(document.querySelector('#ih-write-modal [data-ih-write-cancel]'));
-      // « Écrire » : le rattachement (la ligne OPE entre dans le projet) ET le nouveau nom.
+      // « Écrire » : le rattachement (la ligne OPE entre dans le projet), sans toucher au titre complet.
       await writeAll();
       const projets = await CoreGrist.getTable('Projets'), lignes = await CoreGrist.getTable('Lignes_OPE');
       const carto = projets.find(p => p.id === 10), newLigne = lignes.find(l => l.N_OPE === 'OPE-2026-0676');
-      assertEqual(carto.Projet, 'Prospective Partenariale', 'le nom de l\'import est écrit');
+      assertEqual(carto.Projet, NAME_GRIST, 'le titre complet de Grist n\'est pas remplacé par le nom de l\'import');
       assertTrue(!!newLigne, 'la ligne OPE de l\'export est créée');
       const ids = Object.keys(carto).filter(col => /^Ligne_OPE(_\d+)?$/.test(col)).flatMap(col => (Array.isArray(carto[col]) ? carto[col].filter(v => typeof v === 'number') : []));
       assertTrue(newLigne && ids.includes(newLigne.id), 'et rangée dans le projet (rattachée) : ' + JSON.stringify(ids));

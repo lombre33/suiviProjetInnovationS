@@ -678,7 +678,7 @@
       assertTrue(rank2.held && rank2.divisible);
       assertDeepEqual(rank2.ranks, [2]);
       assertEqual(rank2.total, 41000, 'ni l\'OPE 1 (111 €) ni une autre masse : seulement les colonnes _2');
-      assertDeepEqual(rank2.byNature, { F: { 2026: 40000 }, I: { 2029: 300 }, P: { 2025: 700 } });
+      assertDeepEqual(rank2.byNature, { F: { 2026: 40000 }, I: { 2029: 300 }, P: { 2025: 700 }, S: {} }, '« sans masse » (S) est lue avec les trois masses, vide ici');
       assertDeepEqual(rank2.byYear, { 2026: 40000, 2029: 300, 2025: 700 });
       assertDeepEqual(rank2.years, [2025, 2026, 2027, 2028, 2029], '2026-2029 plus l\'année qui porte un montant');
       const none = O.typedShare(project(1, 'X', { Ligne_OPE: ['L', 9], c2026_M10_Fonctionnement: 5 }), 2);

@@ -27,8 +27,6 @@
   const ATT_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'export donne un « Attribué AAAA » (colonnes Attribue_AAAA)
   const TYPED_MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel']; // les trois masses saisies dans la fiche projet (colonnes c{année}_{masse}[_rang])
   const TYPED_YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
-  // La colonne « sans masse » de l'année pour le rang de l'OPE (Antoine, 10/12/2026 : « jamais deviner la masse ») : UB Invest ne donne aucune masse. Créée au premier usage (`create`) ; mêmes noms que le fil des imports.
-  const noMassColumn = (rank, year) => `c${year}_M00_Sans_masse${rank > 1 ? '_' + rank : ''}`;
   const unique = list => Array.from(new Set(list));
   const fmtEur = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} €`);
   // Une liste de noms dans une phrase ne dépasse jamais deux noms (une OPE partagée par 11 projets ferait un paragraphe) : « A, B et 9 autres ».
@@ -353,29 +351,16 @@
       if (!member) return { takeWhy: 'aucun projet de ce dossier ne porte la ligne OPE' };
       const slot = (ctx.slotsByProject.get(Number(member.id)) || []).find(item => item.ids.includes(ligneId));
       if (!slot || slot.ids.length > 1) return { takeWhy: 'la case de ce rang porte plusieurs OPE : le montant ne se découpe pas' };
-      const raw = ctx.projectById.get(Number(member.id)) || {}, suffix = slot.rank > 1 ? `_${slot.rank}` : '';
-      const wanted = ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: ope.lines.reduce((sum, line) => sum + num(line.years[year]), 0) }), {});
-      const placed = ATT_YEARS.reduce((sum, year) => sum + wanted[year], 0);
+      const raw = ctx.projectById.get(Number(member.id)) || {};
+      const years = ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: ope.lines.reduce((sum, line) => sum + num(line.years[year]), 0) }), {});
       // UB Invest ne répartit pas toujours tout par année : le reste se pose sur l'année de l'OPE (celle de son numéro, « OPE-2022-… » → 2022), le total de la fiche est celui d'UB Invest, le message le dit.
-      let unsplit = null;
-      if (ope.att - placed < -AMOUNT_TOLERANCE) return { takeWhy: 'UB Invest répartit par année plus que le total attribué : le montant ne se pose pas case par case' };
-      if (ope.att - placed > AMOUNT_TOLERANCE) {
-        const fromCode = Number((/OPE-(\d{4})-/i.exec(ope.code) || [])[1]), firstYear = ATT_YEARS.find(year => wanted[year] > 0);
-        const year = TYPED_YEARS.includes(fromCode) ? fromCode : (firstYear || TYPED_YEARS[0]);
-        unsplit = { year, amount: ope.att - placed };
-        wanted[year] = (wanted[year] || 0) + unsplit.amount;
-      }
-      // La colonne « sans masse » de l'année (c{année}_M00_Sans_masse[_rang], même nom que le fil des imports) : valeur écrite = la part de l'année moins ce qui est déjà saisi en masses (jamais touchées).
-      const cells = [];
-      for (const year of TYPED_YEARS) {
-        const typed = TYPED_MASSES.reduce((sum, mass) => sum + num(raw[`c${year}_${mass}${suffix}`]), 0), want = Math.max(0, (wanted[year] || 0) - typed);
-        const column = noMassColumn(slot.rank, year), exists = ctx.hasColumn('Projets', column), have = num(raw[column]);
-        if (Math.abs(have - want) <= 0.005) continue;
-        if (exists && ctx.isFormula('Projets', column)) return { takeWhy: `la colonne ${column} de Projets est une formule : le widget ne peut pas y écrire` };
-        cells.push({ column, year, value: want, before: raw[column] == null ? 0 : raw[column], create: !exists });
-      }
-      if (!cells.length) return { takeWhy: 'les cases de la fiche portent déjà ces montants : l\'écart vient d\'ailleurs' };
-      return { take: { projectId: Number(member.id), label: labelOf(byId.get(Number(member.id))), rank: slot.rank, mass: '', cells, total: ope.att, code: ope.code, unsplit } };
+      // Une seule règle, celle de l'import (CoreOpes.spreadShare puis planNoMass : colonne « sans masse » c{année}_M00_Sans_masse[_rang], valeur = la part de l'année moins les masses saisies, jamais touchées).
+      const spread = global.CoreOpes.spreadShare({ total: ope.att, years, code: ope.code }, { tolerance: AMOUNT_TOLERANCE });
+      if (spread.error) return { takeWhy: spread.error };
+      const plan = global.CoreOpes.planNoMass(raw, slot.rank, spread.wanted, { has: col => ctx.hasColumn('Projets', col), isFormula: col => ctx.isFormula('Projets', col) });
+      if (plan.why) return { takeWhy: plan.why };
+      if (!plan.cells.length) return { takeWhy: 'les cases de la fiche portent déjà ces montants : l\'écart vient d\'ailleurs' };
+      return { take: { projectId: Number(member.id), label: labelOf(byId.get(Number(member.id))), rank: slot.rank, mass: '', cells: plan.cells, typed: plan.typed, total: ope.att, code: ope.code, unsplit: spread.unsplit } };
     };
     nodes.forEach(node => node.opes.forEach(ope => {
       // Les projets d'une même famille (le projet et ses lignes rattachées : prolongation, réattribution) ne sont qu'UN dossier : une OPE portée par la mère et sa fille n'est pas « partagée » pour autant.

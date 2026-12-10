@@ -167,8 +167,10 @@
         const open = fromProject ? '' : `<button type="button" class="cp-bud-link" data-bud-open="${esc(project.id)}">Ouvrir la fiche projet</button>`;
         return `<div class="cp-bud-proj" data-bud-project="${esc(project.id)}">${head(false)}<p class="cp-bud-none" data-bud-none>Budget non saisi dans la fiche projet.${open ? ` ${open}` : ''}</p></div>`;
       }
-      const lines = O.NATURES.map(nature => {
-        const by = share.byNature[nature.key], sum = share.years.reduce((total, year) => total + (by[year] || 0), 0);
+      // « Sans masse » (la part posée par l'import UB Invest) n'apparaît que quand elle porte un montant, comme dans la fiche projet.
+      const hasNoMass = share.years.some(year => (share.byNature.S && share.byNature.S[year]) || 0);
+      const lines = O.NATURES.concat(hasNoMass ? [O.NO_MASS] : []).map(nature => {
+        const by = share.byNature[nature.key] || {}, sum = share.years.reduce((total, year) => total + (by[year] || 0), 0);
         return `<tr data-bud-nature="${nature.key}"><th scope="row">${esc(nature.label)}</th>${share.years.map(year => `<td${by[year] ? '' : ' class="is-na"'}>${money(by[year])}</td>`).join('')}<td class="cp-bud-sum">${money(sum)}</td></tr>`;
       }).join('');
       const foot = `<tr class="cp-bud-foot" data-bud-total><th scope="row">Total</th>${share.years.map(year => `<td>${money(share.byYear[year])}</td>`).join('')}<td class="cp-bud-sum" data-bud-grand>${money(share.total)}</td></tr>`;
