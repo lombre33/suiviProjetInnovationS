@@ -252,6 +252,11 @@
   const FR_NUMBER = new Intl.NumberFormat('fr-FR'); // un seul formateur : toLocaleString('fr-FR') en recrée un à chaque appel (≈ 4 µs × des milliers de cellules à l'ouverture de l'import)
   const toNumber = value => { if (value == null || value === '') return null; const n = Number(value); return Number.isFinite(n) ? n : null; };
   // Mémorisée : la même chaîne (nom de projet, de programme…) est normalisée des milliers de fois pendant la comparaison avec Grist (pure, donc sans risque).
+  // Le nom d'UB Invest peut-il prendre la place du titre complet de Grist ? Jamais quand il est plus COURT et sans rapport avec lui (cas SPARK du 10/12/2026 : « Clinical diagnostic tool » ne devient pas « Advancing Ebselen ») ;
+  // un nom plus long, ou une variante du même titre choisie à la main, reste possible. Règle commune de la case (brouillon, fenêtre de choix, plan d'écriture).
+  function titleReplaceable(title, name) {
+    return !(normalize(name).length < normalize(title).length && diceNames(normalize(name), normalize(title)) < MIN_SIMILARITY);
+  }
   const normalizeCache = new Map();
   const normalize = value => {
     const raw = text(value);
@@ -1037,7 +1042,7 @@
     // (règle du contrôle de gestion, `titleGap.shorter`). Un choix « prendre le nom d'UB Invest » resté au brouillon (posé avant cette règle) est écarté : la case revient à ce que dit Grist. Un titre VIDE se complète toujours,
     // et un nom plus long, choisi à la main, s'écrit.
     const keepsTitle = !isNewHere && !!shownProject && text(shownProject.Projet) !== '' && edits.has(key + '|name') && !sameText(edits.get(key + '|name'), shownProject.Projet)
-      && normalize(edits.get(key + '|name')).length < normalize(shownProject.Projet).length;
+      && !titleReplaceable(shownProject.Projet, edits.get(key + '|name'));
     const nameEdits = keepsTitle ? new Map(Array.from(edits).filter(([id]) => id !== key + '|name')) : undefined;
     cell('name', entry.name, null, (a, b) => sameText(a, b) || (!(nameEdits || edits).has(key + '|name') && ownNames.includes(normalize(b))), nameEdits);
     row.cells.name.typeTag = typeTag(typeEdit || typeNow); // le type s'affiche à côté du nom (un « Projet » ordinaire ne montre rien)
@@ -2368,7 +2373,7 @@
     rowCause, unsettled, writtenByEntry, buildBilan, amountFields,
     SOURCE_TABLE, DETAIL_TABLE, JOURNAL_TABLE, JOURNAL_COLUMNS, SOURCE_COLUMNS, parseDecisions, decisionKind, DECISION_KINDS, LOTS_TABLE, LOTS_COLUMNS, LOT_TYPE_ONESHOT, YEAR_COLUMNS, STATUS_CLOSED, STATUS_RUNNING, proposeStatus, CREATED_NOTE, CHECKS, CHUNK,
     RANK_MODES, DEFAULT_RANK_MODE, slotColumn, placeOpes, orderOpes, TYPE_LABELS, typeTag, isDerivedType, typeOptionLabel, DEFAULT_TYPE_CHOICES, PARENT_COLUMN, guessParent, PROJECT_COMMENT_COLUMN, opeCommentColumn, opeCommentKey, projectCommentKey,
-    defaultAcronyme, legacyAcronyme, isCutAcronyme, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
+    defaultAcronyme, legacyAcronyme, isCutAcronyme, titleReplaceable, ALIAS_COLUMN, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
     writable, rankRemoval, planRemoveOpes, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,

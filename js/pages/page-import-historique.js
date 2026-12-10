@@ -1172,9 +1172,9 @@
       // 08/12/2026 (Antoine : « « garder grist : [acronyme] » ou « prendre l'import [acronyme] », c'est encore le même retour, ce n'est pas clair ») : le bouton dit le côté, toujours
       // « Garder Grist : X » / « Prendre UB Invest : Y » (CoreLabels) ; le champ concerné (titre complet, acronyme…) est dit une fois, dans le titre de la fenêtre.
       const wide = cell.kind === 'name' || cell.kind === 'acr' ? 48 : 40;
-      // Le nom d'UB Invest ne remplace jamais le titre complet d'un projet de Grist par un nom plus COURT (Antoine, 10/12/2026) : pas de « Prendre UB Invest » dans ce cas.
+      // Le nom d'UB Invest ne remplace jamais le titre complet d'un projet de Grist par un nom plus COURT et sans rapport avec lui (Antoine, 10/12/2026) : pas de « Prendre UB Invest » dans ce cas.
       const choices = [[cell.g, esc(CoreLabels.keepGrist(shownValue(cell.kind, cell.g), wide))]];
-      if (!(notSame && cell.g != null && cell.alt != null && L.normalize(cell.alt).length < L.normalize(cell.g).length)) choices.push([cell.alt, esc(CoreLabels.takeUb(shownValue(cell.kind, cell.alt), wide))]);
+      if (!(notSame && cell.g != null && cell.alt != null && !L.titleReplaceable(cell.g, cell.alt))) choices.push([cell.alt, esc(CoreLabels.takeUb(shownValue(cell.kind, cell.alt), wide))]);
       // 03/12/2026 (Antoine : « un projet à part MAIS avec le projet similaire en projet parent ») : « nouveau projet » peut aussi être relié à un projet parent (le plus ancien des semblables est proposé, modifiable).
       if (notSame) { choices.push(['__new', 'Ce n\'est pas le même projet : créer un nouveau projet']); if (canChild()) choices.push(['__child', 'Pas le même projet : nouveau, avec un projet parent…']); choices.push(['__other', 'Ce n\'est pas celui-là : choisir un autre projet de Grist…']); }
       control = listbox(attrs, choices, null) + (notSame ? '<p class="ih-edit-note ih-edit-listnote">« Créer un nouveau projet » ne modifie pas le projet de Grist.</p>' : '') + scopeHtml(cell);
@@ -2091,11 +2091,11 @@
       statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
     ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
-    const note = (state.flash || (state.embed ? embedNote() : footNote())) + lastWriteHtml();
+    const note = state.flash || (state.embed ? embedNote() : footNote());
     const toWrite = t.toWrite != null ? t.toWrite : t.ready;
     const label = toWrite ? `Écrire ${plural(toWrite, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
-      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span><button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span>${lastWriteHtml()}<button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal ih-wm" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3>
         <p class="ih-wm-head"><b>${plural(toWrite, 'projet prêt', 'projets prêts')}</b> · ${plural(plan.actionCount, 'action', 'actions')} dans Grist</p>
         ${tiles ? `<div class="ih-kpis ih-wm-kpis">${tiles}</div>` : ''}${lines ? `<ul class="ih-wm-lines">${lines}</ul>` : ''}

@@ -150,7 +150,8 @@
       await setup();
       // Un choix fait (le projet de Grist, puis le titre de l'import) pour que le récap ait des projets complétés ; un projet nouveau pour « projets créés ».
       await P().applyChoices('projet', st => { st.decisions.set(rowOf('Prospective Partenariale').key, { mode: 'project', projectId: 10, confirmed: true }); return true; });
-      await P().applyChoices('titre complet', st => { const cell = rowOf('Prospective Partenariale').cells.name; st.edits.set(cell.id, cell.alt); return true; });
+      // Le titre pris est celui d'une variante du même nom (« Plateforme Imagerie Santé » / « …et Santé ») : un nom plus court SANS rapport ne remplace jamais un titre (règle du 10/12/2026).
+      await P().applyChoices('titre complet', st => { const cell = rowOf('Plateforme Imagerie Santé').cells.name; st.edits.set(cell.id, cell.alt); return true; });
       click(byId('ih-write-open'));
       const modal = () => byId('ih-write-modal'); // la fenêtre est redessinée à chaque clic : on la relit
       assertTrue(!!modal(), 'la fenêtre d\'écriture');
