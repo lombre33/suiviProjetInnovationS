@@ -262,6 +262,7 @@ async function main() {
   await loadScript('suite-import-lots.js');
   await loadScript('suite-ub-une-ligne-un-financement.js');
   await loadScript('suite-source-guard.js');
+  await loadScript('suite-acronymes-ecrases.js');
   await loadScript('suite-import-form.js');
   await loadScript('suite-import-detail.js');
   await loadScript('suite-import-bo-fichier-reel.js');

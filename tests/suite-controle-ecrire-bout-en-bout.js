@@ -928,5 +928,104 @@
       K().unloadPage();
     });
 
+    // --- 10/12/2026 12:30 (Antoine, SPARK) : « les écritures croisées passées ont renommé des projets Grist en « Advancing Ebselen » ». Trois projets de Grist portent ce nom ; UB Invest nomme les trois dossiers
+    // « Advancing Ebselen », « Clinical diagnostic tool » et « Long-read sequencing ». Le journal de l'import a gardé l'acronyme d'avant des deux projets écrasés : un bandeau le dit, UN clic les rétablit en un lot annulable.
+    const SPARK_NAMES = ['Advancing Ebselen', 'Clinical diagnostic tool', 'Long-read sequencing'];
+    const sparkTables = options => {
+      const k = K(), journal = (id, from, to, extra) => Object.assign({ id: id + 900, Lot: 'LOT-2026-12-09T10-00-00', Horodatage: '2026-12-09T10:00:00.000Z', Table_modifiee: 'Projets', Ligne: id, Operation: 'modif', Apres: JSON.stringify({ Acronyme: to }), Avant: JSON.stringify({ Acronyme: from }), Annule: false }, extra);
+      return {
+        Projets: [
+          k.proj(1, SPARK_NAMES[0], { Ligne_OPE: ['L', 1] }),
+          k.proj(2, SPARK_NAMES[0], { Projet: 'Clinical diagnostic tool : outil de diagnostic clinique', Ligne_OPE: ['L', 2] }),
+          k.proj(3, SPARK_NAMES[0], { Projet: 'Long-read sequencing : séquençage de longs fragments', Ligne_OPE: ['L', 3] })
+        ],
+        Programmes: [{ id: 1, Programme: 'SPARK' }],
+        Lignes_OPE: [k.lg(1, 'OPE-2026-0690', { Montant_attribue: 75000 }), k.lg(2, 'OPE-2026-0697', { Montant_attribue: 75000 }), k.lg(3, 'OPE-2026-0701', { Montant_attribue: 75000 })],
+        Import_Financements: [
+          k.exp(1, SPARK_NAMES[0], 'OPE-2026-0690', 'InnovationS', { Montant_attribue: 75000, Programme: 'SPARK' }),
+          k.exp(2, SPARK_NAMES[1], 'OPE-2026-0697', 'InnovationS', { Montant_attribue: 75000, Programme: 'SPARK' }),
+          k.exp(3, SPARK_NAMES[2], 'OPE-2026-0701', 'InnovationS', { Montant_attribue: 75000, Programme: 'SPARK' })
+        ],
+        Import_Journal: options && options.noJournal ? [{ id: 1, Lot: 'LOT-AUTRE', Horodatage: '2026-12-01T10:00:00.000Z', Table_modifiee: 'Lignes_OPE', Ligne: 1, Operation: 'modif', Apres: '{}', Avant: '{}', Annule: false }]
+          : [journal(2, SPARK_NAMES[1], SPARK_NAMES[0]), journal(3, SPARK_NAMES[2], SPARK_NAMES[0])]
+      };
+    };
+    const owBar = () => root().querySelector('#cg-owbar:not([hidden])');
+    const openSpark = async options => { const kit = K(); kit.unloadPage(); await kit.loadPage(sparkTables(options), { schema: true }); kit.toStructureOpen(); };
+    const noticeText = () => { const notice = root().querySelector('#cg-notice:not([hidden])'); return notice ? K().norm(notice.textContent) : ''; };
+
+    it('SPARK (Antoine, 10/12) : le bandeau compte les 2 acronymes écrasés, un clic remet « Clinical diagnostic tool » et « Long-read sequencing » en un lot annulable, le projet 1 n\'est pas touché', async function () {
+      await openSpark();
+      assertTrue(!!owBar(), 'le bandeau orange est là');
+      assertIncludes(K().norm(owBar().textContent), '2 acronymes écrasés', K().norm(owBar().textContent));
+      assertIncludes(K().norm(owBar().textContent), '« Advancing Ebselen » redevient « Clinical diagnostic tool »', K().norm(owBar().textContent));
+      const button = owBar().querySelector('[data-cg-owall]');
+      assertIncludes(K().norm(button.textContent), 'Rétablir les acronymes d\'avant (2)');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(button);
+      await waitFor(() => dataWrites(from).filter(call => call.table === 'Projets').length >= 2, 'les deux acronymes s\'écrivent', 8000);
+      await waitFor(() => /✓/.test(noticeText()), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const writes = dataWrites(from).filter(call => call.table === 'Projets');
+      assertDeepEqual(writes.map(call => [Number(call.id), call.fields]).sort((a, b) => a[0] - b[0]), [[2, { Acronyme: SPARK_NAMES[1] }], [3, { Acronyme: SPARK_NAMES[2] }]], 'chaque projet retrouve SON acronyme, aucune autre colonne, le projet 1 n\'est pas écrit : ' + JSON.stringify(writes).slice(0, 300));
+      assertEqual(await acrOf(1), SPARK_NAMES[0], 'le projet 1 garde « Advancing Ebselen »');
+      assertEqual(await acrOf(2), SPARK_NAMES[1]);
+      assertEqual(await acrOf(3), SPARK_NAMES[2]);
+      assertIncludes(noticeText(), '2 acronymes d\'avant rétablis', noticeText());
+      assertIncludes(noticeText(), 'annulable', noticeText());
+      await waitFor(() => !owBar(), 'le bandeau disparaît : plus rien d\'écrasé, et il ne propose JAMAIS de défaire sa propre réparation', 6000);
+      // Annulable : la valeur d'avant est au journal, et le plan d'annulation du lot remet exactement les acronymes écrasés.
+      const L = window.ImportHistoriqueLogic, journalCalls = window.__TEST_CALLS__.slice(from).filter(call => /Import_Journal/.test(JSON.stringify(call)) && /Projets/.test(JSON.stringify(call)));
+      assertTrue(journalCalls.length > 0, 'le lot est au journal : ' + JSON.stringify(window.__TEST_CALLS__.slice(from)).slice(0, 300));
+      const journalTable = await window.grist.docApi.fetchTable('Import_Journal'), rows = journalTable.id.map((id, index) => Object.keys(journalTable).reduce((row, col) => Object.assign(row, { [col]: journalTable[col][index] }), {}));
+      const lot = rows.map(row => row.Lot).filter(name => /^LOT-/.test(name) && name !== 'LOT-2026-12-09T10-00-00').pop();
+      assertTrue(!!lot, 'un nouveau lot est au journal : ' + rows.map(row => row.Lot).join(','));
+      const projets = await window.grist.docApi.fetchTable('Projets'), asRows = projets.id.map((id, index) => ({ id, Acronyme: projets.Acronyme[index] }));
+      const undo = L.planUndo(rows, lot, { Projets: asRows });
+      assertDeepEqual(undo.actions.map(action => [action[0], action[1], action[2], action[3]]).sort((a, b) => a[2] - b[2]), [['UpdateRecord', 'Projets', 2, { Acronyme: SPARK_NAMES[0] }], ['UpdateRecord', 'Projets', 3, { Acronyme: SPARK_NAMES[0] }]], 'annuler le lot remet les acronymes écrasés');
+      K().unloadPage();
+    });
+
+    it('Grist refuse l\'écriture des acronymes écrasés : « ✕ Acronymes non rétablis » avec la raison exacte, rien n\'est écrit, le bouton devient « Réessayer »', async function () {
+      await openSpark();
+      const api = window.CoreGrist.gristInstance.docApi, original = api.applyUserActions, reason = 'colonne Acronyme en lecture seule';
+      api.applyUserActions = function (actions, ...rest) {
+        if ((actions || []).some(action => /UpdateRecord/.test(action[0]) && action[1] === 'Projets')) return Promise.reject(new Error(reason));
+        return original.call(api, actions, ...rest);
+      };
+      const from = window.__TEST_CALLS__.length;
+      try {
+        K().click(owBar().querySelector('[data-cg-owall]'));
+        await waitFor(() => /✕/.test(noticeText()), 'l\'échec est écrit dans la page', 8000);
+      } finally { api.applyUserActions = original; }
+      assertEqual(dataWrites(from).filter(call => call.table === 'Projets').length, 0, 'rien n\'est écrit');
+      assertIncludes(noticeText(), reason, 'la raison exacte : ' + noticeText());
+      assertIncludes(K().norm(owBar().querySelector('[data-cg-owall]').textContent), 'Réessayer');
+      assertEqual(await acrOf(2), SPARK_NAMES[0], 'les acronymes sont intacts');
+      K().unloadPage();
+    });
+
+    it('un acronyme modifié entre l\'affichage du bandeau et le clic n\'est pas écrasé : il est laissé tel quel et dit', async function () {
+      await openSpark();
+      const button = owBar().querySelector('[data-cg-owall]');
+      const table = await window.grist.docApi.fetchTable('Projets');
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Projets', 2, { Acronyme: 'Renommé pendant ce temps' }]]); // quelqu'un le renomme ailleurs
+      const from = window.__TEST_CALLS__.length;
+      K().click(button);
+      await waitFor(() => /✓|✕/.test(noticeText()) && dataWrites(from).some(call => call.table === 'Projets'), 'la page répond', 8000);
+      assertEqual(await acrOf(2), 'Renommé pendant ce temps', 'le projet 2 n\'est pas écrasé une seconde fois');
+      assertEqual(await acrOf(3), SPARK_NAMES[2], 'le projet 3 est rétabli');
+      assertIncludes(noticeText(), 'laissé tel quel', noticeText());
+      assertTrue(!!table, 'table lue');
+      K().unloadPage();
+    });
+
+    it('un journal sans écriture sur les acronymes : aucun bandeau (rien n\'est inventé, le Dashboard ne propose rien sans preuve)', async function () {
+      await openSpark({ noJournal: true });
+      assertFalse(!!owBar(), 'pas de bandeau sans preuve du journal');
+      K().unloadPage();
+    });
+
   });
 })();

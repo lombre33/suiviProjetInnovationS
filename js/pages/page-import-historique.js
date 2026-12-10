@@ -3598,7 +3598,7 @@
   // « Rétablir les acronymes entiers (N) » (Contrôle de gestion, 08/12/2026, Antoine : « le nom complet tronqué, c'était ton code qui a cassé des noms entiers ? ») : remet, EN UN SEUL LOT annulable, le nom complet dans
   // Projets.Acronyme de chaque projet dont l'import avait coupé l'acronyme à 40 caractères. `items` : [{ id, label, from, to }] (StructureCompareLogic.cutNamesOf). Seule la colonne Acronyme est touchée (le titre
   // complet n'a jamais été coupé) ; la valeur d'avant de chaque projet est au journal. Un acronyme modifié depuis l'affichage est laissé tel quel et dit. Rend { ok, message, lot, written, skipped }.
-  async function restoreCutNamesNow(items) {
+  async function restoreNamesNow(items, w) {
     if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
     if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
     if (state.ctx && state.ctx.isFormula('Projets', 'Acronyme')) return { ok: false, message: 'la colonne Acronyme de Projets est une formule : le widget ne peut pas y écrire' };
@@ -3607,25 +3607,37 @@
       const row = projets.get(Number(item.id));
       if (!row || String(row.Acronyme == null ? '' : row.Acronyme) !== String(item.from)) { skipped.push(item.label); return; } // changé depuis l'affichage : on n'écrase pas
       if (!item.to || item.to === item.from) return;
-      ops.push({ table: 'Projets', kind: 'update', id: Number(item.id), fields: { Acronyme: item.to }, before: { Acronyme: row.Acronyme == null ? '' : row.Acronyme }, label: `Acronyme de « ${item.label} » rétabli en entier` });
+      ops.push({ table: 'Projets', kind: 'update', id: Number(item.id), fields: { Acronyme: item.to }, before: { Acronyme: row.Acronyme == null ? '' : row.Acronyme }, label: w.opLabel(item) });
     });
-    if (!ops.length) return { ok: false, message: skipped.length ? `${skipped.length} acronyme${skipped.length > 1 ? 's ont' : ' a'} changé depuis l'affichage : relance la comparaison.` : 'Aucun nom coupé à rétablir.' };
+    if (!ops.length) return { ok: false, message: skipped.length ? `${skipped.length} acronyme${skipped.length > 1 ? 's ont' : ' a'} changé depuis l'affichage : relance la comparaison.` : w.none };
     state.writing = true;
     let result = null, failure = '';
     try {
       await ensureJournal();
       result = await L.execute({ phase0: [], phase1: [], phase2: ops }, io());
-      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'rétablissement des acronymes coupés', table: 'Projets' });
-    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'rétablissement des acronymes coupés', table: 'Projets' }); }
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: w.what, table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: w.what, table: 'Projets' }); }
     state.writing = false;
     if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
     CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
-    const message = `✓ ${ops.length} nom${ops.length > 1 ? 's' : ''} rétabli${ops.length > 1 ? 's' : ''} en entier dans l'acronyme (lot ${result.lot}, annulable dans l'import)${skipped.length ? ` · ${skipped.length} laissé${skipped.length > 1 ? 's' : ''} tel${skipped.length > 1 ? 's' : ''} quel${skipped.length > 1 ? 's' : ''} (changé${skipped.length > 1 ? 's' : ''} depuis l'affichage)` : ''}.`;
+    const message = `✓ ${ops.length} ${w.done(ops.length)} (lot ${result.lot}, annulable dans l'import)${skipped.length ? ` · ${skipped.length} laissé${skipped.length > 1 ? 's' : ''} tel${skipped.length > 1 ? 's' : ''} quel${skipped.length > 1 ? 's' : ''} (changé${skipped.length > 1 ? 's' : ''} depuis l'affichage)` : ''}.`;
     state.result = { kind: 'info', message };
     await load();
     notifyChanged();
     return { ok: true, message, lot: result.lot, written: ops.length, skipped };
   }
+  const restoreCutNamesNow = items => restoreNamesNow(items, {
+    none: 'Aucun nom coupé à rétablir.', what: 'rétablissement des acronymes coupés',
+    opLabel: item => `Acronyme de « ${item.label} » rétabli en entier`,
+    done: count => `nom${count > 1 ? 's' : ''} rétabli${count > 1 ? 's' : ''} en entier dans l'acronyme`
+  });
+  // « Rétablir (N) » les acronymes ÉCRASÉS (Antoine, 10/12/2026, SPARK : trois projets de Grist appelés « Advancing Ebselen ») : l'acronyme d'AVANT, tel que le journal de l'import l'a gardé, est remis en un seul lot
+  // annulable (StructureCompareLogic.overwrittenNamesOf). Seule la colonne Acronyme est écrite ; un acronyme changé depuis l'affichage est laissé tel quel et dit.
+  const restoreOverwrittenNamesNow = items => restoreNamesNow(items, {
+    none: 'Aucun acronyme écrasé à rétablir.', what: 'rétablissement des acronymes écrasés',
+    opLabel: item => `Acronyme de « ${item.label} » rétabli : « ${item.to} » (celui d'avant l'écrasement)`,
+    done: count => `acronyme${count > 1 ? 's' : ''} d'avant rétabli${count > 1 ? 's' : ''}`
+  });
 
   // Refuser un envoi (il ne compte plus ni pour le tableau ni pour le Dashboard) ou le rétablir : seul Import_Lots change.
   async function changeLotStatus(actions, message) {
@@ -4260,5 +4272,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);
