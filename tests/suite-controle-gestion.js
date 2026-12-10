@@ -1041,4 +1041,143 @@
       } finally { document.querySelectorAll('#dup-layer').forEach(el => el.remove()); window.DuplicatesUI._reset(); unloadPage(); }
     });
   });
+
+  // ===========================================================================================================
+  // Hiérarchie parent / fils dans la vue Montants (Antoine, 10/12/2026 : la vue Structure est juste ; la vue Montants montrait « Poste CHACCO INPulse » et « Poste Chargé d'accompagnement… », fils de « Pilotage RH DIPE »,
+  // comme des projets à part, « sans OPE » et en orange, sans rien qui dise de qui ils dépendent : « parent, puis ses fils en retrait avec « rattaché à … » »). AFFICHAGE SEULEMENT : comment compter le montant d'un fils sous l'OPE
+  // de son parent est une règle de calcul à valider par le fil expert puis par Antoine, donc ni les montants, ni les totaux, ni les anomalies ne bougent.
+  const PROGRAMMES_2 = [{ id: 1, Programme: 'P1' }, { id: 2, Programme: 'P2' }];
+  const KIN_LIGNES = () => [
+    ope(10, 'OPE-M', { Montant_attribue: 300000, Consomme_AE: 100000, totalCPConsomme: 100000, Disponible_AE: 200000, Disponible_CP: 200000 }),
+    ope(11, 'OPE-F2', { Montant_attribue: 50000, Consomme_AE: 20000, totalCPConsomme: 20000, Disponible_AE: 30000, Disponible_CP: 30000 }),
+    ope(12, 'OPE-B1', { Montant_attribue: 10000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 9000, Disponible_CP: 9000 }),
+    ope(13, 'OPE-B2', { Montant_attribue: 10000, Consomme_AE: 1000, totalCPConsomme: 1000, Disponible_AE: 9000, Disponible_CP: 9000 })
+  ];
+  // MERE porte l'OPE ; FILS1 n'a pas d'OPE (budget saisi) ; FILS2 a la sienne ; PETIT est le fils de FILS1 (deux niveaux) ; AUTRE est un fils d'un autre programme ; B1 et B2 se disent parent l'un de l'autre ;
+  // REATTR partage l'OPE de MERE (une réattribution : même ligne, donc rien à ranger).
+  const KIN_PROJETS = () => [
+    proj(20, 'MERE', { Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 300000 }),
+    proj(21, 'FILS1', { Projet_Parent_le_cas_echeant_: 20, c2026_M10_Fonctionnement: 45000 }),
+    proj(22, 'FILS2', { Projet_Parent_le_cas_echeant_: 20, Ligne_OPE: ['L', 11], c2026_M10_Fonctionnement: 50000 }),
+    proj(23, 'PETIT', { Projet_Parent_le_cas_echeant_: 21, c2026_M10_Fonctionnement: 10000 }),
+    proj(24, 'AUTRE', { Projet_Parent_le_cas_echeant_: 20, Programme: 2, c2026_M10_Fonctionnement: 7000 }),
+    proj(25, 'BOUCLE1', { Projet_Parent_le_cas_echeant_: 26, Ligne_OPE: ['L', 12], c2026_M10_Fonctionnement: 10000 }),
+    proj(26, 'BOUCLE2', { Projet_Parent_le_cas_echeant_: 25, Ligne_OPE: ['L', 13], c2026_M10_Fonctionnement: 10000 }),
+    proj(27, 'REATTR', { Projet_Parent_le_cas_echeant_: 20, Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 0 })
+  ];
+  const kinCompute = (extra) => {
+    const input = Object.assign({ projets: KIN_PROJETS(), lignes: KIN_LIGNES(), depenses: [], grands: [], financeurs: null, bailleur: {} }, extra);
+    const dataset = L().buildDataset({ projets: input.projets, programmes: PROGRAMMES_2, lignes: input.lignes, depenses: input.depenses, grandsProgrammes: input.grands, financeurs: input.financeurs });
+    return G().compute({ dataset, lignes: input.lignes, grands: input.grands, depenses: input.depenses, financeurs: input.financeurs, bailleur: input.bailleur });
+  };
+  const unitOfProject = (result, acronyme) => result.units.find(unit => unit.projects[0] && unit.projects[0].acronyme === acronyme);
+
+  describe('Contrôle de gestion — Montants : un fils se range sous son parent, « rattaché à … » (règles pures, affichage seulement)', function () {
+    it('chaque unité dit de qui elle dépend (le parent, même sans ligne à lui) et quelle unité le porte ; le parent, une chaîne qui boucle et une réattribution sur la même OPE ne disent rien', function () {
+      const result = kinCompute();
+      const mere = unitOfProject(result, 'MERE'), fils1 = unitOfProject(result, 'FILS1'), fils2 = unitOfProject(result, 'FILS2'), petit = unitOfProject(result, 'PETIT'), autre = unitOfProject(result, 'AUTRE');
+      assertEqual(mere.mother, null, 'le parent n\'est rattaché à rien');
+      assertDeepEqual(fils1.mother, { id: 20, label: 'MERE' }); assertEqual(fils1.motherUnitId, mere.id, 'FILS1 (sans OPE) est porté par l\'unité de MERE');
+      assertDeepEqual(fils2.mother, { id: 20, label: 'MERE' }); assertEqual(fils2.motherUnitId, mere.id, 'FILS2 (OPE à lui) aussi');
+      assertDeepEqual(petit.mother, { id: 21, label: 'FILS1' }); assertEqual(petit.motherUnitId, fils1.id, 'un petit-fils dépend de son parent immédiat');
+      assertEqual(autre.mother.label, 'MERE'); assertEqual(autre.motherUnitId, mere.id, 'même un fils d\'un autre programme sait de qui il dépend');
+      assertEqual(mere.projects.map(project => project.acronyme).sort().join(','), 'MERE,REATTR', 'garde-fou : la réattribution est dans la MÊME unité que son parent');
+      assertTrue(result.units.every(unit => unit !== mere || !unit.mother), 'une unité qui contient déjà le parent et le fils ne se range pas sous elle-même');
+      assertTrue(!!unitOfProject(result, 'BOUCLE1').mother && !!unitOfProject(result, 'BOUCLE2').mother, 'la chaîne qui boucle garde son libellé, sans planter');
+    });
+
+    it('une réattribution (le fils) sur la MÊME OPE que son parent : l\'unité n\'est pas « rattachée » à elle-même, même quand c\'est le fils qu\'elle affiche en premier (le plus gros budget)', function () {
+      const projets = [proj(30, 'PARENT', { Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 100000 }), proj(31, 'REATT', { Projet_Parent_le_cas_echeant_: 30, Ligne_OPE: ['L', 10], c2025_M10_Fonctionnement: 500000 })];
+      const result = kinCompute({ projets, lignes: KIN_LIGNES().slice(0, 1) });
+      assertEqual(result.units.length, 1, 'une seule ligne : une OPE');
+      assertEqual(result.units[0].projects[0].acronyme, 'REATT', 'garde-fou : c\'est le fils que la ligne affiche en premier');
+      assertEqual(result.units[0].mother, null, 'son parent est déjà dans la ligne : rien à dire');
+      assertEqual(result.units[0].motherUnitId, '');
+    });
+
+    it('rien ne change que l\'ordre : mêmes unités, mêmes montants et mêmes anomalies avec ou sans rangement, totaux de chaque programme identiques', function () {
+      const result = kinCompute();
+      const groups = G().groupByProgramme(result.units);
+      const flat = G().groupByProgramme(result.units.map(unit => Object.assign({}, unit, { motherUnitId: '' }))); // la même liste, sans rangement
+      assertEqual(groups.length, flat.length);
+      groups.forEach((group, index) => {
+        assertEqual(group.name, flat[index].name);
+        assertDeepEqual(group.units.map(unit => unit.id).sort(), flat[index].units.map(unit => unit.id).sort(), 'les mêmes unités dans le programme ' + group.name);
+        assertDeepEqual(group.totals, flat[index].totals, 'les mêmes totaux dans le programme ' + group.name);
+        assertEqual(group.flagged, flat[index].flagged, 'le même nombre « à vérifier » dans le programme ' + group.name);
+      });
+      assertEqual(groups.reduce((n, group) => n + group.units.length, 0), result.units.length, 'aucune unité perdue ni doublée');
+      ['attP', 'attO', 'inst', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
+      assertTrue(unitOfProject(result, 'FILS1').cases.includes('sans-ope'), 'la règle « projet sans OPE » n\'a pas bougé : la question du fils sans OPE est posée à l\'expert, pas tranchée ici');
+    });
+
+    it('dans un programme : le parent, puis ses fils en retrait (niveau 1), puis les fils de ses fils (niveau 2) ; un fils d\'un autre programme, ou dont le parent n\'est pas dans la liste, garde sa place sans retrait ; une chaîne qui boucle n\'est jamais rangée', function () {
+      const result = kinCompute();
+      const p1 = G().groupByProgramme(result.units).find(group => group.name === 'P1');
+      const acr = unit => unit.projects[0].acronyme, at = name => p1.units.findIndex(unit => acr(unit) === name);
+      assertEqual(p1.depth.get(unitOfProject(result, 'MERE').id), 0);
+      assertEqual(p1.depth.get(unitOfProject(result, 'FILS1').id), 1); assertEqual(p1.depth.get(unitOfProject(result, 'FILS2').id), 1);
+      assertEqual(p1.depth.get(unitOfProject(result, 'PETIT').id), 2);
+      assertEqual(at('FILS1'), at('MERE') + 1, 'le premier fils suit immédiatement son parent');
+      assertEqual(at('PETIT'), at('FILS1') + 1, 'le petit-fils suit immédiatement son parent');
+      assertTrue(at('FILS2') > at('PETIT') && at('FILS2') < at('MERE') + 4, 'tous les descendants sont groupés sous le parent : ' + p1.units.map(acr).join(' > '));
+      const p2 = G().groupByProgramme(result.units).find(group => group.name === 'P2');
+      assertEqual(p2.depth.get(unitOfProject(result, 'AUTRE').id), 0, 'un fils d\'un autre programme n\'est pas déplacé : il garde son programme, ses totaux et sa place');
+      assertEqual(p1.depth.get(unitOfProject(result, 'BOUCLE1').id), 0); assertEqual(p1.depth.get(unitOfProject(result, 'BOUCLE2').id), 0);
+      // Parent filtré (seuls les fils restent dans la liste) : chacun garde sa place, sans retrait.
+      const kidsOnly = G().groupByProgramme(result.units.filter(unit => unit.mother && unit.projects[0].acronyme !== 'AUTRE')).find(group => group.name === 'P1');
+      assertTrue(kidsOnly.units.some(unit => acr(unit) === 'FILS1'), 'garde-fou : les fils sont dans la liste filtrée');
+      assertTrue(Array.from(kidsOnly.depth.values()).filter(depth => depth > 0).length === 1 && kidsOnly.depth.get(unitOfProject(result, 'PETIT').id) === 1, 'sans leur parent, FILS1 et FILS2 ne sont pas en retrait ; PETIT reste sous FILS1 qui est dans la liste');
+    });
+  });
+
+  describe('Page Contrôle de gestion — Montants : la même hiérarchie que Structure (parent, puis ses fils en retrait avec « rattaché à … »)', function () {
+    const kidsOf = () => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main'));
+    const nameOf = row => { const ref = row.querySelector('.cg-pn .cg-ref'); return ref ? norm(ref.textContent) : ''; };
+    const motherTag = row => row.querySelector('.cg-att');
+
+    it('sous le parent : ses fils en retrait, chacun avec « rattaché à <parent> » cliquable ; aucune ligne « rattaché à » sans lien ; les lignes sans parent n\'en portent pas', async function () {
+      await loadPage({ Projets: KIN_PROJETS(), Programmes: PROGRAMMES_2, Lignes_OPE: KIN_LIGNES() });
+      const rows = kidsOf(), names = rows.map(nameOf);
+      const at = name => names.indexOf(name);
+      assertTrue(at('MERE') >= 0 && at('FILS1') >= 0, 'garde-fou : les lignes du jeu sont affichées : ' + names.join(' | '));
+      assertEqual(at('FILS1'), at('MERE') + 1, 'FILS1 est la ligne juste sous MERE');
+      assertEqual(at('PETIT'), at('FILS1') + 1, 'PETIT juste sous FILS1');
+      assertTrue(at('FILS2') === at('MERE') + 3, 'FILS2 (qui a sa propre OPE) est aussi rangé sous MERE : ' + names.join(' | '));
+      const kid = name => rows[at(name)];
+      assertTrue(kid('FILS1').classList.contains('cg-kid-1') && kid('FILS2').classList.contains('cg-kid-1'), 'les fils sont en retrait');
+      assertTrue(kid('PETIT').classList.contains('cg-kid-2'), 'le petit-fils est en retrait de deux crans');
+      assertEqual(kid('MERE').classList.contains('cg-kid'), false, 'le parent n\'est pas en retrait');
+      assertEqual(motherTag(kid('MERE')), null, 'le parent ne dit rien (même avec une réattribution sur son OPE)');
+      [['FILS1', 'MERE', 20], ['FILS2', 'MERE', 20], ['PETIT', 'FILS1', 21]].forEach(([name, parent, id]) => {
+        const tag = motherTag(kid(name));
+        assertTrue(!!tag, name + ' dit de qui il dépend');
+        assertEqual(norm(tag.textContent), 'rattaché à ' + parent);
+        const ref = tag.querySelector('button.cg-ref');
+        assertTrue(!!ref && ref.getAttribute('data-cg-project') === String(id), name + ' : le parent est cliquable (ouvre sa fiche)');
+      });
+      // Les mêmes chiffres qu'avant : le fils garde son « sans OPE » et son montant, la ligne Total ne bouge pas.
+      assertEqual(signed(cellsOf(kid('FILS1'))[1]), 45000);
+      assertIncludes(norm(kid('FILS1').textContent), 'sans OPE');
+      const total = byId('cg-tbl').querySelector('tr.cg-tot');
+      assertEqual(signed(cellsOf(total)[1]), rows.reduce((sum, row) => sum + (signed(cellsOf(row)[1]) || 0), 0), 'la ligne Total additionne les mêmes lignes qu\'avant');
+      unloadPage();
+    });
+
+    it('un fils d\'un autre programme garde son programme sans retrait mais dit de qui il dépend ; filtré sans son parent, un fils reste à sa place avec son « rattaché à »', async function () {
+      await loadPage({ Projets: KIN_PROJETS(), Programmes: PROGRAMMES_2, Lignes_OPE: KIN_LIGNES() });
+      const autre = rowOfProject('AUTRE');
+      assertTrue(!!autre, 'garde-fou : AUTRE est affichée');
+      assertEqual(autre.classList.contains('cg-kid'), false, 'pas rangé dans le programme de son parent');
+      assertEqual(norm(motherTag(autre).textContent), 'rattaché à MERE');
+      openPanel();
+      click(option('sans-ope')); // seules les lignes « Projet sans OPE » : le parent n'y est plus
+      const rows = kidsOf();
+      assertEqual(rowOfProject('MERE'), undefined, 'garde-fou : le parent est filtré');
+      assertTrue(!!rowOfProject('FILS1') && !rowOfProject('FILS1').classList.contains('cg-kid'), 'sans son parent, FILS1 n\'est pas en retrait : ' + rows.map(row => nameOf(row) + (row.classList.contains('cg-kid') ? ' (retrait)' : '')).join(' | '));
+      assertEqual(norm(motherTag(rowOfProject('FILS1')).textContent), 'rattaché à MERE', 'il dit toujours de qui il dépend');
+      assertTrue(rowOfProject('PETIT').classList.contains('cg-kid-1'), 'mais PETIT reste sous FILS1, qui est dans la liste');
+      unloadPage();
+    });
+  });
 })();
