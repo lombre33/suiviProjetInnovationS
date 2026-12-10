@@ -171,7 +171,11 @@
       let unit;
       if (keys.length) unit = claim(keys.length > 1 ? keys.slice().sort() : keys);
       else if (!entry.lines.length && num(entry.typed.budget) > 0) { // projet avec un montant saisi mais sans ligne OPE reliée
-        unit = newUnit([], `projet-${project.id}-${entry.rank}`); unit.noLine = true; units.push(unit);
+        unit = newUnit([], `projet-${project.id}-${entry.rank}`); unit.noLine = true; unit.rank = entry.rank; units.push(unit);
+        // Le budget est saisi sur un rang de la fiche (OPE n° 1…) qui n'a aucune ligne reliée ; le même projet peut porter ses lignes sur d'AUTRES rangs. Alors « aucune ligne OPE » serait faux : on dit lesquelles
+        // (Antoine, 10/12/2026 : la vue Structure, qui lit tous les rangs, lui montrait l'OPE). Rien n'est ajouté ni déplacé : seul le constat devient exact.
+        unit.elsewhere = entries.filter(other => other.project === project && other.entry !== entry && other.keys.length)
+          .flatMap(other => other.keys.map(key => ({ code: infoByKey.get(key).code, ligneId: infoByKey.get(key).id, rank: other.entry.rank })));
       } else return;
       if (!unit.entryBailleur) unit.entryBailleur = entry.bailleur || '';
       const share = unit.shares.get(project.id) || { project, amount: 0, ranks: [] };

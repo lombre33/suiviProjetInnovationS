@@ -21,7 +21,7 @@
   const VIEW_ID = 'view-controle-gestion';
   const FIN_LABELS = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
 
-  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sNotice: '', sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
+  const freshState = () => ({ status: 'idle', error: '', filter: new Set(), search: '', open: new Set(), model: null, modelSig: null, ubOpen: false, aOpen: false, years: new Set(), pgOpen: new Set(), pgShut: new Set(), view: 'montants', sFilter: new Set(), sSearch: '', sOpen: new Set(), sNotice: '', sPgOpen: new Set(), sPgShut: new Set(), sEmbed: null, sAuto: true, sLast: null, structure: null });
   const state = freshState();
 
   const eur = value => L.eur(value);
@@ -32,13 +32,28 @@
 
   // Montants négatifs (filtre macro des pages Finance, 08/12/2026) : lignes OPE et dépenses se lisent par NegativeAmounts, comme le Dashboard (le financeur et l'export viennent de P.state, déjà lus).
   const negatives = (source, rows) => (global.NegativeAmounts ? global.NegativeAmounts.apply(source, rows) : rows);
-  function buildModel() {
+  // Ce que le modèle des montants lit : le jeu de données du Dashboard, les lignes OPE, les financeurs… Chacune de ces lectures est mémorisée (le MÊME objet tant que Grist n'a rien changé), donc deux objets
+  // identiques = un modèle encore juste. C'est la même idée que `structureModel()` (sa signature `sig`).
+  function modelSources() {
     const P = global.DashboardPage;
     if (!P || !C) return null;
-    return C.compute({
-      dataset: P.getDataset(), lignes: negatives('lignes', table('Lignes_OPE')), grands: P.state.grands, depenses: negatives('depenses', P.state.expenses), financeurs: P.state.financeurs,
-      bailleur: { innovations: P.state.innovations !== false, idex: !!P.state.idex }
-    });
+    return [P.getDataset(), negatives('lignes', table('Lignes_OPE')), P.state.grands, negatives('depenses', P.state.expenses), P.state.financeurs, P.state.innovations !== false, !!P.state.idex];
+  }
+  function buildModel() {
+    const sources = modelSources();
+    if (!sources) return null;
+    state.modelSig = sources;
+    const [dataset, lignes, grands, depenses, financeurs, innovations, idex] = sources;
+    return C.compute({ dataset, lignes, grands, depenses, financeurs, bailleur: { innovations, idex } });
+  }
+  // « Dans Structure le projet a bien son OPE, dans Montants il apparaît sans » (Antoine, 10/12/2026) : la vue Structure se recalcule à chaque relecture de Grist, le modèle des montants gardait celui du moment où la page
+  // s'était ouverte. Une écriture faite depuis la vue Structure (ou l'import) ne changeait donc rien dans Montants, qui continuait à dire « Projet sans OPE ». Chaque affichage compare maintenant ses sources à celles du modèle
+  // et le refait quand l'une d'elles a changé : les deux vues lisent toujours les mêmes tables, au même moment.
+  function syncModel() {
+    if (!state.model || state.status !== 'ready') return;
+    const sources = modelSources();
+    if (!sources || (state.modelSig && sources.length === state.modelSig.length && sources.every((item, index) => item === state.modelSig[index]))) return;
+    state.model = buildModel();
   }
   function refresh() { state.model = buildModel(); render(); }
 
@@ -116,6 +131,10 @@
     if (key === 'install') {
       return unit.inst < unit.attO ? `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.attO - unit.inst)))} restent à installer`
         : `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.inst - unit.attO)))} de plus que le déclaré`;
+    }
+    if (key === 'sans-ope' && unit.elsewhere && unit.elsewhere.length) { // le budget est saisi sur un rang de la fiche sans ligne, mais le projet porte bien une OPE sur un autre rang
+      const where = unit.elsewhere.map(item => `${opeRef(item.code, item.ligneId)} (OPE n° ${item.rank})`).join(', ');
+      return `${strong(unit.attP)} de budget saisis sur l'OPE n° ${unit.rank} de la fiche, ${orange('sans ligne OPE reliée')} · le projet porte pourtant ${where}.`;
     }
     if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
     if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
@@ -985,6 +1004,7 @@
   function renderPage() {
     const root = $('cg-root');
     if (!root) return;
+    syncModel();
     const m = state.model;
     if (state.status === 'loading' && !m) { root.innerHTML = `${topHtml()}<p class="cg-state" role="status">Lecture des données…</p>`; return; }
     if (state.status === 'error') { root.innerHTML = `${topHtml()}<p class="cg-state" role="alert">Lecture impossible : ${esc(state.error)} <button type="button" class="cg-reset" data-cg-retry>Réessayer</button></p>`; return; }
