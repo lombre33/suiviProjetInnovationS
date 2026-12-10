@@ -37,14 +37,14 @@
   function modelSources() {
     const P = global.DashboardPage;
     if (!P || !C) return null;
-    return [P.getDataset(), negatives('lignes', table('Lignes_OPE')), P.state.grands, negatives('depenses', P.state.expenses), P.state.financeurs, P.state.innovations !== false, !!P.state.idex];
+    return [P.getDataset(), negatives('lignes', table('Lignes_OPE')), P.state.grands, negatives('depenses', P.state.expenses), P.state.financeurs, P.state.innovations !== false, !!P.state.idex, P.state.installes];
   }
   function buildModel() {
     const sources = modelSources();
     if (!sources) return null;
     state.modelSig = sources;
-    const [dataset, lignes, grands, depenses, financeurs, innovations, idex] = sources;
-    return C.compute({ dataset, lignes, grands, depenses, financeurs, bailleur: { innovations, idex } });
+    const [dataset, lignes, grands, depenses, financeurs, innovations, idex, installes] = sources;
+    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, bailleur: { innovations, idex } });
   }
   // « Dans Structure le projet a bien son OPE, dans Montants il apparaît sans » (Antoine, 10/12/2026) : la vue Structure se recalcule à chaque relecture de Grist, le modèle des montants gardait celui du moment où la page
   // s'était ouverte. Une écriture faite depuis la vue Structure (ou l'import) ne changeait donc rien dans Montants, qui continuait à dire « Projet sans OPE ». Chaque affichage compare maintenant ses sources à celles du modèle
@@ -68,7 +68,7 @@
   }
 
   // --- Vue « Montants » : la chaîne des chiffres, une ligne par N° OPE (08/12/2026, maquette validée par Antoine) -------------------------------
-  // De gauche à droite, avec ses mots : budget déclaré dans la fiche projet · déclaré à UB Invest · installé sur l'OPE (le positionné AE) · engagé (AE) · payé (CP) · taux. Entre deux colonnes voisines, un ✓
+  // De gauche à droite, avec ses mots : budget déclaré dans la fiche projet · déclaré à UB Invest · installé sur l'OPE (le « Montant total » d'UB Invest, lu tel quel) · engagé (AE) · payé (CP) · taux. Entre deux colonnes voisines, un ✓
   // (elles concordent) ou une pastille orange avec l'écart : une anomalie est un maillon cassé de la chaîne. Les OPE sont rangées par programme (repliés), les totaux sont dans la première ligne et sur chaque
   // programme ; le détail par année ne vient qu'en creusant une ligne.
   const same = (a, b) => Math.abs(a - b) <= C.TOLERANCE;
@@ -81,6 +81,13 @@
     if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
     if (unit.attO === null) return diffPill('sans OPE', 'Ce projet a un budget mais aucune ligne OPE n\'y est reliée', 'bad');
     return same(unit.attO, unit.attP) ? glyph('ok', 'Identiques : le budget de la fiche projet est le montant déclaré à UB Invest') : diffPill(dpl(unit.attO - unit.attP), T_BUDGET);
+  }
+  // L'installé d'UB Invest (« Montant total », lu tel quel) ; « non lu » quand le dernier envoi ne le porte pas : jamais une valeur retrouvée par calcul (R5, Antoine 10/12/2026).
+  const INST_WHY = { unread: 'Le dernier envoi d\'UB Invest ne donne pas le « Montant total » de cette OPE : l\'installé n\'est pas lu (le widget ne le recalcule jamais).', divergent: 'UB Invest donne des « Montants totaux » différents d\'une ligne à l\'autre de cette OPE : aucun n\'est choisi.' };
+  function instCell(unit) {
+    if (unit.inst !== null) return cell(unit.inst);
+    // Rien n'est comparé à un déclaré à 0 (ligne jamais importée) : pas de montant à côté d'un « — » (jamais deux montants qui diffèrent sans écart dit). « non lu » ne se dit que d'une OPE déclarée.
+    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(INST_WHY[unit.instState])}">${unit.instState === 'divergent' ? 'divergent' : 'non lu'}</span>` : '<span class="cg-none">—</span>';
   }
   function linkInstall(unit) {
     if (unit.inst === null) return DASH;
@@ -113,7 +120,7 @@
     // où l'installé est connu, grise quand il ne vient que d'OPE dont l'installé n'est pas connu (rien d'anormal à signaler), et le survol dit lequel.
     const unknown = t.attO - t.instBase;
     const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.attO) ? glyph('ok', 'Identiques : tout le déclaré est installé')
-      : diffPill(dpl(t.inst - t.attO), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.attO)} déclarés${unknown > C.TOLERANCE ? `, dont ${eur(unknown)} déclarés sur ${t.units - t.instN} OPE où l'installé n'est pas connu` : ''}`, same(t.inst, t.instBase) ? 'mute' : undefined));
+      : diffPill(dpl(t.inst - t.attO), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.attO)} déclarés${unknown > C.TOLERANCE ? `, dont ${eur(unknown)} déclarés sur ${t.units - t.instN} OPE où l'installé n'est pas lu` : ''}`, same(t.inst, t.instBase) ? 'mute' : undefined));
     const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}</td>`
       + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
@@ -168,9 +175,9 @@
   }
   function consoTable(unit) {
     if (unit.attO === null || !unit.hasConso) return '';
-    const row = (label, consumed, dispo, pos) => `<tr><td>${label}</td><td>${esc(plain(consumed))}</td><td>${esc(plain(dispo))}</td><td>${esc(plain(pos))}</td></tr>`;
-    return `<div><h3>Consommation de l'OPE</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th><th title="Installé sur l'OPE = le positionné d'UB Invest : consommé + disponible (retrouvé, pas une colonne d'UB Invest). Seul le positionné AE se compare au déclaré.">Installé</th></tr></thead><tbody>`
-      + row('Engagé (AE)', unit.ae, unit.dispoAE, unit.posAE) + row('Payé (CP)', unit.cp, unit.dispoCP, unit.posCP) + '</tbody></table></div>'
+    const row = (label, consumed, dispo) => `<tr><td>${label}</td><td>${esc(plain(consumed))}</td><td>${esc(plain(dispo))}</td></tr>`;
+    return `<div><h3>Consommation de l'OPE</h3><div class="cg-sc"><table class="cg-mini"><thead><tr><th></th><th>Consommé</th><th>Disponible</th></tr></thead><tbody>`
+      + row('Engagé (AE)', unit.ae, unit.dispoAE) + row('Payé (CP)', unit.cp, unit.dispoCP) + '</tbody></table></div>'
       + `<p class="cg-note">Valable pour toute l'OPE : le consommé et le disponible ne se répartissent pas par financeur. Déclaré à UB Invest : ${esc(eur(unit.attO))}.</p></div>`;
   }
   function financeursTable(unit) {
@@ -205,7 +212,7 @@
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
     const money = (value, over, why) => `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`;
     return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
-      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${cell(unit.inst)}</td>`
+      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
       + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
       + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? detailHtml(unit) : ''}</td></tr>`;
@@ -358,7 +365,7 @@
   function footHtml() {
     // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Un ✓ ne se pose JAMAIS entre deux montants qui diffèrent (Antoine, 08/12/2026, capture 201 923 → 199 586 avec un ✓ vert) :
     // égaux = ✓ vert ; écart normal (payé < engagé) = pastille grise ; écart anormal = pastille orange.
-    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = montants identiques ; écart gris = normal (payé &lt; engagé : pas encore tout payé) ; pastille orange = à vérifier. « Installé sur l\'OPE » = positionné AE (engagé + disponible). Taux en % du déclaré à UB Invest.</p></div>';
+    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = montants identiques ; écart gris = normal (payé &lt; engagé : pas encore tout payé) ; pastille orange = à vérifier. « Installé sur l\'OPE » = « Montant total » d\'UB Invest, lu tel quel (« non lu » quand le dernier envoi ne le porte pas). Taux en % du déclaré à UB Invest.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------

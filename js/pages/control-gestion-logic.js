@@ -3,7 +3,7 @@
  *
  * Demande d'Antoine (04/12/2026) : « une page dédiée, un vrai dashboard dédié au contrôle de gestion », puis (07-08/12/2026) « repartir des anomalies que l'on veut soulever,
  * on en fait une structure, et après on avance sur l'UI ». Une ligne par N° OPE (un N° OPE = une ligne de `Lignes_OPE`) ; la CHAÎNE DES CHIFFRES, de gauche à droite, avec ses mots à lui :
- *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO`, `Lignes_OPE.Montant_attribue`) → installé sur l'OPE (`inst`, le positionné AE d'UB Invest) → engagé (AE) → payé (CP).
+ *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO`, `Lignes_OPE.Montant_attribue`) → installé sur l'OPE (`inst`, le « Montant total » d'UB Invest, lu tel quel) → engagé (AE) → payé (CP).
  * Une anomalie est un MAILLON CASSÉ de cette chaîne (sept, rangées en deux familles) :
  *   Budget : budget ≠ UB Invest · attribué non installé · projet sans OPE · OPE sans projet
  *   Consommation : AE > attribué · CP > AE · OPE sans engagement (AE = 0)
@@ -11,14 +11,11 @@
  * Le total de la table `Lignes_OPE` (`bar`) n'est plus affiché non plus ; « Comparer à UB Invest » (totaux saisis à la main) reste.
  *
  * Sources : `Projets` (saisi, `typed` des OPE du jeu de données), `Lignes_OPE` (import UB Invest : `Montant_attribue`, `Attribue_2022…2026`, `Consomme_AE`,
- * `totalCPConsomme`, `Disponible_AE/CP`), `Depenses_OPE` (détail des dépenses). Le POSITIONNÉ n'est pas une colonne de l'export, mais il se retrouve exactement : le script d'export
- * (`resumer_ope`, dépôt script-export-ubinvest) lit `GET /api/gfc/opedata/<N° OPE>` (une ligne par exercice : `positionneAe`, `positionneCp`, `consommeAe`, `consommeCp`) et écrit
- * `Consommé = Σ consomme…` (tous exercices) et `Disponible = positionne… − consomme…` DU DERNIER EXERCICE (AE et CP séparément) : le positionné d'un exercice reprend le reste du précédent (le REPORT),
- * jamais de l'argent neuf. Antoine (10/12/2026, OPE ANR-21-EXES-0004 : 25 000 € installés, le widget disait 47 890) : l'ancien script additionnait les positionnés de chaque exercice (25 000 + 22 889,75 de report), donc
- * le même argent deux fois. Une réattribution passe toujours par un financement de plus sur un projet : elle s'ajoute au positionné du dernier exercice. L'installé = consommé cumulé + disponible reste donc la somme
- * des financements, et ne bouge pas avec les reports annuels. La règle vit dans le script (`resumer_ope`, test `tests/test_resumer_ope.py` du dépôt script-export-ubinvest) ; ici, `inst = engagé AE + disponible AE`, jamais autre chose.
- * Antoine a confirmé le 08/12/2026 que « installé sur l'OPE » est ce positionné AE. L'AE et le CP sont deux champs distincts : seul l'AE se compare à l'attribué
- * (`Montant_attribue` = attribué AE).
+ * `totalCPConsomme`, `Disponible_AE/CP`), `Depenses_OPE` (détail des dépenses), et la colonne facultative `Installe` d'`Import_Financements` (dernier envoi valide).
+ * L'INSTALLÉ (R5, validée par Antoine le 10/12/2026) est le « Montant total » de la synthèse d'OPE d'UB Invest (`montantHtOpe`), que le script d'export écrit tel quel dans `Installe` : le widget le LIT, il ne le
+ * calcule jamais (ni engagé + disponible, ni somme de positionnés : l'ancien « installé = positionné AE », retrouvé par calcul, est abandonné). Colonne absente, vide, ou OPE absente du dernier envoi :
+ * « non lu » (`unit.instState`), jamais une valeur retrouvée ; des valeurs différentes d'une ligne à l'autre d'une même OPE : « divergent », aucune n'est choisie. Le « disponible » reste lu, jamais corrigé.
+ * L'attribué (`attO`) est le « Montant » de la ligne de financement ; l'AE et le CP sont deux champs distincts : seul l'AE se compare à l'attribué.
  *
  * Financeur (puces du Dashboard, 04/12/2026 : « par défaut que InnovationS, possible que Idex, ou les deux ») : le bailleur de l'OPE (`Lignes_OPE.Bailleur`, comme au Dashboard).
  * Lecture seule : rien n'est écrit.
@@ -38,7 +35,7 @@
   const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }];
   const CASES = [
     { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant déclaré à UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
-    { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le positionné AE d\'UB Invest : engagé + disponible) n\'est pas celui qui a été déclaré.' },
+    { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le « Montant total » d\'UB Invest, lu tel quel) n\'est pas celui qui a été déclaré.' },
     { key: 'sans-ope', family: 'budget', label: 'Projet sans OPE', glyph: '✕', tone: 'bad', help: 'Un projet a un budget saisi mais aucune ligne OPE n\'y est reliée : le montant n\'est comparable à rien.' },
     { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
     { key: 'ae', family: 'conso', label: 'AE > attribué', glyph: '>', tone: 'warn', help: 'L\'engagé (AE) dépasse le montant déclaré à UB Invest, y compris quand celui-ci est à 0.' },
@@ -131,9 +128,9 @@
     return days.length ? days.sort().pop() : '';
   }
 
-  // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), bailleur: { innovations, idex } }
+  // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), bailleur: { innovations, idex } }
   function compute(input) {
-    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, bailleur = {} } = input || {};
+    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, bailleur = {} } = input || {};
     const blank = { available: false, units: [], counts: {}, totals: null, bar: null, outOfScope: { count: 0, amount: 0 }, hasDetail: false, scope: { innovations: true, idex: false } };
     if (!dataset || !dataset.hasOpeAmounts || !L) return blank;
     const finScope = L.financeurScope(bailleur), { includeIdx, includeInn } = finScope; // la même lecture du filtre Financeur que la liste du Dashboard
@@ -206,9 +203,13 @@
       unit.ae = sum(lines.map(line => line.AE)); unit.cp = sum(lines.map(line => line.CP));
       unit.dispoAE = sum(lines.map(line => line.dispoAE)); unit.dispoCP = sum(lines.map(line => line.dispoCP));
       unit.hasConso = lines.some(line => line.hasConso); unit.hasDispo = lines.some(line => line.hasDispo);
-      unit.posAE = unit.ae + unit.dispoAE; unit.posCP = unit.cp + unit.dispoCP;
-      // Installé sur l'OPE = le positionné AE : connu seulement quand l'export a écrit un consommé ET un disponible (sinon « — », jamais un faux écart sur une ligne jamais importée) et pour un attribué > 0.
-      unit.inst = hasLine && unit.hasDispo && unit.hasConso && unit.attO > 0 ? unit.posAE : null;
+      // Installé sur l'OPE = le « Montant total » d'UB Invest, LU dans le dernier envoi valide (R5) : jamais recalculé. `instRead` : ce que l'envoi dit (somme des « Montants totaux » des OPE de l'unité, seulement quand
+      // chacune est lue) ; `instState` : 'read' | 'unread' (« non lu » : colonne absente ou vide, OPE absente du dernier envoi) | 'divergent' | 'noline'. `inst` : ce qui se compare au déclaré : un attribué > 0 (pas de faux
+      // écart sur une ligne jamais importée) ; sinon null.
+      const reads = hasLine && installes instanceof Map ? Array.from(new Set(unit.keys)).map(key => installes.get(key)) : [];
+      unit.instState = !hasLine ? 'noline' : (reads.length && reads.every(item => item && item.state === 'read') ? 'read' : (reads.some(item => item && item.state === 'divergent') ? 'divergent' : 'unread'));
+      unit.instRead = unit.instState === 'read' ? sum(reads.map(item => item.value)) : null;
+      unit.inst = unit.instRead !== null && unit.attO > 0 ? unit.instRead : null;
       unit.programme = unit.projects.length ? unit.projects[0].programme || '' : '';
       unit.detail = { any: unit.keys.some(key => detail.has(key)), ae: sum(unit.keys.map(key => (detail.get(key) || { ae: 0 }).ae)), cp: sum(unit.keys.map(key => (detail.get(key) || { cp: 0 }).cp)) };
       // Le financeur réel (Antoine, 08/12/2026 : « avec le filtre InnovationS, ça ne devrait même pas apparaître » : OPE-2021-0730 est au MESRI) : celui noté sur la ligne OPE ; à défaut celui de l'export d'UB Invest

@@ -47,7 +47,7 @@
 
   const state = Object.assign(L.defaultState(), {
     openProgrammes: new Set(), openExpenses: new Set(), openOpes: new Set(), opeFilters: new Map(), openKids: new Set(), orphansOpen: false, reconOpen: false, reconCauses: new Set(), reconMore: new Set(), reconOut: new Set(), // jamais retenus : repliés à chaque ouverture
-    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), decisions: new Map(), opeDates: new Map(), exportRaw: [], importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
+    expenses: [], grands: [], refNames: {}, endHistory: new Map(), financeurs: new Map(), installes: new Map(), decisions: new Map(), opeDates: new Map(), exportRaw: [], importRows: [], importLots: [], importAux: {}, expensesState: 'idle', expensesAt: 0, expensesError: '',
     alertsOpen: false, alertsTab: '', alertsMore: false, alertsHorizon: 6, // le tiroir se referme à chaque ouverture ; l'horizon est retenu par personne
     ubTotals: { inn: {}, idex: {} } // totaux attribués par année lus sur le site d'UB Invest et saisis dans le contrôle de gestion (retenus par personne : Dash_ub_totaux)
   });
@@ -119,6 +119,7 @@
   function deriveExport() {
     const active = negatives('export', state.exportRaw);
     state.financeurs = L.financeurSplit(active);
+    state.installes = L.installeSplit(state.exportRaw); // l'installé d'UB Invest (« Montant total ») : tel que le dernier envoi le porte, sans le filtre des négatifs
     state.decisions = L.decisionSplit(active);
     state.opeDates = L.opeDatesSplit(active);
   }
@@ -147,7 +148,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
-      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.exportRaw = []; state.importRows = []; state.importAux = {}; waitingCache = null; }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.installes = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.exportRaw = []; state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {

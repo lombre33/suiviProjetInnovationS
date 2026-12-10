@@ -37,11 +37,18 @@
     proj(7, 'ETA', { Ligne_OPE: ['L', 7], c2025_M10_Fonctionnement: 45000, c2026_M10_Fonctionnement: 45000 }),
     proj(8, 'SANSLIGNE', { c2026_M10_Fonctionnement: 60000 })
   ];
+  // Le « Montant total » (colonne `Installe`) que le dernier envoi d'UB Invest porte pour chaque OPE : ici écrit À LA MAIN par le jeu d'essai (engagé + disponible d'une OPE cohérente), car le widget ne le calcule jamais
+  // (R5, Antoine 10/12/2026). Une OPE sans consommé ni disponible n'a rien reçu : « non lu ».
+  const installeFixture = ligne => (ligne.Disponible_AE !== undefined && ligne.Disponible_AE !== null && (ligne.Consomme_AE > 0 || ligne.totalCPConsomme > 0 || ligne.Disponible_AE > 0 || ligne.Disponible_CP > 0) ? ligne.Consomme_AE + ligne.Disponible_AE : null);
+  const exportLinesOf = lignes => lignes.map(ligne => ({ N_OPE: ligne.N_OPE, Installe: installeFixture(ligne) }));
   const run = (extra) => {
     const input = Object.assign({ projets: PROJETS(), lignes: LIGNES(), depenses: [], grands: [], financeurs: null, bailleur: {} }, extra);
+    const installes = input.installes !== undefined ? input.installes : L().installeSplit(exportLinesOf(input.lignes));
     const dataset = L().buildDataset({ projets: input.projets, programmes: PROGRAMMES, lignes: input.lignes, depenses: input.depenses, grandsProgrammes: input.grands, financeurs: input.financeurs });
-    return G().compute({ dataset, lignes: input.lignes, grands: input.grands, depenses: input.depenses, financeurs: input.financeurs, bailleur: input.bailleur });
+    return G().compute({ dataset, lignes: input.lignes, grands: input.grands, depenses: input.depenses, financeurs: input.financeurs, installes, bailleur: input.bailleur });
   };
+  const exportRowsOf = lignes => lignes.map((ligne, index) => ({ id: index + 1, Lot: 'LOT-2026-12-09T10-00-00', Programme: 'P1', Projet: ligne.N_OPE, N_OPE: ligne.N_OPE, Financeur: ligne.Bailleur ? 'Idex' : 'InnovationS', Montant_attribue: ligne.Montant_attribue, Installe: installeFixture(ligne) }));
+  const installesOf = rows => L().installeSplit(rows.map(([code, value]) => ({ N_OPE: code, Installe: value })));
   const unitOf = (result, code) => result.units.find(unit => unit.codes.includes(code));
   const casesOf = (result, code) => unitOf(result, code).cases.slice().sort();
 
@@ -105,47 +112,85 @@
       assertDeepEqual(G().groupByProgramme([]), []);
     });
 
-    it('l\'installé sur l\'OPE est le positionné AE : consommé + disponible, jamais comparé à l\'engagé ; un positionné CP différent n\'ajoute aucune anomalie', function () {
-      const unit = unitOf(run(), 'OPE-D');
-      assertEqual(unit.inst, 86400); assertEqual(unit.posAE, 86400); assertEqual(unit.posCP, 86400);
-      assertEqual(unitOf(run(), 'OPE-G').inst, 90000);
-      assertEqual(unitOf(run(), 'OPE-B').posCP, 420000, 'le positionné CP peut différer de l\'AE sans que rien soit faux : seul l\'AE se compare au déclaré');
-      const lignes = LIGNES(); lignes[1].Disponible_CP = 999;
-      assertDeepEqual(casesOf(run({ lignes }), 'OPE-B'), ['budget'], 'un positionné CP différent n\'ajoute aucune anomalie');
+    // R5 (Antoine, 10/12/2026) : l'installé est le « Montant total » de la synthèse d'OPE d'UB Invest, lu tel quel dans le dernier envoi (colonne `Installe`) ; le widget ne le retrouve jamais par un calcul
+    // (l'ancien « engagé + disponible » donnait 47 890 au lieu de 25 000 sur ANR-21-EXES-0004, et ne disait rien d'OPE-2026-0430).
+    it('l\'installé est celui qu\'UB Invest donne, tel quel : jamais engagé + disponible, même quand les deux concordent ou non', function () {
+      // OPE-D : consommé 80 000 + disponible 6 400 = 86 400 par le calcul ; UB Invest dit 80 000 : c'est 80 000 qui compte (= déclaré : aucune anomalie).
+      const result = run({ installes: installesOf([['OPE-A', 260000], ['OPE-D', 80000], ['OPE-B', 420000], ['OPE-G', 90000]]) });
+      assertEqual(unitOf(result, 'OPE-D').inst, 80000, 'lu, pas calculé (86 400)');
+      assertDeepEqual(casesOf(result, 'OPE-D'), [], 'installé 80 000 = déclaré 80 000');
+      assertEqual(unitOf(result, 'OPE-D').posAE, undefined, 'plus de positionné retrouvé par calcul');
+      // OPE-A : engagé 210 000 + disponible 90 000 = 300 000 = déclaré par le calcul ; UB Invest dit 260 000 : l'écart est celui d'UB Invest.
+      assertEqual(unitOf(result, 'OPE-A').inst, 260000);
+      assertDeepEqual(casesOf(result, 'OPE-A'), ['install'], 'installé 260 000 ≠ déclaré 300 000');
+      assertEqual(unitOf(result, 'OPE-A').instState, 'read');
     });
 
-    // Antoine, 10/12/2026 (OPE ANR-21-EXES-0004 : UB Invest 25 000 €, le widget « installé » 47 890 € et « +22 890 ») : UB Invest donne un positionné par exercice ; celui de 2025 est le REPORT de 2024 (pas de l'argent neuf). L'installé ne somme
-    // jamais les positionnés annuels : il vaut consommé cumulé + disponible du dernier exercice (le script d'export l'écrit ainsi), c'est-à-dire engagé AE + disponible AE, pour CHAQUE OPE, et reste la somme des financements.
-    it('général : l\'installé de chaque OPE = engagé AE + disponible AE (jamais autre chose) ; un report annuel (30 000 positionnés, 28 000 reportés) laisse l\'installé à 30 000 sans anomalie ; une réattribution de 10 000 l\'amène à 40 000', function () {
-      const report = ope(9, 'OPE-REPORT', { Montant_attribue: 30000, Attribue_2024: 30000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 27600, Disponible_CP: 27600 });
-      const lignes = LIGNES().concat([report]);
-      const projets = PROJETS().concat([proj(9, 'REPORT', { Ligne_OPE: ['L', 9], c2024_M10_Fonctionnement: 30000 })]);
-      const result = run({ lignes, projets });
-      result.units.filter(unit => unit.inst !== null).forEach(unit => assertEqual(unit.inst, unit.ae + unit.dispoAE, `${unit.codes[0]} : installé = engagé AE + disponible AE`));
-      assertEqual(unitOf(result, 'OPE-REPORT').inst, 30000, 'le report de 2025 n\'ajoute pas d\'argent à l\'installé');
-      assertDeepEqual(casesOf(result, 'OPE-REPORT'), [], 'installé = déclaré : aucune anomalie');
-      // La réattribution : un financement de plus sur un projet = 10 000 de plus déclarés ET positionnés.
-      const realloue = ope(9, 'OPE-REPORT', { Montant_attribue: 40000, Attribue_2024: 30000, Attribue_2025: 10000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 37600, Disponible_CP: 37600 });
-      const after = run({ lignes: LIGNES().concat([realloue]), projets: PROJETS().concat([proj(9, 'REPORT', { Ligne_OPE: ['L', 9], c2024_M10_Fonctionnement: 30000, c2025_M10_Fonctionnement: 10000 })]) });
-      assertEqual(unitOf(after, 'OPE-REPORT').inst, 40000);
-      assertDeepEqual(casesOf(after, 'OPE-REPORT'), [], 'déclaré 40 000 = installé 40 000');
-      // Si l'export dit encore 58 000 (ancien calcul : les positionnés additionnés), l'écart est montré tel quel : « attribué non installé », jamais caché.
-      const ancien = ope(9, 'OPE-REPORT', { Montant_attribue: 30000, Attribue_2024: 30000, Consomme_AE: 2400, totalCPConsomme: 2400, Disponible_AE: 55600, Disponible_CP: 55600 });
-      const old = run({ lignes: LIGNES().concat([ancien]), projets });
-      assertEqual(unitOf(old, 'OPE-REPORT').inst, 58000);
-      assertTrue(casesOf(old, 'OPE-REPORT').includes('install'), 'l\'ancien calcul reste visible comme un écart à corriger à la source (le script)');
+    it('OPE-2026-0430 : un installé lu à 0 pour 158 400 déclarés est une valeur (0), pas un « non lu » : « attribué non installé », le reste à installer est le déclaré entier', function () {
+      const lignes = LIGNES().concat([ope(8, 'OPE-0430', { Montant_attribue: 158400, Consomme_AE: 1000, Disponible_AE: 157400 })]);
+      const projets = PROJETS().concat([proj(9, 'ZERO', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 158400 })]);
+      const result = run({ lignes, projets, installes: installesOf([['OPE-0430', 0]]) });
+      assertEqual(unitOf(result, 'OPE-0430').inst, 0); assertEqual(unitOf(result, 'OPE-0430').instState, 'read');
+      assertDeepEqual(casesOf(result, 'OPE-0430'), ['install'], 'attribué non installé');
+      assertEqual(result.totals.instN, 1, 'une seule OPE a son installé lu');
     });
 
-    it('attribué non installé : seulement quand l\'export a écrit un disponible et un consommé, et pour un déclaré > 0 (pas de faux écart sur une ligne jamais importée) ; le reste à installer est dit', function () {
+    it('colonne absente, vide, ou OPE absente du dernier envoi : « non lu » (instState), jamais une valeur retrouvée ni une anomalie ; seul « non lu » le dit', function () {
+      [['sans la colonne', null], ['colonne vide', installesOf(LIGNES().map(ligne => [ligne.N_OPE, null]))], ['OPE absentes de l\'envoi', installesOf([])], ['texte vide', installesOf(LIGNES().map(ligne => [ligne.N_OPE, '']))]].forEach(([label, installes]) => {
+        const result = run({ installes });
+        result.units.filter(unit => !unit.noLine && unit.attO !== null).forEach(unit => {
+          assertEqual(unit.inst, null, `${label} : ${unit.codes[0]} sans installé`); assertEqual(unit.instRead, null);
+          assertEqual(unit.instState, 'unread', `${label} : ${unit.codes[0]} « non lu »`);
+          assertFalse(unit.cases.includes('install'), `${label} : ${unit.codes[0]} ne porte aucun écart d'installé`);
+        });
+        assertEqual(result.totals.instN, 0); assertEqual(result.totals.inst, 0);
+        assertEqual(result.counts.install, 0, `${label} : aucune anomalie « attribué non installé » inventée`);
+      });
+    });
+
+    it('des « Montants totaux » différents d\'une ligne à l\'autre d\'une même OPE sont « divergent » : aucun n\'est choisi ; plusieurs lignes comparées ensemble : somme seulement si chacune est lue', function () {
+      const split = installesOf([['OPE-A', 300000], ['OPE-A', 250000], ['OPE-B', 420000], ['OPE-B', 420000.004]]);
+      assertEqual(split.get('OPE-A').state, 'divergent'); assertEqual(split.get('OPE-A').value, null);
+      assertEqual(split.get('OPE-B').state, 'read', 'les mêmes valeurs (au demi-centime) : lue'); assertEqual(split.get('OPE-B').value, 420000);
+      assertEqual(unitOf(run({ installes: split }), 'OPE-A').instState, 'divergent');
+      assertEqual(unitOf(run({ installes: split }), 'OPE-A').inst, null);
+      // Deux lignes OPE sur le même rang d'un projet : l'installé de l'unité est la somme de leurs « Montants totaux », seulement si les deux sont lus.
+      const lignes = LIGNES().concat([ope(8, 'OPE-M1', { Montant_attribue: 10000, Consomme_AE: 100, Disponible_AE: 100 }), ope(9, 'OPE-M2', { Montant_attribue: 20000, Consomme_AE: 100, Disponible_AE: 100 })]);
+      const projets = PROJETS().concat([proj(9, 'MULTI', { Ligne_OPE: ['L', 8, 9], c2025_M10_Fonctionnement: 30000 })]);
+      const both = run({ lignes, projets, installes: installesOf([['OPE-M1', 10000], ['OPE-M2', 20000]]) });
+      assertEqual(unitOf(both, 'OPE-M1').inst, 30000); assertEqual(unitOf(both, 'OPE-M1').instState, 'read');
+      const half = run({ lignes, projets, installes: installesOf([['OPE-M1', 10000]]) });
+      assertEqual(unitOf(half, 'OPE-M1').inst, null, 'une seule des deux lue : jamais une somme partielle'); assertEqual(unitOf(half, 'OPE-M1').instState, 'unread');
+    });
+
+    it('le calcul est abandonné : changer le consommé ou le disponible ne change JAMAIS l\'installé ; un déclaré à 0 garde l\'installé lu à l\'écran mais ne le compare pas', function () {
+      const lignes = LIGNES(); lignes[3].Disponible_AE = 999999; lignes[3].Consomme_AE = 1;
+      assertEqual(unitOf(run({ lignes, installes: installesOf([['OPE-D', 80000]]) }), 'OPE-D').inst, 80000, 'lu : insensible au consommé et au disponible');
+      const zero = run({ installes: installesOf([['OPE-F', 5000]]) });
+      assertEqual(unitOf(zero, 'OPE-F').instRead, 5000, 'lu : affiché');
+      assertEqual(unitOf(zero, 'OPE-F').inst, null, 'déclaré 0 : pas de comparaison (pas de faux écart sur une ligne jamais importée)');
+      assertFalse(unitOf(zero, 'OPE-F').cases.includes('install'));
+    });
+
+    it('DashboardLogic.installeSplit lit « Installe » telle quelle : 0 est une valeur, vide / texte / absente ne le sont pas', function () {
+      const split = L().installeSplit([{ N_OPE: 'ope-2026-0001', Installe: 0 }, { N_OPE: 'OPE-2026-0002', Installe: null }, { N_OPE: 'OPE-2026-0003' }, { N_OPE: 'OPE-2026-0004', Installe: '' }, { N_OPE: 'OPE-2026-0005', Installe: 'n/a' }, { N_OPE: 'OPE-2026-0006', Installe: 158400.5 }, { N_OPE: '', Installe: 5 }]);
+      assertEqual(split.get('OPE-2026-0001').state, 'read'); assertEqual(split.get('OPE-2026-0001').value, 0);
+      ['OPE-2026-0002', 'OPE-2026-0003', 'OPE-2026-0004', 'OPE-2026-0005'].forEach(code => { assertEqual(split.get(code).state, 'unread', code); assertEqual(split.get(code).value, null); });
+      assertEqual(split.get('OPE-2026-0006').value, 158400.5, 'aucun arrondi');
+      assertEqual(split.size, 6, 'une ligne sans N° OPE n\'est pas lue');
+      assertEqual(L().installeSplit(null).size, 0);
+    });
+
+    it('attribué non installé : seulement quand UB Invest a donné son « Montant total » ET pour un déclaré > 0 (pas de faux écart sur une ligne jamais importée) ; le reste à installer est dit', function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-VIDE', { Montant_attribue: 50000 })]);
       const projets = PROJETS().concat([proj(9, 'VIDE', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 50000 })]);
       const result = run({ lignes, projets });
-      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'rien consommé ni disponible (même avec un jour d\'export) : l\'installé est inconnu, pas à 0');
-      assertEqual(unitOf(result, 'OPE-VIDE').inst, null);
+      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'aucun installé donné par UB Invest : « non lu », pas un faux écart');
+      assertEqual(unitOf(result, 'OPE-VIDE').inst, null); assertEqual(unitOf(result, 'OPE-VIDE').instState, 'unread');
       assertEqual(unitOf(result, 'OPE-F').inst, null, 'déclaré 0 : pas d\'installé à comparer');
-      const short = LIGNES(); short[0].Disponible_AE = 50000; // OPE-A : installé 260 000 pour 300 000 déclarés
-      assertDeepEqual(casesOf(run({ lignes: short }), 'OPE-A'), ['install']);
-      assertEqual(unitOf(run({ lignes: short }), 'OPE-A').inst, 260000);
+      const given = run({ installes: installesOf([['OPE-A', 260000]]) }); // UB Invest : 260 000 installés pour 300 000 déclarés
+      assertDeepEqual(casesOf(given, 'OPE-A'), ['install']);
+      assertEqual(unitOf(given, 'OPE-A').inst, 260000);
     });
 
     it('AE > attribué fusionne « consommé sans attribué » et « consommé au-dessus de l\'attribué » (déclaré 0 compris) ; CP > AE seulement au-delà de 0,50 € (égaux à 0,50 € près, comme le Dashboard)', function () {
@@ -308,6 +353,9 @@
   };
   async function loadPage(extra, options) {
     const tables = Object.assign({ Projets: PROJETS(), Programmes: PROGRAMMES, Lignes_OPE: withIdex(), Depenses_OPE: [] }, extra || {});
+    // Le dernier envoi d'UB Invest : une ligne par OPE du jeu avec son « Montant total » (colonne `Installe`, R5), sauf si le test fournit le sien (`Import_Financements`, ou `null` : un envoi sans la colonne).
+    if (!(extra && 'Import_Financements' in extra)) tables.Import_Financements = exportRowsOf(tables.Lignes_OPE);
+    if (tables.Import_Financements === null) delete tables.Import_Financements;
     Object.entries(tables).forEach(([name, rows]) => window.__mockSetTable(name, columnar(rows)));
     window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
     window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
@@ -396,8 +444,8 @@
         const title = pill.getAttribute('title');
         assertTrue(/ installés pour .* déclarés/.test(title), 'le survol donne les deux montants comparés : ' + title);
       });
-      const partial = cells.filter(({ cell }) => /n'est pas connu/.test(cell.querySelector('.cg-df').getAttribute('title')));
-      assertTrue(partial.length >= 1, 'garde-fou : un total mêle des OPE dont l\'installé n\'est pas connu : son survol le dit');
+      const partial = cells.filter(({ cell }) => /n'est pas lu/.test(cell.querySelector('.cg-df').getAttribute('title')));
+      assertTrue(partial.length >= 1, 'garde-fou : un total mêle des OPE dont l\'installé n\'est pas lu : son survol le dit');
       unloadPage();
     });
 
@@ -425,7 +473,7 @@
           if (signed(pill) !== right - left) wrong.push(`${label} · ${name} : la pastille ${norm(pill.textContent)} n'est pas l'écart ${right - left}`);
           const normal = l === 7 && right < left; // payé < engagé : pas encore tout payé
           if (normal && !pill.classList.contains('is-mute')) wrong.push(`${label} · ${name} : l'écart normal ${norm(pill.textContent)} doit être gris`);
-          if (!normal && pill.classList.contains('is-mute') && !/n'est pas connu/.test(pill.getAttribute('title'))) wrong.push(`${label} · ${name} : l'écart anormal ${norm(pill.textContent)} ne doit pas être gris`);
+          if (!normal && pill.classList.contains('is-mute') && !/n'est pas lu/.test(pill.getAttribute('title'))) wrong.push(`${label} · ${name} : l'écart anormal ${norm(pill.textContent)} ne doit pas être gris`);
           seen[pill.classList.contains('is-mute') ? 'mute' : 'warn'] += 1;
         });
       });
@@ -654,8 +702,44 @@
       unloadPage();
     });
 
+    // R5 (Antoine, 10/12/2026) : l'installé affiché est le « Montant total » d'UB Invest, lu tel quel dans le dernier envoi ; jamais engagé + disponible.
+    it('l\'installé affiché est celui du dernier envoi d\'UB Invest (pas engagé + disponible) ; « non lu » quand l\'envoi ne le porte pas, jamais une valeur retrouvée ; la table de consommation n\'en recalcule plus', async function () {
+      const lignes = withIdex();
+      // OPE-D : engagé 80 000 + disponible 6 400 = 86 400 par calcul ; UB Invest donne 80 000. OPE-B : l'envoi n'a pas d'installé pour elle.
+      const rows = exportRowsOf(lignes).map(row => (row.N_OPE === 'OPE-D' ? Object.assign({}, row, { Installe: 80000 }) : (row.N_OPE === 'OPE-B' ? Object.assign({}, row, { Installe: null }) : row)));
+      await loadPage({ Lignes_OPE: lignes, Import_Financements: rows });
+      const d = cellsOf(rowOfCode('OPE-D')), b = cellsOf(rowOfCode('OPE-B'));
+      assertEqual(amount(d[5]), 80000, 'l\'installé d\'UB Invest, tel quel : ' + norm(d[5].textContent));
+      assertTrue(!!d[4].querySelector('.cg-g, .cg-ok, [class*="ok"]') || /✓/.test(norm(d[4].textContent)), 'installé 80 000 = déclaré 80 000 : ✓ : ' + d[4].innerHTML.slice(0, 120));
+      assertEqual(norm(b[5].textContent), 'non lu', 'aucun installé donné pour OPE-B : « non lu », pas 420 000 retrouvé');
+      assertIncludes(b[5].querySelector('span').title, 'ne le recalcule jamais');
+      assertTrue(!!b[4].querySelector('.cg-dash'), 'rien à comparer : un tiret, jamais un ✓');
+      click(rowOfCode('OPE-A'));
+      const detail = rowOfCode('OPE-A').nextElementSibling;
+      const years = detail.querySelector('[data-cg-years]'); if (years) click(years);
+      const heads = Array.from(rowOfCode('OPE-A').nextElementSibling.querySelectorAll('.cg-mini th')).map(th => norm(th.textContent));
+      assertFalse(heads.includes('Installé'), 'la table de consommation ne recalcule plus un installé : ' + heads.join(' | '));
+      assertTrue(!/positionné AE|engagé \+ disponible/i.test(byId('cg-root').textContent), 'plus un mot sur un installé retrouvé par calcul');
+      assertIncludes(norm(byId('cg-root').querySelector('.cg-foot').textContent), 'Montant total');
+      unloadPage();
+    });
+
+    it('un envoi sans la colonne « Installe » (script plus ancien) : « non lu » sur chaque OPE déclarée, aucune anomalie « attribué non installé » inventée', async function () {
+      const lignes = withIdex();
+      const rows = exportRowsOf(lignes).map(row => { const copy = Object.assign({}, row); delete copy.Installe; return copy; });
+      await loadPage({ Lignes_OPE: lignes, Import_Financements: rows });
+      const shown = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).filter(row => row.querySelector('.cg-code') && /OPE-[A-G]/.test(row.querySelector('.cg-code').textContent));
+      assertTrue(shown.length >= 6, 'garde-fou : les OPE du jeu sont affichées');
+      shown.forEach(row => {
+        const code = norm(row.querySelector('.cg-code').textContent), installed = norm(cellsOf(row)[5].textContent);
+        assertTrue(installed === 'non lu' || installed === '—', `${code} : « ${installed} » (jamais un montant retrouvé)`);
+      });
+      assertEqual(CG().state.model.counts.install, 0, 'aucune anomalie d\'installé inventée');
+      unloadPage();
+    });
+
     it('« Dans l\'import » ouvre le dossier qui porte l\'OPE ; sans dossier dans l\'import, le bouton le dit au lieu de ne rien faire', async function () {
-      await loadPage();
+      await loadPage({ Import_Financements: null }); // aucun envoi d'UB Invest dans Grist
       const row = rowOfCode('OPE-B');
       click(row);
       const button = row.nextElementSibling.querySelector('[data-cg-mimport]');

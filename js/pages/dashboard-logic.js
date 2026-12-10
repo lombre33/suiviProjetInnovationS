@@ -292,6 +292,29 @@
     });
     return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(decisionOrder)]));
   }
+  // Installé d'une OPE chez UB Invest (R5, Antoine 10/12/2026) : son « Montant total » (montantHtOpe de la synthèse d'OPE), lu TEL QUEL dans la colonne facultative `Installe` du dernier envoi valide, jamais recalculé
+  // (ni engagé + disponible, ni somme des exercices). La même valeur est portée par toutes les lignes d'une OPE ; le script la laisse vide quand les exercices divergent. Rend
+  // Map(N° OPE normalisé → { state: 'read' | 'unread' | 'divergent', value }) : « read » = une valeur (0 compris), « unread » = colonne absente ou vide (« non lu »), « divergent » = des valeurs différentes d'une ligne à
+  // l'autre de la même OPE (aucune n'est choisie : ce serait une règle).
+  function installeSplit(lines) {
+    const byOpe = new Map();
+    (lines || []).forEach(line => {
+      const key = opeKey(line.N_OPE);
+      if (!key) return;
+      const item = byOpe.get(key) || { state: 'unread', value: null, seen: [] };
+      const raw = line.Installe;
+      if (raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(Number(raw))) item.seen.push(Number(raw));
+      byOpe.set(key, item);
+    });
+    byOpe.forEach(item => {
+      if (item.seen.length) {
+        const first = item.seen[0];
+        if (item.seen.every(value => Math.abs(value - first) <= 0.005)) { item.state = 'read'; item.value = first; } else item.state = 'divergent';
+      }
+      delete item.seen;
+    });
+    return byOpe;
+  }
   // Début et fin d'une OPE d'après le dernier export d'UB Invest (Antoine, 04/12/2026 : « je n'étais pas censé avoir mes dates de début et de fin d'OPE ? ») : les colonnes « Date début » et « Date fin » de l'export
   // sont celles de l'OPE (`dateDebutOpe`, `dateFinOpe` du script d'export), une valeur par ligne de financement. Le début de l'OPE est le plus ancien, la fin la plus tardive. Lues dans l'export déjà dans
   // Grist (rien à écrire) : elles apparaissent dès le chargement de l'export, sans attendre « Écrire » dans l'import.
@@ -1141,7 +1164,7 @@
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, scopeOf, financeurScope, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, financeurSplit, financeursOfOpe, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
+    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, financeurSplit, financeursOfOpe, installeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);
