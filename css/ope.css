@@ -37,6 +37,11 @@
 /* Colonnes : case · N° OPE · Projets (la seule qui s'étire) · Programme · Début · Fin · % consommé · Type (3 pictogrammes) · Pourquoi / Reversé à · actions. */
 .opg-rg { display:grid; grid-template-columns:24px 136px minmax(112px,1fr) 124px 88px 80px 76px 100px 100px 96px; gap:8px; align-items:center; min-height:44px; padding:0 16px; }
 .opg-hd, .opg-rw { min-width:1040px; }
+/* PC portable (≤ 1110 px, 11/12/2026) : la carte tenait 74 px de trop à 1000 px et la colonne des actions (« Valider », corbeille) passait sous le défilement latéral. Mêmes colonnes, un peu plus serrées : 940 px au lieu de 1040 (15 px de réserve pour la barre de défilement verticale). */
+@media (max-width:1110px) {
+  .opg-rg { grid-template-columns:24px 130px minmax(88px,1fr) 104px 84px 76px 72px 96px 92px 96px; gap:6px; padding:0 12px; }
+  .opg-hd, .opg-rw { min-width:940px; }
+}
 .opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
 .opg-hc { display:inline-flex; align-items:center; gap:2px; position:relative; }
 .opg-hb { display:inline-flex; align-items:center; gap:4px; padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }

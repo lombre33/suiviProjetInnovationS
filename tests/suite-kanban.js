@@ -85,6 +85,14 @@
       const cards = section.querySelectorAll('.project-card').length;
       assertEqual(count, String(cards), 'kanban-count doit correspondre au nombre de cartes rendues');
     });
+
+    // 11/12/2026 (passe PC portable) : « Installation des fonds » est coupé par une ellipse dans une colonne étroite (139 px de texte pour 119) ; un texte coupé se relit au survol.
+    it('général : le titre de chaque colonne (coupé par une ellipse quand la colonne est étroite) porte un title qui redit son nom entier', async function () {
+      await loadFixtureState();
+      const headings = Array.from(document.querySelectorAll('#projects-kanban .kanban-column-header h3'));
+      assertTrue(headings.length >= 5, 'les colonnes du Kanban sont là');
+      headings.forEach(h3 => assertEqual(h3.getAttribute('title'), h3.textContent, `la colonne « ${h3.textContent} » dit son nom entier au survol`));
+    });
   });
 
   describe('Kanban Projets — enrichissement des cartes (porteur, programme, accompagnateur)', function () {

@@ -14,7 +14,7 @@
 .db-filters input.is-active { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover); font-weight:700; }
 .db-filters .db-spacer { flex:1 1 0; }
 /* Une seule ligne dans un widget de largeur courante : les trois champs se partagent la place restante */
-.db-filters .filter-combo, .db-filters .filter-search { flex:1 1 110px; min-width:100px; max-width:230px; }
+.db-filters .filter-combo, .db-filters .filter-search { flex:1 1 150px; min-width:140px; max-width:230px; } /* 150 px : « Tous les programmes » se lit en entier (11/12/2026) ; sinon la ligne se coupe plus tôt */
 .db-filters .filter-combo input, .db-filters .filter-search input { min-width:0; width:100%; text-overflow:ellipsis; }
 .db-reset { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; padding:0; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); cursor:pointer; flex:none; }
 .db-reset:hover { background:var(--surface-sunken); color:var(--text); }
@@ -87,7 +87,10 @@
 
 /* Liste : un volet par programme, ses projets dessous */
 .db-list { display:flex; flex-direction:column; gap:8px; }
-.db-row { display:grid; grid-template-columns:minmax(0,1fr) 200px 104px 128px 104px 104px; align-items:center; gap:6px 14px; width:100%; padding:8px 14px; }
+.db-list { --db-cols:minmax(0,1fr) 200px 104px 128px 104px 104px; --db-gap:14px; } /* les six colonnes de la liste, partagées par les lignes de volet, de projet et d'OPE */
+.db-row { display:grid; grid-template-columns:var(--db-cols); align-items:center; gap:6px var(--db-gap); width:100%; padding:8px 14px; }
+/* PC portable (≤ 1110 px, 11/12/2026) : colonnes chiffrées resserrées pour que la première (nom, « Total », pastilles) garde ≥ 320 px au lieu de 245 : « Total » disparaissait à 1000 px. */
+@media (max-width: 1110px) { .db-list { --db-cols:minmax(0,1fr) 160px 96px 126px 100px 100px; --db-gap:10px; } }
 .db-totalrow { margin:0 0 2px; border:1px solid var(--accent-soft-border); border-radius:var(--radius-md); background:var(--accent-soft); box-shadow:var(--shadow-card); }
 .db-totalrow .db-pn { font-size:14px; }
 .db-colhead { padding-top:0; padding-bottom:0; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
@@ -179,7 +182,7 @@
 .db-bailleur-note { margin:2px 2px 0; font-size:11.5px; color:var(--text-muted); }
 /* Détail par OPE puis par grande masse (26/11/2026). */
 .db-exp.db-exp-opes { padding:0; }
-.db-orow { grid-template-columns:minmax(0,1fr) 200px 104px 128px 104px 104px; min-height:42px; padding:6px 14px 6px 40px; border-top:1px solid var(--surface-sunken); background:#fafbfd; }
+.db-orow { grid-template-columns:var(--db-cols); min-height:42px; padding:6px 14px 6px 40px; border-top:1px solid var(--surface-sunken); background:#fafbfd; }
 .db-orow:first-child { border-top:0; }
 .db-ope-toggle { display:inline-flex; align-items:center; flex:none; height:26px; padding:0 4px 0 0; border:0; border-radius:999px; background:transparent; font:inherit; color:var(--text-muted); cursor:pointer; }
 .db-ope-toggle:hover { background:var(--surface-sunken); color:var(--text); }
@@ -238,6 +241,9 @@
 
 /* Regroupement axe › action, réattributions sous leur projet (26/11/2026) */
 .db-colhead .db-lhs { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; text-transform:none; letter-spacing:0; }
+/* Rangée des boutons de regroupement (11/12/2026) : toute la largeur, au-dessus des titres ; les deux groupes passent à la ligne l'un sous l'autre quand la place manque, jamais l'un sur l'autre. */
+.db-colhead .db-views { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; min-width:0; text-transform:none; letter-spacing:0; }
+.db-colhead .db-views .db-seg { max-width:100%; }
 /* Quel nom montre la colonne (Antoine, 07/12/2026) : une étiquette d'en-tête comme les autres, qui prend la place restante de la ligne (base 0 : elle ne passe jamais à la ligne, donc ne grandit pas l'en-tête) ; l'infobulle dit le reste. */
 .db-colhead .db-lhn { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .db-seg { display:inline-flex; gap:2px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
@@ -260,8 +266,9 @@
 .db-elb { flex:none; color:var(--text-muted); font-weight:800; }
 .db-stlabel { height:28px; line-height:28px; padding:0 14px 0 26px; font-size:12px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 @media (max-width: 860px) {
-  .db-colhead { display:flex; }
-  .db-colhead > span:not(.db-lhs) { display:none; }
+  .db-colhead { display:flex; flex-wrap:wrap; }
+  .db-colhead > span:not(.db-lhs):not(.db-views) { display:none; }
+  .db-colhead > .db-views { flex:1 1 100%; }
 }
 
 /* Alertes de dépense : bouton du bandeau, repères sur les projets, tiroir à droite (26/11/2026) */
