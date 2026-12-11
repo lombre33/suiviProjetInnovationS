@@ -91,9 +91,9 @@
 
   // ------------------------------------------------------------------------------------------------------------------------------------
   describe('Dashboard — date limite de financement dans la liste (page)', function () {
-    async function loadPage(projets) {
+    async function loadPage(projets, programmes = PROG) {
       window.__mockSetTable('Projets', columnar(projets));
-      window.__mockSetTable('Programmes', columnar(PROG));
+      window.__mockSetTable('Programmes', columnar(programmes));
       window.__mockSetTable('Lignes_OPE', columnar(LIGNES));
       window.__mockSetTable('Depenses_OPE', columnar([]));
       window.__mockSetTable('Grands_Programmes', columnar([{ id: 1, Nom: 'InnovationS' }]));
@@ -133,7 +133,7 @@
         click(rowOf('ALPHA').querySelector('[data-db-kids]'));
         const dbRows = Array.from(list().querySelectorAll('.db-row'));
         assertTrue(dbRows.some(row => row.classList.contains('db-orow')) && dbRows.some(row => row.classList.contains('db-kid')) && dbRows.some(row => row.classList.contains('db-totalrow')), 'toutes les sortes de lignes sont là');
-        dbRows.forEach(row => assertEqual(row.children.length, 6, 'même nombre de cellules : ' + row.className + ' ' + norm(row.textContent).slice(0, 40)));
+        dbRows.forEach(row => assertEqual(Array.from(row.children).filter(cell => !cell.classList.contains('db-views')).length, 6, 'même nombre de cellules (hors la rangée des boutons de regroupement) : ' + row.className + ' ' + norm(row.textContent).slice(0, 40)));
         assertEqual(dbRows.filter(row => row.querySelector(':scope > .db-lim, :scope > .db-lim-h')).length, dbRows.length, 'chaque ligne a sa cellule de date (vide quand elle n\'a rien à dire)');
       } finally { unload(); }
     });
@@ -216,7 +216,7 @@
     });
 
     // La liste à 1100 px : la colonne ne doit grandir aucune ligne ni rien couper ; rejoué avec une police large (celle de repli de la CI, où Inter manque).
-    async function withLayout1100(fn, font) {
+    async function withLayout1100(fn, font, width = 1100) {
       const styles = [];
       for (const href of ['../style.css', '../css/dashboard.css']) {
         const style = document.createElement('style');
@@ -229,7 +229,7 @@
         document.head.appendChild(style); styles.push(style);
       }
       const host = byId('app-dom'), before = host.getAttribute('style');
-      host.style.cssText = 'display:block;position:absolute;left:0;top:0;width:1100px';
+      host.style.cssText = `display:block;position:absolute;left:0;top:0;width:${width}px`;
       try { await fn(); } finally {
         if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
         styles.forEach(style => style.remove());
@@ -250,6 +250,34 @@
       return out;
     };
 
+    // Antoine (11/12/2026, capture d'un PC portable) : « Réattributions sous leur projet / À plat » recouvrait « Statut du projet ». Les boutons de regroupement étaient dans la première colonne de l'en-tête
+    // (245 px à 1 000 px) : ils débordaient sur la colonne voisine. Ils ont leur rangée, sur toute la largeur, au-dessus des titres.
+    [['police de la machine', ''], ['police large (repli de la CI)', 'DejaVu Sans, sans-serif']].forEach(([label, font]) => {
+      it(`général (${label}) : à 900, 1000, 1100, 1280 et 1366 px, avec un ou deux groupes de boutons de regroupement, aucun bouton ne recouvre un titre de colonne ni ne sort de l'en-tête`, async function () {
+        const overlap = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+        for (const withAxis of [false, true]) {
+          await loadPage(CHAIN(), withAxis ? [{ id: 1, Programme: 'Programme A', Axe_InnovationS: 'Axe un' }] : PROG);
+          try {
+            for (const width of [900, 1000, 1100, 1280, 1366]) {
+              await withLayout1100(async () => {
+                const head = list().querySelector('.db-colhead'), frame = head.getBoundingClientRect();
+                const segs = Array.from(head.querySelectorAll('.db-seg')), labels = Array.from(head.children).filter(cell => !cell.classList.contains('db-views') && cell.textContent.trim());
+                assertEqual(segs.length, withAxis ? 2 : 1, `${width} px : groupes de boutons`);
+                const where = `${width} px, ${withAxis ? 'deux groupes' : 'un groupe'}`;
+                segs.forEach(seg => {
+                  const box = seg.getBoundingClientRect();
+                  assertTrue(box.left >= frame.left - 1 && box.right <= frame.right + 1, `${where} : un groupe de boutons sort de l'en-tête (${Math.round(box.left)} → ${Math.round(box.right)} dans ${Math.round(frame.left)} → ${Math.round(frame.right)})`);
+                  labels.forEach(cell => assertFalse(overlap(box, cell.getBoundingClientRect()), `${where} : les boutons de regroupement recouvrent « ${norm(cell.textContent).slice(0, 30)} »`));
+                });
+                if (withAxis) assertFalse(overlap(segs[0].getBoundingClientRect(), segs[1].getBoundingClientRect()), `${where} : les deux groupes se recouvrent`);
+                assertTrue(segs.every(seg => seg.getBoundingClientRect().bottom <= labels.reduce((top, cell) => Math.min(top, cell.getBoundingClientRect().top), Infinity) + 1), `${where} : les boutons sont AU-DESSUS des titres de colonnes`);
+              }, font, width);
+            }
+          } finally { unload(); }
+        }
+      });
+    });
+
     [['police de la machine', ''], ['police large (repli de la CI)', 'DejaVu Sans, sans-serif']].forEach(([label, font]) => {
       it(`mise en page à 1100 px (${label}) : la colonne ne coupe rien, ne sort d'aucune ligne, et ne grandit aucune ligne de projet`, async function () {
         await loadPage(CHAIN());
@@ -264,7 +292,7 @@
             click(rowOf('ALPHA').querySelector('[data-db-exp]'));
             assertDeepEqual(spill(), [], 'avec les lignes OPE');
             const head = list().querySelector('.db-colhead').getBoundingClientRect();
-            assertTrue(head.height <= 40, `en-tête de ${Math.round(head.height)} px`);
+            assertTrue(head.height <= 80, `en-tête de ${Math.round(head.height)} px (rangée des boutons de regroupement + titres de colonnes)`);
           }, font);
         } finally { unload(); }
       });

@@ -5,6 +5,9 @@
  *   masque     : un élément `hidden` n'est jamais affiché (une classe `display:` qui écrase l'attribut) ;
  *   deborde    : rien ne dépasse de la fenêtre à droite ou à gauche (sauf dans une zone qui défile) ;
  *   coupe      : un texte coupé par un `overflow:hidden` porte un title qui le redit (règle « rien de coupé sans title ») ;
+ *   entete     : au-dessus de 880 px l'en-tête du widget tient sur UNE ligne : titre sur une ligne, chaque onglet sur une ligne, barre d'onglets entière dans la fenêtre (Antoine, 11/12 : sur un PC portable le titre
+ *                passait sur 4 lignes et la barre sortait de l'écran) ; garde-fou à largeurs multiples : tests/suite-entete-responsive.js ;
+ *   coupe (libellé réduit à 0 px) : un texte dont le conteneur coupe tout (largeur < 4 px) n'est pas « coupé », il a disparu (« Total » de la liste du Dashboard à 1 000 px) ;
  *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
@@ -104,6 +107,26 @@
       }
       // Un champ en lecture seule qui montre un texte à copier (formule, code) ne doit jamais le couper à droite : il passe à la ligne (08/12/2026, fenêtre « Formule Grist »).
       if (el.tagName === 'TEXTAREA' && el.readOnly && el.clientWidth > 8 && el.scrollWidth > el.clientWidth + 1) add('coupe', el, `texte à copier coupé à droite (${el.scrollWidth} px dans ${el.clientWidth}) : le champ doit renvoyer à la ligne`);
+    }
+
+    // --- en-tête du widget : une seule ligne (au-dessus de 880 px, où il passe volontairement sur deux rangées) ---
+    const header = document.getElementById('header');
+    if (header && visible(header) && W > 880) {
+      const h1 = header.querySelector('h1'), nav = header.querySelector('.nav');
+      if (h1 && h1.getBoundingClientRect().height > 34) add('entete', h1, `le titre passe à la ligne (${Math.round(h1.getBoundingClientRect().height)} px de haut)`);
+      if (nav) {
+        const wrapped = Array.from(nav.querySelectorAll('.nav-btn')).filter(button => button.getBoundingClientRect().height > 40);
+        if (wrapped.length) add('entete', nav, `${wrapped.length} onglet(s) passent à la ligne (${wrapped.map(button => (button.textContent || '').trim()).join(', ')})`);
+        if (nav.getBoundingClientRect().right > W - 8) add('entete', nav, `la barre d'onglets finit à ${Math.round(nav.getBoundingClientRect().right)} px pour ${W} : elle colle au bord ou sort de la fenêtre`);
+      }
+    }
+    // --- libellé réduit à rien : un conteneur qui coupe tout (largeur < 4 px) alors qu'il porte du texte (hors masquage voulu : position absolue) ---
+    for (const el of all) {
+      if (SKIP_TAGS.has(el.tagName) || el.tagName === 'svg' || el.closest('svg') || !visible(el)) continue;
+      const own = Array.from(el.childNodes).filter(node => node.nodeType === 3).map(node => node.textContent.trim()).join('');
+      if (own.length < 2) continue;
+      const cs = getComputedStyle(el);
+      if (/hidden|clip/.test(cs.overflowX) && el.getBoundingClientRect().width < 4 && !/absolute|fixed/.test(cs.position) && !el.closest('[hidden], .hidden')) add('coupe', el, `libellé réduit à ${Math.round(el.getBoundingClientRect().width)} px de large : « ${own.slice(0, 30)} » a disparu`);
     }
 
     // --- boutons grisés, noms accessibles ---

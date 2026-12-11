@@ -188,7 +188,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 
 **Forme**
 - [ ] Espacements dans l'échelle 4 · 8 · 12 · 16 · 24 ; rayons dans la liste du §4 ; aucun style en dur qui existe déjà en jeton (`grep` avant d'écrire ; classes `in-*` : voir l'avertissement de la mémoire projet).
-- [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`).
+- [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`), **ni à 1000 px** (PC portable, §13) : `node tests/run-parcours.js --width=1000`.
 - [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule ; **orange/rouge uniquement pour un vrai problème** (une étiquette neutre n'est jamais orange).
 - [ ] Tableau d'import / de comparaison : orange = souci, bleu = modification, gris ou blanc = inchangé, **vert = validé seulement** (coche, 100 % exact, enregistré, prêt) ; pas de rouge, de violet ni d'italique (§5).
 - [ ] États **vide**, **chargement** et **erreur** vus.
@@ -223,8 +223,19 @@ vivent dans `js/core/labels.js` (`CoreLabels`) : on n'écrit pas un libellé de 
 - **Aucun code interne à l'écran** : ni nom de table ou de colonne (Lignes_OPE, Import_Financements…), ni identifiant de lot.
 - Garde-fous : `tests/suite-libelles-clairs.js` (rendu réel + balayage du code, vérifié par mutation) et la règle `libelle` du parcours (`tests/parcours/audit-dom.js`).
 
+## 13. PC portable : de 1000 à 1366 px (Antoine, 11/12/2026)
+
+Capture d'Antoine sur un PC portable (widget d'environ 1 000 px) : « le titre passe sur 4 lignes et déborde, les onglets sur deux lignes, Annuaire est coupé ; sur un écran moins large c'est pas fou fou ». **Le widget se lit de 1 000 à 1 366 px sans rien qui passe à la ligne, déborde ou se recouvre** ; 1 100 px reste la largeur de capture, 1 000 px la largeur d'essai du bas de la plage.
+
+- **L'en-tête tient sur UNE ligne** (62 px ; 46 px sur l'import) et se compacte par **paliers qui se remplacent dans l'ordre** (`style.css`, jamais un retour à la ligne) : ≤ 1 340 px le nom du widget se réduit à « S » (le texte reste lu par les lecteurs d'écran, le `title` du `<h1>` le dit au survol) ; ≤ 1 110 px marges de 16 px et onglets resserrés ; ≤ 1 010 px « Installation des fonds » et « Suivi opérationnel » prennent leur nom court (« Installation », « Suivi » : le reste est dans `.nav-more`, masqué par rognage, jamais retiré) ; ≤ 880 px deux rangées (marque et flèches, puis onglets). Chaque palier garde **≥ 25 px de réserve** : une barre de défilement verticale en prend 15, et la pastille ⚠ d'accès (la pièce conditionnelle la plus large) est toujours comptée. **Un onglet de plus dans la barre = un palier à revoir** : `tests/suite-entete-responsive.js` échoue sinon (balayage de 881 à 1 500 px, avec et sans pastille, avec et sans barre de défilement, page d'import comprise).
+- **Une rangée de boutons ou de bascules ne vit jamais dans la cellule d'une colonne de tableau** : elle déborde sur la colonne voisine dès que la place baisse (Dashboard : « Réattributions sous leur projet / À plat » recouvrait « Statut du projet »). Elle prend sa rangée, sur toute la largeur, au-dessus des titres (`.db-views`) ; les groupes passent à la ligne l'un sous l'autre, jamais l'un sur l'autre.
+- **Les colonnes de chiffres se resserrent sous 1 110 px** (variable `--db-cols` du Dashboard, colonnes de la page OPE) pour que la première colonne garde son nom (« Total » disparaissait) et que la dernière (actions) ne passe pas sous un défilement latéral. Une carte qui défile de côté garde **toutes ses actions visibles** à 1 000 px (réserve de 15 px).
+- **Exception assumée** : le tableau de revue de l'import UB Invest (13 colonnes, première et deuxième figées) défile de côté à toute largeur utile du widget : c'est son parti pris (voir `css/import-historique.css`), pas un oubli.
+- Garde-fous : `tests/suite-entete-responsive.js` (iframes de 560 à 1 500 px sur le vrai balisage et la vraie police), `tests/suite-dashboard-date-limite.js` (boutons de regroupement jamais sur un titre, 900 à 1 366 px), et le parcours à 1 000 px (`npm run parcours:portable`, règles `entete`, `deborde`, `coupe` dont « libellé réduit à 0 px »).
+
 ## Historique
 
+- 11/12/2026 : §13 PC portable (1 000 à 1 366 px) : en-tête en paliers sur une ligne, boutons de regroupement du Dashboard sur leur rangée, colonnes resserrées, garde-fous `suite-entete-responsive` et parcours à 1 000 px.
 - 08/12/2026 : §12 libellés des écarts et des boutons de correctif (« Garder Grist : X » / « Prendre UB Invest : Y »), dictionnaire `CoreLabels`, garde-fous `suite-libelles-clairs` et règle `libelle` du parcours.
 - 08/12/2026 : règle « clic molette / Ctrl+clic sur tout onglet » (§8 et checklist §10) : oubliée sur le sous-header Finance et les onglets de l'import et du contrôle (« On n'oublie ENCORE des consignes, c'est maladif ») ; désormais gardée par un balayage du code et du vrai écran.
 - 07/12/2026 : première version (point d'Antoine : « des V1 très brouillon, assez illisibles pour un humain »). Exemple traité : le détail d'un dossier du Contrôle de gestion (la version livrée par le fil Dashboard, `a6fbe2f`, a été retenue par Antoine). Même jour : maquettes **interactives** uniquement ; pas de refonte d'une version live validée.
