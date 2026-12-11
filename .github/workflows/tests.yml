@@ -44,5 +44,5 @@ jobs:
       - name: Ouvrir chaque page à 1100 px et cliquer chaque bouton (tests/run-parcours.js)
         run: npm run parcours
 
-      - name: Ouvrir chaque page à 1000 px (PC portable) : rien ne déborde, l'en-tête tient sur une ligne
+      - name: "Ouvrir chaque page à 1000 px (PC portable) : rien ne déborde, l'en-tête tient sur une ligne"
         run: npm run parcours:portable

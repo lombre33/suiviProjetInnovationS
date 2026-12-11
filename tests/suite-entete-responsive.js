@@ -133,4 +133,33 @@
       });
     });
   });
+
+  describe('Workflow CI (.github/workflows/tests.yml) : un YAML que GitHub accepte', function () {
+    // 11/12/2026 : le 1er push de la passe responsive a donné « failure » sans aucun job : un nom d'étape non guillemeté contenait « : »
+    // (« … (PC portable) : rien ne déborde »), donc YAML invalide, donc la CI n'a pas tourné du tout. Ce test relit le fichier tel quel.
+    const loadWorkflow = async () => (await (await fetch('../.github/workflows/tests.yml', { cache: 'no-store' })).text()).split('\n');
+
+    it('aucune valeur non guillemetée ne contient « : » ni « # » (un « name: … : … » casse tout le fichier)', async function () {
+      const lines = await loadWorkflow();
+      assertTrue(lines.length > 10, 'le fichier du workflow se lit');
+      const bad = [];
+      lines.forEach((line, index) => {
+        const match = line.match(/^\s*(?:-\s+)?([A-Za-z_-]+):\s+(\S.*)$/);
+        if (!match) return;
+        const value = match[2].trim();
+        if (/^["'|>\[{&*!]/.test(value)) return;
+        if (/: |:$| #/.test(value.replace(/\s+#.*$/, ''))) bad.push(`ligne ${index + 1} : ${line.trim()}`);
+      });
+      assertDeepEqual(bad, [], 'une valeur contient « : » sans guillemets (YAML invalide) : mets-la entre guillemets');
+    });
+
+    it('chaque « npm run X » du workflow existe dans package.json', async function () {
+      const lines = await loadWorkflow();
+      const scripts = JSON.parse(await (await fetch('../package.json', { cache: 'no-store' })).text()).scripts || {};
+      const used = lines.map(line => line.match(/\bnpm run ([\w:-]+)/)).filter(Boolean).map(match => match[1]);
+      assertTrue(used.length >= 2, 'le workflow lance au moins deux scripts npm');
+      used.forEach(name => assertTrue(Object.prototype.hasOwnProperty.call(scripts, name), `« npm run ${name} » n'existe pas dans package.json`));
+      assertTrue(used.includes('parcours:portable'), 'le parcours à 1000 px tourne en CI');
+    });
+  });
 })();
