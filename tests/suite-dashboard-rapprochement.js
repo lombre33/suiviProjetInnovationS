@@ -219,14 +219,14 @@
         row(4, 'OPE-R', 'InnovationS', 5000, { Lot: LOT(6) }),                      // envoi refusé
         row(5, 'OPE-E', 'InnovationS', 7000, { Lot: 'essai 1' }),                    // envoi d'essai
         row(6, 'OPE-T', 'InnovationS', 3000, { Lot: LOT(5), Retire_de_la_file: '2026-12-05T10:00:00Z' }),
-        row(7, '', '', null, { Projet: 'Projet sans financement', Lot: LOT(5) })    // projet sans N° OPE : aucun montant
+        row(7, '', '', null, { Projet: 'Projet sans financement', Lot: LOT(5) })    // projet sans N° OPE : aucun montant, mais une ligne de l'export (R3 : comptée)
       ].map(item => Object.assign({}, item));
       const lots = [{ id: 1, Lot: LOT(4), Statut: 'Valide' }, { id: 2, Lot: LOT(5), Statut: 'Valide' }, { id: 3, Lot: LOT(6), Statut: 'Refuse' }];
       const r = L().exportReading(rows, lots);
-      assertEqual(r.total, 9); assertEqual(r.read, 2, 'OPE-A et OPE-B, telles que le dernier envoi les porte');
+      assertEqual(r.total, 9); assertEqual(r.read, 3, 'OPE-A et OPE-B, telles que le dernier envoi les porte, et la ligne sans N° OPE (R3 : comptée, à 0 €)');
       assertEqual(r.date, SECONDS(LOT(5)), 'la date de l\'envoi le plus récent qui compte (le refusé et l\'essai n\'en font pas partie)');
       assertEqual(r.amount, 111 + 925848.37, 'tous financeurs, lignes du dernier envoi seulement');
-      assertDeepEqual(r.skipped.map(item => [item.why, item.n]).sort(), [['lot', 1], ['lot', 1], ['lot', 3], ['retire', 1], ['sans-numero', 1]].sort(), 'chaque ligne écartée a sa raison (3 lignes d\'un envoi ancien, 1 refusé, 1 essai)');
+      assertDeepEqual(r.skipped.map(item => [item.why, item.n]).sort(), [['lot', 1], ['lot', 1], ['lot', 3], ['retire', 1]].sort(), 'chaque ligne écartée a sa raison (3 lignes d\'un envoi ancien, 1 refusé, 1 essai) ; la ligne sans N° OPE est comptée');
       assertTrue(r.skipped.some(item => item.n === 3 && /ancien/.test(item.label)), 'la raison dit « ancien » : ' + JSON.stringify(r.skipped));
       assertEqual(L().eurExact(9320570.35), '9 320 570,35 €', 'le centime est montré');
       assertEqual(L().eurExact(8663218), '8 663 218 €', 'pas de « ,00 »');
@@ -250,7 +250,7 @@
         const count = 1 + Math.floor(rand() * 14);
         for (let i = 1; i <= count; i++) {
           const code = rand() > 0.15 ? `OPE-${1 + Math.floor(rand() * 6)}` : '';
-          rows.push(row(i, code, code ? pick(['InnovationS', 'IdEx', 'MESRI']) : '', code ? Math.round(rand() * 1e7) / 100 : null, {
+          rows.push(row(i, code, pick(['InnovationS', 'IdEx', 'MESRI']), Math.round(rand() * 1e7) / 100, {
             Projet: `Projet ${1 + Math.floor(rand() * 4)}`, Lot: pick([LOT(2), LOT(4), LOT(5), 'essai 7', '']), Ligne_budgetaire: pick(['CRB / SO', 'CRB / FO']),
             Retire_de_la_file: rand() > 0.9 ? '2026-12-06T10:00:00Z' : ''
           }));
@@ -259,11 +259,12 @@
         const r = L().exportReading(rows, lots);
         const skipped = r.skipped.reduce((sum, item) => sum + item.n, 0);
         if (r.read + skipped !== r.total) bad.push(`jeu ${n} : ${r.read} + ${skipped} ≠ ${r.total}`);
-        const split = L().financeurSplit(L().exportLines(rows, lots));
+        const split = L().financeurSplit(L().exportLines(rows, lots)), bare = L().noOpeLines(rows, lots);
         let all = 0; split.forEach(group => group.forEach(item => { all += item.att; }));
+        bare.forEach(item => { all += Number(item.Montant_attribue) || 0; }); // R3 : les lignes sans N° OPE sont dans le total d'UB Invest
         if (Math.abs(all - r.amount) > 0.005) bad.push(`jeu ${n} : total lu ${r.amount} ≠ ${all}`);
         const input = { dataset: L().buildDataset({ projets: [project(1, 'P', { c2026_M10_Fonctionnement: 1 })], programmes: PROGRAMMES, lignes: [], depenses: [] }), split };
-        const recon = split.size ? L().reconcileAttribue(input.dataset, input.split, { innovations: true, idex: true }) : null;
+        const recon = split.size || bare.length ? L().reconcileAttribue(input.dataset, input.split, { innovations: true, idex: true }, bare) : null;
         if (recon && Math.abs(recon.ubExport - r.amount) > 0.005) bad.push(`jeu ${n} : rapprochement ${recon.ubExport} ≠ ${r.amount}`);
       }
       assertDeepEqual(bad.slice(0, 5), [], 'jamais une ligne perdue sans raison, jamais un total différent de celui du rapprochement');
@@ -543,12 +544,13 @@
       assertEqual(src.querySelectorAll('button').length, 0, 'rien de non compté : aucun bouton');
       assertTrue(!/non comptées/.test(text), 'ni « non comptées » quand tout est compté');
       unload();
-      // Une ligne d'un envoi d'essai et une ligne sans N° OPE : écartées, chacune avec sa raison ; l'essai se règle dans l'import.
+      // Une ligne d'un envoi d'essai (écartée, avec sa raison ; elle se règle dans l'import) et une ligne sans N° OPE (comptée, R3).
       const more = dated.concat([{ id: 9, N_OPE: 'OPE-ESSAI', Financeur: 'InnovationS', Montant_attribue: 900, Projet: 'Projet essai', Lot: 'essai 3' }, { id: 10, N_OPE: '', Financeur: '', Montant_attribue: null, Projet: 'Projet sans financement', Lot: '2026-12-04T09:00:00Z' }]);
       await load(data.projets, data.lignes, more);
       click(pill());
       const src2 = panel().querySelector('.db-rc-src'), text2 = norm(src2.textContent);
-      assertIncludes(text2, '4 lignes reçues, 2 comptées'); assertIncludes(text2, 'non comptées : 1 d\'un envoi essai · 1 sans N° OPE (aucun montant)');
+      // R3 (14/12/2026) : une ligne sans N° OPE est une ligne d'UB Invest comme les autres, elle est COMPTÉE (jamais « aucun montant ») ; seul l'essai reste écarté.
+      assertIncludes(text2, '4 lignes reçues, 3 comptées'); assertIncludes(text2, 'non comptées : 1 d\'un envoi essai'); assertTrue(!/aucun montant|sans N° OPE \(/.test(text2), 'une ligne sans N° OPE n\'est plus « non comptée » : ' + text2);
       assertEqual(src2.querySelectorAll('button[data-db-import-open]').length, 1, 'un bouton « Ouvrir l\'import » règle l\'envoi d\'essai (zéro impasse)');
       unload();
     });

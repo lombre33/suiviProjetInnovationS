@@ -113,12 +113,14 @@
     }
     state.importRows = rows; state.importLots = lots; state.importAux = aux; waitingCache = null;
     state.exportRaw = L.exportLinesRaw(rows, lots);
+    state.noOpeRaw = L.noOpeLinesRaw(rows, lots); state.exportAll = state.exportRaw.concat(state.noOpeRaw); // R3 : les lignes de l'export sans N° OPE comptent dans le total d'UB Invest (rien d'autre n'en dit le montant)
     deriveExport();
   }
   // Ce que le Dashboard tire de l'export, lu selon le réglage « Montants négatifs » (relu quand le réglage change : la même lecture que les lignes OPE et les dépenses).
   function deriveExport() {
     const active = negatives('export', state.exportRaw);
     state.financeurs = L.financeurSplit(active);
+    state.noOpe = negatives('export', state.noOpeRaw || []);
     state.installes = L.installeSplit(state.exportRaw); // l'installé d'UB Invest (« Montant total ») : tel que le dernier envoi le porte, sans le filtre des négatifs
     state.decisions = L.decisionSplit(active);
     state.opeDates = L.opeDatesSplit(active);
@@ -148,7 +150,7 @@
       state.refNames = await loadRefNames();
       // Journal de l'import UB Invest : l'historique de la date de fin de chaque OPE (bulle au survol). Illisible = pas d'historique, la page ne s'arrête pas.
       try { state.endHistory = L.endHistory(await CoreGrist.getTable('Import_Journal')); } catch (err) { state.endHistory = new Map(); }
-      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.installes = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.exportRaw = []; state.importRows = []; state.importAux = {}; waitingCache = null; }
+      try { await loadImportData(); } catch (err) { state.financeurs = new Map(); state.installes = new Map(); state.decisions = new Map(); state.opeDates = new Map(); state.exportRaw = []; state.noOpeRaw = []; state.noOpe = []; state.exportAll = []; state.importRows = []; state.importAux = {}; waitingCache = null; }
       state.expenses = await CoreGrist.getTable(EXPENSES_TABLE);
       state.expensesState = 'ready'; state.expensesAt = Date.now(); state.expensesError = '';
     } catch (err) {
@@ -617,7 +619,7 @@
     saisi: ['Saisi dans Projets', 'Montant tapé dans la fiche projet, sans ligne OPE chiffrée : UB Invest ne le connaît pas.', 'Ouvrir'],
     'hors-export': ['Ligne absente de l\'export', 'Ligne OPE de Grist dont le N° OPE n\'est pas dans l\'export d\'UB Invest.', 'Ouvrir'],
     annees: ['Années au-dessus du total', 'La somme des « Attribué AAAA » de la ligne dépasse son montant attribué total.', 'Ouvrir'],
-    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE de l\'export qu\'aucun projet du Dashboard ne porte.', 'Ouvrir l\'import']
+    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE de l\'export qu\'aucun projet du Dashboard ne porte, et lignes d\'export sans N° OPE : toutes comptées dans le total d\'UB Invest.', 'Ouvrir l\'import']
   };
   const RECON_PERIMETER = { inn: 'InnovationS', idex: 'Idex', both: 'InnovationS + Idex' };
   function reconPillHtml() {
@@ -704,6 +706,10 @@
   // Le nombre d'une cause dit son unité (relecture indépendante, 08/12/2026 : « OPE 1 » puis « 50 projets » dessous, deux unités pour le même fait) : des OPE, sauf pour un montant saisi dans Projets, qui compte les projets.
   function reconCountText(cause) {
     const count = cause.kind === 'saisi' ? new Set([].concat(...cause.items.map(item => item.projects.map(own => own.id)))).size : cause.items.length;
+    if (cause.kind === 'export-seul') { // des OPE, et des lignes sans N° OPE (R3) : jamais « 3 OPE » pour des lignes qui n'en ont pas
+      const bare = cause.items.filter(item => item.bare).length, opes = count - bare;
+      return [opes ? `${opes} OPE` : '', bare ? `${bare} sans N° OPE` : ''].filter(Boolean).join(' · ');
+    }
     return cause.kind === 'saisi' ? `${count} projet${count > 1 ? 's' : ''}` : `${count} OPE`;
   }
   function reconHtml() {
@@ -866,7 +872,7 @@
     const view = $('view-dashboard');
     if (!view) return;
     model = L.compute(getDataset(), state, statusChoices());
-    recon = state.financeurs instanceof Map && state.financeurs.size ? L.reconcileAttribue(getDataset(), state.financeurs, state) : null;
+    recon = (state.financeurs instanceof Map && state.financeurs.size) || (state.noOpe || []).length ? L.reconcileAttribue(getDataset(), state.financeurs instanceof Map ? state.financeurs : new Map(), state, state.noOpe || []) : null;
     renderBand(model);
     renderCharts(model);
     alerts = global.AlertsLogic ? global.AlertsLogic.compute(getDataset(), { today: new Date(), horizon: state.alertsHorizon, bailleur: { innovations: state.innovations !== false, idex: !!state.idex }, passes: L.scopeOf(getDataset(), state).passes }) : null;
@@ -1281,7 +1287,7 @@
     return true;
   }
   // `pending` : les dépenses ne sont pas encore lues (le bouton ne dit pas « aucun négatif » avant d'avoir regardé).
-  const negativesReport = () => Object.assign(NA ? NA.report({ depenses: state.expenses, lignes: table('Lignes_OPE'), export: state.exportRaw }) : { mode: 'ecartes', count: 0, total: 0, bySource: [], list: [] }, { pending: state.expensesState !== 'ready' && state.expensesState !== 'error' });
+  const negativesReport = () => Object.assign(NA ? NA.report({ depenses: state.expenses, lignes: table('Lignes_OPE'), export: state.exportAll || state.exportRaw }) : { mode: 'ecartes', count: 0, total: 0, bySource: [], list: [] }, { pending: state.expensesState !== 'ready' && state.expensesState !== 'error' });
   if (NA) NA.onChange(() => { deriveExport(); });
   // Totaux d'UB Invest saisis dans le contrôle de gestion : { inn: { année: montant }, idex: { … } }, un montant null efface l'année. Rien n'est redessiné ici.
   const getUbTotals = () => state.ubTotals;

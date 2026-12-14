@@ -235,6 +235,22 @@
     const lines = exportLinesRaw(rows, lots);
     return global.NegativeAmounts ? global.NegativeAmounts.apply('export', lines) : lines;
   }
+  // R3 (Antoine, 14/12/2026 : « les financements acceptés sans N° OPE, oui ils ont bien été attribués » ; « pas d'autre opération que des sommes de lignes ») : les lignes du DERNIER envoi valide qui n'ont pas de
+  // N° OPE comptent dans le total d'UB Invest, au même titre que les autres, et sont LISTÉES : jamais écartées. Une ligne par financement (la même clé que les autres : projet, financeur, ligne budgétaire) ; une
+  // ligne qui n'a ni N° OPE ni nom de projet reste là aussi (son montant est dans le total d'UB Invest, rien ne le fait disparaître). Chaque ligne est celle de l'export, champs intacts (id, Projet, Programme,
+  // Financeur, Montant_attribue, Attribue_AAAA…) : aucun montant n'est calculé ici, et le widget ne rattache jamais seul une ligne à un projet (rapprochement par le NOM, côté contrôle de gestion).
+  // `noOpeLinesRaw` : tel que l'envoi le porte ; `noOpeLines` : lu selon le réglage « Montants négatifs » (un négatif y vaut 0 tant qu'il n'est pas affiché), comme `exportLines`. Le filtre financeur n'est PAS appliqué ici.
+  function noOpeLinesRaw(rows, lots) {
+    const IH = global.ImportHistoriqueLogic;
+    if (!IH) return [];
+    const active = global.ImportLotsLogic ? global.ImportLotsLogic.activeRows(rows || [], lots || []) : (rows || []);
+    const nameless = active.filter(row => !text(row.N_OPE) && !text(row.Projet)).map(row => Object.assign({}, row, { _key: `|${row.id}` }));
+    return IH.latestVersions(active).bare.concat(nameless).sort((a, b) => Number(a.id) - Number(b.id));
+  }
+  function noOpeLines(rows, lots) {
+    const lines = noOpeLinesRaw(rows, lots);
+    return global.NegativeAmounts ? global.NegativeAmounts.apply('export', lines) : lines;
+  }
   // Les financeurs d'une OPE de projet (ses lignes OPE) : fusionnés par nom ; vide quand un seul financeur apporte de l'argent (rien à signaler).
   function financeursOfOpe(split, keys) {
     if (!(split instanceof Map)) return [];
@@ -707,7 +723,7 @@
   //   saisi       : montant tapé dans Projets (pas de ligne OPE chiffrée) : UB Invest ne le connaît pas ;
   //   hors-export : ligne OPE de Grist dont le N° OPE n'est pas dans l'export ;
   //   annees      : somme des « Attribué AAAA » d'une ligne au-dessus de son montant total ;
-  //   export-seul : OPE de l'export qu'aucun projet du Dashboard ne porte (écart négatif).
+  //   export-seul : OPE de l'export qu'aucun projet du Dashboard ne porte, et lignes d'export sans N° OPE (R3 : `bare`, « Sans N° OPE · projet ») (écart négatif).
   // Périmètre (Antoine, 08/12/2026 : « les filtres valent PARTOUT ; le Dashboard du panneau doit être le Total Attribué affiché ») : EXACTEMENT celui de la liste, lu par `scopeOf` : années cochées, financeur choisi,
   // filtres de programme / statut / recherche. Les deux côtés sont comptés sur ce périmètre ; ce qui en sort est dit à côté, en lignes numérotées « hors filtres », jamais mélangé aux causes :
   //   outside.autres  ① : lignes d'un autre financeur que celui choisi (toutes années) ;
@@ -718,8 +734,19 @@
   // chaque « hors filtres » est fait (financeurs puis OPE pour ①, OPE pour ② et ③). Quand l'export n'est pas chargé : null.
   // dataset : buildDataset ; split : financeurSplit(lignes d'export) ; state : l'état du Dashboard. Résultat : { perimeter, scope: { years, listFiltered }, dashboard, ub, ubAll, ubExport, outside, gap, total, exact, causes: [{ kind, amount, items: [{ code, key, projects: [{ id, label }], shares: [{ id, lab
   const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul'];
-  function reconcileAttribue(dataset, split, rawState) {
-    if (!(split instanceof Map) || !split.size || !dataset || !Array.isArray(dataset.projects)) return null;
+  function reconcileAttribue(dataset, exportSplit, rawState, bareLines) {
+    const bareList = Array.isArray(bareLines) ? bareLines : [];
+    if (!dataset || !Array.isArray(dataset.projects) || (!bareList.length && !(exportSplit instanceof Map && exportSplit.size))) return null;
+    // R3 (Antoine, 14/12/2026) : les lignes sans N° OPE de l'export (`noOpeLines`) sont des lignes d'UB Invest comme les autres. Elles entrent dans la MÊME chaîne (total d'UB Invest, ① autres financeurs, ② années, ③ filtres de
+    // liste) sous une clé qui n'est jamais un N° OPE (`sans-ope|id`), une ligne par financement, nommée « Sans N° OPE · projet » ; aucun projet de Grist ne les porte (le rattachement par le nom est celui du contrôle de gestion),
+    // elles se lisent donc, dans le périmètre, comme « UB Invest seul ». Aucun calcul : des sommes de lignes.
+    const bareCodes = new Map(), split = new Map(exportSplit instanceof Map ? exportSplit : []);
+    bareList.forEach(line => {
+      const key = `sans-ope|${line.id}`, financeur = text(line.Financeur), label = `Sans N° OPE · ${text(line.Projet) || 'projet non précisé'}`, years = {};
+      OPE_YEARS.forEach(year => { years[year] = num(line[`Attribue_${year}`]); });
+      split.set(key, [{ name: financeur || NO_FINANCEUR, code: label, unknown: !financeur, inn: !!financeur && bailleurClass(financeur) === 'inn', att: num(line.Montant_attribue), years }]);
+      bareCodes.set(key, label);
+    });
     const scope = scopeOf(dataset, rawState);
     const { selYears, includeInn, includeIdx, counted, passes, listFiltered } = scope;
     const keeps = financeurScope({ innovations: includeInn, idex: includeIdx }).keeps;
@@ -838,7 +865,7 @@
         return;
       }
       ubTotal += ub.mine;
-      if (Math.abs(ub.mine) > 0.5) parts.push({ kind: 'export-seul', key, code: key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
+      if (Math.abs(ub.mine) > 0.5) parts.push({ kind: 'export-seul', key, code: bareCodes.get(key) || key, bare: bareCodes.has(key), projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
     });
     let dashboard = 0;
     byKey.forEach(item => { dashboard += item.ope + item.typed; });
@@ -863,7 +890,7 @@
   // Ce que le rapprochement lit de l'export (Antoine, 08/12/2026 : « aucun des deux chiffres ne match avec UB Invest, où j'ai 7 613 987,04 € ») : la DATE de l'envoi, combien de lignes reçues sont comptées et POURQUOI les
   // autres ne le sont pas (jamais une ligne perdue en silence), et le total de TOUS les financeurs, négatifs lus selon le réglage (le panneau écrit le total d'UB Invest négatifs compris, et ses négatifs écartés sur sa ligne ④ ; le rapprochement ne compte que le financeur choisi).
   // Invariant : lignes comptées + lignes non comptées = lignes reçues. Renvoie null sans export.
-  //   { total, read, date (secondes, 0 si inconnue), amount (tous financeurs), skipped: [{ why: 'lot' | 'retire' | 'sans-numero' | 'ancienne', label, n }] }
+  //   { total, read (dont noOpe : les lignes sans N° OPE, comptées elles aussi), date (secondes, 0 si inconnue), amount (tous financeurs), skipped: [{ why: 'lot' | 'retire' | 'ancienne', label, n }] }
   function exportReading(rows, lots) {
     const K = global.ImportLotsLogic, IH = global.ImportHistoriqueLogic;
     const all = Array.isArray(rows) ? rows : [];
@@ -880,12 +907,12 @@
       byReason.set(word, (byReason.get(word) || 0) + 1);
     });
     byReason.forEach((n, word) => add('lot', `d'un envoi ${word}`, n));
-    const latest = IH.latestVersions(active);
-    add('sans-numero', 'sans N° OPE (aucun montant)', latest.ignored);
-    add('ancienne', 'remplacées par une version plus récente', active.length - latest.ignored - latest.lines.length);
+    const latest = IH.latestVersions(active), bare = noOpeLinesRaw(rows, lots);
+    // R3 : une ligne sans N° OPE est comptée (elle est dans le total d'UB Invest), jamais « aucun montant » ; ne restent « remplacées » que les versions plus anciennes d'une même ligne.
+    add('ancienne', 'remplacées par une version plus récente', active.length - latest.lines.length - bare.length);
     const times = Array.from(K.lotGroups(active).values()).map(group => group.time).filter(Boolean);
-    const counted = global.NegativeAmounts ? global.NegativeAmounts.apply('export', latest.lines) : latest.lines; // le total du panneau lit les montants comme le reste (négatifs écartés par défaut)
-    return { total: all.length, read: latest.lines.length, date: times.length ? Math.max(...times) : 0, amount: Math.round(counted.reduce((sum, line) => sum + num(line.Montant_attribue), 0) * 100) / 100, skipped };
+    const lines = latest.lines.concat(bare), counted = global.NegativeAmounts ? global.NegativeAmounts.apply('export', lines) : lines; // le total du panneau lit les montants comme le reste (négatifs écartés par défaut)
+    return { total: all.length, read: lines.length, noOpe: bare.length, date: times.length ? Math.max(...times) : 0, amount: Math.round(counted.reduce((sum, line) => sum + num(line.Montant_attribue), 0) * 100) / 100, skipped };
   }
 
   // --- Filtres et calcul --------------------------------------------------------------------------
@@ -1177,7 +1204,7 @@
   global.DashboardLogic = {
     YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, scopeOf, financeurScope, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, financeurSplit, financeursOfOpe, installeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
+    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, noOpeLines, noOpeLinesRaw, financeurSplit, financeursOfOpe, installeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);
