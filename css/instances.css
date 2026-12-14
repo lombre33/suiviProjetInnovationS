@@ -73,8 +73,8 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-gli .in-star{color:var(--viol)}
 .in-gname{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .in-gst{display:inline-flex;gap:4px;flex:none}
-.in-gst .in-ok{color:var(--ok)}
-.in-gst .in-no{color:#b3261e}
+.in-gst .in-ok{color:var(--prevu-h)}
+.in-gst .in-no{color:var(--prevu-no)}
 .in-gst .in-ask{color:var(--warn)}
 .in-thread{display:flex;background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px 6px 14px}
 .in-ms{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:0 14px;border:0;background:transparent;text-align:left;cursor:pointer}
@@ -300,6 +300,10 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 @container gw (max-width:940px){.in-gwrap.in-norep .in-grow{grid-template-columns:minmax(120px,1.4fr) minmax(60px,1fr) 32px 32px 190px minmax(70px,130px) 90px 26px}}
 @container gw (max-width:830px){.in-gwrap.in-norep .in-grow{min-width:690px}}
 .in-grow.in-head .in-hcall{white-space:nowrap;overflow:visible}
+/* Filet sous le libellé : la couleur de la colonne (Réponse = bleu, présence prévue ; Appel du jour = vert, présence constatée) ; le texte reste gris. */
+.in-grow.in-head .in-hprevu .in-hsort,.in-grow.in-head .in-hreel .in-hsort{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.in-grow.in-head .in-hprevu .in-hsort{text-decoration-color:var(--prevu)}
+.in-grow.in-head .in-hreel .in-hsort{text-decoration-color:var(--reel-ok)}
 .in-hrep{width:22px;height:22px;margin-left:2px;vertical-align:middle}
 .in-hrep.in-on{color:var(--accent-h);background:var(--surface)}
 .in-pcell{display:flex;align-items:baseline;gap:8px;min-width:0}
@@ -316,9 +320,15 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-grow.in-head{background:var(--sunken);font-size:10.5px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:6px 12px;border-radius:12px 12px 0 0}
 .in-grow:last-child{border-bottom:0}
 .in-grow.in-flag{box-shadow:inset 4px 0 0 #e07b00}
-/* La couleur d'une ligne d'invité suit la présence prévue (réponse) : vert = viendra, rouge = excusé, fond blanc par défaut ; appel fait : présent = vert, absent = rouge */
-.in-grow.in-rep-ok{background:#e4f6ea}
-.in-grow.in-rep-no{background:#fde4e7}
+/* Deux présences, deux familles de couleurs qui ne se mélangent jamais (Antoine, 14/12/2026 : « séparer les couleurs de la présence théorique, colonne Réponse,
+   et de la présence réelle, Appel »). PRÉVUE (réponse à l'invitation) : bleu = viendra, gris = excusé(e), orange = à confirmer, fond blanc par défaut.
+   CONSTATÉE (appel du jour) : vert = présent(e), rouge = absent(e). L'appel fait, la ligne suit la présence constatée ; sinon la réponse (InstancesLogic.presenceTone).
+   Les teintes sont des variables : un seul endroit à retoucher. */
+.in-root{--prevu:#2f6fed;--prevu-h:#2558c4;--prevu-bg:#eaf1ff;--prevu-no:#4b5565;--prevu-no-bg:#eceff4;--reel-ok:#12a150;--reel-ok-bg:#e4f6ea;--reel-no:#e11d2e;--reel-no-bg:#fde4e7}
+.in-grow.in-prev-ok{background:var(--prevu-bg)}
+.in-grow.in-prev-no{background:var(--prevu-no-bg)}
+.in-grow.in-reel-ok{background:var(--reel-ok-bg)}
+.in-grow.in-reel-no{background:var(--reel-no-bg)}
 .in-pname{font-weight:800;font-size:13px;display:flex;align-items:center;gap:5px}
 .in-pname .in-ic{color:var(--viol)}
 .in-psub{font-size:11.5px;color:var(--muted);font-weight:600}
@@ -457,9 +467,12 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-grow .in-seg-i{background:#e3e7ee}
 .in-grow .in-seg-i button{color:#667085}
 .in-grow .in-seg-i button.in-on{box-shadow:0 1px 3px rgba(20,28,46,.28);color:#fff}
-.in-grow .in-seg-i button.in-on.in-ok{background:#12a150}
-.in-grow .in-seg-i button.in-on.in-no{background:#e11d2e}
-.in-grow .in-seg-i button.in-on.in-ask{background:#e07b00}
+/* Appel du jour (présence constatée) : vert / rouge. Réponse (présence prévue) : bleu / gris / orange : jamais de vert ni de rouge dans la colonne Réponse. */
+.in-grow .in-seg-reel button.in-on.in-ok{background:var(--reel-ok)}
+.in-grow .in-seg-reel button.in-on.in-no{background:var(--reel-no)}
+.in-grow .in-seg-prevu button.in-on.in-ok{background:var(--prevu)}
+.in-grow .in-seg-prevu button.in-on.in-no{background:var(--prevu-no)}
+.in-grow .in-seg-prevu button.in-on.in-ask{background:#e07b00}
 .in-grow .in-ib{box-shadow:inset 0 0 0 1.5px var(--border2)}
 .in-grow .in-ib:hover{background:var(--sunken)}
 .in-grow .in-ib.in-on{background:#12a150;color:#fff;box-shadow:none}

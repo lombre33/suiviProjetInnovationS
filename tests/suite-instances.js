@@ -1790,7 +1790,7 @@
       });
     });
 
-    it('étape Invités : les états actifs sont pleins et vifs (vert viendra/présent/écrit/envoyé, rouge excusé/absent, orange à confirmer/horaire modifié)', async function () {
+    it('étape Invités : les états actifs sont pleins et vifs (Réponse : bleu viendra, gris excusé, orange à confirmer ; Appel : vert présent, rouge absent ; vert écrit/envoyé)', async function () {
       await withLayout(async () => {
         await setup();
         step('invites');
@@ -1798,16 +1798,17 @@
         const white = el => getComputedStyle(el).color === 'rgb(255, 255, 255)';
         const vivid = (el, name, test) => { const c = rgb(el); assertTrue(test(c[0], c[1], c[2]), name + ' : fond ' + c.join(','));  assertTrue(white(el), name + ' : icône blanche'); };
         const green = (r, g, b) => g > 140 && r < 60 && b < 110, red = (r, g, b) => r > 200 && g < 60 && b < 70, orange = (r, g, b) => r > 200 && g > 100 && g < 150 && b < 40;
+        const blue = (r, g, b) => b > 200 && r < 80 && g > 80 && g < 140, slate = (r, g, b) => r < 100 && g < 100 && b < 120 && b - r < 30;
         const row = name => qa('.in-grow').filter(r => r.querySelector('.in-pname') && r.querySelector('.in-pname').textContent.indexOf(name) >= 0)[0];
         const rep = (name, cls) => row(name).querySelector('.in-seg-i[aria-label^="Réponse"] button.in-on.' + cls);
         // Alice : « viendra » ; Chloé : « à confirmer » (données du test)
-        vivid(rep('Alice', 'in-ok'), 'viendra', green);
+        vivid(rep('Alice', 'in-ok'), 'viendra', blue);
         vivid(rep('Chloé', 'in-ask'), 'à confirmer', orange);
-        // excusé
+        // excusé : gris ardoise (la présence prévue n'a jamais le vert ni le rouge de l'appel)
         click('g-rep', { id: 3, v: 'excuse' });
         await waitFor(() => qa('.in-seg-i button.in-on.in-no').length > 0, 'réponse « excusé » affichée');
-        vivid(q('.in-seg-i[aria-label^="Réponse"] button.in-on.in-no'), 'excusé', red);
-        // appel du jour
+        vivid(q('.in-seg-i[aria-label^="Réponse"] button.in-on.in-no'), 'excusé', slate);
+        // appel du jour : présence constatée, vert / rouge
         click('g-appel', { id: 1, v: 'present' });
         await waitFor(() => !!q('.in-seg-i[aria-label="Appel du jour"] button.in-on.in-ok'), 'appel « présent » affiché');
         vivid(q('.in-seg-i[aria-label="Appel du jour"] button.in-on.in-ok'), 'présent', green);
@@ -2238,15 +2239,83 @@
       });
     });
 
-    it('réponse à l\'invitation : une fois l\'appel fait, la couleur de la ligne suit la présence constatée (présent vert, absent rouge) ; sans appel elle suit la réponse', async function () {
+    it('réponse à l\'invitation : une fois l\'appel fait, la couleur de la ligne suit la présence constatée (présent vert, absent rouge) ; sans appel elle suit la réponse (bleu, gris)', async function () {
       await setup();
       step('invites');
-      assertTrue(row('Alice').classList.contains('in-rep-ok'), 'Alice a répondu viendra : vert');
-      assertFalse(row('Bob').classList.contains('in-rep-ok') || row('Bob').classList.contains('in-rep-no'), 'Bob à confirmer : blanc');
+      assertTrue(row('Alice').classList.contains('in-prev-ok'), 'Alice a répondu viendra : ligne de la présence prévue (bleu)');
+      assertFalse(/in-(prev|reel)-/.test(row('Bob').className), 'Bob à confirmer : blanc');
       click('g-appel', { id: 1, v: 'absent' }); // Alice avait dit viendra, elle est absente
       click('g-appel', { id: 2, v: 'present' }); // Bob n'avait pas répondu, il est là
-      await waitFor(() => row('Bob').classList.contains('in-rep-ok'), 'Bob présent : vert');
-      assertTrue(row('Alice').classList.contains('in-rep-no'), 'Alice absente : rouge malgré sa réponse « viendra »');
+      await waitFor(() => row('Bob').classList.contains('in-reel-ok'), 'Bob présent : vert');
+      assertTrue(row('Alice').classList.contains('in-reel-no'), 'Alice absente : rouge malgré sa réponse « viendra »');
+      assertFalse(row('Alice').classList.contains('in-prev-ok'), 'une seule présence par ligne : la constatée remplace la prévue');
+    });
+
+    it('présence prévue (Réponse) et présence constatée (Appel) : deux familles de couleurs qui ne se mélangent jamais (Antoine, 14/12/2026)', function () {
+      // règle pure : la ligne dit laquelle des deux présences elle montre
+      const tone = (reponse, appel) => L.presenceTone({ reponse, appel });
+      assertDeepEqual(tone('viendra', ''), { source: 'prevu', cls: 'prev-ok' });
+      assertDeepEqual(tone('excuse', ''), { source: 'prevu', cls: 'prev-no' });
+      assertDeepEqual(tone('attente', ''), { source: '', cls: '' });
+      ['viendra', 'excuse', 'attente'].forEach(r => {
+        assertDeepEqual(tone(r, 'present'), { source: 'reel', cls: 'reel-ok' }, 'appel présent (réponse ' + r + ')');
+        assertDeepEqual(tone(r, 'absent'), { source: 'reel', cls: 'reel-no' }, 'appel absent (réponse ' + r + ')');
+      });
+    });
+
+    it('présence prévue et présence constatée : jamais la même couleur (pastilles, lignes, en-têtes, résumé de la vue d\'ensemble)', async function () {
+      await withLayout(async () => {
+        await setup();
+        step('invites');
+        const rgb = css => (css.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+        const hue = ([r, g, b]) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; if (!d) return 0; const h = mx === r ? ((g - b) / d) % 6 : (mx === g ? (b - r) / d + 2 : (r - g) / d + 4); return (h * 60 + 360) % 360; };
+        const sat = ([r, g, b]) => { const mx = Math.max(r, g, b); return mx ? (mx - Math.min(r, g, b)) / mx : 0; };
+        const isGreen = c => sat(c) > 0.05 && hue(c) >= 80 && hue(c) <= 170;
+        const isRed = c => sat(c) > 0.05 && (hue(c) <= 15 || hue(c) >= 340);
+        const isBlue = c => sat(c) > 0.05 && hue(c) >= 190 && hue(c) <= 260;
+        const row = name => qa('.in-grow').filter(r => r.querySelector('.in-pname') && r.querySelector('.in-pname').textContent.indexOf(name) >= 0)[0];
+        const bg = el => getComputedStyle(el).backgroundColor;
+        const prevu = [], reel = [];
+        // état 1 : réponses seules (Alice viendra, Bob à confirmer, Chloé excusée) : pastilles et lignes de la présence PRÉVUE
+        click('g-rep', { id: 3, v: 'excuse' });
+        await waitFor(() => !!q('.in-seg-i[aria-label^="Réponse"] button.in-on.in-no'), 'Chloé excusée');
+        ['Alice', 'Bob', 'Chloé'].forEach(n => {
+          prevu.push(['pastille ' + n, bg(row(n).querySelector('.in-seg-i[aria-label^="Réponse"] button.in-on'))]);
+          prevu.push(['ligne ' + n, bg(row(n))]);
+        });
+        // état 2 : appels faits (Alice présente, Bob absent) : pastilles et lignes de la présence CONSTATÉE
+        click('g-appel', { id: 1, v: 'present' });
+        click('g-appel', { id: 2, v: 'absent' });
+        await waitFor(() => !!q('.in-seg-i[aria-label="Appel du jour"] button.in-on.in-no') && row('Alice').classList.contains('in-reel-ok'), 'appels affichés');
+        ['Alice', 'Bob'].forEach(n => {
+          reel.push(['pastille ' + n, bg(row(n).querySelector('.in-seg-i[aria-label="Appel du jour"] button.in-on'))]);
+          reel.push(['ligne ' + n, bg(row(n))]);
+        });
+        // la règle : aucune couleur de la Réponse n'est verte ou rouge ; aucune couleur de l'Appel n'est bleue ; aucune n'est commune
+        prevu.forEach(([name, css]) => { const c = rgb(css); assertFalse(isGreen(c) || isRed(c), 'Réponse, ' + name + ' : ni vert ni rouge (couleurs de l\'appel) — ' + css); });
+        reel.forEach(([name, css]) => { const c = rgb(css); assertTrue(isGreen(c) || isRed(c), 'Appel, ' + name + ' : vert ou rouge — ' + css); assertFalse(isBlue(c), 'Appel, ' + name + ' : jamais bleu — ' + css); });
+        const reelSet = new Set(reel.map(x => x[1]));
+        prevu.forEach(([name, css]) => assertFalse(reelSet.has(css), 'couleur commune aux deux présences : ' + name + ' ' + css));
+        assertTrue(new Set(prevu.filter(x => /^pastille/.test(x[0])).map(x => x[1])).size === 3, 'viendra, à confirmer et excusé : trois couleurs différentes');
+        // en-têtes : un filet de la couleur de la colonne, deux couleurs différentes, la colonne dit ce qu'elle montre
+        click('rep-show'); // l'œil remet la colonne Réponse (des appels sont faits)
+        await waitFor(() => qa('.in-grow.in-head .in-hsort').some(b => b.textContent.trim() === 'Réponse'), 'en-tête Réponse');
+        const headBtn = label => qa('.in-grow.in-head .in-hsort').filter(b => b.textContent.trim() === label)[0];
+        const rule = label => rgb(getComputedStyle(headBtn(label)).textDecorationColor);
+        assertEqual(getComputedStyle(headBtn('Réponse')).textDecorationLine, 'underline', 'filet sous « Réponse »');
+        assertEqual(getComputedStyle(headBtn('Appel du jour')).textDecorationLine, 'underline', 'filet sous « Appel du jour »');
+        assertTrue(isBlue(rule('Réponse')), 'filet de « Réponse » : bleu');
+        assertTrue(isGreen(rule('Appel du jour')), 'filet de « Appel du jour » : vert');
+        assertIncludes(headBtn('Réponse').title, 'présence prévue');
+        assertIncludes(headBtn('Appel du jour').title, 'présence constatée');
+        // vue d'ensemble : la réponse affichée dans le résumé « Invités » est de la famille de la présence prévue
+        step('macro');
+        const gst = cls => q('.in-gst .' + cls);
+        assertTrue(!!gst('in-ok') && !!gst('in-no'), 'icônes de réponse du résumé « Invités »');
+        const col = el => rgb(getComputedStyle(el).color);
+        assertFalse(isGreen(col(gst('in-ok'))) || isRed(col(gst('in-ok'))), 'réponse « viendra » du résumé : pas la couleur de l\'appel');
+        assertFalse(isGreen(col(gst('in-no'))) || isRed(col(gst('in-no'))), 'réponse « excusé » du résumé : pas la couleur de l\'appel');
+      });
     });
 
     it('réponse à l\'invitation : un tri par réponse ne s\'applique pas tant que la colonne est masquée ; il revient avec elle', async function () {
@@ -2842,7 +2911,7 @@
       assertDeepEqual(shown(), ['Chloé Petit', 'Zoé VIDAL', 'Anna ARNAUD', 'Alice Martin', 'Bob Durand'], 'présents d\'abord (la VP, puis Anna), puis les non appelés (alphabétique)');
     });
 
-    it('étape Invités : la couleur de la ligne suit la présence prévue (vert = viendra, rouge = excusé, blanc par défaut), le VP n\'a que sa pastille', async function () {
+    it('étape Invités : la couleur de la ligne suit la présence prévue (bleu = viendra, gris = excusé, blanc par défaut), le VP n\'a que sa pastille', async function () {
       await withLayout(async () => {
         await setup({
           tables: t => { t.Postes2.push({ id: 7, Nom_du_poste: 'Vice-président', grade: 'VP' }); t.Annuaire.find(a => a.id === 3).Poste2 = 7; },
@@ -2853,8 +2922,8 @@
         const bg = name => getComputedStyle(row(name)).backgroundColor;
         const rgb = c => (String(c).match(/[\d.]+/g) || []).slice(0, 3).map(Number);
         const alice = rgb(bg('Alice')), bob = rgb(bg('Bob')), chloe = rgb(bg('Chloé'));
-        assertTrue(alice[1] > alice[0] + 5 && alice[1] > alice[2] - 1, 'Alice (viendra) : fond vert ' + alice);
-        assertTrue(bob[0] > bob[1] + 5 && bob[0] > bob[2] - 1, 'Bob (excusé) : fond rouge ' + bob);
+        assertTrue(alice[2] > alice[0] + 10 && alice[2] >= alice[1], 'Alice (viendra) : fond bleu pâle (présence prévue) ' + alice);
+        assertTrue(Math.abs(bob[0] - bob[1]) < 8 && bob[2] - bob[0] < 15 && bob[0] < 250, 'Bob (excusé) : fond gris, ni rouge ni vert ' + bob);
         assertTrue(chloe.length === 0 || bg('Chloé') === 'rgba(0, 0, 0, 0)' || chloe.every(v => v === 255), 'Chloé (à confirmer) : fond blanc, VP ou pas : ' + bg('Chloé'));
         assertTrue(!!row('Chloé').querySelector('.in-gbadge.in-gvp'), 'le VP garde sa pastille');
         assertEqual(getComputedStyle(row('Chloé')).boxShadow.indexOf('rgb(181, 23, 158)'), -1, 'pas de bandeau violet');
@@ -2863,7 +2932,7 @@
         assertIncludes(getComputedStyle(row('Chloé')).boxShadow, 'rgb(224, 123, 0)', 'barre orange du conflit');
         // changer la réponse recolore la ligne
         click('g-rep', { id: 3, v: 'viendra' });
-        await waitFor(() => rgb(bg('Chloé'))[1] > rgb(bg('Chloé'))[0] + 5, 'Chloé passe au vert');
+        await waitFor(() => rgb(bg('Chloé'))[2] > rgb(bg('Chloé'))[0] + 10, 'Chloé passe au bleu');
         click('g-rep', { id: 3, v: 'attente' });
         await waitFor(() => rgb(bg('Chloé')).every(v => v === 255) || bg('Chloé') === 'rgba(0, 0, 0, 0)', 'et revient au blanc');
       });

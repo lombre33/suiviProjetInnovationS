@@ -101,6 +101,19 @@ et seul un financeur **absent** de Grands programmes (« MESRI ? ») reste orang
 Règles : **la couleur n'est jamais seule** (toujours un mot ou une icône en plus : daltonisme, impression). Pas de violet, jaune, rose « décoratifs » : une couleur de plus = un sens de plus à apprendre.
 Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ; ne pas éclaircir).
 
+### Instances, étape Invités : présence prévue ≠ présence constatée (Antoine, 14/12/2026)
+
+« Séparer un peu les couleurs de la présence théorique (colonne Réponse) et de la présence réelle (Appel). » Deux présences, **deux familles de couleurs qui ne se mélangent jamais** :
+
+| Présence | Colonne | Couleurs | Sens |
+|---|---|---|---|
+| **Prévue** | Réponse | **bleu** = viendra · **gris** = excusé(e) · **orange** = à confirmer | ce que la personne a répondu à l'invitation |
+| **Constatée** | Appel du jour | **vert** = présent(e) · **rouge** = absent(e) | ce qui s'est passé |
+
+- La **ligne** de l'invité prend la couleur de la présence qu'elle montre : bleu pâle ou gris pâle tant qu'il n'y a pas d'appel, vert ou rouge pâle une fois l'appel fait (`InstancesLogic.presenceTone`) ; une seule présence par ligne, la constatée remplace la prévue.
+- Un **filet** sous « Réponse » (bleu) et sous « Appel du jour » (vert) rappelle la famille ; l'infobulle du bouton de tri dit « présence prévue » / « présence constatée ». Le résumé « Invités » de la vue d'ensemble suit la même règle (réponse = bleu / gris).
+- **Jamais de vert ni de rouge dans la colonne Réponse, jamais de bleu dans Appel** : une nouvelle pastille de présence prend une couleur de SA famille. Les teintes sont des variables (`--prevu`, `--reel-ok`… en tête du bloc « Deux présences » de `css/instances.css`). Garde-fou : `tests/suite-instances.js` (« présence prévue et présence constatée : jamais la même couleur », qui lit les couleurs calculées des pastilles, lignes, en-têtes et du résumé).
+
 ### Glyphes : un signe = un sens
 
 | Signe | Sens unique |
@@ -235,6 +248,7 @@ Capture d'Antoine sur un PC portable (widget d'environ 1 000 px) : « le titre p
 
 ## Historique
 
+- 14/12/2026 : Instances, étape Invités : présence prévue (Réponse : bleu / gris / orange) et présence constatée (Appel : vert / rouge) ne partagent plus aucune couleur (§5, garde-fou dans `suite-instances.js`).
 - 11/12/2026 : §13 PC portable (1 000 à 1 366 px) : en-tête en paliers sur une ligne, boutons de regroupement du Dashboard sur leur rangée, colonnes resserrées, garde-fous `suite-entete-responsive` et parcours à 1 000 px.
 - 08/12/2026 : §12 libellés des écarts et des boutons de correctif (« Garder Grist : X » / « Prendre UB Invest : Y »), dictionnaire `CoreLabels`, garde-fous `suite-libelles-clairs` et règle `libelle` du parcours.
 - 08/12/2026 : règle « clic molette / Ctrl+clic sur tout onglet » (§8 et checklist §10) : oubliée sur le sous-header Finance et les onglets de l'import et du contrôle (« On n'oublie ENCORE des consignes, c'est maladif ») ; désormais gardée par un balayage du code et du vrai écran.
