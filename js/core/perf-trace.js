@@ -101,6 +101,13 @@
     try { return global.ColumnAudit ? global.ColumnAudit.reportLines() : ['Colonnes : rien de mesuré. Clique sur « Mesurer les colonnes de Projets » (lecture seule, quelques lectures Grist).']; }
     catch (err) { return ['Colonnes : rapport indisponible (' + ((err && err.message) || err) + ')']; }
   }
+  // Section « Décisions » (numéros de décision d'UB Invest et table des décisions d'instances) : js/core/structure-audit.js, déjà chargé ; lecture seule.
+  function decisionLines() {
+    try {
+      const audit = global.StructureAudit;
+      return audit && audit.last() ? audit.reportLines(undefined, { family: audit.DECISIONS_FAMILY }) : ['Décisions : rien de mesuré. Clique sur « Mesurer les décisions » (lecture seule, quelques lectures Grist).'];
+    } catch (err) { return ['Décisions : rapport indisponible (' + ((err && err.message) || err) + ')']; }
+  }
   function loadColumnAudit() {
     if (global.ColumnAudit) return Promise.resolve(global.ColumnAudit);
     return new Promise((resolve, reject) => {
@@ -112,10 +119,11 @@
     });
   }
 
-  // `section` : 'load' (chargement seul), 'access' (permissions seules), 'columns' (mesure des colonnes) ; sans argument, le rapport complet.
+  // `section` : 'load' (chargement seul), 'access' (permissions seules), 'columns' (mesure des colonnes), 'decisions' (décisions d'instances) ; sans argument, le rapport complet.
   function report(section) {
     if (section === 'access') return accessLines().join('\n');
     if (section === 'columns') return columnLines().join('\n');
+    if (section === 'decisions') return decisionLines().join('\n');
     const lines = [];
     lines.push('Diagnostic de chargement — widget Suivi Projet InnovationS');
     lines.push(`Date : ${new Date().toLocaleString('fr-FR')}`);
@@ -149,6 +157,7 @@
       const access = accessLines();
       if (access.length) { lines.push(''); lines.push('='.repeat(78)); access.forEach(line => lines.push(line)); }
       if (global.ColumnAudit && global.ColumnAudit.last()) { lines.push(''); lines.push('='.repeat(78)); columnLines().forEach(line => lines.push(line)); }
+      if (global.StructureAudit && global.StructureAudit.last()) { lines.push(''); lines.push('='.repeat(78)); decisionLines().forEach(line => lines.push(line)); }
     }
     return lines.join('\n');
   }
@@ -171,11 +180,11 @@
       done(global.document.execCommand('copy'));
     } catch (err) { done(false); }
   }
-  // `options.tab` : 'load' (chargement, par défaut), 'access' (permissions : ouverte par la pastille ⚠ et par les messages d'erreur) ou 'columns'.
+  // `options.tab` : 'load' (chargement, par défaut), 'access' (permissions : ouverte par la pastille ⚠ et par les messages d'erreur) 'columns' ou 'decisions'.
   function open(options) {
     if (!global.document || !global.document.body) return null;
     close();
-    let tab = options && (options.tab === 'access' || options.tab === 'columns') ? options.tab : 'load';
+    let tab = options && (options.tab === 'access' || options.tab === 'columns' || options.tab === 'decisions') ? options.tab : 'load';
     panel = global.document.createElement('div');
     panel.className = 'perf-panel';
     panel.setAttribute('role', 'dialog');
@@ -183,10 +192,12 @@
     panel.innerHTML = '<div class="perf-panel-head"><strong>Diagnostic</strong>' +
       '<span class="perf-panel-tabs" role="tablist"><button type="button" class="perf-tab" role="tab" data-perf-tab="load">Chargement</button>' +
       '<button type="button" class="perf-tab" role="tab" data-perf-tab="access">Accès</button>' +
-      '<button type="button" class="perf-tab" role="tab" data-perf-tab="columns">Colonnes</button></span>' +
+      '<button type="button" class="perf-tab" role="tab" data-perf-tab="columns">Colonnes</button>' +
+      '<button type="button" class="perf-tab" role="tab" data-perf-tab="decisions">Décisions</button></span>' +
       '<span class="perf-panel-status" role="status"></span>' +
       '<button type="button" class="btn btn-secondary" data-perf-probe title="Relit les tables et cherche les règles d\'accès (propriétaires) : quelques appels Grist, uniquement à votre demande">Tester les accès</button>' +
       '<button type="button" class="btn btn-secondary" data-perf-columns title="Lit le document (remplissage, formules, modèles Publipostage+, vues, règles d\'accès) pour dire quelles colonnes de Projets ne servent plus : lecture seule, rien n\'est modifié">Mesurer les colonnes de Projets</button>' +
+      '<button type="button" class="btn btn-secondary" data-perf-decisions title="Lit la table des décisions d\'instances et les numéros de décision du dernier envoi d\'UB Invest, et les compare : lecture seule, rien n\'est modifié">Mesurer les décisions</button>' +
       '<button type="button" class="btn btn-secondary" data-perf-refresh>Actualiser</button>' +
       '<button type="button" class="btn btn-primary" data-perf-copy>Copier</button>' +
       '<button type="button" class="btn btn-secondary" data-perf-close aria-label="Fermer">Fermer</button></div>' +
@@ -215,6 +226,14 @@
       try { const audit = await loadColumnAudit(); await audit.measure('Projets'); tab = 'columns'; status.textContent = 'Mesure terminée : « Copier » puis colle-la dans la conversation.'; }
       catch (err) { tab = 'columns'; status.textContent = 'Mesure impossible : ' + ((err && err.message) || err); }
       columnsButton.disabled = false; show();
+    });
+    const decisionsButton = panel.querySelector('[data-perf-decisions]');
+    decisionsButton.hidden = !global.StructureAudit;
+    decisionsButton.addEventListener('click', async () => {
+      status.textContent = 'Mesure en cours…'; decisionsButton.disabled = true;
+      try { await global.StructureAudit.measure(); tab = 'decisions'; status.textContent = 'Mesure terminée : « Copier » puis colle-la dans la conversation.'; }
+      catch (err) { tab = 'decisions'; status.textContent = 'Mesure impossible : ' + ((err && err.message) || err); }
+      decisionsButton.disabled = false; show();
     });
     panel.querySelector('[data-perf-close]').addEventListener('click', close);
     show();

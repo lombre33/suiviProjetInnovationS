@@ -277,6 +277,7 @@ async function main() {
   await loadScript('suite-perf-trace.js');
   await loadScript('suite-column-audit.js');
   await loadScript('suite-structure-audit.js');
+  await loadScript('suite-structure-decisions.js');
   await loadScript('suite-deletion-history.js');
   await loadScript('suite-duplicates.js');
   await loadScript('suite-duplicates-ui.js');
