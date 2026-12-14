@@ -445,6 +445,16 @@
     const allCalled = guests.length > 0 && guests.every(g => !!g.appel);
     return { column: !!forced || !allCalled, cell: g => !!forced || !g.appel };
   }
+  // Couleur d'une ligne d'invité (Antoine, 14/12/2026 : « séparer les couleurs de la présence théorique, colonne Réponse, et de la présence réelle, Appel »).
+  // Deux présences, deux familles de couleurs qui ne se mélangent jamais : PRÉVUE (réponse à l'invitation : bleu = viendra, gris = excusé) et
+  // CONSTATÉE (appel du jour : vert = présent, rouge = absent). L'appel fait, la ligne suit la présence constatée ; sinon elle suit la réponse.
+  // `source` dit laquelle des deux la ligne montre ; `cls` est la classe de la ligne ('' = à confirmer, ligne blanche).
+  function presenceTone(g) {
+    if (g.appel) return { source: 'reel', cls: g.appel === 'present' ? 'reel-ok' : 'reel-no' };
+    if (g.reponse === 'viendra') return { source: 'prevu', cls: 'prev-ok' };
+    if (g.reponse === 'excuse') return { source: 'prevu', cls: 'prev-no' };
+    return { source: '', cls: '' };
+  }
   function stepConditions(key, ctx) {
     const { seance, cfg, sched, conflicts, guests, relectures } = ctx;
     const nconf = Object.keys(conflicts).length;
@@ -634,7 +644,7 @@
   const matchesSearch = (hay, query) => String(query || '').split(' ').every(word => !word || String(hay).indexOf(word) >= 0);
 
   const api = {
-    findCompositionTable, detectComposition, matchesSearch, gradeKind, sortGuests, nextGuestTri, GUEST_TRI, hasAnswered, repVisibility,
+    findCompositionTable, detectComposition, matchesSearch, gradeKind, sortGuests, nextGuestTri, GUEST_TRI, hasAnswered, repVisibility, presenceTone,
     STEPS, ALL_STEP_KEYS, DATE_STEPS, CHOICES, choiceKey, INSTANCE_RULES, normName, instanceRule, groupSeances,
     toMin, parseClock, hhmm, durTxt, DUREES, seanceDuree, durationUntil, fmtDate, fmtShort, addDaysIso, gristDateToIso, isoToGristDate, parisParts, parisToEpoch,
     stepTables, notifNum, stripOrdinal, shortName, initials, cut, notifReviewState, NOTIF_REVIEW_LABEL, pickReviewItem,
