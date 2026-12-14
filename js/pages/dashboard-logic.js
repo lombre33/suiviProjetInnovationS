@@ -723,7 +723,8 @@
   //   saisi       : montant tapé dans Projets (pas de ligne OPE chiffrée) : UB Invest ne le connaît pas ;
   //   hors-export : ligne OPE de Grist dont le N° OPE n'est pas dans l'export ;
   //   annees      : somme des « Attribué AAAA » d'une ligne au-dessus de son montant total ;
-  //   export-seul : OPE de l'export qu'aucun projet du Dashboard ne porte, et lignes d'export sans N° OPE (R3 : `bare`, « Sans N° OPE · projet ») (écart négatif).
+  //   export-seul : OPE de l'export qu'aucun projet du Dashboard ne porte (écart négatif) ;
+  //   sans-ope    : ligne d'export SANS N° OPE (R3, « Sans N° OPE · projet ») : un financement attribué dont l'OPE n'est pas encore créée ou rattachée, compté dans le total d'UB Invest, qu'aucun projet de Grist ne porte (écart négatif).
   // Périmètre (Antoine, 08/12/2026 : « les filtres valent PARTOUT ; le Dashboard du panneau doit être le Total Attribué affiché ») : EXACTEMENT celui de la liste, lu par `scopeOf` : années cochées, financeur choisi,
   // filtres de programme / statut / recherche. Les deux côtés sont comptés sur ce périmètre ; ce qui en sort est dit à côté, en lignes numérotées « hors filtres », jamais mélangé aux causes :
   //   outside.autres  ① : lignes d'un autre financeur que celui choisi (toutes années) ;
@@ -733,13 +734,13 @@
   // n'ont AUCUNE ligne ici : le réglage « Afficher les négatifs » (NegativeAmounts) décide, en amont, si `split` les contient ; masqués, ils ne sont ni d'un côté ni de l'autre (Antoine, 10/12/2026). `details` : de quelles lignes
   // chaque « hors filtres » est fait (financeurs puis OPE pour ①, OPE pour ② et ③). Quand l'export n'est pas chargé : null.
   // dataset : buildDataset ; split : financeurSplit(lignes d'export) ; state : l'état du Dashboard. Résultat : { perimeter, scope: { years, listFiltered }, dashboard, ub, ubAll, ubExport, outside, gap, total, exact, causes: [{ kind, amount, items: [{ code, key, projects: [{ id, label }], shares: [{ id, lab
-  const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul'];
+  const RECON_KINDS = ['cofin', 'ecart', 'saisi', 'hors-export', 'annees', 'export-seul', 'sans-ope'];
   function reconcileAttribue(dataset, exportSplit, rawState, bareLines) {
     const bareList = Array.isArray(bareLines) ? bareLines : [];
     if (!dataset || !Array.isArray(dataset.projects) || (!bareList.length && !(exportSplit instanceof Map && exportSplit.size))) return null;
     // R3 (Antoine, 14/12/2026) : les lignes sans N° OPE de l'export (`noOpeLines`) sont des lignes d'UB Invest comme les autres. Elles entrent dans la MÊME chaîne (total d'UB Invest, ① autres financeurs, ② années, ③ filtres de
     // liste) sous une clé qui n'est jamais un N° OPE (`sans-ope|id`), une ligne par financement, nommée « Sans N° OPE · projet » ; aucun projet de Grist ne les porte (le rattachement par le nom est celui du contrôle de gestion),
-    // elles se lisent donc, dans le périmètre, comme « UB Invest seul ». Aucun calcul : des sommes de lignes.
+    // elles se lisent donc, dans le périmètre, sous leur propre cause « Attribué sans N° OPE » (`sans-ope`). Aucun calcul : des sommes de lignes.
     const bareCodes = new Map(), split = new Map(exportSplit instanceof Map ? exportSplit : []);
     bareList.forEach(line => {
       const key = `sans-ope|${line.id}`, financeur = text(line.Financeur), label = `Sans N° OPE · ${text(line.Projet) || 'projet non précisé'}`, years = {};
@@ -865,7 +866,7 @@
         return;
       }
       ubTotal += ub.mine;
-      if (Math.abs(ub.mine) > 0.5) parts.push({ kind: 'export-seul', key, code: bareCodes.get(key) || key, bare: bareCodes.has(key), projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
+      if (Math.abs(ub.mine) > 0.5) parts.push({ kind: bareCodes.has(key) ? 'sans-ope' : 'export-seul', key, code: bareCodes.get(key) || key, projects: [], grist: 0, ub: ub.mine, amount: -ub.mine, ligneId: 0 });   // (un montant négatif d'UB Invest, réglage « Inclus », s'y lit aussi)
     });
     let dashboard = 0;
     byKey.forEach(item => { dashboard += item.ope + item.typed; });

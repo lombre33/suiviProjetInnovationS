@@ -619,7 +619,8 @@
     saisi: ['Saisi dans Projets', 'Montant tapé dans la fiche projet, sans ligne OPE chiffrée : UB Invest ne le connaît pas.', 'Ouvrir'],
     'hors-export': ['Ligne absente de l\'export', 'Ligne OPE de Grist dont le N° OPE n\'est pas dans l\'export d\'UB Invest.', 'Ouvrir'],
     annees: ['Années au-dessus du total', 'La somme des « Attribué AAAA » de la ligne dépasse son montant attribué total.', 'Ouvrir'],
-    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE de l\'export qu\'aucun projet du Dashboard ne porte, et lignes d\'export sans N° OPE : toutes comptées dans le total d\'UB Invest.', 'Ouvrir l\'import']
+    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE de l\'export qu\'aucun projet du Dashboard ne porte.', 'Ouvrir l\'import'],
+    'sans-ope': ['Attribué sans N° OPE', 'Financement attribué dont l\'OPE n\'est pas encore créée ou rattachée dans UB Invest : compté dans le total d\'UB Invest, listé ligne par ligne ; aucun projet de Grist ne le porte.', 'Ouvrir l\'import']
   };
   const RECON_PERIMETER = { inn: 'InnovationS', idex: 'Idex', both: 'InnovationS + Idex' };
   function reconPillHtml() {
@@ -644,10 +645,10 @@
     const code = item.ligneId ? `<button type="button" class="db-acr" data-db-ope-open="${esc(item.ligneId)}" title="Ouvrir la ligne OPE">${esc(item.code)}</button>` : `<b>${esc(item.code || 'Sans N° OPE')}</b>`;
     const projects = many ? `${entries.length} projets` : item.projects.map(own => `<button type="button" class="db-acr" data-db-open-project="${esc(own.id)}" title="Ouvrir la fiche projet">${esc(own.label)}</button>`).join(', ');
     // « saisi X » ne se redit pas : c'est déjà le montant de la colonne.
-    const where = kind === 'export-seul' ? `UB Invest ${esc(L.eur(item.ub))}` : (kind === 'saisi' && !item.ub ? '' : `Grist ${esc(L.eur(item.grist))} · UB Invest ${esc(L.eur(item.ub))}`);
+    const where = kind === 'export-seul' || kind === 'sans-ope' ? `UB Invest ${esc(L.eur(item.ub))}` : (kind === 'saisi' && !item.ub ? '' : `Grist ${esc(L.eur(item.grist))} · UB Invest ${esc(L.eur(item.ub))}`);
     const action = RECON_CAUSES[kind][2];
     // Plusieurs projets saisis : chaque ligne de projet porte son bouton « Ouvrir » (la ligne d'ensemble n'en a pas, il n'y aurait pas quel projet ouvrir).
-    const button = kind === 'ecart' || kind === 'export-seul' ? `<button type="button" class="db-rc-act" data-db-import-open>${action}</button>`
+    const button = kind === 'ecart' || kind === 'export-seul' || kind === 'sans-ope' ? `<button type="button" class="db-rc-act" data-db-import-open>${action}</button>`
       : (kind === 'saisi' ? (many ? '' : `<button type="button" class="db-rc-act" data-db-open-project="${esc(item.projects[0] ? item.projects[0].id : '')}">${action}</button>`) : `<button type="button" class="db-rc-act" data-db-ope-open="${esc(item.ligneId)}">${action}</button>`);
     return `<tr class="db-rc-sub"><td>${code}${projects ? ` · ${many ? `<span class="db-rc-muted">${projects}</span>` : projects}` : ''}${where ? ` <span class="db-rc-muted">· ${where}</span>` : ''}</td><td class="db-rc-r"></td><td class="db-rc-r">${esc(signedEur(item.amount))}</td><td class="db-rc-r">${button}</td></tr>`
       + (many ? reconProjectRows(kind, item, entries) : '');
@@ -706,10 +707,7 @@
   // Le nombre d'une cause dit son unité (relecture indépendante, 08/12/2026 : « OPE 1 » puis « 50 projets » dessous, deux unités pour le même fait) : des OPE, sauf pour un montant saisi dans Projets, qui compte les projets.
   function reconCountText(cause) {
     const count = cause.kind === 'saisi' ? new Set([].concat(...cause.items.map(item => item.projects.map(own => own.id)))).size : cause.items.length;
-    if (cause.kind === 'export-seul') { // des OPE, et des lignes sans N° OPE (R3) : jamais « 3 OPE » pour des lignes qui n'en ont pas
-      const bare = cause.items.filter(item => item.bare).length, opes = count - bare;
-      return [opes ? `${opes} OPE` : '', bare ? `${bare} sans N° OPE` : ''].filter(Boolean).join(' · ');
-    }
+    if (cause.kind === 'sans-ope') return `${count} ligne${count > 1 ? 's' : ''}`; // des lignes sans N° OPE (R3) : jamais « 3 OPE » pour des lignes qui n'en ont pas
     return cause.kind === 'saisi' ? `${count} projet${count > 1 ? 's' : ''}` : `${count} OPE`;
   }
   function reconHtml() {
