@@ -102,11 +102,11 @@
       assertEqual(r.outside.autres, 120000, '① : la ligne d\'un autre financeur (IdEx)');
       assertEqual(r.subtotal, 298500, 'UB Invest pour InnovationS');
       assertEqual(r.ub, 298500, 'dans le périmètre : toutes les années comptées');
-      const seul = r.causes.find(cause => cause.kind === 'export-seul');
-      assertTrue(!!seul, 'les lignes que le Dashboard ne porte sur aucun projet sont listées');
+      const seul = r.causes.find(cause => cause.kind === 'sans-ope');
+      assertTrue(!!seul, 'les lignes que le Dashboard ne porte sur aucun projet sont listées sous leur propre cause « Attribué sans N° OPE »');
+      assertFalse(r.causes.some(cause => cause.kind === 'export-seul'), 'jamais mélangées aux OPE de l\'export qu\'aucun projet ne porte (ici : aucune)');
       assertEqual(seul.amount, -297500);
       assertDeepEqual(seul.items.map(item => item.code).sort(), ['Sans N° OPE · Projet sans OPE X', 'Sans N° OPE · Projet sans OPE Z', 'Sans N° OPE · projet non précisé'].sort(), 'chaque ligne est nommée par son projet');
-      assertTrue(seul.items.every(item => item.bare), 'marquées « sans N° OPE »');
       assertEqual(r.dashboard, 1000); assertEqual(r.gap, 1000 - 298500);
       assertTrue(r.exact, 'la décomposition reste exacte à l\'euro près');
       const both = recon(world(), { innovations: true, idex: true, years: ALL_YEARS() });
@@ -124,7 +124,7 @@
       assertEqual(filtered.outside.listeN, 3);
       assertEqual(filtered.ub, 1000);
       assertEqual(filtered.ubExport - filtered.outside.autres - filtered.outside.annees - filtered.outside.liste, filtered.ub, 'la chaîne recoupe');
-      assertFalse(filtered.causes.some(cause => cause.kind === 'export-seul'), 'plus de cause « UB Invest seul » hors périmètre');
+      assertFalse(filtered.causes.some(cause => cause.kind === 'sans-ope' || cause.kind === 'export-seul'), 'plus de cause « Attribué sans N° OPE » : hors périmètre');
     });
 
     it('les montants négatifs : masqués, ils ne sont ni comptés ni listés (le total ne bouge pas) ; affichés, ils comptent comme tout autre montant, des deux côtés', function () {
@@ -139,7 +139,7 @@
         const shown = setup([project(1, 'ALPHA', { Ligne_OPE: ['L', 1] })], [line(1, 'OPE-A', { Montant_attribue: 1000 })], rows, lots);
         const on = recon(shown, state);
         assertEqual(on.ubExport, 418500 - 30000, 'affichés : comptés comme tout autre montant');
-        assertTrue(on.causes.find(cause => cause.kind === 'export-seul').items.some(item => item.code === 'Sans N° OPE · Projet négatif' && item.ub === -30000), 'et listés');
+        assertTrue(on.causes.find(cause => cause.kind === 'sans-ope').items.some(item => item.code === 'Sans N° OPE · Projet négatif' && item.ub === -30000), 'et listés');
         assertTrue(on.exact);
       } finally { NA().setMode('ecartes'); }
     });
@@ -226,7 +226,7 @@
   function unload() { byId('view-dashboard').classList.add('hidden'); P().resetState(); P().resetPrefsRow(); }
 
   describe('Dashboard — page : le panneau « UB Invest » dit les lignes sans N° OPE', function () {
-    it('le total d\'UB Invest du panneau compte les lignes sans N° OPE ; la cause « UB Invest seul » les liste, chacune « Sans N° OPE · projet » avec son montant', async function () {
+    it('le total d\'UB Invest du panneau compte les lignes sans N° OPE ; la cause « Attribué sans N° OPE » les liste, chacune « Sans N° OPE · projet » avec son montant', async function () {
       const data = EXPORT();
       await load([project(1, 'ALPHA', { Ligne_OPE: ['L', 1] })], [line(1, 'OPE-A', { Montant_attribue: 1000 })], data.rows, data.lots);
       try {
@@ -237,9 +237,10 @@
         assertTrue(!!panel, 'le panneau s\'ouvre');
         const out = norm(panel.querySelector('table.db-rc-out').textContent);
         assertIncludes(out, 'Total d\'UB Invest'); assertIncludes(out, '418 500 €'); assertIncludes(out, '120 000 €');
-        const cause = panel.querySelector('tr[data-db-recon-cause="export-seul"]');
+        const cause = panel.querySelector('tr[data-db-recon-cause="sans-ope"]');
         assertTrue(!!cause, 'la cause est listée');
-        assertEqual(norm(cause.querySelectorAll('td')[1].textContent), '3 sans N° OPE', 'des lignes, jamais « 3 OPE »');
+        assertEqual(norm(cause.querySelectorAll('td')[1].textContent), '3 lignes', 'des lignes, jamais « 3 OPE »');
+        assertIncludes(norm(cause.textContent), 'Attribué sans N° OPE');
         click(cause);
         const subs = Array.from(byId('db-recon').querySelectorAll('tr.db-rc-sub')).map(item => norm(item.textContent));
         assertEqual(subs.length, 3);
