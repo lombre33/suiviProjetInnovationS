@@ -35,9 +35,9 @@
     start: { head: 'Début (instance)', help: 'Début (instance) : la date de la séance d\'instance rattachée au projet (colonne Instance), son début. Rien à choisir ici : pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (le début opérationnel).' },
     end: { head: 'Fin OPE', help: 'Fin OPE : la date de fin de l\'OPE dans UB Invest, la seule fin que l\'import écrit (sur la ligne OPE). La date limite de financement de la fiche projet n\'est jamais modifiée : elle s\'affiche dans la colonne facultative « Date limite de financement ». La fin opérationnelle du projet n\'est pas prise en compte.' }
   };
-  const COLUMNS = [['name', L.NAME_LABEL], ['acr', L.ACRONYM_LABEL], ['prog', 'Programme'], ['start', 'Début (instance)'], ['end', 'Fin OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance']];
+  const COLUMNS = [['name', L.NAME_LABEL], ['acr', L.ACRONYM_LABEL], ['prog', 'Programme'], ['start', 'Début (instance)'], ['end', 'Fin OPE'], ['stat', 'Statut du projet'], ['inst', 'Instance'], ['dec', 'N° décision']];
   // La colonne « Instance » n'apparaît que quand l'export donne une instance (un export d'avant n'a pas la colonne : le tableau reste comme avant).
-  const activeColumns = () => COLUMNS.filter(([kind]) => kind !== 'inst' || !!(state.table && state.table.instance && state.table.instance.shown));
+  const activeColumns = () => COLUMNS.filter(([kind]) => (kind !== 'inst' || !!(state.table && state.table.instance && state.table.instance.shown)) && (kind !== 'dec' || !!(state.table && state.table.decisions && state.table.decisions.shown)));
   const TABLE_MAX_AGE_MS = 10 * 60 * 1000;
 
   // Mode réduit (30/11/2026, Antoine : « que ça ne prenne pas 1/3 de l'écran avant le tableau quand je fais mes reprises ») : en-tête du widget, puces et ligne de comptage
@@ -68,7 +68,7 @@
   // (donc par utilisateur), comme les colonnes : rien n'est exclu de l'écriture, le tableau est seulement réduit ou rangé autrement. Les filtres retiennent les valeurs MASQUÉES : une valeur nouvelle d'un
   // prochain import s'affiche d'office, jamais cachée par un vieux filtre.
   const VIEW_KEY = 'suiviProjetInnovationS:importTri';
-  const VIEW_COLS = ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'inst', 'amount', 'lines'];
+  const VIEW_COLS = ['status', 'name', 'acr', 'prog', 'start', 'end', 'stat', 'inst', 'dec', 'amount', 'lines'];
   function readView() {
     const view = { sort: null, hide: {} };
     try {
@@ -128,9 +128,10 @@
   async function readGrist() {
     await CoreGrist.ready();
     // Séances (Suivi_Instance) et instances (Instances) : pour rapprocher l'instance et la date de l'export ; une table illisible (null) coupe seulement cette fonction.
-    const [projets, lignes, programmes, structures, detail, journal, lots, seances, instanceTypes, grandsProgrammes] = await Promise.all(
-      ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE, 'Suivi_Instance', 'Instances', L.BAILLEUR_TABLE].map(readTable));
-    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], Structures: structures || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [], [L.BAILLEUR_TABLE]: grandsProgrammes || [] };
+    // Décisions d'instances (Suivi_Descisions_Instances, 14/12/2026) : le N° de décision d'UB Invest rattaché au projet ; table illisible = la colonne « N° décision » n'existe pas.
+    const [projets, lignes, programmes, structures, detail, journal, lots, seances, instanceTypes, grandsProgrammes, decisions] = await Promise.all(
+      ['Projets', 'Lignes_OPE', 'Programmes', 'Structures', L.DETAIL_TABLE, L.JOURNAL_TABLE, L.LOTS_TABLE, 'Suivi_Instance', 'Instances', L.BAILLEUR_TABLE, L.DECISION_TABLE].map(readTable));
+    state.tables = { Projets: projets || [], Lignes_OPE: lignes || [], Programmes: programmes || [], Structures: structures || [], [L.DETAIL_TABLE]: detail || [], Suivi_Instance: seances || [], Instances: instanceTypes || [], [L.BAILLEUR_TABLE]: grandsProgrammes || [], [L.DECISION_TABLE]: decisions || [] };
     state.detail = detail || [];
     state.journal = journal || [];
     state.lots = lots || [];
@@ -141,7 +142,7 @@
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
       withAmounts: true, withShare: !global.__SUIVI_NO_BUDGET_SHARE__ && !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
-      seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances
+      seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances, decisions: decisions || [], withDecisions: !!decisions
     });
     state.readAt = Date.now();
   }
@@ -691,6 +692,7 @@
     if (cell.v == null || cell.v === '') {
       if (col === 'inst' && cell.none) return ['sans instance'];
       if (col === 'inst' && cell.pending) return [instancePending(cell)];
+      if (col === 'dec' && cell.pending) return [decisionPending(cell)];
       return [EMPTY_VALUE];
     }
     return [String(shownValue(col, cell.v))];
@@ -1253,11 +1255,34 @@
     if (cell.pending === 'type') return `« ${m.name} » (${dateFr(m.date)}) : aucune instance de Grist ne porte ce nom. Clique pour choisir l'instance, la créer ou ne rien rattacher.${wait}`;
     return '';
   }
+  // N° de décision (14/12/2026) : la décision d'UB Invest de la ligne face à la table des décisions d'instances de Grist. Un n° non proposé (plusieurs n°, séance introuvable…) est dit en gris : c'est une information, jamais un souci de plus.
+  function decisionInfoOf(cell) { const hit = state.table && state.table.rows.find(item => item.cells.dec === cell); return hit && hit.dec ? hit.dec : null; }
+  function decisionPending(cell) {
+    const d = decisionInfoOf(cell);
+    if (!d) return '';
+    if (cell.pending === 'several') return `${d.numbers.length} n° possibles`;
+    if (cell.pending === 'ambiguous') return 'plusieurs lignes';
+    if (cell.pending === 'rows') return 'n° sur plusieurs décisions';
+    if (cell.pending === 'noseance') return `${shortLabel(d.shown || '', 14)} · sans séance`;
+    return '';
+  }
+  function decisionTitle(cell) {
+    const d = decisionInfoOf(cell);
+    if (!d) return '';
+    const known = `Décisions d'UB Invest de cette ligne : ${d.numbers.length ? d.numbers.join(', ') : '(aucune)'}.`;
+    if (cell.pending === 'several') return `${known} Plusieurs n° possibles : le widget n'en devine aucun, rien n'est écrit. Choisis la séance de la ligne (colonne « Instance ») pour retenir sa décision.`;
+    if (cell.pending === 'ambiguous') return `${known} Plusieurs lignes de même titre se partagent ces décisions : la décision de cette ligne n'est pas devinée, rien n'est écrit.`;
+    if (cell.pending === 'rows') return `${known} Ce n° est porté par plusieurs décisions de Grist : rien n'est deviné ni écrit.`;
+    if (cell.pending === 'noseance') return `${known} Cette décision n'est pas dans Grist et aucune séance ne peut la porter : une décision se range toujours sous une séance. Rattache d'abord l'instance (colonne « Instance »).`;
+    if (d.create) return `${known} Ce n° n'est pas encore dans la table des décisions d'instances : « Écrire » crée la décision sous la séance du même jour, une seule fois pour tous les projets qui la citent, puis relie le projet. Annulable avec l'envoi.`;
+    return '';
+  }
   function cellInner(cell) {
     if (cell.v == null || cell.v === '') {
       // Instance rattachée : ce que l'export dit quand la séance n'est pas (encore) dans Grist ; un clic sur la case ouvre le panneau qui la crée.
       if (cell.kind === 'inst' && cell.none) return `<span class="v ih-faint" title="${esc(instanceTitle(cell))}">sans instance</span>`;
       if (cell.kind === 'inst' && cell.pending) return `<span class="v ${cell.pending === 'partial' ? 'ih-faint' : 'ih-pend'}" title="${esc(instanceTitle(cell))}">${esc(instancePending(cell))}</span>`;
+      if (cell.kind === 'dec' && cell.pending) return `<span class="v ih-faint" title="${esc(decisionTitle(cell))}">${esc(decisionPending(cell))}</span>`;
       return '<span class="v ih-faint">—</span>';
     }
     let html = `<span class="v">${esc(shownValue(cell.kind, cell.v))}</span>${cell.typeTag ? ` <small class="ih-typetag" title="Type de la ligne dans Projets">${esc(cell.typeTag)}</small>` : ''}`;
@@ -1265,6 +1290,7 @@
     if (cell.state === 'conf') html += `<small class="alt">UB Invest : ${esc(shownValue(cell.kind, cell.alt))}</small>`;
     // Le statut d'un projet qui existe déjà n'est jamais proposé par l'import (seulement pour un projet créé) : une valeur ici est celle de Grist (30/11/2026).
     if (cell.kind === 'stat' && cell.state === 'same' && cell.g != null) html += '<small class="src">valeur de Grist, inchangée</small>';
+    if (cell.kind === 'dec' && (cell.state === 'fill' || cell.state === 'add') && decisionInfoOf(cell) && decisionInfoOf(cell).create) html += '<small class="src">décision à créer</small>';
     if (cell.state === 'bad') html += `<small class="err">${esc(cell.err)}</small>${cell.hint ? `<small class="hint">proche : ${esc(cell.kind === 's' ? structureShown(cell.hint) : cell.hint)}</small>` : ''}`;
     return html;
   }
@@ -1276,6 +1302,7 @@
   const startTitle = cell => (cell.v ? `Début (instance) : ${shownValue('start', cell.v)} · date de la séance d'instance rattachée (${cell.instance}).` : 'Début (instance) : aucune instance rattachée, donc pas de date de début.')
     + ' Pour la changer, change l\'instance. L\'import ne touche jamais à « Date_debut_Projet » (début opérationnel du projet).';
   const cellTitle = cell => (cell.kind === 'start' ? startTitle(cell) : cell.info ? endTitle(cell) : cell.kind === 'inst' && cell.pending ? instanceTitle(cell)
+    : cell.kind === 'dec' && (cell.pending || (decisionInfoOf(cell) && decisionInfoOf(cell).create)) ? decisionTitle(cell)
     : instanceAmbiguous(cell) ? 'Plusieurs décisions dans UB Invest et plusieurs lignes réattribuées / prolongées de même titre complet : l\'instance de cette ligne n\'est pas devinée (rien n\'est proposé). Clique pour choisir une séance à la main.'
     : cellTitleBase(cell));
   const cellTitleBase = cell => `Grist : ${cell.g == null ? '(vide)' : shownValue(cell.kind, cell.g)} · UB Invest : ${cell.e == null ? '(vide)' : shownValue(cell.kind, cell.e)}`
@@ -1290,7 +1317,7 @@
     ? `<button type="button" class="ih-bubble-btn${state.info === row.key ? ' is-on' : ''}" data-ih-info="${esc(row.key)}" aria-label="Description et commentaire UB Invest de ${esc(row.entry.name)}" aria-expanded="${state.info === row.key}" title="Description et commentaire d'UB Invest (clic)">ⓘ</button>` : '');
   function cellTd(row, kind) {
     const cell = row.cells[kind], editing = state.editing === cell.id, info = kind === 'name' && hasInfo(row);
-    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}${cell.info ? ' c-info' : ''}${kind === 'name' && row.target ? ' has-open' : ''}"${cell.info ? '' : ` data-ih-cell="${esc(cell.id)}" tabindex="0"`} title="${esc(cellTitle(cell))}">${cellInner(cell)}${kind === 'name' && global.ImportRattachementsUI ? global.ImportRattachementsUI.toggleHtml(row) : ''}${info ? infoBtnHtml(row) : ''}${kind === 'name' && row.target ? openProjectBtn(row.target) : ''}</td>`;
+    return `<td class="c c-${cell.state}${cell.toSettle ? ' c-open' : ''}${editing ? ' editing' : ''}${kind === 'name' ? ' s2' : ''}${info ? ' has-bubble' : ''}${cell.info ? ' c-info' : ''}${kind === 'name' && row.target ? ' has-open' : ''}"${cell.info || (kind === 'dec' && cell.state !== 'conf') ? '' : ` data-ih-cell="${esc(cell.id)}" tabindex="0"`} title="${esc(cellTitle(cell))}">${cellInner(cell)}${kind === 'name' && global.ImportRattachementsUI ? global.ImportRattachementsUI.toggleHtml(row) : ''}${info ? infoBtnHtml(row) : ''}${kind === 'name' && row.target ? openProjectBtn(row.target) : ''}</td>`;
   }
   // Le projet de Grist de la ligne : un petit bouton ↗ (il ne change pas la hauteur de la ligne) ouvre sa modale ; cliquer ailleurs dans la case ouvre toujours la fenêtre de choix.
   const openProjectBtn = project => `<button type="button" class="ih-open-btn" data-ih-open-project="${esc(project.id)}" aria-label="Ouvrir le projet ${esc(candidateName(project))} (${esc(programmeOf(project) || 'sans programme')})" title="${esc('Ouvrir le projet : ' + nameTip(project))}"></button>`;
@@ -1998,15 +2025,15 @@
   function tableHtml() {
     if (global.DuplicatesUI) global.DuplicatesUI.warm('import', dupRefresh);
     const visible = sortedRows(state.table.rows.filter(rowMatches));
-    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', L.NAME_LABEL)}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date d\'UB Invest. Sa date est le début du projet (colonne « Début (instance) »)."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes d'UB Invest">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
-    const withInst = activeColumns().some(([kind]) => kind === 'inst');
+    const head = `<th class="s1">${thInner('status', 'Statut')}</th><th class="s2">${thInner('name', L.NAME_LABEL)}</th>${activeColumns().slice(1).map(([kind, label]) => `<th${kind === 'inst' ? ' class="ih-th-inst" title="Instance rattachée : la séance de Grist qui correspond à l\'instance et à la date d\'UB Invest. Sa date est le début du projet (colonne « Début (instance) »)."' : kind === 'dec' ? ' class="ih-th-dec" title="N° de décision d\'UB Invest : la décision d\'instance de Grist (table « Suivi décisions instances ») à laquelle le projet est relié. Une décision absente de la table est créée sous la séance du même jour."' : DATE_WORDS[kind] ? ` title="${esc(DATE_WORDS[kind].help)}"` : ''}>${thInner(kind, label)}</th>`).join('')}<th class="ih-th-amt" title="Montant attribué total du projet : la somme des lignes d'UB Invest">${thInner('amount', 'Attribué')}</th><th${state.cols.size ? ` class="ih-th-lines" style="width:${LINES_WIDTH}px"` : ''}>${thInner('lines', 'Lignes OPE · structure')}</th>${extraColumns().map(([id, label, width, hint]) => `<th class="ih-th-x" style="width:${width}px" title="${esc(hint)}">${esc(label)}</th>`).join('')}`;
+    const withInst = activeColumns().some(([kind]) => kind === 'inst'), withDec = activeColumns().some(([kind]) => kind === 'dec');
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets d'UB Invest sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1124 : 996) + LINES_WIDTH + extraWidth}px"` : '';
-    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}${global.DuplicatesUI ? global.DuplicatesUI.recentHtml() : ''}`}`;
+    return `<div class="ih-grid" aria-live="polite"><table class="ih-t${withInst ? ' has-inst' : ''}${withDec ? ' has-dec' : ''}${extraWidth ? ' has-extra' : ''}"${tableStyle}><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>${state.embed ? '' : `${global.ImportRattachementsUI ? global.ImportRattachementsUI.orphansHtml() : ''}${global.ImportSensInverseUI ? global.ImportSensInverseUI.sectionHtml() : ''}${global.DuplicatesUI ? global.DuplicatesUI.recentHtml() : ''}`}`;
   }
 
   // Pied de page (maquette validée le 30/11/2026) : un seul chiffre (« N projets à régler », le détail des cellules en infobulle), « Prochaine » et
@@ -2122,7 +2149,7 @@
       + tile('montantsEcrits', c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile('bailleursEcrits', c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile('reversesEcrits', c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
       + tile('partsEcrites', c.partsEcrites, 'projet avec son budget « sans masse »', 'projets avec leur budget « sans masse »', false, 'La part de chaque projet dans ses OPE, année par année, d\'après UB Invest, posée « sans masse » dans la fiche projet (annulable avec le lot)')
       + tile('rattaches', c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile('typesQualifies', c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
-      + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
+      + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('decisionsCreees', c.decisionsCreees, 'décision d\'instance créée', 'décisions d\'instance créées', false, 'Le n° de décision d\'UB Invest n\'était pas dans la table des décisions d\'instances : il y est ajouté sous la séance du même jour (annulable avec le lot)') + tile('decisionsRattachees', c.decisionsRattachees, 'projet relié à sa décision', 'projets reliés à leur décision') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
       + tile('opesRetirees', c.opesRetirees, 'ligne OPE retirée d\'un autre projet', 'lignes OPE retirées d\'un autre projet', true, 'Déplacées : retirées du projet de Grist où elles étaient rangées (valeur d\'avant gardée, annulable avec le lot)')
       + tile('grandsCrees', c.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés', false, 'Financeur d\'UB Invest ajouté à la table Grands programmes pour noter le bailleur des lignes OPE (annulable avec le lot)')
       + tile('correspondances', c.correspondances, 'correspondance retenue', 'correspondances retenues', false, 'Le nom qu\'UB Invest donne à un programme, une structure, une instance ou un financeur est noté dans la colonne « Noms UB Invest » de Grist : reconnu aux imports suivants (annulable avec le lot)')
@@ -2689,6 +2716,7 @@
     if (e.grandsAjoutes && e.grandsAjoutes.length) add(`${plural(e.grandsAjoutes.length, 'grand programme ajouté', 'grands programmes ajoutés')} à la table Grands programmes : ${e.grandsAjoutes.map(v => `« ${v} »`).join(', ')} (bailleur noté sur les lignes OPE écrites).`);
     if (e.seancesCreees) add(`${plural(e.seancesCreees, 'séance créée', 'séances créées')} dans Suivi_Instance (sans numéro : à renseigner).`);
     if (e.instancesCreees) add(`${plural(e.instancesCreees, 'instance créée', 'instances créées')} dans Instances.`);
+    if (e.decisionsCreees) add(`${plural(e.decisionsCreees, 'décision créée', 'décisions créées')} dans Suivi_Descisions_Instances, sous la séance du même jour.`);
     if (e.colonnesTextes && e.colonnesTextes.length) add(`${plural(e.colonnesTextes.length, 'colonne créée', 'colonnes créées')} dans Projets pour la description et le commentaire UB Invest.`);
     if (e.colonnesParts && e.colonnesParts.length) add(`${plural(e.colonnesParts.length, 'colonne « Sans masse » créée', 'colonnes « Sans masse » créées')} dans Projets (${e.colonnesParts.slice(0, 4).join(', ')}${e.colonnesParts.length > 4 ? '…' : ''}).`);
     if (e.colonnesCorrespondances && e.colonnesCorrespondances.length) add(`Colonne « Noms UB Invest » créée dans ${e.colonnesCorrespondances.join(', ')} (les correspondances retenues par l'import).`);
@@ -3245,7 +3273,7 @@
     const badge = b.error ? (m ? 'Écriture interrompue' : 'Écriture impossible') : b.problems.length ? '⚠ Écrit, à vérifier' : '✓ Écrit';
     const tile = (n, one, many, always) => (n || always ? `<div class="ih-kpi${n ? '' : ' is-zero'}"><b>${n}</b> <span>${n > 1 ? many : one}</span></div>` : '');
     const kpis = m ? tile(m.projetsCrees, 'projet créé', 'projets créés', true) + tile(m.projetsCompletes, 'projet complété', 'projets complétés', true) + tile(m.opesCreees, 'ligne OPE créée', 'lignes OPE créées', true) + tile(m.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées', true)
-      + tile(m.bailleursEcrits, 'bailleur noté', 'bailleurs notés') + tile(m.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés') + tile(m.seancesCreees, 'séance créée', 'séances créées') + tile(m.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(m.reversesEcrits, 'reversé à noté', 'reversés à notés') : '';
+      + tile(m.bailleursEcrits, 'bailleur noté', 'bailleurs notés') + tile(m.grandsCrees, 'grand programme ajouté', 'grands programmes ajoutés') + tile(m.seancesCreees, 'séance créée', 'séances créées') + tile(m.decisionsCreees, 'décision créée', 'décisions créées') + tile(m.decisionsRattachees, 'décision reliée', 'décisions reliées') + tile(m.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile(m.reversesEcrits, 'reversé à noté', 'reversés à notés') : '';
     const check = (ok, html) => `<li class="${ok ? 'is-ok' : 'is-warn'}"><span class="ih-chk" aria-hidden="true">${ok ? '✓' : '⚠'}</span><span>${html}</span></li>`;
     const checks = [];
     if (b.written) checks.push(written.length ? check(false, `Relu depuis Grist : <b>${b.clean} sur ${b.written}</b> projets écrits sont « déjà à jour », <b>${plural(written.length, 'ne l\'est pas', 'ne le sont pas')}</b>.`)
@@ -3287,7 +3315,7 @@
   }
 
   // Ce que « Écrire » ferait, sans les objets de l'export : deux plans identiques écrivent exactement la même chose.
-  const planSignature = plan => { try { return JSON.stringify([plan.phase0 || [], plan.phase1, plan.phase2], (key, value) => (key === 'entry' ? undefined : value)); } catch (err) { return ''; } };
+  const planSignature = plan => { try { return JSON.stringify([plan.phase0 || [], plan.phase1, plan.phaseD || [], plan.phase2], (key, value) => (key === 'entry' ? undefined : value)); } catch (err) { return ''; } };
 
   // Journal des demandes d'« Écrire » (10/12/2026, Antoine : « il ne s'est rien passé, erreur silencieuse » depuis 3 jours) : chaque demande, son plan et ce que Grist a répondu, gardés dans la page (`window.__SUIVI_WRITE_LOG__`,
   // console) et RÉSUMÉS à côté du bouton, quoi qu'il arrive ensuite à la ligne de retour (relecture, redessin de l'écran qui accueille l'import).
@@ -3352,7 +3380,7 @@
       const aliasColumns = await ensureAliasColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesParts = shareColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.decisionsCreees = t.plan.counts.decisionsCreees || 0; result.decisionsRattachees = t.plan.counts.decisionsRattachees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesParts = shareColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };

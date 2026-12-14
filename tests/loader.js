@@ -240,6 +240,7 @@ async function main() {
   await loadScript('suite-import-relecture.js');
   await loadScript('suite-import-bailleur.js');
   await loadScript('suite-import-instance.js');
+  await loadScript('suite-import-decision-numero.js');
   await loadScript('suite-import-notes-dates.js');
   await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-couleurs.js');
