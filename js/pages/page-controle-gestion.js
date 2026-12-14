@@ -62,6 +62,10 @@
   const dupFirst = ids => { const D = DUP(); return D ? (ids || []).find(id => D.groupOfProject(id)) || 0 : 0; };
   const dupIdsOfNode = node => [node.project && node.project.id].concat((node.family || []).map(member => member.id), (node.candidates || []).map(item => item.id)).map(Number).filter(Boolean);
   const dupRecent = () => (DUP() ? DUP().recentHtml() : '');
+  // Prolongation ou réattribution sans projet parent (Antoine, 14/12/2026) : même principe, pastille « Sans parent » + une ligne de détail + boutons qui ÉCRIVENT (js/pages/parent-check-ui.js).
+  const PCUI = () => global.ParentCheckUI || null;
+  const pcFirst = ids => { const P = PCUI(); return P ? P.firstOf(ids) : 0; };
+  const pcFlag = ids => { const P = PCUI(), id = pcFirst(ids); return P && id ? P.flagHtml(id, 'cg-pill is-w') : ''; };
   function dupWarm() {
     const D = DUP();
     if (D) D.warm('cg', () => { const view = $(VIEW_ID); if (view && !view.classList.contains('hidden')) render(); });
@@ -145,6 +149,7 @@
     }
     if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
     if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
+    if (key === 'sans-parent') return PCUI() ? PCUI().noteHtml(pcFirst(unit.projects.map(project => project.id)), true) : ''; // le libellé du cas est déjà devant
     if (key === 'ae') {
       // Déclaré à 0 : soit UB Invest ne déclare rien, soit il déclare un montant (l'export) que la ligne OPE de Grist n'a pas reçu : ce n'est pas la même chose à corriger.
       const why = unit.attO > 0 ? '' : (unit.exportAtt > 0 ? ` · ${strong(unit.exportAtt)} déclarés par UB Invest, ${orange('non écrits sur la ligne OPE')}` : ' (rien n\'est déclaré à UB Invest pour cette OPE)');
@@ -159,7 +164,8 @@
     const projects = unit.projects.slice(0, 3).map(project => actBtn(unit.projects.length > 1 ? project.label : 'Fiche projet', `data-cg-project="${esc(project.id)}"`, `Ouvrir la fiche de ${project.label}, onglet Budget`));
     const lines = unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds)'));
     const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
-    const acts = ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp) })[key];
+    // Une prolongation sans parent se règle sur place : les boutons écrivent tout de suite (rattacher, créer le projet initial), aucun lien vers une fiche.
+    const acts = ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
     // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
@@ -206,7 +212,7 @@
     const open = state.open.has(unit.id), first = unit.projects[0], hasLine = unit.attO !== null;
     const name = first ? `<span class="cg-pn">${refBtn(first.label, `data-cg-project="${esc(first.id)}"`, `${first.label} : ouvrir la fiche du projet`)}</span>${unit.projects.length > 1 ? `<span class="cg-none cg-more">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none cg-pn">Aucun projet</span>';
     const code = unit.codes.length ? `<span class="cg-code">${unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ')}</span>` : '<span class="cg-none cg-code">sans OPE</span>';
-    const dupFlagHtml = DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '';
+    const dupFlagHtml = (DUP() ? DUP().flagHtml(dupFirst(unit.projects.map(project => project.id)), 'cg-pill is-w') : '') + pcFlag(unit.projects.map(project => project.id));
     // Un fils dit de qui il dépend (Antoine, 10/12/2026), cliquable comme tout projet affiché ; rangé sous son parent, il est en retrait (niveau 1, 2…).
     const mother = unit.mother ? `<span class="cg-att">rattaché à ${refBtn(unit.mother.label, `data-cg-project="${esc(unit.mother.id)}"`, `${unit.mother.label} : ouvrir la fiche du projet`)}</span>` : '';
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
@@ -427,6 +433,8 @@
     const badges = [];
     const dupId = dupFirst(dupIdsOfNode(node));
     if (dupId) badges.push(DUP().flagHtml(dupId, 'cg-pill is-w'));
+    const pcBadge = pcFlag(dupIdsOfNode(node));
+    if (pcBadge) badges.push(pcBadge);
     if (impOpen(node)) badges.push(`<button type="button" class="cg-todo" data-cg-simport="${esc(node.key)}" title="${esc(impTitle(node))}" aria-label="${esc(IMP_LABEL.todo)}">${ICON_TODO}</button>`);
     if (node.status === 'missing') badges.push('<span class="cg-pill is-b">Absent de Grist</span>');
     else if (node.status !== 'found') badges.push(`<span class="cg-pill is-w">${esc(node.statusLabel)}</span>`);
@@ -585,6 +593,8 @@
     node.extraOpes.forEach(item => why.push({ tone: 'warn', gap: 'extra', code: item.code, html: `<b>${codeRef(node, item.code)}</b> en trop : dans Grist (${esc(eur(item.att))}), pas dans UB Invest.` }));
     const dupId = dupFirst(dupIdsOfNode(node));
     if (dupId) why.push({ tone: 'warn', gap: 'doublon', html: DUP().noteHtml(dupId), fixHtml: `${DUP().mergeButtonHtml(dupId, 'cg-act')}${DUP().dismissButtonHtml(dupId, 'cg-link')}` });
+    const pcId = pcFirst(dupIdsOfNode(node));
+    if (pcId) why.push({ tone: 'warn', gap: 'parent', html: PCUI().noteHtml(pcId), fixHtml: PCUI().actionsHtml(pcId, 'cg-act') });
     const rows = pairFixes(why, node.fixes);
     const gaps = rows.length
       ? '<div class="cg-gaps" role="table" aria-label="Écarts et correctifs"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Correctif</span></div>'
@@ -746,7 +756,7 @@
   function sExtraHtml(model) {
     if (!model.extraProjects.length && !model.extraProgrammes.length) return '';
     const projects = model.extraProjects.length
-      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th title="Acronyme du projet (à défaut d'acronyme, son titre complet)">Acronyme (Grist)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${projectRef(item)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${item.lines.map(line => opeRef(line.code, line.ligneId)).join(', ')}${item.sharedLines.length ? ` <span class="cg-pill is-d" title="${esc(item.sharedLines.map(line => `${line.code} : portée par ${line.n} projets de Grist`).join(' · '))}. Le montant affiché est la part de ce projet, jamais le total de l'OPE.">Partagée ×${Math.max.apply(null, item.sharedLines.map(line => line.n))}</span>` : ''}</td><td class="is-r">${item.att === null ? '<span class="cg-none" title="Part de ce projet non saisie par ligne OPE : voir sa fiche">—</span>' : esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : UB Invest donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td>${DUP() && DUP().groupOfProject(item.id) ? `${DUP().mergeButtonHtml(item.id, 'cg-act')} ${DUP().dismissButtonHtml(item.id, 'cg-link')}` : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
+      ? `<div class="cg-tbl"><table class="cg-extra"><thead><tr><th>Programme</th><th title="Acronyme du projet (à défaut d'acronyme, son titre complet)">Acronyme (Grist)</th><th>N° OPE</th><th class="is-r">Attribué</th><th>Dans l'import</th><th></th></tr></thead><tbody>${model.extraProjects.map(item => `<tr><td>${esc(item.programme || '—')}</td><td><b>${projectRef(item)}</b>${item.type ? ` <span class="cg-none">${esc(item.type)}</span>` : ''}</td><td>${item.lines.map(line => opeRef(line.code, line.ligneId)).join(', ')}${item.sharedLines.length ? ` <span class="cg-pill is-d" title="${esc(item.sharedLines.map(line => `${line.code} : portée par ${line.n} projets de Grist`).join(' · '))}. Le montant affiché est la part de ce projet, jamais le total de l'OPE.">Partagée ×${Math.max.apply(null, item.sharedLines.map(line => line.n))}</span>` : ''}</td><td class="is-r">${item.att === null ? '<span class="cg-none" title="Part de ce projet non saisie par ligne OPE : voir sa fiche">—</span>' : esc(plain(item.att))}</td><td>${(DUP() ? DUP().flagHtml(item.id, 'cg-pill is-w') : '') + pcFlag([item.id]) + (item.gristPending ? `<span class="cg-pill is-b" title="Section « Dans Grist, à vérifier » de l'import : UB Invest donne ces OPE à d'autres projets">${plural(item.gristPending, 'ligne à vérifier', 'lignes à vérifier')}</span>` : '') || '<span class="cg-none">—</span>'}</td><td>${DUP() && DUP().groupOfProject(item.id) ? `${DUP().mergeButtonHtml(item.id, 'cg-act')} ${DUP().dismissButtonHtml(item.id, 'cg-link')}` : ''}${PCUI() && pcFirst([item.id]) ? PCUI().actionsHtml(item.id, 'cg-act') : ''}</td></tr>`).join('')}</tbody></table></div>` : '';
     const programmes = model.extraProgrammes.length ? `<p class="cg-note">Programmes de Grist sans projet dans UB Invest : ${model.extraProgrammes.map(item => `<b>${esc(item.label)}</b> (${plural(item.projects, 'projet', 'projets')})`).join(', ')}.</p>` : '';
     return `<section aria-labelledby="cg-h-extra"><h3 class="cg-h" id="cg-h-extra">Seulement dans Grist<span>(des projets avec une ligne OPE mais sans dossier dans UB Invest, des programmes sans projet dans UB Invest)</span></h3>${projects}${programmes}</section>`;
   }

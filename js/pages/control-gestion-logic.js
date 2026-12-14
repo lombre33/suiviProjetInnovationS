@@ -32,7 +32,7 @@
 
   // Les sept anomalies (la septième, « OPE sans engagement », ajoutée le 10/12/2026 sur demande d'Antoine). `key` : identifiant stable (filtre, tests) ; `tone` : bad = un maillon manque, warn = un écart de montant ; `glyph` : le signe de la pastille ; `family` : le groupe du panneau « Anomalies ».
   // Les mots sont ceux d'Antoine (08/12/2026) : « Projets ≠ OPE », « Hors suivi », « Positionné », « dépasse l'attribué » ne lui parlaient pas.
-  const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }];
+  const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }, { key: 'structure', label: 'Structure des projets' }];
   const CASES = [
     { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant déclaré à UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
     { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le « Montant total » d\'UB Invest, lu tel quel) n\'est pas celui qui a été déclaré.' },
@@ -40,7 +40,9 @@
     { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
     { key: 'ae', family: 'conso', label: 'AE > attribué', glyph: '>', tone: 'warn', help: 'L\'engagé (AE) dépasse le montant déclaré à UB Invest, y compris quand celui-ci est à 0.' },
     { key: 'cp', family: 'conso', label: 'CP > AE', glyph: '>', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' },
-    { key: 'ae0', family: 'conso', label: 'OPE sans engagement (AE = 0)', glyph: '0', tone: 'warn', help: 'Un montant est attribué à cette OPE, mais rien n\'est engagé (AE = 0), alors que le dernier import UB Invest a bien écrit ses montants (positionné, payé).' }
+    { key: 'ae0', family: 'conso', label: 'OPE sans engagement (AE = 0)', glyph: '0', tone: 'warn', help: 'Un montant est attribué à cette OPE, mais rien n\'est engagé (AE = 0), alors que le dernier import UB Invest a bien écrit ses montants (positionné, payé).' },
+    // Ajoutée le 14/12/2026 (Antoine : « un projet qui n\'a que deux prolongations, et pas de projet parent renseigné ni même créé : ça devrait être une anomalie »). Pas un écart de montant : il manque le lien « rattaché à ».
+    { key: 'sans-parent', family: 'structure', label: 'Sans projet parent', glyph: '✕', tone: 'warn', help: 'Une ligne de Type « Prolongation » ou « Réattribution » n\'a aucun projet parent : le projet initial dont elle prolonge le financement n\'est pas renseigné (ou n\'existe pas dans Grist). « Rattacher à… » ou « Créer le projet initial » l\'écrit tout de suite.' }
   ];
   const CASE_BY_KEY = new Map(CASES.map(item => [item.key, item]));
   // Écarts mis de côté : toujours calculés (`unit.aside`), jamais affichés.
@@ -72,6 +74,8 @@
     // Rien d'engagé alors qu'un montant est déclaré (Antoine, 10/12/2026) : seulement quand l'export a écrit des montants pour cette OPE (`hasConso` : un consommé, un payé ou un disponible > 0), jamais sur une ligne
     // jamais importée dont l'engagé vaut 0 faute de donnée ; et seulement avec la colonne de l'engagé (`withAE`), sinon tout serait à 0.
     if (hasLine && ctx.withAE && unit.hasConso && unit.attO > TOLERANCE && unit.ae <= TOLERANCE) found.push('ae0');
+    // Une prolongation ou une réattribution de l'unité sans projet parent (lecture de la règle commune, js/pages/parent-check-logic.js).
+    if (ctx.orphanIds && ctx.orphanIds.size && unit.projects.some(project => ctx.orphanIds.has(project.id))) found.push('sans-parent');
     return found;
   }
   // Ce qu'Antoine a mis de côté : les années qui ne font pas le total, le consommé qui diffère du détail des dépenses. `ctx` : { withAE, hasDetailTable }.
@@ -185,7 +189,7 @@
 
     // 3. Chiffres de chaque unité.
     const detail = detailByKey(depenses), hasDetailTable = (depenses || []).length > 0;
-    const ctx = { withAE, hasDetailTable };
+    const ctx = { withAE, hasDetailTable, orphanIds: global.ParentCheck ? global.ParentCheck.orphanIds(dataset.projects.map(project => project.row).filter(Boolean)) : new Set() };
     units.forEach(unit => {
       const lines = unit.keys.map(key => infoByKey.get(key));
       const hasLine = lines.length > 0;

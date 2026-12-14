@@ -62,6 +62,18 @@ se range en A (jamais remplie, rien ne la cite), B (remplie, rien ne la cite : d
 (jamais remplie mais citée). Un compte qui n'est pas propriétaire ne lit pas les règles d'accès : le rapport le dit. Une mention dans un commentaire de formule
 compte comme une citation (le sens d'erreur sûr : on garde ce qu'on ne sait pas écarter). Le widget ne supprime jamais rien.
 
+## Prolongation ou réattribution sans projet parent (14/12/2026)
+
+Antoine (14/12) : « un projet qui n'a que deux prolongations, et pas de projet parent renseigné ni même créé : ça devrait être une anomalie. » Règle (`js/pages/parent-check-logic.js`, `ParentCheck`) : une ligne de Projets de
+Type **Prolongation** ou **Réattribution** dont `Projet_Parent_le_cas_echeant_` est vide, pointe sur elle-même ou sur une ligne disparue est sans parent. Une ligne « Ingénierie renouvellement » n'en fait PAS partie (les postes
+d'ingénierie sont saisis seuls). Les lignes de même nom sans parent forment un groupe, réglé d'un geste. Comme un doublon, c'est une anomalie **posée sur la ligne** (jamais un écran à part, `js/pages/parent-check-ui.js`) :
+pastille orange « Sans parent » + phrase du détail + boutons qui **écrivent tout de suite**, sans fenêtre : **Rattacher à X** (la ligne initiale de même nom existe), **Rattacher à…** (liste de recherche, ceux de même nom d'abord,
+jamais une descendante : pas de boucle), **Créer le projet initial** (aucune ligne initiale : une ligne `Type_projet = Projet` avec le titre complet, l'acronyme et le programme des prolongations, puis chaque ligne la désigne).
+Où : vue **Montants** (huitième anomalie « Prolongation sans parent », famille « Structure des projets », comptée et filtrable dans « Anomalies »), vue **Structure** (pastille, ligne de détail, tableau « Seulement dans Grist »)
+et **Import** (une ligne sous le dossier dont le projet de Grist, ou l'une des candidates d'un rapprochement à trancher, est sans parent ; pastille sur les lignes de « Dans Grist » et de « Sans dossier »). Tout passe par
+`ImportHistoriquePage.fixParentNow` : une écriture de Projets par ligne, la valeur d'avant au journal, un lot annulable dans l'import ; le Type n'est jamais changé. Si la colonne ne s'écrit pas (formule, absente), l'avis dit la raison
+exacte et propose « Ouvrir la fiche » (seul cas). Tests : `tests/suite-projet-parent.js` (règle balayée sur tous les Types × états du parent, bout en bout de chaque bouton, échecs, lignes des deux pages).
+
 ## Structure de Projets et doublons (07/12/2026)
 
 Pas d'outil à part, pas d'onglet « Doublons » (décision d'Antoine, 07/12, répétée à 13:43) : un doublon est une **anomalie posée sur la ligne** qui porte le projet, avec

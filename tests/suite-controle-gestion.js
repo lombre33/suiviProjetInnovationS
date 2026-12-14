@@ -52,7 +52,7 @@
   const unitOf = (result, code) => result.units.find(unit => unit.codes.includes(code));
   const casesOf = (result, code) => unitOf(result, code).cases.slice().sort();
 
-  describe('Contrôle de gestion — les sept anomalies, par N° OPE', function () {
+  describe('Contrôle de gestion — les huit anomalies, par N° OPE', function () {
     it('chaque anomalie se déclenche sur la bonne OPE et seulement sur elle (ligne sans projet et projet sans ligne comprises)', function () {
       const result = run();
       assertEqual(result.available, true);
@@ -68,12 +68,12 @@
       assertDeepEqual(noLine.cases, ['sans-ope']);
       assertEqual(noLine.attO, null, 'pas de montant UB Invest à comparer');
       assertEqual(noLine.attP, 60000);
-      assertDeepEqual(result.counts, { budget: 2, install: 1, 'sans-ope': 1, 'sans-projet': 1, ae: 1, cp: 1, ae0: 0 });
+      assertDeepEqual(result.counts, { budget: 2, install: 1, 'sans-ope': 1, 'sans-projet': 1, ae: 1, cp: 1, ae0: 0, 'sans-parent': 0 });
     });
 
-    it('la liste est celle d\'Antoine, dans ses mots : sept anomalies en deux familles, aucun des mots qu\'il ne comprenait pas', function () {
-      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)']);
-      assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso']);
+    it('la liste est celle d\'Antoine, dans ses mots : huit anomalies en trois familles (la huitième, « Sans projet parent » (prolongation, réattribution), du 14/12), aucun des mots qu\'il ne comprenait pas', function () {
+      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)', 'Sans projet parent']);
+      assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso', 'structure']);
       G().CASES.forEach(def => {
         assertTrue(G().FAMILIES.some(family => family.key === def.family), def.key + ' a une famille');
         assertTrue(!!def.glyph && !!def.help, def.key + ' a son signe et son aide');
@@ -484,7 +484,7 @@
       unloadPage();
     });
 
-    it('un bouton « Anomalies » dans la barre (pas une ligne de plus) dit combien de lignes sont à vérifier ; son panneau range les sept anomalies en deux familles, avec leur nombre', async function () {
+    it('un bouton « Anomalies » dans la barre (pas une ligne de plus) dit combien de lignes sont à vérifier ; son panneau range les huit anomalies en trois familles, avec leur nombre', async function () {
       await loadPage();
       const btn = anomalyBtn(), top = byId('cg-top');
       assertTrue(!!btn && top.contains(btn) && top.querySelector('.filter-search'), 'dans la barre, avec la recherche');
@@ -493,9 +493,9 @@
       click(btn);
       assertEqual(anomalyBtn().getAttribute('aria-expanded'), 'true', 'le bouton est redessiné : on relit le nouveau');
       const pop = byId('cg-apop');
-      assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation']);
+      assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation', 'Structure des projets']);
       const lines = Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => `${norm(el.querySelector('.cg-al').textContent)}=${norm(el.querySelector('.cg-an').textContent)}`);
-      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
+      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0', 'Sans projet parent=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
       assertEqual(option('cp').classList.contains('is-zero'), true, 'une anomalie à 0 est estompée');
       assertTrue(Array.from(pop.querySelectorAll('[role="checkbox"]')).every(el => el.getAttribute('aria-checked') === 'false'));
       assertIncludes(norm(pop.querySelector('.cg-apf').textContent), 'Voir 7 OPE');

@@ -97,6 +97,7 @@ async function main() {
   await loadScript('../js/pages/ope-control-logic.js');
   await loadScript('../js/pages/control-gestion-logic.js');
   await loadScript('../js/pages/duplicates-logic.js');
+  await loadScript('../js/pages/parent-check-logic.js');
   await loadScript('../js/pages/dashboard-bi.js');
   await loadScript('../js/pages/page-dashboard.js');
   await loadScript('../js/pages/import-rattachements-logic.js');
@@ -107,6 +108,7 @@ async function main() {
   await loadScript('../js/pages/anomalies-panel.js');
   await loadScript('../js/pages/page-controle-gestion.js');
   await loadScript('../js/pages/duplicates-ui.js');
+  await loadScript('../js/pages/parent-check-ui.js');
   await loadScript('../js/pages/ope-types-logic.js');
   await loadScript('../js/pages/page-ope.js');
   await loadScript('../js/pages/finance-notes-logic.js');
@@ -301,6 +303,7 @@ async function main() {
   await loadScript('suite-nom-projet.js');
   await loadScript('suite-da-vert-valide.js');
   await loadScript('suite-zero-impasse.js');
+  await loadScript('suite-projet-parent.js');
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-traces-debug.js');

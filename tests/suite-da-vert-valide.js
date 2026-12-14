@@ -9,7 +9,7 @@
   'use strict';
 
   const FILES = ['css/dashboard.css', 'css/controle-gestion.css', 'css/import-historique.css', 'css/import-recap.css', 'css/import-correspondances.css', 'css/import-rattachements.css',
-    'css/import-sens-inverse.css', 'css/ope.css', 'css/duplicates.css', 'css/finance-notes.css'];
+    'css/import-sens-inverse.css', 'css/ope.css', 'css/duplicates.css', 'css/parent-check.css', 'css/finance-notes.css'];
   const VALIDATED = /\.(is-ok|is-full|is-ready|db-saved)\b/;
 
   function hueSaturation(hex) {
