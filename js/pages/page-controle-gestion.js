@@ -94,16 +94,16 @@
     'no-shipment': { short: 'aucun envoi d\'UB Invest dans Grist', fix: 'lancer synchroniser.bat' },
     'no-column': { short: 'la colonne « Installe » n\'existe pas encore dans Grist', fix: 'ouvrir une fois la page Import UB Invest (elle crée la colonne), lancer synchroniser.bat, puis Ctrl+F5 ici' },
     'not-sent': { short: 'le dernier envoi ne contient pas encore le « Montant total »', fix: 'git pull du script, lancer synchroniser.bat, puis Ctrl+F5 ici' },
-    'absent': { short: 'pas dans le dernier envoi d\'UB Invest', fix: 'vérifier son numéro dans UB Invest, puis relancer synchroniser.bat' },
-    'empty': { short: 'case laissée vide par le script', fix: 'voir la console de synchroniser.bat : elle cite son numéro et la raison (pas de ligne comptable, pas de « Montant total » dans l\'API, ou totaux différents d\'un exercice à l\'autre)' },
-    'divergent': { short: 'totaux différents d\'un exercice à l\'autre', fix: 'aucun n\'est choisi : le widget ne tranche pas' }
+    'absent': { short: 'pas dans le dernier envoi d\'UB Invest', fix: 'vérifier son numéro dans UB Invest' },
+    'empty': { short: 'case laissée vide par le script', fix: 'voir la console de synchroniser.bat, elle cite son numéro et la raison', more: 'Raisons possibles : pas de ligne comptable, pas de « Montant total » dans l\'API, ou totaux différents d\'un exercice à l\'autre.' },
+    'divergent': { short: 'totaux différents d\'un exercice à l\'autre', fix: 'aucun n\'est choisi, le widget ne tranche pas' }
   };
   const REASON_ORDER = ['no-shipment', 'no-column', 'not-sent', 'absent', 'empty', 'divergent'];
   const reasonOf = key => INST_REASON[key] || INST_REASON.empty;
   // Le survol d'une OPE dont l'installé n'est pas reçu : la cause, le geste, et la promesse de ne rien recalculer.
   const instWhyText = unit => (unit.instWhy === 'divergent'
     ? `UB Invest donne des « Montants totaux » différents d'un exercice à l'autre pour cette OPE${unit.instValues ? ` (${unit.instValues.map(eur).join(' · ')})` : ''} : aucun n'est choisi, le widget ne tranche pas.`
-    : `Le « Montant total » d'UB Invest de cette OPE n'est pas reçu. Cause : ${reasonOf(unit.instWhy).short}. À faire : ${reasonOf(unit.instWhy).fix}. Le widget ne le recalcule jamais.`);
+    : `Le « Montant total » d'UB Invest de cette OPE n'est pas reçu. Cause : ${reasonOf(unit.instWhy).short}. À faire : ${reasonOf(unit.instWhy).fix}. ${reasonOf(unit.instWhy).more ? `${reasonOf(unit.instWhy).more} ` : ''}Le widget ne le recalcule jamais.`);
   // Les causes d'un ensemble d'OPE, avec leur nombre : « 18 OPE : … ; 3 OPE : … ».
   const reasonsList = (counts, withFix) => REASON_ORDER.filter(key => counts && counts[key]).map(key => `${counts[key]} OPE : ${reasonOf(key).short}${withFix ? `. À faire : ${reasonOf(key).fix}` : ''}`);
   // Engagé et payé d'une OPE dont rien n'a été reçu (installé pas reçu, ni consommé ni payé ni disponible) : « pas reçu », jamais un 0 (recette R5, 14/12/2026).
@@ -149,9 +149,11 @@
       ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), écart sur les ${t.instN} OPE dont l'installé est reçu : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés${t.instUnread ? `. ${split}` : ''}`)
       : (t.instUnread ? DASH : glyph('ok', 'Identiques : tout le déclaré est installé')));
     const unread = t.instUnread ? `<span class="cg-unr" title="${esc(unreadWhy)}">${t.instUnread} pas reçu${t.instUnread > 1 ? 's' : ''}</span>` : '';
+    // L'engagé d'un total compte TOUTES les OPE ; l'installé affiché seulement celles où il est reçu : sous l'engagé, la part des OPE sans installé affiché, pour qu'« engagé > installé » ne se lise pas comme une anomalie.
+    const aeNoInst = t.aeNoInst > C.TOLERANCE ? `<span class="cg-unr" title="${esc(`Sur l'engagé total de ${eur(t.ae)}, ${eur(t.aeNoInst)} viennent de ${t.aeNoInstN} OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : cet engagé ne se compare pas à l'installé affiché.`)}">dont <span class="cg-amt">${esc(plain(t.aeNoInst))}</span> <br>sans installé</span>` : '';
     const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}${unread}</td>`
-      + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
+      + `<td class="is-r">${cell(t.ae)}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
 
   // --- Détail d'une ligne : « Écart | Où corriger », le détail par année seulement en creusant ---

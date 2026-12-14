@@ -93,10 +93,12 @@
   function totalsOf(units) {
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
     const unread = units.filter(unit => unit.attO > 0 && unit.inst === null);
+    // Les OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : leur engagé est dans le total « Engagé » mais pas dans l'installé : sans cette précision, « engagé > installé » se lirait comme une anomalie (recette R5, 14/12).
+    const noInst = units.filter(unit => unit.attO !== null && unit.inst === null);
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
     return {
       units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
-      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy,
+      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };
   }

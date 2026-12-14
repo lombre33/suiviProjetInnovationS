@@ -165,7 +165,7 @@
       const groups = G().groupByProgramme(result.units);
       assertDeepEqual(groups.map(group => group.name), ['P1', 'Sans programme', 'Sans projet'], 'alphabétique, puis « Sans programme », puis les OPE sans projet');
       assertEqual(groups.reduce((n, group) => n + group.units.length, 0), result.units.length, 'chaque OPE dans un seul programme');
-      ['attP', 'attO', 'inst', 'instBase', 'instN', 'instUnread', 'attUnread', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
+      ['attP', 'attO', 'inst', 'instBase', 'instN', 'instUnread', 'attUnread', 'aeNoInst', 'aeNoInstN', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
       assertEqual(groups[0].flagged, groups[0].units.filter(unit => unit.cases.length).length, 'le nombre « à vérifier » compte les lignes avec au moins une anomalie');
       assertEqual(groups[2].units[0].codes[0], 'OPE-E');
       assertDeepEqual(G().groupByProgramme([]), []);
@@ -629,6 +629,13 @@
       assertEqual(cell('OPE-CONSO', 6), '40 000', 'mais le consommé est arrivé : jamais caché'); assertEqual(cell('OPE-CONSO', 8), '10 000');
       assertEqual(cell('OPE-ZERO', 6), '0', 'installé lu à 0 : l\'engagé à 0 est une valeur'); assertEqual(cell('OPE-ZERO', 8), '0');
       assertEqual(cell('OPE-REF', 6), '40 000'); assertEqual(cell('OPE-REF', 8), '30 000');
+      // Recette R5 (fil expert, 14/12) : l'engagé du total compte toutes les OPE, l'installé seulement celles où il est reçu : « engagé > installé » ne doit pas se lire comme une anomalie, le total dit la part
+      // de l'engagé qui vient d'OPE sans installé affiché (ici OPE-CONSO : 31 200 sur 2 OPE dont l'installé n'est pas reçu) ; rien quand tout est reçu.
+      const totalRow = byId('cg-tbl').querySelector('tr.cg-tot'), aeNote = cellsOf(totalRow)[6].querySelector('.cg-unr');
+      assertTrue(!!aeNote, 'garde-fou : une note sous l\'engagé du total');
+      assertEqual(norm(aeNote.textContent), 'dont 40 000 sans installé');
+      assertIncludes(norm(aeNote.title), '40 000 € viennent de 2 OPE dont l\'installé n\'est pas affiché');
+      assertEqual(signed(cellsOf(totalRow)[6]), 40000 + 40000, 'le montant du total est l\'engagé de toutes les OPE (OPE-REF 40 000 + OPE-CONSO 40 000), la note n\'en fait pas partie');
       // Une cellule « pas reçu » ne porte ni ✓ ni pastille d'écart entre l'engagé et le payé, ni taux.
       const none = cellsOf(rowOfCode('OPE-RIEN'));
       assertTrue(!none[7].querySelector('.cg-gl') && !none[7].querySelector('.cg-df'), 'engagé → payé : un tiret, jamais un ✓ ni un écart');
@@ -657,6 +664,11 @@
         const cells = shown.map(item => item.span);
         assertTrue(cells.length >= one.min, one.label + ' : des OPE affichent « pas reçu » ou « divergent » (' + shown.map(item => item.code).join(', ') + ')');
         cells.forEach(span => assertTrue(/À faire : .{12,}|ne tranche pas/.test(span.title) && /(n'est pas reçu\. Cause : |différents d'un exercice)/.test(span.title), `${one.label} : jamais un « pas reçu » nu, la cause et le geste au survol : ${span.title}`));
+        if (one.label.startsWith('causes mêlées')) {
+          const emptyCell = shown.find(item => item.code === 'OPE-B').span;
+          assertIncludes(emptyCell.title, 'pas de ligne comptable', 'la case vide dit les raisons possibles au survol de l\'OPE (pas dans la ligne, qui reste courte)');
+          assertFalse(/pas de ligne comptable/.test(line), 'la ligne au-dessus du tableau reste courte : les raisons possibles sont au survol');
+        }
         // La ligne compte les OPE par cause : leur somme est le nombre de « pas reçus » du total.
         const counted = Array.from(line.matchAll(/(\d+) OPE : /g)).reduce((sum, found) => sum + Number(found[1]), 0);
         const totalUnread = Number((norm(cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[5].querySelector('.cg-unr').textContent).match(/^\d+/) || [0])[0]);
@@ -666,6 +678,9 @@
       }
       await loadPage({ Lignes_OPE: lignes, Import_Financements: base });
       assertEqual(norm(byId('cg-instwhy').textContent), '', 'tout est reçu : aucune ligne');
+      // Tout est reçu : la seule note sous l'engagé est celle d'OPE-F (déclarée à 0, avec 35 000 engagés : son installé n'est pas comparé), jamais une note pour des OPE « pas reçues ».
+      const aeNoteAll = cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[6].querySelector('.cg-unr');
+      assertEqual(aeNoteAll ? norm(aeNoteAll.textContent) : null, 'dont 35 000 sans installé', 'tout est reçu : seule OPE-F (déclarée à 0) est sans installé affiché');
       unloadPage();
     });
 
@@ -995,7 +1010,8 @@
         const box = byId('cg-tbl');
         assertTrue(box.scrollWidth <= box.clientWidth + 1, 'pas de défilement latéral : ' + box.scrollWidth + ' pour ' + box.clientWidth);
         const rows = Array.from(box.querySelectorAll('tr.cg-main, tr.cg-prog, tr.cg-tot'));
-        rows.forEach(row => assertTrue(row.getBoundingClientRect().height <= 56, 'une seule ligne par OPE (' + Math.round(row.getBoundingClientRect().height) + ' px) : ' + norm(row.textContent).slice(0, 40)));
+        // Une OPE tient sur une ligne ; un programme ou le total peut porter jusqu'à deux petites lignes de notes (« N pas reçus » sous l'installé, « dont X sans installé » sous l'engagé).
+        rows.forEach(row => assertTrue(row.getBoundingClientRect().height <= (row.classList.contains('cg-main') ? 56 : 66), 'une seule ligne par OPE (' + Math.round(row.getBoundingClientRect().height) + ' px) : ' + norm(row.textContent).slice(0, 40)));
         Array.from(box.querySelectorAll('.cg-pn .cg-ref')).forEach(ref => assertTrue(ref.scrollWidth <= ref.clientWidth + 1, 'nom du projet coupé : ' + ref.textContent));
         Array.from(box.querySelectorAll('td.is-r, td.cg-lk, td.cg-rate')).forEach(td => assertTrue(td.scrollWidth <= td.clientWidth + 1, 'montant coupé : ' + norm(td.textContent) + ' (' + td.className + ', ' + td.scrollWidth + ' pour ' + td.clientWidth + ')'));
         const bar = byId('cg-root').querySelector('.cg-top');
