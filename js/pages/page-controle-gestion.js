@@ -122,9 +122,12 @@
     const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
     // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
     // Les OPE dont l'installé n'est pas lu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N non lues », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
-    const unreadWhy = `L'installé de ${t.instUnread} OPE (${eur(t.attUnread)} déclarés) n'est pas lu : le widget ne le recalcule jamais. Elles ne comptent ni dans l'installé affiché ni dans l'écart.`;
+    // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE lues + déclaré des OPE non lues.
+    const nOpe = (n, word) => `${n} OPE ${word}${n > 1 ? 's' : ''}`;
+    const split = `Déclaré ${eur(t.attO)} = ${eur(t.instBase)} sur ${nOpe(t.instN, 'lue')} + ${eur(t.attUnread)} sur ${nOpe(t.instUnread, 'non lue')}`;
+    const unreadWhy = `${split}. L'installé de ${t.instUnread > 1 ? 'ces OPE' : 'cette OPE'} n'est pas lu : le widget ne le recalcule jamais ; ${t.instUnread > 1 ? 'elles ne comptent' : 'elle ne compte'} ni dans l'installé affiché ni dans l'écart.`;
     const install = t.instN === 0 ? DASH : (!same(t.inst, t.instBase)
-      ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés, sur les ${t.instN} OPE où l'installé est lu`)
+      ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), écart sur ${nOpe(t.instN, 'lue')} : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés${t.instUnread ? `. ${split}` : ''}`)
       : (t.instUnread ? DASH : glyph('ok', 'Identiques : tout le déclaré est installé')));
     const unread = t.instUnread ? `<span class="cg-unr" title="${esc(unreadWhy)}">${t.instUnread} non lue${t.instUnread > 1 ? 's' : ''}</span>` : '';
     const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
