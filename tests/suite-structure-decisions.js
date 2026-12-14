@@ -96,6 +96,44 @@
       assertEqual(check.level, 'na'); assertIncludes(check.note, 'aucun numéro');
     });
 
+    // Le vrai document d'Antoine (14/12/2026) : une ligne par décision d'instance, et UNE cellule « Decisions_associes » qui liste plusieurs numéros d'UB Invest.
+    const LISTED = () => ({
+      id: [20, 21, 22],
+      Edition_de_l_instance: [5, 6, 7],
+      Decisions_associes: ['20240601_1, 20250115_1\n20260119_1', '20250115_1 ; D-2025-07', ''],
+      ProgrammeUB_Invest: ['FARE', 'FARE', 'SPARK'],
+      Personne: ['Camille Fictive', 'Dominique Fictif', 'Alex Fictif']
+    });
+
+    it('une cellule qui LISTE plusieurs numéros : chacun est compté (séparés par espace, virgule, point-virgule ou retour à la ligne), un numéro cité par deux décisions est dit', function () {
+      const result = run({ table: LISTED(), ub: ['20240601_1', '20250115_1', '20260119_1', 'D-2025-07', 'X-404'] });
+      const check = item(result, 'dec-ub');
+      assertEqual(check.of, 5); assertEqual(check.count, 1, 'un seul numéro manque');
+      assertIncludes(check.note, '« Decisions_associes » : 4 sur 5'); assertIncludes(check.note, '1 numéro cité par plusieurs décisions');
+      assertDeepEqual(check.examples.map(example => example.label), ['X-404']);
+      const rows = item(result, 'dec-rows-ub');
+      assertIncludes(rows.note, '2 sur 3 portent au moins un numéro d\'UB Invest');
+    });
+
+    it('avant la correction du 14/12, une cellule-liste donnait « 0 sur N » : le même numéro seul dans sa cellule ou noyé dans une liste est retrouvé pareil', function () {
+      const alone = item(run({ table: { id: [1], Decisions_associes: ['20240601_1'] }, ub: ['20240601_1'] }), 'dec-ub');
+      const listed = item(run({ table: { id: [1], Decisions_associes: ['A-1 20240601_1 B-2'] }, ub: ['20240601_1'] }), 'dec-ub');
+      assertEqual(alone.count, 0); assertEqual(listed.count, 0);
+    });
+
+    it('les projets reliés : vers combien de décisions distinctes, et le plus gros partage (une décision peut porter plusieurs projets)', function () {
+      const linked = item(run({ table: LISTED(), ub: [] }), 'dec-linked');
+      assertEqual(linked.count, 2); assertIncludes(linked.note, 'vers 1 décision distincte'); assertIncludes(linked.note, 'au plus 2 projets sur la même');
+    });
+
+    it('la forme des cellules : « Decisions_associes » et « ProgrammeUB_Invest » sont montrées (début seulement), jamais la colonne de personnes', function () {
+      const long = LISTED(); long.Decisions_associes[0] = Array.from({ length: 40 }, (_, i) => `2024${String(i + 10).padStart(2, '0')}01_1`).join(', ');
+      const text = reportOf(run({ table: long, ub: ['20240601_1'] }));
+      assertIncludes(text, 'Forme des valeurs de « Decisions_associes »'); assertIncludes(text, 'Forme des valeurs de « ProgrammeUB_Invest »'); assertIncludes(text, 'SPARK');
+      assertFalse(/202450/.test(text), 'la cellule est coupée : le début seulement');
+      ['Camille', 'Dominique', 'Alex'].forEach(word => assertFalse(text.includes(word), word));
+    });
+
     it('de bout en bout : measure() lit la table et le DERNIER envoi seulement, et n\'écrit rien dans Grist', async function () {
       window.__mockSetTable('Projets', PROJETS());
       window.__mockSetTable('Suivi_Descisions_Instances', DECISIONS());
