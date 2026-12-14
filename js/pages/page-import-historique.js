@@ -1975,8 +1975,11 @@
     return `<td class="ih-amt${a ? '' : ' ih-faint'}" title="${esc(a ? `Montant attribué total : ${euros(a)} (somme des lignes d'UB Invest)` : 'Aucun montant attribué dans UB Invest pour ce projet')}">${a ? esc(euros(a)) : '—'}</td>`;
   }
   function rowHtml(row) {
-    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${global.ImportRattachementsUI ? global.ImportRattachementsUI.rowsHtml(row, activeColumns().length + 2 + state.cols.size) : ''}${state.showKids ? childRowsHtml(row) : ''}`;
+    return `<tr class="ih-tr is-${row.state}${row.later ? ' is-later' : ''}" data-ih-entry="${esc(row.key)}">${statusTd(row)}${activeColumns().map(([kind]) => cellTd(row, kind)).join('')}${amountTd(row)}${linesTd(row)}${extraColumns().map(([id]) => xcTd(row, id)).join('')}</tr>${global.ImportRattachementsUI ? global.ImportRattachementsUI.rowsHtml(row, activeColumns().length + 2 + state.cols.size) : ''}${parentRowHtml(row)}${state.showKids ? childRowsHtml(row) : ''}`;
   }
+  // Prolongation ou réattribution sans projet parent (14/12/2026) : le projet de Grist du dossier n'a pas de parent ; la phrase et les boutons qui écrivent sont sous la ligne (jamais dans la ligne prêtée au contrôle de
+  // gestion, qui porte déjà les siens dans le détail du dossier).
+  const parentRowHtml = row => (global.ParentCheckUI && !state.embed ? global.ParentCheckUI.rowHtml(row, activeColumns().length + 2 + state.cols.size) : '');
 
   // Tableau vide (04/12/2026, Antoine, puce « Rattachements (12) » + financeur InnovationS : « Masqués par : financeur InnovationS » alors que les 12 étaient les lignes « Sans dossier », en bas) : on ne
   // met les filtres d'affichage en cause que s'ils cachent vraiment des projets de la puce ; sinon on dit ce qui est vrai (puce vide, ou lignes « Sans dossier » juste en dessous).
@@ -2938,6 +2941,37 @@
     await load();
     notifyChanged();
     return { ok: true, message, lot: result.lot, written: plan.actionCount };
+  }
+
+  // « Prolongation sans projet parent » (Antoine, 14/12/2026 : « j'ai un projet qui n'a que deux prolongations, et pas de projet parent renseigné ni même créé ») : TOUT DE SUITE, sans fenêtre, comme les autres
+  // correctifs du contrôle. `spec` : { ids, parentId } rattache les lignes à un projet qui existe ; { ids, create: true } crée d'abord le projet initial (titre complet, acronyme et programme des prolongations) puis le
+  // leur donne pour parent. Une écriture de Projets par ligne, la valeur d'avant gardée au journal : un lot annulable (« Annuler ce lot » dans les lots écrits). Rien d'autre n'est touché : le Type n'est jamais
+  // changé. Rend { ok, message, lot, written } ou { ok: false, message, cannotWrite? } avec la raison exacte (`cannotWrite` : colonne en formule ou absente, seul cas où la fiche s'ouvre).
+  async function fixParentNow(spec) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!state.ctx || !global.ParentCheck) return { ok: false, message: 'Les projets de Grist ne sont pas lus : réessaie dans un instant.' };
+    const built = global.ParentCheck.plan(state.tables.Projets || [], spec || {}, (table, fields) => L.writable(state.ctx, table, fields));
+    if (built.nothing) return { ok: true, message: built.error, written: 0 };
+    if (built.error) return { ok: false, message: built.error, cannotWrite: !!built.cannotWrite };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureJournal();
+      result = await L.execute({ phase0: [], phase1: built.phase1, phase2: built.phase2 }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'rattachement au projet parent', table: 'Projets' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'rattachement au projet parent', table: 'Projets' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Rattachement impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Projets');
+    const lines = plural(built.count, 'ligne', 'lignes');
+    const message = built.created
+      ? `✓ Projet initial « ${built.parentName} » créé et ${lines} rattachée${built.count > 1 ? 's' : ''} (lot ${result.lot}, annulable dans l'import). Il reste à compléter dans sa fiche : porteur, budget…`
+      : `✓ « ${built.label} » : ${lines} rattachée${built.count > 1 ? 's' : ''} à « ${built.parentName} » (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot, written: built.count };
   }
 
   function stripHtml() {
@@ -4358,5 +4392,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, fixParentNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

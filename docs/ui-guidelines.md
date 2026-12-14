@@ -248,6 +248,7 @@ Capture d'Antoine sur un PC portable (widget d'environ 1 000 px) : « le titre p
 
 ## Historique
 
+- 14/12/2026 : anomalie « Prolongation sans parent » posée sur les lignes du Contrôle de gestion et de l'import (pastille orange « Sans parent », trois boutons qui écrivent : « Rattacher à X », « Rattacher à… », « Créer le projet initial »), sans fenêtre (§12) ; garde-fou `tests/suite-projet-parent.js`.
 - 14/12/2026 : Instances, étape Invités : présence prévue (Réponse : bleu / gris / orange) et présence constatée (Appel : vert / rouge) ne partagent plus aucune couleur (§5, garde-fou dans `suite-instances.js`).
 - 11/12/2026 : §13 PC portable (1 000 à 1 366 px) : en-tête en paliers sur une ligne, boutons de regroupement du Dashboard sur leur rangée, colonnes resserrées, garde-fous `suite-entete-responsive` et parcours à 1 000 px.
 - 08/12/2026 : §12 libellés des écarts et des boutons de correctif (« Garder Grist : X » / « Prendre UB Invest : Y »), dictionnaire `CoreLabels`, garde-fous `suite-libelles-clairs` et règle `libelle` du parcours.

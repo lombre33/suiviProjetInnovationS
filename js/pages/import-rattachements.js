@@ -59,6 +59,9 @@
 
   // Doublon de Projets (point 14, 07/12/2026) : la pastille orange et « Fusionner… » sur la ligne de Grist concernée (js/pages/duplicates-ui.js).
   const dupHtml = id => (global.DuplicatesUI && global.DuplicatesUI.groupOfProject(id) ? `${global.DuplicatesUI.flagHtml(id, 'ih-ra-chip is-warn')}${global.DuplicatesUI.mergeButtonHtml(id, 'ih-ra-merge')}${global.DuplicatesUI.dismissButtonHtml(id, 'ih-ra-dismiss')}` : '');
+  // Prolongation ou réattribution sans projet parent (14/12/2026) : la pastille sur la ligne de Grist concernée ; sous le dossier, la ligne « Sans parent » porte déjà les boutons qui écrivent (js/pages/parent-check-ui.js).
+  const parentChip = id => (global.ParentCheckUI ? global.ParentCheckUI.flagHtml(id, 'ih-ra-chip is-warn') : '');
+  const parentActs = id => (global.ParentCheckUI && global.ParentCheckUI.orphanOf(id) ? global.ParentCheckUI.actionsHtml(id, 'ih-ra-merge') : '');
   // Les lignes de Grist montrent le TITRE COMPLET du projet (point 20, 07/12/2026) : une ligne d'en-tête, sur la même grille que les lignes, le dit (jamais « Projet » ni « Nom »).
   const nameLabel = () => (global.ImportHistoriqueLogic ? global.ImportHistoriqueLogic.NAME_LABEL : 'Titre complet');
   const colsHtml = (labels, cls) => `<div class="ih-ra-cols ${cls || ''}">${labels.map(([text, mod]) => `<span class="${mod}">${esc(text)}</span>`).join('')}</div>`;
@@ -83,7 +86,7 @@
         state$ = `<select class="ih-ra-select${line.choice ? '' : ' is-todo'}" data-ih-ra-nat="${key}|${line.id}" aria-label="Nature de la ligne « ${esc(line.name)} »"><option value="">À choisir…</option>${Object.keys(NATURE_LABEL).map(value => `<option value="${value}"${line.choice === value ? ' selected' : ''}>${NATURE_LABEL[value]}</option>`).join('')}</select>${hint}`;
       }
     }
-    state$ += dupHtml(line.id);
+    state$ += dupHtml(line.id) + parentChip(line.id);
     const tag = line.typeTag ? `<small class="ih-typetag">${esc(line.typeTag)}</small>` : '';
     return `<div class="ih-ra-line ${cls}" data-ih-ra-line="${line.id}"><span class="ih-ra-first">${first}</span><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date].filter(Boolean).join(' · '))}</small></span>`
       + `<span class="ih-ra-type">${tag || '<span class="ih-faint">Projet</span>'}</span><span class="ih-ra-state">${state$}</span><span class="ih-ra-opes">${line.opes.length ? line.opes.map(ope => `<span class="ih-mono">${esc(ope)}</span>`).join('') : '<span class="ih-faint">aucune OPE</span>'}</span></div>`;
@@ -121,7 +124,7 @@
       const ss = info.dossiers.length >= 10 ? ' data-ss="closed"' : '';
       state$ = `<select class="ih-ra-select${line.pickId ? '' : ' is-todo'}"${ss} data-ih-ra-orphan="${line.id}" aria-label="Projet auquel rattacher « ${esc(line.name)} »"><option value=""${line.pickId ? '' : ' selected'} disabled hidden>${esc(placeholder)}</option>${options}<option value="none">Laisser sans dossier</option></select>${line.suggested ? '<span class="ih-ra-chip is-acc" title="Même nom que ce projet : proposé d\'office, à changer ou à refuser dans la liste.">proposé</span>' : ''}`;
     }
-    state$ += dupHtml(line.id);
+    state$ += dupHtml(line.id) + parentChip(line.id) + parentActs(line.id);
     const tag = line.typeTag ? `<small class="ih-typetag">${esc(line.typeTag)}</small>` : '<span class="ih-faint">Projet</span>';
     return `<div class="ih-ra-line ih-ra-orph ${line.pickId ? 'is-pend' : (line.primary ? 'is-ask' : '')}" data-ih-ra-orph-line="${line.id}"><span class="ih-ra-name"><span class="ih-ra-nm">${esc(line.name)}</span><small>${esc([line.programme, line.date, 'aucune OPE'].filter(Boolean).join(' · '))}</small></span><span class="ih-ra-type">${tag}</span><span class="ih-ra-state">${state$}</span></div>`;
   }
