@@ -2311,6 +2311,14 @@ Avant : ces lignes (736 658 € le 10/12, la plus grosse part de l'écart de 562
 - **Pas de règle de plus** : aucun rattachement par le nom côté Dashboard (c'est celui de la vue Structure du contrôle de gestion), aucun calcul : des sommes de lignes. Un montant saisi dans Projets pour le même projet reste sa
   propre cause (« Saisi dans Projets ») : les deux lignes se compensent sans qu'aucune ne soit cachée.
 - Tests : `tests/suite-dashboard-sans-numero-ope.js` (fonction partagée, lecture de l'export, chaîne ①②③, négatifs, 300 exports × 7 combinaisons de filtres, page) ; `suite-dashboard-rapprochement.js` mis à jour (une ligne sans N° OPE est « comptée »).
+- **Contrôle de gestion, vue Montants (R3, 14/12/2026, recette du fil expert)** : `ControlGestionLogic.compute({ noOpe })` reçoit `DashboardLogic.noOpeLines` (page : `DashboardPage.state.noOpe`, lue selon le réglage des négatifs). Chaque financement
+  devient UNE ligne (`unit.bare`, id `sans-ope|<id de la ligne d'export>`) du groupe « Sans N° OPE » (dernier du tableau, `C.NO_OPE`) : son montant est dans « Déclaré UB Invest » du total (`totals.attO` = `attLines` des OPE + `attBare`
+  des financements, `bareN` lignes ; `totals.units` ne compte que les OPE), sous lequel le total dit « dont X sans N° OPE ». Une ligne sans OPE n'a ni installé (jamais « pas reçu »), ni engagé, ni payé, ni budget de fiche : aucune anomalie, aucun
+  autre total ne bouge (la pastille de budget compare `attLines` aux fiches ; l'arithmétique de l'installé du survol ajoute « + Z sur N financements sans N° OPE »). Le taux du total se lit sur tout le déclaré. Le montant par année de la ligne
+  (`Attribue_AAAA`) entre dans le total attribué de son année (« Comparer à UB Invest »). Filtre Financeur : appliqué à `Financeur` (InnovationS à défaut), les masquées sont comptées dans « N masquées » (le survol les détaille). Une ligne lue 0
+  (négatif masqué, ou 0 € d'UB Invest) n'est ni listée ni comptée. Pastille grise « sans OPE » (R8 « attribué sans OPE ») ; le détail dit le constat, la cause (« UB Invest ne lui a pas encore donné de N° OPE ») et le geste (le faire dans UB Invest ; à l'envoi
+  suivant, puis l'import, la ligne rejoint son projet). Le projet de Grist qui porte le même nom (acronyme, `Noms_UB_Invest`, `Dossiers_UB_Invest`, casse et accents sans importance, jamais une ressemblance, jamais deux projets au même nom) n'est qu'une
+  référence cliquable : aucun montant n'y est déplacé. Tests : `tests/suite-controle-gestion.js` (« R3 : … » règles pures et page).
 
 ## Menus et panneaux déroulants : un clic ailleurs et Échap les ferment (10/12/2026)
 

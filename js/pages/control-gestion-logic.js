@@ -91,27 +91,33 @@
   // Totaux d'un ensemble d'unités. L'installé ne se compare qu'à l'attribué des unités où il est connu (`instBase`) : une OPE dont l'installé n'est pas lu ne fait pas un faux écart (recette métier R5, 14/12/2026 :
   // un regroupement se compare « comme pour comme »). `instUnread` / `attUnread` : les OPE déclarées dont l'installé n'est ni lu ni sans divergence, et leur déclaré : elles se disent à part, jamais en écart.
   function totalsOf(units) {
+    // R3 (Antoine, 14/12/2026 : « les financements acceptés sans N° OPE, oui ils ont bien été attribués ») : les lignes d'UB Invest SANS N° OPE (`unit.bare`) comptent dans le déclaré, listées, jamais écartées ; elles n'ont
+    // pas d'OPE, donc ni installé, ni engagé, ni payé, ni budget de fiche : tout ce qui compare ou additionne ces maillons ne lit que les unités AVEC OPE (`units` ci-dessous), jamais un « installé pas reçu » pour une ligne qui n'en a pas.
+    const bareUnits = units.filter(unit => unit.bare);
+    units = units.filter(unit => !unit.bare);
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
     const unread = units.filter(unit => unit.attO > 0 && unit.inst === null);
     // Les OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : leur engagé est dans le total « Engagé » mais pas dans l'installé : sans cette précision, « engagé > installé » se lirait comme une anomalie (recette R5, 14/12).
     const noInst = units.filter(unit => unit.attO !== null && unit.inst === null);
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
+    const attLines = sum(units.map(unit => unit.attO || 0)), attBare = sum(bareUnits.map(unit => unit.attO || 0));
     return {
-      units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
+      // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
+      units: units.length, bareN: bareUnits.length, attBare, attLines, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };
   }
-  // Le tableau, programme par programme : un groupe par programme du premier projet de l'OPE (alphabétique), puis « Sans programme » (projet sans programme), puis « Sans projet » (OPE sans projet).
-  const NO_PROGRAMME = 'Sans programme', NO_PROJECT = 'Sans projet';
+  // Le tableau, programme par programme : un groupe par programme du premier projet de l'OPE (alphabétique), puis « Sans programme » (projet sans programme), puis « Sans projet » (OPE sans projet), puis « Sans N° OPE » (R3 : les financements acceptés par UB Invest sans N° OPE).
+  const NO_PROGRAMME = 'Sans programme', NO_PROJECT = 'Sans projet', NO_OPE = 'Sans N° OPE';
   function groupByProgramme(units) {
     const groups = new Map();
     units.forEach(unit => {
-      const name = unit.projects.length ? (unit.programme || NO_PROGRAMME) : NO_PROJECT;
+      const name = unit.bare ? NO_OPE : (unit.projects.length ? (unit.programme || NO_PROGRAMME) : NO_PROJECT);
       if (!groups.has(name)) groups.set(name, { name, units: [] });
       groups.get(name).units.push(unit);
     });
-    const rank = name => (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0));
+    const rank = name => (name === NO_OPE ? 3 : (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0)));
     return Array.from(groups.values()).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'fr'))
       .map(group => { const nested = nestKids(group.units); return Object.assign(group, { units: nested.units, depth: nested.depth, totals: totalsOf(group.units), flagged: group.units.filter(unit => unit.cases.length).length }); });
   }
@@ -137,9 +143,42 @@
     return days.length ? days.sort().pop() : '';
   }
 
-  // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), bailleur: { innovations, idex } }
+  // --- R3 : les financements d'UB Invest SANS N° OPE (Antoine, 14/12/2026 : « oui ils ont bien été attribués » ; « on va éviter les calculs dans le widget autre que des sommes de lignes ») ----------------------------
+  // Chaque ligne du DERNIER envoi valide qui n'a pas de N° OPE (`DashboardLogic.noOpeLines`, lue selon le réglage des négatifs : une ligne qui s'y lit 0 n'a aucun montant à compter ni à lister) devient UNE ligne du
+  // tableau, rangée dans le groupe « Sans N° OPE » : son montant est dans le déclaré UB Invest du total, jamais écarté. Elle n'a ni OPE, ni installé, ni engagé, ni payé (aucun `inst` : pas un « installé pas reçu ») ni budget
+  // de fiche, donc aucune anomalie ; la pastille grise « sans OPE » (R8, « attribué sans OPE ») la dit. Rien n'est calculé : le montant et les montants par année sont ceux de la ligne de l'envoi. Le filtre Financeur
+  // s'applique à la ligne (son `Financeur`, InnovationS à défaut : comme le Dashboard). Le projet de Grist qui porte ce nom (`holder`) n'est qu'une référence à cliquer : le nom de la ligne est le même que l'acronyme du projet,
+  // ou un nom d'UB Invest que Grist a retenu (`Noms_UB_Invest`, `Dossiers_UB_Invest`) ; deux projets au même nom (prolongation, réattribution) = aucun n'est désigné. Jamais de ressemblance « proche » : seule la correspondance exacte.
+  function bareUnitsOf(lines, dataset, finScope) {
+    const IH = global.ImportHistoriqueLogic, norm = value => (IH && IH.normalize ? IH.normalize(value) : L.fold(value));
+    const split = value => String(value === null || value === undefined ? '' : value).split(/[;\n]+/).map(item => item.trim()).filter(Boolean);
+    const holders = new Map();
+    ((dataset && dataset.projects) || []).forEach(project => {
+      const names = [project.acronyme].concat(split(project.row && project.row[IH ? IH.ALIAS_COLUMN : 'Noms_UB_Invest']), split(project.row && project.row[IH ? IH.LINK_COLUMN : 'Dossiers_UB_Invest']));
+      new Set(names.map(norm).filter(Boolean)).forEach(name => { if (!holders.has(name)) holders.set(name, new Map()); holders.get(name).set(project.id, project); });
+    });
+    const text = value => String(value === null || value === undefined ? '' : value).trim();
+    return (Array.isArray(lines) ? lines : []).map(line => {
+      const amount = num(line.Montant_attribue);
+      if (Math.abs(amount) < 0.005) return null; // rien à compter (un négatif masqué se lit 0 : jamais mentionné)
+      const name = text(line.Projet), financeur = text(line.Financeur), programme = text(line.Programme);
+      const mine = name ? Array.from((holders.get(norm(name)) || new Map()).values()) : [];
+      const holder = mine.length === 1 ? { id: mine[0].id, label: mine[0].acronyme } : null;
+      const yearsO = {};
+      L.OPE_YEARS.forEach(year => { yearsO[year] = num(line[`Attribue_${year}`]); });
+      return {
+        id: `sans-ope|${line.id}`, exportId: line.id, bare: true, name, programme, financeur, holder, keys: [], codes: [], lineIds: [], libelle: '', multi: false, projects: [], shares: new Map(), noLine: false, elsewhere: null,
+        attP: null, attO: amount, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0), ae: 0, cp: 0, dispoAE: 0, dispoCP: 0, hasConso: false, hasDispo: false,
+        instState: 'noline', instRead: null, instWhy: null, instValues: null, inst: null, consoUnread: false, detail: { any: false, ae: 0, cp: 0 },
+        bailleur: financeur || 'InnovationS', bailleurFrom: 'export', financeurs: [], exportAtt: amount, cases: [], aside: [], mother: null, motherUnitId: '',
+        inScope: finScope.counted({ bailleur: financeur }), search: [name, financeur, programme].join(' ')
+      };
+    }).filter(Boolean).sort((a, b) => Number(a.exportId) - Number(b.exportId));
+  }
+
+  // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), noOpe (DashboardLogic.noOpeLines : les financements sans N° OPE, R3), bailleur: { innovations, idex } }
   function compute(input) {
-    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, bailleur = {} } = input || {};
+    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, noOpe = [], bailleur = {} } = input || {};
     const blank = { available: false, units: [], counts: {}, totals: null, bar: null, outOfScope: { count: 0, amount: 0 }, hasDetail: false, scope: { innovations: true, idex: false } };
     if (!dataset || !dataset.hasOpeAmounts || !L) return blank;
     const finScope = L.financeurScope(bailleur), { includeIdx, includeInn } = finScope; // la même lecture du filtre Financeur que la liste du Dashboard
@@ -244,11 +283,13 @@
     });
 
     // 4. Périmètre, totaux, compteurs, lecture du total.
-    const shown = units.filter(unit => unit.inScope);
+    const bareAll = bareUnitsOf(noOpe, dataset, finScope), bareShown = bareAll.filter(unit => unit.inScope), bareOut = bareAll.filter(unit => !unit.inScope);
+    const opeShown = units.filter(unit => unit.inScope);
     const out = units.filter(unit => !unit.inScope);
     const severity = unit => (unit.cases.some(key => CASE_BY_KEY.get(key).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
     const sortKey = unit => unit.codes[0] || `~${unit.projects[0] ? unit.projects[0].acronyme : ''}`;
-    shown.sort((a, b) => severity(a) - severity(b) || sortKey(a).localeCompare(sortKey(b), 'fr'));
+    opeShown.sort((a, b) => severity(a) - severity(b) || sortKey(a).localeCompare(sortKey(b), 'fr'));
+    const shown = opeShown.concat(bareShown); // les financements sans N° OPE : à la suite, leur groupe est le dernier du tableau
     // « rattaché à … » (Antoine, 10/12/2026) : le projet affiché d'une unité qui a un `Projet parent` hors de l'unité. `mother` = le parent (toujours dit, même sans unité à lui) ; `motherUnitId` = l'unité qui porte ce parent
     // (celle qui a une ligne OPE d'abord), dans le périmètre affiché : c'est sous elle que le tableau range le fils. Rien d'autre n'en dépend : aucun montant, aucune anomalie.
     const projectById = new Map(dataset.projects.map(project => [project.id, project]));
@@ -266,12 +307,12 @@
     });
     const counts = {};
     CASES.forEach(item => { counts[item.key] = shown.filter(unit => unit.cases.includes(item.key)).length; });
-    const totals = Object.assign(totalsOf(shown), { ok: shown.filter(unit => !unit.cases.length).length });
+    const totals = Object.assign(totalsOf(shown), { ok: opeShown.filter(unit => !unit.cases.length).length });
     totals.years = {}; // total attribué de chaque année : OPE (Attribue_<année>) et Projets (budget saisi par année, 2023-2026 seulement)
     L.OPE_YEARS.forEach(year => { totals.years[year] = { o: sum(shown.map(unit => unit.yearsO[year] || 0)), p: PROJECT_YEARS.includes(year) ? sum(shown.map(unit => unit.yearsP[year] || 0)) : null }; });
     const otherAmount = sum(out.map(unit => unit.attO || 0));
     const bar = { tableTotal, shown: totals.attO, other: otherAmount, unlinked };
-    return { available: true, scope: { innovations: includeInn, idex: includeIdx }, units: shown, counts, totals, bar, outOfScope: { count: out.length, amount: otherAmount }, hasDetail: hasDetailTable, withAE };
+    return { available: true, scope: { innovations: includeInn, idex: includeIdx }, units: shown, counts, totals, bar, outOfScope: { count: out.length, amount: otherAmount, bare: bareOut.length, bareAmount: sum(bareOut.map(unit => unit.attO)) }, hasDetail: hasDetailTable, withAE };
   }
 
   // --- Totaux d'UB Invest saisis à la main (04/12/2026) ------------------------------------------------------------------------
@@ -345,10 +386,10 @@
     return units.filter(unit => {
       if (wanted.length && !unit.cases.some(n => wanted.includes(n))) return false;
       if (!q) return true;
-      const hay = L.fold([unit.codes.join(' '), unit.libelle, unit.projects.map(project => project.label).join(' ')].join(' '));
+      const hay = L.fold([unit.codes.join(' '), unit.libelle, unit.projects.map(project => project.label).join(' '), unit.search || ''].join(' '));
       return hay.includes(q);
     });
   }
 
-  global.ControlGestionLogic = { CASES, CASE_BY_KEY, FAMILIES, ASIDE, NO_PROGRAMME, NO_PROJECT, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, asideOf, totalsOf, groupByProgramme, lastImportDate, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
+  global.ControlGestionLogic = { CASES, CASE_BY_KEY, FAMILIES, ASIDE, NO_PROGRAMME, NO_PROJECT, NO_OPE, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, asideOf, totalsOf, groupByProgramme, lastImportDate, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
 })(window);
