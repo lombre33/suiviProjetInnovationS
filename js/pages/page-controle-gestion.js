@@ -88,13 +88,30 @@
   }
   // L'installé d'UB Invest (« Montant total », lu tel quel) ; « pas reçu » quand le dernier envoi ne le porte pas : jamais une valeur retrouvée par calcul (R5, Antoine 10/12/2026). UB Invest donne toujours un total (qui peut
   // être 0, Antoine 14/12) : « pas reçu » veut dire qu'il n'est pas arrivé chez nous, jamais que l'OPE n'a pas de total.
-  const INST_WHY = { unread: 'Le « Montant total » d\'UB Invest de cette OPE n\'est pas dans le dernier envoi (script pas relancé, ou totaux différents d\'un exercice à l\'autre). Le widget ne le recalcule jamais.', divergent: 'UB Invest donne des « Montants totaux » différents d\'une ligne à l\'autre de cette OPE : aucun n\'est choisi.' };
+  // CHAQUE « pas reçu » dit sa cause et le geste qui la règle (Antoine, 14/12 : « super clair sur les feedback pour identifier et remonter à la source des problèmes »). Les causes viennent de `installeSplit`
+  // (colonne absente, envoi sans la colonne, case vide, totaux différents) et du contrôle (OPE absente du dernier envoi, aucun envoi). `short` : la cause en quelques mots ; `fix` : ce qu'il faut faire.
+  const INST_REASON = {
+    'no-shipment': { short: 'aucun envoi d\'UB Invest dans Grist', fix: 'lancer synchroniser.bat' },
+    'no-column': { short: 'la colonne « Installe » n\'existe pas encore dans Grist', fix: 'ouvrir une fois la page Import UB Invest (elle crée la colonne), lancer synchroniser.bat, puis Ctrl+F5 ici' },
+    'not-sent': { short: 'le dernier envoi ne contient pas encore le « Montant total »', fix: 'git pull du script, lancer synchroniser.bat, puis Ctrl+F5 ici' },
+    'absent': { short: 'pas dans le dernier envoi d\'UB Invest', fix: 'vérifier son numéro dans UB Invest, puis relancer synchroniser.bat' },
+    'empty': { short: 'case laissée vide par le script', fix: 'voir la console de synchroniser.bat : elle cite son numéro et la raison (pas de ligne comptable, pas de « Montant total » dans l\'API, ou totaux différents d\'un exercice à l\'autre)' },
+    'divergent': { short: 'totaux différents d\'un exercice à l\'autre', fix: 'aucun n\'est choisi : le widget ne tranche pas' }
+  };
+  const REASON_ORDER = ['no-shipment', 'no-column', 'not-sent', 'absent', 'empty', 'divergent'];
+  const reasonOf = key => INST_REASON[key] || INST_REASON.empty;
+  // Le survol d'une OPE dont l'installé n'est pas reçu : la cause, le geste, et la promesse de ne rien recalculer.
+  const instWhyText = unit => (unit.instWhy === 'divergent'
+    ? `UB Invest donne des « Montants totaux » différents d'un exercice à l'autre pour cette OPE${unit.instValues ? ` (${unit.instValues.map(eur).join(' · ')})` : ''} : aucun n'est choisi, le widget ne tranche pas.`
+    : `Le « Montant total » d'UB Invest de cette OPE n'est pas reçu. Cause : ${reasonOf(unit.instWhy).short}. À faire : ${reasonOf(unit.instWhy).fix}. Le widget ne le recalcule jamais.`);
+  // Les causes d'un ensemble d'OPE, avec leur nombre : « 18 OPE : … ; 3 OPE : … ».
+  const reasonsList = (counts, withFix) => REASON_ORDER.filter(key => counts && counts[key]).map(key => `${counts[key]} OPE : ${reasonOf(key).short}${withFix ? `. À faire : ${reasonOf(key).fix}` : ''}`);
   // Engagé et payé d'une OPE dont rien n'a été reçu (installé pas reçu, ni consommé ni payé ni disponible) : « pas reçu », jamais un 0 (recette R5, 14/12/2026).
-  const CONSO_WHY = 'Le dernier envoi d\'UB Invest ne contient rien pour cette OPE (ni installé, ni engagé, ni payé, ni disponible) : le 0 n\'est pas une valeur reçue.';
+  const consoWhyText = unit => `${instWhyText(unit)} Ni engagé, ni payé, ni disponible n'est arrivé non plus : le 0 n'est pas une valeur reçue.`;
   function instCell(unit) {
     if (unit.inst !== null) return cell(unit.inst);
     // Rien n'est comparé à un déclaré à 0 (ligne jamais importée) : pas de montant à côté d'un « — » (jamais deux montants qui diffèrent sans écart dit). « pas reçu » ne se dit que d'une OPE déclarée.
-    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(INST_WHY[unit.instState])}">${unit.instState === 'divergent' ? 'divergent' : 'pas reçu'}</span>` : '<span class="cg-none">—</span>';
+    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(instWhyText(unit))}">${unit.instState === 'divergent' ? 'divergent' : 'pas reçu'}</span>` : '<span class="cg-none">—</span>';
   }
   function linkInstall(unit) {
     if (unit.inst === null) return DASH;
@@ -127,7 +144,7 @@
     // Les OPE dont l'installé n'est pas reçu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
     // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE dont l'installé est reçu + déclaré des OPE dont il n'est pas reçu.
     const split = `Déclaré ${eur(t.attO)} = ${eur(t.instBase)} sur ${t.instN} OPE (installé reçu) + ${eur(t.attUnread)} sur ${t.instUnread} OPE (installé pas reçu)`;
-    const unreadWhy = `${split}. L'installé de ${t.instUnread > 1 ? 'ces OPE' : 'cette OPE'} n'est pas reçu : le widget ne le recalcule jamais ; ${t.instUnread > 1 ? 'elles ne comptent' : 'elle ne compte'} ni dans l'installé affiché ni dans l'écart.`;
+    const unreadWhy = `${split}. Pourquoi : ${reasonsList(t.instUnreadWhy, false).join(' ; ')}. ${t.instUnread > 1 ? 'Ces OPE ne comptent' : 'Cette OPE ne compte'} ni dans l'installé affiché ni dans l'écart ; le widget ne recalcule jamais l'installé.`;
     const install = t.instN === 0 ? DASH : (!same(t.inst, t.instBase)
       ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), écart sur les ${t.instN} OPE dont l'installé est reçu : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés${t.instUnread ? `. ${split}` : ''}`)
       : (t.instUnread ? DASH : glyph('ok', 'Identiques : tout le déclaré est installé')));
@@ -223,7 +240,7 @@
     // Un fils dit de qui il dépend (Antoine, 10/12/2026), cliquable comme tout projet affiché ; rangé sous son parent, il est en retrait (niveau 1, 2…).
     const mother = unit.mother ? `<span class="cg-att">rattaché à ${refBtn(unit.mother.label, `data-cg-project="${esc(unit.mother.id)}"`, `${unit.mother.label} : ouvrir la fiche du projet`)}</span>` : '';
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
-    const money = (value, over, why) => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(CONSO_WHY)}">pas reçu</span></td>` : `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`);
+    const money = (value, over, why) => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`);
     return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
       + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
@@ -260,11 +277,17 @@
     const negatifs = global.SubNav && typeof global.SubNav.negHtml === 'function' ? global.SubNav.negHtml() : ''; // la barre de cette page cache le sous-header : la puce « Montants négatifs » est ici
     return `${negatifs}${day ? `<span class="cg-cn" title="Date des dernières données UB Invest chargées dans l'import">Données UB Invest au ${esc(day)}</span>` : ''}${ubButtonHtml()}`;
   }
+  // Une ligne au-dessus du tableau : POURQUOI l'installé n'est pas reçu, par cause avec son nombre d'OPE et le geste qui la règle (Antoine, 14/12 : remonter à la source facilement). Rien quand tout est reçu.
+  function instWhyHtml(units) {
+    const lines = reasonsList(C.totalsOf(units).instUnreadWhy, true);
+    return lines.length ? `<p class="cg-instwhy" role="status"><b>Installé pas reçu</b> · ${esc(lines.join(' · '))}</p>` : '';
+  }
   function renderTable() {
     const m = state.model, host = $('cg-tbl');
     if (!m || !m.available || !host) return;
     const units = filteredUnits();
     host.innerHTML = tableHtml(units);
+    const why = $('cg-instwhy'); if (why) why.innerHTML = instWhyHtml(units);
     const left = $('cg-capl');
     if (left) left.innerHTML = capLeftHtml(m, units);
   }
@@ -1101,7 +1124,7 @@
       root.innerHTML = `${topHtml()}<p class="cg-state">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import (Alt+Maj+I) les écrit, colonne <code>Montant_attribue</code>, au premier « Écrire » avec les montants. Rien à contrôler.</p>`;
       return;
     }
-    root.innerHTML = `${topHtml()}${rangsBarHtml()}${noticeHtml()}`
+    root.innerHTML = `${topHtml()}${rangsBarHtml()}${noticeHtml()}<div id="cg-instwhy"></div>`
       + `<section aria-labelledby="cg-h-tab"><h3 class="cg-h visually-hidden" id="cg-h-tab">Par N° OPE</h3><div class="cg-capw"><div class="cg-cap"><div class="cg-capl" id="cg-capl"></div><div class="cg-capr">${capRightHtml()}</div></div>${state.ubOpen ? ubPopHtml() : ''}</div><div class="cg-tbl" id="cg-tbl"></div></section>`
       + footHtml() + dupRecent();
     renderTable();

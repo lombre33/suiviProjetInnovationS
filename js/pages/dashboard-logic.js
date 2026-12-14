@@ -299,13 +299,19 @@
   // GARDE-FOU « colonne pas encore envoyée » : un envoi dont AUCUNE ligne ne porte un installé non nul n'a pas porté la colonne (Grist peut remplir à 0 les anciennes lignes quand le widget crée une colonne numérique,
   // avant que le script n'envoie la première fois « Installé ») : tout est « non lu », jamais un « 0 » qui ferait croire à 199 OPE non installées. Ce n'est pas une règle de calcul : un 0 d'une OPE reste lu
   // dès que l'envoi porte au moins un installé.
+  // POURQUOI « pas reçu » (Antoine, 14/12 : « super clair sur les feedback pour remonter à la source ») : chaque OPE non lue porte sa cause dans `why`, pour que l'écran dise quoi faire :
+  //   'no-column' : la colonne `Installe` n'existe pas dans l'envoi lu (le widget ne l'a pas encore créée : ouvrir la page Import UB Invest) ;
+  //   'not-sent'  : la colonne existe mais AUCUNE OPE ne porte un installé non nul (script pas à jour ou pas relancé : le garde-fou ci-dessus) ;
+  //   'empty'     : la colonne est portée pour d'autres OPE mais PAS pour celle-ci (le script l'a laissée vide : pas de ligne comptable, pas de « Montant total » dans l'API, ou totaux différents d'un exercice à l'autre) ;
+  // et, pour une OPE « divergent », `values` = ses valeurs distinctes (aucune n'est choisie). Une OPE absente de la Map n'est pas dans le dernier envoi (cause 'absent', dite par le contrôle de gestion).
   function installeSplit(lines) {
     const byOpe = new Map();
-    let carried = false;
+    let carried = false, columnSeen = false;
     (lines || []).forEach(line => {
       const key = opeKey(line.N_OPE);
       if (!key) return;
-      const item = byOpe.get(key) || { state: 'unread', value: null, seen: [] };
+      if (Object.prototype.hasOwnProperty.call(line, 'Installe')) columnSeen = true;
+      const item = byOpe.get(key) || { state: 'unread', value: null, why: null, values: null, seen: [] };
       const raw = line.Installe;
       if (raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
         item.seen.push(Number(raw));
@@ -316,8 +322,8 @@
     byOpe.forEach(item => {
       if (carried && item.seen.length) {
         const first = item.seen[0];
-        if (item.seen.every(value => Math.abs(value - first) <= 0.005)) { item.state = 'read'; item.value = first; } else item.state = 'divergent';
-      }
+        if (item.seen.every(value => Math.abs(value - first) <= 0.005)) { item.state = 'read'; item.value = first; } else { item.state = 'divergent'; item.why = 'divergent'; item.values = Array.from(new Set(item.seen)).sort((a, b) => a - b); }
+      } else item.why = !columnSeen ? 'no-column' : (!carried ? 'not-sent' : 'empty');
       delete item.seen;
     });
     return byOpe;
