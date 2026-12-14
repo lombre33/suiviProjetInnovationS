@@ -2306,8 +2306,8 @@ Avant : ces lignes (736 658 € le 10/12, la plus grosse part de l'écart de 562
   qui n'a ni N° OPE ni nom de projet ; chacune telle que l'envoi la porte (`id`, `Projet`, `Programme`, `Financeur`, `Montant_attribue`, `Attribue_AAAA`…), lue selon le réglage « Afficher les négatifs » comme tout l'export.
   Le filtre financeur n'y est PAS appliqué (chaque écran l'applique sur `Financeur`, comme pour `exportLines`). Le contrôle de gestion réutilise cette fonction, aucune copie.
 - **Total d'UB Invest** : `exportReading` (`amount`, `read`, `noOpe`) et `reconcileAttribue(dataset, split, state, bareLines)` additionnent ces lignes avec les autres (`ubExport`). Dans la chaîne « hors filtres », chaque ligne est
-  un financement sous la clé `sans-ope|id` (jamais un N° OPE) : un autre financeur → ①, une année décochée → ②, un filtre de liste → ③ (aucun projet ne la porte), sinon la cause « Dans UB Invest, pas dans Grist »
-  (`export-seul`, `bare: true`) la liste « Sans N° OPE · projet » avec son montant. Le panneau dit « N sans N° OPE » (jamais « N OPE »).
+  un financement sous la clé `sans-ope|id` (jamais un N° OPE) : un autre financeur → ①, une année décochée → ②, un filtre de liste → ③ (aucun projet ne la porte), sinon leur PROPRE cause « Attribué sans N° OPE »
+  (`sans-ope`, jamais mêlée à « Dans UB Invest, pas dans Grist » : un financement attribué dont l'OPE n'est pas encore créée ou rattachée n'est pas un projet absent) les liste « Sans N° OPE · projet » avec leur montant (compteur « N lignes », jamais « N OPE »).
 - **Pas de règle de plus** : aucun rattachement par le nom côté Dashboard (c'est celui de la vue Structure du contrôle de gestion), aucun calcul : des sommes de lignes. Un montant saisi dans Projets pour le même projet reste sa
   propre cause (« Saisi dans Projets ») : les deux lignes se compensent sans qu'aucune ne soit cachée.
 - Tests : `tests/suite-dashboard-sans-numero-ope.js` (fonction partagée, lecture de l'export, chaîne ①②③, négatifs, 300 exports × 7 combinaisons de filtres, page) ; `suite-dashboard-rapprochement.js` mis à jour (une ligne sans N° OPE est « comptée »).
