@@ -115,6 +115,70 @@
       assertIncludes(rows.note, '2 sur 3 portent au moins un numéro d\'UB Invest');
     });
 
+    // Antoine, 14/12 (« 156 / 181 » lu comme « retrouvés » alors que c'étaient les ABSENTS) : le compte de chaque ligne est celui des écarts, et le libellé dit de quoi il s'agit.
+    it('la ligne des numéros dit « absents » : le premier chiffre est le nombre d\'absents, 25 retrouvés sur 181 s\'écrit « 156 / 181 »', function () {
+      const ub = []; for (let day = 1; day <= 181; day++) ub.push(`2025${String(1 + (day % 12)).padStart(2, '0')}${String(1 + (day % 27)).padStart(2, '0')}_${day}`);
+      const table = { id: [], Decisions_associes: [] };
+      ub.slice(0, 25).forEach((number, index) => { table.id.push(index + 1); table.Decisions_associes.push(number); });
+      const result = run({ table, ub });
+      const check = item(result, 'dec-ub');
+      assertEqual(check.count, 156); assertEqual(check.of, 181);
+      assertIncludes(check.label, 'absents'); assertFalse(/retrouvés/.test(check.label), 'jamais « retrouvés » devant le nombre d\'absents');
+      assertIncludes(reportOf(result), 'absents de la table : 156 / 181');
+      assertIncludes(check.note, '25 sur 181', 'le nombre de trouvés reste dit en toutes lettres');
+      assertIncludes(item(result, 'dec-rows-ub').label, 'sans numéro d\'UB Invest', 'les lignes de la table : le nombre de celles qui n\'en portent pas');
+    });
+
+    // Un numéro « AAAAMMJJ_n » porte le jour de sa séance : où ranger les numéros absents ?
+    it('les numéros absents : combien ont une séance du même jour dans Suivi_Instance, combien n\'en ont pas ; les trouvés sont-ils rangés sous la séance de leur jour', function () {
+      const day = iso => Date.parse(iso + 'T00:00:00Z') / 1000;
+      const table = { id: [1, 2], Decisions_associes: ['20260427_1', '20260427_2'], Edition_de_l_instance: [11, 12] };
+      const sessions = { id: [11, 12, 13], date: [day('2026-04-27'), day('2026-03-02'), day('2025-06-19')] };
+      const result = run({ table, ub: ['20260427_1', '20260427_2', '20250619_3', '20221027_1', 'DEC-2023-045'], sessions });
+      const absents = item(result, 'dec-ub-session');
+      assertEqual(absents.of, 2, 'deux numéros absents ont la forme AAAAMMJJ_n'); assertEqual(absents.count, 1, 'un seul n\'a pas de séance ce jour-là');
+      assertIncludes(absents.note, '1 ont une séance du même jour'); assertIncludes(absents.note, '1 numéro n\'a pas la forme AAAAMMJJ_n');
+      assertDeepEqual(absents.examples.map(example => example.label), ['20221027_1']);
+      const rangés = item(result, 'dec-date-seance');
+      assertEqual(rangés.of, 2); assertEqual(rangés.count, 1, '20260427_2 est rangé sous la séance du 02/03/2026');
+      assertDeepEqual(rangés.examples.map(example => example.label), ['20260427_2']);
+      assertEqual(item(run({ table, ub: ['20260427_1'], sessions }), 'dec-ub-session'), undefined, 'aucun numéro absent : rien à ranger');
+      assertEqual(item(run({ table: { id: [1], Decisions_associes: ['20260427_1'], Edition_de_l_instance: [11] }, ub: ['20260427_1', '20250619_3'], sessions }), 'dec-date-seance').count, 0, 'tous sous leur séance');
+      assertEqual(item(run({ table, ub: ['20260427_1', '20250619_3'], sessions: null }), 'dec-ub-session'), undefined, 'séances illisibles : rien d\'inventé');
+    });
+
+    // Essai à blanc du rattachement (Antoine : « lire d'abord, puis te proposer ») : pour chaque projet, les décisions citées par UB Invest pour SES OPE face à Projets.numero_decision. Rien n'est écrit.
+    it('essai à blanc : chaque projet tombe dans UNE catégorie (déjà relié, à relier, plusieurs possibles, relié ailleurs, non vérifiable, numéro absent, sans numéro) et le total des catégories est celui des projets', function () {
+      const projets = {
+        id: [1, 2, 3, 4, 5, 6, 7], Acronyme: ['ALPHA', 'BETA', 'GAMMA', 'DELTA', 'EPSILON', 'ZETA', 'THETA'],
+        Ligne_OPE: [['L', 1], ['L', 2], ['L', 3], ['L', 4], null, ['L', 5], ['L', 6]], numero_decision: [10, 0, 0, 0, 0, 12, 12]
+      };
+      const lignes = { id: [1, 2, 3, 4, 5, 6], N_OPE: ['OPE-1', 'ope-2', 'OPE-3', 'OPE-4', 'OPE-5', 'OPE-6'] };
+      const table = { id: [10, 11, 12], Decisions_associes: ['20240601_1', '20250115_1', '20250115_2'], Edition_de_l_instance: [5, 6, 7] };
+      const ubByOpe = { 'OPE-1': ['20240601_1'], 'OPE-2': ['20250115_1', '20250115_2'], 'OPE-3': ['20250115_1'], 'OPE-4': ['20990101_1'], 'OPE-5': ['20250115_1'], 'OPE-6': ['X-9'] };
+      const result = SA().analyse({ projets, lignes, programmes: null, grands: null, meta: META(), decisions: { table, ub: ['20240601_1', '20250115_1', '20250115_2', '20990101_1', 'X-9'], ubByOpe }, at: Date.now() });
+      const check = item(result, 'dec-projets');
+      ['1 déjà reliés à une de leurs décisions', '1 à relier (une seule décision possible)', '1 avec plusieurs décisions possibles', '1 reliés à une autre décision', '1 reliés, numéros d\'UB Invest absents de la table', '1 vides, numéros d\'UB Invest absents de la table', '1 sans numéro chez UB Invest'].forEach(part => assertIncludes(check.note, part));
+      assertEqual(check.count, 3, 'à relier + plusieurs + reliés ailleurs'); assertEqual(check.of, 7);
+      assertDeepEqual(check.examples.map(example => example.label), ['ZETA'], 'le projet relié ailleurs est cité par son acronyme');
+      assertEqual(check.level, 'info');
+      const sum = (check.note.match(/(?:^| · )\d+ /g) || []).reduce((total, part) => total + Number(part.replace(' · ', '').trim()), 0);
+      assertEqual(sum, 7, 'chaque projet est compté une fois');
+      ['Camille', 'secret'].forEach(word => assertFalse(reportOf(result).includes(word), word));
+      const unreadable = SA().analyse({ projets, lignes: null, programmes: null, grands: null, meta: META(), decisions: { table, ub: ['20240601_1'], ubByOpe }, at: Date.now() });
+      assertEqual(item(unreadable, 'dec-projets'), undefined, 'lignes OPE illisibles : rien d\'inventé');
+    });
+
+    it('ubDecisionsByOpe : les numéros du dernier envoi rangés par N° OPE (majuscules), sans doublon', function () {
+      const byOpe = SA().ubDecisionsByOpe([
+        { N_OPE: 'ope-2024-0020', N_decision: '20231220_1; 20260119_1', Detail_decisions: JSON.stringify([{ n: '20231220_1', a: 1 }]) },
+        { N_OPE: 'OPE-2024-0020', N_decision: '20260119_1', Detail_decisions: '' },
+        { N_OPE: 'OPE-2025-0001', N_decision: '', Detail_decisions: '' },
+        { N_OPE: '', N_decision: 'X-1', Detail_decisions: '' }
+      ]);
+      assertDeepEqual(byOpe, { 'OPE-2024-0020': ['20231220_1', '20260119_1'] });
+    });
+
     it('avant la correction du 14/12, une cellule-liste donnait « 0 sur N » : le même numéro seul dans sa cellule ou noyé dans une liste est retrouvé pareil', function () {
       const alone = item(run({ table: { id: [1], Decisions_associes: ['20240601_1'] }, ub: ['20240601_1'] }), 'dec-ub');
       const listed = item(run({ table: { id: [1], Decisions_associes: ['A-1 20240601_1 B-2'] }, ub: ['20240601_1'] }), 'dec-ub');
@@ -143,8 +207,11 @@
         id: [1, 2, 3], Lot: ['2026-12-01T09:00:00Z', '2026-12-10T09:00:00Z', '2026-12-10T09:00:00Z'], N_decision: ['ANCIEN-1', '20240601_1', ''],
         Detail_decisions: ['', '', JSON.stringify([{ n: '20260119_1', d: '2026-01-19', a: 10, s: 'Accepté' }])]
       });
+      window.__mockSetTable('Suivi_Instance', { id: [5, 6], date: [Date.parse('2026-01-19T00:00:00Z') / 1000, Date.parse('2024-06-01T00:00:00Z') / 1000] });
       window.__TEST_CALLS__.length = 0;
       const result = await SA().measure();
+      const session = item(result, 'dec-ub-session');
+      assertEqual(session.of, 1); assertEqual(session.count, 0, 'measure() lit les dates de Suivi_Instance : le numéro absent a une séance du même jour');
       const check = item(result, 'dec-ub');
       assertEqual(check.of, 2, 'seuls les numéros du dernier envoi (l\'ancien ANCIEN-1 n\'est plus UB Invest)');
       assertEqual(check.count, 1); assertDeepEqual(check.examples.map(example => example.label), ['20260119_1']);

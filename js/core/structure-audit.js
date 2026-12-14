@@ -69,6 +69,7 @@
   const DECISION_SHAPE_LENGTH = 70; // une cellule peut lister des dizaines de numéros : on n'en montre que le début
   // Une cellule de la table peut porter PLUSIEURS numéros (liste séparée par des espaces, virgules, points-virgules ou retours à la ligne) : on les compte un à un.
   const decisionTokens = value => (typeof value === 'string' ? value.split(/[\s;,|]+/).map(token => token.replace(/^[(\["']+|[)\]"'.:]+$/g, '')).filter(Boolean) : []);
+  const dayOfNumber = number => { const found = /^(\d{4})(\d{2})(\d{2})_\d+$/.exec(text(number).trim()); return found ? `${found[1]}-${found[2]}-${found[3]}` : ''; };
   const decisionKey = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '').trim();
 
   // Colonnes d'une table d'après les métadonnées du document : [{ colId, type, formula }] ; null si illisibles.
@@ -118,9 +119,9 @@
     }
     const ub = decisions.ub || null;
     if (!ub) {
-      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'dernier envoi d\'UB Invest illisible'));
+      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest absents de la table', 'dernier envoi d\'UB Invest illisible'));
     } else if (!ub.length) {
-      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'le dernier envoi ne cite aucun numéro de décision'));
+      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest absents de la table', 'le dernier envoi ne cite aucun numéro de décision'));
     } else {
       const textColumns = Object.keys(decisions.table).filter(key => key !== 'id' && (decisions.table[key] || []).some(value => typeof value === 'string' && value.trim()));
       // Pour chaque colonne texte : numéro (normalisé) -> lignes de la table qui le portent, une cellule pouvant en lister plusieurs.
@@ -134,14 +135,67 @@
       const best = scored[0] && scored[0].hits.length ? scored[0] : null;
       const missing = best ? ub.filter(number => !best.hits.includes(number)) : ub;
       const several = best ? best.hits.filter(number => best.where.get(decisionKey(number)).size > 1) : [];
-      add(check(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'Numéros du dernier envoi (« N° décision » et « Détail des décisions »), cherchés un à un dans les cellules texte de la table (une cellule peut en lister plusieurs ; casse et espaces ignorés).', missing.length, ub.length, {
+      add(check(F7, 'dec-ub', 'N° d\'UB Invest absents de la table', 'Numéros du dernier envoi (« N° décision » et « Détail des décisions »), cherchés un à un dans les cellules texte de la table (une cellule peut en lister plusieurs ; casse et espaces ignorés).', missing.length, ub.length, {
         level: best && !missing.length ? 'ok' : 'warn',
         note: best ? `trouvés dans la colonne « ${best.column} » : ${best.hits.length} sur ${ub.length}${several.length ? ` · ${plural(several.length, 'numéro cité par plusieurs décisions', 'numéros cités par plusieurs décisions')}` : ''}` : `aucune colonne texte de la table ne contient un numéro d'UB Invest (${plural(ub.length, 'numéro', 'numéros')} cités)`,
         examples: missing.slice(0, DECISION_EXAMPLES).map(number => ({ label: number, note: 'absent de la table', noId: true }))
       }));
       if (best) {
         const rowsWith = new Set(); best.where.forEach((ids, key) => { if (ub.some(number => decisionKey(number) === key)) ids.forEach(id => rowsWith.add(id)); });
-        add(check(F7, 'dec-rows-ub', 'Décisions de la table citées par UB Invest', 'Lignes de la table dont la colonne porte au moins un numéro du dernier envoi.', rows.length - rowsWith.size, rows.length, { level: 'info', note: `${rowsWith.size} sur ${rows.length} portent au moins un numéro d'UB Invest` }));
+        add(check(F7, 'dec-rows-ub', 'Décisions de la table sans numéro d\'UB Invest', 'Lignes de la table dont la colonne porte au moins un numéro du dernier envoi.', rows.length - rowsWith.size, rows.length, { level: 'info', note: `${rowsWith.size} sur ${rows.length} portent au moins un numéro d'UB Invest` }));
+      }
+      // Un numéro d'UB Invest « AAAAMMJJ_n » porte le jour de sa séance : la table range-t-elle ses décisions sous la séance de ce jour, et les numéros absents ont-ils une séance où se ranger ?
+      const sessions = decisions.sessions || null;
+      if (sessions && Array.isArray(sessions.id)) {
+        const dayOfSession = new Map();
+        sessions.id.forEach((id, index) => { const value = (sessions.date || [])[index]; if (typeof value === 'number' && value > 0) dayOfSession.set(id, new Date(value * 1000).toISOString().slice(0, 10)); });
+        const days = new Set(dayOfSession.values());
+        const dated = missing.filter(number => dayOfNumber(number));
+        if (dated.length) {
+          const without = dated.filter(number => !days.has(dayOfNumber(number)));
+          add(check(F7, 'dec-ub-session', 'N° d\'UB Invest absents, sans séance du même jour', 'Un numéro d\'UB Invest « AAAAMMJJ_n » est celui de la séance du jour AAAAMMJJ : Suivi_Instance a-t-il une séance ce jour-là ?', without.length, dated.length, {
+            level: 'info', note: `${dated.length - without.length} ont une séance du même jour, ${without.length} n'en ont pas${missing.length > dated.length ? ` · ${plural(missing.length - dated.length, 'numéro n\'a', 'numéros n\'ont')} pas la forme AAAAMMJJ_n` : ''}`,
+            examples: without.slice(0, DECISION_EXAMPLES).map(number => ({ label: number, note: 'aucune séance ce jour-là', noId: true }))
+          }));
+        }
+        const rowIndex = new Map(); (decisions.table.id || []).forEach((id, index) => rowIndex.set(id, index));
+        const datedHits = best ? best.hits.filter(number => dayOfNumber(number)) : [];
+        if (datedHits.length && Array.isArray(decisions.table.Edition_de_l_instance)) {
+          const offDay = datedHits.filter(number => {
+            const wanted = dayOfNumber(number);
+            return ![...best.where.get(decisionKey(number))].some(id => dayOfSession.get(refId(decisions.table.Edition_de_l_instance[rowIndex.get(id)])) === wanted);
+          });
+          add(check(F7, 'dec-date-seance', 'Décisions trouvées rangées sous une autre séance que leur jour', 'Pour un numéro « AAAAMMJJ_n » trouvé : la séance de sa ligne est-elle celle du jour AAAAMMJJ ?', offDay.length, datedHits.length, {
+            level: 'info', note: offDay.length ? `${datedHits.length - offDay.length} sous la séance de leur jour` : 'toutes sous la séance de leur jour',
+            examples: offDay.slice(0, DECISION_EXAMPLES).map(number => ({ label: number, note: 'séance d\'un autre jour', noId: true }))
+          }));
+        }
+      }
+      // Essai à blanc du rattachement (rien n'est écrit) : pour chaque projet, les décisions que le dernier envoi cite pour ses OPE, retrouvées dans la table, face à `numero_decision` d'aujourd'hui.
+      if (best && decisions.ubByOpe && hasColumn('numero_decision') && Array.isArray(kit.lignes)) {
+        const codeOfLine = new Map(kit.lignes.map(line => [line.id, text(line.N_OPE).trim().toUpperCase()]));
+        const kinds = { ok: 0, toLink: 0, several: 0, other: 0, unverifiable: 0, absent: 0, none: 0 };
+        const others = [];
+        projets.forEach(row => {
+          const codes = unique(SLOTS.flatMap(slot => listIds(row[`Ligne_OPE${slot}`])).map(id => codeOfLine.get(id)).filter(Boolean));
+          const numbers = unique(codes.flatMap(code => decisions.ubByOpe[code] || []));
+          if (!numbers.length) { kinds.none += 1; return; }
+          const targets = new Set(); numbers.forEach(number => (best.where.get(decisionKey(number)) || []).forEach(id => targets.add(id)));
+          const current = refId(row.numero_decision);
+          if (current) {
+            if (targets.has(current)) kinds.ok += 1;
+            else if (targets.size) { kinds.other += 1; others.push({ label: text(row.Acronyme) || text(row.Projet) || `#${row.id}`, note: 'relié à une autre décision que celles d\'UB Invest', noId: true }); }
+            else kinds.unverifiable += 1;
+          } else if (targets.size === 1) kinds.toLink += 1;
+          else if (targets.size > 1) kinds.several += 1;
+          else kinds.absent += 1;
+        });
+        const todo = kinds.toLink + kinds.several + kinds.other;
+        add(check(F7, 'dec-projets', 'Projets à relier à leur décision (essai, rien écrit)', 'Pour chaque projet : les numéros que le dernier envoi cite pour ses OPE, cherchés dans la table, face à Projets.numero_decision.', todo, projets.length, {
+          level: 'info',
+          note: [`${kinds.ok} déjà reliés à une de leurs décisions`, `${kinds.toLink} à relier (une seule décision possible)`, `${kinds.several} avec plusieurs décisions possibles`, `${kinds.other} reliés à une autre décision`, `${kinds.unverifiable} reliés, numéros d'UB Invest absents de la table`, `${kinds.absent} vides, numéros d'UB Invest absents de la table`, `${kinds.none} sans numéro chez UB Invest (pas d'OPE, ou aucune décision citée)`].join(' · '),
+          examples: others.slice(0, DECISION_EXAMPLES)
+        }));
       }
       const shown = textColumns.filter(column => NUMBER_COLUMN.test(column) && !PERSONAL_COLUMN.test(column)).slice(0, 3);
       shown.forEach(column => {
@@ -417,7 +471,7 @@
       : unmeasured(F2, 'decision-old', 'Ancien N° de décision en texte', 'colonne numero_descisions_OLD absente'));
 
     // ---- Décisions d'instances (lecture seule ; mesure demandée par Antoine le 14/12/2026 avant tout rattachement) --------------------------
-    if (input.decisions !== undefined) decisionChecks(input.decisions, { add, projets, total, hasColumn, columnsOfTable: tableId => columnsListOf(input.meta, tableId) });
+    if (input.decisions !== undefined) decisionChecks(input.decisions, { add, projets, lignes: input.lignes ? (rowsOf(input.lignes) || []) : null, total, hasColumn, columnsOfTable: tableId => columnsListOf(input.meta, tableId) });
 
     // ---- Dates -------------------------------------------------------------------------------------------------------
     const F3 = 'Dates';
@@ -567,6 +621,17 @@
   // ------------------------------------------------------------------------------------------------------------------
   // Lecture du document
   // ------------------------------------------------------------------------------------------------------------------
+  // Les mêmes numéros, rangés par N° OPE (majuscules) : de quoi relier un projet aux décisions que le dernier envoi cite pour SES OPE.
+  function ubDecisionsByOpe(rows) {
+    const byOpe = {};
+    (rows || []).forEach(row => {
+      const code = text(row.N_OPE).trim().toUpperCase(); if (!code) return;
+      const numbers = ubDecisionNumbers([row]); if (!numbers.length) return;
+      byOpe[code] = unique((byOpe[code] || []).concat(numbers));
+    });
+    return byOpe;
+  }
+
   async function readRaw(docApi, name) { try { return await docApi.fetchTable(name); } catch (err) { return null; } }
 
   let last = null;
@@ -580,10 +645,10 @@
     const [projets, lignes, programmes, grands, tables, columns] = await Promise.all(names.map(name => readRaw(docApi, name)));
     if (!projets) throw new Error('table Projets illisible');
     // Décisions d'instances : la table et les numéros du DERNIER envoi valide d'UB Invest (lecture seule, comme tout le reste de la mesure).
-    const [decisionTable, journal, lots] = await Promise.all([DECISIONS_TABLE, 'Import_Financements', 'Import_Lots'].map(name => readRaw(docApi, name)));
-    let ubNumbers = null;
-    if (journal && global.ImportLotsLogic) { try { ubNumbers = ubDecisionNumbers(global.ImportLotsLogic.activeRows(rowsOf(journal) || [], rowsOf(lots) || [])); } catch (err) { ubNumbers = null; } }
-    const decisions = { table: decisionTable, failed: !decisionTable, ub: ubNumbers };
+    const [decisionTable, journal, lots, sessionTable] = await Promise.all([DECISIONS_TABLE, 'Import_Financements', 'Import_Lots', 'Suivi_Instance'].map(name => readRaw(docApi, name)));
+    let ubNumbers = null, ubByOpe = null;
+    if (journal && global.ImportLotsLogic) { try { const active = global.ImportLotsLogic.activeRows(rowsOf(journal) || [], rowsOf(lots) || []); ubNumbers = ubDecisionNumbers(active); ubByOpe = ubDecisionsByOpe(active); } catch (err) { ubNumbers = null; ubByOpe = null; } }
+    const decisions = { table: decisionTable, failed: !decisionTable, ub: ubNumbers, ubByOpe, sessions: sessionTable && Array.isArray(sessionTable.id) ? { id: sessionTable.id, date: sessionTable.date || [] } : null };
     const meta = tables && columns ? { tables, columns } : null;
     // Les colonnes de tout le document qui pointent vers Projets (hors formules et hors « Projet parent ») : ce qu'une fusion devrait reporter.
     let incoming = null; const incomingFailed = [];
@@ -610,7 +675,7 @@
   }
 
   global.StructureAudit = {
-    analyse, measure, isEmptyValue, ubDecisionNumbers, _wrap: wrap,
+    analyse, measure, isEmptyValue, ubDecisionNumbers, ubDecisionsByOpe, _wrap: wrap,
     last: () => last,
     reportLines: (result, options) => reportLines(result === undefined ? last : result, options),
     DECISIONS_FAMILY: 'Décisions d\'instances',
