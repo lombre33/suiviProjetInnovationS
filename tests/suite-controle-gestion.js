@@ -38,7 +38,7 @@
     proj(8, 'SANSLIGNE', { c2026_M10_Fonctionnement: 60000 })
   ];
   // Le « Montant total » (colonne `Installe`) que le dernier envoi d'UB Invest porte pour chaque OPE : ici écrit À LA MAIN par le jeu d'essai (engagé + disponible d'une OPE cohérente), car le widget ne le calcule jamais
-  // (R5, Antoine 10/12/2026). Une OPE sans consommé ni disponible n'a rien reçu : « non lu ».
+  // (R5, Antoine 10/12/2026). Une OPE sans consommé ni disponible n'a rien reçu : « pas reçu ».
   const installeFixture = ligne => (ligne.Disponible_AE !== undefined && ligne.Disponible_AE !== null && (ligne.Consomme_AE > 0 || ligne.totalCPConsomme > 0 || ligne.Disponible_AE > 0 || ligne.Disponible_CP > 0) ? ligne.Consomme_AE + ligne.Disponible_AE : null);
   const exportLinesOf = lignes => lignes.map(ligne => ({ N_OPE: ligne.N_OPE, Installe: installeFixture(ligne) }));
   const run = (extra) => {
@@ -91,7 +91,7 @@
 
     // Recette métier R5 (fil expert, 14/12/2026) : un regroupement se compare « comme pour comme ». Les OPE dont l'installé n'est pas lu (ou diverge) ne font jamais un écart : leur déclaré n'est pas dans la base
     // de comparaison (`instBase`), elles se comptent à part (`instUnread`, `attUnread`). Général : toute combinaison lu / non lu / divergent, par programme et au total, partage le déclaré en deux parts qui se recoupent.
-    it('un total partage le déclaré en deux : OPE où l\'installé est lu (instBase) et OPE non lues ou divergentes (attUnread), quelle que soit la raison du « non lu »', function () {
+    it('un total partage le déclaré en deux : OPE où l\'installé est lu (instBase) et OPE non lues ou divergentes (attUnread), quelle que soit la raison du « pas reçu »', function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]);
       const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
       const variantes = {
@@ -115,7 +115,37 @@
       assertEqual(run({ projets, lignes, installes: variantes['une OPE divergente (deux « Montants totaux » différents)'] }).totals.instUnread, 2, 'OPE-N non lue + OPE-B divergente : aucune valeur choisie, toutes deux dites à part');
       const none = run({ projets, lignes, installes: variantes['aucun installé lu (script plus ancien)'] }).totals;
       assertEqual(none.instN, 0); assertEqual(none.inst, 0); assertEqual(none.instBase, 0);
-      assertEqual(none.attUnread, none.attO, 'rien n\'est lu : tout le déclaré est « non lu », aucun écart');
+      assertEqual(none.attUnread, none.attO, 'rien n\'est lu : tout le déclaré est « pas reçu », aucun écart');
+    });
+
+    // Recette métier R5 (fil expert, 14/12/2026) : engagé et payé d'une OPE dont RIEN n'a été reçu se lisent « pas reçu », jamais 0. Garde-fou ajouté en le codant : un montant reçu n'est jamais caché (la colonne
+    // « Installe » est AUSSI vide quand les exercices divergent, alors que le consommé est bien arrivé), et un installé lu (même 0) a ses lignes reçues : son 0 reste une valeur.
+    it('engagé et payé « pas reçus » (consoUnread) seulement si l\'installé n\'est pas lu ET que rien n\'est arrivé : jamais un montant reçu caché, un installé lu (même 0) garde ses 0', function () {
+      const lignes = [
+        ope(1, 'OPE-REF', { Montant_attribue: 100000, Consomme_AE: 40000, totalCPConsomme: 30000, Disponible_AE: 60000, Disponible_CP: 70000 }), // lue, avec un installé non nul : l'envoi porte la colonne
+        ope(2, 'OPE-RIEN', { Montant_attribue: 100000 }),                                                                                       // rien reçu : ni installé, ni consommé, ni disponible
+        ope(3, 'OPE-CONSO', { Montant_attribue: 100000, Consomme_AE: 40000, totalCPConsomme: 10000 }),                                           // installé vide (exercices divergents) MAIS consommé arrivé
+        ope(4, 'OPE-ZERO', { Montant_attribue: 100000 }),                                                                                       // installé lu à 0 : ses lignes sont reçues, ses 0 sont des valeurs
+        ope(5, 'OPE-DIV', { Montant_attribue: 100000 })                                                                                         // installé divergent : l'envoi a bien des lignes
+      ];
+      const rows = exportLinesOf(lignes).map(row => (row.N_OPE === 'OPE-ZERO' ? { N_OPE: row.N_OPE, Installe: 0 } : row)).concat([{ N_OPE: 'OPE-DIV', Installe: 5 }, { N_OPE: 'OPE-DIV', Installe: 9 }]);
+      const result = run({ projets: [], lignes, installes: L().installeSplit(rows) });
+      const flag = code => unitOf(result, code).consoUnread;
+      assertEqual(flag('OPE-REF'), false, 'installé lu : rien à masquer');
+      assertEqual(flag('OPE-RIEN'), true, 'ni installé ni consommé reçus : « pas reçu », pas un 0');
+      assertEqual(flag('OPE-CONSO'), false, 'installé vide mais consommé reçu : jamais caché');
+      assertEqual(unitOf(result, 'OPE-CONSO').ae, 40000); assertEqual(unitOf(result, 'OPE-CONSO').cp, 10000);
+      assertEqual(unitOf(result, 'OPE-ZERO').instState, 'read');
+      assertEqual(flag('OPE-ZERO'), false, 'un installé lu à 0 a ses lignes reçues : ses 0 sont des valeurs');
+      assertEqual(unitOf(result, 'OPE-DIV').instState, 'divergent');
+      assertEqual(flag('OPE-DIV'), false, 'divergent : des lignes sont arrivées, aucune valeur n\'est choisie mais rien n\'est « pas reçu »');
+      // Général : pour toute OPE de tout jeu, « pas reçu » ⇒ installé non lu ET rien reçu ; un consommé ou un disponible reçu l'exclut toujours ; un total ne change pas.
+      [run(), run({ installes: new Map() }), result].forEach((r, n) => r.units.forEach(unit => {
+        if (unit.consoUnread) assertTrue(unit.instState === 'unread' && !unit.hasConso && unit.ae === 0 && unit.cp === 0 && unit.dispoAE === 0 && unit.dispoCP === 0, `jeu ${n} · ${unit.codes[0]} : « pas reçu » n'est dit que si rien n'est arrivé`);
+        if (unit.hasConso || unit.instState !== 'unread') assertFalse(unit.consoUnread, `jeu ${n} · ${unit.codes[0]} : un montant reçu ou un installé lu n'est jamais « pas reçu »`);
+      }));
+      assertTrue(run({ installes: new Map() }).units.some(unit => unit.consoUnread) === false, 'garde-fou : sans aucun envoi lu, les OPE qui ont du consommé gardent leurs montants');
+      assertEqual(result.totals.ae, 40000 + 40000, 'les totaux ne changent pas : un « pas reçu » vaut 0 dans la somme (rien reçu)');
     });
 
     it('la chaîne : budget de la fiche projet, déclaré UB Invest, installé, engagé, payé ; l\'installé ne se compare qu\'au déclaré des OPE où il est connu', function () {
@@ -155,7 +185,7 @@
       assertEqual(unitOf(result, 'OPE-A').instState, 'read');
     });
 
-    it('OPE-2026-0430 : un installé lu à 0 pour 123 552 déclarés est une valeur (0), pas un « non lu » : « attribué non installé », le reste à installer est le déclaré entier', function () {
+    it('OPE-2026-0430 : un installé lu à 0 pour 123 552 déclarés est une valeur (0), pas un « pas reçu » : « attribué non installé », le reste à installer est le déclaré entier', function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-0430', { Montant_attribue: 123552, Consomme_AE: 1000, Disponible_AE: 122772 })]);
       const projets = PROJETS().concat([proj(9, 'ZERO', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 123552 })]);
       const result = run({ lignes, projets, installes: installesOf([['OPE-0430', 0], ['OPE-A', 260000]]) }); // l'envoi porte d'autres installés : le 0 de l'OPE est une vraie valeur
@@ -164,12 +194,12 @@
       assertEqual(result.totals.instN, 2, 'deux OPE ont leur installé lu : OPE-0430 (0) et OPE-A');
     });
 
-    it('colonne absente, vide, ou OPE absente du dernier envoi : « non lu » (instState), jamais une valeur retrouvée ni une anomalie ; seul « non lu » le dit', function () {
+    it('colonne absente, vide, ou OPE absente du dernier envoi : « pas reçu » (instState), jamais une valeur retrouvée ni une anomalie ; seul « pas reçu » le dit', function () {
       [['sans la colonne', null], ['colonne vide', installesOf(LIGNES().map(ligne => [ligne.N_OPE, null]))], ['OPE absentes de l\'envoi', installesOf([])], ['texte vide', installesOf(LIGNES().map(ligne => [ligne.N_OPE, '']))]].forEach(([label, installes]) => {
         const result = run({ installes });
         result.units.filter(unit => !unit.noLine && unit.attO !== null).forEach(unit => {
           assertEqual(unit.inst, null, `${label} : ${unit.codes[0]} sans installé`); assertEqual(unit.instRead, null);
-          assertEqual(unit.instState, 'unread', `${label} : ${unit.codes[0]} « non lu »`);
+          assertEqual(unit.instState, 'unread', `${label} : ${unit.codes[0]} « pas reçu »`);
           assertFalse(unit.cases.includes('install'), `${label} : ${unit.codes[0]} ne porte aucun écart d'installé`);
         });
         assertEqual(result.totals.instN, 0); assertEqual(result.totals.inst, 0);
@@ -201,14 +231,14 @@
       assertFalse(unitOf(zero, 'OPE-F').cases.includes('install'));
     });
 
-    it('un envoi qui ne porte AUCUN installé non nul (colonne tout juste créée, remplie à 0 par Grist, ou pas encore envoyée) : « non lu » partout, jamais « 0 » (garde-fou, pas une règle de calcul)', function () {
+    it('un envoi qui ne porte AUCUN installé non nul (colonne tout juste créée, remplie à 0 par Grist, ou pas encore envoyée) : « pas reçu » partout, jamais « 0 » (garde-fou, pas une règle de calcul)', function () {
       const zeros = LIGNES().map(ligne => [ligne.N_OPE, 0]);
       const split = L().installeSplit(zeros.map(([code, value]) => ({ N_OPE: code, Installe: value })));
       assertTrue(split.size > 0);
-      split.forEach((item, code) => { assertEqual(item.state, 'unread', `${code} : « non lu »`); assertEqual(item.value, null); });
+      split.forEach((item, code) => { assertEqual(item.state, 'unread', `${code} : « pas reçu »`); assertEqual(item.value, null); });
       const result = run({ installes: installesOf(zeros) });
       result.units.filter(unit => !unit.noLine && unit.attO !== null).forEach(unit => {
-        assertEqual(unit.instState, 'unread', `${unit.codes[0]} « non lu »`); assertEqual(unit.inst, null);
+        assertEqual(unit.instState, 'unread', `${unit.codes[0]} « pas reçu »`); assertEqual(unit.inst, null);
         assertFalse(unit.cases.includes('install'), `${unit.codes[0]} : aucun faux « attribué non installé »`);
       });
       assertEqual(result.counts.install, 0, 'aucune anomalie d\'installé inventée par une colonne remplie à 0');
@@ -231,7 +261,7 @@
       const lignes = LIGNES().concat([ope(8, 'OPE-VIDE', { Montant_attribue: 50000 })]);
       const projets = PROJETS().concat([proj(9, 'VIDE', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 50000 })]);
       const result = run({ lignes, projets });
-      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'aucun installé donné par UB Invest : « non lu », pas un faux écart');
+      assertDeepEqual(casesOf(result, 'OPE-VIDE'), [], 'aucun installé donné par UB Invest : « pas reçu », pas un faux écart');
       assertEqual(unitOf(result, 'OPE-VIDE').inst, null); assertEqual(unitOf(result, 'OPE-VIDE').instState, 'unread');
       assertEqual(unitOf(result, 'OPE-F').inst, null, 'déclaré 0 : pas d\'installé à comparer');
       const given = run({ installes: installesOf([['OPE-A', 260000]]) }); // UB Invest : 260 000 installés pour 300 000 déclarés
@@ -426,7 +456,7 @@
   const rowOfCode = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.querySelector('.cg-code') && row.querySelector('.cg-code').textContent.includes(code));
   const rowOfProject = name => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => { const ref = row.querySelector('.cg-pn .cg-ref'); return ref && norm(ref.textContent) === name; });
   // Un montant lu à l'écran, avec son signe (« −1 823 » → −1823, « +780 » → 1000) ; null s'il n'y a aucun chiffre (« — », « sans OPE »).
-  // Le montant d'une cellule, sans le « N non lues » qu'un total range sous son installé (recette R5 du 14/12 : ce n'est pas un montant).
+  // Le montant d'une cellule, sans le « N pas reçus » qu'un total range sous son installé (recette R5 du 14/12 : ce n'est pas un montant).
   const moneyText = cell => { const copy = cell.cloneNode(true); Array.from(copy.querySelectorAll('.cg-unr')).forEach(el => el.remove()); return norm(copy.textContent); };
   const signed = cell => { const text = moneyText(cell); return /\d/.test(text) ? (/^[−-]/.test(text) ? -1 : 1) * Number(text.replace(/[^\d]/g, '')) : null; };
   const amount = cell => { const text = moneyText(cell); return /\d/.test(text) ? Number(text.replace(/[^\d-]/g, '')) : 0; };
@@ -479,15 +509,15 @@
 
     // Relecture indépendante n°3 (08/12) : la pastille « Installé − déclaré » d'un total ne recoupait pas les colonnes voisines (Total 3 127 318 → 2 730 390 affichait −307 710, pas −396 928).
     // Recette métier R5 (fil expert, 14/12/2026) : « une pastille orange doit dire un souci réel, pas un manque de lecture ». Sur un regroupement (programme, total), la pastille compare l'installé des OPE où il est LU
-    // au déclaré de ces mêmes OPE (comme pour comme) ; elle est orange seulement s'il y a un vrai écart sur elles ; les OPE non lues se disent en gris sous le montant installé (« N non lues », le survol donne leur déclaré)
+    // au déclaré de ces mêmes OPE (comme pour comme) ; elle est orange seulement s'il y a un vrai écart sur elles ; les OPE non lues se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré)
     // et ne sont jamais un écart. Jamais de ✓ tant que des OPE ne sont pas lues (le déclaré affiché n'est pas tout l'installé affiché). La somme se recoupe : déclaré = déclaré des OPE lues + déclaré des OPE non lues.
-    it('un programme ou le total compare l\'installé des OPE lues au déclaré de ces mêmes OPE (orange seulement pour un vrai écart) et dit « N non lues » en gris : un manque de lecture n\'est jamais une pastille orange', async function () {
+    it('un programme ou le total compare l\'installé des OPE lues au déclaré de ces mêmes OPE (orange seulement pour un vrai écart) et dit « N pas reçus » en gris : un manque de lecture n\'est jamais une pastille orange', async function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]);
       const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
       await loadPage({ Projets: projets, Lignes_OPE: lignes });
       const regroupements = () => Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
       const arithmetic = title => {
-        const found = norm(title).match(/Déclaré ([\d  ]+) € = ([\d  ]+) € sur (\d+) OPE lues? \+ ([\d  ]+) € sur (\d+) OPE non lues?/);
+        const found = norm(title).match(/Déclaré ([\d  ]+) € = ([\d  ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d  ]+) € sur (\d+) OPE \(installé pas reçu\)/);
         const n = text => Number(text.replace(/[^\d]/g, ''));
         return found ? { declared: n(found[1]), read: n(found[2]), nRead: Number(found[3]), unread: n(found[4]), nUnread: Number(found[5]) } : null;
       };
@@ -502,46 +532,73 @@
         const money = cellsOf(row).filter(cell => cell.classList.contains('is-r')).map(cell => signed(cell)); // fiche projet, déclaré, installé, engagé, payé
         if (pill) {
           assertFalse(pill.classList.contains('is-mute'), label + ' : une pastille d\'installé sur un regroupement est orange (un vrai écart sur les OPE lues), jamais grise');
-          assertTrue(/écart sur \d+ OPE lues? : .* installés pour .* déclarés/.test(pill.getAttribute('title')), label + ' : le survol dit « écart sur les N OPE lues » et donne les deux montants comparés : ' + pill.getAttribute('title'));
+          assertTrue(/écart sur les \d+ OPE dont l'installé est reçu : .* installés pour .* déclarés/.test(pill.getAttribute('title')), label + ' : le survol dit « écart sur les N OPE lues » et donne les deux montants comparés : ' + pill.getAttribute('title'));
         }
         if (unread) {
           assertTrue(!linkOf(row).querySelector('.cg-gl'), label + ' : jamais de ✓ tant que des OPE ne sont pas lues');
-          assertTrue(/^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » : ' + norm(unread.textContent));
+          assertTrue(/^\d+ pas reçus?$/.test(norm(unread.textContent)), label + ' : « N pas reçus » : ' + norm(unread.textContent));
           assertIncludes(unread.getAttribute('title'), 'ne le recalcule jamais');
           const sum = arithmetic(unread.getAttribute('title'));
           assertTrue(!!sum, label + ' : le survol donne l\'arithmétique « déclaré = lu + non lu » : ' + unread.getAttribute('title'));
           assertEqual(sum.declared, money[1], label + ' : le déclaré du survol est celui de la colonne voisine');
           assertEqual(sum.read + sum.unread, sum.declared, label + ' : déclaré = lu + non lu, pour qui soustrait à la main');
-          assertEqual(sum.nUnread, Number(norm(unread.textContent).match(/^\d+/)[0]), label + ' : le nombre d\'OPE non lues du survol est celui du « N non lues » affiché');
+          assertEqual(sum.nUnread, Number(norm(unread.textContent).match(/^\d+/)[0]), label + ' : le nombre d\'OPE non lues du survol est celui du « N pas reçus » affiché');
           if (pill) assertIncludes(pill.getAttribute('title'), 'Déclaré ' + norm(L().eur(sum.declared)), label + ' : la pastille orange donne la même arithmétique');
-          assertTrue(!/<(?:span|b)[^>]*cg-df/.test(unread.outerHTML) && !unread.classList.contains('cg-df'), label + ' : « non lues » n\'est pas une pastille d\'écart');
+          assertTrue(!/<(?:span|b)[^>]*cg-df/.test(unread.outerHTML) && !unread.classList.contains('cg-df'), label + ' : « pas reçus » n\'est pas une pastille d\'écart');
         }
       });
       // Le cas du fil expert : OPE-N (39 000 déclarés, installé non lu) ne fait aucun écart ; sans elle, ses voisines sont toutes lues.
       const total = rows.find(row => row.classList.contains('cg-tot'));
-      assertEqual(norm(unreadOf(total).textContent), '1 non lue', 'singulier : une seule OPE non lue');
-      assertIncludes(norm(unreadOf(total).getAttribute('title')), 'Déclaré 1 290 000 € = 1 240 000 € sur 6 OPE lues + 50 000 € sur 1 OPE non lue', 'l\'arithmétique du fil expert : déclaré = lu + non lu');
+      assertEqual(norm(unreadOf(total).textContent), '1 pas reçu', 'singulier : une seule OPE non lue');
+      assertIncludes(norm(unreadOf(total).getAttribute('title')), 'Déclaré 1 290 000 € = 1 240 000 € sur 6 OPE (installé reçu) + 50 000 € sur 1 OPE (installé pas reçu)', 'l\'arithmétique du fil expert : déclaré = lu + non lu');
       const gap = linkOf(total).querySelector('.cg-df');
       assertEqual(gap ? signed(gap) : 0, 1246400 - 1240000, 'l\'écart du total est celui des OPE lues (OPE-D : 67 392 installés pour 80 000 déclarés), pas −' + 50000 + ' à cause d\'OPE-N');
       unloadPage();
     });
 
-    it('rien n\'est lu (script plus ancien) : aucune pastille orange sur les regroupements, « N non lues » partout où il y a du déclaré, jamais un ✓', async function () {
+    it('rien n\'est lu (script plus ancien) : aucune pastille orange sur les regroupements, « N pas reçus » partout où il y a du déclaré, jamais un ✓', async function () {
       const lignes = withIdex();
       const rows = exportRowsOf(lignes).map(row => { const copy = Object.assign({}, row); delete copy.Installe; return copy; });
       await loadPage({ Lignes_OPE: lignes, Import_Financements: rows });
       const regroupements = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
       assertTrue(regroupements.length >= 2, 'garde-fou : un total et des programmes');
+      // Antoine (14/12) : « UB Invest fera forcément remonter un total installé » : un total absent n'est pas « non lu » (jargon du widget) mais « pas reçu », et tout l'écran le dit pareil, survols compris.
+      assertFalse(/non lu/i.test(byId('cg-root').innerHTML), 'aucun « non lu » ni « non lues » à l\'écran ni dans les survols : « pas reçu »');
       regroupements.forEach(row => {
         const label = norm(cellsOf(row)[0].textContent).slice(0, 14), link = row.querySelectorAll('td.cg-lk')[1];
         assertEqual(link.querySelector('.cg-df'), null, label + ' : pas de pastille d\'écart : rien n\'est lu, donc rien à comparer');
         assertEqual(link.querySelector('.cg-gl'), null, label + ' : pas de ✓');
         const unread = cellsOf(row)[5].querySelector('.cg-unr');
-        assertTrue(!!unread && /^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » à la place de l\'installé');
+        assertTrue(!!unread && /^\d+ pas reçus?$/.test(norm(unread.textContent)), label + ' : « N pas reçus » à la place de l\'installé');
         assertEqual(signed(cellsOf(row)[5]), null, label + ' : aucun installé affiché : « — »');
         const title = norm(unread.getAttribute('title')), declared = signed(cellsOf(row)[3]);
-        assertIncludes(title, 'Déclaré ' + norm(L().eur(declared)) + ' = 0 € sur 0 OPE lue + ' + norm(L().eur(declared)), label + ' : rien n\'est lu, tout le déclaré est « non lu » : ' + title);
+        assertIncludes(title, 'Déclaré ' + norm(L().eur(declared)) + ' = 0 € sur 0 OPE (installé reçu) + ' + norm(L().eur(declared)), label + ' : rien n\'est lu, tout le déclaré est « pas reçu » : ' + title);
       });
+      unloadPage();
+    });
+
+    it('une OPE dont rien n\'a été reçu affiche « pas reçu » en engagé et en payé (pas 0) ; un consommé reçu, un installé lu (même 0) ou divergent gardent leurs montants', async function () {
+      const lignes = [
+        ope(1, 'OPE-REF', { Montant_attribue: 100000, Consomme_AE: 40000, totalCPConsomme: 30000, Disponible_AE: 60000, Disponible_CP: 70000 }),
+        ope(2, 'OPE-RIEN', { Montant_attribue: 100000 }),
+        ope(3, 'OPE-CONSO', { Montant_attribue: 100000, Consomme_AE: 40000, totalCPConsomme: 10000 }),
+        ope(4, 'OPE-ZERO', { Montant_attribue: 100000 })
+      ];
+      const projets = lignes.map((ligne, i) => proj(i + 1, 'PRJ' + (i + 1), { Ligne_OPE: ['L', ligne.id], c2026_M10_Fonctionnement: 100000 }));
+      const rows = exportRowsOf(lignes).map(row => (row.N_OPE === 'OPE-ZERO' ? Object.assign({}, row, { Installe: 0 }) : (row.N_OPE === 'OPE-CONSO' ? Object.assign({}, row, { Installe: null }) : row)));
+      await loadPage({ Projets: projets, Lignes_OPE: lignes, Import_Financements: rows });
+      const cell = (code, i) => norm(cellsOf(rowOfCode(code))[i].textContent);
+      assertEqual(cell('OPE-RIEN', 5), 'pas reçu', 'garde-fou : son installé n\'est pas lu');
+      assertEqual(cell('OPE-RIEN', 6), 'pas reçu', 'rien reçu : l\'engagé n\'est pas un 0'); assertEqual(cell('OPE-RIEN', 8), 'pas reçu', 'rien reçu : le payé n\'est pas un 0');
+      assertIncludes(cellsOf(rowOfCode('OPE-RIEN'))[6].querySelector('span').title, 'le 0 n\'est pas une valeur reçue');
+      assertEqual(cell('OPE-CONSO', 5), 'pas reçu', 'installé vide (exercices divergents)');
+      assertEqual(cell('OPE-CONSO', 6), '40 000', 'mais le consommé est arrivé : jamais caché'); assertEqual(cell('OPE-CONSO', 8), '10 000');
+      assertEqual(cell('OPE-ZERO', 6), '0', 'installé lu à 0 : l\'engagé à 0 est une valeur'); assertEqual(cell('OPE-ZERO', 8), '0');
+      assertEqual(cell('OPE-REF', 6), '40 000'); assertEqual(cell('OPE-REF', 8), '30 000');
+      // Une cellule « pas reçu » ne porte ni ✓ ni pastille d'écart entre l'engagé et le payé, ni taux.
+      const none = cellsOf(rowOfCode('OPE-RIEN'));
+      assertTrue(!none[7].querySelector('.cg-gl') && !none[7].querySelector('.cg-df'), 'engagé → payé : un tiret, jamais un ✓ ni un écart');
+      assertEqual(norm(none[9].textContent), '—', 'le taux n\'est pas calculé');
       unloadPage();
     });
 
@@ -549,7 +606,7 @@
     // Règle pour CHAQUE paire de colonnes voisines (fiche projet → UB Invest, UB Invest → installé, engagé → payé), lignes d'OPE, de programme et de total : montants égaux (à 0,50 € près) = ✓ vert ; sinon l'écart
     // est TOUJOURS chiffré (« −1 823 »), en gris s'il est normal (payé < engagé : pas encore tout payé), en orange s'il est anormal ; jamais de ✓ entre deux montants qui diffèrent.
     it('jamais de ✓ entre deux montants qui diffèrent : égaux = ✓, sinon l\'écart chiffré (gris si normal, orange si anormal), sur chaque paire de colonnes, ligne d\'OPE, de programme et de total', async function () {
-      // OPE-N : déclarée 39 000, installé non lu : son programme et le total disent « 1 non lue » au lieu d'un écart (recette R5, 14/12/2026).
+      // OPE-N : déclarée 39 000, installé non lu : son programme et le total disent « 1 pas reçu » au lieu d'un écart (recette R5, 14/12/2026).
       await loadPage({ Projets: PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]), Lignes_OPE: LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Consomme_AE: 10000, totalCPConsomme: 5000, Disponible_AE: null, Disponible_CP: null })]) });
       click(byId('cg-root').querySelector('[data-subnav-fin="both"]')); // OPE-G (payé > engagé) comprise
       expandAll();
@@ -563,7 +620,7 @@
           const left = signed(cells[a]), right = signed(cells[b]), link = cells[l];
           if (left === null || right === null) return; // un montant absent (« — ») : rien à comparer
           const ok = link.querySelector('.cg-gl.is-ok'), pill = link.querySelector('.cg-df');
-          // Un regroupement dont des OPE ne sont pas lues (recette R5, 14/12) : l'écart entre ses deux montants est dit par « N non lues » sous l'installé ; la pastille compare les OPE lues entre elles. Jamais de ✓ dans ce cas.
+          // Un regroupement dont des OPE ne sont pas lues (recette R5, 14/12) : l'écart entre ses deux montants est dit par « N pas reçus » sous l'installé ; la pastille compare les OPE lues entre elles. Jamais de ✓ dans ce cas.
           if (cells[b].querySelector('.cg-unr')) { if (ok) wrong.push(`${label} · ${name} : ✓ alors que des OPE ne sont pas lues`); else seen.unread += 1; return; }
           const equal = Math.abs(right - left) <= 0.5;
           if (equal) { if (!ok || pill) wrong.push(`${label} · ${name} : ${left} = ${right} doit porter un ✓`); else seen.ok += 1; return; }
@@ -578,7 +635,7 @@
       });
       assertDeepEqual(wrong, [], 'une paire de colonnes ne dit jamais « identiques » quand les montants diffèrent');
       assertTrue(seen.ok >= 3 && seen.mute >= 1 && seen.warn >= 3, 'garde-fou : le jeu montre des ✓, des écarts gris et des écarts orange : ' + JSON.stringify(seen));
-      assertTrue(seen.unread >= 1, 'garde-fou : un regroupement montre « N non lues » à la place d\'un écart : ' + JSON.stringify(seen));
+      assertTrue(seen.unread >= 1, 'garde-fou : un regroupement montre « N pas reçus » à la place d\'un écart : ' + JSON.stringify(seen));
       const ae = rows.find(row => row.classList.contains('cg-main') && /OPE-A/.test(row.textContent));
       assertEqual(norm(ae.children[7].textContent), '−30 000', 'OPE-A : engagé 210 000, payé 180 000 : « −30 000 », en gris, jamais ✓');
       unloadPage();
@@ -803,7 +860,7 @@
     });
 
     // R5 (Antoine, 10/12/2026) : l'installé affiché est le « Montant total » d'UB Invest, lu tel quel dans le dernier envoi ; jamais engagé + disponible.
-    it('l\'installé affiché est celui du dernier envoi d\'UB Invest (pas engagé + disponible) ; « non lu » quand l\'envoi ne le porte pas, jamais une valeur retrouvée ; la table de consommation n\'en recalcule plus', async function () {
+    it('l\'installé affiché est celui du dernier envoi d\'UB Invest (pas engagé + disponible) ; « pas reçu » quand l\'envoi ne le porte pas, jamais une valeur retrouvée ; la table de consommation n\'en recalcule plus', async function () {
       const lignes = withIdex();
       // OPE-D : engagé 80 000 + disponible 6 400 = 67 392 par calcul ; UB Invest donne 80 000. OPE-B : l'envoi n'a pas d'installé pour elle.
       const rows = exportRowsOf(lignes).map(row => (row.N_OPE === 'OPE-D' ? Object.assign({}, row, { Installe: 80000 }) : (row.N_OPE === 'OPE-B' ? Object.assign({}, row, { Installe: null }) : row)));
@@ -811,7 +868,7 @@
       const d = cellsOf(rowOfCode('OPE-D')), b = cellsOf(rowOfCode('OPE-B'));
       assertEqual(amount(d[5]), 80000, 'l\'installé d\'UB Invest, tel quel : ' + norm(d[5].textContent));
       assertTrue(!!d[4].querySelector('.cg-g, .cg-ok, [class*="ok"]') || /✓/.test(norm(d[4].textContent)), 'installé 80 000 = déclaré 80 000 : ✓ : ' + d[4].innerHTML.slice(0, 120));
-      assertEqual(norm(b[5].textContent), 'non lu', 'aucun installé donné pour OPE-B : « non lu », pas 420 000 retrouvé');
+      assertEqual(norm(b[5].textContent), 'pas reçu', 'aucun installé donné pour OPE-B : « pas reçu », pas 420 000 retrouvé');
       assertIncludes(b[5].querySelector('span').title, 'ne le recalcule jamais');
       assertTrue(!!b[4].querySelector('.cg-dash'), 'rien à comparer : un tiret, jamais un ✓');
       click(rowOfCode('OPE-A'));
@@ -824,7 +881,7 @@
       unloadPage();
     });
 
-    it('un envoi sans la colonne « Installe » (script plus ancien) : « non lu » sur chaque OPE déclarée, aucune anomalie « attribué non installé » inventée', async function () {
+    it('un envoi sans la colonne « Installe » (script plus ancien) : « pas reçu » sur chaque OPE déclarée, aucune anomalie « attribué non installé » inventée', async function () {
       const lignes = withIdex();
       const rows = exportRowsOf(lignes).map(row => { const copy = Object.assign({}, row); delete copy.Installe; return copy; });
       await loadPage({ Lignes_OPE: lignes, Import_Financements: rows });
@@ -832,7 +889,7 @@
       assertTrue(shown.length >= 6, 'garde-fou : les OPE du jeu sont affichées');
       shown.forEach(row => {
         const code = norm(row.querySelector('.cg-code').textContent), installed = norm(cellsOf(row)[5].textContent);
-        assertTrue(installed === 'non lu' || installed === '—', `${code} : « ${installed} » (jamais un montant retrouvé)`);
+        assertTrue(installed === 'pas reçu' || installed === '—', `${code} : « ${installed} » (jamais un montant retrouvé)`);
       });
       assertEqual(CG().state.model.counts.install, 0, 'aucune anomalie d\'installé inventée');
       unloadPage();

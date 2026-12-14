@@ -216,6 +216,9 @@
       unit.instState = !hasLine ? 'noline' : (reads.length && reads.every(item => item && item.state === 'read') ? 'read' : (reads.some(item => item && item.state === 'divergent') ? 'divergent' : 'unread'));
       unit.instRead = unit.instState === 'read' ? sum(reads.map(item => item.value)) : null;
       unit.inst = unit.instRead !== null && unit.attO > 0 ? unit.instRead : null;
+      // Engagé et payé d'une OPE dont RIEN n'a été reçu (recette R5, 14/12/2026) : « pas reçu », jamais un 0 qui se lirait comme une valeur. Rien reçu = l'installé n'est pas lu ET aucun consommé, payé ni disponible n'est là
+      // (`hasConso` faux). Un montant reçu n'est JAMAIS caché : « Installe » est aussi vide quand les exercices divergent, alors que le consommé est bien arrivé ; un installé lu (même 0) a ses lignes reçues : son 0 est une valeur.
+      unit.consoUnread = hasLine && unit.instState === 'unread' && !unit.hasConso;
       unit.programme = unit.projects.length ? unit.projects[0].programme || '' : '';
       unit.detail = { any: unit.keys.some(key => detail.has(key)), ae: sum(unit.keys.map(key => (detail.get(key) || { ae: 0 }).ae)), cp: sum(unit.keys.map(key => (detail.get(key) || { cp: 0 }).cp)) };
       // Le financeur réel (Antoine, 08/12/2026 : « avec le filtre InnovationS, ça ne devrait même pas apparaître » : OPE-2021-0730 est au MESRI) : celui noté sur la ligne OPE ; à défaut celui de l'export d'UB Invest
