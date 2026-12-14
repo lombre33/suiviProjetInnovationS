@@ -158,10 +158,10 @@
     it('OPE-2026-0430 : un installé lu à 0 pour 123 552 déclarés est une valeur (0), pas un « non lu » : « attribué non installé », le reste à installer est le déclaré entier', function () {
       const lignes = LIGNES().concat([ope(8, 'OPE-0430', { Montant_attribue: 123552, Consomme_AE: 1000, Disponible_AE: 122772 })]);
       const projets = PROJETS().concat([proj(9, 'ZERO', { Ligne_OPE: ['L', 8], c2025_M10_Fonctionnement: 123552 })]);
-      const result = run({ lignes, projets, installes: installesOf([['OPE-0430', 0]]) });
+      const result = run({ lignes, projets, installes: installesOf([['OPE-0430', 0], ['OPE-A', 260000]]) }); // l'envoi porte d'autres installés : le 0 de l'OPE est une vraie valeur
       assertEqual(unitOf(result, 'OPE-0430').inst, 0); assertEqual(unitOf(result, 'OPE-0430').instState, 'read');
       assertDeepEqual(casesOf(result, 'OPE-0430'), ['install'], 'attribué non installé');
-      assertEqual(result.totals.instN, 1, 'une seule OPE a son installé lu');
+      assertEqual(result.totals.instN, 2, 'deux OPE ont leur installé lu : OPE-0430 (0) et OPE-A');
     });
 
     it('colonne absente, vide, ou OPE absente du dernier envoi : « non lu » (instState), jamais une valeur retrouvée ni une anomalie ; seul « non lu » le dit', function () {
@@ -199,6 +199,23 @@
       assertEqual(unitOf(zero, 'OPE-F').instRead, 5000, 'lu : affiché');
       assertEqual(unitOf(zero, 'OPE-F').inst, null, 'déclaré 0 : pas de comparaison (pas de faux écart sur une ligne jamais importée)');
       assertFalse(unitOf(zero, 'OPE-F').cases.includes('install'));
+    });
+
+    it('un envoi qui ne porte AUCUN installé non nul (colonne tout juste créée, remplie à 0 par Grist, ou pas encore envoyée) : « non lu » partout, jamais « 0 » (garde-fou, pas une règle de calcul)', function () {
+      const zeros = LIGNES().map(ligne => [ligne.N_OPE, 0]);
+      const split = L().installeSplit(zeros.map(([code, value]) => ({ N_OPE: code, Installe: value })));
+      assertTrue(split.size > 0);
+      split.forEach((item, code) => { assertEqual(item.state, 'unread', `${code} : « non lu »`); assertEqual(item.value, null); });
+      const result = run({ installes: installesOf(zeros) });
+      result.units.filter(unit => !unit.noLine && unit.attO !== null).forEach(unit => {
+        assertEqual(unit.instState, 'unread', `${unit.codes[0]} « non lu »`); assertEqual(unit.inst, null);
+        assertFalse(unit.cases.includes('install'), `${unit.codes[0]} : aucun faux « attribué non installé »`);
+      });
+      assertEqual(result.counts.install, 0, 'aucune anomalie d\'installé inventée par une colonne remplie à 0');
+      // dès que l'envoi porte un installé, le 0 d'une OPE est une vraie valeur (cas OPE-2026-0430 d'Antoine)
+      const carried = L().installeSplit([{ N_OPE: 'OPE-2026-0001', Installe: 0 }, { N_OPE: 'OPE-2026-0002', Installe: 123552 }]);
+      assertEqual(carried.get('OPE-2026-0001').state, 'read'); assertEqual(carried.get('OPE-2026-0001').value, 0);
+      assertEqual(carried.get('OPE-2026-0002').value, 123552);
     });
 
     it('DashboardLogic.installeSplit lit « Installe » telle quelle : 0 est une valeur, vide / texte / absente ne le sont pas', function () {

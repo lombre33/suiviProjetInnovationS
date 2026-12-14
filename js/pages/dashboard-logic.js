@@ -296,18 +296,25 @@
   // (ni engagé + disponible, ni somme des exercices). La même valeur est portée par toutes les lignes d'une OPE ; le script la laisse vide quand les exercices divergent. Rend
   // Map(N° OPE normalisé → { state: 'read' | 'unread' | 'divergent', value }) : « read » = une valeur (0 compris), « unread » = colonne absente ou vide (« non lu »), « divergent » = des valeurs différentes d'une ligne à
   // l'autre de la même OPE (aucune n'est choisie : ce serait une règle).
+  // GARDE-FOU « colonne pas encore envoyée » : un envoi dont AUCUNE ligne ne porte un installé non nul n'a pas porté la colonne (Grist peut remplir à 0 les anciennes lignes quand le widget crée une colonne numérique,
+  // avant que le script n'envoie la première fois « Installé ») : tout est « non lu », jamais un « 0 » qui ferait croire à 199 OPE non installées. Ce n'est pas une règle de calcul : un 0 d'une OPE reste lu
+  // dès que l'envoi porte au moins un installé.
   function installeSplit(lines) {
     const byOpe = new Map();
+    let carried = false;
     (lines || []).forEach(line => {
       const key = opeKey(line.N_OPE);
       if (!key) return;
       const item = byOpe.get(key) || { state: 'unread', value: null, seen: [] };
       const raw = line.Installe;
-      if (raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(Number(raw))) item.seen.push(Number(raw));
+      if (raw !== null && raw !== undefined && String(raw).trim() !== '' && Number.isFinite(Number(raw))) {
+        item.seen.push(Number(raw));
+        if (Number(raw) !== 0) carried = true;
+      }
       byOpe.set(key, item);
     });
     byOpe.forEach(item => {
-      if (item.seen.length) {
+      if (carried && item.seen.length) {
         const first = item.seen[0];
         if (item.seen.every(value => Math.abs(value - first) <= 0.005)) { item.state = 'read'; item.value = first; } else item.state = 'divergent';
       }
