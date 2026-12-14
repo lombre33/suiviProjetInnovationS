@@ -663,8 +663,11 @@
         const shown = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).map(row => ({ code: row.querySelector('.cg-code') ? norm(row.querySelector('.cg-code').textContent) : '?', span: cellsOf(row)[5].querySelector('span.cg-none[title]') })).filter(item => item.span && /^(pas reçu|divergent)$/.test(norm(item.span.textContent)));
         const cells = shown.map(item => item.span);
         assertTrue(cells.length >= one.min, one.label + ' : des OPE affichent « pas reçu » ou « divergent » (' + shown.map(item => item.code).join(', ') + ')');
-        cells.forEach(span => assertTrue(/À faire : .{12,}|ne tranche pas/.test(span.title) && /(n'est pas reçu\. Cause : |différents d'un exercice)/.test(span.title), `${one.label} : jamais un « pas reçu » nu, la cause et le geste au survol : ${span.title}`));
+        cells.forEach(span => assertTrue(/À faire : .{12,}/.test(span.title) && /(n'est pas reçu\. Cause : |différents d'un exercice)/.test(span.title), `${one.label} : jamais un « pas reçu » nu, la cause et le geste au survol : ${span.title}`));
         if (one.label.startsWith('causes mêlées')) {
+          const divergentCell = shown.find(item => item.code === 'OPE-D').span;
+          assertIncludes(divergentCell.title, 'À faire : faire corriger le « Montant total » dans UB Invest', 'totaux différents : le geste est de les faire corriger dans UB Invest, pas seulement « le widget ne tranche pas »');
+          assertIncludes(divergentCell.title, 'le widget n\'en choisit aucun');
           const emptyCell = shown.find(item => item.code === 'OPE-B').span;
           assertIncludes(emptyCell.title, 'pas de ligne comptable', 'la case vide dit les raisons possibles au survol de l\'OPE (pas dans la ligne, qui reste courte)');
           assertFalse(/pas de ligne comptable/.test(line), 'la ligne au-dessus du tableau reste courte : les raisons possibles sont au survol');

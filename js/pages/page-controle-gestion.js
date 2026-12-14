@@ -96,13 +96,13 @@
     'not-sent': { short: 'le dernier envoi ne contient pas encore le « Montant total »', fix: 'git pull du script, lancer synchroniser.bat, puis Ctrl+F5 ici' },
     'absent': { short: 'pas dans le dernier envoi d\'UB Invest', fix: 'vérifier son numéro dans UB Invest' },
     'empty': { short: 'case laissée vide par le script', fix: 'voir la console de synchroniser.bat, elle cite son numéro et la raison', more: 'Raisons possibles : pas de ligne comptable, pas de « Montant total » dans l\'API, ou totaux différents d\'un exercice à l\'autre.' },
-    'divergent': { short: 'totaux différents d\'un exercice à l\'autre', fix: 'aucun n\'est choisi, le widget ne tranche pas' }
+    'divergent': { short: 'totaux différents d\'un exercice à l\'autre', fix: 'faire corriger le « Montant total » dans UB Invest : il doit être le même sur tous les exercices de l\'OPE (le widget n\'en choisit aucun)' }
   };
   const REASON_ORDER = ['no-shipment', 'no-column', 'not-sent', 'absent', 'empty', 'divergent'];
   const reasonOf = key => INST_REASON[key] || INST_REASON.empty;
   // Le survol d'une OPE dont l'installé n'est pas reçu : la cause, le geste, et la promesse de ne rien recalculer.
   const instWhyText = unit => (unit.instWhy === 'divergent'
-    ? `UB Invest donne des « Montants totaux » différents d'un exercice à l'autre pour cette OPE${unit.instValues ? ` (${unit.instValues.map(eur).join(' · ')})` : ''} : aucun n'est choisi, le widget ne tranche pas.`
+    ? `UB Invest donne des « Montants totaux » différents d'un exercice à l'autre pour cette OPE${unit.instValues ? ` (${unit.instValues.map(eur).join(' · ')})` : ''} : le widget n'en choisit aucun. À faire : faire corriger le « Montant total » dans UB Invest, il doit être le même sur tous les exercices de l'OPE.`
     : `Le « Montant total » d'UB Invest de cette OPE n'est pas reçu. Cause : ${reasonOf(unit.instWhy).short}. À faire : ${reasonOf(unit.instWhy).fix}. ${reasonOf(unit.instWhy).more ? `${reasonOf(unit.instWhy).more} ` : ''}Le widget ne le recalcule jamais.`);
   // Les causes d'un ensemble d'OPE, avec leur nombre : « 18 OPE : … ; 3 OPE : … ».
   const reasonsList = (counts, withFix) => REASON_ORDER.filter(key => counts && counts[key]).map(key => `${counts[key]} OPE : ${reasonOf(key).short}${withFix ? `. À faire : ${reasonOf(key).fix}` : ''}`);
