@@ -63,9 +63,12 @@
 
   const DECISIONS_TABLE = 'Suivi_Descisions_Instances'; // (sic) le nom réel de la table dans le document
   // Colonnes dont on montre quelques valeurs : des numéros de décision, jamais une personne (un nom de colonne qui évoque une personne, un téléphone ou une adresse est exclu d'office).
-  const NUMBER_COLUMN = /num[eé]ro|(^|_)num(_|$)|n°|^n_|code/i;
+  const NUMBER_COLUMN = /num[eé]ro|(^|_)num(_|$)|n°|^n_|code|decision|programme/i;
   const PERSONAL_COLUMN = /tel|phone|mail|nom|prenom|personne|porteur|signataire|decideur|referent|auteur|cree/i;
   const DECISION_EXAMPLES = 5;
+  const DECISION_SHAPE_LENGTH = 70; // une cellule peut lister des dizaines de numéros : on n'en montre que le début
+  // Une cellule de la table peut porter PLUSIEURS numéros (liste séparée par des espaces, virgules, points-virgules ou retours à la ligne) : on les compte un à un.
+  const decisionTokens = value => (typeof value === 'string' ? value.split(/[\s;,|]+/).map(token => token.replace(/^[(\["']+|[)\]"'.:]+$/g, '')).filter(Boolean) : []);
   const decisionKey = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '').trim();
 
   // Colonnes d'une table d'après les métadonnées du document : [{ colId, type, formula }] ; null si illisibles.
@@ -101,8 +104,14 @@
       level: 'info', plain: true, note: `${plural(rows.length, 'décision', 'décisions')} · colonnes : ${cols.map(col => `${col.colId}${col.type ? ' (' + col.type + ')' : ''}`).join(', ') || 'aucune'}`
     }));
     const linked = hasColumn('numero_decision') ? projets.filter(row => refId(row.numero_decision)) : null;
-    add(linked ? check(F7, 'dec-linked', 'Projets reliés à une décision', 'Projets.numero_decision renseigné (une même décision peut porter plusieurs projets).', linked.length, total, { level: 'info' })
-      : unmeasured(F7, 'dec-linked', 'Projets reliés à une décision', 'colonne numero_decision absente'));
+    if (linked) {
+      const perDecision = new Map();
+      linked.forEach(row => perDecision.set(refId(row.numero_decision), (perDecision.get(refId(row.numero_decision)) || 0) + 1));
+      const biggest = Math.max(0, ...perDecision.values());
+      add(check(F7, 'dec-linked', 'Projets reliés à une décision', 'Projets.numero_decision renseigné (une même décision peut porter plusieurs projets).', linked.length, total, {
+        level: 'info', note: linked.length ? `vers ${plural(perDecision.size, 'décision distincte', 'décisions distinctes')}, au plus ${plural(biggest, 'projet', 'projets')} sur la même` : ''
+      }));
+    } else add(unmeasured(F7, 'dec-linked', 'Projets reliés à une décision', 'colonne numero_decision absente'));
     if (rows.length && Object.prototype.hasOwnProperty.call(rows[0], 'Edition_de_l_instance')) {
       const orphans = rows.filter(row => !refId(row.Edition_de_l_instance));
       add(check(F7, 'dec-no-session', 'Décisions sans séance d\'instance', 'Une décision doit être rattachée à la séance qui l\'a prise (Edition_de_l_instance).', orphans.length, rows.length));
@@ -114,20 +123,29 @@
       add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'le dernier envoi ne cite aucun numéro de décision'));
     } else {
       const textColumns = Object.keys(decisions.table).filter(key => key !== 'id' && (decisions.table[key] || []).some(value => typeof value === 'string' && value.trim()));
+      // Pour chaque colonne texte : numéro (normalisé) -> lignes de la table qui le portent, une cellule pouvant en lister plusieurs.
       const scored = textColumns.map(column => {
-        const present = new Set((decisions.table[column] || []).filter(value => typeof value === 'string').map(decisionKey));
-        return { column, hits: ub.filter(number => present.has(decisionKey(number))) };
+        const where = new Map();
+        (decisions.table[column] || []).forEach((value, index) => decisionTokens(value).forEach(token => {
+          const key = decisionKey(token); if (!where.has(key)) where.set(key, new Set()); where.get(key).add(decisions.table.id[index]);
+        }));
+        return { column, where, hits: ub.filter(number => where.has(decisionKey(number))) };
       }).sort((a, b) => b.hits.length - a.hits.length);
       const best = scored[0] && scored[0].hits.length ? scored[0] : null;
       const missing = best ? ub.filter(number => !best.hits.includes(number)) : ub;
-      add(check(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'Numéros du dernier envoi (« N° décision » et « Détail des décisions »), comparés tels quels (casse et espaces ignorés) aux colonnes texte de la table.', missing.length, ub.length, {
+      const several = best ? best.hits.filter(number => best.where.get(decisionKey(number)).size > 1) : [];
+      add(check(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'Numéros du dernier envoi (« N° décision » et « Détail des décisions »), cherchés un à un dans les cellules texte de la table (une cellule peut en lister plusieurs ; casse et espaces ignorés).', missing.length, ub.length, {
         level: best && !missing.length ? 'ok' : 'warn',
-        note: best ? `trouvés dans la colonne « ${best.column} » : ${best.hits.length} sur ${ub.length}` : `aucune colonne texte de la table ne contient un numéro d'UB Invest tel quel (${plural(ub.length, 'numéro', 'numéros')} cités)`,
+        note: best ? `trouvés dans la colonne « ${best.column} » : ${best.hits.length} sur ${ub.length}${several.length ? ` · ${plural(several.length, 'numéro cité par plusieurs décisions', 'numéros cités par plusieurs décisions')}` : ''}` : `aucune colonne texte de la table ne contient un numéro d'UB Invest (${plural(ub.length, 'numéro', 'numéros')} cités)`,
         examples: missing.slice(0, DECISION_EXAMPLES).map(number => ({ label: number, note: 'absent de la table', noId: true }))
       }));
+      if (best) {
+        const rowsWith = new Set(); best.where.forEach((ids, key) => { if (ub.some(number => decisionKey(number) === key)) ids.forEach(id => rowsWith.add(id)); });
+        add(check(F7, 'dec-rows-ub', 'Décisions de la table citées par UB Invest', 'Lignes de la table dont la colonne porte au moins un numéro du dernier envoi.', rows.length - rowsWith.size, rows.length, { level: 'info', note: `${rowsWith.size} sur ${rows.length} portent au moins un numéro d'UB Invest` }));
+      }
       const shown = textColumns.filter(column => NUMBER_COLUMN.test(column) && !PERSONAL_COLUMN.test(column)).slice(0, 3);
       shown.forEach(column => {
-        const values = unique((decisions.table[column] || []).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim().slice(0, 24))).slice(0, DECISION_EXAMPLES);
+        const values = unique((decisions.table[column] || []).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim().replace(/\s+/g, ' ').slice(0, DECISION_SHAPE_LENGTH))).slice(0, 3);
         add({ key: 'dec-format-' + column, family: F7, label: `Forme des valeurs de « ${column} »`, help: '', count: 0, of: 0, level: 'info', plain: true, note: values.join(' · ') || 'vide', examples: [] });
       });
     }
