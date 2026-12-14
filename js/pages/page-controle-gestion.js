@@ -86,12 +86,15 @@
     if (unit.attO === null) return diffPill('sans OPE', 'Ce projet a un budget mais aucune ligne OPE n\'y est reliée', 'bad');
     return same(unit.attO, unit.attP) ? glyph('ok', 'Identiques : le budget de la fiche projet est le montant déclaré à UB Invest') : diffPill(dpl(unit.attO - unit.attP), T_BUDGET);
   }
-  // L'installé d'UB Invest (« Montant total », lu tel quel) ; « non lu » quand le dernier envoi ne le porte pas : jamais une valeur retrouvée par calcul (R5, Antoine 10/12/2026).
-  const INST_WHY = { unread: 'Le dernier envoi d\'UB Invest ne donne pas le « Montant total » de cette OPE : l\'installé n\'est pas lu (le widget ne le recalcule jamais).', divergent: 'UB Invest donne des « Montants totaux » différents d\'une ligne à l\'autre de cette OPE : aucun n\'est choisi.' };
+  // L'installé d'UB Invest (« Montant total », lu tel quel) ; « pas reçu » quand le dernier envoi ne le porte pas : jamais une valeur retrouvée par calcul (R5, Antoine 10/12/2026). UB Invest donne toujours un total (qui peut
+  // être 0, Antoine 14/12) : « pas reçu » veut dire qu'il n'est pas arrivé chez nous, jamais que l'OPE n'a pas de total.
+  const INST_WHY = { unread: 'Le « Montant total » d\'UB Invest de cette OPE n\'est pas dans le dernier envoi (script pas relancé, ou totaux différents d\'un exercice à l\'autre). Le widget ne le recalcule jamais.', divergent: 'UB Invest donne des « Montants totaux » différents d\'une ligne à l\'autre de cette OPE : aucun n\'est choisi.' };
+  // Engagé et payé d'une OPE dont rien n'a été reçu (installé pas reçu, ni consommé ni payé ni disponible) : « pas reçu », jamais un 0 (recette R5, 14/12/2026).
+  const CONSO_WHY = 'Le dernier envoi d\'UB Invest ne contient rien pour cette OPE (ni installé, ni engagé, ni payé, ni disponible) : le 0 n\'est pas une valeur reçue.';
   function instCell(unit) {
     if (unit.inst !== null) return cell(unit.inst);
-    // Rien n'est comparé à un déclaré à 0 (ligne jamais importée) : pas de montant à côté d'un « — » (jamais deux montants qui diffèrent sans écart dit). « non lu » ne se dit que d'une OPE déclarée.
-    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(INST_WHY[unit.instState])}">${unit.instState === 'divergent' ? 'divergent' : 'non lu'}</span>` : '<span class="cg-none">—</span>';
+    // Rien n'est comparé à un déclaré à 0 (ligne jamais importée) : pas de montant à côté d'un « — » (jamais deux montants qui diffèrent sans écart dit). « pas reçu » ne se dit que d'une OPE déclarée.
+    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(INST_WHY[unit.instState])}">${unit.instState === 'divergent' ? 'divergent' : 'pas reçu'}</span>` : '<span class="cg-none">—</span>';
   }
   function linkInstall(unit) {
     if (unit.inst === null) return DASH;
@@ -121,15 +124,14 @@
   function totalCells(t) {
     const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
     // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
-    // Les OPE dont l'installé n'est pas lu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N non lues », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
-    // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE lues + déclaré des OPE non lues.
-    const nOpe = (n, word) => `${n} OPE ${word}${n > 1 ? 's' : ''}`;
-    const split = `Déclaré ${eur(t.attO)} = ${eur(t.instBase)} sur ${nOpe(t.instN, 'lue')} + ${eur(t.attUnread)} sur ${nOpe(t.instUnread, 'non lue')}`;
-    const unreadWhy = `${split}. L'installé de ${t.instUnread > 1 ? 'ces OPE' : 'cette OPE'} n'est pas lu : le widget ne le recalcule jamais ; ${t.instUnread > 1 ? 'elles ne comptent' : 'elle ne compte'} ni dans l'installé affiché ni dans l'écart.`;
+    // Les OPE dont l'installé n'est pas reçu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
+    // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE dont l'installé est reçu + déclaré des OPE dont il n'est pas reçu.
+    const split = `Déclaré ${eur(t.attO)} = ${eur(t.instBase)} sur ${t.instN} OPE (installé reçu) + ${eur(t.attUnread)} sur ${t.instUnread} OPE (installé pas reçu)`;
+    const unreadWhy = `${split}. L'installé de ${t.instUnread > 1 ? 'ces OPE' : 'cette OPE'} n'est pas reçu : le widget ne le recalcule jamais ; ${t.instUnread > 1 ? 'elles ne comptent' : 'elle ne compte'} ni dans l'installé affiché ni dans l'écart.`;
     const install = t.instN === 0 ? DASH : (!same(t.inst, t.instBase)
-      ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), écart sur ${nOpe(t.instN, 'lue')} : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés${t.instUnread ? `. ${split}` : ''}`)
+      ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total), écart sur les ${t.instN} OPE dont l'installé est reçu : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés${t.instUnread ? `. ${split}` : ''}`)
       : (t.instUnread ? DASH : glyph('ok', 'Identiques : tout le déclaré est installé')));
-    const unread = t.instUnread ? `<span class="cg-unr" title="${esc(unreadWhy)}">${t.instUnread} non lue${t.instUnread > 1 ? 's' : ''}</span>` : '';
+    const unread = t.instUnread ? `<span class="cg-unr" title="${esc(unreadWhy)}">${t.instUnread} pas reçu${t.instUnread > 1 ? 's' : ''}</span>` : '';
     const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}${unread}</td>`
       + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
@@ -221,7 +223,7 @@
     // Un fils dit de qui il dépend (Antoine, 10/12/2026), cliquable comme tout projet affiché ; rangé sous son parent, il est en retrait (niveau 1, 2…).
     const mother = unit.mother ? `<span class="cg-att">rattaché à ${refBtn(unit.mother.label, `data-cg-project="${esc(unit.mother.id)}"`, `${unit.mother.label} : ouvrir la fiche du projet`)}</span>` : '';
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
-    const money = (value, over, why) => `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`;
+    const money = (value, over, why) => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(CONSO_WHY)}">pas reçu</span></td>` : `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`);
     return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
       + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
@@ -376,7 +378,7 @@
   function footHtml() {
     // Deux lignes au plus (guide d'interface : « aucun paragraphe de plus de 2 lignes ») ; l'ordre des colonnes se lit dans l'en-tête. Un ✓ ne se pose JAMAIS entre deux montants qui diffèrent (Antoine, 08/12/2026, capture 201 923 → 199 586 avec un ✓ vert) :
     // égaux = ✓ vert ; écart normal (payé < engagé) = pastille grise ; écart anormal = pastille orange.
-    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = montants identiques ; écart gris = normal (payé &lt; engagé : pas encore tout payé) ; pastille orange = à vérifier. « Installé sur l\'OPE » = « Montant total » d\'UB Invest, lu tel quel (« non lu » quand le dernier envoi ne le porte pas). Taux en % du déclaré à UB Invest.</p></div>';
+    return '<div class="cg-foot"><p><b>Lecture :</b> ✓ = montants identiques ; écart gris = normal (payé &lt; engagé : pas encore tout payé) ; pastille orange = à vérifier. « Installé sur l\'OPE » = « Montant total » d\'UB Invest, lu tel quel (« pas reçu » quand le dernier envoi ne le porte pas). Taux en % du déclaré à UB Invest.</p></div>';
   }
 
   // --- Vue « Structure UB Invest » ---------------------------------------------------------------------------
