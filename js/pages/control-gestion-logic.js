@@ -93,9 +93,10 @@
   function totalsOf(units) {
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
     const unread = units.filter(unit => unit.attO > 0 && unit.inst === null);
+    const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
     return {
       units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
-      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)),
+      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };
   }
@@ -215,6 +216,12 @@
       const reads = hasLine && installes instanceof Map ? Array.from(new Set(unit.keys)).map(key => installes.get(key)) : [];
       unit.instState = !hasLine ? 'noline' : (reads.length && reads.every(item => item && item.state === 'read') ? 'read' : (reads.some(item => item && item.state === 'divergent') ? 'divergent' : 'unread'));
       unit.instRead = unit.instState === 'read' ? sum(reads.map(item => item.value)) : null;
+      // La CAUSE d'un installé « pas reçu » (Antoine, 14/12 : « remonter à la source ») : 'no-column' | 'not-sent' | 'empty' | 'divergent' (dites par `installeSplit`), ou 'absent' (OPE absente du dernier envoi) ou
+      // 'no-shipment' (aucun envoi dans Grist). `instValues` : les totaux qui divergent, pour les dire.
+      const badAt = reads.findIndex(item => !(item && item.state === 'read')), firstBad = unit.instState === 'divergent' ? reads.find(item => item && item.state === 'divergent') : (badAt >= 0 ? reads[badAt] : undefined);
+      const noItem = installes instanceof Map && installes.size ? 'absent' : 'no-shipment';
+      unit.instWhy = unit.instState === 'read' || unit.instState === 'noline' ? null : (firstBad ? (firstBad.why || 'empty') : noItem);
+      unit.instValues = unit.instWhy === 'divergent' && firstBad ? firstBad.values : null;
       unit.inst = unit.instRead !== null && unit.attO > 0 ? unit.instRead : null;
       // Engagé et payé d'une OPE dont RIEN n'a été reçu (recette R5, 14/12/2026) : « pas reçu », jamais un 0 qui se lirait comme une valeur. Rien reçu = l'installé n'est pas lu ET aucun consommé, payé ni disponible n'est là
       // (`hasConso` faux). Un montant reçu n'est JAMAIS caché : « Installe » est aussi vide quand les exercices divergent, alors que le consommé est bien arrivé ; un installé lu (même 0) a ses lignes reçues : son 0 est une valeur.

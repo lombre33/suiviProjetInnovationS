@@ -207,6 +207,40 @@
       });
     });
 
+    // Antoine (14/12) : « super clair sur les feedback pour identifier et remonter à la source » : chaque installé « pas reçu » porte sa CAUSE (colonne absente, envoi sans la colonne, case vide, totaux différents,
+    // OPE absente du dernier envoi, aucun envoi), jamais un « non lu » muet ; les totaux les comptent par cause (somme = nombre d'OPE pas reçues).
+    it('chaque installé « pas reçu » porte sa cause : colonne absente, envoi sans la colonne, case vide, totaux différents, OPE absente de l\'envoi, aucun envoi', function () {
+      const lignes = LIGNES();
+      const rows = exportLinesOf(lignes);
+      const whyOf = (installes, code) => unitOf(run({ projets: [], lignes, installes }), code).instWhy;
+      // colonne absente de l'envoi : aucune ligne n'a la propriété
+      const noColumn = L().installeSplit(rows.map(row => ({ N_OPE: row.N_OPE })));
+      assertEqual(whyOf(noColumn, 'OPE-A'), 'no-column', 'la colonne n\'existe pas dans l\'envoi : ouvrir la page Import');
+      // colonne présente mais vide ou à 0 partout : l'envoi ne la porte pas encore
+      assertEqual(whyOf(L().installeSplit(rows.map(row => ({ N_OPE: row.N_OPE, Installe: null }))), 'OPE-A'), 'not-sent', 'colonne vide partout : script à relancer');
+      assertEqual(whyOf(L().installeSplit(rows.map(row => ({ N_OPE: row.N_OPE, Installe: 0 }))), 'OPE-A'), 'not-sent', 'colonne remplie à 0 par Grist : script à relancer');
+      // colonne portée pour d'autres OPE, vide pour celle-ci : le script l'a laissée vide
+      const partial = L().installeSplit(rows.map(row => (row.N_OPE === 'OPE-B' ? { N_OPE: row.N_OPE, Installe: null } : row)));
+      assertEqual(whyOf(partial, 'OPE-B'), 'empty'); assertEqual(whyOf(partial, 'OPE-A'), null, 'une OPE lue n\'a pas de cause');
+      // totaux différents d'une ligne à l'autre : divergent, avec les valeurs
+      const split = L().installeSplit(rows.concat([{ N_OPE: 'OPE-D', Installe: 1 }, { N_OPE: 'OPE-D', Installe: 9 }]));
+      const unit = unitOf(run({ projets: [], lignes, installes: split }), 'OPE-D');
+      assertEqual(unit.instWhy, 'divergent'); assertEqual(unit.instState, 'divergent');
+      assertDeepEqual(unit.instValues, split.get(L().opeKey ? L().opeKey('OPE-D') : 'OPE-D').values, 'les totaux qui divergent sont dits'); assertTrue(unit.instValues.length >= 2);
+      // OPE absente du dernier envoi, ou aucun envoi du tout
+      assertEqual(whyOf(L().installeSplit(rows.filter(row => row.N_OPE !== 'OPE-C')), 'OPE-C'), 'absent', 'l\'envoi existe mais n\'a pas cette OPE');
+      assertEqual(whyOf(new Map(), 'OPE-A'), 'no-shipment', 'aucun envoi dans Grist');
+      // Général : sur chacun de ces jeux, toute OPE déclarée dont l'installé n'est pas reçu a une cause connue, et les totaux les comptent par cause
+      const KNOWN = ['no-shipment', 'no-column', 'not-sent', 'absent', 'empty', 'divergent'];
+      [noColumn, partial, split, new Map(), L().installeSplit(rows.filter(row => row.N_OPE !== 'OPE-C'))].forEach((installes, n) => {
+        const result = run({ projets: [], lignes, installes });
+        result.units.filter(u => u.attO > 0 && u.inst === null).forEach(u => assertTrue(KNOWN.includes(u.instWhy), `jeu ${n} · ${u.codes[0]} : cause « ${u.instWhy} » connue`));
+        result.units.filter(u => u.inst !== null).forEach(u => assertEqual(u.instWhy, null, `jeu ${n} · ${u.codes[0]} : une OPE reçue n'a pas de cause`));
+        const total = Object.keys(result.totals.instUnreadWhy).reduce((sum, key) => sum + result.totals.instUnreadWhy[key], 0);
+        assertEqual(total, result.totals.instUnread, `jeu ${n} : les causes se comptent une fois chacune`);
+      });
+    });
+
     it('des « Montants totaux » différents d\'une ligne à l\'autre d\'une même OPE sont « divergent » : aucun n\'est choisi ; plusieurs lignes comparées ensemble : somme seulement si chacune est lue', function () {
       const split = installesOf([['OPE-A', 300000], ['OPE-A', 250000], ['OPE-B', 420000], ['OPE-B', 420000.004]]);
       assertEqual(split.get('OPE-A').state, 'divergent'); assertEqual(split.get('OPE-A').value, null);
@@ -537,7 +571,7 @@
         if (unread) {
           assertTrue(!linkOf(row).querySelector('.cg-gl'), label + ' : jamais de ✓ tant que des OPE ne sont pas lues');
           assertTrue(/^\d+ pas reçus?$/.test(norm(unread.textContent)), label + ' : « N pas reçus » : ' + norm(unread.textContent));
-          assertIncludes(unread.getAttribute('title'), 'ne le recalcule jamais');
+          assertTrue(/ne (le )?recalcule jamais/.test(unread.getAttribute('title')), label + ' : le survol promet de ne rien recalculer');
           const sum = arithmetic(unread.getAttribute('title'));
           assertTrue(!!sum, label + ' : le survol donne l\'arithmétique « déclaré = lu + non lu » : ' + unread.getAttribute('title'));
           assertEqual(sum.declared, money[1], label + ' : le déclaré du survol est celui de la colonne voisine');
@@ -599,6 +633,39 @@
       const none = cellsOf(rowOfCode('OPE-RIEN'));
       assertTrue(!none[7].querySelector('.cg-gl') && !none[7].querySelector('.cg-df'), 'engagé → payé : un tiret, jamais un ✓ ni un écart');
       assertEqual(norm(none[9].textContent), '—', 'le taux n\'est pas calculé');
+      unloadPage();
+    });
+
+    // Antoine (14/12) : « il faut être super clair sur les feedback pour pouvoir identifier et remonter à la source des problèmes / écarts facilement » : un « pas reçu » nu est interdit.
+    it('chaque « pas reçu » dit sa cause et le geste qui la règle : sur la cellule de l\'OPE, sur le total et dans une ligne au-dessus du tableau ; rien quand tout est reçu', async function () {
+      const lignes = LIGNES();
+      const base = exportRowsOf(lignes), without = column => base.map(row => { const copy = Object.assign({}, row); delete copy[column]; return copy; });
+      const mixed = base.filter(row => row.N_OPE !== 'OPE-C').map(row => (row.N_OPE === 'OPE-B' ? Object.assign({}, row, { Installe: null }) : row)).concat([Object.assign({}, base.find(row => row.N_OPE === 'OPE-D'), { id: 999, Projet: 'OPE-D, autre ligne de financement', Installe: 1 })]); // une autre ligne du même envoi (clé différente : sinon la plus récente remplacerait l'autre)
+      const cases = [
+        { label: 'colonne absente', min: 5, rows: without('Installe'), causes: [/n'existe pas encore dans Grist/], fixes: [/ouvrir une fois la page Import UB Invest/, /synchroniser\.bat/, /Ctrl\+F5/] },
+        { label: 'envoi sans la colonne', min: 5, rows: base.map(row => Object.assign({}, row, { Installe: null })), causes: [/ne contient pas encore le « Montant total »/], fixes: [/git pull du script/, /synchroniser\.bat/] },
+        { label: 'causes mêlées : case vide, OPE absente, totaux différents', min: 3, rows: mixed, causes: [/case laissée vide par le script/, /pas dans le dernier envoi d'UB Invest/, /totaux différents d'un exercice à l'autre/], fixes: [/console de synchroniser\.bat/, /vérifier son numéro dans UB Invest/] }
+      ];
+      for (const one of cases) {
+        await loadPage({ Lignes_OPE: lignes, Import_Financements: one.rows });
+        expandAll();
+        const line = norm(byId('cg-instwhy').textContent);
+        assertTrue(line.startsWith('Installé pas reçu ·'), one.label + ' : une ligne au-dessus du tableau : ' + line);
+        one.causes.forEach(re => assertTrue(re.test(line), `${one.label} : la ligne dit la cause ${re} : ${line}`));
+        one.fixes.forEach(re => assertTrue(re.test(line), `${one.label} : la ligne dit le geste ${re} : ${line}`));
+        const shown = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).map(row => ({ code: row.querySelector('.cg-code') ? norm(row.querySelector('.cg-code').textContent) : '?', span: cellsOf(row)[5].querySelector('span.cg-none[title]') })).filter(item => item.span && /^(pas reçu|divergent)$/.test(norm(item.span.textContent)));
+        const cells = shown.map(item => item.span);
+        assertTrue(cells.length >= one.min, one.label + ' : des OPE affichent « pas reçu » ou « divergent » (' + shown.map(item => item.code).join(', ') + ')');
+        cells.forEach(span => assertTrue(/À faire : .{12,}|ne tranche pas/.test(span.title) && /(n'est pas reçu\. Cause : |différents d'un exercice)/.test(span.title), `${one.label} : jamais un « pas reçu » nu, la cause et le geste au survol : ${span.title}`));
+        // La ligne compte les OPE par cause : leur somme est le nombre de « pas reçus » du total.
+        const counted = Array.from(line.matchAll(/(\d+) OPE : /g)).reduce((sum, found) => sum + Number(found[1]), 0);
+        const totalUnread = Number((norm(cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[5].querySelector('.cg-unr').textContent).match(/^\d+/) || [0])[0]);
+        assertEqual(counted, totalUnread, one.label + ' : la ligne et le total comptent les mêmes OPE');
+        assertTrue(/Pourquoi : .*OPE : /.test(byId('cg-tbl').querySelector('tr.cg-tot .cg-unr').title), one.label + ' : le survol du total donne les causes avec leur nombre');
+        unloadPage();
+      }
+      await loadPage({ Lignes_OPE: lignes, Import_Financements: base });
+      assertEqual(norm(byId('cg-instwhy').textContent), '', 'tout est reçu : aucune ligne');
       unloadPage();
     });
 
