@@ -42,10 +42,10 @@
   const installeFixture = ligne => (ligne.Disponible_AE !== undefined && ligne.Disponible_AE !== null && (ligne.Consomme_AE > 0 || ligne.totalCPConsomme > 0 || ligne.Disponible_AE > 0 || ligne.Disponible_CP > 0) ? ligne.Consomme_AE + ligne.Disponible_AE : null);
   const exportLinesOf = lignes => lignes.map(ligne => ({ N_OPE: ligne.N_OPE, Installe: installeFixture(ligne) }));
   const run = (extra) => {
-    const input = Object.assign({ projets: PROJETS(), lignes: LIGNES(), depenses: [], grands: [], financeurs: null, bailleur: {} }, extra);
+    const input = Object.assign({ projets: PROJETS(), lignes: LIGNES(), depenses: [], grands: [], financeurs: null, noOpe: [], bailleur: {} }, extra);
     const installes = input.installes !== undefined ? input.installes : L().installeSplit(exportLinesOf(input.lignes));
     const dataset = L().buildDataset({ projets: input.projets, programmes: PROGRAMMES, lignes: input.lignes, depenses: input.depenses, grandsProgrammes: input.grands, financeurs: input.financeurs });
-    return G().compute({ dataset, lignes: input.lignes, grands: input.grands, depenses: input.depenses, financeurs: input.financeurs, installes, bailleur: input.bailleur });
+    return G().compute({ dataset, lignes: input.lignes, grands: input.grands, depenses: input.depenses, financeurs: input.financeurs, installes, noOpe: input.noOpe, bailleur: input.bailleur });
   };
   const exportRowsOf = lignes => lignes.map((ligne, index) => ({ id: index + 1, Lot: 'LOT-2026-12-09T10-00-00', Programme: 'P1', Projet: ligne.N_OPE, N_OPE: ligne.N_OPE, Financeur: ligne.Bailleur ? 'Idex' : 'InnovationS', Montant_attribue: ligne.Montant_attribue, Installe: installeFixture(ligne) }));
   const installesOf = rows => L().installeSplit(rows.map(([code, value]) => ({ N_OPE: code, Installe: value })));
@@ -1673,6 +1673,252 @@
       // Un projet en ordre n'a pas ce bouton dans son détail.
       const other = CG().state.model.units.find(unit => unit.projects.some(project => project.acronyme === 'PARTAGE-A'));
       if (other) { const row = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(item => item.getAttribute('data-cg-row') === other.id); click(row); assertFalse(!!row.nextElementSibling.querySelector('[data-cg-rangs]'), 'un projet en ordre n\'a pas le bouton'); }
+      unloadPage();
+    });
+  });
+  const withIdexLines = () => { const lignes = LIGNES(); lignes[6].Bailleur = ['L', 'Idex']; return lignes; };
+
+  // ===========================================================================================================
+  // R3 (Antoine, 14/12/2026 : « les financements acceptés sans N° OPE : oui, ils ont bien été attribués » ; « on va éviter les calculs dans le widget autre que des sommes de lignes ») : validée par Antoine, recette du fil
+  // expert. Le « Déclaré UB Invest » du total est la SOMME DE TOUTES LES LIGNES du dernier envoi, avec ou sans N° OPE : un financement sans N° OPE n'a aucune ligne OPE, il est donc listé à part (groupe « Sans N° OPE »,
+  // pastille grise « sans OPE » = « attribué sans OPE » de R8), jamais écarté, et n'a ni installé, ni engagé, ni payé, ni budget de fiche : aucune anomalie, aucun « installé pas reçu ». Données fictives.
+  const BARE = () => [
+    { id: 101, Projet: 'ALPHA', Programme: 'Programme UB', Financeur: 'InnovationS', Montant_attribue: 40000, Attribue_2025: 40000 },  // même nom que le projet ALPHA de Grist
+    { id: 102, Projet: 'Nouveau projet X', Programme: 'Programme UB', Financeur: '', Montant_attribue: 25000 },                              // aucun projet de Grist ; financeur non dit = InnovationS
+    { id: 103, Projet: 'Projet Idex', Programme: 'Programme UB', Financeur: 'IdEx', Montant_attribue: 10000 },
+    { id: 104, Projet: '', Programme: '', Financeur: 'InnovationS', Montant_attribue: 5000 },                                              // ni N° OPE ni nom de projet : son montant reste dans le total
+    { id: 105, Projet: 'Montant nul', Programme: 'Programme UB', Financeur: 'InnovationS', Montant_attribue: 0 }                           // rien à compter ni à lister
+  ];
+  const BARE_INN = 40000 + 25000 + 5000; // ce que le filtre InnovationS (par défaut) garde
+  const without = (totals, keys) => Object.keys(totals).filter(key => !keys.includes(key)).reduce((out, key) => Object.assign(out, { [key]: totals[key] }), {});
+
+  describe('Contrôle de gestion — R3 : les financements d\'UB Invest sans N° OPE comptent dans le déclaré, listés, jamais écartés (règles pures)', function () {
+    it('le déclaré du total = la somme des lignes des OPE + la somme des financements sans N° OPE, rien d\'autre ; chaque financement est une ligne du groupe « Sans N° OPE »', function () {
+      const base = run(), withBare = run({ noOpe: BARE() });
+      const bare = withBare.units.filter(unit => unit.bare);
+      assertDeepEqual(bare.map(unit => unit.exportId), [101, 102, 104], 'une ligne par financement du périmètre InnovationS, dans l\'ordre de l\'envoi ; le montant nul n\'a rien à lister');
+      assertEqual(withBare.totals.attBare, BARE_INN); assertEqual(withBare.totals.bareN, 3);
+      assertEqual(withBare.totals.attO, base.totals.attO + BARE_INN, 'déclaré = déclaré des OPE + financements sans N° OPE');
+      assertEqual(withBare.totals.attO, withBare.totals.attLines + withBare.totals.attBare);
+      assertEqual(withBare.totals.attLines, base.totals.attO, 'les OPE gardent leur total d\'avant');
+      assertEqual(bare[0].attO, 40000); assertEqual(bare[1].attO, 25000); assertEqual(bare[2].attO, 5000);
+      assertEqual(withBare.bar.shown, withBare.totals.attO, 'le total affiché est celui du tableau');
+    });
+
+    it('rien d\'autre ne bouge : installé, engagé, payé, budget des fiches, OPE à vérifier, anomalies sont exactement ceux d\'avant (aucune ligne sans OPE n\'est un « installé pas reçu »)', function () {
+      const base = run(), withBare = run({ noOpe: BARE() });
+      const moved = ['attO', 'bareN', 'attBare', 'years']; // `years` : l'attribué par année gagne les années des financements (testé plus bas)
+      assertDeepEqual(without(withBare.totals, moved), without(base.totals, moved), 'tous les autres totaux sont identiques : ' + JSON.stringify(without(withBare.totals, moved)));
+      assertDeepEqual(withBare.counts, base.counts, 'aucune anomalie de plus');
+      assertEqual(withBare.units.filter(unit => !unit.bare).length, base.units.length, 'les OPE listées sont les mêmes');
+      withBare.units.filter(unit => unit.bare).forEach(unit => {
+        assertDeepEqual(unit.cases, [], unit.name + ' : une ligne sans OPE n\'a aucune anomalie');
+        assertEqual(unit.inst, null); assertEqual(unit.instState, 'noline'); assertEqual(unit.consoUnread, false, 'jamais « pas reçu » : il n\'y a pas d\'OPE');
+        assertEqual(unit.attP, null, 'pas de budget de fiche'); assertEqual(unit.ae, 0); assertEqual(unit.cp, 0);
+        assertDeepEqual(unit.projects, [], 'aucun montant n\'est déplacé vers un projet');
+      });
+    });
+
+    it('règle générale : avec chaque OPE reçue de l\'envoi ET les lignes sans N° OPE, le déclaré du total d\'« Les deux » = le total de toutes les lignes de l\'envoi', function () {
+      const lignes = withIdexLines(), noOpe = BARE();
+      const exportTotal = lignes.reduce((total, ligne) => total + ligne.Montant_attribue, 0) + noOpe.reduce((total, line) => total + line.Montant_attribue, 0);
+      assertEqual(run({ lignes, noOpe, bailleur: { innovations: true, idex: true } }).totals.attO, exportTotal, 'le total du widget = le total d\'UB Invest (sommes de lignes)');
+      assertEqual(run({ lignes, noOpe: [], bailleur: { innovations: true, idex: true } }).totals.attO, exportTotal - 80000, 'sans R3, il manquait exactement les financements sans N° OPE');
+    });
+
+    it('filtre Financeur : appliqué à la ligne (son financeur, InnovationS à défaut) ; un financement d\'un financeur décoché n\'est ni listé ni compté, et le dit en « masquées »', function () {
+      const inn = run({ noOpe: BARE() });
+      assertEqual(inn.units.filter(unit => unit.bare).length, 3);
+      assertEqual(inn.outOfScope.bare, 1); assertEqual(inn.outOfScope.bareAmount, 10000);
+      const idex = run({ noOpe: BARE(), bailleur: { innovations: false, idex: true } });
+      assertDeepEqual(idex.units.filter(unit => unit.bare).map(unit => unit.exportId), [103]);
+      assertEqual(idex.totals.attBare, 10000);
+      const both = run({ noOpe: BARE(), bailleur: { innovations: true, idex: true } });
+      assertDeepEqual(both.units.filter(unit => unit.bare).map(unit => unit.exportId), [101, 102, 103, 104]);
+      assertEqual(both.totals.attBare, 80000); assertEqual(both.outOfScope.bare, 0);
+    });
+
+    it('négatifs : les lignes arrivent déjà lues selon le réglage (un négatif masqué se lit 0) : une ligne à 0 n\'est ni listée ni comptée ; affichés, un négatif est une ligne du tableau et se soustrait du total (somme de lignes)', function () {
+      const hidden = run({ noOpe: BARE().concat([{ id: 106, Projet: 'Recette autre programme', Programme: 'X', Financeur: 'InnovationS', Montant_attribue: 0 }]) });
+      assertEqual(hidden.units.filter(unit => unit.bare).length, 3, 'le négatif masqué n\'apparaît pas');
+      const shown = run({ noOpe: BARE().concat([{ id: 106, Projet: 'Recette autre programme', Programme: 'X', Financeur: 'InnovationS', Montant_attribue: -8000 }]) });
+      const negative = shown.units.find(unit => unit.exportId === 106);
+      assertEqual(negative.attO, -8000, 'la ligne est là, avec son montant négatif');
+      assertEqual(shown.totals.attBare, BARE_INN - 8000, 'une somme de lignes, négatif compris');
+    });
+
+    it('les montants par année des financements sans N° OPE entrent dans le total attribué de leur année (la comparaison au site d\'UB Invest les voit)', function () {
+      const base = run(), withBare = run({ noOpe: BARE() });
+      assertEqual(withBare.totals.years[2025].o, base.totals.years[2025].o + 40000, '2025 : + le financement de 40 000 € daté de 2025');
+      assertEqual(withBare.totals.years[2024].o, base.totals.years[2024].o, 'les autres années ne bougent pas');
+      assertEqual(withBare.totals.years[2025].p, base.totals.years[2025].p, 'le total des fiches projets ne change pas');
+    });
+
+    it('le projet de Grist qui porte le nom n\'est qu\'une référence : nom exact de l\'acronyme, nom retenu (Noms_UB_Invest), dossier relié (Dossiers_UB_Invest) ; jamais une ressemblance, jamais deux projets au même nom', function () {
+      const projets = PROJETS().concat([
+        proj(20, 'THETA', { Noms_UB_Invest: 'Théta long ; THETA bis', Dossiers_UB_Invest: 'Dossier Théta relié' }), proj(21, 'TWIN'), proj(22, 'TWIN')
+      ]);
+      const noOpe = [
+        { id: 1, Projet: 'alpha', Financeur: 'InnovationS', Montant_attribue: 1000 }, { id: 2, Projet: 'THETA bis', Financeur: 'InnovationS', Montant_attribue: 2000 },
+        { id: 3, Projet: 'Dossier Théta relié', Financeur: 'InnovationS', Montant_attribue: 3000 }, { id: 4, Projet: 'ALPHAX', Financeur: 'InnovationS', Montant_attribue: 4000 },
+        { id: 5, Projet: 'TWIN', Financeur: 'InnovationS', Montant_attribue: 5000 }, { id: 6, Projet: 'Théta plus', Financeur: 'InnovationS', Montant_attribue: 6000 }, { id: 7, Projet: 'Théta', Financeur: 'InnovationS', Montant_attribue: 7000 }
+      ];
+      const holders = run({ projets, noOpe }).units.filter(unit => unit.bare).map(unit => [unit.exportId, unit.holder ? unit.holder.id : null]);
+      assertDeepEqual(holders, [[1, 1], [2, 20], [3, 20], [4, null], [5, null], [6, null], [7, 20]], 'exact seulement (casse et accents sans importance, comme partout) : « ALPHAX », « Théta plus » ne ressemblent à rien ; TWIN existe deux fois : aucun n\'est désigné');
+      assertEqual(run({ projets, noOpe }).totals.attBare, 28000, 'la référence ne change aucun montant');
+    });
+
+    it('le tableau range les financements sans N° OPE dans leur propre groupe, le dernier ; ils ne comptent pas comme des OPE ; la recherche les trouve, un filtre d\'anomalie ne les garde pas', function () {
+      const result = run({ noOpe: BARE() });
+      const groups = G().groupByProgramme(result.units);
+      assertEqual(groups[groups.length - 1].name, G().NO_OPE, 'le groupe « Sans N° OPE » est le dernier');
+      const last = groups[groups.length - 1];
+      assertEqual(last.units.length, 3); assertEqual(last.totals.attO, BARE_INN); assertEqual(last.totals.units, 0, 'aucune OPE dans ce groupe');
+      assertEqual(groups.filter(group => group.name !== G().NO_OPE).reduce((total, group) => total + group.totals.attO, 0) + last.totals.attO, result.totals.attO, 'les groupes recoupent le total');
+      assertDeepEqual(G().filterUnits(result.units, new Set(), 'nouveau projet x').map(unit => unit.exportId), [102], 'recherche par le nom d\'UB Invest');
+      assertEqual(G().filterUnits(result.units, new Set(['budget', 'sans-ope', 'sans-projet', 'install', 'ae', 'cp', 'ae0']), '').filter(unit => unit.bare).length, 0, 'aucune anomalie : un filtre d\'anomalie ne les garde pas');
+      assertEqual(result.totals.ok, run().totals.ok, 'les OPE « sans écart » ne comptent pas les financements sans N° OPE');
+    });
+  });
+
+  describe('Page Contrôle de gestion — R3 : le déclaré UB Invest du total compte les financements sans N° OPE, listés dans « Sans N° OPE » avec leur cause et leur geste', function () {
+    // L'envoi d'UB Invest : les lignes de chaque OPE du jeu + les financements sans N° OPE (N_OPE vide), du même lot.
+    const bareRows = () => BARE().map(line => Object.assign({ Lot: 'LOT-2026-12-09T10-00-00', N_OPE: '', Ligne_budgetaire: 'CRB / SO' }, line));
+    const load = (extra, bare) => loadPage(Object.assign({ Import_Financements: exportRowsOf(withIdex()).concat(bare || bareRows()) }, extra || {}));
+    const totalRow = () => byId('cg-tbl').querySelector('tr.cg-tot');
+    const bareGroup = () => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-prog')).find(row => row.getAttribute('data-cg-pg') === 'Sans N° OPE');
+    const bareRowsShown = () => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-bare'));
+    const declared = row => amount(cellsOf(row)[3]);
+    const nameOf = row => norm(row.querySelector('.cg-pn').textContent);
+
+    it('le total dit « dont 70 000 sans N° OPE » sous le déclaré, compte les OPE et les financements chacun avec son unité, et le groupe « Sans N° OPE » liste chaque financement avec son montant', async function () {
+      await load();
+      const model = CG().state.model, total = totalRow();
+      assertEqual(declared(total), model.totals.attLines + BARE_INN, 'le déclaré du total = les OPE + les financements sans N° OPE');
+      const note = cellsOf(total)[3].querySelector('.cg-unr');
+      assertTrue(!!note && /^dont 70 000 sans N° OPE$/.test(norm(note.textContent)), 'sous le déclaré : « dont 70 000 sans N° OPE » : ' + (note && norm(note.textContent)));
+      assertIncludes(note.getAttribute('title'), '3 financements', 'le survol dit combien de financements');
+      assertIncludes(note.getAttribute('title'), 'sans installé, engagé ni payé', 'le survol dit pourquoi ils n\'ont rien d\'autre');
+      assertEqual(norm(total.querySelector('small').textContent), '7 OPE · 3 financements sans N° OPE', 'une OPE a un N° OPE : les financements sans N° OPE ne sont jamais comptés comme des OPE');
+      assertIncludes(norm(byId('cg-sum').textContent), '7 sur 7 OPE + 3 sans N° OPE');
+      const group = bareGroup();
+      assertTrue(!!group, 'un groupe « Sans N° OPE » existe : ' + Array.from(byId('cg-tbl').querySelectorAll('tr.cg-prog')).map(row => row.getAttribute('data-cg-pg')).join(' | '));
+      assertEqual(norm(group.querySelector('small').textContent), '3 financements · attribués sans OPE');
+      assertEqual(declared(group), BARE_INN, 'le groupe additionne ses lignes');
+      const programmes = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-prog')).filter(row => row !== group);
+      assertEqual(programmes.reduce((sum, row) => sum + declared(row), 0) + declared(group), declared(total), 'les groupes recoupent le total : programmes + « Sans N° OPE » = Total');
+      const texts = cellsOf(group).map(cell => norm(cell.textContent));
+      [1, 2, 4, 5, 6, 7, 8, 9].forEach(i => assertTrue(texts[i] === '' || texts[i] === '—', 'colonne ' + i + ' du groupe : ni budget, ni installé, ni engagé, ni payé, ni taux, jamais un faux ✓ ni un « 0 » : « ' + texts[i] + ' »'));
+      assertTrue(!group.querySelector('.cg-gl'), 'jamais de ✓ sur le groupe');
+      const lines = bareRowsShown();
+      assertDeepEqual(lines.map(row => [nameOf(row).replace(/ sans N° OPE.*$/, ''), declared(row)]).map(([name, value]) => value), [40000, 25000, 5000], 'une ligne par financement, avec son montant');
+      unloadPage();
+    });
+
+    it('chaque financement sans N° OPE : « sans N° OPE » à la place du N° OPE, programme et financeur d\'UB Invest, pastille grise « sans OPE » qui dit la cause, jamais « pas reçu » ni anomalie, le projet de Grist cliquable', async function () {
+      await load();
+      const lines = bareRowsShown();
+      assertEqual(lines.length, 3);
+      lines.forEach(row => {
+        const label = norm(row.querySelector('.cg-wm').textContent);
+        assertEqual(norm(row.querySelector('.cg-code').textContent), 'sans N° OPE', label);
+        const pill = row.querySelectorAll('td.cg-lk')[1].querySelector('.cg-df');
+        assertTrue(!!pill && pill.classList.contains('is-mute') && norm(pill.textContent) === 'sans OPE', label + ' : pastille GRISE « sans OPE » (R8 : à surveiller, pas un écart)');
+        assertTrue(!/pas reçu|divergent|non lu/i.test(row.textContent), label + ' : pas d\'OPE, donc jamais un « pas reçu »');
+        assertIncludes(pill.getAttribute('title'), 'Cause : UB Invest ne lui a pas encore donné de N° OPE', label + ' : le survol dit la cause');
+        assertIncludes(pill.getAttribute('title'), 'compté dans le total déclaré', label + ' : et qu\'il est compté');
+        assertTrue(!row.querySelector('.cg-df:not(.is-mute), .cg-pill.is-w'), label + ' : rien d\'orange');
+        cellsOf(row).filter((cell, i) => [1, 5, 6, 8].includes(i)).forEach(cell => assertEqual(norm(cell.textContent), '—', label + ' : fiche, installé, engagé, payé : « — »'));
+      });
+      assertIncludes(norm(lines[0].querySelector('.cg-att').textContent), 'Programme UB · InnovationS', 'le programme et le financeur d\'UB Invest');
+      const alpha = lines[0].querySelector('.cg-pn .cg-ref');
+      assertTrue(!!alpha && alpha.getAttribute('data-cg-project') === '1' && norm(alpha.textContent) === 'ALPHA', 'le projet de Grist de même nom est cliquable (référence, aucun montant déplacé)');
+      assertTrue(!lines[1].querySelector('.cg-ref'), 'un nom sans projet de Grist reste du texte : « ' + nameOf(lines[1]) + ' »');
+      assertEqual(nameOf(lines[2]).startsWith('Projet non précisé'), true, 'une ligne sans nom de projet le dit, son montant reste dans le total');
+      unloadPage();
+    });
+
+    it('le détail d\'un financement dit le constat, la cause et le geste (une ligne, une action), les montants par année, et ne propose jamais « Ouvrir » ni un bouton qui n\'écrit rien', async function () {
+      await load();
+      const row = bareRowsShown()[0];
+      click(row);
+      const detail = row.nextElementSibling;
+      assertEqual(detail.hidden, false);
+      const text = norm(detail.textContent);
+      assertIncludes(text, 'Attribué sans OPE', 'le constat'); assertIncludes(text, 'Cause : UB Invest ne lui a pas encore donné de N° OPE'); assertIncludes(text, 'Donner son N° OPE à ce financement dans UB Invest', 'le geste, et où le faire');
+      assertIncludes(text, 'rejoint son projet et sort de cette liste', 'ce qui se passe ensuite');
+      assertIncludes(text, 'Attribué par année : 2025 40 000', 'les montants de l\'envoi, par année');
+      assertEqual(detail.querySelectorAll('button').length, 0, 'aucun bouton qui ouvrirait une fiche ou ne ferait rien : le geste se fait dans UB Invest');
+      assertEqual(norm(row.nextElementSibling.querySelector('.cg-cb').textContent), 'i', 'puce d\'information (grise), pas une alerte');
+      click(row);
+      assertEqual(detail.hidden, true, 'le même clic replie');
+      unloadPage();
+    });
+
+    it('le total : la pastille de budget ne compte pas les financements sans N° OPE (ils n\'ont pas de budget de fiche), l\'arithmétique de l\'installé les compte, le taux se lit sur tout le déclaré', async function () {
+      const lignes = withIdex().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]);
+      const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
+      await load({ Projets: projets, Lignes_OPE: lignes, Import_Financements: exportRowsOf(lignes).concat(bareRows()) });
+      const model = CG().state.model, t = model.totals, total = totalRow();
+      const budget = cellsOf(total)[2].querySelector('.cg-df');
+      assertEqual(budget ? signed(budget) : 0, t.attLines - t.attP, 'écart au budget des fiches = déclaré des OPE − fiches projets : le sans N° OPE n\'y est pas');
+      assertIncludes(budget.getAttribute('title'), 'sans les financements sans N° OPE');
+      const unread = cellsOf(total)[5].querySelector('.cg-unr');
+      assertTrue(!!unread, 'OPE-N : installé pas reçu, dit à part');
+      const arithmetic = norm(unread.getAttribute('title')).match(/Déclaré ([\d ]+) € = ([\d ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d ]+) € sur (\d+) OPE \(installé pas reçu\) \+ ([\d ]+) € sur (\d+) financements sans N° OPE/);
+      assertTrue(!!arithmetic, 'l\'arithmétique donne les trois termes : ' + unread.getAttribute('title'));
+      const n = value => Number(value.replace(/[^\d]/g, ''));
+      assertEqual(n(arithmetic[2]) + n(arithmetic[4]) + n(arithmetic[6]), n(arithmetic[1]), 'déclaré = installé reçu + installé pas reçu + sans N° OPE, pour qui soustrait à la main');
+      assertEqual(n(arithmetic[1]), declared(total)); assertEqual(n(arithmetic[6]), BARE_INN); assertEqual(arithmetic[7], '3');
+      assertTrue(!/1 pas reçu.*sans N° OPE/.test(norm(cellsOf(total)[5].textContent)) && norm(unread.textContent) === '1 pas reçu', 'seule OPE-N est « pas reçu » : les financements sans N° OPE n\'en sont pas');
+      const rate = cellsOf(total)[9].querySelector('.cg-rt');
+      assertIncludes(rate.getAttribute('title'), 'sur ' + eurText(declared(total)) + ' € déclarés à UB Invest'.replace(' € €', ' €'), 'le taux se lit sur tout le déclaré, financements sans N° OPE compris');
+      unloadPage();
+    });
+
+    it('filtre Financeur : sous InnovationS un financement IdEx n\'est ni listé ni compté (dit en « masquées ») ; « Idex » ne garde que lui ; « Les deux » les remet tous, le total suit chaque fois', async function () {
+      await load();
+      assertEqual(bareRowsShown().length, 3);
+      const base = declared(totalRow());
+      assertIncludes(norm(byId('cg-sum').textContent), '2 masquées', 'OPE-G (Idex) et le financement IdEx sont masqués, et le dit');
+      assertIncludes(byId('cg-sum').getAttribute('title'), '1 OPE, 1 financement sans N° OPE');
+      click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
+      assertEqual(bareRowsShown().length, 4, '« Les deux » : tous les financements');
+      assertEqual(declared(totalRow()), base + 90000 + 10000, 'le total ajoute OPE-G et le financement IdEx');
+      click(byId('cg-root').querySelector('[data-subnav-fin="idex"]'));
+      assertDeepEqual(bareRowsShown().map(row => declared(row)), [10000], 'Idex : seulement le financement IdEx');
+      assertEqual(declared(totalRow()), 90000 + 10000);
+      assertEqual(declared(bareGroup()), 10000);
+      click(byId('cg-root').querySelector('[data-subnav-fin="inn"]'));
+      assertEqual(declared(totalRow()), base, 'revenir à InnovationS redonne le même total');
+      unloadPage();
+    });
+
+    it('montants négatifs : masqués, une ligne négative n\'est ni listée ni comptée ; affichés, elle est listée avec son montant négatif et se soustrait du total ; on revient au même total', async function () {
+      const negative = { id: 106, Projet: 'Recette autre programme', Programme: 'X', Financeur: 'InnovationS', Montant_attribue: -8000, Lot: 'LOT-2026-12-09T10-00-00', N_OPE: '', Ligne_budgetaire: 'CRB / SO' };
+      const mode = window.NegativeAmounts.mode();
+      await load({}, bareRows().concat([negative]));
+      try {
+        window.NegativeAmounts.setMode('ecartes'); CG().onNegativesChanged();
+        const hidden = declared(totalRow());
+        assertEqual(bareRowsShown().length, 3, 'le négatif masqué n\'apparaît pas');
+        assertEqual(declared(bareGroup()), BARE_INN);
+        P().setNegatifs('inclus'); CG().onNegativesChanged();
+        assertEqual(bareRowsShown().length, 4, 'affiché, il est listé');
+        assertEqual(declared(totalRow()), hidden - 8000, 'et le total le compte (somme de lignes)');
+        assertEqual(declared(bareRowsShown()[3]), -8000);
+        P().setNegatifs('ecartes'); CG().onNegativesChanged();
+        assertEqual(declared(totalRow()), hidden, 'masqué de nouveau : le même total qu\'avant');
+      } finally { window.NegativeAmounts.setMode(mode); unloadPage(); }
+    });
+
+    it('aucun financement sans N° OPE : rien ne change à l\'écran (pas de groupe, pas de « dont », « N OPE » seul)', async function () {
+      await loadPage();
+      assertTrue(!bareGroup(), 'pas de groupe « Sans N° OPE »');
+      assertTrue(!cellsOf(totalRow())[3].querySelector('.cg-unr'), 'pas de « dont … sans N° OPE »');
+      assertEqual(norm(totalRow().querySelector('small').textContent), '7 OPE');
+      assertEqual(norm(byId('cg-sum').textContent).replace(/ · .*$/, ''), '7 sur 7 OPE');
+      assertEqual(declared(totalRow()), CG().state.model.totals.attLines, 'le déclaré est celui des OPE');
       unloadPage();
     });
   });
