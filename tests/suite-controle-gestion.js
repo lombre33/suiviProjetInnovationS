@@ -469,6 +469,11 @@
       const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
       await loadPage({ Projets: projets, Lignes_OPE: lignes });
       const regroupements = () => Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
+      const arithmetic = title => {
+        const found = norm(title).match(/Déclaré ([\d  ]+) € = ([\d  ]+) € sur (\d+) OPE lues? \+ ([\d  ]+) € sur (\d+) OPE non lues?/);
+        const n = text => Number(text.replace(/[^\d]/g, ''));
+        return found ? { declared: n(found[1]), read: n(found[2]), nRead: Number(found[3]), unread: n(found[4]), nUnread: Number(found[5]) } : null;
+      };
       const linkOf = row => row.querySelectorAll('td.cg-lk')[1];
       const unreadOf = row => cellsOf(row)[5].querySelector('.cg-unr');
       const rows = regroupements();
@@ -480,20 +485,25 @@
         const money = cellsOf(row).filter(cell => cell.classList.contains('is-r')).map(cell => signed(cell)); // fiche projet, déclaré, installé, engagé, payé
         if (pill) {
           assertFalse(pill.classList.contains('is-mute'), label + ' : une pastille d\'installé sur un regroupement est orange (un vrai écart sur les OPE lues), jamais grise');
-          assertTrue(/ installés pour .* déclarés, sur les \d+ OPE où l'installé est lu/.test(pill.getAttribute('title')), label + ' : le survol donne les deux montants comparés et leur nombre d\'OPE : ' + pill.getAttribute('title'));
+          assertTrue(/écart sur \d+ OPE lues? : .* installés pour .* déclarés/.test(pill.getAttribute('title')), label + ' : le survol dit « écart sur les N OPE lues » et donne les deux montants comparés : ' + pill.getAttribute('title'));
         }
         if (unread) {
           assertTrue(!linkOf(row).querySelector('.cg-gl'), label + ' : jamais de ✓ tant que des OPE ne sont pas lues');
           assertTrue(/^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » : ' + norm(unread.textContent));
           assertIncludes(unread.getAttribute('title'), 'ne le recalcule jamais');
-          assertIncludes(unread.getAttribute('title'), 'déclarés');
+          const sum = arithmetic(unread.getAttribute('title'));
+          assertTrue(!!sum, label + ' : le survol donne l\'arithmétique « déclaré = lu + non lu » : ' + unread.getAttribute('title'));
+          assertEqual(sum.declared, money[1], label + ' : le déclaré du survol est celui de la colonne voisine');
+          assertEqual(sum.read + sum.unread, sum.declared, label + ' : déclaré = lu + non lu, pour qui soustrait à la main');
+          assertEqual(sum.nUnread, Number(norm(unread.textContent).match(/^\d+/)[0]), label + ' : le nombre d\'OPE non lues du survol est celui du « N non lues » affiché');
+          if (pill) assertIncludes(pill.getAttribute('title'), 'Déclaré ' + norm(L().eur(sum.declared)), label + ' : la pastille orange donne la même arithmétique');
           assertTrue(!/<(?:span|b)[^>]*cg-df/.test(unread.outerHTML) && !unread.classList.contains('cg-df'), label + ' : « non lues » n\'est pas une pastille d\'écart');
         }
       });
       // Le cas du fil expert : OPE-N (50 000 déclarés, installé non lu) ne fait aucun écart ; sans elle, ses voisines sont toutes lues.
       const total = rows.find(row => row.classList.contains('cg-tot'));
       assertEqual(norm(unreadOf(total).textContent), '1 non lue', 'singulier : une seule OPE non lue');
-      assertIncludes(unreadOf(total).getAttribute('title'), 'L\'installé de 1 OPE (50 000 € déclarés)');
+      assertIncludes(norm(unreadOf(total).getAttribute('title')), 'Déclaré 1 290 000 € = 1 240 000 € sur 6 OPE lues + 50 000 € sur 1 OPE non lue', 'l\'arithmétique du fil expert : déclaré = lu + non lu');
       const gap = linkOf(total).querySelector('.cg-df');
       assertEqual(gap ? signed(gap) : 0, 1246400 - 1240000, 'l\'écart du total est celui des OPE lues (OPE-D : 86 400 installés pour 80 000 déclarés), pas −' + 50000 + ' à cause d\'OPE-N');
       unloadPage();
@@ -512,6 +522,8 @@
         const unread = cellsOf(row)[5].querySelector('.cg-unr');
         assertTrue(!!unread && /^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » à la place de l\'installé');
         assertEqual(signed(cellsOf(row)[5]), null, label + ' : aucun installé affiché : « — »');
+        const title = norm(unread.getAttribute('title')), declared = signed(cellsOf(row)[3]);
+        assertIncludes(title, 'Déclaré ' + norm(L().eur(declared)) + ' = 0 € sur 0 OPE lue + ' + norm(L().eur(declared)), label + ' : rien n\'est lu, tout le déclaré est « non lu » : ' + title);
       });
       unloadPage();
     });
