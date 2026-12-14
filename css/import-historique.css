@@ -81,6 +81,9 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
    de sa place (chips hautes de 5 lignes). L'instance garde une largeur fixe, et le tableau ne descend plus sous la largeur qui laisse ~300 px aux lignes OPE (un défilement horizontal plutôt que des lignes plus hautes). */
 .ih-t.has-inst { min-width:1465px; } /* colonnes fixes + 240 px pour « Lignes OPE · structure » (1098 px sans Instance, 1225 avec) : sans cela son en-tête était coupé (07/12/2026) */
 .ih-t th.ih-th-inst { width:128px; }
+/* N° décision (14/12/2026) : une colonne de plus à droite de « Instance » (n° AAAAMMJJ_n, 10 signes) ; le tableau garde la même place à « Lignes OPE · structure » (défilement latéral plutôt que lignes plus hautes). */
+.ih-t.has-dec { min-width:1450px; } .ih-t.has-inst.has-dec { min-width:1585px; }
+.ih-t th.ih-th-dec { width:120px; }
 .ih-t th { position:sticky; top:0; z-index:3; text-align:left; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); background:var(--surface-sunken); padding:8px 10px; border-bottom:1px solid var(--border); border-right:1px solid var(--border); white-space:nowrap; }
 .ih-t td { padding:6px 10px; border-bottom:1px solid var(--border); border-right:1px solid var(--border); vertical-align:top; background:var(--surface); }
 .ih-t th:last-child, .ih-t td:last-child { border-right:0; }

@@ -38,7 +38,7 @@
     const empty = { overview: { columns: [], rows: [] }, sections: {}, order: [] };
     if (!table || !table.plan || !table.ctx) return empty;
     const ctx = table.ctx, plan = table.plan, rows = table.rows || [];
-    const ops = [].concat(plan.phase0 || [], plan.phase1 || [], plan.phase2 || []);
+    const ops = [].concat(plan.phase0 || [], plan.phase1 || [], plan.phaseD || [], plan.phase2 || []);
     const rowByKey = new Map(rows.map(row => [row.key, row]));
     const addByTmp = new Map(ops.filter(op => op.kind === 'add' && op.tmp).map(op => [op.tmp, op]));
 
@@ -63,6 +63,13 @@
       const s = ctx.instance && ctx.instance.seanceById ? ctx.instance.seanceById.get(Number(ref)) : null;
       return s ? s.label : '#' + ref;
     };
+    // N° de décision (14/12/2026) : la décision de la table des décisions d'instances (son n° d'UB Invest), existante ou créée par ce plan.
+    const decisionName = ref => {
+      if (ref && typeof ref === 'object') { const add = addByTmp.get(ref.tmp); return add ? text(add.fields[L().DECISION_NUMBERS]) || DASH : DASH; }
+      if (!Number(ref)) return DASH;
+      const d = ctx.instance && ctx.instance.decisions && ctx.instance.decisions.byId ? ctx.instance.decisions.byId.get(Number(ref)) : null;
+      return d ? d.text || 'décision n° ' + d.id + ' sans numéro' : '#' + ref;
+    };
     const bailleurNames = value => refItems(value).map(id => { if (id && typeof id === 'object') { const add = addByTmp.get(id.tmp); return add ? text(add.fields[ctx.grands && ctx.grands.nameColumn ? ctx.grands.nameColumn : 'Nom']) || DASH : DASH; } const gp = ctx.grands && ctx.grands.byId ? ctx.grands.byId.get(Number(id)) : null; return gp ? gp.name : '#' + id; });
     // Les colonnes qui montrent le nom d'un projet disent lequel (point 20, 07/12/2026) : « Titre complet », jamais « Projet » ni « Nom ».
     const NAME = L().NAME_LABEL, PARENT = 'Parent (' + NAME.toLowerCase() + ')';
@@ -81,6 +88,7 @@
         if (col === 'Date_debut_Projet' || col === 'Date_de_fin_Projet') return dateOf(value);
         if (col === L().PARENT_COLUMN) return Number(value) || (value && value.tmp) ? refProject(value) : DASH;
         if (col === L().SEANCE_COLUMN) return Number(value) || (value && value.tmp) ? seanceName(value) : DASH;
+        if (col === L().DECISION_COLUMN) return Number(value) || (value && value.tmp) ? decisionName(value) : DASH;
         if (col === 'Type_projet') return typeLabel(value);
         if (TEXT_IDS.has(col)) return shortText(value) || DASH;
         return text(value) || DASH;
@@ -97,6 +105,7 @@
         const c = OPE_COMMENT.exec(col); if (c) return 'Commentaire OPE ' + (c[1] || 1);
         if (col === L().PARENT_COLUMN) return 'Projet parent';
         if (col === L().SEANCE_COLUMN) return 'Instance rattachée';
+        if (col === L().DECISION_COLUMN) return 'N° décision';
         if (TEXT_IDS.has(col)) return textLabel(col);
         return PROJECT_LABELS[col] || col;
       }
@@ -137,6 +146,7 @@
       return (col, ch) => {
         if (ch && ch.ope) return 'projetsLies';
         if (col === L().SEANCE_COLUMN) return 'instances';
+        if (col === L().DECISION_COLUMN) return 'decisions';
         if (col === L().PARENT_COLUMN) return 'rattaches';
         if (TEXT_IDS.has(col)) return 'textes';
         if (col === 'Type_projet' && (!mainId || Number(op.id) !== mainId)) return 'types';
@@ -169,6 +179,7 @@
     // Projets complétés / OPE retirées / instances / rattachements / types / textes (champ par champ : avant -> après) --------------------------------------------
     const secFilled = section('projetsLies', 'Projets complétés', [NAME, 'Champ', 'Avant', 'Après'], 'Pour chaque projet de Grist modifié : ce qui change, avec la valeur d\'avant.');
     const secInst = section('instances', 'Instances rattachées', [NAME, 'Avant', 'Après'], 'L\'instance (séance) rattachée au projet.');
+    const secDecision = section('decisions', 'Décisions rattachées', [NAME, 'Avant', 'Après'], 'Le n° de décision d\'UB Invest : la décision d\'instance de Grist à laquelle le projet est relié.');
     const secAttach = section('rattaches', 'Lignes rattachées à leur projet', [NAME + ' (ligne de Grist)', 'Avant', 'Rattachée à (' + NAME.toLowerCase() + ')'], 'Le « Projet parent » posé sur la ligne de Grist.');
     const secTypes = section('types', 'Types de ligne écrits', [NAME + ' (ligne de Grist)', 'Avant', 'Après'], 'Le type de la ligne (réattribution, prolongation…).');
     const secTexts = section('textes', 'Textes UB Invest', [NAME, 'Champ', 'Avant', 'Après'], 'La description et le commentaire de la partie finance, tels qu\'UB Invest les donne.');
@@ -176,6 +187,7 @@
     const filledRows = grouped(secFilled), textRows = grouped(secTexts);
     projectAdds.forEach(op => {
       if (op.fields[L().SEANCE_COLUMN]) push(secInst, [projectCell(op.fields.Projet, 0, { tone: 'add' }), cellOf('nouveau projet'), cellOf(seanceName(op.fields[L().SEANCE_COLUMN]), { tone: 'add' })]);
+      if (op.fields[L().DECISION_COLUMN]) push(secDecision, [projectCell(op.fields.Projet, 0, { tone: 'add' }), cellOf('nouveau projet'), cellOf(decisionName(op.fields[L().DECISION_COLUMN]), { tone: 'add' })]);
       Object.keys(op.fields).filter(col => TEXT_IDS.has(col)).forEach(col => textRows.add('add:' + (op.tmp || op.fields.Projet), projectCell(op.fields.Projet, 0, { tone: 'add' }), [textLabel(col), cellOf(DASH), cellOf(shortText(op.fields[col]) || DASH, { tone: 'add', title: text(op.fields[col]) })]));
     });
     projectUpdates.forEach(op => {
@@ -191,6 +203,7 @@
         }
         const was = show('Projets', ch.col, ch.before), now = show('Projets', ch.col, ch.after);
         if (sec === 'instances') push(secInst, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
+        else if (sec === 'decisions') push(secDecision, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
         else if (sec === 'rattaches') push(secAttach, [nameCell('mod'), was, cellOf(now, { tone: 'add' })]);
         else if (sec === 'types') push(secTypes, [nameCell('mod'), cellOf(was), cellOf(now, { tone: 'add' })]);
         else if (sec === 'textes') textRows.add(op.id, nameCell('mod'), [fieldLabel('Projets', ch.col), cellOf(was, { title: text(ch.before) }), cellOf(now, { tone: 'add', title: text(ch.after) })]);
@@ -236,6 +249,12 @@
         : (ctx.instance && ctx.instance.typeById && ctx.instance.typeById.get(Number(op.fields.Instance)) ? ctx.instance.typeById.get(Number(op.fields.Instance)).name : DASH);
       push(secSeances, [inst || DASH, dateOf(op.fields.date), cellOf(isNew ? 'Séance et instance' : 'Séance', { tone: 'add' })]);
     });
+    // Décisions d'instance créées (14/12/2026) : une ligne par n° d'UB Invest absent de la table, rangé sous la séance du même jour (une seule ligne même si plusieurs projets la citent).
+    const secDecisionNew = section('decisionsCreees', 'Décisions d\'instance créées', ['N° décision', 'Séance', 'Projets reliés'], 'Les n° de décision d\'UB Invest que la table des décisions d\'instances ne connaissait pas : créés sous la séance du même jour.');
+    ops.filter(op => op.kind === 'add' && op.table === L().DECISION_TABLE).forEach(op => {
+      const cites = ops.filter(o => o.table === 'Projets' && o.fields[L().DECISION_COLUMN] && typeof o.fields[L().DECISION_COLUMN] === 'object' && o.fields[L().DECISION_COLUMN].tmp === op.tmp).length;
+      push(secDecisionNew, [cellOf(text(op.fields[L().DECISION_NUMBERS]) || DASH, { tone: 'add' }), seanceName(op.fields[L().DECISION_SEANCE]), cites ? String(cites) : DASH]);
+    });
     // Une instance créée sans séance n'arrive pas (la séance qui la cite la crée) ; si c'était le cas elle aurait quand même sa ligne : le tableau montre tout ce qui est écrit.
     ops.filter(op => op.kind === 'add' && op.table === 'Instances' && !usedInstances.has(op.tmp)).forEach(op => push(secSeances, [text(op.fields.Instances) || DASH, DASH, cellOf('Instance', { tone: 'add' })]));
     // Grands programmes ajoutés (07/12/2026, « Ajouter MESRI aux Grands programmes ») : le nom, et les lignes OPE écrites qui le citent comme bailleur.
@@ -277,7 +296,7 @@
       const lines = [];
       if (created) lines.push({ t: 'Créé', tone: 'add' });
       if (update) {
-        const labels = projectChanges(update).filter(ch => !(ch.ope && !ch.added.length) && !TEXT_IDS.has(ch.col) && ch.col !== L().SEANCE_COLUMN).map(ch => (ch.ope ? 'OPE ' + (OPE_COLUMN.exec(ch.col)[1] || 1) : fieldLabel('Projets', ch.col)));
+        const labels = projectChanges(update).filter(ch => !(ch.ope && !ch.added.length) && !TEXT_IDS.has(ch.col) && ch.col !== L().SEANCE_COLUMN && ch.col !== L().DECISION_COLUMN).map(ch => (ch.ope ? 'OPE ' + (OPE_COLUMN.exec(ch.col)[1] || 1) : fieldLabel('Projets', ch.col)));
         if (labels.length) lines.push({ t: 'Complété', sub: unique(labels).join(', '), tone: 'mod' });
       }
       // OPE : celles créées ou complétées pour ce projet, et celles rangées dedans.
@@ -297,6 +316,8 @@
       const others = [];
       const seanceRef = created ? created.fields[L().SEANCE_COLUMN] : (update && update.fields[L().SEANCE_COLUMN]);
       if (seanceRef) others.push({ t: 'Instance : ' + seanceName(seanceRef), tone: created ? 'add' : 'mod' });
+      const decisionRef = created ? created.fields[L().DECISION_COLUMN] : (update && update.fields[L().DECISION_COLUMN]);
+      if (decisionRef) others.push({ t: 'N° décision : ' + decisionName(decisionRef), tone: created ? 'add' : 'mod' });
       const textCols = (created ? Object.keys(created.fields) : (update ? Object.keys(update.fields) : [])).filter(col => TEXT_IDS.has(col));
       if (textCols.length) others.push({ t: 'Textes UB Invest', sub: textCols.map(textLabel).join(', '), tone: created ? 'add' : 'mod' });
       info.extra.forEach(op => {
