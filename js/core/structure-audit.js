@@ -12,6 +12,9 @@
  *  - DOUBLONS (point 14, 07/12) : lignes de Projets de même nom ET de même Type qui partagent une OPE ou les mêmes montants, lignes vides qui
  *    doublent un projet, même nom et même Type sans rien en commun, noms contenus l'un dans l'autre sur la même OPE ; avec, pour chaque groupe, la
  *    ligne à garder (celle que le plus de références visent) et les références (notifications, points d'ODJ…) à reporter si on les fusionnait ;
+ *  - DÉCISIONS D'INSTANCES (14/12/2026, « est-ce que tu récupères les numéros de décision ? ») : la table `Suivi_Descisions_Instances` (colonnes, nombre de décisions,
+ *    décisions sans séance), les projets reliés par `numero_decision`, et combien des numéros du DERNIER envoi d'UB Invest s'y retrouvent tels quels (noms de colonnes,
+ *    comptages et numéros seulement : jamais une personne) — pour savoir comment les rattacher AVANT d'écrire quoi que ce soit ;
  *  - BAILLEUR : choix saisi dans Projets ≠ bailleur noté sur les lignes OPE ;
  *  - COLONNES : type et colonne affichée de « Projet parent », types des colonnes de co-financement, valeur par défaut de la notification
  *    (le nom du projet comme clé), formules « doublon par nom ».
@@ -57,6 +60,78 @@
   // level : 'warn' (à regarder), 'info' (à savoir, rien d'anormal en soi), 'ok' (0 cas), 'na' (colonne absente ou table illisible : rien mesuré).
   const check = (family, key, label, help, count, of, extra) => Object.assign({ key, family, label, help, count, of, level: count > 0 ? 'warn' : 'ok', note: '', examples: [] }, extra || {});
   const unmeasured = (family, key, label, why) => ({ key, family, label, help: '', count: 0, of: 0, level: 'na', note: why, examples: [] });
+
+  const DECISIONS_TABLE = 'Suivi_Descisions_Instances'; // (sic) le nom réel de la table dans le document
+  // Colonnes dont on montre quelques valeurs : des numéros de décision, jamais une personne (un nom de colonne qui évoque une personne, un téléphone ou une adresse est exclu d'office).
+  const NUMBER_COLUMN = /num[eé]ro|(^|_)num(_|$)|n°|^n_|code/i;
+  const PERSONAL_COLUMN = /tel|phone|mail|nom|prenom|personne|porteur|signataire|decideur|referent|auteur|cree/i;
+  const DECISION_EXAMPLES = 5;
+  const decisionKey = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, '').trim();
+
+  // Colonnes d'une table d'après les métadonnées du document : [{ colId, type, formula }] ; null si illisibles.
+  function columnsListOf(meta, tableId) {
+    if (!meta || !meta.tables || !meta.columns) return null;
+    const index = (meta.tables.tableId || []).indexOf(tableId);
+    if (index < 0) return null;
+    const tableRef = meta.tables.id[index];
+    return (meta.columns.id || []).map((id, i) => ({ id, colId: meta.columns.colId[i], type: text(meta.columns.type[i]), parentId: meta.columns.parentId[i], formula: !!(meta.columns.isFormula || [])[i] }))
+      .filter(col => col.parentId === tableRef && !/^gristHelper_/.test(col.colId));
+  }
+
+  // Les numéros de décision du DERNIER envoi d'UB Invest, tels quels : « N° décision » (liste séparée par ; , ou retour) et le JSON « Détail des décisions » ([{ n, d, a, s }]).
+  function ubDecisionNumbers(rows) {
+    const found = [];
+    (rows || []).forEach(row => {
+      text(row.N_decision).split(/[;,\n]/).map(item => item.trim()).filter(Boolean).forEach(item => found.push(item));
+      try { const list = JSON.parse(text(row.Detail_decisions) || '[]'); if (Array.isArray(list)) list.forEach(item => { if (item && item.n) found.push(text(item.n).trim()); }); } catch (err) { /* colonne absente ou texte libre : ignoré */ }
+    });
+    return unique(found.filter(Boolean));
+  }
+
+  function decisionChecks(decisions, kit) {
+    const { add, projets, total, hasColumn, columnsOfTable } = kit;
+    const F7 = 'Décisions d\'instances';
+    if (!decisions || !decisions.table) {
+      add(unmeasured(F7, 'dec-table', 'Table des décisions d\'instances', decisions && decisions.failed ? `table ${DECISIONS_TABLE} illisible (règle d'accès ?)` : `table ${DECISIONS_TABLE} non lue`));
+      return;
+    }
+    const rows = rowsOf(decisions.table) || [];
+    const cols = columnsOfTable(DECISIONS_TABLE) || Object.keys(decisions.table).filter(key => key !== 'id').map(colId => ({ colId, type: '?' }));
+    add(check(F7, 'dec-table', 'Table des décisions d\'instances', 'Une ligne par décision d\'une instance ; Projets.numero_decision y pointe.', rows.length, 0, {
+      level: 'info', plain: true, note: `${plural(rows.length, 'décision', 'décisions')} · colonnes : ${cols.map(col => `${col.colId}${col.type ? ' (' + col.type + ')' : ''}`).join(', ') || 'aucune'}`
+    }));
+    const linked = hasColumn('numero_decision') ? projets.filter(row => refId(row.numero_decision)) : null;
+    add(linked ? check(F7, 'dec-linked', 'Projets reliés à une décision', 'Projets.numero_decision renseigné (une même décision peut porter plusieurs projets).', linked.length, total, { level: 'info' })
+      : unmeasured(F7, 'dec-linked', 'Projets reliés à une décision', 'colonne numero_decision absente'));
+    if (rows.length && Object.prototype.hasOwnProperty.call(rows[0], 'Edition_de_l_instance')) {
+      const orphans = rows.filter(row => !refId(row.Edition_de_l_instance));
+      add(check(F7, 'dec-no-session', 'Décisions sans séance d\'instance', 'Une décision doit être rattachée à la séance qui l\'a prise (Edition_de_l_instance).', orphans.length, rows.length));
+    }
+    const ub = decisions.ub || null;
+    if (!ub) {
+      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'dernier envoi d\'UB Invest illisible'));
+    } else if (!ub.length) {
+      add(unmeasured(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'le dernier envoi ne cite aucun numéro de décision'));
+    } else {
+      const textColumns = Object.keys(decisions.table).filter(key => key !== 'id' && (decisions.table[key] || []).some(value => typeof value === 'string' && value.trim()));
+      const scored = textColumns.map(column => {
+        const present = new Set((decisions.table[column] || []).filter(value => typeof value === 'string').map(decisionKey));
+        return { column, hits: ub.filter(number => present.has(decisionKey(number))) };
+      }).sort((a, b) => b.hits.length - a.hits.length);
+      const best = scored[0] && scored[0].hits.length ? scored[0] : null;
+      const missing = best ? ub.filter(number => !best.hits.includes(number)) : ub;
+      add(check(F7, 'dec-ub', 'N° d\'UB Invest retrouvés dans la table', 'Numéros du dernier envoi (« N° décision » et « Détail des décisions »), comparés tels quels (casse et espaces ignorés) aux colonnes texte de la table.', missing.length, ub.length, {
+        level: best && !missing.length ? 'ok' : 'warn',
+        note: best ? `trouvés dans la colonne « ${best.column} » : ${best.hits.length} sur ${ub.length}` : `aucune colonne texte de la table ne contient un numéro d'UB Invest tel quel (${plural(ub.length, 'numéro', 'numéros')} cités)`,
+        examples: missing.slice(0, DECISION_EXAMPLES).map(number => ({ label: number, note: 'absent de la table', noId: true }))
+      }));
+      const shown = textColumns.filter(column => NUMBER_COLUMN.test(column) && !PERSONAL_COLUMN.test(column)).slice(0, 3);
+      shown.forEach(column => {
+        const values = unique((decisions.table[column] || []).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim().slice(0, 24))).slice(0, DECISION_EXAMPLES);
+        add({ key: 'dec-format-' + column, family: F7, label: `Forme des valeurs de « ${column} »`, help: '', count: 0, of: 0, level: 'info', plain: true, note: values.join(' · ') || 'vide', examples: [] });
+      });
+    }
+  }
 
   /**
    * input : { projets, lignes, programmes, grands, meta: { tables, columns } | null, at } — tables au format fetchTable (colonnes → tableaux) ;
@@ -323,6 +398,9 @@
     add(oldTexts ? check(F2, 'decision-old', 'Ancien N° de décision en texte', 'Colonne d\'avant la référence numero_decision, lue seulement par l\'import.', oldTexts.length, total, { level: 'info' })
       : unmeasured(F2, 'decision-old', 'Ancien N° de décision en texte', 'colonne numero_descisions_OLD absente'));
 
+    // ---- Décisions d'instances (lecture seule ; mesure demandée par Antoine le 14/12/2026 avant tout rattachement) --------------------------
+    if (input.decisions !== undefined) decisionChecks(input.decisions, { add, projets, total, hasColumn, columnsOfTable: tableId => columnsListOf(input.meta, tableId) });
+
     // ---- Dates -------------------------------------------------------------------------------------------------------
     const F3 = 'Dates';
     if (!hasColumn('Date_debut_Projet')) {
@@ -417,10 +495,19 @@
   }
 
   const GLYPH = { warn: '⚠', ok: '✓', info: '·', na: '—' };
-  function reportLines(result) {
+  // `options.family` : ne rapporter que cette famille de mesures (le panneau « Diagnostic », onglet Décisions), avec un en-tête court.
+  function reportLines(result, options) {
     if (!result) return ['Structure : rien de mesuré.'];
+    const only = options && options.family ? String(options.family) : '';
+    const checks = only ? result.checks.filter(item => item.family === only) : result.checks;
     const out = [];
     const when = result.at ? new Date(result.at).toLocaleString('fr-FR') : '';
+    if (only) {
+      out.push(`${only} — mesure${when ? ' du ' + when : ''}`);
+      out.push('Lecture seule : rien n\'a été modifié. Exemples = numéros de décision : ni personne, ni adresse.');
+      if (!checks.length) out.push('  Rien de mesuré pour cette famille.');
+      out.push(`Légende : ⚠ à regarder · ✓ rien à signaler · · à savoir · — non mesurable.`);
+    } else {
     out.push(`Structure de Projets — mesure${when ? ' du ' + when : ''}`);
     out.push('Lecture seule : rien n\'a été modifié.');
     out.push(`${plural(result.total, 'ligne', 'lignes')} de Projets lues${result.lignes == null ? '' : `, ${plural(result.lignes, 'ligne OPE', 'lignes OPE')}`}.`);
@@ -431,8 +518,9 @@
     if (result.unavailable.programmes) missing.push('table Programmes illisible : les exemples n\'ont pas de programme');
     missing.forEach(item => out.push('  ⚠ ' + item));
     out.push(`Légende : ⚠ à regarder (${result.counts.warn}) · ✓ rien à signaler (${result.counts.ok}) · · à savoir (${result.counts.info}) · — non mesurable (${result.counts.na}).`);
+    }
     let family = '';
-    result.checks.forEach(item => {
+    checks.forEach(item => {
       if (item.family !== family) { family = item.family; out.push(''); out.push(family.toUpperCase()); }
       if (item.level === 'na') { out.push(`  ${GLYPH.na} ${item.label} : non mesurable (${item.note})`); return; }
       const ratio = item.of ? `${item.count} / ${item.of}` : `${item.count}`;
@@ -473,6 +561,11 @@
     const names = ['Projets', 'Lignes_OPE', 'Programmes', 'Grands_Programmes', '_grist_Tables', '_grist_Tables_column'];
     const [projets, lignes, programmes, grands, tables, columns] = await Promise.all(names.map(name => readRaw(docApi, name)));
     if (!projets) throw new Error('table Projets illisible');
+    // Décisions d'instances : la table et les numéros du DERNIER envoi valide d'UB Invest (lecture seule, comme tout le reste de la mesure).
+    const [decisionTable, journal, lots] = await Promise.all([DECISIONS_TABLE, 'Import_Financements', 'Import_Lots'].map(name => readRaw(docApi, name)));
+    let ubNumbers = null;
+    if (journal && global.ImportLotsLogic) { try { ubNumbers = ubDecisionNumbers(global.ImportLotsLogic.activeRows(rowsOf(journal) || [], rowsOf(lots) || [])); } catch (err) { ubNumbers = null; } }
+    const decisions = { table: decisionTable, failed: !decisionTable, ub: ubNumbers };
     const meta = tables && columns ? { tables, columns } : null;
     // Les colonnes de tout le document qui pointent vers Projets (hors formules et hors « Projet parent ») : ce qu'une fusion devrait reporter.
     let incoming = null; const incomingFailed = [];
@@ -493,15 +586,16 @@
         wanted.get(name).forEach(column => { if (reads[index][column]) incoming.push({ table: name, column, values: reads[index][column] }); });
       });
     }
-    last = analyse({ projets, lignes, programmes, grands, meta, incoming, incomingFailed, at: Date.now() });
+    last = analyse({ projets, lignes, programmes, grands, meta, incoming, incomingFailed, decisions, at: Date.now() });
     last.raw = { projets, lignes, meta, incoming: incoming || [], incomingFailed }; // lu par la fusion des doublons (js/pages/duplicates-logic.js)
     return last;
   }
 
   global.StructureAudit = {
-    analyse, measure, isEmptyValue, _wrap: wrap,
+    analyse, measure, isEmptyValue, ubDecisionNumbers, _wrap: wrap,
     last: () => last,
-    reportLines: result => reportLines(result === undefined ? last : result),
+    reportLines: (result, options) => reportLines(result === undefined ? last : result, options),
+    DECISIONS_FAMILY: 'Décisions d\'instances',
     _reset() { last = null; }
   };
 })(window);
