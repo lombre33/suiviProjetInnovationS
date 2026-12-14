@@ -88,12 +88,14 @@
     }
     return found;
   }
-  // Totaux d'un ensemble d'unités. L'installé ne se compare qu'à l'attribué des unités où il est connu (`instBase`) : une OPE sans positionné ne fait pas un faux écart.
+  // Totaux d'un ensemble d'unités. L'installé ne se compare qu'à l'attribué des unités où il est connu (`instBase`) : une OPE dont l'installé n'est pas lu ne fait pas un faux écart (recette métier R5, 14/12/2026 :
+  // un regroupement se compare « comme pour comme »). `instUnread` / `attUnread` : les OPE déclarées dont l'installé n'est ni lu ni sans divergence, et leur déclaré : elles se disent à part, jamais en écart.
   function totalsOf(units) {
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
+    const unread = units.filter(unit => unit.attO > 0 && unit.inst === null);
     return {
       units: units.length, attP: sum(units.map(unit => unit.attP || 0)), attO: sum(units.map(unit => unit.attO || 0)),
-      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length,
+      inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)),
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };
   }
