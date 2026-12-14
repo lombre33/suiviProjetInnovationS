@@ -2298,6 +2298,20 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
   le bouton les ajoute des deux côtés.
 - Tests : `tests/suite-montants-negatifs.js` (17), `tests/suite-dashboard-rapprochement.js` (plus de ④, panneau identique masqués / affichés), `tests/suite-subnav.js` (largeur du bandeau et de la puce à 1 100 px) ; vérifiés par 5 mutations.
 
+## Financements sans N° OPE : dans le total d'UB Invest, listés, jamais écartés (R3, 14/12/2026)
+
+**Antoine 14/12 15:26** : « les financements acceptés sans N° OPE : oui ils ont bien été attribués » ; « le total sans masse et le total des masses doivent être égaux, si écart anomalie à détecter ; on va éviter les calculs dans le widget autre que des sommes de lignes ».
+Avant : ces lignes (1 133 320 € le 10/12, la plus grosse part de l'écart de 864 991 € avec le site) étaient rangées à part (`latestVersions(…).bare`) et ne comptaient dans aucun total ; le panneau disait « sans N° OPE (aucun montant) ».
+- **Une seule lecture** : `DashboardLogic.noOpeLines(rows, lots)` (brut : `noOpeLinesRaw`) = les lignes du DERNIER envoi valide sans N° OPE, dernière version de chaque ligne (projet · financeur · ligne budgétaire), plus une ligne
+  qui n'a ni N° OPE ni nom de projet ; chacune telle que l'envoi la porte (`id`, `Projet`, `Programme`, `Financeur`, `Montant_attribue`, `Attribue_AAAA`…), lue selon le réglage « Afficher les négatifs » comme tout l'export.
+  Le filtre financeur n'y est PAS appliqué (chaque écran l'applique sur `Financeur`, comme pour `exportLines`). Le contrôle de gestion réutilise cette fonction, aucune copie.
+- **Total d'UB Invest** : `exportReading` (`amount`, `read`, `noOpe`) et `reconcileAttribue(dataset, split, state, bareLines)` additionnent ces lignes avec les autres (`ubExport`). Dans la chaîne « hors filtres », chaque ligne est
+  un financement sous la clé `sans-ope|id` (jamais un N° OPE) : un autre financeur → ①, une année décochée → ②, un filtre de liste → ③ (aucun projet ne la porte), sinon la cause « Dans UB Invest, pas dans Grist »
+  (`export-seul`, `bare: true`) la liste « Sans N° OPE · projet » avec son montant. Le panneau dit « N sans N° OPE » (jamais « N OPE »).
+- **Pas de règle de plus** : aucun rattachement par le nom côté Dashboard (c'est celui de la vue Structure du contrôle de gestion), aucun calcul : des sommes de lignes. Un montant saisi dans Projets pour le même projet reste sa
+  propre cause (« Saisi dans Projets ») : les deux lignes se compensent sans qu'aucune ne soit cachée.
+- Tests : `tests/suite-dashboard-sans-numero-ope.js` (fonction partagée, lecture de l'export, chaîne ①②③, négatifs, 300 exports × 7 combinaisons de filtres, page) ; `suite-dashboard-rapprochement.js` mis à jour (une ligne sans N° OPE est « comptée »).
+
 ## Menus et panneaux déroulants : un clic ailleurs et Échap les ferment (10/12/2026)
 
 Antoine (10/12, « un détail non urgent ») : le panneau du bouton « Anomalies » s'ouvrait mais ne se fermait pas au clic ailleurs ; il fallait retourner sur le bouton. **Cause** : la page n'écoutait les clics que dans sa propre zone
