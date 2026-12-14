@@ -120,13 +120,15 @@
   // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
   function totalCells(t) {
     const budget = same(t.attO, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attO - t.attP), `${T_BUDGET} (total)`);
-    // Installé (total) : le ✓ ne se pose que si les deux montants AFFICHÉS sont identiques ; sinon la pastille donne l'écart entre ces deux montants (jamais un autre chiffre) : orange s'il y a un vrai écart sur les OPE
-    // où l'installé est connu, grise quand il ne vient que d'OPE dont l'installé n'est pas connu (rien d'anormal à signaler), et le survol dit lequel.
-    const unknown = t.attO - t.instBase;
-    const install = t.instBase === 0 && t.inst === 0 ? DASH : (same(t.inst, t.attO) ? glyph('ok', 'Identiques : tout le déclaré est installé')
-      : diffPill(dpl(t.inst - t.attO), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.attO)} déclarés${unknown > C.TOLERANCE ? `, dont ${eur(unknown)} déclarés sur ${t.units - t.instN} OPE où l'installé n'est pas lu` : ''}`, same(t.inst, t.instBase) ? 'mute' : undefined));
+    // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
+    // Les OPE dont l'installé n'est pas lu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N non lues », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
+    const unreadWhy = `L'installé de ${t.instUnread} OPE (${eur(t.attUnread)} déclarés) n'est pas lu : le widget ne le recalcule jamais. Elles ne comptent ni dans l'installé affiché ni dans l'écart.`;
+    const install = t.instN === 0 ? DASH : (!same(t.inst, t.instBase)
+      ? diffPill(dpl(t.inst - t.instBase), `${T_INST} (total) : ${eur(t.inst)} installés pour ${eur(t.instBase)} déclarés, sur les ${t.instN} OPE où l'installé est lu`)
+      : (t.instUnread ? DASH : glyph('ok', 'Identiques : tout le déclaré est installé')));
+    const unread = t.instUnread ? `<span class="cg-unr" title="${esc(unreadWhy)}">${t.instUnread} non lue${t.instUnread > 1 ? 's' : ''}</span>` : '';
     const paid = !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
-    return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}</td>`
+    return `<td class="is-r">${cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}</td><td class="cg-lk">${install}</td><td class="is-r">${t.instBase || t.inst ? cell(t.inst) : '<span class="cg-none">—</span>'}${unread}</td>`
       + `<td class="is-r">${cell(t.ae)}</td><td class="cg-lk">${paid}</td><td class="is-r">${cell(t.cp)}</td><td class="cg-rate">${rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
 

@@ -89,6 +89,35 @@
       assertEqual(result.units[result.units.length - 1].codes[0], 'OPE-C', 'sans anomalie, par N° OPE : OPE-A puis OPE-C');
     });
 
+    // Recette métier R5 (fil expert, 14/12/2026) : un regroupement se compare « comme pour comme ». Les OPE dont l'installé n'est pas lu (ou diverge) ne font jamais un écart : leur déclaré n'est pas dans la base
+    // de comparaison (`instBase`), elles se comptent à part (`instUnread`, `attUnread`). Général : toute combinaison lu / non lu / divergent, par programme et au total, partage le déclaré en deux parts qui se recoupent.
+    it('un total partage le déclaré en deux : OPE où l\'installé est lu (instBase) et OPE non lues ou divergentes (attUnread), quelle que soit la raison du « non lu »', function () {
+      const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]);
+      const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
+      const variantes = {
+        'un envoi complet sauf une OPE sans installé': L().installeSplit(exportLinesOf(lignes)),
+        'une OPE divergente (deux « Montants totaux » différents)': L().installeSplit(exportLinesOf(lignes).concat([{ N_OPE: 'OPE-B', Installe: 1 }])),
+        'aucun installé lu (script plus ancien)': L().installeSplit(lignes.map(ligne => ({ N_OPE: ligne.N_OPE }))),
+        'aucun envoi': new Map()
+      };
+      Object.keys(variantes).forEach(label => {
+        const result = run({ projets, lignes, installes: variantes[label] });
+        const groups = G().groupByProgramme(result.units);
+        const parts = [{ t: result.totals, units: result.units }].concat(groups.map(group => ({ t: group.totals, units: group.units })));
+        parts.forEach(({ t, units }) => {
+          assertTrue(Math.abs(t.instBase + t.attUnread - t.attO) < 0.5, `${label} : déclaré ${t.attO} = lu ${t.instBase} + non lu ${t.attUnread}`);
+          assertEqual(t.instN + t.instUnread, units.filter(unit => unit.attO > 0).length, `${label} : chaque OPE déclarée est lue ou non lue, jamais les deux`);
+        });
+        assertTrue(result.units.filter(unit => unit.attO > 0).length >= 6, 'garde-fou : des OPE déclarées dans le jeu');
+      });
+      const one = run({ projets, lignes }).totals;
+      assertEqual(one.instUnread, 1, 'OPE-N : sa ligne est déclarée (50 000) et l\'envoi ne donne pas son installé'); assertEqual(one.attUnread, 50000);
+      assertEqual(run({ projets, lignes, installes: variantes['une OPE divergente (deux « Montants totaux » différents)'] }).totals.instUnread, 2, 'OPE-N non lue + OPE-B divergente : aucune valeur choisie, toutes deux dites à part');
+      const none = run({ projets, lignes, installes: variantes['aucun installé lu (script plus ancien)'] }).totals;
+      assertEqual(none.instN, 0); assertEqual(none.inst, 0); assertEqual(none.instBase, 0);
+      assertEqual(none.attUnread, none.attO, 'rien n\'est lu : tout le déclaré est « non lu », aucun écart');
+    });
+
     it('la chaîne : budget de la fiche projet, déclaré UB Invest, installé, engagé, payé ; l\'installé ne se compare qu\'au déclaré des OPE où il est connu', function () {
       const t = run().totals;
       assertEqual(t.attP, 1300000, 'budget saisi dans les fiches projet (projet sans ligne compris)');
@@ -106,7 +135,7 @@
       const groups = G().groupByProgramme(result.units);
       assertDeepEqual(groups.map(group => group.name), ['P1', 'Sans programme', 'Sans projet'], 'alphabétique, puis « Sans programme », puis les OPE sans projet');
       assertEqual(groups.reduce((n, group) => n + group.units.length, 0), result.units.length, 'chaque OPE dans un seul programme');
-      ['attP', 'attO', 'inst', 'instBase', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
+      ['attP', 'attO', 'inst', 'instBase', 'instN', 'instUnread', 'attUnread', 'ae', 'cp', 'units'].forEach(key => assertEqual(groups.reduce((total, group) => total + group.totals[key], 0), result.totals[key], 'total ' + key));
       assertEqual(groups[0].flagged, groups[0].units.filter(unit => unit.cases.length).length, 'le nombre « à vérifier » compte les lignes avec au moins une anomalie');
       assertEqual(groups[2].units[0].codes[0], 'OPE-E');
       assertDeepEqual(G().groupByProgramme([]), []);
@@ -380,8 +409,10 @@
   const rowOfCode = code => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.querySelector('.cg-code') && row.querySelector('.cg-code').textContent.includes(code));
   const rowOfProject = name => Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => { const ref = row.querySelector('.cg-pn .cg-ref'); return ref && norm(ref.textContent) === name; });
   // Un montant lu à l'écran, avec son signe (« −1 823 » → −1823, « +780 » → 1000) ; null s'il n'y a aucun chiffre (« — », « sans OPE »).
-  const signed = cell => { const text = norm(cell.textContent); return /\d/.test(text) ? (/^[−-]/.test(text) ? -1 : 1) * Number(text.replace(/[^\d]/g, '')) : null; };
-  const amount = cell => { const text = norm(cell.textContent); return /\d/.test(text) ? Number(text.replace(/[^\d-]/g, '')) : 0; };
+  // Le montant d'une cellule, sans le « N non lues » qu'un total range sous son installé (recette R5 du 14/12 : ce n'est pas un montant).
+  const moneyText = cell => { const copy = cell.cloneNode(true); Array.from(copy.querySelectorAll('.cg-unr')).forEach(el => el.remove()); return norm(copy.textContent); };
+  const signed = cell => { const text = moneyText(cell); return /\d/.test(text) ? (/^[−-]/.test(text) ? -1 : 1) * Number(text.replace(/[^\d]/g, '')) : null; };
+  const amount = cell => { const text = moneyText(cell); return /\d/.test(text) ? Number(text.replace(/[^\d-]/g, '')) : 0; };
   // Colonnes d'une ligne : 0 nom · 1 fiche projet · 2 ✓/écart · 3 déclaré UB Invest · 4 ✓/écart · 5 installé · 6 engagé · 7 ✓/écart · 8 payé · 9 taux
   const cellsOf = row => Array.from(row.children);
   const eurText = n => norm(L().eur(n)).replace(/ €$/, '');
@@ -430,22 +461,58 @@
     });
 
     // Relecture indépendante n°3 (08/12) : la pastille « Installé − déclaré » d'un total ne recoupait pas les colonnes voisines (Total 3 127 318 → 2 730 390 affichait −307 710, pas −396 928).
-    // Règle (Antoine, 08/12 : jamais de ✓ entre deux montants qui diffèrent) : la pastille d'un total donne l'écart ENTRE LES DEUX MONTANTS AFFICHÉS ; quand une partie ne vient que d'OPE dont l'installé n'est pas connu,
-    // elle est grise (rien d'anormal) et le survol le dit ; un vrai écart sur les OPE où l'installé est connu reste orange.
-    it('la pastille « installé » d\'un total est l\'écart entre les deux montants affichés ; grise quand il ne vient que d\'OPE sans installé connu (le survol le dit), orange sinon', async function () {
-      const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]); // 50 000 déclarés, installé inconnu
+    // Recette métier R5 (fil expert, 14/12/2026) : « une pastille orange doit dire un souci réel, pas un manque de lecture ». Sur un regroupement (programme, total), la pastille compare l'installé des OPE où il est LU
+    // au déclaré de ces mêmes OPE (comme pour comme) ; elle est orange seulement s'il y a un vrai écart sur elles ; les OPE non lues se disent en gris sous le montant installé (« N non lues », le survol donne leur déclaré)
+    // et ne sont jamais un écart. Jamais de ✓ tant que des OPE ne sont pas lues (le déclaré affiché n'est pas tout l'installé affiché). La somme se recoupe : déclaré = déclaré des OPE lues + déclaré des OPE non lues.
+    it('un programme ou le total compare l\'installé des OPE lues au déclaré de ces mêmes OPE (orange seulement pour un vrai écart) et dit « N non lues » en gris : un manque de lecture n\'est jamais une pastille orange', async function () {
+      const lignes = LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Disponible_AE: null, Disponible_CP: null })]);
       const projets = PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]);
       await loadPage({ Projets: projets, Lignes_OPE: lignes });
-      const cells = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog')).map(row => ({ row, cell: row.querySelectorAll('td.cg-lk')[1] })).filter(item => item.cell && item.cell.querySelector('.cg-df'));
-      assertTrue(cells.length >= 1, 'garde-fou : au moins un total porte une pastille d\'écart « installé »');
-      cells.forEach(({ row, cell }) => {
-        const pill = cell.querySelector('.cg-df'), money = Array.from(row.querySelectorAll('td.is-r')).map(td => signed(td)); // fiche projet, déclaré, installé, engagé, payé
-        assertEqual(signed(pill), money[2] - money[1], 'la pastille ' + norm(pill.textContent) + ' est l\'écart des deux colonnes voisines (installé ' + money[2] + ' − déclaré ' + money[1] + ')');
-        const title = pill.getAttribute('title');
-        assertTrue(/ installés pour .* déclarés/.test(title), 'le survol donne les deux montants comparés : ' + title);
+      const regroupements = () => Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
+      const linkOf = row => row.querySelectorAll('td.cg-lk')[1];
+      const unreadOf = row => cellsOf(row)[5].querySelector('.cg-unr');
+      const rows = regroupements();
+      assertTrue(rows.length >= 2, 'garde-fou : un total et au moins un programme');
+      const withUnread = rows.filter(row => unreadOf(row));
+      assertTrue(withUnread.length >= 2, 'garde-fou : le total et le programme d\'OPE-N disent leurs OPE non lues');
+      rows.forEach(row => {
+        const label = norm(cellsOf(row)[0].textContent).slice(0, 14), pill = linkOf(row).querySelector('.cg-df'), unread = unreadOf(row);
+        const money = cellsOf(row).filter(cell => cell.classList.contains('is-r')).map(cell => signed(cell)); // fiche projet, déclaré, installé, engagé, payé
+        if (pill) {
+          assertFalse(pill.classList.contains('is-mute'), label + ' : une pastille d\'installé sur un regroupement est orange (un vrai écart sur les OPE lues), jamais grise');
+          assertTrue(/ installés pour .* déclarés, sur les \d+ OPE où l'installé est lu/.test(pill.getAttribute('title')), label + ' : le survol donne les deux montants comparés et leur nombre d\'OPE : ' + pill.getAttribute('title'));
+        }
+        if (unread) {
+          assertTrue(!linkOf(row).querySelector('.cg-gl'), label + ' : jamais de ✓ tant que des OPE ne sont pas lues');
+          assertTrue(/^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » : ' + norm(unread.textContent));
+          assertIncludes(unread.getAttribute('title'), 'ne le recalcule jamais');
+          assertIncludes(unread.getAttribute('title'), 'déclarés');
+          assertTrue(!/<(?:span|b)[^>]*cg-df/.test(unread.outerHTML) && !unread.classList.contains('cg-df'), label + ' : « non lues » n\'est pas une pastille d\'écart');
+        }
       });
-      const partial = cells.filter(({ cell }) => /n'est pas lu/.test(cell.querySelector('.cg-df').getAttribute('title')));
-      assertTrue(partial.length >= 1, 'garde-fou : un total mêle des OPE dont l\'installé n\'est pas lu : son survol le dit');
+      // Le cas du fil expert : OPE-N (39 000 déclarés, installé non lu) ne fait aucun écart ; sans elle, ses voisines sont toutes lues.
+      const total = rows.find(row => row.classList.contains('cg-tot'));
+      assertEqual(norm(unreadOf(total).textContent), '1 non lue', 'singulier : une seule OPE non lue');
+      assertIncludes(unreadOf(total).getAttribute('title'), 'L\'installé de 1 OPE (50 000 € déclarés)');
+      const gap = linkOf(total).querySelector('.cg-df');
+      assertEqual(gap ? signed(gap) : 0, 1246400 - 1240000, 'l\'écart du total est celui des OPE lues (OPE-D : 67 392 installés pour 80 000 déclarés), pas −' + 50000 + ' à cause d\'OPE-N');
+      unloadPage();
+    });
+
+    it('rien n\'est lu (script plus ancien) : aucune pastille orange sur les regroupements, « N non lues » partout où il y a du déclaré, jamais un ✓', async function () {
+      const lignes = withIdex();
+      const rows = exportRowsOf(lignes).map(row => { const copy = Object.assign({}, row); delete copy.Installe; return copy; });
+      await loadPage({ Lignes_OPE: lignes, Import_Financements: rows });
+      const regroupements = Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
+      assertTrue(regroupements.length >= 2, 'garde-fou : un total et des programmes');
+      regroupements.forEach(row => {
+        const label = norm(cellsOf(row)[0].textContent).slice(0, 14), link = row.querySelectorAll('td.cg-lk')[1];
+        assertEqual(link.querySelector('.cg-df'), null, label + ' : pas de pastille d\'écart : rien n\'est lu, donc rien à comparer');
+        assertEqual(link.querySelector('.cg-gl'), null, label + ' : pas de ✓');
+        const unread = cellsOf(row)[5].querySelector('.cg-unr');
+        assertTrue(!!unread && /^\d+ non lues?$/.test(norm(unread.textContent)), label + ' : « N non lues » à la place de l\'installé');
+        assertEqual(signed(cellsOf(row)[5]), null, label + ' : aucun installé affiché : « — »');
+      });
       unloadPage();
     });
 
@@ -453,19 +520,22 @@
     // Règle pour CHAQUE paire de colonnes voisines (fiche projet → UB Invest, UB Invest → installé, engagé → payé), lignes d'OPE, de programme et de total : montants égaux (à 0,50 € près) = ✓ vert ; sinon l'écart
     // est TOUJOURS chiffré (« −1 823 »), en gris s'il est normal (payé < engagé : pas encore tout payé), en orange s'il est anormal ; jamais de ✓ entre deux montants qui diffèrent.
     it('jamais de ✓ entre deux montants qui diffèrent : égaux = ✓, sinon l\'écart chiffré (gris si normal, orange si anormal), sur chaque paire de colonnes, ligne d\'OPE, de programme et de total', async function () {
-      await loadPage();
+      // OPE-N : déclarée 39 000, installé non lu : son programme et le total disent « 1 non lue » au lieu d'un écart (recette R5, 14/12/2026).
+      await loadPage({ Projets: PROJETS().concat([proj(9, 'NOUVEAU', { Ligne_OPE: ['L', 8], c2026_M10_Fonctionnement: 50000 })]), Lignes_OPE: LIGNES().concat([ope(8, 'OPE-N', { Montant_attribue: 50000, Consomme_AE: 10000, totalCPConsomme: 5000, Disponible_AE: null, Disponible_CP: null })]) });
       click(byId('cg-root').querySelector('[data-subnav-fin="both"]')); // OPE-G (payé > engagé) comprise
       expandAll();
       const rows = Array.from(byId('cg-tbl').querySelectorAll('tbody > tr.cg-main, tbody > tr.cg-prog, tbody > tr.cg-tot'));
       assertTrue(rows.length >= 10, 'garde-fou : des lignes d\'OPE, de programme et de total (' + rows.length + ')');
       const PAIRS = [[1, 2, 3, 'fiche projet → UB Invest'], [3, 4, 5, 'UB Invest → installé'], [6, 7, 8, 'engagé → payé']];
-      const seen = { ok: 0, mute: 0, warn: 0 }, wrong = [];
+      const seen = { ok: 0, mute: 0, warn: 0, unread: 0 }, wrong = [];
       rows.forEach(row => {
         const cells = Array.from(row.children), label = (row.classList.contains('cg-main') ? norm(row.querySelector('.cg-code').textContent) : norm(cells[0].textContent).slice(0, 14));
         PAIRS.forEach(([a, l, b, name]) => {
           const left = signed(cells[a]), right = signed(cells[b]), link = cells[l];
           if (left === null || right === null) return; // un montant absent (« — ») : rien à comparer
           const ok = link.querySelector('.cg-gl.is-ok'), pill = link.querySelector('.cg-df');
+          // Un regroupement dont des OPE ne sont pas lues (recette R5, 14/12) : l'écart entre ses deux montants est dit par « N non lues » sous l'installé ; la pastille compare les OPE lues entre elles. Jamais de ✓ dans ce cas.
+          if (cells[b].querySelector('.cg-unr')) { if (ok) wrong.push(`${label} · ${name} : ✓ alors que des OPE ne sont pas lues`); else seen.unread += 1; return; }
           const equal = Math.abs(right - left) <= 0.5;
           if (equal) { if (!ok || pill) wrong.push(`${label} · ${name} : ${left} = ${right} doit porter un ✓`); else seen.ok += 1; return; }
           if (ok) { wrong.push(`${label} · ${name} : ✓ entre ${left} et ${right}`); return; }
@@ -479,6 +549,7 @@
       });
       assertDeepEqual(wrong, [], 'une paire de colonnes ne dit jamais « identiques » quand les montants diffèrent');
       assertTrue(seen.ok >= 3 && seen.mute >= 1 && seen.warn >= 3, 'garde-fou : le jeu montre des ✓, des écarts gris et des écarts orange : ' + JSON.stringify(seen));
+      assertTrue(seen.unread >= 1, 'garde-fou : un regroupement montre « N non lues » à la place d\'un écart : ' + JSON.stringify(seen));
       const ae = rows.find(row => row.classList.contains('cg-main') && /OPE-A/.test(row.textContent));
       assertEqual(norm(ae.children[7].textContent), '−30 000', 'OPE-A : engagé 210 000, payé 180 000 : « −30 000 », en gris, jamais ✓');
       unloadPage();
