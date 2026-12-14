@@ -242,7 +242,7 @@
 
   // --- Financements d'UB Invest sans N° OPE (R3, Antoine 14/12/2026 : « oui ils ont bien été attribués ») : comptés dans le déclaré, listés ici un par un, jamais écartés. Aucune OPE : ni installé, ni engagé, ni payé, ---
   // aucun budget de fiche, donc aucune anomalie ; la pastille grise « sans OPE » est le signal « attribué sans OPE » (R8). Le projet de Grist qui porte ce nom n'est qu'une référence à cliquer (jamais un montant déplacé).
-  const bareWhy = unit => `${eur(unit.attO)}${unit.financeur ? ` (${unit.financeur})` : ''} attribué par UB Invest sans N° OPE : compté dans le total déclaré. Cause : UB Invest ne lui a pas encore donné de N° OPE. Sans OPE, rien ne peut être installé, engagé ni payé.`;
+  const bareWhy = unit => `${eur(unit.attO)}${unit.financeur ? ` (${unit.financeur})` : ''} attribué par UB Invest sans N° OPE : compté dans le total déclaré. Cause : UB Invest ne lui a pas encore donné de N° OPE (l'OPE n'est pas encore créée par le gestionnaire, ou pas encore rattachée par la DR). Sans OPE, rien ne peut être installé, engagé ni payé.`;
   const bareTodo = 'Donner son N° OPE à ce financement dans UB Invest : à l\'envoi suivant (puis Import UB Invest) il rejoint son projet et sort de cette liste.';
   function bareRowHtml(unit) {
     const open = state.open.has(unit.id);

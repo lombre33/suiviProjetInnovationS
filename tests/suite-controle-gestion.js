@@ -1826,6 +1826,7 @@
         assertTrue(!!pill && pill.classList.contains('is-mute') && norm(pill.textContent) === 'sans OPE', label + ' : pastille GRISE « sans OPE » (R8 : à surveiller, pas un écart)');
         assertTrue(!/pas reçu|divergent|non lu/i.test(row.textContent), label + ' : pas d\'OPE, donc jamais un « pas reçu »');
         assertIncludes(pill.getAttribute('title'), 'Cause : UB Invest ne lui a pas encore donné de N° OPE', label + ' : le survol dit la cause');
+        assertIncludes(pill.getAttribute('title'), 'pas encore créée par le gestionnaire, ou pas encore rattachée par la DR', label + ' : et les deux cas du process (fil expert, recette R3)');
         assertIncludes(pill.getAttribute('title'), 'compté dans le total déclaré', label + ' : et qu\'il est compté');
         assertTrue(!row.querySelector('.cg-df:not(.is-mute), .cg-pill.is-w'), label + ' : rien d\'orange');
         cellsOf(row).filter((cell, i) => [1, 5, 6, 8].includes(i)).forEach(cell => assertEqual(norm(cell.textContent), '—', label + ' : fiche, installé, engagé, payé : « — »'));
