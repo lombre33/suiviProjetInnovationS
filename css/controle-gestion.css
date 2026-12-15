@@ -194,6 +194,7 @@
 .cg-miss { color:var(--warning); font-weight:700; font-size:12px; }
 .cg-miss.is-soft { color:var(--warning); }
 small.cg-miss { display:block; }
+small.cg-lstat { white-space:nowrap; } /* le statut de la ligne (« En cours ») ne se coupe jamais en deux mots sur deux lignes à côté de la flèche ↗ (PC portable, 1 000 px) */
 /* La bande d'un projet déplié : deux cartes blanches (écarts + correctifs, puis « Dans l'import »), sur le fond du détail. Une grille à trois colonnes (pastille, écart, correctif) : tout s'aligne d'une ligne à l'autre.
    Échelle de taille (guide d'interface) : 13 px le texte, 12 px le secondaire, 11 px les étiquettes ; espacements 4 · 8 · 12 · 16. */
 .cg-swin { display:flex; flex-direction:column; gap:12px; }
@@ -216,8 +217,9 @@ small.cg-miss { display:block; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
 .cg-act:disabled { opacity:.6; cursor:default; }
-a.cg-ublink { display:inline-block; text-decoration:none; white-space:nowrap; } /* « UB Invest ↗ » : un lien qui a l'allure d'un bouton, la fiche s'ouvre dans l'onglet nommé « ubinvest » (js/core/ub-link.js) */
-a.cg-ublink:visited { color:var(--accent-hover); }
+a.cg-ubfund { text-decoration:none; font-weight:700; color:var(--accent-hover); } /* « ↗ » au bout d'une ligne de financement d'UB Invest : sa page s'ouvre dans l'onglet nommé « ubinvest » (js/core/ub-link.js) ; une flèche seule, la ligne ne grandit pas */
+a.cg-ubfund:visited { color:var(--accent-hover); }
+a.cg-ubfund:hover, a.cg-ubfund:focus-visible { text-decoration:underline; }
 .cg-act.is-warn { border-color:var(--warning); background:var(--warning-soft); color:var(--warning); } /* correctif qui ne s'écrit pas : orange = souci, le bouton règle ce qui bloque */
 .cg-act.is-warn:hover { background:var(--surface); }
 .cg-notice { display:flex; align-items:center; gap:12px; margin:0 0 12px; padding:8px 12px; border:1px solid var(--accent-soft-border); border-radius:10px; background:var(--accent-soft); color:var(--accent-hover); font-size:13px; font-weight:600; } /* bilan du dernier geste immédiat (bleu = modification) */
@@ -231,7 +233,7 @@ a.cg-ublink:visited { color:var(--accent-hover); }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }
 /* Le bandeau du bas d'un projet déplié (Antoine, 07/12/2026) : UNE ligne sur fond blanc, « Aucun écart » (ou, avec des écarts, leur tableau juste au-dessus), « Dans l'import » + son état, les boutons à droite. */
 .cg-band { padding:0 16px; }
-.cg-band .cg-impbar { flex-wrap:wrap; gap:4px 12px; } /* UNE ligne tant que ça tient (le texte « how » s'abrège d'abord) ; un dossier au nom très long (acronyme coupé + 4 boutons dont « UB Invest ↗ ») passe ses boutons sur une seconde ligne plutôt que de déborder (15/12/2026) */
+.cg-band .cg-impbar { flex-wrap:wrap; gap:4px 12px; } /* UNE ligne tant que ça tient (le texte « how » s'abrège d'abord) ; un dossier au nom très long (acronyme coupé + 3 boutons) passe ses boutons sur une seconde ligne plutôt que de déborder (15/12/2026) */
 .cg-band .cg-how { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cg-band .cg-impacts { flex:none; flex-wrap:nowrap; }
 .cg-bstate { display:inline-flex; align-items:center; gap:8px; flex:none; font-size:13px; color:var(--text-muted); white-space:nowrap; }
