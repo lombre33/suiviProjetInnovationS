@@ -120,8 +120,13 @@
   columnState[UNCLASSIFIED] = { collapsed: false, hidden: false };
   // Le document a-t-il encore la table Notifications ? Sinon la raison le dit en clair (et le classement ne la lit jamais).
   const classifyContext = () => ({ notificationsAbsent: !!(window.CoreGrist && CoreGrist.tableAbsent && CoreGrist.tableAbsent('Notifications')) });
-  function classifyProject(project) { return KS.classify(project, classifyContext()); }
-  function getProjects() { return (window.CoreState && CoreState.getTable('Projets')) || []; }
+  // Jamais d'exception : une ligne dont le statut ne se lit pas (valeur piégée) est classée « À classer » avec sa raison, elle ne retire pas les autres projets du tableau.
+  function safeClassify(project, ctx) {
+    try { return KS.classify(project, ctx); }
+    catch (err) { return { column: UNCLASSIFIED, cause: 'unknown', reason: 'Statut illisible', detail: 'Le statut de ce projet n\'a pas pu être lu.', status: '' }; }
+  }
+  function classifyProject(project) { return safeClassify(project, classifyContext()); }
+  function getProjects() { const rows = window.CoreState && CoreState.getTable('Projets'); return Array.isArray(rows) ? rows : []; }
   // Filtres Programme ET Instance : multi-sélection (demande du 02/11/2026,
   // étendue aux instances le 03/11/2026 pour harmoniser les deux champs). Les
   // valeurs cochées sont stockées sur l'input (dataset.selectedValues),
@@ -158,13 +163,16 @@
   function filteredProjects() {
     const filters = currentFilters();
     // Les étiquettes Programme/Instance ne sont résolues que si le filtre correspondant est actif.
-    return getProjects().filter(project => {
+    return getProjects().filter(project => { try { return matchesFilters(project, filters); } catch (err) { return true; } }); // une ligne que le filtre ne sait pas lire reste affichée : jamais retirée en silence
+  }
+  function matchesFilters(project, filters) {
+    {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
       if (filters.bailleurs && !CoreOpes.bailleurs(project).some(value => filters.bailleurs.includes(value))) return false;
       // Nom (acronyme, titre) OU type de la ligne : « prolongation » retrouve les prolongations (demande d'Antoine du 30/11/2026).
       return !filters.search || normalized(text(project.Acronyme)).includes(filters.search) || normalized(text(project.Projet)).includes(filters.search) || matchesType(project, filters.search);
-    });
+    }
   }
   // Un filtre est actif dès qu'un programme / une instance est coché ou qu'une recherche est saisie.
   function hasActiveFilter() {
@@ -246,8 +254,29 @@
     Object.keys(COMBOS).forEach(setupMultiCombo); // idempotent : branche les champs au premier appel
     Object.values(combos).forEach(combo => combo.sync());
   }
+  // Le tableau ne reste jamais vide ni périmé en silence : si le dessin échoue, l'erreur est dite avec un bouton « Réessayer » (zéro impasse).
+  let lastRender = null; // ce que le dernier dessin a montré (comptes par colonne, filtres) : lu par le contrôle du diagnostic d'accès
   function render() {
     const board = document.getElementById('projects-kanban'); if (!board) return;
+    try { renderBoard(board); }
+    catch (err) {
+      console.error('Kanban : dessin impossible :', err);
+      board.classList.remove('has-lane');
+      board.innerHTML = `<div class="kanban-error" role="alert"><span><strong>Le Kanban n'a pas pu s'afficher.</strong> ${escape(text(err && err.message).slice(0, 160))}</span><button type="button" class="kanban-lane-btn" data-kanban-retry>Réessayer</button></div>`;
+      board.querySelector('[data-kanban-retry]').addEventListener('click', () => render());
+    }
+  }
+  // Carte d'un projet : si ses valeurs la font échouer, une carte minimale prend sa place (le projet reste cliquable) au lieu de retirer TOUS les autres cartes du tableau.
+  function safeText(value) { try { return text(value); } catch (err) { return ''; } }
+  function safeCard(project, info) {
+    try { return card(project, info); }
+    catch (err) {
+      console.warn('Kanban : carte illisible pour le projet', project && project.id, err);
+      const name = safeText(project && project.Acronyme).trim() || safeText(project && project.Projet).trim() || `Projet ${safeText(project && project.id)}`;
+      return `<button type="button" class="project-card" data-project-id="${escape(safeText(project && project.id))}"><span class="project-acronym">${escape(name)}</span><span class="project-substatus is-unclassified"><strong>Raison :</strong> Carte illisible, ouvrir la fiche</span></button>`;
+    }
+  }
+  function renderBoard(board) {
     const projects = filteredProjects();
     const filtering = hasActiveFilter();
     // Bandeau : « Réinitialiser » (icône) n'apparaît que lorsqu'un filtre est actif, la recherche saisie se surligne comme les listes cochées.
@@ -260,12 +289,12 @@
     const cardsByColumn = new Map(COLUMNS.concat([LANE]).map(column => [column.key, []]));
     const ctx = classifyContext();
     const results = new Map();
-    projects.forEach(p => { const result = KS.classify(p, ctx); results.set(p, result); cardsByColumn.get(result.column).push(p); });
+    projects.forEach(p => { const result = safeClassify(p, ctx); results.set(p, result); cardsByColumn.get(result.column).push(p); });
     const columnHtml = column => {
       const cards = cardsByColumn.get(column.key);
       const state = columnState[column.key];
       const collapsedCls = state.collapsed ? ' is-collapsed' : '';
-      return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}" title="${escape(column.label)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(p => card(p, results.get(p))).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
+      return `<section class="kanban-column${collapsedCls}" style="--column-accent:${column.color}" aria-labelledby="kanban-${normalized(column.key)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(column.key)}" title="${escape(column.label)}">${column.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(column.key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(column.label)}">${ICON_CHEVRON}</button><button type="button" class="kanban-icon-btn" data-hide-column="${escape(column.key)}" aria-label="Masquer la colonne ${escape(column.label)}">${ICON_EYE_OFF}</button></div></header><div class="kanban-cards">${cards.length ? cards.map(p => safeCard(p, results.get(p))).join('') : `<p class="kanban-empty">${filtering ? 'Aucun projet pour ces filtres' : 'Aucun projet'}</p>`}</div></section>`;
     };
     // « À classer » est la PREMIÈRE colonne, à gauche, comme un backlog (Antoine, 08/12/2026) ; absente quand elle est vide. `has-lane` règle la grille (six colonnes côte à côte, « À classer » en tête).
     const laneCards = cardsByColumn.get(UNCLASSIFIED);
@@ -292,6 +321,7 @@
     }));
     board.querySelectorAll('[data-lane-formula]').forEach(btn => btn.addEventListener('click', openFormulaDialog));
     board.querySelectorAll('[data-lane-access]').forEach(btn => btn.addEventListener('click', () => { if (window.CoreAccess && CoreAccess.openPanel) CoreAccess.openPanel({ tab: 'access' }); }));
+    lastRender = { rows: getProjects().length, shown: projects.length, filtering, cardsByColumn: new Map(Array.from(cardsByColumn, ([key, list]) => [key, list.length])), unreadable: Array.from(board.querySelectorAll('.project-card')).filter(el => /Carte illisible/.test(el.textContent)).length };
     renderHiddenColumns();
   }
   // La colonne « À classer » (vide : rien à l'écran), la première à gauche. Sous son titre : les causes en puces (un chiffre + 2 à 3 mots), puis ce qui les règle : la formule
@@ -303,7 +333,7 @@
     const chips = summary.causes.map(item => `<span class="kanban-cause">${item.count} ${escape(item.label)}</span>`).join('');
     const formula = summary.causes.some(item => item.fixedByFormula) ? '<button type="button" class="kanban-lane-btn" data-lane-formula>Formule Grist</button>' : '';
     const access = summary.causes.some(item => item.cause === 'hidden') ? '<button type="button" class="kanban-lane-btn" data-lane-access>Droits d\'accès</button>' : '';
-    return `<section class="kanban-column kanban-lane${state.collapsed ? ' is-collapsed' : ''}" style="--column-accent:${LANE.color}" aria-labelledby="kanban-${normalized(UNCLASSIFIED)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(UNCLASSIFIED)}" title="${escape(LANE.label)}">${LANE.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(UNCLASSIFIED)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(LANE.label)}">${ICON_CHEVRON}</button></div></header><div class="kanban-lane-info"><span class="kanban-causes">${chips}</span>${formula || access ? `<span class="kanban-lane-actions">${formula}${access}</span>` : ''}</div><div class="kanban-cards">${cards.map(p => card(p, results.get(p))).join('')}</div></section>`;
+    return `<section class="kanban-column kanban-lane${state.collapsed ? ' is-collapsed' : ''}" style="--column-accent:${LANE.color}" aria-labelledby="kanban-${normalized(UNCLASSIFIED)}"><header class="kanban-column-header"><h3 id="kanban-${normalized(UNCLASSIFIED)}" title="${escape(LANE.label)}">${LANE.label}</h3><div class="kanban-column-actions"><span class="kanban-count">${cards.length}</span><button type="button" class="kanban-icon-btn" data-toggle-collapse="${escape(UNCLASSIFIED)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} la colonne ${escape(LANE.label)}">${ICON_CHEVRON}</button></div></header><div class="kanban-lane-info"><span class="kanban-causes">${chips}</span>${formula || access ? `<span class="kanban-lane-actions">${formula}${access}</span>` : ''}</div><div class="kanban-cards">${cards.map(p => safeCard(p, results.get(p))).join('')}</div></section>`;
   }
   // Fenêtre « Formule Statut_Macro » : la formule à coller dans Grist (Projets > Statut_Macro), prête à copier. Rien n'est écrit dans Grist par le widget : une colonne
   // formule ne s'écrit pas, et la changer est une décision d'Antoine.
@@ -337,9 +367,10 @@
   function renderHiddenColumns() {
     const container = document.getElementById('kanban-hidden-columns'); if (!container) return;
     const hiddenColumns = COLUMNS.filter(column => columnState[column.key].hidden);
+    const countOf = column => (lastRender && lastRender.cardsByColumn.get(column.key)) || 0;  // les projets d'une colonne masquée ne sont pas à l'écran : le nombre le dit
     container.hidden = hiddenColumns.length === 0;
     container.innerHTML = hiddenColumns.length
-      ? `<span class="kanban-hidden-label">Masquées :</span>${hiddenColumns.map(column => `<button type="button" class="kanban-restore-chip" data-restore-column="${escape(column.key)}" aria-label="Afficher la colonne ${escape(column.label)}">${ICON_EYE}<span>${escape(column.label)}</span></button>`).join('')}`
+      ? `<span class="kanban-hidden-label">Masquées :</span>${hiddenColumns.map(column => `<button type="button" class="kanban-restore-chip" data-restore-column="${escape(column.key)}" aria-label="Afficher la colonne ${escape(column.label)} et ses ${countOf(column)} projet${countOf(column) > 1 ? 's' : ''}">${ICON_EYE}<span>${escape(column.label)} (${countOf(column)})</span></button>`).join('')}`
       : '';
     container.querySelectorAll('[data-restore-column]').forEach(btn => btn.addEventListener('click', () => {
       const state = columnState[btn.dataset.restoreColumn];
@@ -451,11 +482,31 @@
   // Diagnostic d'accès (Alt+Maj+D, onglet Accès) : projets que les cinq colonnes n'accueillent pas et que la colonne « À classer » a recueillis. Sans Statut_Macro (colonne
   // masquée par une règle d'accès par colonne, renommée, ou formule en erreur) ou avec un statut inconnu, le projet reste visible, avec sa raison.
   // Contrôle à la demande, sans appel Grist.
+  // Mesure en lecture seule (15/12/2026, « des projets n'apparaissent pas dans le Kanban ») : ce que le widget a lu dans Projets et ce que le tableau montre. Ne signale (⚠) que ce que l'utilisateur
+  // ne voit pas d'un coup d'œil : des projets dans une colonne MASQUÉE (les colonnes repliées et les filtres ont leur compteur et leur bouton « Réinitialiser » à l'écran) ou une carte illisible.
+  function displayCheck() {
+    if (!lastRender) return [];
+    const hidden = COLUMNS.filter(column => columnState[column.key].hidden).map(column => ({ label: column.label, n: lastRender.cardsByColumn.get(column.key) || 0 })).filter(item => item.n);
+    const hiddenCount = hidden.reduce((sum, item) => sum + item.n, 0);
+    if (!hiddenCount && !lastRender.unreadable) return [];
+    const why = [`Le widget a lu ${lastRender.rows} ligne${lastRender.rows > 1 ? 's' : ''} de Projets (celles que votre compte a le droit de lire : une règle d'accès par ligne en cache d'autres, qu'il ne peut ni voir ni compter ; comparer avec le nombre de lignes de la table Projets dans Grist).`];
+    if (hiddenCount) why.push(`${hiddenCount} projet${hiddenCount > 1 ? 's' : ''} dans des colonnes masquées : ${hidden.map(item => `${item.label} (${item.n})`).join(', ')}. Les afficher avec les boutons « Masquées » sous la barre du Kanban.`);
+    if (lastRender.unreadable) why.push(`${lastRender.unreadable} carte${lastRender.unreadable > 1 ? 's' : ''} illisible${lastRender.unreadable > 1 ? 's' : ''} (valeurs inattendues dans la ligne) : ouvrir la fiche du projet pour la corriger.`);
+    return [{
+      table: 'Projets', level: 'warn',
+      headline: `Kanban : ${hiddenCount ? `${hiddenCount} projet${hiddenCount > 1 ? 's' : ''} dans des colonnes masquées` : 'cartes illisibles'}, sur ${lastRender.rows} lignes de Projets`,
+      effect: ['Ces projets existent mais ne sont pas affichés tant que leur colonne est masquée.'],
+      detail: why.join('\n')
+    }];
+  }
   function accessCheck() {
+    return classementCheck().concat(displayCheck());
+  }
+  function classementCheck() {
     const A = window.CoreAccess;
     const projects = getProjects();
     const ctx = classifyContext();
-    const lost = projects.map(project => KS.classify(project, ctx)).filter(result => result.column === UNCLASSIFIED);
+    const lost = projects.map(project => safeClassify(project, ctx)).filter(result => result.column === UNCLASSIFIED);
     if (!lost.length) return [];
     const state = A.readState('Projets');
     const received = state ? state.columns : [];

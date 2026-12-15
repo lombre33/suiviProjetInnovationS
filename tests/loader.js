@@ -144,6 +144,7 @@ async function main() {
   await loadScript('suite-kanban-filtres-recherche.js');
   await loadScript('suite-kanban-bailleur.js');
   await loadScript('suite-kanban-a-classer.js');
+  await loadScript('suite-kanban-tous-les-projets.js');
   await loadScript('suite-help-tooltip.js');
   await loadScript('suite-date-input.js');
   await loadScript('suite-project-modal.js');
