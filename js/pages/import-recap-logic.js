@@ -214,7 +214,7 @@
 
     // Lignes OPE ---------------------------------------------------------------------------------------------------------------------------------------------
     const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', NAME, 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
-    const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', NAME, 'Structure (installé chez)'], 'La structure posée sur des lignes OPE qui existaient déjà.');
+    const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', NAME, 'Structure (installé chez)'], 'Les lignes OPE qui existaient déjà et reçoivent leur structure ou leur N° OPE (en petit : la valeur d\'avant).');
     const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', NAME, 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE'], 'Les montants et les dates d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
     const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', NAME, 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
     const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', NAME, 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
@@ -231,8 +231,13 @@
       if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
     });
     opeUpdates.forEach(op => {
-      const ligne = ctx.ligneById.get(Number(op.id)), n = ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, project = rowCell(op.entry), f = op.fields, b = op.before || {};
-      if ('installe_chez' in f) push(secOpeFill, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' })]);
+      // Le N° OPE qui sera posé sur une ligne sans numéro (15/12/2026 : « on met le bon numéro d'OPE ») : c'est lui qu'on montre, jamais « #id » ; « avant » dit que la ligne n'en avait pas.
+      const ligne = ctx.ligneById.get(Number(op.id)), f = op.fields, b = op.before || {}, takesNumber = 'N_OPE' in f && !text(b.N_OPE);
+      const n = takesNumber ? text(f.N_OPE) : (ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id), project = rowCell(op.entry);
+      if ('installe_chez' in f || takesNumber) {
+        const structureCell = 'installe_chez' in f ? cellOf(structureName(f.installe_chez), { tone: 'add', sub: Number(b.installe_chez) ? 'avant ' + structureName(b.installe_chez) : '' }) : (ligne ? structureName(ligne.installe_chez) : DASH);
+        push(secOpeFill, [cellOf(n, { tone: takesNumber ? 'add' : 'mod', ope: true, type: typeOfLigne(op.id), sub: takesNumber ? 'avant : sans numéro' : '' }), project, structureCell]);
+      }
       if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project].concat(amountCells(op, true)));
       if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
       if (L().REVERSE_COLUMN in f) push(secRev, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(structureName(f[L().REVERSE_COLUMN]), { tone: 'add' }), ligne ? structureName(ligne.installe_chez) : DASH]);

@@ -1883,12 +1883,12 @@
         const amount = ctx.withAmounts ? amountFields(line.amounts, line.ligne) : null;
         if (line.existingId) {
           refs.push(line.existingId); opeRef.set(line.key, line.existingId);
-          let op = null;
+          let op = null, counted = false; // `counted` : la ligne est déjà comptée « complétée » (structure posée) ; la reprise du N° OPE ne la compte pas deux fois
           if (line.cell.state === 'fill' && sid) {
             const fields = writable(ctx, 'Lignes_OPE', { installe_chez: sid });
             if (Object.keys(fields).length) {
               op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields, before: { installe_chez: isEmptyRef(line.ligne.installe_chez) ? 0 : line.ligne.installe_chez }, label: `OPE ${line.ope}`, entry: entry.key };
-              counts.opesCompletees++; changed = true;
+              counts.opesCompletees++; counted = true; changed = true;
             }
           }
           // « Reversé à » : le partenaire cité par l'export sur une ligne de reversement (« Installé chez » n'est pas touchée). Le widget crée la colonne juste avant d'écrire.
@@ -1924,7 +1924,8 @@
           if (line.adopt) {
             const fields = writable(ctx, 'Lignes_OPE', { N_OPE: line.ope });
             if (Object.keys(fields).length) {
-              if (!op) { op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key }; counts.opesCompletees++; }
+              if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
+              if (!counted) { counts.opesCompletees++; counted = true; } // 15/12/2026 : comptée même quand des montants l'ont déjà ouverte (sinon la reprise du N° OPE n'apparaissait dans aucune tuile)
               Object.assign(op.fields, fields); op.before.N_OPE = text(line.ligne.N_OPE); changed = true;
             }
           }
