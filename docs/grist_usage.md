@@ -74,6 +74,13 @@ et **Import** (une ligne sous le dossier dont le projet de Grist, ou l'une des c
 `ImportHistoriquePage.fixParentNow` : une écriture de Projets par ligne, la valeur d'avant au journal, un lot annulable dans l'import ; le Type n'est jamais changé. Si la colonne ne s'écrit pas (formule, absente), l'avis dit la raison
 exacte et propose « Ouvrir la fiche » (seul cas). Tests : `tests/suite-projet-parent.js` (règle balayée sur tous les Types × états du parent, bout en bout de chaque bouton, échecs, lignes des deux pages).
 
+**Type « Arret » (15/12/2026, Antoine : « forcément un projet fils dans le cas de l'arrêt d'un projet »).** Valeur ajoutée au Choice `Projets.Type_projet` (étiquette « Arrêt »). C'est un projet FILS : `CoreProjectType.needsParent`
+(prolongation, réattribution, arrêt) exige un parent, donc un Arrêt sans parent est la même anomalie, avec les mêmes boutons ; l'audit de structure (Alt+Maj+D) et la liste « Sans dossier » de l'import le comptent aussi.
+En revanche `isDerived` (prolongation, réattribution seulement) ne l'inclut PAS : le Type « Arret » ne change **aucun montant** (ni regroupement du Dashboard, ni complément, ni compte des OPE) ; si un jour il doit en avoir un, la
+règle se demande au fil expert puis à Antoine, elle ne s'invente pas. **Modale projet** : champ « Projet parent » (liste de recherche, jamais le projet lui-même ni ses descendants) affiché pour ces trois Types seulement, exigé à la
+création, signalé en orange à la modification ; la colonne n'est écrite que pour ces Types. Les puces du « Type de projet » suivent le Choice de Grist à chaque ouverture de la fiche (une valeur ajoutée dans Grist apparaît sans
+recharger, avec SA graphie). Tests : `tests/suite-type-arret.js`.
+
 ## Structure de Projets et doublons (07/12/2026)
 
 Pas d'outil à part, pas d'onglet « Doublons » (décision d'Antoine, 07/12, répétée à 13:43) : un doublon est une **anomalie posée sur la ligne** qui porte le projet, avec
