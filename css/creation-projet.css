@@ -209,7 +209,7 @@
 .cp-fin tbody th input:focus { background:var(--surface,#fff); border-color:var(--accent,#2f6fed); }
 .cp-fin tfoot { background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); font-weight:800; }
 .cp-fin tfoot th, .cp-fin tfoot td { border-bottom:0; }
-.cp-fin input { width:100%; box-sizing:border-box; min-width:60px; padding:7px 8px; border:1px solid var(--border-strong,#c3cad6); border-radius:6px; background:var(--surface,#fff); font:inherit; font-size:12.5px; }
+.cp-fin input { width:100%; box-sizing:border-box; min-width:60px; padding:7px 8px; border:1px solid var(--border-strong,#c3cad6); border-radius:6px; background:var(--surface,#fff); color:var(--text,#1b2430); font:inherit; font-size:12.5px; } /* color dit pour ne jamais prendre celle du navigateur (thème sombre : blanc sur blanc, 15/12/2026) */
 .cp-fin input:focus { outline:none; border-color:var(--accent,#2f6fed); box-shadow:0 0 0 3px var(--accent-soft,#e8f0fe); }
 .cp-row-total { background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); font-weight:800; white-space:nowrap; }
 .cp-fin tbody td, .cp-fin tfoot td { font-variant-numeric:tabular-nums; }
