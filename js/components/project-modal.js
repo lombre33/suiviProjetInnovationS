@@ -629,12 +629,14 @@
 
     // Documents (pièces jointes Grist), demande d'Antoine du 03/11/2026 : si elles
     // existent, un moyen de visualiser/télécharger la notification signée et la
-    // convention de reversement. Lecture seule — ces deux colonnes Attachments ne
-    // sont jamais écrites par cette modale, donc hors collectFields()/MODAL_FIELDS.
+    // convention de reversement. Ces deux colonnes Attachments restent hors
+    // collectFields()/MODAL_FIELDS : « Enregistrer » ne les touche jamais. La petite croix
+    // de chaque fichier (15/12/2026) les écrit seule, tout de suite, et s'annule
+    // (renderAttachments / removeAttachment).
     function attachmentsField(labelText, colId) {
       const w = document.createElement('div');
       w.className = 'cp-field cp-full';
-      w.innerHTML = `<label>${esc(labelText)}</label><div class="cp-attachments" data-cp-attachments="${esc(colId)}"></div>`;
+      w.innerHTML = `<label>${esc(labelText)}</label><div class="cp-attachments" data-cp-attachments="${esc(colId)}" data-cp-label="${esc(labelText)}"></div>`;
       withHelp(w.querySelector('label'), colId);
       panels.general.appendChild(w);
       return w.querySelector('.cp-attachments');
@@ -1556,10 +1558,12 @@
     await api.docApi.applyUserActions([['AddRecord', table, null, fields]]);
   }
 
-  async function updateRecord(table, id, fields) {
+  // `options` : second argument d'applyUserActions (ex. { undo: { label } } : nom du pas dans la pile Ctrl+Z, js/core/undo.js).
+  async function updateRecord(table, id, fields, options) {
     const api = global.CoreGrist?.gristInstance;
     if (!api) throw new Error('API Grist indisponible');
-    await api.docApi.applyUserActions([['UpdateRecord', table, Number(id), fields]]);
+    const actions = [['UpdateRecord', table, Number(id), fields]];
+    await (options ? api.docApi.applyUserActions(actions, options) : api.docApi.applyUserActions(actions));
   }
 
   function valueOf(record, names) {
@@ -1678,7 +1682,11 @@
     if (!container) return;
     const gen = (container._cpAttachmentsGen = (container._cpAttachmentsGen || 0) + 1);
     container._cpAttachmentCell = cell;
+    container._cpItems = []; // chaque ouverture repart de la cellule : aucun « retiré » de la fiche précédente ne survit
+    container._cpBusy = false;
     wireAttachmentViewer(container);
+    wireAttachmentRemoval(container);
+    watchAttachmentUndo();
     if (!ids.length) {
       container.innerHTML = '<span class="cp-attachments-empty">Aucun fichier.</span>';
       return;
@@ -1696,14 +1704,191 @@
       }
       if (container._cpAttachmentsGen !== gen) return;
       const cellParams = cell ? `&tableId=${encodeURIComponent(cell.tableId)}&colId=${encodeURIComponent(cell.colId)}&rowId=${encodeURIComponent(cell.rowId)}` : '';
-      container.innerHTML = ids.map(id => {
+      container._cpItems = ids.map(id => {
         const name = meta.get(id) || `Pièce jointe #${id}`;
         if (meta.get(id)) global.CoreAttachments.rememberName(id, meta.get(id)); // titre de la visionneuse
         const url = `${token.baseUrl}/attachments/${id}/download?auth=${encodeURIComponent(token.token)}${cellParams}`;
-        return `<a href="${esc(url)}" class="cp-attachment-link" data-attachment-id="${id}" target="_blank" rel="noopener">${esc(name)}</a>`;
-      }).join('');
+        return { id, name, url, state: 'ok', entry: null, kind: '', error: '' };
+      });
+      paintAttachments(container);
     })();
   }
+
+  // ── Retirer une pièce jointe d'un clic (15/12/2026, Antoine : « pouvoir supprimer les pdf/pj depuis ici dans la modale via petite croix ») ──
+  // Une petite croix grise à côté de chaque fichier de CHAQUE champ pièce jointe (Notification signée, Convention de reversement). Elle retire le fichier de la
+  // cellule Grist (jamais du document : le fichier reste dans les pièces jointes, comme sur la page Administratif), tout de suite, sans confirmation bloquante :
+  //  - l'écriture se fait par le numéro de ligne (`rowId` de la cellule) et passe par la pile commune (js/core/undo.js) : Ctrl+Z annule, Ctrl+Y rétablit, même fenêtre
+  //    ouverte (la pile ignore le clavier derrière une fenêtre : `onAttachmentKeys` le reprend pour ces seuls pas) ;
+  //  - la ligne du fichier devient « <nom> retiré · Annuler » à la MÊME place (aucune hauteur en plus) : un bouton remet le fichier (annulation de la pile si ce
+  //    retrait est le dernier pas, sinon réécriture de la liste avec le fichier) ; un refus d'écriture dit la raison exacte sur la ligne, avec « Réessayer » ;
+  //  - les messages de la page (toast) passent DERRIÈRE la fenêtre : tout se dit sur la ligne elle-même.
+  // Un fichier = un objet { id, name, url, state: ok | removing | removed | failed, entry (dernier pas de la pile qui l'a touché), kind (remove | restore : ce que ce pas a fait), error } ;
+  // `container._cpItems` garde l'ordre d'origine.
+  const ATTACHMENT_LABEL_MAX = 70;
+  const cutText = (value, max) => { const t = text(value).replace(/\s+/g, ' ').trim(); return t.length > max ? t.slice(0, max - 1) + '…' : t; };
+
+  function attachmentRow(item, canRemove, busy) {
+    const id = item.id, name = esc(item.name);
+    const lock = busy ? ' disabled' : '';
+    if (item.state === 'removing') {
+      return `<span class="cp-attachment is-gone" data-cp-attachment="${id}" role="status"><span class="cp-attachment-name" title="${name}">${name}</span><span class="cp-attachment-state">retrait en cours…</span></span>`;
+    }
+    if (item.state === 'removed') {
+      const failed = Boolean(item.error);
+      return `<span class="cp-attachment ${failed ? 'is-failed' : 'is-gone'}" data-cp-attachment="${id}" role="${failed ? 'alert' : 'status'}">` +
+        `<span class="cp-attachment-name" title="${name}">${name}</span>` +
+        `<span class="cp-attachment-state"${failed ? ` title="${esc(item.error)}"` : ''}>${failed ? `remise impossible : ${esc(item.error)}` : 'retiré'}</span>` +
+        `<button type="button" class="cp-attachment-undo" data-cp-attachment-undo="${id}"${lock}>${failed ? 'Réessayer' : 'Annuler'}</button></span>`;
+    }
+    if (item.state === 'failed') {
+      return `<span class="cp-attachment is-failed" data-cp-attachment="${id}" role="alert"><span class="cp-attachment-name" title="${name}">${name}</span>` +
+        `<span class="cp-attachment-state" title="${esc(item.error)}">retrait impossible : ${esc(item.error)}</span>` +
+        `<button type="button" class="cp-attachment-undo" data-cp-attachment-remove="${id}"${lock}>Réessayer</button></span>`;
+    }
+    return `<span class="cp-attachment" data-cp-attachment="${id}"><a href="${esc(item.url)}" class="cp-attachment-link" data-attachment-id="${id}" target="_blank" rel="noopener" title="${name}">${name}</a>` +
+      (canRemove ? `<button type="button" class="cp-attachment-x" data-cp-attachment-remove="${id}" title="Retirer de la fiche (annulable : Ctrl+Z)" aria-label="Retirer ${name}"${lock}>×</button>` : '') + '</span>';
+  }
+
+  // Redessine la liste ; `focusSelector` : l'élément qui reprend le focus (le bouton cliqué a disparu avec l'ancien rendu).
+  function paintAttachments(container, focusSelector) {
+    const items = container._cpItems || [];
+    if (!items.length) { container.innerHTML = '<span class="cp-attachments-empty">Aucun fichier.</span>'; return; }
+    const canRemove = Boolean(container._cpAttachmentCell && container._cpAttachmentCell.rowId);
+    container.innerHTML = items.map(item => attachmentRow(item, canRemove, container._cpBusy)).join('');
+    const target = focusSelector && container.querySelector(focusSelector);
+    if (target) target.focus();
+  }
+
+  // Le pas que l'écriture vient de poser sur la pile (le dernier, s'il touche bien CETTE cellule et date d'après `since`) : sans lui, rien n'est annulable par Ctrl+Z.
+  function ownUndoEntry(cell, since) {
+    const top = global.CoreUndo && global.CoreUndo.top && global.CoreUndo.top();
+    if (!top || top.barrier || !(top.last >= since)) return null;
+    const mine = (top.ops || []).some(op => op.table === cell.tableId && Number(op.id) === Number(cell.rowId) && op.after && Object.prototype.hasOwnProperty.call(op.after, cell.colId));
+    return mine ? top : null;
+  }
+
+  // Écrit la liste de fichiers de la cellule (par le numéro de ligne), puis fait suivre la fiche ouverte et les pages (Kanban, Administratif…).
+  async function writeAttachmentList(container, ids, label) {
+    const cell = container._cpAttachmentCell;
+    const since = Date.now();
+    await updateRecord(cell.tableId, cell.rowId, { [cell.colId]: global.CoreAttachments.encode(ids) }, { undo: { label: cutText(label, 120) } });
+    const modal = container.closest && container.closest('#cp-project-modal');
+    if (modal && modal._projectRecord && Number(modal._projectRecord.id) === Number(cell.rowId)) modal._projectRecord[cell.colId] = global.CoreAttachments.encode(ids);
+    try { global.dispatchEvent(new CustomEvent('project-created', { detail: { source: 'piece-jointe' } })); } catch (err) { /* aucun écouteur */ }
+    return ownUndoEntry(cell, since);
+  }
+
+  const failureText = (err, cell) => {
+    const reason = global.CoreUtils && global.CoreUtils.failureReason ? global.CoreUtils.failureReason(err, { what: 'retrait d\'une pièce jointe', table: cell.tableId, columns: [cell.colId] }) : '';
+    return text(reason || (err && err.message) || err || 'erreur inconnue');
+  };
+  const attachmentTitle = container => text(container.dataset && container.dataset.cpLabel) || 'Pièce jointe';
+
+  async function removeAttachment(container, id) {
+    const items = container._cpItems || [], cell = container._cpAttachmentCell;
+    const item = items.find(entry => entry.id === id);
+    if (!item || !cell || !cell.rowId || container._cpBusy || (item.state !== 'ok' && item.state !== 'failed')) return;
+    const remaining = items.filter(entry => entry.id !== id && entry.state !== 'removed').map(entry => entry.id);
+    container._cpBusy = true;
+    item.state = 'removing'; item.error = '';
+    paintAttachments(container);
+    let entry = null, error = null;
+    try { entry = await writeAttachmentList(container, remaining, `${attachmentTitle(container)} : « ${item.name} » retiré`); } catch (err) { error = err; }
+    container._cpBusy = false;
+    if (container._cpItems !== items) return; // la fiche s'est rouverte sur un autre projet pendant l'écriture : rien à redessiner ici
+    if (error) {
+      item.state = 'failed'; item.error = failureText(error, cell);
+      console.warn('Retrait de la pièce jointe impossible :', item.error);
+      paintAttachments(container, `[data-cp-attachment-remove="${id}"]`);
+      return;
+    }
+    item.state = 'removed'; item.error = ''; item.entry = entry; item.kind = 'remove';
+    paintAttachments(container, `[data-cp-attachment-undo="${id}"]`);
+  }
+
+  // « Annuler » sur la ligne d'un fichier retiré : si son retrait est le dernier pas de la pile, c'est un vrai Ctrl+Z (Ctrl+Y le retirera de nouveau) ;
+  // sinon (d'autres changements ont suivi, ou la pile n'a pas gardé ce pas) la liste est réécrite avec le fichier, à sa place d'origine : un nouveau pas, lui aussi annulable.
+  async function restoreAttachment(container, id) {
+    const items = container._cpItems || [], cell = container._cpAttachmentCell;
+    const item = items.find(entry => entry.id === id);
+    if (!item || !cell || container._cpBusy || item.state !== 'removed') return;
+    container._cpBusy = true;
+    item.error = '';
+    paintAttachments(container);
+    try {
+      const undoApi = global.CoreUndo;
+      if (item.entry && item.kind === 'remove' && undoApi && undoApi.top && undoApi.top() === item.entry) {
+        const result = await undoApi.undo();
+        if (result && result.ok) { flipAttachmentEntry(item.entry, 'undo'); return; }
+      }
+      const ids = items.filter(entry => entry.state !== 'removed' || entry.id === id).map(entry => entry.id);
+      item.entry = await writeAttachmentList(container, ids, `${attachmentTitle(container)} : « ${item.name} » remis`);
+      item.kind = 'restore'; item.state = 'ok'; item.error = '';
+    } catch (err) {
+      item.error = failureText(err, cell);
+      console.warn('Remise de la pièce jointe impossible :', item.error);
+    } finally {
+      container._cpBusy = false;
+      if (container._cpItems === items) paintAttachments(container, `[data-cp-attachment-${item.state === 'ok' ? 'remove' : 'undo'}="${id}"]`);
+    }
+  }
+
+  function wireAttachmentRemoval(container) {
+    if (container._cpRemovalWired) return;
+    container._cpRemovalWired = true;
+    container.addEventListener('click', event => {
+      const target = event.target;
+      const remove = target.closest && target.closest('[data-cp-attachment-remove]');
+      if (remove && container.contains(remove)) { event.preventDefault(); removeAttachment(container, Number(remove.dataset.cpAttachmentRemove)); return; }
+      const restore = target.closest && target.closest('[data-cp-attachment-undo]');
+      if (restore && container.contains(restore)) { event.preventDefault(); restoreAttachment(container, Number(restore.dataset.cpAttachmentUndo)); }
+    });
+  }
+
+  // Un pas de la pile défait ou rétabli (Ctrl+Z / Ctrl+Y, bouton « Annuler » d'une ligne) : les lignes dont le retrait est CE pas suivent, sans relire Grist.
+  function flipAttachmentEntry(entry, direction) {
+    if (!entry || !global.document) return;
+    global.document.querySelectorAll('.cp-attachments').forEach(container => {
+      let changed = false;
+      (container._cpItems || []).forEach(item => {
+        if (item.entry !== entry) return;
+        // Défaire un retrait remet le fichier ; défaire une remise le retire de nouveau (et inversement pour rétablir).
+        const inCell = (direction === 'undo') === (item.kind !== 'restore');
+        if (inCell && item.state === 'removed') { item.state = 'ok'; item.error = ''; changed = true; }
+        else if (!inCell && item.state === 'ok') { item.state = 'removed'; item.error = ''; changed = true; }
+      });
+      if (changed) paintAttachments(container);
+    });
+  }
+  let attachmentUndoWatched = false;
+  function watchAttachmentUndo() {
+    if (attachmentUndoWatched || !global.CoreUndo || !global.CoreUndo.onApplied) return;
+    attachmentUndoWatched = true;
+    global.CoreUndo.onApplied(({ direction, entry }) => flipAttachmentEntry(entry, direction));
+  }
+
+  // La pile commune ignore Ctrl+Z derrière une fenêtre ouverte (elle ne défait pas « par-dessus » une fiche). Pour les seuls retraits de pièces jointes faits DANS cette fiche, la fiche
+  // reprend la touche : Ctrl+Z (ou Cmd+Z) remet le fichier si son retrait est le dernier pas, Ctrl+Y / Ctrl+Maj+Z le retire de nouveau. Un champ de saisie garde son annuler natif.
+  const isTypingTarget = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|range|color|file)$/i.test(el.type || '')));
+  function onAttachmentKeys(event) {
+    if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+    const key = String(event.key || '').toLowerCase();
+    const direction = key === 'z' ? (event.shiftKey ? 'redo' : 'undo') : (key === 'y' && !event.shiftKey ? 'redo' : null);
+    const undoApi = global.CoreUndo;
+    if (!direction || !undoApi || !undoApi.top || !undoApi.state) return;
+    const modal = global.document.getElementById('cp-project-modal');
+    if (!modal || modal.classList.contains('cp-hidden')) return;
+    if (isTypingTarget(event.target) || isTypingTarget(global.document.activeElement)) return;
+    // Une autre fenêtre ouverte par-dessus la fiche (visionneuse de PDF…) garde la main ; les fenêtres fermées (classe cp-hidden, attribut hidden) ne comptent pas.
+    if (Array.from(global.document.querySelectorAll('[aria-modal="true"]')).some(el => !modal.contains(el) && !el.closest('.cp-hidden, [hidden]') && el.getClientRects().length > 0)) return;
+    const wanted = direction === 'undo' ? undoApi.top() : (undoApi.state().redo || []).slice(-1)[0];
+    if (!wanted) return;
+    const mine = Array.from(modal.querySelectorAll('.cp-attachments')).some(container => (container._cpItems || []).some(item => item.entry && (direction === 'undo' ? item.entry === wanted : item.entry.id === wanted.id)));
+    if (!mine) return;
+    event.preventDefault();
+    if (direction === 'undo') undoApi.undo(); else undoApi.redo();
+  }
+  if (global.document) global.document.addEventListener('keydown', onAttachmentKeys);
 
   // Un clic sur le nom d'une pièce jointe PDF l'affiche dans la visionneuse du widget
   // (js/components/pdf-viewer.js) au lieu d'ouvrir un onglet : l'adresse Grist de la pièce jointe

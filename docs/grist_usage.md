@@ -2048,6 +2048,16 @@ un jeton `readOnly:true` est plafonné au rôle Lecteur et ne peut ni lire une p
 (`CoreAttachments`) ; les noms de fichier (`_grist_Attachments`) ne sont relus que pour un numéro inconnu.
 Colonne `Lien_convention` et fiche projet inchangées.
 
+**Retirer un fichier depuis la fiche projet (15 décembre 2026).** Chaque fichier de CHAQUE champ pièce jointe de la fiche
+(`[data-cp-attachments]` : Notification signée, Convention de reversement) porte une petite croix grise (`project-modal.js` :
+`renderAttachments`, `removeAttachment`). Elle retire le fichier de la cellule (jamais du document), tout de suite, sans
+confirmation : `UpdateRecord` sur la ligne (`rowId`) avec la liste restante, par la pile commune (`{ undo: { label } }`). La
+ligne devient « nom retiré · Annuler » à la même place (hauteur inchangée) ; « Annuler » est un vrai Ctrl+Z quand ce retrait
+est le dernier pas, sinon la liste est réécrite avec le fichier à sa place. La pile ignore Ctrl+Z derrière une fenêtre : la
+fiche reprend la touche pour ces seuls retraits (`onAttachmentKeys`). Un refus de Grist s'affiche sur la ligne (raison exacte,
+« Réessayer ») : les toasts passent derrière la fiche, rien ne se dit ailleurs. « Enregistrer » n'écrit toujours jamais ces
+colonnes. Tests : `tests/suite-modale-pieces-jointes-croix.js`.
+
 **Afficher plutôt que télécharger : visionneuse intégrée au widget.** Une adresse `…/attachments/<n>/download`
 de Grist ne s'affiche pas dans le navigateur (`Content-Security-Policy: sandbox`, téléchargement forcé selon
 la version, même avec `?inline=1`) ; un `blob:` ouvert dans un nouvel onglet est lui aussi téléchargé quand
