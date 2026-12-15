@@ -86,8 +86,8 @@
     ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text'],
     // Installé d'une OPE = son « Montant total » chez UB Invest, lu tel quel par le script (R5, Antoine 10/12/2026 ; montantHtOpe) : jamais recalculé ici. Facultatif : un export plus ancien n'en a pas.
     ['Installe', 'Installé', 'Numeric'],
-    // Identifiants du projet dans UB Invest (15/12/2026) : le lien « UB Invest » du Contrôle de gestion ouvre sa fiche (js/core/ub-link.js). Lus tels quels par le script ; jamais écrits ailleurs. Facultatifs : un export plus ancien n'en a pas, il n'y a alors pas de lien.
-    ['ID_programme', 'ID programme', 'Int'], ['ID_projet', 'ID projet', 'Int']];
+    // Identifiants lus dans UB Invest par le script (15/12/2026) : « ID financement » (le premier financement de la ligne) fait le lien « ↗ » de la vue Structure du Contrôle de gestion vers la page du financement (js/core/ub-link.js) ; « ID programme » et « ID projet » sont gardés tels quels. Jamais écrits ailleurs. Facultatifs : un export plus ancien n'en a pas.
+    ['ID_programme', 'ID programme', 'Int'], ['ID_projet', 'ID projet', 'Int'], ['ID_financement', 'ID financement', 'Int']];
   const SOURCE_COLUMNS = SOURCE_FIELDS.concat(OPTIONAL_FIELDS).map(([id, label, type]) => ({ id, label, type }))
     .concat([{ id: 'Cle_ligne', type: 'Text' }, { id: 'Exporte_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot', type: 'Text' },
       // Nombre de lignes de l'envoi du script (champ « Lignes du lot » du formulaire) : permet de repérer un envoi arrivé à moitié.
