@@ -1,8 +1,9 @@
-/* Prolongation ou réattribution sans projet parent (14/12/2026) — les règles, sans aucun accès à Grist.
+/* Prolongation, réattribution ou arrêt sans projet parent (14/12/2026, « Arrêt » ajouté le 15/12) — les règles, sans aucun accès à Grist.
  *
  * Antoine (14/12) : « la gestion des prolongations n'est pas encore au point : j'ai un projet qui n'a que deux prolongations, et pas de projet parent renseigné ni même créé. Ça devrait être une anomalie. »
  *
- * Une ligne de Projets de Type « Prolongation » ou « Réattribution » est, par définition, une ligne de plus d'un projet qui existe déjà : sa ligne initiale. Le modèle validé le 04/12 la relie à elle par
+ * Une ligne de Projets de Type « Prolongation », « Réattribution » ou « Arrêt » (15/12 : Antoine a ajouté cette valeur au Choice, « forcément un projet fils dans le cas de l'arrêt d'un projet ») est,
+ * par définition, une ligne de plus d'un projet qui existe déjà : sa ligne initiale. Le modèle validé le 04/12 la relie à elle par
  * `Projet_Parent_le_cas_echeant_` (« rattaché à »). Une telle ligne SANS parent est une anomalie, jamais devinée ni corrigée en silence :
  *  - « aucun parent » : la colonne est vide ; « parent à elle-même » ou « parent disparu » (la ligne visée n'existe plus dans Projets) comptent pareil : le lien ne mène nulle part.
  *  - Une ligne « Ingénierie renouvellement » n'en fait PAS partie : les postes d'ingénierie sont saisis seuls, sans parent (Antoine, 04/12), ce n'est pas une anomalie.
@@ -18,7 +19,7 @@
   'use strict';
 
   const PARENT = 'Projet_Parent_le_cas_echeant_';
-  const NOTE = 'Projet initial créé depuis le contrôle de gestion (prolongation ou réattribution sans parent) : à compléter (porteur, instance, budget…).';
+  const NOTE = 'Projet initial créé depuis le contrôle de gestion (prolongation, réattribution ou arrêt sans parent) : à compléter (porteur, instance, budget…).';
   const PT = () => global.CoreProjectType;
   const text = value => (value == null ? '' : String(value));
   const idOf = value => {
@@ -27,7 +28,7 @@
   };
   const nameOf = row => (global.CoreUtils && global.CoreUtils.projectName ? global.CoreUtils.projectName(row) : '') || text(row && row.Acronyme) || text(row && row.Projet) || `Projet #${row && row.id}`;
   const typeKey = row => text(row && row.Type_projet).trim().toLowerCase();
-  const needsParent = row => !!row && !!PT() && PT().isDerived(row.Type_projet);
+  const needsParent = row => !!row && !!PT() && PT().needsParent(row.Type_projet); // prolongation, réattribution, arrêt : CoreProjectType.NEEDS_PARENT
   const rowsOf = pool => (Array.isArray(pool) ? pool : []).filter(row => row && Number(row.id) > 0);
 
   // Le parent d'une ligne : 'ok' (une autre ligne qui existe), 'none' (vide), 'self' (elle-même), 'missing' (la ligne visée n'existe plus).
@@ -49,8 +50,8 @@
   }
 
   // Toutes les anomalies : une entrée par ligne sans parent.
-  // { id, name, title, typeKey, typeLabel, state, group (ids des lignes sans parent de ce nom, la sienne comprise), initials ([{ id, name, tag }] : lignes de même nom qui ne sont ni prolongation ni
-  //   réattribution, donc la ligne initiale probable), programmeId }
+  // { id, name, title, typeKey, typeLabel, state, group (ids des lignes sans parent de ce nom, la sienne comprise), initials ([{ id, name, tag }] : lignes de même nom qui ne sont ni prolongation, ni
+  //   réattribution, ni arrêt, donc la ligne initiale probable), programmeId }
   function orphans(pool) {
     const rows = rowsOf(pool), byId = byIdOf(rows);
     const flagged = rows.filter(row => needsParent(row) && parentState(row, byId) !== 'ok');
@@ -60,7 +61,7 @@
       const id = Number(row.id), same = PT().homonyms(row, rows);
       const down = descendantsOf(id, rows);
       const group = [id].concat(same.filter(other => flaggedIds.has(Number(other.id))).map(other => Number(other.id))).sort((a, b) => a - b);
-      const initials = same.filter(other => !PT().isDerived(other.Type_projet) && !down.has(Number(other.id)) && Number(other.id) !== id)
+      const initials = same.filter(other => !PT().needsParent(other.Type_projet) && !down.has(Number(other.id)) && Number(other.id) !== id)
         .map(other => ({ id: Number(other.id), name: nameOf(other), tag: PT().tagOf(other, rows) })).sort((a, b) => a.id - b.id);
       return { id, name: nameOf(row), title: text(row.Projet), typeKey: typeKey(row), typeLabel: PT().label(row.Type_projet) || 'Prolongation', state: parentState(row, byId), group, initials, programmeId: idOf(row.Programme) };
     });

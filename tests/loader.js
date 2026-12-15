@@ -320,6 +320,7 @@ async function main() {
   await loadScript('suite-da-vert-valide.js');
   await loadScript('suite-zero-impasse.js');
   await loadScript('suite-projet-parent.js');
+  await loadScript('suite-type-arret.js');
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-traces-debug.js');

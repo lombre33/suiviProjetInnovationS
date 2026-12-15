@@ -45,7 +45,8 @@
   const typeKey = value => fold(value);
   const isPlain = value => { const key = typeKey(value); return !key || key === 'projet'; };
   const isDerived = value => ['reattribution', 'prolongation'].includes(typeKey(value));
-  const typeLabel = value => { const key = typeKey(value); return !key || key === 'projet' ? 'Projet' : (key === 'reattribution' ? 'Réattribution' : key === 'prolongation' ? 'Prolongation' : text(value)); };
+  const needsParent = value => isDerived(value) || typeKey(value) === 'arret'; // « Arret » (15/12/2026) : projet fils créé à l'arrêt d'un projet, toujours rattaché à un parent
+  const typeLabel = value => { const key = typeKey(value); return !key || key === 'projet' ? 'Projet' : (key === 'reattribution' ? 'Réattribution' : key === 'prolongation' ? 'Prolongation' : key === 'arret' ? 'Arrêt' : text(value)); };
   const isGeneric = name => !name || /^\[[^\]]*\]$/.test(name) || name.length < 3;
   // Même règle que le Dashboard (bailleurClass) : vide ou InnovationS = InnovationS, tout le reste compte avec Idex.
   const bailleurClass = value => { const f = fold(value); return !f || f === 'innovations' ? 'inn' : 'idx'; };
@@ -254,9 +255,9 @@
       add(check(F1, 'parent-fill', 'Lignes rattachées à un parent', 'Part des lignes de Projets qui ont un « Projet parent » rempli.', withParent.length, total, {
         level: 'info', note: `racines ${levels[0]} · niveau 1 : ${levels[1]} · niveau 2+ : ${levels[2]}`
       }));
-      const derived = projets.filter(row => isDerived(row.Type_projet));
+      const derived = projets.filter(row => needsParent(row.Type_projet));
       const derivedBare = derived.filter(row => !parentOf(row));
-      add(check(F1, 'derived-no-parent', 'Réattribution ou prolongation sans parent', 'Une ligne de type Réattribution ou Prolongation doit dire de quel projet elle est la suite : sans parent, le Dashboard la montre seule.', derivedBare.length, derived.length, { examples: take(derivedBare) }));
+      add(check(F1, 'derived-no-parent', 'Réattribution, prolongation ou arrêt sans parent', 'Une ligne de type Réattribution, Prolongation ou Arrêt doit dire de quel projet elle est la suite ou le fils : sans parent, le Dashboard la montre seule.', derivedBare.length, derived.length, { examples: take(derivedBare) }));
 
       // Homonymes : lignes qui partagent un acronyme ou un titre (comme les étiquettes « Initiale » / « À qualifier » des écrans).
       const parent = new Map(projets.map(row => [row.id, row.id]));

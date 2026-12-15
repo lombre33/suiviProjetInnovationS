@@ -97,6 +97,7 @@
     ['Projet vidé', () => setValue(field('Projet'), ''), 'Projet'],
     ['Acronyme vidé', () => setValue(field('Acronyme'), ''), 'Acronyme'],
     ['Type de projet vidé', () => { field('Type_projet').value = ''; }, 'Type de projet'],
+    ['Arrêt sans projet parent', () => { const type = field('Type_projet'); type.value = 'Arret'; type.dispatchEvent(new Event('change')); }, 'Projet parent'],
     ['Description rapide vidée', () => setValue(field('Description_rapide_projet'), ''), 'Description rapide du projet'],
     ['Porteur 1 retiré', () => clearRef('Porteur_1'), 'Porteur 1'],
     ['Porteur 1 sans email', () => pickRef('Porteur_1', 'Claire', 'Claire Sansmail'), 'Email du porteur 1 (Claire Sansmail)'],

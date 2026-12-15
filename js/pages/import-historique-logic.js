@@ -580,12 +580,12 @@
   const projectCommentKey = rowKey => `${rowKey}|pc`;
   const trimEnd = value => text(value).replace(/\s+$/g, '');
   const PARENT_COLUMN = 'Projet_Parent_le_cas_echeant_'; // colonne Ref:Projets du Grist d'Antoine : la ligne mère d'une prolongation ou d'une réattribution
-  const TYPE_LABELS = { 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+' };
+  const TYPE_LABELS = { 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+', 'arret': 'Arrêt' }; // « Arret » (15/12/2026) : projet fils créé à l'arrêt d'un projet ; typeKey ôte l'accent
   const DERIVED_TYPES = ['reattribution', 'prolongation'];
   const typeKey = value => text(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const typeTag = value => { const key = typeKey(value); return !key ? '' : (key in TYPE_LABELS ? TYPE_LABELS[key] : text(value)); };
   const isDerivedType = value => DERIVED_TYPES.includes(typeKey(value));
-  const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
+  const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+', 'Arret'];
   // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
   const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
   function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withInfo, withTexts, withBailleur, withShare, projectColumns, grandsProgrammes, seances, instanceTypes, withInstance, decisions, withDecisions }) {
