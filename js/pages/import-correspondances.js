@@ -13,7 +13,7 @@
   const esc = value => (global.CoreUtils ? global.CoreUtils.escapeHtml(value) : String(value == null ? '' : value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[ch])));
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 
-  function install(h) { hooks = h; }
+  function install(h) { const before = hooks; hooks = h; return before; } // (renvoie les rappels d'avant : un test les remet en place)
   const state = () => (hooks ? hooks.state() : null);
   const info = () => { const s = state(); return s && s.table && s.table.correspondances ? s.table.correspondances : null; };
   const count = () => { const i = info(); return i ? i.count : 0; };
@@ -24,6 +24,7 @@
     return K && s && s.table ? K.list(s.table.ctx).map(item => ({ id: item.id, label: K.shown(item) })) : [];
   }
 
+  const SEARCH_MIN = global.SearchSelect ? global.SearchSelect.MIN_OPTIONS : 10;
   const SOURCE = {
     grist: m => 'retenue dans Grist',
     deduit: m => `déduite de ${plural(m.from || 0, 'projet déjà relié', 'projets déjà reliés')} (rien d'écrit)`,
@@ -35,8 +36,10 @@
   function rowHtml(m) {
     const key = `${m.kind}|${m.n}`, forgotten = m.source === 'oublie';
     const used = m.used ? ` · <span title="Combien de fois ce nom revient dans le fichier d\'UB Invest chargé">${m.used} fois dans UB Invest</span>` : '';
+    // Les listes de Grist (structures, instances, programmes) comptent des dizaines de lignes : à partir de SEARCH_MIN valeurs, un champ de recherche (SearchSelect, variante champ ; 15/12/2026).
+    const list = forgotten ? [] : options(m.kind), ss = list.length >= SEARCH_MIN ? ' data-ss="closed" data-ss-variant="field"' : '';
     const choose = forgotten ? `<span class="ih-co-to">${esc(m.targetLabel)}</span>`
-      : `<select class="ih-co-select" data-ih-co-set="${esc(key)}" aria-label="Élément de Grist pour « ${esc(m.raw)} »">${options(m.kind).map(o => `<option value="${o.id}"${o.id === m.targetId ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
+      : `<select class="ih-co-select"${ss} data-ih-co-set="${esc(key)}" aria-label="Élément de Grist pour « ${esc(m.raw)} »">${list.map(o => `<option value="${o.id}"${o.id === m.targetId ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>`;
     const act = forgotten
       ? `<button type="button" class="ih-linkbtn" data-ih-co-undo="${esc(key)}">Rétablir</button>`
       : `<button type="button" class="ih-linkbtn" data-ih-co-forget="${esc(key)}" title="Ce nom d'UB Invest ne sera plus rapproché de cet élément : la question sera reposée">Oublier</button>`;
@@ -81,5 +84,11 @@
     return true;
   }
 
-  global.ImportCorrespondancesUI = { install, boxHtml, menuItem, onClick, onChange, count, info };
+  // Après chaque rendu de la page : les listes longues du volet deviennent des champs de recherche (le <select> reste la source de vérité).
+  function afterRender(root) {
+    const list = root && root.querySelector && root.querySelector('.ih-co-list');
+    if (list && global.SearchSelect) global.SearchSelect.enhanceAll(list);
+  }
+
+  global.ImportCorrespondancesUI = { install, boxHtml, menuItem, onClick, onChange, count, info, afterRender };
 })(window);

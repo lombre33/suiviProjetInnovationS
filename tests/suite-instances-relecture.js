@@ -693,6 +693,30 @@
       } finally { visa.restore(); }
     });
 
+    it('paramétrage (15/12/2026) : dix modèles de mail ou plus → champ de recherche (invite = « — Modèle… — »), taper puis Entrée écrit le modèle ; une liste courte reste native', async function () {
+      const mails = Array.from({ length: 12 }, (_, i) => 'Mail ' + String(i + 1).padStart(2, '0'));
+      const visa = stubVisa({ modelOverview: async () => ({ mail: mails, letter: ['Courrier notification'], macros: [], total: 13, counts: { email: 12, document: 1 } }) });
+      try {
+        await setup(relectureOpts({ models: false }));
+        click('settings-open');
+        await waitFor(() => q('select[data-f="Modele_notification"]'), 'listes de modèles');
+        const select = q('select[data-f="Modele_notification"]');
+        const field = select.closest('.ih-ss.is-field');
+        assertTrue(!!field, 'douze modèles : champ de recherche');
+        assertTrue(!q('select[data-f="Modele_courrier_notification"]').closest('.ih-ss'), 'un seul modèle de courrier : liste native');
+        const input = field.querySelector('.ih-ss-input');
+        assertIncludes(input.placeholder, 'Modèle', 'l\'invite dit quel modèle est cherché');
+        input.focus(); fire(input, 'click');
+        setValue(input, 'mail 11'); fire(input, 'input');
+        assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Instances' && 'Modele_notification' in c.fields).length, 0, 'taper n\'écrit rien');
+        fireKey(input, 'Enter');
+        assertEqual(lastFields('UpdateRecord', 'Instances', 1).Modele_notification, 'Mail 11', 'Entrée écrit le modèle choisi');
+        assertEqual(window.__TEST_CALLS__.filter(c => c.type === 'UpdateRecord' && c.table === 'Instances' && 'Modele_notification' in c.fields).length, 1, 'une seule écriture');
+        await waitFor(() => { const again = q('select[data-f="Modele_notification"]'); return again && again.closest('.ih-ss.is-field') && again.value === 'Mail 11'; }, 'liste refaite avec le modèle choisi');
+        assertEqual(q('select[data-f="Modele_notification"]').closest('.ih-ss').querySelectorAll('.ih-ss-input').length, 1, 'un seul champ après le rendu');
+      } finally { visa.restore(); }
+    });
+
     it('paramétrage : un modèle déjà enregistré mais disparu de Publipostage+ reste visible, marqué « introuvable »', async function () {
       const visa = stubVisa();
       try {
@@ -993,6 +1017,32 @@
         await window.loadInstancesUserPreferences();
         window.InstancesPage.render();
         assertEqual(acros().length, 3, 'valeur illisible : aucun filtre');
+      } finally { visa.restore(); }
+    });
+
+    it('menu « Programmes » (15/12/2026) : au-delà de sept programmes, un champ de recherche (accents et casse ignorés) filtre la liste ; « Tous les programmes » reste toujours affiché ; en dessous, pas de champ', async function () {
+      const visa = stubVisa();
+      try {
+        await openReview();
+        click('menu', { v: 'revprog' });
+        assertTrue(!menu().querySelector('input[data-filter]'), 'trois programmes : pas de champ de recherche');
+        click('menu-close');
+        const names = ['Cèdre', 'Delta', 'Écho', 'Fjord', 'Gamma', 'Héron', 'Iris'].map(n => 'Programme ' + n);
+        await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', 1, { Inst_notif_programmes: JSON.stringify(names) }]]);
+        await window.loadInstancesUserPreferences();
+        window.InstancesPage.render();
+        click('menu', { v: 'revprog' });
+        const input = menu().querySelector('input[data-filter]');
+        assertTrue(!!input, 'neuf programmes (deux de la séance, sept retenus) : champ de recherche');
+        assertEqual(input.getAttribute('aria-label'), 'Rechercher un programme…');
+        const shown = () => Array.from(menu().querySelectorAll('.in-mi')).filter(b => b.style.display !== 'none').map(b => b.querySelector('span').textContent);
+        assertEqual(shown().length, 10, '« Tous les programmes » + neuf');
+        input.value = 'programme ECHO'; fire(input, 'input');
+        assertDeepEqual(shown(), ['Tous les programmes', 'Programme Écho'], 'sans accents ni casse ; « Tous les programmes » reste affiché');
+        input.value = 'zzzz'; fire(input, 'input');
+        assertDeepEqual(shown(), ['Tous les programmes']);
+        input.value = ''; fire(input, 'input');
+        assertEqual(shown().length, 10, 'recherche vidée : tout revient');
       } finally { visa.restore(); }
     });
 

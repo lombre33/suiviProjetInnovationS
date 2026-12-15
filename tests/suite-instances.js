@@ -1645,6 +1645,27 @@
       assertEqual(added.Personne, 5);
     });
 
+    it('menu « Salle » (15/12/2026) : au-delà de sept lieux, un champ de recherche filtre la liste (nom et capacité) ; Entrée choisit ; en dessous, pas de champ', async function () {
+      await setup();
+      click('menu', { v: 'salle' });
+      assertTrue(!q('.in-menu input[data-filter]'), 'deux lieux : pas de champ de recherche');
+      click('menu', { v: 'salle' });
+      await setup({ rows: d => { ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India', 'Juliet'].forEach((name, k) => d.Lieux.push({ id: k + 3, Nom: 'Amphi ' + name, Capacite: 10 * (k + 3) })); } });
+      click('menu', { v: 'salle' });
+      const input = q('.in-menu input[data-filter]');
+      assertTrue(!!input, 'douze lieux : champ de recherche');
+      assertEqual(input.getAttribute('aria-label'), 'Rechercher une salle…');
+      const shown = () => qa('.in-menu .in-mi[data-ft]').filter(b => b.style.display !== 'none').map(b => b.querySelector('span').textContent);
+      assertEqual(shown().length, 12, 'tous les lieux sans recherche');
+      input.value = 'AMPHI hotel'; fire(input, 'input');
+      assertDeepEqual(shown(), ['Amphi Hotel'], 'tous les mots, sans casse');
+      input.value = '120 places'; fire(input, 'input');
+      assertDeepEqual(shown(), ['Amphi Juliet'], 'par capacité');
+      input.value = 'amphi golf'; fire(input, 'input');
+      fireKey(input, 'Enter');
+      assertEqual((await waitCall('UpdateRecord', 'Suivi_Instance', 2)).Salle, 9, 'Entrée choisit la première (Amphi Golf = id 9)');
+    });
+
     it('protection contre la perte de saisie : tant qu\'on travaille dans GFS (focus dans l\'iframe, ou geste récent), recharger la page demande confirmation', async function () {
       await withLayout(async () => { // le conteneur doit être affiché pour que l'iframe puisse prendre le focus
       await setup();
