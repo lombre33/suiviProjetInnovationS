@@ -685,14 +685,12 @@
       ? `<span class="cg-bstate">${glyph('cut')}Acronyme coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
       : `<span class="cg-bstate">${glyph('ok', 'Identique de chaque côté')}Aucun écart</span><span class="cg-bsep" aria-hidden="true"></span>`;
     // Un dossier sans N° OPE n'est pas dans le tableau d'import (qui ne traite que les lignes avec N° OPE) : ni « Modifier la ligne ici », ni « Ouvrir dans l'import » (deux boutons qui ne mèneraient nulle part).
-    // Le lien « UB Invest » (15/12/2026) : la fiche du projet dans UB Invest, toujours dans le même onglet (js/core/ub-link.js) ; rien quand l'envoi ne porte pas les identifiants.
-    const ubLink = window.CoreUbLink ? window.CoreUbLink.linkHtml(node.ub, 'cg-act cg-ublink') : '';
     const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ; son rattachement à un projet de Grist s'écrit tout de suite.</span>`
-      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier avec sa liste « Quel projet de Grist ? » : choisir un projet l\'écrit tout de suite'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>${ubLink}</span></div>`
+      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier avec sa liste « Quel projet de Grist ? » : choisir un projet l\'écrit tout de suite'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button></span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     const impBlock = node.bare ? bareBlock : `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span>${calm ? '' : `<span class="cg-how">${esc(impWhat + impGrist)}</span>`}`
       + `<span class="cg-impacts">${cutHtml}<button type="button" class="cg-act${embedOn && !cutHtml ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
-      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button>${ubLink}</span></div>`
+      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     // Plus de liens « Ouvrir le projet » ni « Ouvrir la ligne OPE » : le projet et chaque N° OPE affichés sont eux-mêmes cliquables (Antoine, 07/12/2026).
     return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${gaps ? `<section class="cg-sec">${gaps}</section>` : ''}<section class="cg-sec cg-band">${impBlock}</section></div></td></tr>`;
@@ -732,6 +730,8 @@
   }
   // Les lignes d'un projet déplié : la bande « ce qui diffère », puis une ligne par financement d'UB Invest (le côté Dashboard en face, sur autant de lignes que le N° OPE en a),
   // puis, pour finir, les N° OPE que Grist porte et que l'export ne cite pas.
+  // « ↗ » au bout de la ligne : la page de CE financement dans UB Invest (js/core/ub-link.js). Rien quand l'envoi n'en donne pas l'identifiant. Espace insécable : la flèche ne passe jamais seule à la ligne.
+  const fundLink = line => (window.CoreUbLink && line.fundId ? '&nbsp;' + window.CoreUbLink.fundLinkHtml(line.fundId, 'cg-ubfund') : '');
   function sDetailRowsHtml(node) {
     const rows = [];
     node.opes.forEach(ope => {
@@ -739,7 +739,7 @@
       const lines = ope.lines.length ? ope.lines : [{ financeur: '', ligne: '', att: 0, statuts: '', state: ope.state, note: '' }];
       lines.forEach((line, index) => {
         const flagged = line.state === 'financeur';
-        const right = `<td class="cg-proj cg-rc is-sub">${index === 0 ? `<b>${opeRef(ope.code, ope.grist && ope.grist.ligneId, node.key)}</b>` : ''}</td><td class="cg-rc is-sub${flagged ? ' is-flag' : ''}" title="${esc(line.note || '')}">${esc([line.financeur, line.ligne].filter(Boolean).join(' · ') || '—')}${line.statuts && line.statuts !== 'Accepté' ? ` <small>${esc(line.statuts)}</small>` : ''}${flagged ? '<small class="cg-miss">non noté sur la ligne OPE</small>' : ''}</td><td class="is-r cg-rc is-sub">${line.att ? esc(plain(line.att)) : ''}</td>`;
+        const right = `<td class="cg-proj cg-rc is-sub">${index === 0 ? `<b>${opeRef(ope.code, ope.grist && ope.grist.ligneId, node.key)}</b>` : ''}</td><td class="cg-rc is-sub${flagged ? ' is-flag' : ''}" title="${esc(line.note || '')}">${esc([line.financeur, line.ligne].filter(Boolean).join(' · ') || '—')}${fundLink(line)}${line.statuts && line.statuts !== 'Accepté' ? ` <small class="cg-lstat">${esc(line.statuts)}</small>` : ''}${flagged ? '<small class="cg-miss">non noté sur la ligne OPE</small>' : ''}</td><td class="is-r cg-rc is-sub">${line.att ? esc(plain(line.att)) : ''}</td>`;
         rows.push(`<tr class="cg-sd" data-cg-sd="${esc(node.key)}">${index === 0 ? sGristCells(node, ope, lines.length) : ''}${right}<td class="cg-spc">${index === 0 ? sharedPill(node, ope) : ''}</td></tr>`);
       });
     });
