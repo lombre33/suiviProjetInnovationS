@@ -55,6 +55,8 @@ async function main() {
   await loadScript('../js/core/source-guard.js');
   await loadScript('../js/core/grist-api.js');
   await loadScript('../js/core/safe-schema.js');
+  await loadScript('../js/core/rights.js');
+  await loadScript('../js/core/drafts.js');
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
@@ -73,6 +75,7 @@ async function main() {
   await loadScript('../js/components/date-input.js');
   await loadScript('../js/components/pdf-viewer.js');
   await loadScript('../js/components/pp-reader.js');
+  await loadScript('../js/components/project-draft-ui.js');
   await loadScript('../js/components/project-modal.js');
   await loadScript('../js/components/poste-modal.js');
   await loadScript('../js/components/person-modal.js');
@@ -283,6 +286,7 @@ async function main() {
   await loadScript('suite-import-bo-relecture.js');
   await loadScript('suite-import-bo-masse.js');
   await loadScript('suite-access-diagnostic.js');
+  await loadScript('suite-brouillon-droits.js');
   await loadScript('suite-performance.js');
   await loadScript('suite-perf-trace.js');
   await loadScript('suite-column-audit.js');
