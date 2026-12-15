@@ -58,6 +58,7 @@
     ['note', 'Commentaire ligne OPE', 250, 'Ce qui sera écrit dans « Commentaire ligne OPE » de Projets : ton commentaire et la note des dates qui ne collent pas.'],
     ['bail', 'Bailleur', 150, 'Le financeur de chaque OPE d\'après UB Invest, et ce qui sera noté sur la ligne OPE.'],
     ['amt', 'Montants', 270, 'Attribué, consommé et disponible de chaque OPE, et ce qui change dans Lignes_OPE.'],
+    ['lib', 'Libellé OPE', 250, 'Le libellé de l\'opération et la ligne budgétaire de chaque OPE d\'après UB Invest, et ce qui sera écrit dans Lignes_OPE (colonnes « Libellé de l\'opération » et « Ligne budgétaire »).'],
     ['part', 'Budget du projet', 250, 'La part de ce projet dans chaque OPE d\'après UB Invest, année par année : écrite « sans masse » dans la fiche projet (colonne « Sans masse »). Rien n\'est deviné : tu la répartis ensuite entre Fonctionnement, Investissement et Personnel.'],
     ['open', 'Ouverture OPE', 150, 'La date d\'ouverture de chaque OPE dans UB Invest, qui sera écrite dans « Date d\'ouverture de l\'OPE » de la ligne OPE (Lignes_OPE).'],
     ['limit', 'Date limite de financement', 190, 'La date limite saisie dans la fiche projet : l\'import ne la modifie jamais. Elle diffère de la fin de l\'OPE (colonne « Fin OPE »), notamment en cas de renouvellement.']
@@ -141,7 +142,7 @@
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
-      withAmounts: true, withShare: !global.__SUIVI_NO_BUDGET_SHARE__ && !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
+      withAmounts: true, withInfo: !global.__SUIVI_NO_OPE_INFO__, withShare: !global.__SUIVI_NO_BUDGET_SHARE__ && !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
       seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances, decisions: decisions || [], withDecisions: !!decisions
     });
     state.readAt = Date.now();
@@ -919,6 +920,8 @@
   const FAINT = '<span class="ih-faint">—</span>';
   const opeTag = (row, line) => (row.lines.length > 1 ? `<b class="ih-xo">${opeIcon(line.ope)}${esc(line.ope)}</b> ` : '');
   let amountIndex = null; // « entrée|OPE » -> changements de montants du plan, recalculé à chaque rendu du tableau (seulement quand la colonne Montants est affichée)
+  let infoIndex = null; // « entrée|OPE » -> libellé / ligne budgétaire que le plan écrit sur la ligne OPE (seulement quand la colonne « Libellé OPE » est affichée)
+  const infoChanges = plan => (plan.phase1 || []).filter(op => op.table === 'Lignes_OPE' && Object.keys(op.fields || {}).some(col => L.INFO_IDS.has(col))).map(op => ({ entry: op.entry, ope: String(op.label || '').replace(/^OPE /, ''), fields: op.fields, before: op.before || {} }));
   function xcContent(row, id) {
     const entry = row.entry, written = !row.plain;
     if (id === 'desc' || id === 'cmt') {
@@ -938,6 +941,18 @@
       return {
         empty: false, write, html: shown.map(item => `${opeTag(row, item.line)}${esc(item.text).replace(/\n/g, '<br>')}`).join('<br>'),
         status: write ? `Sera écrit dans « ${column} » de Projets, à la suite de ce qui y est déjà (rien n'est effacé).` : `Déjà dans « ${column} » de Projets : rien à écrire.`
+      };
+    }
+    if (id === 'lib') {
+      const shown = row.lines.filter(line => line.infos && L.INFO_COLUMNS.some(col => line.infos[col.id]));
+      if (!shown.length) return { empty: true, html: FAINT, write: false, status: 'Aucun libellé ni ligne budgétaire dans UB Invest.' };
+      const changed = shown.filter(line => infoIndex && infoIndex.has(row.key + '|' + line.ope));
+      const part = (line, col) => esc(line.infos[col] || '—'), was = value => (value == null ? '' : String(value).trim());
+      const what = line => { const item = infoIndex.get(row.key + '|' + line.ope), cols = L.INFO_COLUMNS.filter(col => col.id in item.fields); return `${line.ope} (${cols.map(col => col.label + (was(item.before[col.id]) ? ' : avant « ' + was(item.before[col.id]) + ' »' : ' : nouveau')).join(', ')})`; };
+      return {
+        empty: false, write: written && changed.length > 0,
+        html: shown.map(line => `${opeTag(row, line)}${part(line, 'Libelle_Operation_IGEO')} <small>· ${part(line, 'Ligne_Budgetaire_IGEO')}</small>`).join('<br>'),
+        status: written && changed.length ? `Sera écrit dans Lignes_OPE : ${changed.map(what).join(' ; ')}.` : 'Libellé et ligne budgétaire déjà identiques dans Lignes_OPE, ou projet pas écrit.'
       };
     }
     if (id === 'bail') {
@@ -2030,6 +2045,7 @@
     // Largeur des colonnes facultatives : la table prend la place qu'il faut (le tableau défile alors à l'horizontale), « Lignes OPE · structure » garde la sienne.
     const extraWidth = extraColumns().reduce((sum, item) => sum + item[2], 0);
     if (state.cols.has('amt') && state.table) amountIndex = new Map(K.amountChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
+    if (state.cols.has('lib') && state.table) infoIndex = new Map(infoChanges(state.table.plan).map(item => [item.entry + '|' + item.ope, item]));
     const allSame = !visible.length && state.filter === 'all' && !state.search.trim() && state.table.okSame && state.table.okSame === state.table.rows.length && !(global.ImportSensInverseUI && global.ImportSensInverseUI.pendingCount());
     const body = visible.length ? visible.map(rowHtml).join('') : allSame ? `<tr><td colspan="${activeColumns().length + 3 + state.cols.size}" class="ih-empty"><strong>✓ Tout est à jour.</strong> Les ${state.table.okSame} projets d'UB Invest sont déjà dans Grist, sans différence. <button type="button" class="ih-link" data-ih-filter="same">Voir les inchangés</button></td></tr>` : `<tr><td colspan="9" class="ih-empty">${state.table.rows.length ? emptyMessage() : 'Le journal ne contient aucune ligne rattachable (N° OPE manquant).'}</td></tr>`;
     const tableStyle = extraWidth ? ` style="min-width:${(withInst ? 1124 : 996) + LINES_WIDTH + extraWidth}px"` : '';
@@ -2140,13 +2156,13 @@
   function actionsHtml() {
     // Point 17 (07/12/2026) : le nombre d'une tuile (et celui de la version texte) est le nombre de lignes de son tableau, pas le compteur du plan.
     const t = state.table, plan = t.plan, c = Object.assign({}, plan.counts, RECAP_UI() ? RECAP_UI().totals() : {});
-    const recap = `<b>Prêt à écrire : ${plural(t.toWrite != null ? t.toWrite : t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.rattaches ? `, ${plural(c.rattaches, 'ligne de Grist rattachée à son projet (Projet parent)', 'lignes de Grist rattachées à leur projet (Projet parent)')}` : ''}${c.typesQualifies ? `, ${plural(c.typesQualifies, 'type de ligne écrit (réattribution ou prolongation)', 'types de ligne écrits (réattribution ou prolongation)')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
+    const recap = `<b>Prêt à écrire : ${plural(t.toWrite != null ? t.toWrite : t.ready, 'projet', 'projets')}</b>, soit ${plural(plan.actionCount, 'action', 'actions')} dans Grist.<br>${plural(c.projetsCrees, 'projet créé', 'projets créés')}, ${plural(c.projetsLies, 'projet complété', 'projets complétés')}, ${plural(c.opesCreees, 'ligne OPE créée', 'lignes OPE créées')}, ${plural(c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')}${c.montantsEcrits ? `, ${plural(c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants')}` : ''}${c.libellesEcrits ? `, ${plural(c.libellesEcrits, 'ligne OPE avec son libellé et sa ligne budgétaire', 'lignes OPE avec leur libellé et leur ligne budgétaire')}` : ''}${c.reversesEcrits ? `, ${plural(c.reversesEcrits, 'ligne OPE avec son partenaire de reversement (« Reversé à »)', 'lignes OPE avec leur partenaire de reversement (« Reversé à »)')}` : ''}${c.bailleursEcrits ? `, ${plural(c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur')}` : ''}${c.rattaches ? `, ${plural(c.rattaches, 'ligne de Grist rattachée à son projet (Projet parent)', 'lignes de Grist rattachées à leur projet (Projet parent)')}` : ''}${c.typesQualifies ? `, ${plural(c.typesQualifies, 'type de ligne écrit (réattribution ou prolongation)', 'types de ligne écrits (réattribution ou prolongation)')}` : ''}${c.instancesRattachees ? `, ${plural(c.instancesRattachees, 'projet avec son instance rattachée', 'projets avec leur instance rattachée')}` : ''}${c.seancesCreees ? `, ${plural(c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées')}${c.instancesCreees ? ` (dont ${plural(c.instancesCreees, 'instance créée', 'instances créées')})` : ''}` : ''}${c.textesEcrits ? `, ${plural(c.textesEcrits, 'projet avec sa description ou son commentaire UB Invest', 'projets avec leur description ou leur commentaire UB Invest')}` : ''}${c.programmesRenommes ? `, ${plural(c.programmesRenommes, 'programme renommé comme UB Invest', 'programmes renommés comme UB Invest')} (${(t.renames || []).map(r => `« ${esc(r.from)} » → « ${esc(r.to)} »`).join(', ')})` : ''}.${plan.neededChoices && plan.neededChoices.length ? `<br>${plan.neededChoices.length > 1 ? 'Ces statuts sont' : 'Ce statut est'} ajouté${plan.neededChoices.length > 1 ? 's' : ''} à la liste de choix du statut du projet (Grist ne l'a pas encore) : ${plan.neededChoices.map(v => `« ${esc(v)} »`).join(', ')}.` : ''}${bailleurGapHtml(plan)}${t.todo ? `<br><b class="is-bad">${plural(t.todo, 'projet reste à régler', 'projets restent à régler')} : ${t.todo > 1 ? 'ils ne sont pas écrits' : 'il n\'est pas écrit'}</b>. ${t.todo > 1 ? 'Ils restent' : 'Il reste'} dans le tableau (envoi ouvert), pour une prochaine écriture.` : ''}${t.later ? `<br><b class="is-later">${plural(t.later, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${t.later > 1 ? 's' : ''}</b> : mis de côté, ${t.later > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard ».` : ''} Rien n'est écrit avant ton clic.`;
     // 04/12/2026 (Antoine : « cette pop-up reste illisible » : un gros paragraphe d'énumérations) : la fenêtre montre l'essentiel d'un coup d'œil, des chiffres en tuiles (seulement ceux qui ne sont pas à zéro) et au plus
     // quelques lignes courtes sur ce qui n'est PAS écrit ; l'ancien récapitulatif, mot pour mot, est dans « Voir le détail » (replié).
     // 07/12/2026 (Antoine : « au clic sur une carte… un tableau récap clair ») : chaque tuile ouvre le tableau de ce qu'elle compte (ImportRecapUI), sous les tuiles.
     const tile = (key, n, one, many, warn, hint) => (n ? `<${RECAP_UI() ? 'button type="button"' : 'div'} class="ih-kpi${warn ? ' is-warn' : ''}${RECAP_UI() && RECAP_UI().isOn(key) ? ' is-on' : ''}"${hint ? ` title="${esc(hint)}"` : ''}${RECAP_UI() ? RECAP_UI().tileAttrs(key) : ''}><b>${n}</b> <span>${n > 1 ? many : one}</span></${RECAP_UI() ? 'button' : 'div'}>` : '');
     const tiles = tile('projetsCrees', c.projetsCrees, 'projet créé', 'projets créés') + tile('projetsLies', c.projetsLies, 'projet complété', 'projets complétés') + tile('opesCreees', c.opesCreees, 'ligne OPE créée', 'lignes OPE créées') + tile('opesCompletees', c.opesCompletees, 'ligne OPE complétée', 'lignes OPE complétées')
-      + tile('montantsEcrits', c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile('bailleursEcrits', c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile('reversesEcrits', c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
+      + tile('montantsEcrits', c.montantsEcrits, 'ligne OPE avec ses montants', 'lignes OPE avec leurs montants') + tile('libellesEcrits', c.libellesEcrits, 'ligne OPE avec son libellé', 'lignes OPE avec leur libellé', false, 'Le libellé de l\'opération et la ligne budgétaire d\'UB Invest, posés sur la ligne OPE (annulable avec le lot)') + tile('bailleursEcrits', c.bailleursEcrits, 'ligne OPE avec son bailleur', 'lignes OPE avec leur bailleur') + tile('reversesEcrits', c.reversesEcrits, 'ligne OPE avec « Reversé à »', 'lignes OPE avec « Reversé à »')
       + tile('partsEcrites', c.partsEcrites, 'projet avec son budget « sans masse »', 'projets avec leur budget « sans masse »', false, 'La part de chaque projet dans ses OPE, année par année, d\'après UB Invest, posée « sans masse » dans la fiche projet (annulable avec le lot)')
       + tile('rattaches', c.rattaches, 'ligne rattachée à son projet', 'lignes rattachées à leur projet') + tile('typesQualifies', c.typesQualifies, 'type de ligne écrit', 'types de ligne écrits')
       + tile('instancesRattachees', c.instancesRattachees, 'instance rattachée', 'instances rattachées') + tile('seancesCreees', c.seancesCreees, 'séance d\'instance créée', 'séances d\'instance créées') + tile('decisionsCreees', c.decisionsCreees, 'décision d\'instance créée', 'décisions d\'instance créées', false, 'Le n° de décision d\'UB Invest n\'était pas dans la table des décisions d\'instances : il y est ajouté sous la séance du même jour (annulable avec le lot)') + tile('decisionsRattachees', c.decisionsRattachees, 'projet relié à sa décision', 'projets reliés à leur décision') + tile('textesEcrits', c.textesEcrits, 'projet avec ses textes UB Invest', 'projets avec leurs textes UB Invest')
@@ -2705,6 +2721,8 @@
     if (e.projetsPlusTard) add(`${plural(e.projetsPlusTard, 'projet « plus tard » n\'est', 'projets « plus tard » ne sont')} pas écrit${e.projetsPlusTard > 1 ? 's' : ''} : ${e.projetsPlusTard > 1 ? 'ils restent' : 'il reste'} dans la catégorie « Plus tard », l'envoi reste ouvert.`);
     if (e.colonnesCreees && e.colonnesCreees.length) add(`${plural(e.colonnesCreees.length, 'colonne créée', 'colonnes créées')} dans Projets pour ${e.rangMax > 2 ? `les OPE 2 à ${e.rangMax}` : 'l\'OPE 2'}.`);
     if (e.colonnesMontants && e.colonnesMontants.length) add(`${plural(e.colonnesMontants.length, 'colonne de montants créée', 'colonnes de montants créées')} dans Lignes_OPE.`);
+    if (e.colonnesInfo && e.colonnesInfo.length) add(`${plural(e.colonnesInfo.length, 'colonne créée', 'colonnes créées')} dans Lignes_OPE pour le libellé et la ligne budgétaire (texte).`);
+    if (e.infoRefusees && e.infoRefusees.length) add(`Libellé / ligne budgétaire non écrits : ${e.infoRefusees.map(col => `« ${col} »`).join(', ')} de Lignes_OPE ${e.infoRefusees.length > 1 ? 'sont des colonnes à formule' : 'est une colonne à formule'}, le widget n'y écrit pas. Dans Grist, supprime-la (ou convertis-la en colonne de données) : l'import la recrée en texte.`, true);
     if (e.colonneReversement && e.colonneReversement.length) add('Colonne « Reversé à » créée dans Lignes_OPE.');
     if (e.colonneBailleur) add('Colonne « Bailleur » créée dans Lignes_OPE (liste de Grands programmes).');
     if (e.bailleurConverti) add(`Colonne « Bailleur » convertie en liste de Grands programmes (${plural(e.bailleurConverti, 'ligne reportée', 'lignes reportées')}).`);
@@ -3122,6 +3140,20 @@
     return missing.map(col => col.id);
   }
 
+  // Libellé et ligne budgétaire (15/12/2026) : deux colonnes TEXTE de Lignes_OPE, créées par le widget juste avant d'écrire si elles n'existent pas (une colonne `Libelle_Operation_IGEO` déjà là est reprise telle quelle).
+  async function ensureInfoColumns(plan) {
+    if (!plan.neededInfo) return [];
+    const known = CoreGrist.knownColumns('Lignes_OPE');
+    const missing = L.INFO_COLUMNS.filter(col => !known || !known.has(col.id));
+    if (!missing.length) return [];
+    try { await CoreGrist.ensureColumns('Lignes_OPE', missing); }
+    catch (error) {
+      throw Object.assign(new Error(`les colonnes « ${missing.map(col => col.label).join(' » et « ')} » n'ont pas pu être créées dans la table Lignes_OPE (${error.message}). Rien n'a été écrit.`),
+        { cause: error, gristAccess: { op: 'write', table: 'Lignes_OPE', columns: missing.map(col => col.id), what: 'création des colonnes de libellé et de ligne budgétaire dans Lignes_OPE' } });
+    }
+    return missing.map(col => col.id);
+  }
+
   // « Reversé à » (30/11/2026) : sa colonne de Lignes_OPE (Ref:Structures, colonne affichée Acronyme) est créée par le widget juste avant d'écrire.
   async function ensureReverseColumn(plan) {
     if (!plan.neededReverse) return [];
@@ -3373,6 +3405,7 @@
       await ensureJournal();
       const createdColumns = await ensureSlotColumns(t.plan);
       const amountColumns = await ensureAmountColumns(t.plan);
+      const infoColumns = await ensureInfoColumns(t.plan);
       const reverseColumns = await ensureReverseColumn(t.plan);
       const bailleurColumn = await ensureBailleurColumn(t.plan);
       const textColumns = await ensureTextColumns(t.plan);
@@ -3380,7 +3413,7 @@
       const aliasColumns = await ensureAliasColumns(t.plan);
       const statusChoices = await ensureStatusChoices(t.plan);
       const result = await L.execute(t.plan, io());
-      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.decisionsCreees = t.plan.counts.decisionsCreees || 0; result.decisionsRattachees = t.plan.counts.decisionsRattachees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesParts = shareColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
+      result.colonnesCreees = createdColumns; result.rangMax = t.plan.neededRank; result.colonnesMontants = amountColumns; result.colonnesInfo = infoColumns; result.infoRefusees = t.plan.infoRefusees || []; result.colonneReversement = reverseColumns; result.bailleursInconnus = t.plan.bailleursInconnus || []; result.grandsAjoutes = t.plan.grandsAjoutes || []; result.bailleursManquants = t.plan.bailleursManquants || []; result.seancesCreees = t.plan.counts.seancesCreees || 0; result.instancesCreees = t.plan.counts.instancesCreees || 0; result.decisionsCreees = t.plan.counts.decisionsCreees || 0; result.decisionsRattachees = t.plan.counts.decisionsRattachees || 0; result.colonneBailleur = bailleurColumn.created; result.bailleurConverti = bailleurColumn.converted; result.bailleursPerdus = bailleurColumn.lost; result.colonnesTextes = textColumns; result.colonnesParts = shareColumns; result.colonnesCorrespondances = aliasColumns; result.correspondances = t.plan.counts.correspondances || 0; result.statutsAjoutes = statusChoices.added; result.statutsNonAjoutes = statusChoices.failed;
       if (statusChoices.added.length) state.prepared = state.prepared.concat([`statut${statusChoices.added.length > 1 ? 's' : ''} ajouté${statusChoices.added.length > 1 ? 's' : ''} à la liste de choix du statut du projet : ${statusChoices.added.map(v => '« ' + v + ' »').join(', ')}`]);
       result.projetsRestants = t.todo; result.projetsPlusTard = t.later; // écriture partielle : les projets à régler (et ceux mis de côté) ne sont pas écrits, l'envoi reste à valider
       state.result = { kind: 'written', value: result };

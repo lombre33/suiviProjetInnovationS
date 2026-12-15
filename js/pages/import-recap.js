@@ -13,7 +13,7 @@
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   // Compteur du plan -> tableau qui le détaille.
   const SECTION_OF = {
-    projetsCrees: 'projetsCrees', projetsLies: 'projetsLies', opesCreees: 'opesCreees', opesCompletees: 'opesCompletees', montantsEcrits: 'montants', bailleursEcrits: 'bailleurs', reversesEcrits: 'reverses',
+    projetsCrees: 'projetsCrees', projetsLies: 'projetsLies', opesCreees: 'opesCreees', opesCompletees: 'opesCompletees', montantsEcrits: 'montants', libellesEcrits: 'libelles', bailleursEcrits: 'bailleurs', reversesEcrits: 'reverses',
     rattaches: 'rattaches', typesQualifies: 'types', instancesRattachees: 'instances', seancesCreees: 'seances', decisionsRattachees: 'decisions', decisionsCreees: 'decisionsCreees', textesEcrits: 'textes', opesRetirees: 'retirees', correspondances: 'correspondances', grandsCrees: 'grandsCrees', programmesRenommes: 'renommes'
   };
 
