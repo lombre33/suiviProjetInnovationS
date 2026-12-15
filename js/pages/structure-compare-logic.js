@@ -270,7 +270,9 @@
             if (!gp) note = 'Financeur absent de la table Grands_Programmes : il ne peut pas être noté sur la ligne OPE.';
             else if (!bailleur.gIds.includes(gp.id)) { lineState = 'financeur'; note = `« ${financeur} » n'est pas noté dans le bailleur de la ligne OPE (${gristNames.join(', ') || 'vide'}).`; }
           }
-          return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), years: ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: num(src[`Attribue_${year}`]) }), {}), statuts: text(src.Statuts), state: lineState, note };
+          return { financeur, ligne: text(src.Ligne_budgetaire), att: num(src.Montant_attribue), years: ATT_YEARS.reduce((acc, year) => Object.assign(acc, { [year]: num(src[`Attribue_${year}`]) }), {}), statuts: text(src.Statuts), state: lineState, note,
+            // Le financement de cette ligne dans UB Invest (15/12/2026) : son identifiant, lu tel que le dernier envoi le donne (0 = pas de lien ; js/core/ub-link.js).
+            fundId: global.CoreUbLink ? global.CoreUbLink.idOf(src.ID_financement) : 0 };
         });
         // Le bailleur en trop d'un autre financeur que le filtre n'est pas montré non plus (Idex noté sur une OPE vue sous InnovationS).
         const extraFinanceurs = state === 'ok' && bailleur ? gristNames.filter(name => !exportNames.includes(name) && finKeeps(name)) : [];
