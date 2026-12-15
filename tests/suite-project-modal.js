@@ -1030,7 +1030,7 @@
 
   // Demande d'Antoine du 03/11/2026 : dans la modale projet, si elles existent, un moyen
   // de visualiser/télécharger la notification signée et la convention de reversement
-  // (colonnes Attachments de Projets). Lecture seule, jamais écrites par cette modale.
+  // (colonnes Attachments de Projets). « Enregistrer » ne les écrit jamais ; la petite croix de chaque fichier (15/12/2026) a sa suite : suite-modale-pieces-jointes-croix.js.
   describe('Modale Projet — pièces jointes Notification / Convention (03/11/2026)', function () {
     function flush() { return new Promise(resolve => setTimeout(resolve, 0)); }
     function attachmentsEl(colId) { return modalEl().querySelector(`[data-cp-attachments="${colId}"]`); }
