@@ -67,7 +67,7 @@
 .admin-step { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:5px; width:100%; height:18px; padding:0 6px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); color:var(--text-muted); cursor:pointer; font-size:10px; font-weight:700; }
 .admin-step svg { flex:none; }
 .admin-step:hover { background:var(--surface-sunken); color:var(--text); }
-.admin-step.is-set { border:1px solid var(--accent-soft-border); background:var(--accent-soft); color:var(--accent-hover); }
+.admin-step.is-set { border:1px solid var(--accent-soft-border); background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-step.is-set:hover { background:var(--accent-soft-border); }
 .admin-step:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-step-label { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -75,7 +75,7 @@
 .admin-step-row { display:flex; align-items:center; gap:3px; }
 .admin-step-row .admin-step { width:auto; flex:1 1 auto; min-width:0; }
 .admin-step-mail { all:unset; box-sizing:border-box; flex:none; display:flex; align-items:center; justify-content:center; width:18px; height:18px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); color:var(--text-muted); cursor:pointer; }
-.admin-step-mail:hover { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-hover); }
+.admin-step-mail:hover { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-hover-ink); }
 .admin-step-mail:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-step-mail.is-busy { opacity:.5; cursor:progress; }
 .admin-partner-top { display:flex; align-items:center; justify-content:space-between; gap:6px; }
@@ -86,12 +86,12 @@
 .admin-partner-seg:last-child { padding-right:5px; }
 /* Une seule barre continue : les segments remplis fusionnent en un seul aplat de couleur, un filet très discret ne marque que les limites des segments vides. */
 .admin-partner-seg + .admin-partner-seg { box-shadow:inset 1px 0 0 var(--border); }
-.admin-partner-seg:hover { background:rgba(27,36,48,.07); color:var(--text); }
+.admin-partner-seg:hover { background:var(--tint-1,rgba(27,36,48,.07)); color:var(--text); }
 .admin-partner-seg.is-on { color:#fff; }
 .admin-partner-seg.is-on + .admin-partner-seg.is-on { box-shadow:none; }
 .admin-partner-segs[data-level="1"] .is-on { background:var(--accent-hover); }
-.admin-partner-segs[data-level="2"] .is-on { background:#b45309; }
-.admin-partner-segs[data-level="3"] .is-on { background:#14784f; }
+.admin-partner-segs[data-level="2"] .is-on { background:var(--bg-b45309,#b45309); }
+.admin-partner-segs[data-level="3"] .is-on { background:var(--bg-14784f,#14784f); }
 .admin-partner-seg.is-on:hover { filter:brightness(1.12); color:#fff; }
 .admin-partner-seg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 
@@ -105,7 +105,7 @@
 .mode-rows .admin-comment textarea { min-height:0; height:32px; padding:6px 10px; font-size:12px; resize:none; overflow:hidden; white-space:nowrap; position:relative; transition:height .15s ease; }
 .mode-rows .admin-comment textarea:focus { height:90px; overflow:auto; white-space:pre-wrap; resize:vertical; position:relative; z-index:5; box-shadow:0 10px 22px rgba(20,28,46,.22), 0 0 0 3px var(--accent-soft); }
 
-.admin-advance-btn { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 13px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12px; font-weight:800; cursor:pointer; transition:transform .12s ease, background .12s ease; flex:none; }
+.admin-advance-btn { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 13px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:800; cursor:pointer; transition:transform .12s ease, background .12s ease; flex:none; }
 .admin-advance-btn:hover { background:var(--accent); color:#fff; }
 .admin-advance-btn:active { transform:scale(.96); }
 .admin-done-badge { align-self:flex-start; display:inline-flex; align-items:center; height:26px; padding:0 12px; border-radius:999px; background:var(--success-soft); color:var(--success-text); font-size:11.5px; font-weight:800; flex:none; }
@@ -136,9 +136,9 @@
 
 .admin-link-cell { display:flex; align-items:center; gap:2px; flex:none; }
 .admin-icon-btn { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:var(--radius-sm); color:var(--text-muted); cursor:pointer; }
-.admin-icon-btn:hover { background:var(--surface-sunken); color:var(--accent-hover); }
+.admin-icon-btn:hover { background:var(--surface-sunken); color:var(--accent-hover-ink); }
 .admin-icon-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-a.admin-icon-btn { color:var(--accent-hover); }
+a.admin-icon-btn { color:var(--accent-hover-ink); }
 .admin-link-input { box-sizing:border-box; width:220px; height:30px; padding:0 10px; border:1px solid var(--accent); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12px; box-shadow:0 0 0 3px var(--accent-soft); }
 .admin-link-input:focus { outline:none; }
 
@@ -146,7 +146,7 @@ a.admin-icon-btn { color:var(--accent-hover); }
    dimensions (30 px de haut), aucune ligne en plus. Le nom du PDF s'abrège avec des points de suspension. */
 .admin-file-cell { display:flex; align-items:center; gap:2px; flex:none; max-width:100%; }
 .admin-file { position:relative; display:inline-flex; align-items:center; gap:2px; min-width:0; }
-.admin-file-name { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:96px; height:28px; padding:0 8px; border-radius:var(--radius-sm); background:var(--accent-soft); color:var(--accent-hover); font-size:11px; font-weight:700; cursor:pointer; }
+.admin-file-name { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-width:0; max-width:96px; height:28px; padding:0 8px; border-radius:var(--radius-sm); background:var(--accent-soft); color:var(--accent-hover-ink); font-size:11px; font-weight:700; cursor:pointer; }
 .mode-cards .admin-file-name { max-width:220px; }
 .admin-file-name span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .admin-file-name svg { flex:none; }
@@ -165,9 +165,9 @@ a.admin-icon-btn { color:var(--accent-hover); }
    déjà haute, aucune largeur ni hauteur en plus). */
 .admin-start { display:inline-flex; align-self:flex-start; flex:none; align-items:center; gap:5px; height:22px; padding:0 9px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:default; }
 .admin-start svg { flex:none; }
-.admin-start.is-red { background:var(--danger-soft); border-color:var(--danger-soft-border); color:#a32626; }
-.admin-start.is-orange { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning); }
-.admin-start.is-green { background:var(--success-soft); border-color:var(--success-soft-border); color:#14724a; }
+.admin-start.is-red { background:var(--danger-soft); border-color:var(--danger-soft-border); color:var(--fg-a32626,#a32626); }
+.admin-start.is-orange { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning-ink); }
+.admin-start.is-green { background:var(--success-soft); border-color:var(--success-soft-border); color:var(--fg-14724a,#14724a); }
 
 /* Conventions (03/11/2026) : deuxième ligne « Dernière action » à côté du commentaire,
    responsables du next step (pastilles), icônes de transmission au porteur, popover. */
@@ -194,7 +194,7 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-avatar-add, .admin-avatar-more { padding:0; font:inherit; font-size:10.5px; font-weight:800; cursor:pointer; }
 .admin-avatar-add { border:1px dashed var(--border-strong); background:transparent; color:var(--text-muted); }
 .admin-avatar-more { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
-.admin-avatar-add:hover, .admin-avatar-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover); }
+.admin-avatar-add:hover, .admin-avatar-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-avatar-add:focus-visible, .admin-avatar-more:focus-visible, .admin-tag-x:focus-visible, .admin-file-x:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-tag-x, .admin-file-x { position:absolute; top:-6px; right:-6px; z-index:1; display:flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); font-size:11px; line-height:1; cursor:pointer; box-shadow:0 1px 3px rgba(9,16,35,.18); opacity:0; transition:opacity .12s ease, background .12s ease, color .12s ease; }
 .admin-tag:hover .admin-tag-x, .admin-tag-x:focus-visible, .admin-file:hover .admin-file-x, .admin-file-x:focus-visible { opacity:1; }
@@ -204,7 +204,7 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-transmit .admin-field-label { margin:0 4px 0 0; white-space:nowrap; }
 .admin-transmit-btn { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 7px; border-radius:var(--radius-sm); color:var(--text-faint, #98a2b3); cursor:pointer; }
 .admin-transmit-btn:hover { background:var(--surface-sunken); color:var(--text-muted); }
-.admin-transmit-btn.is-set { background:var(--accent-soft); color:var(--accent-hover); }
+.admin-transmit-btn.is-set { background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-transmit-btn.is-set:hover { background:var(--accent-soft-border, #c7dbfd); }
 .admin-transmit-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-transmit-date { font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -216,11 +216,11 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-pop-date-input:focus, .admin-pop-search:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .admin-pop-actions { display:flex; gap:6px; }
 .admin-pop-btn { height:28px; padding:0 11px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
-.admin-pop-btn:hover { border-color:var(--accent); color:var(--accent-hover); background:var(--accent-soft); }
+.admin-pop-btn:hover { border-color:var(--accent); color:var(--accent-hover-ink); background:var(--accent-soft); }
 .admin-pop-btn.is-primary { border-color:var(--accent); background:var(--accent); color:#fff; }
 .admin-pop-btn.is-primary:hover:not(:disabled) { background:var(--accent-hover); color:#fff; }
 .admin-pop-btn:disabled { opacity:.5; cursor:default; }
-.admin-pop-link { all:unset; cursor:pointer; font-size:12px; font-weight:700; color:var(--accent-hover); text-decoration:underline; text-underline-offset:2px; }
+.admin-pop-link { all:unset; cursor:pointer; font-size:12px; font-weight:700; color:var(--accent-hover-ink); text-decoration:underline; text-underline-offset:2px; }
 .admin-pop-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .admin-pop-visa { display:flex; flex-direction:column; gap:8px; width:280px; max-width:100%; }
 .admin-pop-visa .admin-field-label { margin:0; }
@@ -228,23 +228,23 @@ a.admin-icon-btn { color:var(--accent-hover); }
 .admin-pop-select { box-sizing:border-box; width:100%; height:32px; padding:0 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:13px; font-weight:500; }
 .admin-pop-select:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 .admin-pop-inline { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-muted); }
-.admin-pop-notice { margin:0; padding:6px 8px; border:1px solid var(--danger-soft-border); border-radius:var(--radius-sm); background:var(--danger-soft); color:var(--danger); font-size:12px; line-height:1.4; list-style:none; }
+.admin-pop-notice { margin:0; padding:6px 8px; border:1px solid var(--danger-soft-border); border-radius:var(--radius-sm); background:var(--danger-soft); color:var(--danger-ink); font-size:12px; line-height:1.4; list-style:none; }
 .admin-pop-notice li + li { margin-top:3px; }
 .admin-pop-notice ul { margin:0; padding:0; list-style:none; }
 .admin-pop-notice .admin-pop-btn { margin-top:6px; }
-.admin-pop-btn.is-danger:hover { border-color:var(--danger); color:var(--danger); background:var(--danger-soft); }
+.admin-pop-btn.is-danger:hover { border-color:var(--danger); color:var(--danger-ink); background:var(--danger-soft); }
 .admin-pop-people { display:flex; flex-direction:column; gap:8px; width:288px; max-width:100%; }
 .admin-pop-list { display:flex; flex-direction:column; max-height:244px; overflow:auto; }
 .admin-pop-item { display:flex; align-items:center; gap:9px; width:100%; padding:6px 8px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text); text-align:left; font:inherit; font-size:13px; cursor:pointer; }
 .admin-pop-item:hover, .admin-pop-item.is-active, .admin-pop-item:focus-visible { outline:none; background:var(--surface-sunken); }
-.admin-pop-item.is-selected { background:var(--accent-soft); color:var(--accent-hover); }
+.admin-pop-item.is-selected { background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-pop-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; }
 .admin-pop-name small { display:block; overflow:hidden; text-overflow:ellipsis; font-size:11px; font-weight:500; color:var(--text-muted); }
 .admin-pop-check { flex:none; width:16px; font-weight:800; opacity:0; }
 .admin-pop-item.is-selected .admin-pop-check { opacity:1; }
 .admin-pop-empty { margin:6px 8px; font-size:12px; color:var(--text-muted); }
 /* « + Créer une personne » (composant commun, js/components/person-create.js) : dernière entrée de la liste, collée en bas quand elle défile. */
-.admin-pop-item.pc-create { position:sticky; bottom:0; flex:none; margin-top:2px; border-top:1px solid var(--border); border-radius:0 0 var(--radius-sm) var(--radius-sm); background:var(--surface); color:var(--accent-hover); font-weight:700; }
+.admin-pop-item.pc-create { position:sticky; bottom:0; flex:none; margin-top:2px; border-top:1px solid var(--border); border-radius:0 0 var(--radius-sm) var(--radius-sm); background:var(--surface); color:var(--accent-hover-ink); font-weight:700; }
 .admin-pop-item.pc-create:hover, .admin-pop-item.pc-create.is-active, .admin-pop-item.pc-create:focus-visible { background:var(--surface-sunken); }
 
 
@@ -290,17 +290,17 @@ a.admin-icon-btn { color:var(--accent-hover); }
 #admin-col-conv .mode-rows .admin-file-cell .admin-file-name { max-width:none; flex:1 1 auto; min-width:0; }
 #admin-col-conv .mode-rows .admin-file-cell .admin-icon-btn, #admin-col-conv .mode-rows .admin-link-cell .admin-icon-btn { flex:none; width:28px; }
 .admin-more { all:unset; box-sizing:border-box; flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:24px; padding:0 6px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; cursor:pointer; }
-.admin-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover); }
+.admin-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-more:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-pop-files { display:flex; flex-direction:column; gap:2px; width:300px; max-width:100%; }
 .admin-pop-file { display:flex; align-items:center; gap:2px; }
-.admin-pop-file-name { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 8px; border-radius:var(--radius-sm); color:var(--accent-hover); font-size:12px; font-weight:700; cursor:pointer; }
+.admin-pop-file-name { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 8px; border-radius:var(--radius-sm); color:var(--accent-hover-ink); font-size:12px; font-weight:700; cursor:pointer; }
 .admin-pop-file-name:hover { background:var(--accent-soft); }
 .admin-pop-file-name:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-pop-file-name svg { flex:none; }
 .admin-pop-file-name span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .admin-pop-file-x { font-size:16px; line-height:1; }
-.admin-pop-file-x:hover { background:var(--danger-soft); color:var(--danger); }
+.admin-pop-file-x:hover { background:var(--danger-soft); color:var(--danger-ink); }
 
 /* Cellule « Signée » dans la colonne des pièces (2e ligne) : badge + deux icônes de transmission, sans libellé. */
 #admin-col-conv .mode-rows .admin-transmit { gap:0; }

@@ -6,7 +6,7 @@
 .copy-chip[hidden] { display:none; }
 .copy-chip.is-on { opacity:1; }
 .copy-chip svg { flex:none; display:block; }
-.copy-chip:hover { color:var(--accent, #2f6fed); border-color:var(--accent, #2f6fed); }
+.copy-chip:hover { color:var(--accent-ink, #2f6fed); border-color:var(--accent, #2f6fed); }
 .copy-chip.has-label { padding:0 7px 0 5px; background:var(--surface-sunken, #eef1f6); color:var(--text, #1b2430); }
 .copy-chip.is-failed { color:var(--text, #1b2430); }
 @media print { .copy-chip { display:none; } }

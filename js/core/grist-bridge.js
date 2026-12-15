@@ -123,6 +123,18 @@
   const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const isPlainObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 
+  // Thème de Grist (15/12/2026, Antoine : « le widget ne semble pas adapté au mode sombre, à corriger partout ») : Grist envoie à CE widget un message {theme, fromReady} (grist-plugin-api.js l'applique à
+  // <html> : data-grist-appearance="dark" + color-scheme). Le widget imbriqué (Grist-BI, publipostage+) parle à CE widget, pas à Grist : sans relais il resterait clair dans un cadre sombre.
+  // La capture est installée dès le chargement du script (le thème arrive à grist.ready(), avant qu'un pont n'existe) et garde le dernier thème reçu.
+  let gristTheme = null;
+  const themeListeners = new Set();
+  global.addEventListener('message', event => {
+    const msg = event.data;
+    if (event.source !== global.parent || !isPlainObject(msg) || msg.mtype !== MSG_CUSTOM || !isPlainObject(msg.data) || !isPlainObject(msg.data.theme)) return;
+    gristTheme = msg.data.theme;
+    themeListeners.forEach(listener => { try { listener(gristTheme); } catch (err) { /* un relais défaillant ne casse pas les autres */ } });
+  }, true);
+
   function codedError(code, message) {
     const err = new Error(message);
     err.code = code;
@@ -482,6 +494,8 @@
       log('ready', 'Widget imbriqué prêt (grist.ready)');
       await readOptions();
       if (state.detached) return;
+      // Comme Grist à la réception du « prêt » : le thème d'abord (le widget imbriqué se peint avant ses données).
+      if (gristTheme) postCustom({ theme: gristTheme, fromReady: true });
       // Même ordre que Grist à la réception du "prêt" : table/curseur, puis options (mesuré par publipostage+ : ligne, puis options).
       if (state.tableId) postCustom(recordMessage(true, true));
       postCustom(optionsMessage(true));
@@ -509,6 +523,8 @@
       // MSG_CUSTOM (ex. "themeInitialized") et réponses : sans objet, aucun appel n'est émis par le pont.
     }
     global.addEventListener('message', onWindowMessage, true);
+    const relayTheme = theme => { if (state.ready) postCustom({ theme, fromReady: false }); };
+    themeListeners.add(relayTheme);
     setStatus('waiting');
 
     const bridge = {
@@ -537,6 +553,7 @@
         if (state.detached) return;
         state.detached = true;
         global.removeEventListener('message', onWindowMessage, true);
+        themeListeners.delete(relayTheme);
         clearTimeout(optionsPushTimer);
         clearTimeout(refreshTimer);
         if (iframe.__gristBridge === bridge) delete iframe.__gristBridge;
@@ -546,5 +563,5 @@
     return bridge;
   }
 
-  global.GristBridge = { attach, isEditing, _touch: touchFrame, ALLOWED_METHODS, encoding: { isHiddenCol, typeInfoFromColType, reencodeAsAny, reencodeAsTyped } };
+  global.GristBridge = { attach, isEditing, currentTheme: () => gristTheme, _touch: touchFrame, ALLOWED_METHODS, encoding: { isHiddenCol, typeInfoFromColType, reencodeAsAny, reencodeAsTyped } };
 })(window);

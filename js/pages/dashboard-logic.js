@@ -53,16 +53,18 @@
   const MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel'];
   // Valeurs de Projets.Statut_operationnel_projet (Choice) : sert quand le schéma n'a pas pu être lu.
   const STATUS_FALLBACK = ['en cours', 'Brouillon', 'En retard', 'cloturé avec Reliquat à traiter', 'Cloturé et reliquat traités', 'En attente des dispo des fonds', 'Suposé cloturé sans information sur ...'];
+  // Couleurs des pastilles de statut : des jetons de css/theme.css (clair d'origine, version sombre quand Grist est en thème sombre), jamais un code en dur : la pastille doit se lire dans les deux thèmes.
+  const statusTokens = (key, bg, fg, dot) => ({ bg: `var(--st-${key}-bg,${bg})`, fg: `var(--st-${key}-ink,${fg})`, dot: `var(--st-${key}-dot,${dot})` });
   const STATUS_COLORS = {
-    'en cours': { bg: '#e8f0fe', fg: '#1d4fb8', dot: '#2f6fed' },
-    'Brouillon': { bg: '#eef1f6', fg: '#475467', dot: '#98a2b3' },
-    'En retard': { bg: '#fbe9e9', fg: '#b42323', dot: '#d84343' },
-    'cloturé avec Reliquat à traiter': { bg: '#fef3c7', fg: '#7c4a03', dot: '#d97706' },
-    'Cloturé et reliquat traités': { bg: '#e5f6ee', fg: '#146c47', dot: '#1a8f5e' },
-    'En attente des dispo des fonds': { bg: '#eceff7', fg: '#444f78', dot: '#7a86b6' },
-    'Suposé cloturé sans information sur ...': { bg: '#f3f0fa', fg: '#5b4b8a', dot: '#8b7bc0' }
+    'en cours': statusTokens('en-cours', '#e8f0fe', '#1d4fb8', '#2f6fed'),
+    'Brouillon': statusTokens('brouillon', '#eef1f6', '#475467', '#98a2b3'),
+    'En retard': statusTokens('en-retard', '#fbe9e9', '#b42323', '#d84343'),
+    'cloturé avec Reliquat à traiter': statusTokens('reliquat-a-traiter', '#fef3c7', '#7c4a03', '#d97706'),
+    'Cloturé et reliquat traités': statusTokens('reliquat-traites', '#e5f6ee', '#146c47', '#1a8f5e'),
+    'En attente des dispo des fonds': statusTokens('attente-fonds', '#eceff7', '#444f78', '#7a86b6'),
+    'Suposé cloturé sans information sur ...': statusTokens('suppose-clos', '#f3f0fa', '#5b4b8a', '#8b7bc0')
   };
-  const STATUS_NEUTRAL = { bg: '#eef1f6', fg: '#475467', dot: '#98a2b3' };
+  const STATUS_NEUTRAL = statusTokens('brouillon', '#eef1f6', '#475467', '#98a2b3');
 
   // --- Petits outils -----------------------------------------------------------------------------
   const text = value => (value == null ? '' : String(value).trim());

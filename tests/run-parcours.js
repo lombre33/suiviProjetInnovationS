@@ -13,9 +13,11 @@
  *      widget et par Échap quand le focus est retombé sur la page (kind « menu-ouvert », profil « realiste ») ;
  *   3 ter. copier en un geste (règle d'Antoine, 10/12) : des N° OPE, montants et acronymes affichés, survolés à la souris, font apparaître la puce « copier » (dans l'écran, sans cacher le voisin),
  *      un clic dessus copie la valeur exacte, elle se retire quand le pointeur s'éloigne (kind « copie », profil « realiste ») ;
+ *   3 quater. thème (15/12/2026, Antoine : « le widget ne semble pas adapté au mode sombre, à corriger partout ») : `--theme=sombre` pose, comme l'API de Grist, `color-scheme: dark` en ligne sur <html> et
+ *      data-grist-appearance="dark" ; la règle « contraste » d'audit-dom.js (aucun texte ne se fond dans son fond) tourne dans les DEUX thèmes, sur chaque écran et après chaque clic ;
  *   4. recommence avec les profils « realiste », « hostile » (valeurs piégées) et « vide » (document sans aucune ligne).
  *
- * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--clicks=40] [--width=1100] [--cpu=6] [--verbose]
+ * Usage : node tests/run-parcours.js [--profile=realiste,hostile,vide] [--page=<texte>] [--theme=clair|sombre] [--clicks=40] [--width=1100] [--cpu=6] [--verbose]
  * Code de sortie 1 s'il reste un problème. Playwright est résolu comme dans tests/run-headless.js. Polices : comme la CI, lancer avec
  * FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf pour reproduire ses largeurs.
  */
@@ -33,6 +35,9 @@ const WIDTH = Number(arg('width', 1100));
 const CLICKS = Number(arg('clicks', 40));
 const PROFILES = arg('profile', 'realiste,hostile,vide,sans-notifications').split(',');
 const ONLY = arg('page', '');
+const THEME = arg('theme', 'clair');   // --theme=sombre : le thème sombre de Grist, posé comme le fait grist-plugin-api.js
+// Ce que fait l'API de Grist quand l'utilisateur a le thème sombre (ou « suivre le système » en système sombre) : color-scheme en ligne + data-grist-appearance sur <html>.
+const DARK_INIT = `(() => { const apply = () => { const root = document.documentElement; if (!root) return false; root.style.setProperty('color-scheme', 'dark'); root.setAttribute('data-grist-appearance', 'dark'); root.setAttribute('data-grist-theme', 'GristDark'); return true; }; if (!apply()) { const mo = new MutationObserver(() => { if (apply()) mo.disconnect(); }); mo.observe(document, { childList: true }); } })();`;
 const CPU = Number(arg('cpu', 1));   // --cpu=6 : processeur 6 fois plus lent (reproduit une machine chargée : les lectures asynchrones finissent PENDANT les mesures)
 const VERBOSE = process.argv.includes('--verbose');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -90,6 +95,7 @@ async function main() {
     await context.route(/^https?:\/\/(?!127\.0\.0\.1)/, route => route.abort());   // aucun accès au réseau : une page qui sortirait du widget échoue tout de suite
     await context.route('https://docs.getgrist.com/grist-plugin-api.js', route => route.fulfill({ contentType: 'application/javascript', body: `window.__FIXTURES__ = ${JSON.stringify(fixtures)};\n${mock}` }));
     await context.addInitScript(auditSource);
+    if (THEME === 'sombre') await context.addInitScript(DARK_INIT);
     const page = await context.newPage();
     page.setDefaultTimeout(4000);
     if (CPU > 1) await (await context.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: CPU });

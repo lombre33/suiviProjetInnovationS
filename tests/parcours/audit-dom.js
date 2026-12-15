@@ -22,6 +22,9 @@
  *                « Garder Grist : … » ou « Prendre UB Invest : … » (dictionnaire js/core/labels.js, règle d'Antoine du 08/12 : « garder grist : [acronyme], c'est encore le même retour, ce n'est pas clair ») ;
  *   liste-projets : jamais une liste de projets (de références cliquables) en texte à la suite dans un même bloc : au plus 2 boutons séparés par une virgule, au-delà « N projets » puis une ligne par projet
  *                (règle d'Antoine, 07/12 puis 08/12 : « le pâté » de la ligne « Sans N° OPE » du rapprochement avec UB Invest) ;
+ *   contraste  : AUCUN texte ne se fond dans son fond (15/12/2026, Antoine : « le texte en blanc sur blanc, c'est le mode sombre, à corriger partout »), dans le thème clair ET dans le thème sombre de Grist
+ *                (tests/run-parcours.js --theme=sombre pose data-grist-appearance="dark" + color-scheme: dark comme l'API de Grist) : rapport de contraste de la couleur du texte sur le fond réellement vu
+ *                (fonds des ancêtres empilés, opacités comprises) d'au moins 3:1 ; ni un champ désactivé, ni un texte indicatif (placeholder), ni un texte sur image ou dégradé ne sont mesurés ;
  *   couleur    : pas de vert ni de rouge vif en texte hors liste (code couleur orange / bleu / gris, plus le vert « validé ») ; la liste est donnée par l'appelant (`allowedColors`, `allowedSelector` pour les éléments exemptés : le vert « validé », voir docs/ui-guidelines.md §5).
  */
 (function () {
@@ -64,6 +67,64 @@
     }
     return null;
   }
+
+  // ---------- contraste du texte (clair ET sombre) ----------
+  const parseColor = css => {
+    const m = /rgba?\(([^)]+)\)/.exec(css || '');
+    if (!m) return null;
+    const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+    return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1];
+  };
+  const over = (top, under) => {
+    const a = top[3] + under[3] * (1 - top[3]);
+    if (!a) return [0, 0, 0, 0];
+    return [0, 1, 2].map(i => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a).concat(a);
+  };
+  const luminance = ([r, g, b]) => { const [R, G, B] = [r, g, b].map(v => v / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
+  const contrastRatio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  // Fond réellement vu derrière le texte de `el` ET couleur du texte à l'écran : on empile, de la racine vers l'élément, le fond de chaque ancêtre (sa transparence multipliée par l'opacité
+  // cumulée de lui-même et de ses ancêtres : une fenêtre qui apparaît en fondu s'éclaircit avec son fond), au-dessus de la toile du navigateur (blanche, ou sombre sous `color-scheme: dark`).
+  // `null` = indéterminable (image ou dégradé de fond : le contraste n'y est pas mesurable honnêtement).
+  function paintedColors(el) {
+    const chain = [];
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) chain.unshift(node);
+    const dark = /dark/.test(getComputedStyle(document.documentElement).colorScheme || '');
+    let canvas = dark ? [18, 18, 18, 1] : [255, 255, 255, 1];
+    let cumulative = 1;
+    for (const node of chain) {
+      const cs = getComputedStyle(node);
+      cumulative *= Number(cs.opacity);
+      if (cs.pointerEvents === 'none' && Number(cs.opacity) < 1) return null;   // composant inactif volontairement estompé (étape hors parcours) : exempté, comme le veut WCAG
+      if (cumulative < 0.05) return null;   // invisible (révélé au survol…) : rien à lire
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      const c = parseColor(cs.backgroundColor);
+      if (c && c[3] > 0) canvas = over([c[0], c[1], c[2], c[3] * cumulative], canvas);
+    }
+    const fg = parseColor(getComputedStyle(el).color);
+    if (!fg) return null;
+    return { back: canvas, fore: over([fg[0], fg[1], fg[2], fg[3] * cumulative], canvas) };
+  }
+  window.__contrastProblems = function (minRatio) {
+    // Une transition en cours (fondu d'une fenêtre, survol) fausse la mesure : on la mène à son terme avant de mesurer.
+    try { document.getAnimations().forEach(animation => { try { animation.finish(); } catch (err) { /* animation infinie */ } }); } catch (err) { /* navigateur sans getAnimations */ }
+    const found = [];
+    const min = minRatio || 3;
+    const all = document.body.querySelectorAll('*');
+    for (const el of all) {
+      if (SKIP_TAGS.has(el.tagName) || el.tagName === 'svg' || el.closest('svg') || el.tagName === 'IFRAME' || el.tagName === 'CANVAS') continue;
+      const isField = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+      const own = isField ? (el.tagName === 'SELECT' ? ((el.selectedOptions && el.selectedOptions[0] && el.selectedOptions[0].text) || '') : (el.value || '')) : Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join('');
+      if (own.length < 1 || (isField && /^(checkbox|radio|hidden|file|range|color)$/.test(el.type))) continue;
+      if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true' || el.closest('[hidden], .hidden, .visually-hidden, .sr-only, [inert]')) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      const painted = paintedColors(el);
+      if (!painted) continue;
+      const ratio = contrastRatio(painted.fore, painted.back);
+      if (ratio < min) found.push({ el, ratio, text: own.slice(0, 40), color: getComputedStyle(el).color, back: `rgb(${painted.back.slice(0, 3).map(Math.round).join(',')})` });
+    }
+    return found;
+  };
 
   window.__auditDom = function (options) {
     const opts = Object.assign({ allowedColors: null, allowedSelector: null, allowedAlerts: null }, options || {});
@@ -204,6 +265,10 @@
         const green = strong && hue >= 80 && hue <= 170, red = strong && (hue < 14 || hue > 340);
         if ((green || red) && !opts.allowedColors.includes(color)) add('couleur', colorEl.get(color), `texte ${green ? 'vert' : 'rouge'} ${color}`);
       });
+    }
+    // --- contraste du texte, thème clair comme thème sombre ---
+    if (opts.contrast !== false) {
+      window.__contrastProblems(opts.minContrast || 3).forEach(hit => add('contraste', hit.el, `texte ${hit.color} sur fond ${hit.back} = ${hit.ratio.toFixed(2)}:1 (« ${hit.text} »)`));
     }
     return problems;
   };

@@ -8,10 +8,10 @@
 .pdfv-zoom { display:inline-flex; align-items:center; gap:2px; flex:none; }
 .pdfv-zoom-label { min-width:46px; text-align:center; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; color:var(--text-muted,#667085); }
 .pdfv-btn { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; gap:6px; min-width:30px; height:30px; padding:0 8px; border-radius:var(--radius-sm,7px); color:var(--text-muted,#667085); font-size:16px; font-weight:700; line-height:1; cursor:pointer; }
-.pdfv-btn:hover:not(:disabled) { background:var(--surface-sunken,#eef1f6); color:var(--accent-hover,#2558c4); }
+.pdfv-btn:hover:not(:disabled) { background:var(--surface-sunken,#eef1f6); color:var(--accent-hover-ink,#2558c4); }
 .pdfv-btn:disabled { opacity:.35; cursor:default; }
 .pdfv-btn:focus-visible { outline:2px solid var(--accent,#2f6fed); outline-offset:1px; }
-.pdfv-download { font-size:12px; color:var(--accent-hover,#2558c4); background:var(--accent-soft,#e8f0fe); }
+.pdfv-download { font-size:12px; color:var(--accent-hover-ink,#2558c4); background:var(--accent-soft,#e8f0fe); }
 .pdfv-download:hover:not(:disabled) { background:var(--accent-soft-border,#c7dbfd); }
 .pdfv-body { flex:1 1 auto; min-height:0; overflow:auto; background:var(--surface-sunken,#eef1f6); outline:none; }
 .pdfv-pages { box-sizing:border-box; display:flex; flex-direction:column; gap:12px; padding:16px; width:max-content; min-width:100%; }

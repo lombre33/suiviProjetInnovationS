@@ -5,21 +5,33 @@
 :root {
   --bg:#f4f6fa; --surface:#fff; --surface-sunken:#eef1f6;
   --border:#dde2ea; --border-strong:#c3cad6;
-  --text:#1b2430; --text-muted:#626c7f; --text-faint:#98a2b3; /* --text-muted : ≥ 4,5:1 sur le fond du bandeau (#eef1f6), seuil WCAG AA du texte courant */
-  --accent:#2f6fed; --accent-hover:#2558c4; --accent-soft:#e8f0fe; --accent-soft-border:#c7dbfd;
-  --success:#1a8f5e; --success-text:#157a50; --success-soft:#e5f6ee; --success-soft-border:#bfe6d3;
-  --warning:#b45309; --warning-soft:#fff4e5; --warning-soft-border:#fbd9ab;
-  --danger:#d84343; --danger-soft:#fbe9e9; --danger-soft-border:#f6c4c4;
+  --text:#1b2430; --inverse-fg:#fff; --text-muted:#626c7f; --text-faint:#747e91; /* --text-muted : ≥ 4,5:1 sur le fond du bandeau (#eef1f6), seuil WCAG AA du texte courant */
+  --accent:#2f6fed; --accent-ink:#2f6fed; --accent-hover:#2558c4; --accent-hover-ink:#2558c4; --accent-soft:#e8f0fe; --accent-soft-border:#c7dbfd;
+  --success:#1a8f5e; --success-ink:#1a8f5e; --success-text:#157a50; --success-soft:#e5f6ee; --success-soft-border:#bfe6d3;
+  --warning:#b45309; --warning-ink:#b45309; --warning-soft:#fff4e5; --warning-soft-border:#fbd9ab;
+  --danger:#d84343; --danger-ink:#d84343; --danger-soft:#fbe9e9; --danger-soft-border:#f6c4c4;
   --radius-sm:7px; --radius-md:11px; --radius-lg:16px;
   --shadow-card:0 1px 2px rgba(20,28,46,.05);
   --shadow-float:0 14px 32px -8px rgba(9,16,35,.35),0 2px 8px rgba(9,16,35,.12);
+  color-scheme:light;
 }
-/* Le widget n'a qu'UN thème, le clair : tous ses fonds sont dessinés en clair (--surface, --bg…). Or l'API de widget de Grist (grist-plugin-api.js) pose
-   `color-scheme: dark` EN LIGNE sur <html> quand l'utilisateur a le thème sombre de Grist (ou « suivre le système » sur un système sombre) : tout champ qui ne dit pas
-   lui-même sa couleur de texte prend alors le blanc du navigateur sur son fond blanc du widget (15/12/2026 : chiffres blancs sur blanc dans les cases du budget, vu chez une
-   collègue). Un `!important` de feuille de style l'emporte sur un style en ligne sans `!important` : le thème clair reste celui du widget quoi que Grist envoie.
-   Garde-fou : tests/suite-modale-contraste-champs.js (thème sombre de Grist posé comme l'API le pose, contraste de tous les champs de la modale projet). */
-html { color-scheme:only light !important; }
+/* THÈME SOMBRE (15/12/2026, Antoine : « un vrai thème sombre » qui suit celui de Grist). L'API de widget de Grist (grist-plugin-api.js) pose data-grist-appearance="dark" et color-scheme: dark
+   (en ligne) sur <html> quand l'utilisateur a le thème sombre de Grist, ou « suivre le système » sur un système sombre ; hors Grist, ou en clair, rien n'est posé et le thème reste clair.
+   Une couleur n'est jamais écrite en dur dans une feuille de style : elle passe par un jeton d'ici ou par un alias de css/theme.css (clair + sombre) ; un TEXTE coloré (bleu, vert, orange, rouge)
+   prend le jeton « -ink » (--accent-ink, --success-ink…), un FOND ou un liseré le jeton plein (--accent…) : le clair a la même valeur, le sombre un texte éclairci et un fond qui reste assez soutenu
+   pour un texte blanc dessus. Contrastes vérifiés par tests/suite-theme-sombre.js (jeux de jetons) et par le parcours --theme=sombre (écrans réels). */
+html[data-grist-appearance="dark"] {
+  --bg:#0f141b; --surface:#171d27; --surface-sunken:#1f2733;
+  --border:#2c3646; --border-strong:#44516a;
+  --text:#e8ecf3; --inverse-fg:#0f141b; --text-muted:#a8b2c2; --text-faint:#8390a5;
+  --accent:#2f6fed; --accent-ink:#8db4ff; --accent-hover:#2558c4; --accent-hover-ink:#a8c6ff; --accent-soft:#19263f; --accent-soft-border:#2b4272;
+  --success:#1a8f5e; --success-ink:#5fd6a4; --success-text:#6ddcaa; --success-soft:#12281f; --success-soft-border:#1f4a37;
+  --warning:#b45309; --warning-ink:#f2a65a; --warning-soft:#2e2112; --warning-soft-border:#5a3d17;
+  --danger:#d84343; --danger-ink:#ff8a8a; --danger-soft:#341a1d; --danger-soft-border:#6a2b30;
+  --shadow-card:0 1px 2px rgba(0,0,0,.4);
+  --shadow-float:0 14px 32px -8px rgba(0,0,0,.7),0 2px 8px rgba(0,0,0,.45);
+  color-scheme:dark;
+}
 * { box-sizing:border-box; }
 html,body { width:100%; height:100%; overflow-x:hidden; }
 body { margin:0; font-family:'Manrope',system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--text); background:var(--bg); }
@@ -50,7 +62,7 @@ button,input,select,textarea { font:inherit; }
 .brand-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9px; background:var(--accent); color:#fff; font-size:13px; font-weight:800; flex:none; }
 .hist { display:flex; gap:2px; flex:none; margin:0 -12px 0 auto; padding:3px; border-radius:999px; background:var(--surface-sunken); } /* flèches précédent / suivant (js/core/nav-history.js) : collées à la barre, aucune ligne de plus */
 .hist-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; border-radius:999px; background:transparent; color:var(--text-muted); cursor:pointer; }
-.hist-btn:hover:not(:disabled) { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
+.hist-btn:hover:not(:disabled) { color:var(--accent-ink); background:var(--surface); box-shadow:var(--shadow-card); }
 .hist-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .hist-btn:disabled { opacity:.4; cursor:default; }
 .hist #btn-undo, .hist #btn-redo { width:26px; height:26px; } /* ↶ ↷ : plus étroits que ‹ › pour que l'en-tête garde ses lignes (titre sur 1 ligne à 1280 px, comme avant) */
@@ -58,14 +70,14 @@ button,input,select,textarea { font:inherit; }
 .nav { display:flex; gap:2px; flex:none; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .nav-btn { background:transparent; border:none; color:var(--text-muted); padding:var(--nav-py,8px) var(--nav-px,12px); border-radius:999px; cursor:pointer; font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; }
 .nav-btn:hover { color:var(--text); }
-.nav-btn.active { color:var(--accent); background:var(--surface); box-shadow:var(--shadow-card); }
+.nav-btn.active { color:var(--accent-ink); background:var(--surface); box-shadow:var(--shadow-card); }
 /* Sous-header du Dashboard (js/core/subnav.js, 07/12/2026) : une bande sous l'en-tête, seulement sur Dashboard, Import UB Invest et Contrôle de gestion. Le logo, l'onglet « Dashboard » et son reste ne bougent pas. */
 .subnav { display:flex; flex-wrap:wrap; row-gap:4px; align-items:center; margin:0 -24px 12px; padding:4px 24px; background:var(--surface); border-bottom:1px solid var(--border); }
 .subnav[hidden] { display:none; }
 .subnav-tabs { display:flex; gap:2px; height:28px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
 .subnav-btn { appearance:none; border:0; background:transparent; height:24px; padding:0 9px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .subnav-btn:hover { color:var(--text); }
-.subnav-btn.is-active { background:var(--surface); color:var(--accent); box-shadow:var(--shadow-card); }
+.subnav-btn.is-active { background:var(--surface); color:var(--accent-ink); box-shadow:var(--shadow-card); }
 .subnav-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 /* Financeur (08/12/2026, Antoine : « UN filtre par financeur, dans le sous-header, sur toutes les vues Finance ») : InnovationS / Idex / Les deux, le même choix que DashboardPage.bailleurMode(), à droite de la bande (aucune ligne de plus). */
 .subnav-fin { display:flex; align-items:center; gap:2px; height:28px; margin-left:auto; padding:2px; border-radius:999px; background:var(--surface-sunken); flex:none; }
@@ -81,10 +93,10 @@ button,input,select,textarea { font:inherit; }
 .db-neg-slot { display:inline-flex; align-items:center; flex:none; }
 .db-neg { appearance:none; display:inline-flex; align-items:center; height:36px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
 .db-neg:hover { background:var(--surface-sunken); color:var(--text); }
-.db-neg.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
+.db-neg.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-ink); }
 .neg-chip { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
 .neg-chip:hover { background:var(--surface-sunken); color:var(--text); }
-.neg-chip.is-set { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
+.neg-chip.is-set { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-ink); }
 .neg-chip:focus-visible, .db-neg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /* l'en-tête et la bande ne font qu'un bloc blanc */
 /* Paliers de l'en-tête (voir plus haut). Le texte masqué reste lu par les lecteurs d'écran : il est rogné (clip), pas retiré ; le nom du widget reste au survol (title du <h1>).
@@ -122,14 +134,14 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 
 /* Erreurs */
 .error-container.hidden { display:none; }
-.error-message { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border:1px solid var(--danger-soft-border); border-radius:var(--radius-sm); background:var(--danger-soft); color:var(--danger); font-size:13.5px; font-weight:600; }
-.error-close { border:0; background:transparent; color:var(--danger); font-size:20px; line-height:1; cursor:pointer; }
+.error-message { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; border:1px solid var(--danger-soft-border); border-radius:var(--radius-sm); background:var(--danger-soft); color:var(--danger-ink); font-size:13.5px; font-weight:600; }
+.error-close { border:0; background:transparent; color:var(--danger-ink); font-size:20px; line-height:1; cursor:pointer; }
 
 /* Toast */
 /* Indicateur de chargement : ne prend aucune place (fixe, en bas à gauche) et n'apparaît qu'après 0,4 s — un démarrage rapide ne le montre jamais.
    Retiré par js/app.js dès que les données sont affichées (ou en cas d'échec). */
-.app-loading { position:fixed; left:20px; bottom:20px; z-index:300; padding:8px 14px; border-radius:999px; background:var(--text); color:#fff; font-size:12.5px; font-weight:700; box-shadow:0 6px 16px rgba(20,28,46,.25); pointer-events:none; animation:fadeIn .15s ease-out .4s both; }
-.toast { position:fixed; right:20px; bottom:20px; z-index:300; padding:12px 16px; border-radius:var(--radius-sm); background:var(--text); color:#fff; font-size:13.5px; font-weight:600; box-shadow:var(--shadow-float); }
+.app-loading { position:fixed; left:20px; bottom:20px; z-index:300; padding:8px 14px; border-radius:999px; background:var(--text); color:var(--inverse-fg,#fff); font-size:12.5px; font-weight:700; box-shadow:0 6px 16px rgba(20,28,46,.25); pointer-events:none; animation:fadeIn .15s ease-out .4s both; }
+.toast { position:fixed; right:20px; bottom:20px; z-index:300; padding:12px 16px; border-radius:var(--radius-sm); background:var(--text); color:var(--inverse-fg,#fff); font-size:13.5px; font-weight:600; box-shadow:var(--shadow-float); }
 /* Panneau « Diagnostic de chargement » (js/core/perf-trace.js) : Alt+Maj+D ou double-clic sur la pastille « S ». */
 .perf-panel { position:fixed; right:16px; bottom:16px; z-index:2500; width:min(720px, calc(100vw - 32px)); max-height:min(80vh, 640px); display:flex; flex-direction:column; gap:8px; padding:12px; background:var(--surface); border:1px solid var(--border-strong); border-radius:var(--radius-md); box-shadow:0 14px 32px -8px rgba(9,16,35,.35); }
 .perf-panel-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
@@ -156,7 +168,7 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 .combo-list button.is-selected.is-active { background:var(--accent-hover); }
 .combo-list button.is-pinned { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .combo-list .combo-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.combo-list .combo-tag { flex:none; padding:1px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:11px; font-weight:700; white-space:nowrap; }
+.combo-list .combo-tag { flex:none; padding:1px 8px; border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:11px; font-weight:700; white-space:nowrap; }
 .combo-list button.is-selected .combo-tag { background:rgba(255,255,255,.22); color:#fff; }
 .combo-list .combo-sep { display:block; height:1px; margin:4px 2px; background:var(--border); }
 /* Kanban Projets : listes assez larges pour qu'un nom de séance (« CTO Innovation#14 - 2026-12-06 ») et sa pastille tiennent sur une ligne. */
@@ -169,13 +181,13 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
    champ (js/components/help-tooltip.js) : survol ou clic (épinglé) affichent
    une bulle flottante, jamais d'icône sans description. */
 .help-icon { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:4px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text-faint); cursor:help; vertical-align:middle; }
-.help-icon:hover, .help-icon:focus-visible { color:var(--accent); }
+.help-icon:hover, .help-icon:focus-visible { color:var(--accent-ink); }
 /* z-index au-dessus de toute modale (.cp-modal:1000, .cp-person-modal:1010 pour
    les modales imbriquées personne/poste/OPE, cf. css/creation-projet.css) : sans
    ça la bulle, ajoutée telle quelle à la fin de <body>, se retrouvait DERRIÈRE
    l'overlay flouté (backdrop-filter) d'une modale ouverte — bug signalé par
    Antoine le 15/10/2026, la bulle s'affichait floue et illisible en arrière-plan. */
-.help-tooltip-bubble { position:absolute; z-index:2000; max-width:280px; padding:8px 11px; border-radius:var(--radius-sm); background:var(--text); color:#fff; font-size:12.5px; font-weight:500; line-height:1.4; box-shadow:var(--shadow-float); pointer-events:none; }
+.help-tooltip-bubble { position:absolute; z-index:2000; max-width:280px; padding:8px 11px; border-radius:var(--radius-sm); background:var(--text); color:var(--inverse-fg,#fff); font-size:12.5px; font-weight:500; line-height:1.4; box-shadow:var(--shadow-float); pointer-events:none; }
 .help-tooltip-bubble[hidden] { display:none; }
 .help-tooltip-bubble::after { content:''; position:absolute; left:50%; top:100%; width:8px; height:8px; margin-left:-4px; margin-top:-4px; background:inherit; transform:rotate(45deg); border-radius:0 0 2px; }
 .help-tooltip-bubble.is-below::after { top:0; margin-top:-4px; border-radius:2px 0 0; }
@@ -183,11 +195,11 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 /* Type de la ligne de Projets à côté du nom (js/core/project-type.js, demande d'Antoine du 30/11/2026) : un même projet peut avoir plusieurs lignes de même
    nom (prolongation, réattribution). Petite étiquette qui reste sur la ligne du nom : aucune hauteur de plus. */
 .type-tag, .in-type-tag { display:inline-block; max-width:11em; margin:0 0 0 6px; padding:1px 6px; border-radius:4px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; line-height:1.3; letter-spacing:.01em; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.type-tag.is-derived, .in-type-tag.in-is-derived { background:var(--warning-soft); color:var(--warning); }
+.type-tag.is-derived, .in-type-tag.in-is-derived { background:var(--warning-soft); color:var(--warning-ink); }
 .type-tag.is-initial, .in-type-tag.in-is-initial { background:transparent; box-shadow:inset 0 0 0 1px var(--border-strong); }
-.type-tag.is-check, .in-type-tag.in-is-check { background:var(--danger-soft); color:var(--danger); }
+.type-tag.is-check, .in-type-tag.in-is-check { background:var(--danger-soft); color:var(--danger-ink); }
 /* Pages Finance : un seul vocabulaire de couleur (orange = souci, jamais de rouge) : « À qualifier » y est orange, comme les autres soucis. */
-#view-dashboard .type-tag.is-check, #view-controle-gestion .type-tag.is-check, #view-ope .type-tag.is-check, #view-import-historique .type-tag.is-check { background:var(--warning-soft); color:var(--warning); }
+#view-dashboard .type-tag.is-check, #view-controle-gestion .type-tag.is-check, #view-ope .type-tag.is-check, #view-import-historique .type-tag.is-check { background:var(--warning-soft); color:var(--warning-ink); }
 /* La page Instances préfixe ses classes par « in- » au rendu (withPrefix) : mêmes règles pour .in-type-tag. */
 
 @media (max-width:700px) {
@@ -199,6 +211,6 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 .absent-table { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:16px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); }
 .absent-table-text { margin:0; font-size:13px; font-weight:500; color:var(--text-muted); }
 .absent-table-text strong { color:var(--text); font-weight:700; }
-.absent-table-btn { height:32px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:13px; font-weight:700; cursor:pointer; }
+.absent-table-btn { height:32px; padding:0 12px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:13px; font-weight:700; cursor:pointer; }
 .absent-table-btn:hover { border-color:var(--accent); }
 .absent-table-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }

@@ -2,7 +2,7 @@
    bandeau de filtres, boutons et pastilles repris de style.css / kanban.css. */
 /* CODE COULEUR UNIQUE de l'import (Antoine, 07/12/2026) : ORANGE = souci, BLEU = modification (ajout, remplissage, retrait, rattachement), GRIS ou BLANC = inchangé. Pas de vert, de rouge ni de violet, pas d'italique ;
    une couleur ne dit jamais l'état seule (un mot l'accompagne). Seule exception : le bouton rouge qui CONFIRME une suppression (`.ih-cbtn.is-danger`). Test : « Import : code couleur » (suite-import-couleurs.js). */
-#view-import-historique, .ih-embed { --ih-new:#2f6fed; --ih-new-soft:#e8f0fe; --ih-maybe:#b45309; --ih-maybe-soft:#fff4e5; --ih-same:var(--text-muted); --ih-same-soft:var(--surface-sunken); --ih-bad:var(--ih-maybe); --ih-bad-soft:var(--ih-maybe-soft); }
+#view-import-historique, .ih-embed { --ih-new:#2f6fed; --ih-new-ink:#2f6fed; --ih-new-soft:#e8f0fe; --ih-maybe:#b45309; --ih-maybe-ink:#b45309; --ih-maybe-soft:#fff4e5; --ih-same:var(--text-muted); --ih-same-soft:var(--surface-sunken); --ih-bad:var(--ih-maybe); --ih-bad-ink:var(--ih-maybe-ink); --ih-bad-soft:var(--ih-maybe-soft); }
 .ih-root { display:flex; flex-direction:column; gap:10px; }
 .ih-muted { color:var(--text-muted); font-size:12.5px; font-weight:500; }
 .ih-mono { font-family:ui-monospace,'SFMono-Regular',Menlo,monospace; font-size:12px; }
@@ -11,7 +11,7 @@
 /* Bandeau : une seule ligne */
 .ih-bar { flex-wrap:wrap; }
 .ih-bar .ih-title { font-size:14px; font-weight:800; white-space:nowrap; }
-.ih-bar .ih-dossier { display:inline-flex; align-items:center; gap:8px; max-width:420px; padding:4px 10px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font-size:12.5px; font-weight:700; white-space:nowrap; }
+.ih-bar .ih-dossier { display:inline-flex; align-items:center; gap:8px; max-width:420px; padding:4px 10px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12.5px; font-weight:700; white-space:nowrap; }
 /* Le nom du dossier se tronque (titre de 150 caractères : le texte entier au survol), jamais le lien « Tout afficher », qui doit rester cliquable. */
 .ih-bar .ih-dossier .ih-dossier-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .ih-bar .ih-dossier .ih-link { flex:none; }
@@ -32,14 +32,14 @@
 
 .ih-summary { margin:0; font-size:13px; color:var(--text-muted); }
 .ih-summary strong { color:var(--text); }
-.ih-warn-inline { color:var(--ih-maybe); font-weight:700; }
+.ih-warn-inline { color:var(--ih-maybe-ink); font-weight:700; }
 /* Information sur ce qui sera écrit, sans rien à trancher : ni orange ni rouge (l'orange est réservé aux cases à régler). */
 .ih-info-inline { color:var(--text); font-weight:700; }
 .ih-warn, .ih-okline { margin:6px 0; font-size:13px; }
-.ih-warn { color:var(--ih-maybe); }
+.ih-warn { color:var(--ih-maybe-ink); }
 .ih-okline { color:var(--ih-same); }
 .ih-empty { padding:28px 16px; text-align:center; color:var(--text-muted); font-size:13.5px; }
-.ih-link { appearance:none; border:0; background:none; padding:0; font:inherit; font-weight:700; color:var(--accent); cursor:pointer; text-decoration:underline; }
+.ih-link { appearance:none; border:0; background:none; padding:0; font:inherit; font-weight:700; color:var(--accent-ink); cursor:pointer; text-decoration:underline; }
 
 /* Volets repliables */
 .ih-box { border:1px solid var(--border); border-radius:12px; background:var(--surface); }
@@ -50,7 +50,7 @@
 .ih-box-body { padding:4px 14px 12px; }
 .ih-checks { list-style:none; margin:4px 0 8px; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:4px 16px; font-size:13px; }
 .ih-checks .is-ok span { color:var(--ih-same); font-weight:800; }
-.ih-checks .is-warn span { color:var(--ih-maybe); font-weight:800; }
+.ih-checks .is-warn span { color:var(--ih-maybe-ink); font-weight:800; }
 .ih-table { width:100%; border-collapse:collapse; font-size:12.5px; }
 .ih-table th { text-align:left; font-size:11px; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); padding:5px 8px; border-bottom:1px solid var(--border); }
 .ih-table td { padding:5px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
@@ -58,8 +58,8 @@
 .ih-table tr.is-error td { background:var(--ih-bad-soft); }
 .ih-tag { font-size:11px; font-weight:700; border-radius:999px; padding:1px 8px; white-space:nowrap; }
 .ih-tag.is-ok { color:var(--ih-same); background:var(--ih-same-soft); }
-.ih-tag.is-maybe { color:var(--ih-maybe); background:var(--ih-maybe-soft); }
-.ih-tag.is-new { color:var(--ih-new); background:var(--ih-new-soft); }
+.ih-tag.is-maybe { color:var(--ih-maybe-ink); background:var(--ih-maybe-soft); }
+.ih-tag.is-new { color:var(--ih-new-ink); background:var(--ih-new-soft); }
 
 /* Tableau de contrôle : une ligne par projet de l'export (vert = ajouté, bleu = modifié, orange = écart, rouge = anomalie) */
 .ih-info { display:flex; flex-wrap:wrap; align-items:center; gap:4px 18px; }
@@ -98,10 +98,10 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-t td.st.c-bad small { color:var(--text); font-weight:600; }
 .ih-t tr.is-skip td { opacity:.55; }
 .ih-pill { display:inline-block; font-size:11.5px; font-weight:800; border-radius:999px; padding:1px 9px; white-space:nowrap; }
-.ih-pill.is-add { color:var(--ih-new); background:var(--ih-new-soft); }
-.ih-pill.is-mod { color:var(--ih-new); background:var(--ih-new-soft); }
+.ih-pill.is-add { color:var(--ih-new-ink); background:var(--ih-new-soft); }
+.ih-pill.is-mod { color:var(--ih-new-ink); background:var(--ih-new-soft); }
 .ih-pill.is-same, .ih-pill.is-skip { color:var(--text-muted); background:var(--surface-sunken); }
-.ih-pill.is-bad { color:var(--ih-bad); background:var(--ih-bad-soft); }
+.ih-pill.is-bad { color:var(--ih-bad-ink); background:var(--ih-bad-soft); }
 .ih-t td.c, .ih-t td.st[data-ih-cell], .ih-ln { cursor:pointer; }
 .ih-t td.c:hover, .ih-t td.st[data-ih-cell]:hover, .ih-ln:hover { outline:2px solid var(--accent); outline-offset:-2px; }
 .ih-t td.c-add, .ih-ln.c-add { background:var(--ih-new-soft); }
@@ -112,10 +112,10 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-t td.flash, .ih-ln.flash { animation:ih-flash 1.2s ease-out; }
 @keyframes ih-flash { 0%,60% { outline:3px solid var(--ih-bad); outline-offset:-3px; } 100% { outline-color:transparent; } }
 .ih-t td.c .v { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
-.ih-t td.c-bad .v { color:var(--ih-bad); font-weight:700; }
+.ih-t td.c-bad .v { color:var(--ih-bad-ink); font-weight:700; }
 .ih-t td small.src { color:var(--text-faint); font-weight:500; }
-.ih-t td small.err, .ih-ln small.err { color:var(--ih-bad); font-weight:700; }
-.ih-t td small.alt, .ih-ln small.alt, .ih-t td small.hint, .ih-ln small.hint { color:var(--ih-maybe); font-weight:700; }
+.ih-t td small.err, .ih-ln small.err { color:var(--ih-bad-ink); font-weight:700; }
+.ih-t td small.alt, .ih-ln small.alt, .ih-t td small.hint, .ih-ln small.hint { color:var(--ih-maybe-ink); font-weight:700; }
 .ih-t td small, .ih-ln small { display:block; font-size:11px; line-height:1.25; margin-top:1px; }
 .ih-lines { display:flex; flex-direction:column; gap:4px; }
 .ih-ln { display:block; border:1px solid var(--border); border-radius:7px; padding:3px 8px; background:var(--surface); font-size:12.5px; }
@@ -149,15 +149,15 @@ table.ih-t { border-collapse:separate; border-spacing:0; width:100%; min-width:1
 .ih-ctx tbody th b { display:block; font-weight:700; }
 .ih-ctx tbody th small { display:block; color:var(--text-muted); font-size:12px; font-weight:600; }
 .ih-ctx-ope { display:block; white-space:nowrap; font-variant-numeric:tabular-nums; }
-.ih-ctx-ope.is-hot { font-weight:800; color:var(--accent); }
+.ih-ctx-ope.is-hot { font-weight:800; color:var(--accent-ink); }
 .ih-ctx-blank { display:block; white-space:nowrap; }
 .ih-ref { display:inline; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; font-weight:inherit; text-align:left; cursor:pointer; text-decoration:underline dotted var(--text-faint); text-underline-offset:3px; }
-.ih-ref:hover { color:var(--accent); text-decoration-style:solid; }
+.ih-ref:hover { color:var(--accent-ink); text-decoration-style:solid; }
 .ih-ref:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:3px; }
 button.ih-ctx-ope.ih-ref { display:block; }
 .ih-open-btn { position:absolute; right:5px; bottom:5px; width:20px; height:20px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text-faint); font:inherit; font-size:13px; font-weight:800; line-height:20px; text-align:center; cursor:pointer; }
 .ih-open-btn::before { content:'↗'; }
-.ih-open-btn:hover, .ih-open-btn:focus-visible { background:var(--accent-soft); color:var(--accent); }
+.ih-open-btn:hover, .ih-open-btn:focus-visible { background:var(--accent-soft); color:var(--accent-ink); }
 td.has-open { position:relative; }
 .ih-pn { overflow-wrap:anywhere; }
 /* Le souci / À faire d'une ligne « À confirmer » : deux phrases sur fond neutre (pas de rouge : le widget demande de trancher, l'export n'est pas en faute). */
@@ -166,9 +166,9 @@ td.has-open { position:relative; }
 .ih-edit-ask p + p { margin-top:6px; }
 .ih-edit-listnote { margin:6px 0 0; }
 .ih-edit-added { margin:0 0 10px; padding:7px 10px; border-radius:8px; background:var(--ih-new-soft); color:var(--text); overflow-wrap:anywhere; }
-.ih-edit-problem { margin:0 0 12px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad); font-size:13px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
+.ih-edit-problem { margin:0 0 12px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad-ink); font-size:13px; font-weight:600; line-height:1.45; overflow-wrap:anywhere; }
 /* Écart Grist / export (case orange dans le tableau) : le bandeau a la même couleur que la case, pas le rouge des anomalies. */
-.ih-edit-problem.is-soft { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
+.ih-edit-problem.is-soft { background:var(--ih-maybe-soft); color:var(--ih-maybe-ink); }
 .ih-edit-body .ih-in { height:auto; margin-top:0; padding:8px 10px; border:1.5px solid var(--border); border-radius:8px; font-size:14px; }
 .ih-edit-body input.ih-in, .ih-edit-body .ih-big { height:40px; }
 .ih-edit-body select.ih-list { padding:4px; }
@@ -180,7 +180,7 @@ td.has-open { position:relative; }
 .ih-quick-btn small { font-size:12px; color:var(--text-muted); }
 .ih-quick-btn:hover { border-color:var(--accent); background:var(--accent-soft); }
 .ih-quick-btn.is-on { border-color:var(--accent); background:var(--accent-soft); box-shadow:0 0 0 2px var(--accent-soft); }
-.ih-quick-btn.is-on b::before { content:'✓ '; color:var(--accent); }
+.ih-quick-btn.is-on b::before { content:'✓ '; color:var(--accent-ink); }
 .ih-edit-body .ih-edit-sub { margin-top:2px; }
 .ih-edit-body .ih-in:focus { border-color:var(--accent); outline:none; box-shadow:0 0 0 3px var(--accent-soft); }
 .ih-edit-body [data-dp-wrap] { display:block; }
@@ -217,11 +217,11 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-edit-type { margin-top:12px; }
 .ih-edit-notsame { margin:10px 0 0; font-size:13px; line-height:1.5; }
 .ih-edit-notsame small { display:block; margin-top:2px; font-size:12px; color:var(--text-muted); }
-.ih-linkbtn { appearance:none; border:0; background:none; padding:0; font:inherit; font-weight:700; color:var(--primary,#2563eb); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.ih-linkbtn { appearance:none; border:0; background:none; padding:0; font:inherit; font-weight:700; color:var(--primary-ink,#2563eb); cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .ih-linkbtn:hover { text-decoration-thickness:2px; }
-.ih-t small.ih-typetag, .ih-typetag { display:inline-block; margin:0 0 0 .3rem; padding:0 .35rem; border-radius:4px; background:rgba(0,0,0,.07); color:inherit; font-weight:700; font-size:.68rem; letter-spacing:.02em; vertical-align:middle; }
+.ih-t small.ih-typetag, .ih-typetag { display:inline-block; margin:0 0 0 .3rem; padding:0 .35rem; border-radius:4px; background:var(--tint-1,rgba(0,0,0,.07)); color:inherit; font-weight:700; font-size:.68rem; letter-spacing:.02em; vertical-align:middle; }
 .ih-edit-hint { min-height:18px; margin:8px 0 0; font-size:12.5px; color:var(--text-muted); }
-.ih-edit-hint.is-warn { color:var(--ih-bad); font-weight:700; }
+.ih-edit-hint.is-warn { color:var(--ih-bad-ink); font-weight:700; }
 .ih-edit-foot { display:flex; align-items:center; gap:10px; margin-top:8px; }
 .ih-edit-keys { margin-right:auto; font-size:12px; color:var(--text-faint); }
 .ih-all { display:flex; gap:6px; align-items:flex-start; font-size:11.5px; line-height:1.3; color:var(--text-muted); margin-top:5px; white-space:normal; font-weight:600; }
@@ -232,7 +232,7 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-actions-bar { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px 16px; align-items:center; padding:10px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--shadow-card); }
 .ih-actions-bar .ih-note { flex:1 1 280px; font-size:13px; color:var(--text-muted); }
 .ih-lastwrite { display:block; margin-top:2px; font-size:11.5px; color:var(--text-muted); }
-.ih-lastwrite.is-error { color:var(--ih-maybe,#b45309); }
+.ih-lastwrite.is-error { color:var(--ih-maybe-ink,#b45309); }
 .ih-ack { display:inline-flex; gap:6px; align-items:center; font-size:13px; font-weight:700; }
 #ih-write[disabled] { opacity:.5; cursor:not-allowed; }
 
@@ -240,10 +240,10 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-upload p { margin:8px 0; }
 .ih-banner p { margin:8px 0 0; }
 .ih-banner { padding:10px 14px; border-radius:10px; font-size:13px; }
-.ih-banner.is-ok, .ih-prepared { background:var(--ih-new-soft); color:var(--ih-new); }
+.ih-banner.is-ok, .ih-prepared { background:var(--ih-new-soft); color:var(--ih-new-ink); }
 .ih-prepared { padding:10px 14px; border-radius:10px; font-size:13px; }
-.ih-banner.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
-.ih-banner.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
+.ih-banner.is-error { background:var(--ih-bad-soft); color:var(--ih-bad-ink); }
+.ih-banner.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe-ink); }
 /* Bilan de l'écriture : une phrase d'un bandeau, le détail s'ouvre dessous (hauteur bornée, défilement) sans pousser le tableau. */
 .ih-bilan-detail { margin-top:8px; padding-top:6px; border-top:1px solid currentColor; max-height:40vh; overflow:auto; color:var(--text); }
 .ih-bilan-detail p { margin:6px 0; }
@@ -257,13 +257,13 @@ p.ih-edit-bail { margin:0 0 10px; }
   .ih-grid { max-height:none; }
   .ih-actions-bar { position:static; }
 }
-.ih-ln small.ih-rank { display:inline-block; margin-right:.25rem; padding:0 .3rem; border-radius:4px; background:rgba(0,0,0,.07); color:inherit; font-weight:700; font-size:.68rem; letter-spacing:.02em; }
+.ih-ln small.ih-rank { display:inline-block; margin-right:.25rem; padding:0 .3rem; border-radius:4px; background:var(--tint-1,rgba(0,0,0,.07)); color:inherit; font-weight:700; font-size:.68rem; letter-spacing:.02em; }
 
 /* Envois reçus et montants à écrire (24/11/2026) */
-.ih-tag.is-bad { color:var(--ih-bad); background:var(--ih-bad-soft); }
+.ih-tag.is-bad { color:var(--ih-bad-ink); background:var(--ih-bad-soft); }
 .ih-tag.is-skip { color:var(--text-muted); background:var(--surface-sunken); }
-.ih-plus { color:var(--ih-new); }
-.ih-minus { color:var(--ih-new); }
+.ih-plus { color:var(--ih-new-ink); }
+.ih-minus { color:var(--ih-new-ink); }
 .ih-lots li { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
 .ih-money { max-height:340px; overflow:auto; border:1px solid var(--border); border-radius:8px; }
 .ih-money .ih-table { margin:0; }
@@ -284,10 +284,10 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-indent::before { content:""; position:absolute; left:8px; top:-14px; bottom:50%; width:12px; border-left:2px solid var(--border-strong, var(--border)); border-bottom:2px solid var(--border-strong, var(--border)); border-bottom-left-radius:8px; }
 .ih-child:not(.is-last) .ih-indent::after { content:""; position:absolute; left:8px; top:50%; bottom:-14px; border-left:2px solid var(--border-strong, var(--border)); }
 .ih-kind { height:26px; font-size:12.5px; font-weight:700; border-radius:7px; }
-.ih-kind.k-re { color:var(--ih-new); }
-.ih-kind.k-pro { color:var(--ih-maybe); }
+.ih-kind.k-re { color:var(--ih-new-ink); }
+.ih-kind.k-pro { color:var(--ih-maybe-ink); }
 .ih-kind.k-ign { color:var(--text-faint); }
-.ih-plus { color:var(--ih-new); font-weight:800; }
+.ih-plus { color:var(--ih-new-ink); font-weight:800; }
 .ih-dec { display:block; color:var(--text-muted); font-size:11.5px; }
 
 .ih-rownum { color:var(--text); font-weight:700; }
@@ -295,8 +295,8 @@ p.ih-edit-bail { margin:0 0 10px; }
 /* Boutons d'une confirmation : rouge plein pour retirer ou défaire, vert pour garder, bien séparés (30/11/2026) */
 .ih-confirm-btns { display:inline-flex; flex-wrap:wrap; gap:8px; margin:0 0 0 6px; vertical-align:middle; }
 .ih-cbtn { appearance:none; height:26px; padding:0 12px; border-radius:8px; border:1px solid transparent; font:inherit; font-size:12.5px; font-weight:800; line-height:1; cursor:pointer; white-space:nowrap; }
-.ih-cbtn.is-danger { background:#c62f2f; border-color:#c62f2f; color:#fff; }
-.ih-cbtn.is-danger:hover:not(:disabled) { background:#a82424; border-color:#a82424; }
+.ih-cbtn.is-danger { background:var(--bg-c62f2f,#c62f2f); border-color:var(--bd-c62f2f,#c62f2f); color:#fff; }
+.ih-cbtn.is-danger:hover:not(:disabled) { background:var(--bg-a82424,#a82424); border-color:var(--bd-a82424,#a82424); }
 .ih-cbtn.is-keep { background:var(--surface); border-color:var(--border-strong, #c9d0db); color:var(--text); }
 .ih-cbtn.is-keep:hover { background:var(--surface-sunken); }
 .ih-cbtn:disabled { opacity:.45; cursor:not-allowed; }
@@ -374,16 +374,16 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-vol .ih-legend > .ih-hint { display:block; margin-top:2px; padding-top:12px; border-top:1px solid var(--border); font-size:12.5px; color:var(--text-muted); }
 
 /* Message d'une seule fois : flottant, se ferme d'un clic */
-.ih-toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); z-index:120; display:flex; align-items:center; gap:10px; max-width:min(720px,92vw); padding:9px 8px 9px 14px; border-radius:10px; background:#1f2937; color:#f3f4f6; box-shadow:0 8px 28px rgba(0,0,0,.28); font-size:13px; }
+.ih-toast { position:fixed; left:50%; bottom:84px; transform:translateX(-50%); z-index:120; display:flex; align-items:center; gap:10px; max-width:min(720px,92vw); padding:9px 8px 9px 14px; border-radius:10px; background:var(--bg-1f2937,#1f2937); color:var(--fg-f3f4f6,#f3f4f6); box-shadow:0 8px 28px rgba(0,0,0,.28); font-size:13px; }
 .ih-toast strong { color:#fff; }
-.ih-toast-x { appearance:none; flex:none; width:28px; height:28px; border:0; border-radius:8px; background:transparent; color:#f3f4f6; font-size:15px; cursor:pointer; }
+.ih-toast-x { appearance:none; flex:none; width:28px; height:28px; border:0; border-radius:8px; background:transparent; color:var(--fg-f3f4f6,#f3f4f6); font-size:15px; cursor:pointer; }
 .ih-toast-x:hover { background:rgba(255,255,255,.16); }
 
 /* Pied de page : un chiffre, Prochaine, Écrire (récapitulatif et case « J'ai relu » dans une confirmation) */
 .ih-actions-bar .ih-left { display:flex; align-items:center; gap:14px; font-size:13px; flex-wrap:wrap; }
 .ih-tally { color:var(--text-muted); }
 .ih-tally b { color:var(--text); }
-.ih-tally .is-bad { color:var(--ih-bad); }
+.ih-tally .is-bad { color:var(--ih-bad-ink); }
 .ih-tally .is-ok { color:var(--ih-same); font-weight:700; }
 .ih-actions-bar .ih-right { margin-left:auto; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
 .ih-actions-bar .ih-right .ih-note { flex:none; }
@@ -422,14 +422,14 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-toast.ih-strip-bottom { left:0; right:0; bottom:0; transform:none; max-width:none; width:100%; box-sizing:border-box; justify-content:flex-start; gap:8px; padding:2px 6px 2px 14px; border-radius:0; box-shadow:none; background:rgba(31,41,55,.92); font-size:12px; line-height:1.4; }
 .ih-strip-bottom .ih-prepared-text { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .ih-strip-bottom.is-open .ih-prepared-text { white-space:normal; max-height:30vh; overflow:auto; }
-.ih-strip-bottom .ih-prepared-more { flex:none; color:#bfdbfe; font-weight:600; }
+.ih-strip-bottom .ih-prepared-more { flex:none; color:var(--fg-bfdbfe,#bfdbfe); font-weight:600; }
 .ih-strip-bottom .ih-toast-x { width:22px; height:22px; font-size:12px; }
 #view-import-historique:has(.ih-strip-bottom) { padding-bottom:30px; }
 #view-import-historique:has(.ih-strip-bottom:not(.is-open)) .ih-actions-bar { bottom:28px; }
 
 /* Bulle « Description et commentaire UB Invest » (30/11/2026) : ⓘ en haut à droite de la cellule du projet, bulle fixe sous lui. */
 .ih-t td.has-bubble { padding-right:30px; } /* la cellule du projet est déjà « sticky » : elle sert de repère au ⓘ, ne pas lui donner position:relative */
-.ih-bubble-btn { position:absolute; top:5px; right:5px; width:22px; height:22px; padding:0; border:0; border-radius:50%; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:14px; font-weight:800; line-height:22px; text-align:center; cursor:pointer; }
+.ih-bubble-btn { position:absolute; top:5px; right:5px; width:22px; height:22px; padding:0; border:0; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font:inherit; font-size:14px; font-weight:800; line-height:22px; text-align:center; cursor:pointer; }
 .ih-bubble-btn:hover, .ih-bubble-btn.is-on { background:var(--accent); color:#fff; }
 .ih-bubble { position:fixed; top:80px; left:12px; z-index:124; box-sizing:border-box; width:min(460px,calc(100vw - 24px)); max-height:min(70vh,520px); overflow-y:auto; padding:0 16px 12px; border:2px solid var(--accent); border-radius:14px; background:var(--surface); box-shadow:0 18px 48px rgba(10,14,24,.30); }
 .ih-bubble-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 -16px 8px; padding:10px 10px 8px 16px; border-bottom:1px solid var(--border); background:var(--surface); }
@@ -440,7 +440,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-bubble-ope { display:block; margin-top:4px; font-family:var(--mono, monospace); font-size:12px; }
 .ih-bubble-state { display:block; margin-top:2px; font-size:11.5px; color:var(--text-muted); }
 .ih-bubble-state.is-ok { color:var(--ih-same); }
-.ih-bubble-state.is-diff { color:var(--ih-warn, #b45309); font-weight:600; }
+.ih-bubble-state.is-diff { color:var(--ih-maybe-ink, #b45309); font-weight:600; }
 .ih-bubble-foot { margin:6px 0 0; font-size:11.5px; color:var(--text-faint); }
 
 /* Un bouton inactif doit se voir inactif (30/11/2026, Antoine : « je clique sur Écrire 186 projets, ça ne fait rien ? ») : le bleu plein d'« Écrire » restait identique grisé. */
@@ -448,18 +448,18 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 
 /* Ligne de reversement : « installé chez → reversé à » (30/11/2026). */
 .ih-rev { margin-left:2px; font-weight:700; color:var(--text-muted); white-space:nowrap; }
-.ih-rev.is-fill { color:var(--ih-new, #2563eb); }
+.ih-rev.is-fill { color:var(--ih-new-ink, #2563eb); }
 /* Bailleur de la ligne OPE : dans la même ligne que le N° OPE (30/11/2026). InnovationS discret, tout autre financeur connu (Idex…) en gris soutenu, liseré bleu quand il sera écrit.
    Orange = problème seulement (07/12/2026) : il ne sert qu'à un financeur absent de Grands programmes (`is-unknown`). */
-.ih-ln small.ih-bail { display:inline-block; margin-left:.3rem; padding:0 .35rem; border-radius:4px; background:rgba(0,0,0,.07); color:var(--text-muted); font-weight:700; font-size:.68rem; white-space:nowrap; }
+.ih-ln small.ih-bail { display:inline-block; margin-left:.3rem; padding:0 .35rem; border-radius:4px; background:var(--tint-1,rgba(0,0,0,.07)); color:var(--text-muted); font-weight:700; font-size:.68rem; white-space:nowrap; }
 .ih-ln small.ih-bail.is-other { background:var(--surface-sunken, #eef1f6); color:var(--text, #1b2430); box-shadow:inset 0 0 0 1px var(--border, #e3e7ee); }
-.ih-ln small.ih-bail.is-unknown { background:var(--ih-maybe-soft, #fff4e5); color:var(--ih-maybe, #b45309); box-shadow:none; }
+.ih-ln small.ih-bail.is-unknown { background:var(--ih-maybe-soft, #fff4e5); color:var(--ih-maybe-ink, #b45309); box-shadow:none; }
 .ih-ln small.ih-bail.is-fill { box-shadow:inset 0 0 0 1px var(--ih-new, #2563eb); }
-.ih-t td.c .v.ih-pend { color:var(--ih-new, #2563eb); }
+.ih-t td.c .v.ih-pend { color:var(--ih-new-ink, #2563eb); }
 /* Instance de l'export pas encore résolue (01/12/2026) : orange comme un écart, le projet est « À régler » tant qu'elle ne l'est pas. */
 .ih-t td.c-open { background:var(--ih-maybe-soft); }
-.ih-t td.c-open .v.ih-pend { color:var(--ih-maybe); font-weight:700; }
-.ih-ln small.ih-rank.is-many { background:rgba(0,0,0,.16); }
+.ih-t td.c-open .v.ih-pend { color:var(--ih-maybe-ink); font-weight:700; }
+.ih-ln small.ih-rank.is-many { background:var(--tint-3,rgba(0,0,0,.16)); }
 
 /* Bilan de l'écriture (30/11/2026) : une puce « Dernière écriture » dans la barre de filtres (aucune ligne de plus) qui ouvre une bulle flottante, au lieu d'un bandeau qui poussait le
    tableau vers le bas. En-tête court, compteurs, vérifications d'une ligne chacune, ce qui a été préparé, puis le détail par projet replié. Noms en « ih-pop » / « ih-kpi » : « ih-checks »
@@ -475,11 +475,11 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-pop-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 -18px; padding:12px 12px 4px 18px; background:var(--surface); }
 .ih-pop-title { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .ih-pop-title h3 { margin:0; font-size:15px; font-weight:800; }
-.ih-pop-badge { padding:2px 10px; border-radius:999px; font-size:12px; font-weight:800; background:var(--ih-new-soft); color:var(--ih-new); }
-.ih-pop.is-warn .ih-pop-badge { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
-.ih-pop.is-error .ih-pop-badge { background:var(--ih-bad-soft); color:var(--ih-bad); }
+.ih-pop-badge { padding:2px 10px; border-radius:999px; font-size:12px; font-weight:800; background:var(--ih-new-soft); color:var(--ih-new-ink); }
+.ih-pop.is-warn .ih-pop-badge { background:var(--ih-maybe-soft); color:var(--ih-maybe-ink); }
+.ih-pop.is-error .ih-pop-badge { background:var(--ih-bad-soft); color:var(--ih-bad-ink); }
 .ih-pop-sub { margin:0 0 10px; font-size:12px; color:var(--text-muted); }
-.ih-pop-error { margin:0 0 10px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad); overflow-wrap:anywhere; }
+.ih-pop-error { margin:0 0 10px; padding:8px 10px; border-radius:8px; background:var(--ih-bad-soft); color:var(--ih-bad-ink); overflow-wrap:anywhere; }
 .ih-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(112px,1fr)); gap:8px; margin:0 0 10px; }
 .ih-kpi { display:flex; flex-direction:column; gap:1px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-sunken); line-height:1.25; }
 .ih-kpi b { font-size:20px; font-weight:800; font-variant-numeric:tabular-nums; color:var(--text); }
@@ -488,13 +488,13 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-pop-checks, .ih-notes { list-style:none; margin:0 0 10px; padding:0; display:flex; flex-direction:column; gap:5px; }
 .ih-pop-checks li { display:flex; gap:8px; align-items:baseline; line-height:1.4; }
 .ih-chk { flex:none; width:14px; text-align:center; font-weight:800; color:var(--ih-same); }
-.ih-pop-checks .is-warn .ih-chk { color:var(--ih-maybe); }
-.ih-pop-checks .is-warn { color:var(--ih-maybe); }
+.ih-pop-checks .is-warn .ih-chk { color:var(--ih-maybe-ink); }
+.ih-pop-checks .is-warn { color:var(--ih-maybe-ink); }
 .ih-notes { padding-top:8px; border-top:1px solid var(--border); font-size:12.5px; color:var(--text-muted); }
 .ih-notes li { padding-left:12px; position:relative; line-height:1.4; }
 .ih-notes li::before { content:'•'; position:absolute; left:0; }
-.ih-notes .is-warn { color:var(--ih-maybe); font-weight:700; }
-.ih-q { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:2px; border-radius:50%; background:var(--accent-soft); color:var(--accent); font-size:11px; font-weight:800; cursor:help; vertical-align:middle; }
+.ih-notes .is-warn { color:var(--ih-maybe-ink); font-weight:700; }
+.ih-q { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:2px; border-radius:50%; background:var(--accent-soft); color:var(--accent-ink); font-size:11px; font-weight:800; cursor:help; vertical-align:middle; }
 .ih-pop .ih-bilan-h { margin:6px 0 4px; font-size:11.5px; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 .ih-pop .ih-bilan-detail { margin-top:6px; padding-top:6px; border-top:1px solid var(--border); max-height:240px; }
 .ih-pop-more { margin:4px 0 0; }
@@ -546,8 +546,8 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-th-btn::before { content:'▾'; font-size:12px; }
 .ih-th-btn[data-sort="asc"]::before { content:'▲'; font-size:9px; }
 .ih-th-btn[data-sort="desc"]::before { content:'▼'; font-size:9px; }
-.ih-th-btn:hover, .ih-th-btn[aria-expanded="true"] { background:var(--accent-soft); color:var(--accent); }
-.ih-th-btn.is-sort, .ih-th-btn.is-filter { color:var(--accent); }
+.ih-th-btn:hover, .ih-th-btn[aria-expanded="true"] { background:var(--accent-soft); color:var(--accent-ink); }
+.ih-th-btn.is-sort, .ih-th-btn.is-filter { color:var(--accent-ink); }
 .ih-th-btn.is-filter { background:var(--accent-soft); }
 .ih-th-btn.is-filter::after { content:''; position:absolute; top:2px; right:2px; width:6px; height:6px; border-radius:50%; background:var(--accent); }
 .ih-colpop { position:fixed; z-index:125; box-sizing:border-box; width:276px; max-height:min(72vh,480px); display:flex; flex-direction:column; gap:8px; padding:10px 12px 10px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:0 12px 36px rgba(10,14,24,.28); font-size:13px; text-transform:none; letter-spacing:0; font-weight:400; }
@@ -556,8 +556,8 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-colpop-head .ih-drawer-x { width:26px; height:26px; font-size:14px; }
 .ih-colpop-sorts { display:flex; gap:6px; }
 .ih-colpop-sort { flex:1; padding:6px 8px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
-.ih-colpop-sort:hover { border-color:var(--accent); color:var(--accent); }
-.ih-colpop-sort.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.ih-colpop-sort:hover { border-color:var(--accent); color:var(--accent-ink); }
+.ih-colpop-sort.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-ink); }
 .ih-colpop-search { box-sizing:border-box; width:100%; padding:6px 10px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; }
 .ih-colpop-all { display:flex; gap:14px; font-size:12px; }
 .ih-colpop-list { list-style:none; margin:0; padding:2px 0; min-height:0; overflow-y:auto; border-top:1px solid var(--border); border-bottom:1px solid var(--border); }
@@ -577,12 +577,12 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-wm-kpis { margin:0; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:6px; }
 .ih-wm-kpis .ih-kpi { padding:6px 9px; }
 .ih-wm-kpis .ih-kpi.is-warn { border-color:var(--ih-maybe); background:var(--ih-maybe-soft); }
-.ih-wm-kpis .ih-kpi.is-warn b { color:var(--ih-maybe); }
+.ih-wm-kpis .ih-kpi.is-warn b { color:var(--ih-maybe-ink); }
 .ih-wm-lines { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; font-size:13px; }
-.ih-wm-lines .is-bad { color:var(--ih-bad); }
+.ih-wm-lines .is-bad { color:var(--ih-bad-ink); }
 .ih-wm-lines .is-later { color:var(--ih-same); }
 .ih-wm-detail { font-size:12.5px; }
-.ih-wm-detail summary { cursor:pointer; color:var(--accent); font-weight:700; }
+.ih-wm-detail summary { cursor:pointer; color:var(--accent-ink); font-weight:700; }
 .ih-wm-detail .ih-note { margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--surface-sunken); max-height:200px; overflow-y:auto; }
 
 /* Montant attribué du projet (04/12/2026) : une colonne étroite, alignée à droite, triable ; les totaux sont dans les infobulles des puces, le pied de page (entre parenthèses) et le résumé. */
@@ -595,7 +595,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 @media (max-width:1262px) { .ih-wide-only { display:none; } } /* le pied de page ne grandit pas : sous cette largeur, « dont … absents de Grist » est dans l'infobulle et la fenêtre du montant */
 @media (max-width:1130px) { .ih-amt-wrap { display:none; } } /* trop étroit pour la ligne de résumé : le montant reste dans la colonne « Attribué » (▾ de l'en-tête) */
 .ih-amt-btn { padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; text-decoration:underline dotted; text-underline-offset:3px; }
-.ih-amt-btn:hover, .ih-amt-btn[aria-expanded="true"] { color:var(--accent); }
+.ih-amt-btn:hover, .ih-amt-btn[aria-expanded="true"] { color:var(--accent-ink); }
 /* Rapprochement des attribués (04/12/2026) : total de l'export = déjà dans Grist + absents de Grist (+ à confirmer, écartés) ; le détail par statut est en petit, sous chaque case. */
 .ih-colpop:has(.ih-recon) { width:340px; overflow-y:auto; }
 .ih-recon-head { margin:0 0 4px; font-size:13px; }
@@ -605,7 +605,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-recon-t td:nth-child(3) { width:104px; text-align:right; white-space:nowrap; }
 .ih-recon-t tr.is-total td { padding-bottom:6px; border-bottom:1px solid var(--border); font-weight:800; }
 .ih-recon-t tr.is-main td { padding-top:6px; font-weight:700; }
-.ih-recon-t tr.is-main.is-absent td { color:var(--ih-maybe); }
+.ih-recon-t tr.is-main.is-absent td { color:var(--ih-maybe-ink); }
 .ih-recon-t tr.is-sub td { padding-top:0; padding-bottom:0; color:var(--text-muted); font-size:11.5px; }
 .ih-recon-t tr.is-sub td:first-child { padding-left:14px; }
 
@@ -614,18 +614,18 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-embed .ih-actions-bar { position:static; box-shadow:none; padding:8px 12px; }
 /* Retour d'une écriture dans la ligne prêtée : une ligne (message, bilan, fermer), au-dessus de la barre d'écriture. */
 .ih-embed .ih-embed-result { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 12px; border-radius:8px; font-size:13px; line-height:1.4; }
-.ih-embed .ih-embed-result.is-ok { background:var(--ih-new-soft); color:var(--ih-new); }
-.ih-embed .ih-embed-result.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe); }
-.ih-embed .ih-embed-result.is-error { background:var(--ih-bad-soft); color:var(--ih-bad); }
+.ih-embed .ih-embed-result.is-ok { background:var(--ih-new-soft); color:var(--ih-new-ink); }
+.ih-embed .ih-embed-result.is-warn { background:var(--ih-maybe-soft); color:var(--ih-maybe-ink); }
+.ih-embed .ih-embed-result.is-error { background:var(--ih-bad-soft); color:var(--ih-bad-ink); }
 .ih-embed .ih-er-msg { min-width:0; }
 .ih-embed .ih-er-why { display:block; margin-top:2px; font-weight:400; }
 .ih-embed .ih-er-acts { display:flex; align-items:center; gap:8px; flex:none; }
 .ih-embed .ih-embed-result .ih-toast-x { color:inherit; }
-.ih-embed .ih-embed-result .ih-toast-x:hover { background:rgba(0,0,0,.08); }
+.ih-embed .ih-embed-result .ih-toast-x:hover { background:var(--tint-1,rgba(0,0,0,.08)); }
 .ih-embed .ih-actions-bar .ih-tally, .ih-embed #ih-next { display:none; }
 /* (07/12/2026) Les cases qui restent à trancher, nommées dans la barre d'un dossier : orange (souci), un bouton par case. */
 .ih-embed .ih-todo-lead { color:var(--text); }
-.ih-embed .ih-todo-btn { margin:0 2px; padding:2px 10px; border:1px solid var(--ih-maybe); border-radius:999px; background:var(--ih-maybe-soft); color:var(--ih-maybe); font:inherit; font-weight:600; cursor:pointer; }
+.ih-embed .ih-todo-btn { margin:0 2px; padding:2px 10px; border:1px solid var(--ih-maybe); border-radius:999px; background:var(--ih-maybe-soft); color:var(--ih-maybe-ink); font:inherit; font-weight:600; cursor:pointer; }
 .ih-embed .ih-todo-btn:hover { background:var(--surface); }
 .ih-embed .ih-grid { max-height:none; min-height:0; }
 /* La ligne tient dans une carte de ~1000 px (fenêtre de 1100 px) sans défilement de côté : colonnes fixes plus étroites, « Lignes OPE · structure » garde ~200 px ; en dessous de 900 px la grille défile. */
@@ -680,7 +680,7 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-fd-obj .ih-chg { display:block; white-space:normal; }
 .ih-fd-plist { display:flex; flex-direction:column; gap:1px; margin-top:2px; }
 .ih-fd-was { color:var(--text-muted); font-weight:500; }
-.ih-fd-new { color:var(--ih-new); font-weight:700; }
+.ih-fd-new { color:var(--ih-new-ink); font-weight:700; }
 .ih-fd-row.is-mod td { background:var(--ih-new-soft); }
 .ih-fd-row.has-same td:first-child { box-shadow:inset 3px 0 0 var(--ih-maybe); }
 .ih-fd-row.flash td { animation:ih-flash 1.2s ease-out; }

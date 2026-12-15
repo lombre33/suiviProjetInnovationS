@@ -14,7 +14,7 @@
 
 /* Ouvre la fiche du projet (la modale projet du widget, par-dessus la page) : dans la rangée du haut, aucune rangée en plus.
    Sous 900 px seule l'icône reste, le libellé étant porté par aria-label et title. */
-.redaction-edit { flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:800; cursor:pointer; transition:background .12s ease; }
+.redaction-edit { flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font:inherit; font-size:12px; font-weight:800; cursor:pointer; transition:background .12s ease; }
 .redaction-edit:hover { background:var(--accent); color:#fff; }
 .redaction-edit:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (max-width:900px) {
@@ -27,7 +27,7 @@
    page. Quand la rangée manque de place, seul le nombre reste dans la pastille (sous 1100 px), puis la puce d'état connectée se réduit à son
    point (sous 900 px, comme le libellé de « Modifier le projet ») : le fil d'ariane garde ainsi de quoi afficher l'acronyme du projet, sans
    rangée supplémentaire. Un test mesure cette mise en page réelle (suite-redaction.js, « mise en page réelle »). */
-.redaction-vars { flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--warning); font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
+.redaction-vars { flex:none; display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 11px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--warning-ink); font:inherit; font-size:12px; font-weight:800; cursor:pointer; }
 .redaction-vars:hover { border-color:var(--warning); }
 .redaction-vars:focus-visible { outline:2px solid var(--warning); outline-offset:2px; }
 .redaction-vars[hidden] { display:none; }
@@ -43,7 +43,7 @@
 .redaction-vars-head { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; font-size:12.5px; color:var(--text); }
 .redaction-vars-head span { color:var(--text-muted); font-size:12px; font-weight:600; }
 .redaction-vars-group { margin:0 0 8px; }
-.redaction-vars-group h5 { margin:0 0 4px; font-size:11.5px; font-weight:800; color:var(--warning); }
+.redaction-vars-group h5 { margin:0 0 4px; font-size:11.5px; font-weight:800; color:var(--warning-ink); }
 .redaction-vars-group.is-muted h5 { color:var(--text-muted); }
 .redaction-vars-group ul { display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; list-style:none; }
 .redaction-vars-group li { padding:2px 9px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--text); font-size:12px; font-weight:700; }
@@ -61,7 +61,7 @@
 .redaction-dot { width:8px; height:8px; border-radius:50%; background:var(--text-faint); flex:none; }
 .redaction-status.is-waiting .redaction-dot { background:var(--warning); animation:redactionPulse 1.2s ease-in-out infinite; }
 .redaction-status.is-ready .redaction-dot { background:var(--success); }
-.redaction-status.is-error { border-color:var(--danger-soft-border); background:var(--danger-soft); color:var(--danger); }
+.redaction-status.is-error { border-color:var(--danger-soft-border); background:var(--danger-soft); color:var(--danger-ink); }
 .redaction-status.is-error .redaction-dot { background:var(--danger); }
 /* Étroit : connectée, la puce n'est plus que son point (le texte reste en infobulle) ; en attente ou en erreur, elle garde son texte. */
 @media (max-width:900px) {
