@@ -159,6 +159,24 @@
       assertEqual(projectWrites()[0].fields.Part_Idex, 'Ancienne valeur', 'elle n\'est pas effacée à l\'enregistrement');
     });
 
+    it('colonne Choice de dix valeurs ou plus : champ de recherche (15/12/2026), le <select> reste la source de vérité et la valeur choisie s\'écrit telle quelle ; sous dix valeurs, liste native', async function () {
+      const choices = Array.from({ length: 12 }, (_, i) => 'Financeur ' + (i + 1));
+      await editProjectsTable(table => { table.Part_Idex = ['', 'Financeur 3', '', '', '', '', '']; });
+      await installProjectMeta({ Part_Idex: { type: 'Choice', widgetOptions: JSON.stringify({ choices }) } });
+      await openProject(11);
+      const select = control('Part_Idex');
+      assertTrue(!!select.closest('.ih-ss.is-field'), 'champ de recherche');
+      const input = select.closest('.ih-ss').querySelector('.ih-ss-input');
+      assertEqual(input.value, 'Financeur 3', 'la valeur enregistrée est montrée');
+      input.focus(); fire(input, 'click'); setValue(input, 'financeur 11'); fire(input, 'input'); fireKey(input, 'Enter');
+      assertEqual(select.value, 'Financeur 11');
+      await save();
+      assertEqual(projectWrites()[0].fields.Part_Idex, 'Financeur 11');
+      await installProjectMeta({ Part_Idex: { type: 'Choice', widgetOptions: JSON.stringify({ choices: ['Oui', 'Non', 'Partiel'] }) } });
+      await openProject(11);
+      assertTrue(!control('Part_Idex').closest('.ih-ss'), 'trois choix : liste native');
+    });
+
     it('colonne Text : champ texte (zone de texte pour le commentaire), valeur nettoyée des espaces en bout', async function () {
       await installProjectMeta({ Part_Idex: { type: 'Text' }, Commentaire_budget: { type: 'Text' } });
       await editProjectsTable(table => { table.Part_Idex = ['', 'Idex 50 %', '', '', '', '', '']; });

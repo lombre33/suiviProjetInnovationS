@@ -204,6 +204,19 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-edit-body .ih-ss.is-closed:not(.is-open) .ih-ss-input::placeholder { font-weight:600; color:var(--text-muted); }
 .ih-edit-body .ih-ss-list option:checked { background:var(--accent-soft) linear-gradient(0deg,var(--accent-soft),var(--accent-soft)); color:var(--text); font-weight:700; }
 .ih-edit-body .ih-ss-list option.ih-ss-none { color:var(--text-muted); }
+/* Variante « champ » de SearchSelect (15/12/2026, `data-ss-variant="field"`) : une liste longue hors de l'import (To Do, correspondances, modèles de courrier) devient un champ de formulaire ordinaire :
+   le libellé choisi et une flèche au repos, la liste en surimpression sous le champ. Rien d'autre à câbler dans la page : le <select> reste la source de vérité. */
+.ih-ss.is-field { position:relative; min-width:0; }
+.ih-ss.is-field .ih-ss-input { display:block; box-sizing:border-box; width:100%; max-width:100%; height:32px; margin:0; padding:0 30px 0 10px; border:1px solid var(--border-strong, var(--border)); border-radius:7px; color:var(--text); font:inherit; font-size:13px; font-weight:600; text-overflow:ellipsis; cursor:pointer; background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; }
+.ih-ss.is-field .ih-ss-input::placeholder { color:var(--text-muted); font-weight:600; }
+.ih-ss.is-field .ih-ss-input:focus { outline:2px solid var(--accent); outline-offset:0; border-color:var(--accent); }
+.ih-ss.is-field .ih-ss-count { top:0; right:28px; height:32px; }
+.ih-ss.is-field > select.ih-ss-list { position:absolute; top:100%; left:0; z-index:60; box-sizing:border-box; min-width:100%; width:max-content; max-width:min(440px, 92vw); height:auto; margin:4px 0 0; padding:4px; border:1px solid var(--border-strong, var(--border)); border-radius:9px; background:var(--surface); box-shadow:var(--shadow-float); color:var(--text); font:inherit; font-size:13px; }
+.ih-ss.is-field.is-closed:not(.is-open) > select.ih-ss-list { display:none; }
+.ih-ss.is-field.is-up > select.ih-ss-list { top:auto; bottom:100%; margin:0 0 4px; } /* champ en bas d'une fenêtre : la liste s'ouvre vers le haut */
+.ih-ss.is-field > select.ih-ss-list option { padding:4px 8px; border-radius:5px; }
+.ih-ss.is-field > select.ih-ss-list option:checked { background:var(--accent-soft) linear-gradient(0deg,var(--accent-soft),var(--accent-soft)); color:var(--text); font-weight:700; }
+.ih-ss.is-field > select.ih-ss-list option.ih-ss-none { color:var(--text-muted); }
 .ih-edit-other[hidden] { display:none; }
 .ih-edit-sub { margin:0 0 4px; font-size:12px; font-weight:700; color:var(--text-muted); text-transform:uppercase; letter-spacing:.04em; }
 .ih-edit-body .ih-all { display:flex; align-items:center; gap:8px; margin-top:10px; font-size:13px; }

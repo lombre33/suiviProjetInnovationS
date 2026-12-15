@@ -157,7 +157,13 @@ Au 07/12, le même triangle orange désigne **deux choses différentes** sur le 
   - Action : bouton bleu clair = un choix à faire ; texte vert avec ⚡ = réglé tout seul ; bouton gris = à faire à la main. **Un seul type de bouton par sorte d'action**, légende donnée une fois en haut de l'écran.
 - Les liens de navigation (« Ouvrir le projet », « Voir dans l'import ») sont dans l'en-tête du détail, jamais mêlés au texte.
 - État vide : une phrase et, si possible, une action. État chargé trop long : une ligne « Chargement… » qui ne décale rien.
-- Longues listes : champ de recherche. Filtres retenus par utilisateur sur toute nouvelle vue.
+- **Longues listes : champ de recherche dynamique dès dix choix** (Antoine, 15/12/2026 : « ici dans la partie installée chez il me faudrait un champ de recherche. Plus globalement, vérifier s'il reste des drop down sans champ de recherche dynamique »). Composants communs, jamais une copie :
+  - une **référence à une table** (structure, établissement, personne, poste, ligne OPE, projet…) : le champ `cp-ref`, `PosteModal.searchableRefSelect(parent, id, libellé, table, [champs], valeur, colonne, { sorted, className })` (acronyme + nom complet en grisé, tous les mots tapés doivent s'y trouver, ↑/↓/Entrée/Échap, « + Créer… » si rien ne correspond, `setValue(id)` pour préremplir) ;
+  - un **choix dans une liste de textes** (personnes de la To Do, modèles Publipostage+, tables, éléments d'une correspondance, valeurs d'une colonne Choice) : `SearchSelect.field(select, { placeholder, min })` ou `data-ss="closed" data-ss-variant="field"` (le `<select>` reste la source de vérité, même id, mêmes « change » ; taper ne change rien, Entrée ou un clic choisit, Échap et un clic ailleurs rendent la valeur d'avant ; la liste s'ouvre vers le haut quand le champ est en bas d'une fenêtre ; `data-ss-pin` garde « + Créer… » toujours affiché ; après un `innerHTML` des options, `SearchSelect.reload(select)`) ;
+  - un **menu** des Instances : un `filterInput(...)` et `ftAttr(...)` sur chaque ligne dès huit entrées.
+  - Restent natives, avec leur raison : les listes **courtes et fixes** (type de ligne OPE à 3 valeurs, statut, étape, nature d'une ligne : moins de dix choix, une recherche y serait plus longue que la lecture).
+  - Garde-fou : `tests/suite-listes-recherche.js` classe chaque `<select>` du code (recherche / courte / façade cachée) : un `<select>` de plus fait échouer le test et dit quoi décider ; et aucun `<select>` visible de dix choix ou plus sans champ de recherche (fenêtres ligne OPE, structure, personne, projet, To Do).
+- Filtres retenus par utilisateur sur toute nouvelle vue.
 
 ## 7. Mots
 
@@ -256,6 +262,7 @@ Capture d'Antoine sur un PC portable (widget d'environ 1 000 px) : « le titre p
 
 ## Historique
 
+- 15/12/2026 : « Installée chez » (fenêtre ligne OPE) devient un champ de recherche, et toutes les listes de dix choix ou plus du widget aussi (tutelles d'une structure, personnes de la To Do, modèles Publipostage+ et mail de visa, correspondances de l'import, tables de la Rédaction, valeurs Choice des co-financements, salles et programmes des Instances) ; §6, garde-fou `suite-listes-recherche`.
 - 15/12/2026 : chiffres blancs sur blanc dans les cases du budget de la modale projet (vu chez une collègue, thème sombre de Grist) ; puis, à la demande d'Antoine, **vrai thème sombre qui suit Grist** sur tout le widget (jetons `style.css`, alias `css/theme.css`, jetons « encre », règle `contraste` du parcours, `tests/suite-theme-sombre.js`, `tests/suite-modale-contraste-champs.js`, §5). Rouge de la création conservé : le message « Champs obligatoires manquants » y est un refus d'enregistrer (bloquant = `--danger`, tableau du §5) ; en modification tout est déjà orange. Le gris discret `--text-faint` clair a été foncé (#98a2b3 → #747e91) pour atteindre 3:1 sur tous les fonds.
 - 14/12/2026 : anomalie « Prolongation sans parent » posée sur les lignes du Contrôle de gestion et de l'import (pastille orange « Sans parent », trois boutons qui écrivent : « Rattacher à X », « Rattacher à… », « Créer le projet initial »), sans fenêtre (§12) ; garde-fou `tests/suite-projet-parent.js`.
 - 14/12/2026 : Instances, étape Invités : présence prévue (Réponse : bleu / gris / orange) et présence constatée (Appel : vert / rouge) ne partagent plus aucune couleur (§5, garde-fou dans `suite-instances.js`).

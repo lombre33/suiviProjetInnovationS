@@ -254,6 +254,8 @@
     options.forEach(table => select.appendChild(new Option(table, table)));
     select.value = linked.table;
     select.hidden = options.length < 2;
+    // Beaucoup de tables : champ de recherche (SearchSelect, variante champ ; 15/12/2026), le <select> reste la source de vérité.
+    if (window.SearchSelect) window.SearchSelect.field(select, { placeholder: 'Table…' });
   }
 
   // --- Puce d'état de la connexion (dans la rangée du haut) et journal de diagnostic ---

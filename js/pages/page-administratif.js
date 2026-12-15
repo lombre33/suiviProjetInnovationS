@@ -924,9 +924,13 @@
           models.map(model => `<option value="${escape(model.name)}"${model.name === chosen ? ' selected' : ''}>${escape(model.name)}</option>`).join('');
         select.disabled = false;
         if (!models.length) select.options[0].textContent = 'Aucun modèle de type e-mail dans Publipostage+';
+        // Beaucoup de modèles : champ de recherche (SearchSelect, variante champ ; 15/12/2026), le <select> reste la source de vérité ; le focus passe au champ.
+        const searchField = window.SearchSelect ? window.SearchSelect.field(select, { placeholder: 'Choisir un modèle…' }) : null;
+        if (searchField) searchField.input.focus({ preventScroll: true });
         sync();
       }, err => {
         if (popover.el !== el) return;
+        if (window.SearchSelect) window.SearchSelect.destroy(select);
         select.innerHTML = '<option value="">Modèles illisibles</option>';
         const old = el.querySelector('[data-visa-error]'); if (old) old.remove();
         // Zéro impasse : l'erreur propose de relire la table des modèles (le bouton est DANS le message).
@@ -936,8 +940,8 @@
       el.addEventListener('click', event => {
         // Zéro impasse : « points à compléter » → le projet s'ouvre pour les compléter (le mail s'ouvrira quand même par « Ouvrir quand même »).
         if (event.target.closest('[data-visa-project]')) { closePopover(false); if (window.ProjectModal && window.ProjectModal.open) window.ProjectModal.open(project); return; }
-        if (event.target.closest('[data-visa-retry]')) { select.innerHTML = '<option>Chargement des modèles…</option>'; select.disabled = true; loadModels(); }
-        else if (event.target.closest('[data-visa-pick]')) select.focus({ preventScroll: true });
+        if (event.target.closest('[data-visa-retry]')) { if (window.SearchSelect) window.SearchSelect.destroy(select); select.innerHTML = '<option>Chargement des modèles…</option>'; select.disabled = true; loadModels(); }
+        else if (event.target.closest('[data-visa-pick]')) { if (!(window.SearchSelect && window.SearchSelect.focusIn(el))) select.focus({ preventScroll: true }); }
       });
       select.addEventListener('change', () => { saveVisaMailPrefs({ model: select.value }); sync(); });
       zimbra.addEventListener('change', () => saveVisaMailPrefs({ client: zimbra.checked ? 'zimbra' : '' }));

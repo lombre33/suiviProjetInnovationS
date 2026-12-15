@@ -3072,6 +3072,7 @@
     const newGrid = root.querySelector('.ih-grid');
     if (newGrid) { newGrid.scrollLeft = scrollLeft; newGrid.scrollTop = scrollTop; }
     if (global.ImportRattachementsUI) global.ImportRattachementsUI.afterRender(root);
+    if (global.ImportCorrespondancesUI) global.ImportCorrespondancesUI.afterRender(root);
     if (editPanel()) openedEditPanel();
     if (bubbleEl()) placeBubble();
     else if (state._refocus) { const el = $(state._refocus); if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (err) { /* champ sans sélection */ } } }

@@ -245,6 +245,7 @@ async function main() {
   await loadScript('suite-type-projet-partout.js');
   await loadScript('suite-import-commentaires.js');
   await loadScript('suite-search-select.js');
+  await loadScript('suite-listes-recherche.js');
   await loadScript('suite-import-reversement.js');
   await loadScript('suite-import-relecture.js');
   await loadScript('suite-import-bailleur.js');
