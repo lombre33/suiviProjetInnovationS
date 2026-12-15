@@ -23,6 +23,7 @@
   const modalEl = () => document.getElementById('cp-project-modal');
   const prevBtn = () => modalEl().querySelector('[data-cp-prev]');
   const nextBtn = () => modalEl().querySelector('[data-cp-next]');
+  const off = btn => btn.hasAttribute('data-cp-off'); // « caché » : invisible mais à sa place (jamais l'attribut `hidden`, signalé par le parcours)
   const saveBtn = () => modalEl().querySelector('[data-cp-save]');
   const cancelBtn = () => modalEl().querySelector('[data-cp-cancel]');
   const active = () => modalEl().dataset.activeTab;
@@ -43,8 +44,8 @@
       assertEqual(modalEl().querySelector(`[data-cp-tab="${k}"]`).classList.contains('active'), k === key, `${label} : onglet « ${k} »`);
       assertEqual(modalEl().querySelectorAll('.cp-dot')[i].classList.contains('active'), k === key, `${label} : point n° ${i + 1}`);
     });
-    assertEqual(prevBtn().hidden, at === 0, `${label} : « Précédent » ${at === 0 ? 'caché au premier onglet' : 'visible'}`);
-    assertEqual(nextBtn().hidden, at === all.length - 1, `${label} : « Suivant » ${at === all.length - 1 ? 'caché au dernier onglet' : 'visible'}`);
+    assertEqual(off(prevBtn()), at === 0, `${label} : « Précédent » ${at === 0 ? 'caché au premier onglet' : 'visible'}`);
+    assertEqual(off(nextBtn()), at === all.length - 1, `${label} : « Suivant » ${at === all.length - 1 ? 'caché au dernier onglet' : 'visible'}`);
   }
 
   async function openCreate(options) {
@@ -158,11 +159,19 @@
       const all = keys();
       all.forEach((key, i) => {
         modalEl()._setActiveTab(key);
-        assertEqual(prevBtn().hidden, i === 0, `${key} : Précédent`);
-        assertEqual(nextBtn().hidden, i === all.length - 1, `${key} : Suivant`);
+        assertEqual(off(prevBtn()), i === 0, `${key} : Précédent`);
+        assertEqual(off(nextBtn()), i === all.length - 1, `${key} : Suivant`);
         assertFalse(prevBtn().disabled || nextBtn().disabled, `${key} : jamais de bouton grisé (disabled)`);
         assertEqual(prevBtn().type, 'button', 'jamais un bouton de formulaire');
         assertEqual(nextBtn().type, 'button');
+      });
+    });
+
+    it('un bouton « caché » ne porte JAMAIS l\'attribut hidden (le parcours signale tout [hidden] encore affiché : le bouton garde sa place par visibility, via data-cp-off)', async function () {
+      await openCreate();
+      keys().forEach(key => {
+        modalEl()._setActiveTab(key);
+        [prevBtn(), nextBtn()].forEach(btn => assertFalse(btn.hasAttribute('hidden'), `${key} : ${btn.textContent.trim()} sans attribut hidden`));
       });
     });
 
@@ -252,7 +261,7 @@
         await open();
         keys().forEach(key => {
           modalEl()._setActiveTab(key);
-          [cancelBtn(), saveBtn()].forEach(btn => { assertFalse(btn.hidden || btn.disabled, `${modalEl().dataset.mode} / ${key} : ${btn.textContent}`); });
+          [cancelBtn(), saveBtn()].forEach(btn => { assertFalse(btn.hasAttribute('data-cp-off') || btn.disabled, `${modalEl().dataset.mode} / ${key} : ${btn.textContent}`); });
         });
       }
     });
@@ -290,7 +299,7 @@
       for (const key of all) {
         modalEl()._setActiveTab(key);
         await tick();
-        out[key] = { footer: rect(modalEl().querySelector('.cp-actions')), box: rect(modalEl().querySelector('.cp-box')), save: rect(saveBtn()), cancel: rect(cancelBtn()), next: rect(nextBtn()), prev: rect(prevBtn()), nextShown: !nextBtn().hidden, prevShown: !prevBtn().hidden, dots: rect(modalEl().querySelector('#cp-project-steps')) };
+        out[key] = { footer: rect(modalEl().querySelector('.cp-actions')), box: rect(modalEl().querySelector('.cp-box')), save: rect(saveBtn()), cancel: rect(cancelBtn()), next: rect(nextBtn()), prev: rect(prevBtn()), nextShown: !off(nextBtn()), prevShown: !off(prevBtn()), dots: rect(modalEl().querySelector('#cp-project-steps')) };
       }
       return out;
     }
