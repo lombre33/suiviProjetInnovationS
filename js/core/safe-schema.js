@@ -25,12 +25,12 @@
   'use strict';
 
   const config = { enabled: true };
-  const TYPE_WORDS = { Text: 'Texte', Int: 'Entier', Numeric: 'Nombre', Date: 'Date', Bool: 'Oui/Non' };
+  const TYPE_WORDS = { Text: 'Texte', Int: 'Entier', Numeric: 'Nombre', Date: 'Date', DateTime: 'Date et heure', Bool: 'Oui/Non' };
   let queue = Promise.resolve();
 
   const grist = () => (global.CoreGrist && global.CoreGrist.gristInstance) || null;
   const idsOf = spec => spec.columns.map(col => col.id);
-  const typeWord = type => TYPE_WORDS[type] || type;
+  const typeWord = type => TYPE_WORDS[String(type).split(':')[0]] || type;   // « DateTime:Europe/Paris » se dit « Date et heure »
   // Le widget a fini de lire ses tables de démarrage (app.js : lockUntilDataComplete / unlockDataComplete). Sans app (tests d'un module seul) : chargé.
   function documentLoaded() {
     return !(global.SuiviApp && typeof global.SuiviApp.isDataComplete === 'function') || !!global.SuiviApp.isDataComplete();

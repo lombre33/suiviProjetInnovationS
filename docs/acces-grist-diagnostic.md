@@ -92,6 +92,23 @@ ci-dessus) ainsi que `Projets`, `Notifications`, `Annuaire` ; `Instance_Invites`
 et la cellule op lisent aussi `Instance_Points` ; le widget ne connaît pas le rôle de la personne, il ne peut donc pas les lui cacher (seules les colonnes de `Instance_Points` se
 restreignent côté Grist, et le diagnostic d'accès — Alt+Maj+D — signale alors la colonne absente). Tests : `tests/suite-instances-acces.js`.
 
+## « Créer un projet » : droits manquants dits d'avance, saisie gardée en brouillon (15/12/2026)
+
+Antoine a reçu « Création de ligne refusée par une règle d'accès de Grist sur la table Projets » **après** toute sa saisie. Deux réponses, dans l'en-tête de la fenêtre (aucune ligne de plus) :
+
+- **Droits manquants, avant la saisie.** Grist n'offre aucun essai à blanc (les règles ne se lisent qu'en propriétaire, jamais en « Voir en tant que »), et une ligne d'essai écrite puis retirée serait une écriture de plus dans un
+  document financier (historique, webhooks). Le widget retient donc ce qu'il a **vu** : un refus de création dans `Projets` (ou d'ajout de colonnes, de modification d'une ligne OPE) est gardé avec sa date dans le navigateur
+  (`js/core/rights.js`, branché sur `CoreAccess.onWrite`) et annoncé à l'ouverture suivante, pastille orange « N droits manquants » (ligne par droit, date, « Droit obtenu », « Copier la demande », « Voir les droits »).
+  Une écriture du même droit qui réussit l'efface seule. S'y ajoutent les tables que la fiche doit lire (`Programmes`, `Annuaire`, `Suivi_Instance`) quand Grist en **refuse la lecture** ; une table vide ou absente n'est pas un droit manquant.
+- **Brouillon au fil de l'eau** (`js/core/drafts.js`, `js/components/project-draft-ui.js`). Dès le premier élément saisi : copie dans le navigateur (synchrone, marche sans aucun droit), puis ligne de la table `Brouillons_Projets` créée par
+  le widget au premier brouillon (`Cle`, `Auteur` = formule d'évènement `user.Email`, `Titre`, `Donnees` JSON, `Modifie`, `Refus`), pour le retrouver depuis un autre ordinateur, « par user ». Un refus de Grist (pas de droit de créer
+  la table) ne perd rien et n'est jamais retenté en boucle (une tentative par session, « Brouillon local » + la raison, clic pour réessayer). Menu « Brouillons N » : Reprendre (champs, personnes, budget, cartes OPE, onglet), supprimer (annulable).
+  Une fiche ouverte puis refermée sans rien saisir ne laisse rien ; en modification, jamais de brouillon ; un projet créé supprime le sien ; un refus de Grist le garde avec sa raison.
+- **Le message de refus porte ses boutons** (zéro impasse) : « Réessayer », et pour un refus de droits « Copier la demande » (message prêt à envoyer à la personne qui gère les droits) et « Voir les droits ».
+- Toutes les écritures du brouillon passent par `applyUserActions(…, { undo: false })`, dans `Brouillons_Projets` seulement ; la table est silencieuse dans le diagnostic (aucun ⚠) et hors pile Ctrl+Z.
+
+Tests : `tests/suite-brouillon-droits.js` (module, fenêtre, droits, boutons, menus, garde-fous de code).
+
 ## Bon à savoir côté Grist
 
 - La modale projet réécrit **toutes** les colonnes à l'enregistrement : une seule colonne en lecture seule pour un rôle suffit à refuser tout l'enregistrement
