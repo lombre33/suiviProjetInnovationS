@@ -580,7 +580,10 @@
       `<div id="cp-project-form" class="cp-body"></div>` +
       `<p id="cp-project-error" class="cp-error" role="alert"></p>` +
       `<p id="cp-project-warning" class="cp-warning-banner" role="status"></p>` +
-      `<div class="cp-actions"><div class="cp-steps" id="cp-project-steps" aria-hidden="true"></div><button type="button" data-cp-cancel>Annuler</button><button type="button" data-cp-save>Créer le projet</button></div>` +
+      // Pied : à gauche « où j'en suis » (points) et « passer d'un onglet à l'autre » (Précédent / Suivant, 15/12/2026) ; à droite « quitter » et « enregistrer », toujours à la même place.
+      `<div class="cp-actions"><div class="cp-nav"><div class="cp-steps" id="cp-project-steps" aria-hidden="true"></div>` +
+      `<button type="button" data-cp-prev><span aria-hidden="true">‹</span> Précédent</button><button type="button" data-cp-next>Suivant <span aria-hidden="true">›</span></button></div>` +
+      `<button type="button" data-cp-cancel>Annuler</button><button type="button" data-cp-save>Créer le projet</button></div>` +
       `</div>`;
     document.body.appendChild(m);
     const f = m.querySelector('#cp-project-form');
@@ -1113,6 +1116,28 @@
       stepsEl.appendChild(dot);
       return dot;
     });
+    // « Précédent » / « Suivant » (15/12/2026, Antoine : « un bouton suivant qui passe d'un onglet au suivant ») : mêmes onglets que la barre du haut, dans le même ordre ;
+    // JAMAIS de validation en route (les onglets se visitent librement, « Créer le projet » reste le seul endroit qui vérifie). Au premier onglet « Précédent », au dernier
+    // « Suivant » n'ont plus rien à faire : ils disparaissent SANS libérer leur place (visibility, cf. css), donc rien ne bouge et on peut cliquer plusieurs fois au même endroit.
+    // Chaque bouton dit où il mène (infobulle). Ni bouton grisé, ni hauteur en plus.
+    const prevBtn = m.querySelector('[data-cp-prev]'), nextBtn = m.querySelector('[data-cp-next]');
+    function updateNav(key) {
+      const at = TABS.findIndex(t => t.key === key);
+      // Le navigateur retire le focus d'un élément dès qu'il est caché : on note AVANT quel bouton l'avait.
+      const focused = [prevBtn, nextBtn].find(b => document.activeElement === b);
+      [[prevBtn, TABS[at - 1], 'précédent'], [nextBtn, TABS[at + 1], 'suivant']].forEach(([btn, target, word]) => {
+        btn.hidden = !target;
+        btn.title = target ? `Onglet ${word} : ${target.label}` : '';
+      });
+      // Un bouton qui disparaît sous le clavier ou la souris ne laisse pas le focus dans le vide : il passe au bouton voisin.
+      if (focused && focused.hidden) (focused === nextBtn ? prevBtn : nextBtn).focus();
+    }
+    function stepTab(delta) {
+      const target = TABS[TABS.findIndex(t => t.key === m.dataset.activeTab) + delta];
+      if (target) setActiveTab(target.key);
+    }
+    prevBtn.onclick = () => stepTab(-1);
+    nextBtn.onclick = () => stepTab(1);
     function setActiveTab(key) {
       if (!panels[key]) return;
       const changed = m.dataset.activeTab !== key;
@@ -1122,6 +1147,7 @@
         dots[i].classList.toggle('active', t.key === key);
       });
       m.dataset.activeTab = key;
+      updateNav(key);
       // Sur un écran étroit la barre d'onglets défile : l'onglet choisi reste visible.
       if (tabButtons[key].scrollIntoView) tabButtons[key].scrollIntoView({ block: 'nearest', inline: 'nearest' });
       // Le bandeau du prévisionnel se colle au bord haut de l'onglet Budget et OPE : pas de marge au-dessus de lui.
@@ -2427,22 +2453,25 @@
     return type === 'cto innovation' || type === 'cto fare';
   }
 
-  // Pré-remplissage Instance rattachée (création uniquement) : l'instance la plus
-  // proche dans le temps — la prochaine à venir, sinon la plus récente passée —
-  // parmi les seules instances de type CTO Innovation ou CTO FARE.
-  // Suivi_Instance.date est un Grist Date() (timestamp Unix en secondes), même
-  // convention que js/core/utils.js (gristDateToInput) ; les instances sans date
-  // sont ignorées.
-  function findNearestInstance() {
-    const now = Math.floor(Date.now() / 1000);
-    const dated = rows('Suivi_Instance')
+  // Pré-remplissage Instance rattachée (création uniquement) : la séance CTO Innovation / CTO FARE la plus PROCHE de la date du jour, passée OU à venir
+  // (Antoine, 15/12/2026 : « peux-tu prendre le plus proche ? et pas forcément le suivant ? comme ça si rentré juste après un CTO ça reprend le bon »).
+  // La distance se compte en jours entiers du calendrier (une séance d'aujourd'hui = 0, quelle que soit l'heure) ; à distance égale on prend la séance À VENIR (la
+  // règle d'avant : elle peut encore recevoir le projet), puis, à même date, la première de la table. Suivi_Instance.date est un Grist Date() (timestamp Unix en
+  // secondes, minuit UTC du jour), même convention que js/core/utils.js (gristDateToInput) ; les séances sans date sont ignorées. Fonction pure : `now` en paramètre (tests).
+  function nearestCtoSeance(seances, now) {
+    const d = now instanceof Date ? now : new Date(now == null ? Date.now() : now);
+    const today = Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 1000;
+    const dated = (seances || [])
       .filter(isEligibleInstanceType)
-      .map(r => ({ row: r, date: Number(r.date) }))
-      .filter(x => Number.isFinite(x.date) && x.date !== 0);
+      .map(r => ({ row: r, date: Number(r.date), id: Number(r.id) }))
+      .filter(x => Number.isFinite(x.date) && x.date !== 0)
+      .map(x => ({ ...x, away: Math.abs(x.date - today), ahead: x.date >= today }));
     if (!dated.length) return null;
-    const upcoming = dated.filter(x => x.date >= now).sort((a, b) => a.date - b.date);
-    if (upcoming.length) return upcoming[0].row;
-    return dated.sort((a, b) => b.date - a.date)[0].row;
+    dated.sort((a, b) => (a.away - b.away) || (Number(b.ahead) - Number(a.ahead)) || ((a.id || 0) - (b.id || 0)));
+    return dated[0].row;
+  }
+  function findNearestInstance() {
+    return nearestCtoSeance(rows('Suivi_Instance'), new Date());
   }
 
   // Création préremplie (Contrôle de gestion, 08/12/2026, Antoine : « « Créer le projet » : un bouton, pas « à la main » ») : titre complet, acronyme, programme et ligne OPE de l'export ; le reste garde ses
@@ -2458,6 +2487,8 @@
     // Séance de Suivi_Instance de type CTO Innovation / CTO FARE : même règle que le pré-remplissage ci-dessus,
     // réutilisée par le filtre Instance du Kanban (prochain / dernier CTO épinglés, 24/11/2026).
     isCtoSeance: isEligibleInstanceType,
+    // Séance CTO la plus proche d'un jour (passée ou à venir) : le choix automatique de l'Instance rattachée à la création (testable : `now` en paramètre).
+    nearestCtoSeance,
     // options.tab : onglet à afficher à l'ouverture (clé de TABS, ex. 'conventions') ; « Général » par défaut.
     open(record, options) {
       const m = createModal();

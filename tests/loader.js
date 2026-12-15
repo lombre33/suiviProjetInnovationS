@@ -153,6 +153,7 @@ async function main() {
   await loadScript('suite-project-modal-email-porteur.js');
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
   await loadScript('suite-modale-contraste-champs.js');
+  await loadScript('suite-modale-projet-suivant.js');
   await loadScript('suite-project-modal-cofinancement.js');
   await loadScript('suite-project-modal-ope-multiples.js');
   await loadScript('suite-modale-pieces-jointes-croix.js');

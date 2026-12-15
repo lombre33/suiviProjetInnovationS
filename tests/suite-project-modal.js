@@ -1028,6 +1028,83 @@
     });
   });
 
+  // Demande d'Antoine du 15/12/2026 : « pour le choix auto du CTO, peux-tu prendre le plus proche ? et pas forcément le suivant ? comme ça si rentré juste après un CTO
+  // ça reprend le bon ». Règle générale testée : la séance CTO la plus proche de la date du jour, passée OU à venir ; à égale distance, celle À VENIR (règle d'avant) ;
+  // jamais un autre type de comité ; rien si aucune séance CTO datée. Les dates sont des jours entiers (Grist Date() = minuit UTC), comme dans Grist.
+  describe('Modale Projet — Instance rattachée : la séance CTO la plus PROCHE, passée ou à venir (15/12/2026)', function () {
+    // Minuit UTC du jour local, décalé de `days` jours : la forme exacte d'un Grist Date().
+    const day = days => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 1000 + days * 86400; };
+    const at = (rowsList, now) => { const r = window.ProjectModal.nearestCtoSeance(rowsList, now); return r ? r.id : null; };
+    const cto = (id, days, type) => ({ id, Nom: `${type || 'CTO Innovation'}#${id} - séance ${id}`, date: day(days) });
+    // Midi, heure locale, du jour `days` jours après aujourd'hui : « maintenant » à un instant précis de la journée.
+    const noon = days => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + days, 12, 0, 0); };
+
+    it('séance PASSÉE plus proche que la suivante : on reprend la passée (le cas « saisi juste après un CTO »)', async function () {
+      assertEqual(at([cto(1, -3), cto(2, 20)], noon(0)), 1);
+      assertEqual(at([cto(2, 20), cto(1, -3)], noon(0)), 1, 'l\'ordre des lignes n\'y change rien');
+      assertEqual(at([cto(1, -1), cto(2, 2)], noon(0)), 1, 'hier plutôt qu\'après-demain');
+    });
+
+    it('séance à VENIR plus proche que la dernière passée : on prend la prochaine', async function () {
+      assertEqual(at([cto(1, -40), cto(2, 5)], noon(0)), 2);
+      assertEqual(at([cto(1, -40), cto(2, 5), cto(3, 60)], noon(0)), 2, 'la plus proche des deux à venir');
+    });
+
+    it('à ÉGALE distance (10 jours avant, 10 jours après) : la séance à venir l\'emporte, dans les deux ordres de lignes', async function () {
+      assertEqual(at([cto(1, -10), cto(2, 10)], noon(0)), 2);
+      assertEqual(at([cto(2, 10), cto(1, -10)], noon(0)), 2);
+      assertEqual(at([cto(1, -1), cto(2, 1)], noon(0)), 2, 'la veille et le lendemain');
+    });
+
+    it('séance d\'AUJOURD\'HUI : distance zéro, quelle que soit l\'heure de la journée, même avec une séance demain ou hier', async function () {
+      assertEqual(at([cto(1, -1), cto(2, 0), cto(3, 1)], new Date(noon(0).getFullYear(), noon(0).getMonth(), noon(0).getDate(), 0, 1)), 2, 'à 00 h 01');
+      assertEqual(at([cto(1, -1), cto(2, 0), cto(3, 1)], new Date(noon(0).getFullYear(), noon(0).getMonth(), noon(0).getDate(), 23, 59)), 2, 'à 23 h 59');
+    });
+
+    it('seule séance connue, très ancienne ou très lointaine : on la prend quand même (c\'est la plus proche)', async function () {
+      assertEqual(at([cto(1, -400)], noon(0)), 1);
+      assertEqual(at([cto(1, 400)], noon(0)), 1);
+    });
+
+    it('CTO FARE et CTO Innovation comptent pareil ; un autre type de comité, même le plus proche, est ignoré', async function () {
+      assertEqual(at([cto(1, -2, 'CTO FARE'), cto(2, 30, 'CTO Innovation')], noon(0)), 1, 'CTO FARE passé plus proche');
+      assertEqual(at([cto(1, 0, 'Comité scientifique'), cto(2, -4, 'cto innovation'), cto(3, 9, 'Comité de pilotage')], noon(0)), 2);
+    });
+
+    it('même date pour deux séances (CTO Innovation et CTO FARE le même jour) : toujours la même, la première de la table', async function () {
+      assertEqual(at([cto(7, 3, 'CTO FARE'), cto(4, 3)], noon(0)), 4);
+      assertEqual(at([cto(4, 3), cto(7, 3, 'CTO FARE')], noon(0)), 4);
+    });
+
+    it('AUCUNE séance CTO : rien (table vide, aucune table, seulement d\'autres comités, séances sans date ou à date 0)', async function () {
+      assertEqual(at([], noon(0)), null);
+      assertEqual(at(undefined, noon(0)), null);
+      assertEqual(at([cto(1, 2, 'Comité scientifique')], noon(0)), null);
+      assertEqual(at([{ id: 1, Nom: 'CTO Innovation#1 - sans date' }, { id: 2, Nom: 'CTO FARE#2 - zéro', date: 0 }], noon(0)), null);
+      assertEqual(at([{ id: 1, Nom: 'CTO Innovation#1 - sans date' }, cto(2, -8)], noon(0)), 2, 'une séance sans date n\'empêche pas de prendre la datée');
+    });
+
+    it('la création pré-remplit bien cette séance dans le champ « Instance rattachée » (passée plus proche, puis à venir plus proche), et le champ reste modifiable', async function () {
+      await loadFixtureState();
+      window.CoreState.setTable('Suivi_Instance', [cto(1, -3), cto(2, 20), cto(3, -90)]);
+      window.ProjectModal.open();
+      assertEqual(refInput('Instance_ratachee').dataset.id, '1', 'juste après un CTO : le CTO qui vient d\'avoir lieu');
+      window.CoreState.setTable('Suivi_Instance', [cto(1, -30), cto(2, 6, 'CTO FARE'), cto(3, 60)]);
+      window.ProjectModal.open();
+      assertEqual(refInput('Instance_ratachee').dataset.id, '2', 'quelques jours avant le prochain : le prochain');
+      pickRef('Instance_ratachee', 'séance 1', 'CTO Innovation#1 - séance 1');
+      assertEqual(refInput('Instance_ratachee').dataset.id, '1', 'modifiable');
+    });
+
+    it('en modification, rien n\'est pré-rempli : un projet sans instance en garde pas une choisie à sa place', async function () {
+      await loadFixtureState();
+      window.CoreState.setTable('Suivi_Instance', [cto(99, -2)]);
+      const record = window.CoreState.getTable('Projets').find(p => p.Acronyme === 'NOTIFY');
+      window.ProjectModal.open(record);
+      assertEqual(refInput('Instance_ratachee').dataset.id, '');
+    });
+  });
+
   // Demande d'Antoine du 03/11/2026 : dans la modale projet, si elles existent, un moyen
   // de visualiser/télécharger la notification signée et la convention de reversement
   // (colonnes Attachments de Projets). « Enregistrer » ne les écrit jamais ; la petite croix de chaque fichier (15/12/2026) a sa suite : suite-modale-pieces-jointes-croix.js.
