@@ -685,12 +685,14 @@
       ? `<span class="cg-bstate">${glyph('cut')}Acronyme coupé</span><span class="cg-bsep" aria-hidden="true"></span>`
       : `<span class="cg-bstate">${glyph('ok', 'Identique de chaque côté')}Aucun écart</span><span class="cg-bsep" aria-hidden="true"></span>`;
     // Un dossier sans N° OPE n'est pas dans le tableau d'import (qui ne traite que les lignes avec N° OPE) : ni « Modifier la ligne ici », ni « Ouvrir dans l'import » (deux boutons qui ne mèneraient nulle part).
+    // La fiche du projet dans UB Invest (15/12/2026, js/core/ub-link.js) : « Fiche UB Invest ↗ » + « ? » qui explique le favori à poser une fois ; rien quand l'envoi ne porte pas les identifiants.
+    const ficheHtml = ubFicheHtml(node);
     const bareBlock = `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill is-d">${esc(IMP_LABEL.bare)}</span><span class="cg-how">UB Invest liste ce projet sans financement : aucun N° OPE, rien à écrire ; son rattachement à un projet de Grist s'écrit tout de suite.</span>`
-      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier avec sa liste « Quel projet de Grist ? » : choisir un projet l\'écrit tout de suite'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button></span></div>`
+      + `<span class="cg-impacts"><button type="button" class="cg-act${embedOn ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier avec sa liste « Quel projet de Grist ? » : choisir un projet l\'écrit tout de suite'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>${ficheHtml}</span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     const impBlock = node.bare ? bareBlock : `<div class="cg-imp"><div class="cg-impbar">${rows.length ? '' : noGap}<h4>Dans l'import</h4><span class="cg-pill ${impTone}">${esc(IMP_LABEL[impStatus])}</span>${calm ? '' : `<span class="cg-how">${esc(impWhat + impGrist)}</span>`}`
       + `<span class="cg-impacts">${cutHtml}<button type="button" class="cg-act${embedOn && !cutHtml ? '' : ' is-main'}" data-cg-sembed="${esc(node.key)}" aria-pressed="${embedOn}" title="${embedOn ? 'Cache la ligne d\'import' : 'Affiche ici la ligne de ce dossier, telle qu\'elle est dans le tableau d\'import : cellules modifiables, annuler, Écrire'}">${embedOn ? 'Masquer la ligne' : 'Modifier la ligne ici'}</button>`
-      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button></span></div>`
+      + `<button type="button" class="cg-act cg-impgo" data-cg-simport="${esc(node.key)}" title="Ouvre l'import sur ce dossier seul, avec un bouton pour revenir ici">Ouvrir dans l'import</button>${ficheHtml}</span></div>`
       + `${embedOn ? `<div class="cg-embed" data-cg-embed="${esc(node.key)}"><p class="cg-embed-wait" role="status">Lecture du tableau d'import…</p></div>` : ''}</div>`;
     // Plus de liens « Ouvrir le projet » ni « Ouvrir la ligne OPE » : le projet et chaque N° OPE affichés sont eux-mêmes cliquables (Antoine, 07/12/2026).
     return `<tr class="cg-sd cg-sw" data-cg-sd="${esc(node.key)}"><td colspan="7"><div class="cg-swin">${gaps ? `<section class="cg-sec">${gaps}</section>` : ''}<section class="cg-sec cg-band">${impBlock}</section></div></td></tr>`;
@@ -730,6 +732,19 @@
   }
   // Les lignes d'un projet déplié : la bande « ce qui diffère », puis une ligne par financement d'UB Invest (le côté Dashboard en face, sur autant de lignes que le N° OPE en a),
   // puis, pour finir, les N° OPE que Grist porte et que l'export ne cite pas.
+  // « Fiche UB Invest ↗ » (la fiche du projet, dans l'onglet nommé « ubinvest ») + « ? » : l'aide qui donne le favori à glisser dans la barre de favoris, à cliquer une fois par onglet UB Invest.
+  // La fenêtre est celle de « Partagée ×N » (`.cg-shp`) : une seule ouverte, un clic ailleurs et Échap la ferment. Rien sans les deux identifiants (envoi plus ancien que le script à jour).
+  function ubFicheHtml(node) {
+    const link = window.CoreUbLink ? window.CoreUbLink.projectLinkHtml(node.ub, 'cg-act cg-ublink') : '';
+    if (!link) return '';
+    const mark = window.CoreUbLink.bookmarkHtml('cg-ubmark');
+    return `<span class="cg-ubwrap">${link}<button type="button" class="cg-act cg-ubhelp" data-cg-ubhelp="${esc(node.key)}" aria-haspopup="dialog" aria-expanded="false" aria-label="Fiche UB Invest : le favori à poser une fois" title="Si la fiche reste bloquée : le favori à poser une fois">?</button>`
+      + `<div class="cg-shp cg-ubprep" role="dialog" aria-label="Fiche UB Invest : à préparer une fois" hidden>`
+      + `<div class="cg-shp-h"><b>Fiche UB Invest : à préparer une fois</b><button type="button" class="cg-shp-x" data-cg-sp-close aria-label="Fermer">×</button></div>`
+      + `<ol class="cg-ubsteps"><li>Glisse ce bouton dans ta barre de favoris : ${mark}</li><li>Dans l'onglet UB Invest, clique ce favori : un message vert l'annonce.</li><li>Reclique « Fiche UB Invest ↗ » ici.</li></ol>`
+      + `<p class="cg-shp-t" data-ub-hint hidden>Un clic ici ne fait rien : glisse le bouton dans la barre (Ctrl+Maj+B l'affiche).</p>`
+      + `<p class="cg-shp-t">À refaire pour un nouvel onglet UB Invest. Sans cela, UB Invest ouvre une page bloquée : c'est leur site, pas le widget.</p></div></span>`;
+  }
   // « ↗ » au bout de la ligne : la page de CE financement dans UB Invest (js/core/ub-link.js). Rien quand l'envoi n'en donne pas l'identifiant. Espace insécable : la flèche ne passe jamais seule à la ligne.
   const fundLink = line => (window.CoreUbLink && line.fundId ? '&nbsp;' + window.CoreUbLink.fundLinkHtml(line.fundId, 'cg-ubfund') : '');
   function sDetailRowsHtml(node) {
@@ -1206,7 +1221,7 @@
   // Fenêtres « Partagée ×N » : une seule ouverte à la fois ; un clic ailleurs ou Échap les ferme.
   function closeSharedPops(except) {
     Array.from(document.querySelectorAll('.cg-shp:not([hidden])')).forEach(pop => { if (pop !== except) pop.hidden = true; });
-    Array.from(document.querySelectorAll('[data-cg-shared][aria-expanded="true"]')).forEach(button => { if (!except || button.nextElementSibling !== except) button.setAttribute('aria-expanded', 'false'); });
+    Array.from(document.querySelectorAll('[data-cg-shared][aria-expanded="true"], [data-cg-ubhelp][aria-expanded="true"]')).forEach(button => { if (!except || button.nextElementSibling !== except) button.setAttribute('aria-expanded', 'false'); });
   }
   function toggleShared(button) {
     const pop = button.nextElementSibling && button.nextElementSibling.classList.contains('cg-shp') ? button.nextElementSibling : null;
@@ -1257,7 +1272,7 @@
   function closeOutside(event) {
     const hit = event.target && event.target.closest ? event.target : null;
     if (!hit) return;
-    if (!hit.closest('.cg-shp, [data-cg-shared]')) closeSharedPops(null);
+    if (!hit.closest('.cg-shp, [data-cg-shared], [data-cg-ubhelp]')) closeSharedPops(null);
     if (state.aOpen && !hit.closest('#cg-apop, #cg-abtn')) closePanelInPlace();
     if (state.ubOpen && !hit.closest('#cg-ub, [data-cg-ub-toggle], [data-subnav-fin]')) closeUbInPlace();
   }
@@ -1269,9 +1284,12 @@
     if (state.ubOpen) { event.preventDefault(); closeUbInPlace(); }
   }
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    // Le favori « UB Invest : fiches » (js/core/ub-link.js) se glisse dans la barre de favoris : un clic ici ne fait rien (il vaut dans l'onglet UB Invest, jamais dans le widget), la page arrête la navigation « javascript: » et le dit.
+    const bookmark = event.target.closest ? event.target.closest('[data-ub-bookmark]') : null;
+    if (bookmark) { event.preventDefault(); const pop = bookmark.closest('.cg-shp'), hint = pop && pop.querySelector('[data-ub-hint]'); if (hint) hint.hidden = false; return; }
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-ubhelp],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
-    if (target.hasAttribute('data-cg-shared')) { toggleShared(target); return; }
+    if (target.hasAttribute('data-cg-shared') || target.hasAttribute('data-cg-ubhelp')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
     if (target.hasAttribute('data-cg-view')) { const wanted = target.getAttribute('data-cg-view'), view = wanted === 'structure' ? wanted : 'montants'; if (view !== state.view) { state.view = view; state.ubOpen = false; state.aOpen = false; render(); } }
     else if (target.hasAttribute('data-cg-abtn')) { state.aOpen = !state.aOpen; redrawTop(state.aOpen ? '#cg-apop .cg-ao' : '#cg-abtn'); }

@@ -575,7 +575,7 @@
     m.id = 'cp-project-modal';
     m.className = 'cp-modal cp-hidden';
     m.innerHTML = `<div class="cp-box" role="dialog" aria-modal="true">` +
-      `<div class="cp-head"><h2></h2><button type="button" data-cp-close aria-label="Fermer">×</button></div>` +
+      `<div class="cp-head"><h2></h2><div class="cp-head-tools" data-cp-head-tools></div><button type="button" data-cp-close aria-label="Fermer">×</button></div>` +
       `<div class="cp-tabbar" role="tablist">${TABS.map(t => `<button type="button" class="cp-tab" data-cp-tab="${t.key}" role="tab">${esc(t.label)}${t.key === 'budget' ? '<span class="cp-tab-count" hidden></span>' : ''}</button>`).join('')}</div>` +
       `<div id="cp-project-form" class="cp-body"></div>` +
       `<p id="cp-project-error" class="cp-error" role="alert"></p>` +
@@ -1018,6 +1018,8 @@
     // laissée vide (action « à déterminer » par défaut, aucun montant) n'est donc pas écrite et ne fait créer aucune colonne.
     refs._opeCountToSave = () => refs._opes.reduce((last, card) => (card.rank > 1 && global.CoreOpes.hasData(readCardState(card)) ? card.rank : last), 1);
     refs._addOpeCard = addOpeCard;
+    refs._readCardState = readCardState;
+    refs._applyCardState = applyCardState;
     refs._clearExtraCards = clearExtraCards;
     refs._refreshOpeUi = refreshOpeUi;
 
@@ -1207,6 +1209,12 @@
     refs._conventionNotice = conventionNotice;
 
     m._refs = refs;
+    // Brouillon au fil de l'eau + droits manquants dans l'en-tête (js/components/project-draft-ui.js).
+    m._draft = global.ProjectDraftUi ? global.ProjectDraftUi.mount(m, {
+      snapshot: () => draftSnapshot(m, refs),
+      title: draftTitle,
+      pick: item => global.ProjectModal.open(null, { draft: item })
+    }) : null;
     return m;
   }
 
@@ -2347,6 +2355,43 @@
     }));
   }
 
+  // --- Brouillon (js/core/drafts.js) -----------------------------------------------------------------------------------------------------------------
+  // Ce que la fiche contient, en texte JSON : les colonnes de Projets telles que l'enregistrement les écrirait (collectFields), plus ce qui n'y figure pas — l'état complet de
+  // chaque carte OPE (partenaires et tranches du reversement, forme du tableau, carte repliée ou non), les intitulés des lignes du budget, l'onglet affiché.
+  function draftSnapshot(m, refs) {
+    if ((m.dataset.mode || 'create') !== 'create') return null;
+    let fields = {};
+    try { fields = collectFields(m, refs); } catch (err) { fields = {}; }
+    const details = {};
+    m.querySelectorAll('tbody tr[data-detail]').forEach(tr => { const input = tr.querySelector('th input'); if (input) details[tr.dataset.detail] = input.value; });
+    return {
+      v: 1,
+      tab: m.dataset.activeTab || 'general',
+      fields,
+      opes: refs._opes.map(card => refs._readCardState(card)),
+      details,
+      conv: { p1: !!m._conventionPartner1Manual, p2: !!m._conventionPartner2Manual }
+    };
+  }
+  // Le nom du brouillon dans la liste : l'acronyme, à défaut le titre complet (règle du widget : un projet se nomme par son acronyme).
+  function draftTitle(snap) {
+    const fields = (snap && snap.fields) || {};
+    return global.CoreUtils.projectName({ Acronyme: fields.Acronyme, Projet: fields.Projet }, '');
+  }
+  function parseDraft(item) {
+    try { const snap = JSON.parse(item && item.donnees); return snap && typeof snap === 'object' && snap.fields && typeof snap.fields === 'object' ? snap : null; } catch (err) { return null; }
+  }
+  // Ce que populateModal (qui relit les colonnes de Projets) ne restitue pas : les cartes OPE telles qu'elles étaient, les intitulés du budget, les montants de convention saisis à la main.
+  function applyDraftExtras(m, refs, snap) {
+    if (Array.isArray(snap.opes) && snap.opes.length) {
+      refs._clearExtraCards();
+      snap.opes.forEach((state, index) => refs._applyCardState(index === 0 ? refs._opes[0] : refs._addOpeCard(true), state));
+    }
+    Object.keys(snap.details || {}).forEach(detail => { const input = m.querySelector(`tbody tr[data-detail="${detail}"] th input`); if (input) input.value = snap.details[detail]; });
+    if (snap.conv) { m._conventionPartner1Manual = !!snap.conv.p1; m._conventionPartner2Manual = !!snap.conv.p2; }
+    refs._refreshOpeUi();
+  }
+
   async function saveProject(m, refs) {
     const mode = m.dataset.mode || 'create', record = m._projectRecord;
     const issues = collectIssues(m, refs);
@@ -2383,13 +2428,18 @@
       if (mode === 'edit') issues.dates.forEach(([key]) => delete fields[key]);
       if (mode === 'edit') await updateRecord('Projets', record.id, fields);
       else await addRecord('Projets', fields);
+      if (mode !== 'edit' && m._draft) m._draft.consumed();   // le projet existe : le brouillon a fini son travail
       // Le projet est enregistré : le partenaire et les tranches du reversement s'inscrivent ensuite sur les lignes OPE choisies (un refus ne défait jamais le projet).
       await saveReversement(m, opeCount);
       m.classList.add('cp-hidden');
       global.dispatchEvent(new CustomEvent('project-created'));
     } catch (e) {
-      global.CoreUtils.showErrorBox(m.querySelector('#cp-project-error'), e, mode === 'edit' ? 'Modification impossible' : 'Création impossible',
+      const box = m.querySelector('#cp-project-error');
+      // Le brouillon garde la saisie ET la raison du refus ; le message porte de quoi régler (réessayer, copier la demande de droits, voir les droits) : jamais un refus sans geste.
+      if (m._draft) m._draft.refused(e);
+      global.CoreUtils.showErrorBox(box, e, mode === 'edit' ? 'Modification impossible' : 'Création impossible',
         { what: `${mode === 'edit' ? 'modification' : 'création'} du projet ${(m.querySelector('#cp-Acronyme') || {}).value || ''}`.trim(), table: 'Projets' });
+      if (m._draft) m._draft.failureActions(box, e, () => saveProject(m, refs));
     } finally {
       m._saving = false;
       saveButton.disabled = false;
@@ -2461,6 +2511,10 @@
     // options.tab : onglet à afficher à l'ouverture (clé de TABS, ex. 'conventions') ; « Général » par défaut.
     open(record, options) {
       const m = createModal();
+      // Reprise d'un brouillon (menu « Brouillons ») : la fiche reprend la saisie telle qu'elle était, sans les valeurs par défaut d'une fiche neuve. Un brouillon illisible est dit, la fiche s'ouvre vide.
+      const resumed = !record && options && options.draft ? options.draft : null;
+      const draftSnap = resumed ? parseDraft(resumed) : null;
+      if (resumed && !draftSnap) global.CoreUtils.showToast('Ce brouillon est illisible : la fiche s\'ouvre vide.', true);
       m.dataset.mode = record ? 'edit' : 'create';
       m._projectRecord = record || null;
       m.querySelector('.cp-head h2').textContent = record ? 'Modifier le projet' : 'Créer un projet';
@@ -2470,8 +2524,10 @@
       m._refs._conventionNotice.classList.add('cp-hidden');
       m._refs._convention7030Notice.classList.add('cp-hidden');
       m._convention7030Shown = false;
-      populateModal(m, m._refs, record);
-      if (!record) {
+      populateModal(m, m._refs, record || (draftSnap ? draftSnap.fields : null));
+      if (draftSnap) {
+        applyDraftExtras(m, m._refs, draftSnap);
+      } else if (!record) {
         m.querySelector('#cp-statut').value = 'En attente des dispo des fonds';
         m._renderStatusDot();
         m._refs.type.input.value = 'Projet';
@@ -2485,12 +2541,15 @@
       } else {
         renderMissingBanner(m, m._refs);
       }
-      if (!record && options && options.prefill) applyPrefill(m, options.prefill);
+      if (!record && !draftSnap && options && options.prefill) applyPrefill(m, options.prefill);
       m._refreshHomonyms();
       m.classList.remove('cp-hidden');
-      m._setActiveTab(options && TABS.some(t => t.key === options.tab) ? options.tab : 'general');
+      const wantedTab = options && TABS.some(t => t.key === options.tab) ? options.tab : (draftSnap && TABS.some(t => t.key === draftSnap.tab) ? draftSnap.tab : 'general');
+      m._setActiveTab(wantedTab);
       m.querySelector('#cp-project-form').scrollTop = 0;
       m._refs.Periode.oninput = () => {};
+      // La fiche est dans son état de départ : tout écart avec lui est une saisie, gardée en brouillon au fil de l'eau (création seulement).
+      if (m._draft) m._draft.begin({ mode: record ? 'edit' : 'create', draft: draftSnap ? resumed : null });
       return m;
     }
   };
