@@ -472,7 +472,7 @@
     const salle = m.lieuxById[s.salleId];
     h += '<div class="rel bhide"><button type="button" class="tp" title="Salle" aria-label="Salle" ' + da('menu', { v: 'salle' }) + '>' + ic('pin', 's') + esc(salle ? salle.nom : 'Salle ?') + ic('chevron', 'xs') + '</button>';
     if (isOpen('salle')) {
-      h += '<div class="menu">' + (m.lieux.length ? m.lieux.map(l => '<button type="button" class="mi ' + (l.id === s.salleId ? 'on' : '') + '" ' + da('salle-pick', { id: l.id }) + '><span>' + esc(l.nom) + '</span><span class="mi-sub">' + esc(l.sub) + '</span></button>').join('') : '<div class="mh">— Aucun lieu —</div>') + '</div>';
+      h += '<div class="menu">' + (m.lieux.length > 7 ? filterInput('Rechercher une salle…') : '') + (m.lieux.length ? m.lieux.map(l => '<button type="button" class="mi ' + (l.id === s.salleId ? 'on' : '') + '" ' + da('salle-pick', { id: l.id }) + ftAttr(l.nom + ' ' + l.sub) + '><span>' + esc(l.nom) + '</span><span class="mi-sub">' + esc(l.sub) + '</span></button>').join('') : '<div class="mh">— Aucun lieu —</div>') + '</div>';
     }
     h += '</div>';
     // étapes
@@ -1333,8 +1333,8 @@
     const shown = rv.programmes.concat(rv.chosen.filter(x => rv.programmes.indexOf(x) < 0)); // un programme retenu qui n'est plus dans cette séance reste décochable
     return '<div class="rel"><button type="button" class="pillbtn ghost progbtn ' + (n ? 'on' : '') + '" aria-haspopup="true" aria-expanded="' + (open ? 'true' : 'false') + '" title="' + esc(n ? 'Programmes affichés : ' + rv.chosen.join(', ') : 'Filtrer les notifications par programme') + '" ' + da('menu', { v: key }) + '>'
       + ic('funnel', 's') + '<span class="plabel">' + esc(label) + '</span>' + (n ? '<span class="nbadge">' + rv.items.length + '/' + rv.all.length + '</span>' : '') + '</button>'
-      + (open ? '<div class="menu" role="listbox" aria-multiselectable="true"><button type="button" class="mi ' + (n ? '' : 'on') + '" role="option" aria-selected="' + (n ? 'false' : 'true') + '" ' + da('rev-prog-all') + '><span>Tous les programmes</span><span class="mi-sub">' + rv.all.length + '</span></button>'
-        + shown.map(name => { const on = rv.chosen.indexOf(name) >= 0; return '<button type="button" class="mi ' + (on ? 'on' : '') + '" role="option" aria-selected="' + (on ? 'true' : 'false') + '" ' + da('rev-prog', { v: name }) + '><span>' + esc(name) + '</span><span class="mi-sub">' + count(name) + '</span></button>'; }).join('') + '</div>' : '') + '</div>';
+      + (open ? '<div class="menu" role="listbox" aria-multiselectable="true">' + (shown.length > 7 ? filterInput('Rechercher un programme…') : '') + '<button type="button" class="mi ' + (n ? '' : 'on') + '" role="option" aria-selected="' + (n ? 'false' : 'true') + '" ' + da('rev-prog-all') + '><span>Tous les programmes</span><span class="mi-sub">' + rv.all.length + '</span></button>'
+        + shown.map(name => { const on = rv.chosen.indexOf(name) >= 0; return '<button type="button" class="mi ' + (on ? 'on' : '') + '" role="option" aria-selected="' + (on ? 'true' : 'false') + '" ' + da('rev-prog', { v: name }) + ftAttr(name) + '><span>' + esc(name) + '</span><span class="mi-sub">' + count(name) + '</span></button>'; }).join('') + '</div>' : '') + '</div>';
   }
   function reviewListPane(V) {
     const R = S.ui.rev, rv = V.rev, cur = rv.cur;
@@ -1956,7 +1956,9 @@
       const body = macros.length
         ? '<optgroup label="Documents">' + list.filter(n => macros.indexOf(n) < 0).map(opt).join('') + '</optgroup><optgroup label="Macro-modèles">' + macros.map(opt).join('') + '</optgroup>'
         : list.map(opt).join('');
-      return '<select class="inp mfield" aria-label="' + esc(ph) + '" data-chg="cfg-mod" data-f="' + f + '"><option value="">— ' + esc(ph) + ' —</option>'
+      // Beaucoup de modèles : champ de recherche (SearchSelect, variante champ ; 15/12/2026), le <select> reste la source de vérité.
+      const ss = list.length >= (window.SearchSelect ? window.SearchSelect.MIN_OPTIONS : 10) ? ' data-ss="closed" data-ss-variant="field" data-ss-placeholder="— ' + esc(ph) + ' —"' : '';
+      return '<select class="inp mfield"' + ss + ' aria-label="' + esc(ph) + '" data-chg="cfg-mod" data-f="' + f + '"><option value="">— ' + esc(ph) + ' —</option>'
         + (!value || list.indexOf(value) >= 0 ? '' : '<option value="' + esc(value) + '" selected>' + esc(value) + ' (introuvable dans Publipostage+)</option>')
         + body + '</select>';
     };
@@ -2035,6 +2037,7 @@
     const back = S.ui.rev.focusSel || reviewFocusSel(active); S.ui.rev.focusSel = '';
     main.innerHTML = buildMain();
     fitMenus(main);
+    if (window.SearchSelect) window.SearchSelect.enhanceAll(main); // listes longues (modèles Publipostage+) : champ de recherche
     const focus = main.querySelector('[data-autofocus]');
     if (focus && active && !main.contains(active)) focus.focus();
     const again = back && main.querySelector(back); if (again) again.focus();

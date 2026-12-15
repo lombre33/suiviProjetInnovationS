@@ -88,15 +88,26 @@
   // dans un <select> caché qui garde le même id et déclenche toujours 'change' : tout le
   // reste de buildPosteFieldset() (structure.select.value, addEventListener('change', ...),
   // getFields()) continue de fonctionner sans modification, seule la façade change.
-  function searchableRefSelect(parent, id, labelText, table, fields, value, colId) {
+  // Partagé (15/12/2026, Antoine : « il me faudrait un champ de recherche » sur « Installée chez ») : la fiche ligne OPE (Structures) et la fiche structure (tutelles = Etablissements)
+  // l'utilisent aussi, exposé par `PosteModal.searchableRefSelect`. `options` : { helpTable : table dont la bulle « ? » lit la description de la colonne (défaut : Postes2),
+  // className : classes en plus sur le champ (« cp-full cp-half-wide »), sorted : liste par ordre alphabétique (défaut : l'ordre de la table) }. La recherche lit TOUS les champs
+  // de `fields` (acronyme ET nom complet) ; seul le premier renseigné s'affiche.
+  function searchableRefSelect(parent, id, labelText, table, fields, value, colId, options = {}) {
     const wrap = document.createElement('div');
-    wrap.className = 'cp-field cp-ref';
+    wrap.className = `cp-field cp-ref${options.className ? ` ${options.className}` : ''}`;
     wrap.innerHTML = `<label for="${id}-search">${esc(labelText)}</label><div class="cp-ref-control"><input id="${id}-search" autocomplete="off" placeholder="Rechercher…"><button type="button" class="cp-ref-clear" aria-label="Retirer la valeur" tabindex="-1">×</button><div class="cp-ref-list cp-hidden"></div></div>`;
-    if (colId) withHelp(wrap.querySelector('label'), colId);
+    if (colId) {
+      const labelEl = wrap.querySelector('label');
+      if (options.helpTable) global.HelpTooltip?.attach(labelEl, options.helpTable, colId); else withHelp(labelEl, colId);
+    }
     const input = wrap.querySelector('input'), list = wrap.querySelector('.cp-ref-list'), clearBtn = wrap.querySelector('.cp-ref-clear');
     const select = document.createElement('select');
     select.id = id;
     select.className = 'cp-visually-hidden';
+    // Façade : le champ de recherche visible porte l'étiquette et le clavier ; ce <select> n'est ni tabulable ni lu deux fois, mais garde un nom (contrôle d'accessibilité du parcours).
+    select.setAttribute('aria-label', labelText.replace(/\s*\*$/, ''));
+    select.setAttribute('aria-hidden', 'true');
+    select.tabIndex = -1;
     wrap.appendChild(select);
     parent.appendChild(wrap);
 
@@ -125,15 +136,29 @@
       select.dispatchEvent(new Event('change'));
     };
 
-    const renderList = () => {
-      const q = input.value.trim().toLowerCase();
-      const matches = rows(table).filter(row => displayValue(row).toLowerCase().includes(q)).slice(0, 30);
-      list.innerHTML = matches.map(row => `<button type="button" data-id="${esc(row.id)}">${esc(displayValue(row))}</button>`).join('');
+    // Sans accents ni casse ; tous les champs de `fields` comptent (« bordeaux » retrouve « UB » dont le nom complet est « Université de Bordeaux »).
+    const fold = value => text(value).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const searchText = row => fold(fields.map(field => row?.[field]).concat(displayValue(row)).map(text).join(' '));
+    // Tous les mots tapés doivent s'y trouver, dans n'importe quel ordre (« bordeaux 7 » trouve « Université … n° 7 (Bordeaux) »).
+    const rowMatches = (row, query) => { const hay = searchText(row); return query.split(/\s+/).filter(Boolean).every(word => hay.includes(word)); };
+    const ordered = () => (options.sorted ? rows(table).slice().sort((a, b) => displayValue(a).localeCompare(displayValue(b), 'fr')) : rows(table));
+    const MAX_SHOWN = 30;
+    // `typing` : la frappe surligne la première proposition (Entrée la choisit, comme dans les filtres) ; à l'ouverture sans frappe, rien n'est surligné (Entrée ne choisit jamais au hasard).
+    const renderList = (typing = false) => {
+      const q = fold(input.value.trim());
+      const all = ordered().filter(row => !q || rowMatches(row, q));
+      const matches = all.slice(0, MAX_SHOWN);
+      // Un nom complet (deuxième champ) s'ajoute en gris à côté de l'acronyme : parmi cent structures, l'acronyme seul ne dit pas laquelle choisir.
+      const subOf = row => { const sub = fields.length > 1 ? text(row?.[fields[1]]).trim() : ''; return sub && fold(sub) !== fold(displayValue(row)) ? sub : ''; };
+      list.innerHTML = matches.map(row => `<button type="button" class="cp-ref-opt" data-id="${esc(row.id)}" title="${esc([displayValue(row), subOf(row)].filter(Boolean).join(' — '))}">${esc(displayValue(row))}${subOf(row) ? ` <span class="cp-ref-sub">${esc(subOf(row))}</span>` : ''}</button>`).join('');
       // Structure introuvable : « + Créer la structure » (modale Structure, 30/11/2026), qui renvoie la structure créée dans ce champ.
       if (!matches.length && q && table === 'Structures' && typeof global.openCreateStructureModal === 'function') {
         list.innerHTML = `<button type="button" data-create-structure="${esc(input.value.trim())}">+ Créer la structure "${esc(input.value.trim())}"</button>`;
       }
+      // Liste tronquée : la dernière ligne le dit (sans elle, on croirait que le reste n'existe pas) ; ce n'est pas un choix (ni bouton, ni flèches).
+      if (all.length > MAX_SHOWN && matches.length) list.insertAdjacentHTML('beforeend', `<span class="cp-ref-more">${all.length - MAX_SHOWN} autres : tapez pour chercher</span>`);
       list.classList.toggle('cp-hidden', !list.innerHTML);
+      if (typing && q && matches.length) list.querySelector('button').classList.add('is-active');
       list.querySelectorAll('button').forEach(b => b.onclick = () => {
         if (b.dataset.createStructure !== undefined) {
           list.classList.add('cp-hidden');
@@ -145,7 +170,7 @@
       });
     };
 
-    input.oninput = () => { wrap.classList.remove('cp-ref-has-value'); renderList(); };
+    input.oninput = () => { wrap.classList.remove('cp-ref-has-value'); renderList(true); };
     input.onfocus = () => renderList();
     // Comme refField() (project-modal.js) : du texte tapé sans sélectionner de suggestion
     // ne doit pas rester affiché comme si une structure avait été retenue — on revient à
@@ -164,7 +189,9 @@
     global.CoreUtils.wireRefListKeyNav(input, list);
 
     render(rows(table), value);
-    return { wrap, select, input, render };
+    // Choisit une valeur sans événement (préremplissage) : le <select> caché ET le champ visible la montrent.
+    const setValue = id => { select.value = id ? String(id) : ''; syncFacade(); };
+    return { wrap, select, input, render, setValue };
   }
 
   async function save(mode, poste, fields) {
@@ -357,5 +384,5 @@
   global.openPosteModal = openPosteModal;
   global.openCreatePosteModal = (initialName = '', originInput) => openPosteModal({ mode: 'create', initialName, originInput });
   global.openEditPosteModal = (poste, originInput) => openPosteModal({ mode: 'edit', poste, originInput });
-  global.PosteModal = { open: openPosteModal, buildFieldset: buildPosteFieldset, persist: persistPoste };
+  global.PosteModal = { open: openPosteModal, buildFieldset: buildPosteFieldset, persist: persistPoste, searchableRefSelect };
 }(window));
