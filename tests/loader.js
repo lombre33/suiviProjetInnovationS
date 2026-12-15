@@ -35,6 +35,7 @@ async function main() {
   // (or CoreGrist.ready()/loadAllTables()) explicitly.
   await loadScript('../js/core/utils.js');
   await loadScript('../js/core/labels.js');
+  await loadScript('../js/core/ub-link.js');
   await loadScript('../js/core/program-years.js');
   await loadScript('../js/core/negative-amounts.js');
   await loadScript('../js/core/project-opes.js');
@@ -311,6 +312,7 @@ async function main() {
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
+  await loadScript('suite-lien-ub-invest.js');
   await loadScript('suite-csp.js'); // toujours la dernière : elle vérifie qu'aucune autre suite n'a été bloquée par la CSP
 
   await window.CoreGrist.ready();

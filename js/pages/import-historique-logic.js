@@ -85,7 +85,9 @@
   const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text'],
     ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text'],
     // Installé d'une OPE = son « Montant total » chez UB Invest, lu tel quel par le script (R5, Antoine 10/12/2026 ; montantHtOpe) : jamais recalculé ici. Facultatif : un export plus ancien n'en a pas.
-    ['Installe', 'Installé', 'Numeric']];
+    ['Installe', 'Installé', 'Numeric'],
+    // Identifiants du projet dans UB Invest (15/12/2026) : le lien « UB Invest » du Contrôle de gestion ouvre sa fiche (js/core/ub-link.js). Lus tels quels par le script ; jamais écrits ailleurs. Facultatifs : un export plus ancien n'en a pas, il n'y a alors pas de lien.
+    ['ID_programme', 'ID programme', 'Int'], ['ID_projet', 'ID projet', 'Int']];
   const SOURCE_COLUMNS = SOURCE_FIELDS.concat(OPTIONAL_FIELDS).map(([id, label, type]) => ({ id, label, type }))
     .concat([{ id: 'Cle_ligne', type: 'Text' }, { id: 'Exporte_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot', type: 'Text' },
       // Nombre de lignes de l'envoi du script (champ « Lignes du lot » du formulaire) : permet de repérer un envoi arrivé à moitié.
@@ -190,6 +192,10 @@
         if (/^-?\d+(\.\d+)?$/.test(cleaned)) return { value: (percent ? Number(cleaned) / 100 : Number(cleaned)) * (negative ? -1 : 1) };
       }
       return { error: true };
+    }
+    if (type === 'Int') {   // un identifiant (ID programme, ID projet) : un nombre entier, « 21961 » ou 21961.0
+      const whole = convertCell('Numeric', cell, excelDateToUnix);
+      return whole.error || !Number.isInteger(whole.value) ? { error: true } : whole;
     }
     if (type === 'Date') {
       if (cell && typeof cell === 'object' && 'excelDate' in cell) return { value: excelDateToUnix(cell.excelDate) };

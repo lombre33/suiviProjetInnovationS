@@ -116,6 +116,9 @@ Ce contrôle ne regarde que la navigation (page affichée, onglet de la barre, e
 En cas d'échec, le message dit ce qui a changé et à quelle heure ; `--cpu=N` ralentit le processeur N fois pour chercher une panne qui dépend du temps.
 Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
 
+`node tests/run-onglet-ub-invest.js` (≈ 10 s) essaie dans un vrai Chromium le lien « UB Invest » du Contrôle de gestion (`js/core/ub-link.js`) : un seul onglet nommé « ubinvest » s'ouvre
+et change de fiche à chaque clic, depuis une iframe cloisonnée comme celle de Grist ; le même lien avec `rel="noopener"` en ouvrirait un par clic (contrôle du piège). Aucun vrai site n'est contacté.
+
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
 à chaque push sur `main` (`.github/workflows/`). Chaque correction de bug s'accompagne d'un test de non-régression.
 

@@ -128,7 +128,10 @@ function build(base, profile, options) {
   F.Depenses_OPE = columnar(dep);
 
   // Export UB Invest : un lot, avec des écarts de toute nature (nom différent, montant différent, OPE inconnue, financeur inconnu, programme inconnu, même nom à deux années).
+  // Les identifiants UB Invest du projet (le script les envoie depuis le 15/12/2026 : lien « UB Invest » du Contrôle de gestion) : une fiche par nom de projet, comme dans le vrai site.
+  const ubFiches = new Map(), ubFiche = name => { if (!ubFiches.has(name)) ubFiches.set(name, 21000 + ubFiches.size); return ubFiches.get(name); };
   const exp = (id, projet, ope, fin, extra) => Object.assign({ id, Lot: '2026-11-30T09:00:00Z', Programme: 'FARE', Projet: projet, Financeur: fin || 'InnovationS', N_OPE: ope, Ligne_budgetaire: 'CRB / SO',
+    ID_programme: 139, ID_projet: ubFiche(projet),
     Date_debut: UTC(2024, 1, 1), Date_fin: UTC(2027, 12, 31), Montant_attribue: 100000, Part_du_projet: 1, Consomme_AE: 40000, Consomme_CP: 20000, Disponible_AE: 60000, Disponible_CP: 80000,
     Statuts: 'En cours', N_decision: '20240601_1', Structure: 'LAB1', Etablissement: 'UBX', Exporte_le: UTC(2026, 11, 30) }, extra);
   const rows = [];

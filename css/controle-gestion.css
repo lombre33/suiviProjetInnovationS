@@ -216,6 +216,8 @@ small.cg-miss { display:block; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
 .cg-act:disabled { opacity:.6; cursor:default; }
+a.cg-ublink { display:inline-block; text-decoration:none; white-space:nowrap; } /* « UB Invest ↗ » : un lien qui a l'allure d'un bouton, la fiche s'ouvre dans l'onglet nommé « ubinvest » (js/core/ub-link.js) */
+a.cg-ublink:visited { color:var(--accent-hover); }
 .cg-act.is-warn { border-color:var(--warning); background:var(--warning-soft); color:var(--warning); } /* correctif qui ne s'écrit pas : orange = souci, le bouton règle ce qui bloque */
 .cg-act.is-warn:hover { background:var(--surface); }
 .cg-notice { display:flex; align-items:center; gap:12px; margin:0 0 12px; padding:8px 12px; border:1px solid var(--accent-soft-border); border-radius:10px; background:var(--accent-soft); color:var(--accent-hover); font-size:13px; font-weight:600; } /* bilan du dernier geste immédiat (bleu = modification) */
@@ -229,8 +231,8 @@ small.cg-miss { display:block; }
 .cg-impacts { margin-left:auto; display:flex; flex-wrap:wrap; gap:4px 8px; }
 /* Le bandeau du bas d'un projet déplié (Antoine, 07/12/2026) : UNE ligne sur fond blanc, « Aucun écart » (ou, avec des écarts, leur tableau juste au-dessus), « Dans l'import » + son état, les boutons à droite. */
 .cg-band { padding:0 16px; }
-.cg-band .cg-impbar { flex-wrap:nowrap; gap:4px 12px; }
-.cg-band .cg-how { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cg-band .cg-impbar { flex-wrap:wrap; gap:4px 12px; } /* UNE ligne tant que ça tient (le texte « how » s'abrège d'abord) ; un dossier au nom très long (acronyme coupé + 4 boutons dont « UB Invest ↗ ») passe ses boutons sur une seconde ligne plutôt que de déborder (15/12/2026) */
+.cg-band .cg-how { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cg-band .cg-impacts { flex:none; flex-wrap:nowrap; }
 .cg-bstate { display:inline-flex; align-items:center; gap:8px; flex:none; font-size:13px; color:var(--text-muted); white-space:nowrap; }
 .cg-bsep { flex:none; align-self:stretch; width:1px; margin:8px 4px; background:var(--border); }
