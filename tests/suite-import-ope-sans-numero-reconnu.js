@@ -44,9 +44,9 @@
   const blank = (number = '', extra) => Object.assign({ id: 1, N_OPE: number, installe_chez: 1 }, extra || {});
   const rankCols = /^(Ligne_OPE|c20\d\d_|Action_ligne_OPE|Bailleur|Commentaire_ligne_OPE)/;
 
-  function build({ journal = [exportLine()], projets = [projet()], lignes = [blank()], decide = null, edits = new Map(), aliases = null }) {
+  function build({ journal = [exportLine()], projets = [projet()], lignes = [blank()], decide = null, edits = new Map(), aliases = null, withAmounts = false }) {
     const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
-    const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCT });
+    const ctx = L().buildContext({ projets, lignes, programmes: PROGRAMMES, structures: STRUCT, withAmounts });
     const matches = L().matchAll ? L().matchAll(grouped.entries, ctx) : new Map(grouped.entries.map(entry => [entry.key, L().matchEntry(entry, ctx)]));
     const decisions = new Map();
     if (decide) grouped.entries.forEach(entry => { const d = decide(entry); if (d) decisions.set(entry.key, d); });
@@ -127,6 +127,39 @@
       const own = entries.find(entry => entry.name === TITLE), other = entries.find(entry => entry.name !== TITLE);
       assertEqual(matches.get(own.key).status, 'sure');
       assertTrue(matches.get(other.key).status !== 'sure', 'l\'autre dossier n\'est pas reconnu d\'office');
+    });
+  });
+
+  describe('Import UB Invest : ce que la ligne sans numéro reçoit d\'UB Invest se voit « avant → après » et s\'annule', function () {
+    it('un montant déjà saisi sur la ligne sans numéro est remplacé par celui d\'UB Invest (référentiel) mais jamais en silence : valeur d\'avant gardée pour l\'annulation et dite dans le récap ; le budget par masse de la fiche projet ne bouge pas', function () {
+      const { table } = build({ journal: [exportLine(TITLE, OPE, { Montant_attribue: 178400, Consomme_AE: 20000 })], lignes: [blank('', { Montant_attribue: 40000, Consomme_AE: 1000 })], withAmounts: true });
+      const op = table.plan.phase1.find(item => item.table === 'Lignes_OPE' && item.id === 1);
+      assertTrue(!!op, 'une écriture sur la ligne sans numéro (par son id)'); assertEqual(op.kind, 'update'); assertEqual(op.fields.N_OPE, OPE);
+      assertEqual(op.fields.Montant_attribue, 178400, 'le montant d\'UB Invest fait foi'); assertEqual(op.before.Montant_attribue, 40000, 'valeur d\'avant gardée');
+      assertEqual(op.fields.Consomme_AE, 20000); assertEqual(op.before.Consomme_AE, 1000);
+      const recap = window.ImportRecap.build(table), shown = JSON.stringify(recap.sections.montants.rows);
+      const flat = shown.replace(/[\u00a0\u202f]/g, ' ');
+      assertIncludes(flat, 'avant 40 000 €', 'le récap dit la valeur d\'avant du montant attribué'); assertIncludes(flat, 'avant 1 000 €', 'et celle du consommé');
+      assertFalse(table.plan.phase2.some(item => item.table === 'Projets' && Object.keys(item.fields).some(col => rankCols.test(col))), 'budget par masse et action de la fiche projet intacts');
+    });
+    it('le récap dit le N° OPE posé (jamais « #id »), dans « Lignes OPE complétées » même quand la structure et les montants sont déjà ceux d\'UB Invest ou écrits en même temps : tuile = tableau', function () {
+      [{ label: 'structure identique, montants à écrire', extra: {}, ligne: { installe_chez: 2 } },
+       { label: 'structure différente, montants à écrire', extra: {}, ligne: { installe_chez: 1 } },
+       { label: 'structure identique, rien d\'autre à écrire', extra: { Montant_attribue: null }, ligne: { installe_chez: 2 } }].forEach(cas => {
+        const { table } = build({ journal: [exportLine(TITLE, OPE, Object.assign({ Structure: 'AGRH' }, cas.extra))], lignes: [blank('', cas.ligne)], withAmounts: true });
+        const recap = window.ImportRecap.build(table), tile = recap.sections.opesCompletees;
+        assertEqual(table.plan.counts.opesCompletees, 1, `${cas.label} : la ligne reprise est comptée « complétée » une fois`);
+        assertEqual(tile.total, table.plan.counts.opesCompletees, `${cas.label} : la tuile et le tableau disent la même chose`);
+        const flat = JSON.stringify(tile.rows).replace(/[\u00a0\u202f]/g, ' ');
+        assertIncludes(flat, OPE, `${cas.label} : le N° OPE posé est montré`); assertIncludes(flat, 'avant : sans numéro', `${cas.label} : la ligne n\'en avait pas`);
+        assertFalse(/"#1"|"t":"#/.test(JSON.stringify([tile.rows, (recap.sections.montants || { rows: [] }).rows])), `${cas.label} : jamais « #id » à la place du N° OPE`);
+      });
+    });
+    it('une ligne sans numéro vide de montants : rien d\'avant à montrer, rien n\'est inventé', function () {
+      const { table } = build({ journal: [exportLine(TITLE, OPE, { Montant_attribue: 178400 })], withAmounts: true });
+      const op = table.plan.phase1.find(item => item.table === 'Lignes_OPE' && item.id === 1);
+      assertTrue(op.before.Montant_attribue == null || op.before.Montant_attribue === 0, 'aucune valeur d\'avant saisie');
+      assertEqual(op.fields.Montant_attribue, 178400);
     });
   });
 
