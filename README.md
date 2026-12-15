@@ -103,6 +103,7 @@ node tests/run-headless.js --only=texte   # ne rejoue que les tests dont le titr
 ```bash
 npm run parcours             # = node tests/run-parcours.js : ouvre le VRAI index.html à 1100 px, page par page
 node tests/run-parcours.js --profile=hostile --page=Import --verbose   # un profil (realiste | hostile | vide | sans-notifications), une page, le détail
+node tests/run-parcours.js --theme=sombre   # le thème sombre de Grist (color-scheme + data-grist-appearance posés comme l'API le fait) ; la règle « contraste » tourne dans les deux thèmes
 ```
 
 Le **parcours** (`tests/run-parcours.js`, ≈ 5 min) complète la suite : pour chaque page il charge un jeu de données qui ressemble au vrai document

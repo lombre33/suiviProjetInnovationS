@@ -154,4 +154,44 @@
       } finally { bridge.detach(); frame.remove(); }
     });
   });
+
+  // 15/12/2026, Antoine : « le widget ne semble pas adapté au mode sombre, à corriger partout ». Grist envoie son thème à CE widget ; un widget imbriqué (Grist-BI, publipostage+) ne parle qu'à CE widget :
+  // le pont doit lui relayer le thème (celui déjà reçu à son « prêt », puis chaque changement), sinon il reste clair dans un cadre sombre.
+  describe('Pont Grist — thème de Grist relayé au widget imbriqué', function () {
+    const THEME = appearance => ({ appearance, colors: { 'text': appearance === 'dark' ? '#ffffff' : '#000000' } });
+    const fromGrist = theme => window.postMessage({ mtype: 4, data: { theme, fromReady: false } }, location.origin);   // la page de test joue le rôle de Grist : window.parent === window
+    const appearanceOf = ctx => ctx.win().document.documentElement.getAttribute('data-grist-appearance');
+    const waitFor = async (check, label) => { for (let i = 0; i < 60; i++) { if (check()) return; await new Promise(resolve => setTimeout(resolve, 50)); } throw new Error(`${label} : jamais atteint`); };
+
+    it('un changement de thème de Grist arrive au widget imbriqué prêt, dans les deux sens', async function () {
+      await withNested({}, async ctx => {
+        fromGrist(THEME('dark'));
+        await waitFor(() => appearanceOf(ctx) === 'dark', 'thème sombre relayé');
+        assertEqual(ctx.win().document.documentElement.style.colorScheme, 'dark', 'color-scheme posé comme Grist le fait');
+        fromGrist(THEME('light'));
+        await waitFor(() => appearanceOf(ctx) === 'light', 'retour au thème clair relayé');
+      });
+    });
+
+    it('un widget imbriqué qui devient prêt APRÈS l\'arrivée du thème le reçoit aussitôt', async function () {
+      fromGrist(THEME('dark'));
+      await waitFor(() => GristBridge.currentTheme() && GristBridge.currentTheme().appearance === 'dark', 'thème retenu par le pont');
+      await withNested({}, async ctx => {
+        await waitFor(() => appearanceOf(ctx) === 'dark', 'thème sombre reçu au prêt');
+      });
+      fromGrist(THEME('light'));   // laisse la page de test comme on l'a trouvée
+      await waitFor(() => GristBridge.currentTheme().appearance === 'light', 'retour au clair');
+    });
+
+    it('un message qui ne vient pas de Grist (l\'iframe elle-même, une autre fenêtre) ne change pas le thème', async function () {
+      fromGrist(THEME('light'));
+      await waitFor(() => GristBridge.currentTheme() && GristBridge.currentTheme().appearance === 'light', 'thème clair retenu');
+      await withNested({}, async ctx => {
+        ctx.win().eval(`parent.postMessage({ mtype: 4, data: { theme: { appearance: 'dark', colors: {} }, fromReady: false } }, location.origin)`);   // exécuté DANS l'iframe : la source du message est l'iframe, pas Grist
+        await new Promise(resolve => setTimeout(resolve, 300));
+        assertEqual(GristBridge.currentTheme().appearance, 'light', 'le thème retenu ne bouge pas');
+        assertTrue(appearanceOf(ctx) !== 'dark', 'le widget imbriqué non plus');
+      });
+    });
+  });
 })();

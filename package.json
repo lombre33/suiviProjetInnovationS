@@ -6,6 +6,7 @@
     "test": "node tests/run-headless.js",
     "parcours": "node tests/run-parcours.js",
     "parcours:portable": "node tests/run-parcours.js --width=1000 --profile=realiste",
+    "parcours:sombre": "node tests/run-parcours.js --theme=sombre --profile=realiste,hostile",
     "onglet-ub-invest": "node tests/run-onglet-ub-invest.js"
   },
   "devDependencies": {

@@ -9,13 +9,13 @@
 .opg-tab { display:inline-flex; align-items:center; gap:6px; height:30px; padding:0 8px; border:0; border-radius:999px; background:transparent; color:var(--text-muted); font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; cursor:pointer; }
 .opg-tab:hover { color:var(--text); }
 .opg-tab b { font-weight:800; }
-.opg-tab.is-warn { color:var(--warning); }
+.opg-tab.is-warn { color:var(--warning-ink); }
 .opg-tab.is-on { background:var(--accent); color:#fff; }
 .opg-tab.is-on.is-warn { background:var(--warning); }
 .opg-chip { display:inline-flex; align-items:center; gap:6px; height:36px; padding:0 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; font-weight:700; white-space:nowrap; flex:none; cursor:pointer; }
 .opg-chip b { font-weight:800; }
 .opg-chip:hover { border-color:var(--border-strong); }
-.opg-chip.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent); }
+.opg-chip.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-ink); }
 .opg-q { width:20px; height:20px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:11px; font-weight:800; cursor:pointer; text-transform:none; letter-spacing:0; }
 /* Les deux petites fenêtres de l'en-tête sont posées par rapport à l'écran (la carte défile de côté et les couperait). */
 .opg-pop, .opg-pgpop { position:fixed; z-index:30; display:grid; gap:8px; padding:12px 16px; border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); font-size:12px; font-weight:600; color:var(--text-muted); text-transform:none; letter-spacing:0; }
@@ -45,16 +45,16 @@
 .opg-hd { min-height:34px; border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--text-muted); line-height:1.25; }
 .opg-hc { display:inline-flex; align-items:center; gap:2px; position:relative; }
 .opg-hb { display:inline-flex; align-items:center; gap:4px; padding:0; border:0; background:transparent; color:inherit; font:inherit; letter-spacing:inherit; text-transform:inherit; text-align:left; cursor:pointer; }
-.opg-hb:hover, .opg-hb.is-on { color:var(--accent); }
+.opg-hb:hover, .opg-hb.is-on { color:var(--accent-ink); }
 .opg-rw { border-bottom:1px solid var(--surface-sunken); }
 .opg-rw:last-child { border-bottom:0; }
-.opg-rw:hover { background:#f9fafc; }
+.opg-rw:hover { background:var(--bg-f9fafc,#f9fafc); }
 .opg-code { display:inline-flex; align-items:center; min-width:0; }
 /* Un N° OPE long sans espace (« OPE-2026-ProspectivepartenarialLabComUp ») se coupe dans le mot au lieu de déborder sur la colonne du projet. */
 .opg-code .opg-lk { min-width:0; overflow-wrap:anywhere; }
 .opg-code .ope-ty { margin-right:4px; }
 .opg-unt { color:var(--text-faint); }
-.opg-lk { appearance:none; padding:0; border:0; background:transparent; color:var(--accent); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
+.opg-lk { appearance:none; padding:0; border:0; background:transparent; color:var(--accent-ink); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; display:inline-flex; align-items:center; gap:4px; }
 .opg-lk:hover { text-decoration:underline; }
 .opg-nm { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .opg-pj { min-width:0; }
@@ -72,33 +72,33 @@
 .opg-pc.is-none:hover { background:transparent; }
 .opg-tk { display:block; height:4px; border-radius:999px; background:var(--accent-soft-border); overflow:hidden; }
 .opg-tk i { display:block; height:100%; border-radius:999px; background:var(--accent); }
-.opg-pc.is-over { color:var(--warning); }
+.opg-pc.is-over { color:var(--warning-ink); }
 .opg-pc.is-over .opg-tk { background:var(--warning-soft-border); }
 .opg-pc.is-over .opg-tk i { background:var(--warning); }
 .opg-seg { display:flex; gap:4px; }
 .opg-sg { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-width:30px; height:28px; padding:0 6px; border:1px solid var(--border); border-radius:999px; background:var(--surface); color:var(--text-muted); cursor:pointer; }
 .opg-sg:hover { border-color:var(--text-faint); }
-.opg-sg.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+.opg-sg.is-on { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-ink); }
 .opg-sg.is-on:hover { background:var(--surface); color:var(--text-muted); } /* au survol, le type posé se montre « décoché » : un clic le retire */
-.opg-sg.is-prop { border:1px dashed var(--accent); color:var(--accent); }
+.opg-sg.is-prop { border:1px dashed var(--accent); color:var(--accent-ink); }
 .opg-wy { display:flex; flex-direction:column; justify-content:center; gap:2px; min-width:0; }
 .opg-why { display:inline-flex; align-items:center; color:var(--text-muted); font-size:12px; font-weight:600; }
 .opg-dot { width:8px; height:8px; margin-right:8px; border-radius:999px; background:var(--warning); flex:none; }
 .opg-rv { display:flex; flex-wrap:wrap; gap:2px 6px; min-width:0; }
 .opg-sm, .opg-tg { min-width:0; font-size:12.5px; font-weight:700; overflow-wrap:anywhere; }
 /* « Partenaire non affecté » : l'état orange d'une OPE de reversement dont la ligne n'a pas de partenaire, et le bouton qui ouvre l'affectation (zéro impasse). */
-.opg-un { padding:0; border:0; background:transparent; color:var(--warning); font:inherit; font-size:12px; font-weight:800; text-align:left; line-height:1.25; cursor:pointer; }
+.opg-un { padding:0; border:0; background:transparent; color:var(--warning-ink); font:inherit; font-size:12px; font-weight:800; text-align:left; line-height:1.25; cursor:pointer; }
 .opg-un:hover { text-decoration:underline; }
 .opg-un:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
 .opg-tg { color:var(--text); }
 .opg-rv > :not(:last-child)::after { content:','; color:var(--text-muted); }
-.opg-ok { height:28px; padding:0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
+.opg-ok { height:28px; padding:0 10px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-ink); font:inherit; font-size:12.5px; font-weight:700; cursor:pointer; }
 .opg-ok:hover { border-color:var(--accent); }
 .opg-act { display:flex; align-items:center; justify-content:flex-end; gap:4px; }
 /* La poubelle se montre au survol de la ligne, au clavier, et en permanence sur une ligne vide (celle qu'on est venu supprimer). */
 .opg-tr { display:inline-flex; align-items:center; justify-content:center; flex:none; width:28px; height:28px; padding:0; border:1px solid transparent; border-radius:999px; background:transparent; color:var(--text-faint); cursor:pointer; }
 .opg-rw:hover .opg-tr, .opg-tr:focus-visible, .opg-tr.is-show { color:var(--text-muted); border-color:var(--border); background:var(--surface); }
-.opg-tr:hover { color:var(--danger); border-color:var(--danger-soft-border); }
+.opg-tr:hover { color:var(--danger-ink); border-color:var(--danger-soft-border); }
 .opg-det { display:grid; gap:4px; padding:0 16px 12px 192px; }
 .opg-det > div { display:flex; gap:12px; align-items:baseline; }
 /* Panneaux sous une ligne (montants, refus, confirmation) : une liste « sujet · constat », les boutons à droite. */
@@ -111,7 +111,7 @@
 .opg-pna { display:flex; align-items:flex-start; gap:16px; }
 .opg-pnf { display:flex; flex-direction:column; align-items:flex-end; gap:8px; margin-left:auto; flex:none; max-width:250px; }
 /* Ce que le tableau ne peut pas dater (import BO pas écrit…) : une ligne orange + le bouton qui ouvre l'import BO, à côté de « Fermer ». */
-.opg-pnt { color:var(--warning); font-size:12px; font-weight:700; line-height:1.3; text-align:right; }
+.opg-pnt { color:var(--warning-ink); font-size:12px; font-weight:700; line-height:1.3; text-align:right; }
 .opg-pnb { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .opg-yt { width:680px; max-width:100%; border-collapse:collapse; font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; }
 .opg-yt th { padding:4px 8px; text-align:right; color:var(--text-muted); font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; }
@@ -120,8 +120,8 @@
 .opg-yt .is-total td { border-top:2px solid var(--border-strong); font-weight:800; }
 .opg-yd, .opg-yl { color:var(--text-muted); cursor:help; border-bottom:1px dotted var(--text-muted); }
 .opg-y0 { color:var(--text-muted); }
-.opg-yo { color:var(--warning); font-weight:800; }
-.opg-pn .opg-pill { margin-left:6px; color:var(--warning); font-size:11px; font-weight:800; }
+.opg-yo { color:var(--warning-ink); font-weight:800; }
+.opg-pn .opg-pill { margin-left:6px; color:var(--warning-ink); font-size:11px; font-weight:800; }
 .opg-pn ul { display:grid; flex:1 1 300px; gap:4px; margin:0; padding:0; list-style:none; }
 .opg-pn li { display:flex; gap:8px; font-size:12.5px; font-weight:600; }
 .opg-pn li > span:first-child { flex:none; width:76px; color:var(--text-muted); }
@@ -131,6 +131,6 @@
 .opg-bar { position:sticky; bottom:12px; z-index:7; display:flex; align-items:center; gap:12px; margin-top:12px; padding:8px 8px 8px 16px; border:1px solid var(--border); border-radius:var(--radius-lg); background:var(--surface); box-shadow:var(--shadow-float); }
 .opg-bt { flex:1; min-width:0; color:var(--text-muted); font-size:12.5px; font-weight:600; }
 .opg-bar .opg-btn { height:32px; padding:0 16px; }
-.opg-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border-radius:999px; background:var(--text); color:#fff; font-size:13px; font-weight:600; box-shadow:var(--shadow-float); }
+.opg-toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:30; display:flex; align-items:center; gap:12px; padding:8px 8px 8px 16px; border-radius:999px; background:var(--text); color:var(--inverse-fg,#fff); font-size:13px; font-weight:600; box-shadow:var(--shadow-float); }
 .opg-toast.has-bar { bottom:84px; }
-.opg-toast button { height:28px; padding:0 12px; border:0; border-radius:999px; background:#fff; color:var(--text); font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }
+.opg-toast button { height:28px; padding:0 12px; border:0; border-radius:999px; background:var(--surface,#fff); color:var(--text); font:inherit; font-size:12.5px; font-weight:800; cursor:pointer; }

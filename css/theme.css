@@ -1,0 +1,249 @@
+/* Thème : jetons de couleur dérivés (15/12/2026, Antoine : « un vrai thème sombre » qui suit Grist).
+   Le clair est la valeur d'origine de chaque couleur ; le sombre est posé quand l'API de widget de Grist écrit data-grist-appearance="dark" sur <html> (elle pose aussi color-scheme: dark en ligne).
+   Règle : AUCUNE couleur en dur dans une feuille de style (tests/suite-theme-sombre.js le vérifie) : un jeton de style.css (--surface, --text…, --accent-ink pour un TEXTE bleu…), un alias de ce fichier,
+   ou, pour une couleur neuve, une ligne de plus ici (clair + sombre).
+   --bg-xxxxxx = fond, --fg-xxxxxx = texte, --bd-xxxxxx = liseré : le nom dit la valeur claire d'origine. Fichier produit par un script puis relu à la main : on peut le retoucher. */
+
+:root {
+  --primary-ink:#2563eb; /* texte d'un lien d'import (--primary n'existait pas : repli #2563eb) */
+  /* Pastilles de statut du Dashboard (js/pages/dashboard-logic.js, STATUS_COLORS) : fond, texte, point */
+  --st-en-cours-bg:#e8f0fe; --st-en-cours-ink:#1d4fb8; --st-en-cours-dot:#2f6fed;
+  --st-brouillon-bg:#eef1f6; --st-brouillon-ink:#475467; --st-brouillon-dot:#98a2b3;
+  --st-en-retard-bg:#fbe9e9; --st-en-retard-ink:#b42323; --st-en-retard-dot:#d84343;
+  --st-reliquat-a-traiter-bg:#fef3c7; --st-reliquat-a-traiter-ink:#7c4a03; --st-reliquat-a-traiter-dot:#d97706;
+  --st-reliquat-traites-bg:#e5f6ee; --st-reliquat-traites-ink:#146c47; --st-reliquat-traites-dot:#1a8f5e;
+  --st-attente-fonds-bg:#eceff7; --st-attente-fonds-ink:#444f78; --st-attente-fonds-dot:#7a86b6;
+  --st-suppose-clos-bg:#f3f0fa; --st-suppose-clos-ink:#5b4b8a; --st-suppose-clos-dot:#8b7bc0;
+  --tint-1:rgba(0,0,0,.07); --tint-2:rgba(0,0,0,.1); --tint-3:rgba(0,0,0,.16); --tint-4:rgba(27,36,48,.25);
+  --bg-0e8a43:#0e8a43;
+  --bg-12a150:#12a150;
+  --bg-14784f:#14784f;
+  --bg-1b2430:#1b2430;
+  --bg-1f2937:#1f2937;
+  --bg-2b9a66:#2b9a66;
+  --bg-2f6fed:#2f6fed;
+  --bg-8f1d17:#8f1d17;
+  --bg-98a2b3:#98a2b3;
+  --bg-a82424:#a82424;
+  --bg-b3261e:#b3261e;
+  --bg-b42323:#b42323;
+  --bg-b45309:#b45309;
+  --bg-b5179e:#b5179e;
+  --bg-c2570c:#c2570c;
+  --bg-c46c00:#c46c00;
+  --bg-c62f2f:#c62f2f;
+  --bg-d64545:#d64545;
+  --bg-d9dfe9:#d9dfe9;
+  --bg-dce8fd:#dce8fd;
+  --bg-dfeaff:#dfeaff;
+  --bg-e07b00:#e07b00;
+  --bg-e07b12:#e07b12;
+  --bg-e08a17:#e08a17;
+  --bg-e1f5f3:#e1f5f3;
+  --bg-e3e7ee:#e3e7ee;
+  --bg-e3e8f0:#e3e8f0;
+  --bg-e5f6ee:#e5f6ee;
+  --bg-e6ddfa:#e6ddfa;
+  --bg-e7f6ee:#e7f6ee;
+  --bg-e9edf3:#e9edf3;
+  --bg-eef4ff:#eef4ff;
+  --bg-efe9fb:#efe9fb;
+  --bg-f1ecfc:#f1ecfc;
+  --bg-f4f7fd:#f4f7fd;
+  --bg-f5f1fd:#f5f1fd;
+  --bg-f5f8ff:#f5f8ff;
+  --bg-f6f3ff:#f6f3ff;
+  --bg-f7f9fc:#f7f9fc;
+  --bg-f7f9fd:#f7f9fd;
+  --bg-f9fafc:#f9fafc;
+  --bg-fafbfd:#fafbfd;
+  --bg-fde8e8:#fde8e8;
+  --bg-fde9a8:#fde9a8;
+  --bg-fdecec:#fdecec;
+  --bg-fdf1dc:#fdf1dc;
+  --bg-fef3c7:#fef3c7;
+  --bg-ffe7c2:#ffe7c2;
+  --bg-fff0e3:#fff0e3;
+  --bg-fff6f6:#fff6f6;
+  --bg-fff7ed:#fff7ed;
+  --bg-fff8ee:#fff8ee;
+  --bg-fffbeb:#fffbeb;
+  --fg-0a6b67:#0a6b67;
+  --fg-12744b:#12744b;
+  --fg-14724a:#14724a;
+  --fg-177245:#177245;
+  --fg-1a3f8f:#1a3f8f;
+  --fg-1f4fb3:#1f4fb3;
+  --fg-2558c4:#2558c4;
+  --fg-3d4757:#3d4757;
+  --fg-46536a:#46536a;
+  --fg-475467:#475467;
+  --fg-4f3f86:#4f3f86;
+  --fg-667085:#667085;
+  --fg-6b4505:#6b4505;
+  --fg-6d4fc2:#6d4fc2;
+  --fg-6e3606:#6e3606;
+  --fg-7c4a03:#7c4a03;
+  --fg-8a4108:#8a4108;
+  --fg-8a5a00:#8a5a00;
+  --fg-a24608:#a24608;
+  --fg-a32626:#a32626;
+  --fg-b3261e:#b3261e;
+  --fg-b42323:#b42323;
+  --fg-bfdbfe:#bfdbfe;
+  --fg-c2410c:#c2410c;
+  --fg-e8f0fe:#e8f0fe;
+  --fg-f3f4f6:#f3f4f6;
+  --bd-0e8f8a:#0e8f8a;
+  --bd-2f6fed:#2f6fed;
+  --bd-a82424:#a82424;
+  --bd-b3261e:#b3261e;
+  --bd-b5179e:#b5179e;
+  --bd-c2570c:#c2570c;
+  --bd-c62f2f:#c62f2f;
+  --bd-c7dbfd:#c7dbfd;
+  --bd-d9cdf5:#d9cdf5;
+  --bd-d9cff2:#d9cff2;
+  --bd-e3a1a1:#e3a1a1;
+  --bd-e8b4b4:#e8b4b4;
+  --bd-f0c987:#f0c987;
+  --bd-f0d9a8:#f0d9a8;
+  --bd-f5c27a:#f5c27a;
+  --bd-f5c9a3:#f5c9a3;
+  --bd-f6e3b4:#f6e3b4;
+  --bd-fed7aa:#fed7aa;
+}
+
+html[data-grist-appearance="dark"] {
+  --primary-ink:#8db4ff;
+  --st-en-cours-bg:#162136; --st-en-cours-ink:#7c9ee4; --st-en-cours-dot:#2f6fed;
+  --st-brouillon-bg:#20252c; --st-brouillon-ink:#919eb0; --st-brouillon-dot:#98a2b3;
+  --st-en-retard-bg:#341919; --st-en-retard-ink:#e08080; --st-en-retard-dot:#d84343;
+  --st-reliquat-a-traiter-bg:#443c1c; --st-reliquat-a-traiter-ink:#f1a841; --st-reliquat-a-traiter-dot:#d97706;
+  --st-reliquat-traites-bg:#1f332a; --st-reliquat-traites-ink:#31ce8c; --st-reliquat-traites-dot:#1a8f5e;
+  --st-attente-fonds-bg:#1f232f; --st-attente-fonds-ink:#939cbe; --st-attente-fonds-dot:#7a86b6;
+  --st-suppose-clos-bg:#211b2e; --st-suppose-clos-ink:#a398c3; --st-suppose-clos-dot:#8b7bc0;
+  --tint-1:rgba(255,255,255,.07); --tint-2:rgba(255,255,255,.1); --tint-3:rgba(255,255,255,.16); --tint-4:rgba(255,255,255,.25);
+  --bg-0e8a43:#0e8a43;
+  --bg-12a150:#12a150;
+  --bg-14784f:#14784f;
+  --bg-1b2430:#374962;
+  --bg-1f2937:#374962;
+  --bg-2b9a66:#2b9a66;
+  --bg-2f6fed:#2f6fed;
+  --bg-8f1d17:#8f1d17;
+  --bg-98a2b3:#98a2b3;
+  --bg-a82424:#a82424;
+  --bg-b3261e:#b3261e;
+  --bg-b42323:#b42323;
+  --bg-b45309:#b45309;
+  --bg-b5179e:#b5179e;
+  --bg-c2570c:#c2570c;
+  --bg-c46c00:#c46c00;
+  --bg-c62f2f:#c62f2f;
+  --bg-d64545:#d64545;
+  --bg-d9dfe9:#2a2f37;
+  --bg-dce8fd:#18253b;
+  --bg-dfeaff:#172339;
+  --bg-e07b00:#e07b00;
+  --bg-e07b12:#e07b12;
+  --bg-e08a17:#e08a17;
+  --bg-e1f5f3:#203533;
+  --bg-e3e7ee:#272b31;
+  --bg-e3e8f0:#252a32;
+  --bg-e5f6ee:#1f332a;
+  --bg-e6ddfa:#241b3a;
+  --bg-e7f6ee:#1f3228;
+  --bg-e9edf3:#23282f;
+  --bg-eef4ff:#151f33;
+  --bg-efe9fb:#221934;
+  --bg-f1ecfc:#201833;
+  --bg-f4f7fd:#171f2e;
+  --bg-f5f1fd:#1f1631;
+  --bg-f5f8ff:#131c30;
+  --bg-f6f3ff:#1b1431;
+  --bg-f7f9fc:#1a202a;
+  --bg-f7f9fd:#181e2c;
+  --bg-f9fafc:#1c1f27;
+  --bg-fafbfd:#1a1e28;
+  --bg-fde8e8:#361616;
+  --bg-fde9a8:#514621;
+  --bg-fdecec:#341616;
+  --bg-fdf1dc:#3b2e18;
+  --bg-fef3c7:#443c1c;
+  --bg-ffe7c2:#45351c;
+  --bg-fff0e3:#372617;
+  --bg-fff6f6:#2f1313;
+  --bg-fff7ed:#332615;
+  --bg-fff8ee:#332615;
+  --bg-fffbeb:#342e15;
+  --fg-0a6b67:#20dfd7;
+  --fg-12744b:#2cd38d;
+  --fg-14724a:#2fd08b;
+  --fg-177245:#33cc80;
+  --fg-1a3f8f:#7b9be0;
+  --fg-1f4fb3:#7a9be1;
+  --fg-2558c4:#7b9be0;
+  --fg-3d4757:#929db0;
+  --fg-46536a:#8f9cb2;
+  --fg-475467:#919eb0;
+  --fg-4f3f86:#a296ca;
+  --fg-667085:#959dac;
+  --fg-6b4505:#e89a17;
+  --fg-6d4fc2:#a391d4;
+  --fg-6e3606:#e88026;
+  --fg-7c4a03:#ed9212;
+  --fg-8a4108:#e88130;
+  --fg-8a5a00:#f2a20d;
+  --fg-a24608:#eb8038;
+  --fg-a32626:#dc8484;
+  --fg-b3261e:#e27f79;
+  --fg-b42323:#e08080;
+  --fg-bfdbfe:#bfdbfe;
+  --fg-c2410c:#eb7e51;
+  --fg-e8f0fe:#e8f0fe;
+  --fg-f3f4f6:#f3f4f6;
+  --bd-0e8f8a:#0e8f8a;
+  --bd-2f6fed:#2f6fed;
+  --bd-a82424:#a82424;
+  --bd-b3261e:#b3261e;
+  --bd-b5179e:#b5179e;
+  --bd-c2570c:#c2570c;
+  --bd-c62f2f:#c62f2f;
+  --bd-c7dbfd:#1c3764;
+  --bd-d9cdf5:#36275a;
+  --bd-d9cff2:#372a57;
+  --bd-e3a1a1:#683535;
+  --bd-e8b4b4:#603232;
+  --bd-f0c987:#775b2b;
+  --bd-f0d9a8:#69552b;
+  --bd-f5c27a:#7e5b28;
+  --bd-f5c9a3:#6e4726;
+  --bd-f6e3b4:#675425;
+  --bd-fed7aa:#70491d;
+}
+
+/* Jetons propres à une page : clair dans la feuille de la page, sombre ici. */
+html[data-grist-appearance="dark"] #view-controle-gestion { --cg-hover:#1a202a; --cg-prog-hover:#22272e; --cg-prog-open:#232832; --cg-prog-open-hover:#282e36; --cg-row-hover:#1c212b; --cg-block:#1b202a; }
+html[data-grist-appearance="dark"] #cp-project-modal { --ope-1:#2f6fed; --ope-2:#0f9d8a; --ope-3:#7c5cdb; --ope-4:#c2478f; }
+html[data-grist-appearance="dark"] #view-dashboard { --db-track:#1c2b44; --db-over:#d84343; }
+html[data-grist-appearance="dark"] #view-import-historique, html[data-grist-appearance="dark"] .ih-embed { --ih-new:#2f6fed; --ih-new-ink:#749cec; --ih-new-soft:#162136; --ih-maybe:#b45309; --ih-maybe-ink:#ea802f; --ih-maybe-soft:#372916; }
+html[data-grist-appearance="dark"] .install-zones { --install-diese:#2f6fed; --install-diese-text:#7b9be0; --install-autre:#c2570c; --install-autre-text:#eb8038; --install-alert:#a62828; --install-alert-ink:#db8484; }
+html[data-grist-appearance="dark"] .in-root { --prevu-no-ink:#a8b2c2; --bg:#0f141b; --surface:#171d27; --sunken:#1f2733; --border:#2c3646; --border2:#44516a; --text:#e8ecf3; --muted:#a8b2c2; --accent:#2f6fed; --accent-ink:#749cec; --accent-h:#2558c4; --accent-h-ink:#7b9be0; --accent-s:#162136; --accent-sb:#1c2b44; --ok:#12744b; --ok-ink:#2cd38d; --ok-s:#1f332a; --ok-sb:#345a48; --warn:#eb812e; --warn-s:#372916; --warn-sb:#f3c98e; --viol:#5b3cc4; --viol-ink:#a291d9; --viol-s:#1f1635; --viol-sb:#34235d; --prevu:#2f6fed; --prevu-h:#7b9be0; --prevu-bg:#152034; --prevu-no:#949ead; --prevu-no-bg:#22262d; --reel-ok:#12a150; --reel-ok-bg:#1f3426; --reel-no:#e11d2e; --reel-no-bg:#38171b; }
+html[data-grist-appearance="dark"] .in-pt.in-t-validation { --tone-s:#172338; }
+html[data-grist-appearance="dark"] .in-pt.in-t-discussion { --tone:#9d87dd; --tone-s:#1d1534; }
+html[data-grist-appearance="dark"] .in-pt.in-t-information { --tone:#48505d; --tone-s:#1a1f2b; }
+html[data-grist-appearance="dark"] .in-rcgrid { --link:#8fa0bf; --hand:#2f6fed; }
+html[data-grist-appearance="dark"] .in-rcp.in-n-validation { --rcbg:#162135; --rcbd:#1c3764; }
+html[data-grist-appearance="dark"] .in-rcp.in-n-discussion { --rctone:#3e3061; --rcbg:#1b132e; --rcbd:#332553; }
+html[data-grist-appearance="dark"] .in-rcp.in-n-information { --rctone:#3f4550; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc0 { --pg-bg:#172c39; --pg-fg:#1fa5ef; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc1 { --pg-bg:#443c1c; --pg-fg:#e48449; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc2 { --pg-bg:#183c24; --pg-fg:#36c96e; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc3 { --pg-bg:#361829; --pg-fg:#e57ba6; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc4 { --pg-bg:#1c1635; --pg-fg:#ae8be4; }
+html[data-grist-appearance="dark"] .in-pgm.in-pc5 { --pg-bg:#1b433a; --pg-fg:#30cfc5; }
+
+/* Couleurs tournantes (une teinte par personne : --hue posé sur l'élément) : le clair est dans administratif.css / annuaire.css, ici la version sombre (fond foncé, texte clair de la même teinte). */
+html[data-grist-appearance="dark"] .admin-avatar, html[data-grist-appearance="dark"] .annu-av { background:hsl(var(--hue, 215) 30% 22%); color:hsl(var(--hue, 215) 70% 82%); border-color:hsl(var(--hue, 215) 30% 34%); }
+html[data-grist-appearance="dark"] .annu-pill { background:hsl(var(--hue, 215) 30% 22%); color:hsl(var(--hue, 215) 70% 82%); }

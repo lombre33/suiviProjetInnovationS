@@ -1,15 +1,16 @@
 /**
- * Non-regression suite GÉNÉRALE : dans la modale Projet, aucun champ n'a un texte de la couleur de son fond — 15/12/2026.
+ * Non-regression suite GÉNÉRALE : dans la modale Projet, aucun champ ni message n'a un texte de la couleur de son fond, dans le thème CLAIR comme dans le thème SOMBRE de Grist — 15/12/2026.
  *
  * Cas réel (Antoine, 15/12/2026, vu chez une collègue, non reproduit chez lui) : dans l'onglet « Budget et OPE », les cases des montants affichaient des chiffres BLANCS SUR BLANC.
- * Cause : l'API de widget de Grist (grist-plugin-api.js) pose `color-scheme: dark` sur <html> quand l'utilisateur a le thème sombre de Grist (ou « suivre le système » avec un
- * système sombre). Une case de saisie qui ne dit pas sa couleur de texte prend alors celle du navigateur (blanc en thème sombre), alors que le widget, lui, dessine son fond en
- * blanc : `.cp-fin input` fixait le fond et la bordure mais pas `color`. Chez Antoine (thème clair) rien ne se voit.
+ * Cause : l'API de widget de Grist (grist-plugin-api.js) pose `color-scheme: dark` et data-grist-appearance="dark" sur <html> quand l'utilisateur a le thème sombre de Grist (ou « suivre le système »
+ * avec un système sombre). Une case qui ne dit pas sa couleur de texte prend alors celle du navigateur (blanc), sur le fond blanc que le widget dessinait : `.cp-fin input` fixait le fond, pas `color`.
+ * Antoine (15/12, 11:28) : « le widget ne semble pas adapté au mode sombre, à corriger partout » puis « oui pour un vrai thème sombre » : le widget SUIT désormais le thème de Grist (style.css, css/theme.css).
  *
- * Deux gardes, sur TOUS les champs de la modale (saisies, zones de texte, listes, cases de dates, chaque onglet, chaque état) :
- *  1. le thème sombre de Grist, posé exactement comme l'API le pose (<html style="color-scheme:dark">), ne change rien : le widget n'a qu'un thème clair ;
- *  2. même si le thème sombre atteignait la modale (extension de navigateur, `color-scheme` posé plus bas que <html>), AUCUN champ ne compte sur les couleurs par défaut du navigateur :
- *     texte et fond sont dits par la feuille de style, et le rapport de contraste du texte sur le fond reste d'au moins 4,5:1 (WCAG AA).
+ * Gardes, sur TOUS les champs de la modale (saisies, zones de texte, listes, cases de dates, chaque onglet, chaque état), dans les DEUX thèmes :
+ *  1. le thème de Grist, posé exactement comme l'API le pose (<html style="color-scheme:…"> + data-grist-appearance), est suivi : la modale prend les couleurs du thème ;
+ *  2. texte ET fond de chaque champ sont dits par la feuille de style (aucun champ ne compte sur les couleurs par défaut du navigateur) : un `color-scheme` forcé sur la modale, dans le sens
+ *     contraire du thème, ne rend aucun champ illisible ;
+ *  3. rapport de contraste du texte sur le fond ≥ 4,5:1 (WCAG AA) pour un champ, ≥ 3:1 pour un message ou un bandeau d'erreur.
  * Un champ de plus (ou un état d'erreur de plus) est balayé sans qu'il faille y penser : la suite parcourt le DOM réel de la modale.
  */
 (function () {
@@ -41,12 +42,13 @@
     try { await run(); } finally { links.forEach(l => l.remove()); }
   }
 
-  // Ce que fait grist-plugin-api.js à chaque changement de thème (ML) : un style en ligne sur <html>, jamais !important.
+  // Ce que fait grist-plugin-api.js à chaque changement de thème (ML) : un style en ligne sur <html>, jamais !important, et data-grist-appearance.
   const GRIST_DARK = on => {
     const root = document.documentElement;
     if (on) { root.style.setProperty('color-scheme', 'dark'); root.setAttribute('data-grist-appearance', 'dark'); root.setAttribute('data-grist-widget', 'true'); }
     else { root.style.removeProperty('color-scheme'); root.removeAttribute('data-grist-appearance'); root.removeAttribute('data-grist-widget'); }
   };
+  const THEMES = [['clair', false], ['sombre', true]];
 
   // Couleurs calculées → [r, g, b, a].
   const parse = css => { const m = /rgba?\(([^)]+)\)/.exec(css || ''); if (!m) return [0, 0, 0, 0]; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
@@ -55,7 +57,8 @@
   function backdrop(el) {
     const layers = [];
     for (let node = el; node && node.nodeType === 1; node = node.parentElement) layers.push(parse(getComputedStyle(node).backgroundColor));
-    return layers.reduceRight((under, layer) => over(layer, under), [255, 255, 255, 1]);
+    const dark = /dark/.test(getComputedStyle(document.documentElement).colorScheme || '');   // la toile du navigateur suit color-scheme
+    return layers.reduceRight((under, layer) => over(layer, under), dark ? [18, 18, 18, 1] : [255, 255, 255, 1]);
   }
   const lum = ([r, g, b]) => { const [R, G, B] = [r, g, b].map(v => v / 255).map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))); return 0.2126 * R + 0.7152 * G + 0.0722 * B; };
   const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
@@ -134,53 +137,55 @@
     }]
   ];
 
-  describe('Modale Projet — jamais de texte de la couleur du fond, thème sombre de Grist compris (15/12/2026)', function () {
-    it('le widget garde son thème clair quand Grist pose le thème sombre sur <html> (style en ligne), et le dit à tout le document', async function () {
+  describe('Modale Projet — jamais de texte de la couleur du fond, thème clair et thème sombre de Grist (15/12/2026)', function () {
+    it('le widget suit le thème de Grist : posé sur <html> comme le fait l\'API, la modale change de couleurs (fond de la boîte, texte), et revient en clair', async function () {
       await withStyles(async () => {
+        await loadFixtureState();
+        const read = () => { const box = modalEl().querySelector('.cp-box, .cp-dialog, [role="dialog"]') || modalEl(); return { back: backdrop(box), text: parse(getComputedStyle(box).color) }; };
+        window.ProjectModal.open();
+        const light = read();
         GRIST_DARK(true);
         try {
-          assertEqual(document.documentElement.style.getPropertyValue('color-scheme'), 'dark', 'point de départ : Grist a posé le thème sombre, comme l\'API le fait');
-          const scheme = getComputedStyle(document.documentElement).colorScheme; // « light only » selon le navigateur qui écrit la valeur
-          assertTrue(/\blight\b/.test(scheme) && /\bonly\b/.test(scheme) && !/dark/.test(scheme), `le widget reste en thème clair, seulement (feuille de style !important) : « ${scheme} »`);
-          const probe = document.createElement('input');
-          document.body.appendChild(probe);
-          const [r, g, b] = parse(getComputedStyle(probe).color);
-          probe.remove();
-          assertTrue(r + g + b < 3 * 128, `un champ sans couleur à lui garde le texte sombre du thème clair (rgb ${r}, ${g}, ${b})`);
+          assertTrue(/dark/.test(getComputedStyle(document.documentElement).colorScheme), 'point de départ : Grist a posé color-scheme: dark, comme l\'API le fait');
+          const dark = read();
+          assertTrue(lum(light.back) > 0.6 && lum(dark.back) < 0.1, `la boîte est claire en thème clair (${light.back.map(Math.round)}) et sombre en thème sombre (${dark.back.map(Math.round)})`);
+          assertTrue(lum(dark.text) > 0.4 && lum(light.text) < 0.1, `le texte s'inverse avec le thème (clair ${light.text}, sombre ${dark.text})`);
         } finally { GRIST_DARK(false); }
+        assertTrue(lum(read().back) > 0.6, 'retour au thème clair : la boîte redevient claire');
       });
     });
 
-    STATES.forEach(([state, prepare]) => {
-      it(`${state} : le thème sombre de Grist (color-scheme posé sur <html>) ne change aucun champ, contraste ≥ 4,5:1`, async function () {
+    THEMES.forEach(([themeName, dark]) => STATES.forEach(([state, prepare]) => {
+      it(`thème ${themeName} · ${state} : aucun champ ni message illisible (champs ≥ 4,5:1, messages ≥ 3:1)`, async function () {
         await withStyles(async () => {
           await loadFixtureState();
-          GRIST_DARK(true);
+          GRIST_DARK(dark);
           try {
             await prepare();
             assertTrue(fieldCount() > 30, 'le balayage voit les champs de tous les onglets (' + fieldCount() + ')');
-            const bad = offenders(state);
+            const bad = offenders(`${themeName} · ${state}`);
             assertEqual(bad.length, 0, `${bad.length} champ(s) illisible(s) :\n${bad.slice(0, 12).join('\n')}`);
-            const messages = messageOffenders(state);
+            const messages = messageOffenders(`${themeName} · ${state}`);
             assertEqual(messages.found.length, 0, `${messages.found.length} message(s) d'erreur illisible(s) :\n${messages.found.join('\n')}`);
             assertTrue(state === 'création' || messages.seen > 0, 'le balayage voit bien le message ou le bandeau d\'erreur de l\'état (sinon il ne prouverait rien)');
           } finally { GRIST_DARK(false); }
         });
       });
 
-      it(`${state} : même si le thème sombre atteint la modale elle-même, aucun champ ne compte sur les couleurs du navigateur`, async function () {
+      it(`thème ${themeName} · ${state} : un color-scheme contraire forcé sur la modale ne rend aucun champ illisible (aucun champ ne compte sur les couleurs du navigateur)`, async function () {
         await withStyles(async () => {
           await loadFixtureState();
+          GRIST_DARK(dark);
           try {
             await prepare();
-            modalEl().style.setProperty('color-scheme', 'dark', 'important');
-            const bad = offenders(state);
+            modalEl().style.setProperty('color-scheme', dark ? 'light' : 'dark', 'important');
+            const bad = offenders(`${themeName} · ${state}`);
             assertEqual(bad.length, 0, `${bad.length} champ(s) illisible(s) :\n${bad.slice(0, 12).join('\n')}`);
-            const messages = messageOffenders(state);
+            const messages = messageOffenders(`${themeName} · ${state}`);
             assertEqual(messages.found.length, 0, `${messages.found.length} message(s) d'erreur illisible(s) :\n${messages.found.join('\n')}`);
-          } finally { modalEl().style.removeProperty('color-scheme'); }
+          } finally { modalEl().style.removeProperty('color-scheme'); GRIST_DARK(false); }
         });
       });
-    });
+    }));
   });
 })();
