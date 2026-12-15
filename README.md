@@ -117,7 +117,7 @@ En cas d'échec, le message dit ce qui a changé et à quelle heure ; `--cpu=N` 
 Pour retrouver les largeurs de la CI (pas d'Inter, repli DejaVu), lancer avec `FONTCONFIG_FILE=/tmp/fonts-ci/fonts.conf` (voir l'en-tête du script).
 
 `node tests/run-onglet-ub-invest.js` (≈ 10 s) essaie dans un vrai Chromium le lien « ↗ » vers un financement d'UB Invest (`js/core/ub-link.js`, vue Structure du Contrôle de gestion) : un seul onglet nommé « ubinvest » s'ouvre
-et change de page à chaque clic, depuis une iframe cloisonnée comme celle de Grist ; le même lien avec `rel="noopener"` en ouvrirait un par clic (contrôle du piège). Aucun vrai site n'est contacté.
+et change de page à chaque clic, depuis une iframe cloisonnée comme celle de Grist ; le même lien avec `rel="noopener"` en ouvrirait un par clic (contrôle du piège). Il essaie aussi le favori « UB Invest : fiches » (`CoreUbLink.BOOKMARKLET`) qui pose la clé `PROJECT_FROM` dont la fiche d'un projet a besoin : sur un modèle du site, il débloque la fiche, dit « prêt » en vert sur l'accueil, et ne pose rien ailleurs. Aucun vrai site n'est contacté.
 
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
 à chaque push sur `main` (`.github/workflows/`). Chaque correction de bug s'accompagne d'un test de non-régression.
