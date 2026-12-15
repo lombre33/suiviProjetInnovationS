@@ -761,9 +761,33 @@
     }
     // `retained` : le nom de l'export EST le nom que Grist donne à ce projet (titre complet identique, acronyme identique, ou correspondance retenue dans Noms_UB_Invest) et aucun autre projet ne le porte (deux projets au même nom
     // sont rendus plus haut) : le contrôle de gestion n'a plus rien à confirmer pour un dossier sans N° OPE. Un projet créé depuis le contrôle (même titre complet) est donc retrouvé tout de suite, sans reposer la question.
-    if (scored.length && scored[0].score >= MIN_SIMILARITY) return { status: 'maybe', rung: 3, retained: scored[0].why === 'nom UB Invest retenu' || scored[0].why === 'même acronyme' || scored[0].why === 'même titre complet', projectId: scored[0].project.id, candidates, pool: poolInfo, reason: `${scored[0].why} (${Math.round(scored[0].score * 100)} %)${poolNote}` };
+    if (scored.length && scored[0].score >= MIN_SIMILARITY) {
+      const retained = scored[0].why === 'nom UB Invest retenu' || scored[0].why === 'même acronyme' || scored[0].why === 'même titre complet';
+      // 15/12/2026 (Antoine : « lorsque je crée un nouveau projet je vais quasiment à chaque fois faire cette option [Ligne OPE sans numéro] pour l'OPE : dès qu'un import permet d'identifier le projet […] au prochain import
+      // qui montre l'OPE on fusionne sur l'OPE 1 ») : le projet qu'attend son OPE est reconnu sans question (voir `awaitsOpe`).
+      const awaiting = retained && !pooled && awaitsOpe(scored[0].project, entry, ctx);
+      return { status: awaiting ? 'sure' : 'maybe', rung: 3, retained, awaiting, byName: awaiting || undefined, projectId: scored[0].project.id, candidates, pool: poolInfo,
+        reason: awaiting ? `${scored[0].why} + ligne sans N° OPE` : `${scored[0].why} (${Math.round(scored[0].score * 100)} %)${poolNote}` };
+    }
     // 4. rien
     return { status: 'new', rung: 4, projectId: null, candidates, reason: 'Aucun projet de Grist ne correspond' };
+  }
+
+  // Le projet de Grist qui ATTEND son OPE (15/12/2026) : créé avec « Ligne OPE sans numéro » (OPE 1 temporaire), il n'a encore aucun N° OPE en commun avec l'export, donc aucun indice autre que son nom. Il est reconnu sans
+  // question seulement quand TOUT est sans équivoque (garde-fous du fil expert) : (a) son nom EXACT (acronyme, titre complet ou nom UB Invest retenu, casse et accents ignorés) n'est porté que par CE projet ;
+  // (b) il porte UNE seule ligne OPE sans numéro, et elle est à lui seul ; (c) le dossier d'export apporte UNE seule OPE qui n'est nulle part dans Lignes_OPE : c'est elle qui prend cette ligne (OPE 1). Sinon
+  // (plusieurs lignes au même nom, plusieurs OPE nouvelles, OPE déjà dans Grist, ligne partagée) rien n'est deviné : « à confirmer », comme avant.
+  function awaitsOpe(project, entry, ctx) {
+    if (!project || !entry || !entry.opes || !entry.opes.length) return false;
+    const name = normalize(entry.name);
+    if (!name) return false;
+    const sameName = ctx.projects.filter(p => p.nName === name || (!!p.nAcr && p.nAcr === name) || (p.aliasN || []).includes(name) || (p.linkN || []).includes(name));
+    if (sameName.length !== 1 || sameName[0].id !== project.id) return false;
+    const ids = unique((ctx.slotsByProject.get(project.id) || []).flatMap(slot => slot.ids));
+    const blanks = ids.filter(id => { const ligne = ctx.ligneById.get(id); return !!ligne && noOpeNumber(ligne.N_OPE) && (ctx.projectsByLigne.get(id) || []).every(pid => pid === project.id); });
+    if (blanks.length !== 1) return false;
+    const fresh = entry.opes.filter(ope => !(ctx.ligneIdsByKey.get(ope.key) || []).length);
+    return fresh.length === 1;
   }
 
   // Un projet de Grist ne se donne pas à deux dossiers de l'export sans qu'on le confirme (Antoine, 07/12/2026, point 14 : « un projet qui apparaît en triple », puis « un projet mal reconnu dans un autre
