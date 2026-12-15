@@ -37,7 +37,7 @@
   const MAX_OPS = 1000;
   const MAX_REF_TABLES = 20;
   // Tables qui ne passent jamais par la pile : préférences, brouillon et journaux de l'import, historique des suppressions, Publipostage+.
-  const UNTRACKED_TABLE = /^(_grist_|Preferences_Widget$|Import_|Depenses_OPE$|Historique_Suppressions$|Publipostage_)/;
+  const UNTRACKED_TABLE = /^(_grist_|Preferences_Widget$|Import_|Depenses_OPE$|Historique_Suppressions$|Publipostage_|Brouillons_Projets$)/;
   const SCHEMA_ACTIONS = new Set(['AddTable', 'RemoveTable', 'RenameTable', 'AddColumn', 'ModifyColumn', 'RemoveColumn', 'RenameColumn', 'AddEmptyTable', 'SetDisplayFormula', 'AddVisibleColumn']);
 
   const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);

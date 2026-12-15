@@ -37,7 +37,10 @@
 
   // Tables dont l'absence n'est pas une anomalie : créées par le widget à la première utilisation (seul l'échec de leur création l'est),
   // ou facultatives (salles, fichiers de GFS : la page Instances s'en passe).
-  const AUTO_TABLE = /^(Preferences_Widget|Instance_[A-Za-z0-9_]+|Export_VP|Import_[A-Za-z0-9_]+|Depenses_OPE|Lieux|GFS_Fichiers)$/;
+  const AUTO_TABLE = /^(Preferences_Widget|Instance_[A-Za-z0-9_]+|Export_VP|Import_[A-Za-z0-9_]+|Depenses_OPE|Lieux|GFS_Fichiers|Brouillons_Projets)$/;
+  // Tables du widget dont l'échec ne se compte jamais dans la pastille ni dans le journal : le brouillon d'un projet (js/core/drafts.js) se garde alors seulement dans le navigateur et le dit
+  // lui-même, sur sa propre pastille, avec la raison (un refus d'écriture dans cette table n'est pas un problème à régler pour le suivi des projets).
+  const QUIET_TABLE = /^Brouillons_Projets$/;
   // Tables que le document a pu perdre par CHOIX (Antoine a supprimé Notifications le 08/12/2026) : absentes, elles ne sont pas un problème d'accès (rien à vérifier, rien à régler) ;
   // les écrans qui les lisaient le disent eux-mêmes. Refusées par une règle d'accès, elles restent signalées.
   const RETIRED_TABLE = /^(Notifications)$/;
@@ -176,7 +179,7 @@
   }
 
   function noteReadFailure(table, err) {
-    if (!table) return;
+    if (!table || QUIET_TABLE.test(table)) return;
     const cls = classify(err);
     readStates.set(table, { ok: false, rows: 0, columns: new Set(), at: nowIso(), error: cls.msg || 'lecture refusée', kind: cls.kind });
     notify();
@@ -200,6 +203,7 @@
     try {
       const cls = classify(entry.error);
       const table = entry.table || cls.table || '';
+      if (QUIET_TABLE.test(table)) return null;
       const event = {
         at: nowIso(), op: entry.op || '', table, columns: (entry.columns || []).slice(0, 30), rowIds: (entry.rowIds || []).slice(0, 30),
         kind: cls.kind, level: levelOf(cls, table), message: cls.msg, what: entry.what || '', actions: entry.actions || null, count: 1
@@ -213,6 +217,27 @@
     } catch (err) { return null; }
   }
 
+  // --- 3 bis. Écritures observées : ce que Grist a accepté ou refusé, par table et par droit ----------------------------------------------------
+  // Le widget ne peut pas savoir À L'AVANCE si Grist acceptera une écriture (aucun essai à blanc n'existe, et une ligne d'essai écrite puis retirée serait une écriture de plus dans un
+  // document financier) : il retient donc ce qu'il a VU (js/core/rights.js). Chaque écriture réussie ou refusée est annoncée ici, sans appel de plus.
+  const writeListeners = new Set();
+  const RIGHT_OF_TYPE = { AddRecord: 'create', BulkAddRecord: 'create', AddOrUpdateRecord: 'create', UpdateRecord: 'update', BulkUpdateRecord: 'update', RemoveRecord: 'delete', BulkRemoveRecord: 'delete' };
+  function rightsOf(target) {
+    if (target.schema) return ['structure'];
+    return unique(target.types.map(type => RIGHT_OF_TYPE[type]).filter(Boolean));
+  }
+  function emitWrite(actions, err) {
+    if (!writeListeners.size) return;
+    try {
+      const cls = err ? classify(err) : null;
+      const targets = summarizeTargets(actions).filter(target => !target.metadata).map(target => ({ table: target.table, rights: rightsOf(target), columns: target.columns.slice(0, 30) }));
+      if (!targets.length) return;
+      const info = { ok: !err, denied: !!cls && isDenial(cls.kind), kind: cls ? cls.kind : '', message: cls ? cls.msg : '', right: cls && cls.rule ? cls.rule.action : '', targets, at: Date.now() };
+      writeListeners.forEach(fn => { try { fn(info); } catch (e) { /* un écouteur défaillant ne bloque rien */ } });
+    } catch (e) { /* sans objet */ }
+  }
+  function onWrite(fn) { writeListeners.add(fn); return () => writeListeners.delete(fn); }
+
   // --- 4. Instrumentation de docApi (aucun appel de plus : seul l'échec est annoté) ---------------------------------------------------
   function instrument(docApi) {
     if (!docApi || typeof docApi !== 'object') return false;
@@ -223,6 +248,7 @@
       const fail = (err, ctx) => {
         annotate(err, ctx);
         if (ctx.op === 'read') noteReadFailure(ctx.table, err);
+        if (ctx.op === 'write') emitWrite(ctx.actions, err);
         const targets = ctx.actions ? summarizeTargets(ctx.actions) : [];
         const first = targets[0];
         record({ op: ctx.op, table: ctx.table || (first && first.table) || '', columns: first ? first.columns : [], rowIds: first ? first.rowIds : [], error: err, actions: ctx.actions });
@@ -243,7 +269,7 @@
       try { docApi[method] = wrapped; touched = true; } catch (err) { /* propriété non modifiable : pas d'annotation, les messages restent expliqués */ }
     };
     wrap('fetchTable', args => ({ op: 'read', table: text(args[0]) }), (ctx, data) => noteRead(ctx.table, data));
-    wrap('applyUserActions', args => ({ op: 'write', actions: Array.isArray(args[0]) ? args[0] : [] }), () => {});
+    wrap('applyUserActions', args => ({ op: 'write', actions: Array.isArray(args[0]) ? args[0] : [] }), ctx => emitWrite(ctx.actions, null));
     return touched;
   }
 
@@ -847,7 +873,7 @@
   const api = {
     classify, explain, describeActions, summarizeTargets, isDenial,
     instrument, noteRead, noteReadFailure, record,
-    expect, addCheck, setIdentity,
+    expect, addCheck, setIdentity, onWrite, ruleHint: ruleHintFor,
     identity: () => identity ? Object.assign({}, identity) : null, maskEmail,
     readState: table => { const s = readStates.get(table); return s ? { ok: s.ok, rows: s.rows, columns: Array.from(s.columns), error: s.error, kind: s.kind, at: s.at } : null; },
     events: () => events.map(e => Object.assign({}, e)),
