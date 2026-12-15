@@ -116,6 +116,12 @@
     { id: 'Date_maj_conso', label: 'Données UB Invest au', type: 'Date' }]);
   const AMOUNT_META = ['Date_maj_conso'];   // suivi : posé seulement quand un montant change
   const AMOUNT_IDS = new Set(AMOUNT_COLUMNS.map(col => col.id));
+  // Libellé et ligne budgétaire de l'OPE (15/12/2026, Antoine : « le libellé de l'OPE dans la colonne Libelle_Operation_IGEO, et « Ligne budgétaire : » dans une colonne à créer ») : deux TEXTES de la ligne OPE
+  // (Lignes_OPE, une valeur par OPE : un projet à plusieurs OPE n'a pas un seul libellé), lus tels qu'UB Invest les donne (colonnes « Libellé opération » et « Ligne budgétaire » de l'export), jamais calculés.
+  // `INFO_SOURCE` : la colonne de l'export d'où chacun vient. Pas de `source` dans la définition : elle part telle quelle à AddColumn.
+  const INFO_COLUMNS = [{ id: 'Libelle_Operation_IGEO', label: 'Libellé de l\'opération', type: 'Text' }, { id: 'Ligne_Budgetaire_IGEO', label: 'Ligne budgétaire', type: 'Text' }];
+  const INFO_SOURCE = { Libelle_Operation_IGEO: 'Libelle_operation', Ligne_Budgetaire_IGEO: 'Ligne_budgetaire' };
+  const INFO_IDS = new Set(INFO_COLUMNS.map(col => col.id));
   // Colonnes de Projets qui reçoivent la description et le commentaire finance d'UB Invest : créées par le widget (texte simple, avec une description pour la bulle d'aide), jamais
   // une colonne saisie à la main. `Description_rapide_projet` (texte des notifications) et `Commentaire_ligne_OPE` (commentaire saisi dans la modale) restent intactes : ce sont
   // des textes écrits par l'équipe, que l'import ne doit jamais remplacer.
@@ -446,6 +452,15 @@
     return out;
   }
 
+  // Libellé et ligne budgétaire d'un N° OPE : le dernier texte renseigné de ses lignes d'export (dernières versions) ; un texte absent n'est pas renvoyé (l'import ne vide jamais une colonne).
+  function infoOfOpe(lines) {
+    const rows = (lines || []).slice().sort((a, b) => Number(a.id) - Number(b.id)), out = {};
+    INFO_COLUMNS.forEach(col => {
+      for (let i = rows.length - 1; i >= 0; i--) { const value = text(rows[i][INFO_SOURCE[col.id]]); if (value) { out[col.id] = value; break; } }
+    });
+    return out;
+  }
+
   // Décisions d'une OPE (colonne « Détail des décisions » de l'export) : [{ number, date (secondes ou null), amount (attribué), status }], de la plus
   // ancienne à la plus récente. La première est la décision initiale, les suivantes sont des réattributions ou des prolongations. Une valeur
   // illisible ou absente donne une liste vide (pas de regroupement, jamais d'erreur).
@@ -509,7 +524,7 @@
           financeur: mostCommon(ope.lines.map(l => text(l.Financeur)).filter(Boolean)), innovations: ope.lines.some(l => normalize(l.Financeur) === 'innovations'),
           bailleurs: financeurNames(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           dateDebut: starts.length ? Math.min(...starts) : null, shared: sharedOpes.has(ope.key), sharedBy: sharedOpes.get(ope.key) || 1,
-          amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
+          amounts: aggregateOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines), infos: infoOfOpe(sharedOpes.has(ope.key) ? linesOfOpe.get(ope.key) : ope.lines),
           decisions: ope.lines.flatMap(l => parseDecisions(l.Detail_decisions)), comment: commentOfOpe(ope.lines)
         });
       });
@@ -573,7 +588,7 @@
   const DEFAULT_TYPE_CHOICES = ['Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'reattribution', 'prolongation', 'myphd+'];
   // Libellé d'une valeur du Choice dans une liste : « Projet » est la ligne initiale ; les autres valeurs ont leur libellé lisible.
   const typeOptionLabel = value => (typeKey(value) === 'projet' ? 'Projet (ligne initiale)' : (typeTag(value) || text(value)));
-  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withTexts, withBailleur, withShare, projectColumns, grandsProgrammes, seances, instanceTypes, withInstance, decisions, withDecisions }) {
+  function buildContext({ projets, lignes, programmes, structures, isFormula, hasColumn, statusChoices, typeChoices, rankMode, withAmounts, withInfo, withTexts, withBailleur, withShare, projectColumns, grandsProgrammes, seances, instanceTypes, withInstance, decisions, withDecisions }) {
     const ligneIdsByKey = new Map(), ligneById = new Map(), projectsByLigne = new Map(), slotsByProject = new Map();
     (lignes || []).forEach(ligne => { ligneById.set(Number(ligne.id), ligne); const k = opeKey(ligne.N_OPE); if (k) pushTo(ligneIdsByKey, k, Number(ligne.id)); });
     const projectById = new Map();
@@ -616,7 +631,7 @@
     const programmeLabels = new Map(programmeList.map(item => [item.id, item.label]));
     projects.forEach(item => { const ref = projectById.get(item.id).Programme; item.programme = !isEmptyRef(ref) && !Array.isArray(ref) ? (programmeLabels.get(Number(ref)) || '') : ''; });
     return {
-      withAmounts: !!withAmounts, withShare: !!withShare, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
+      withAmounts: !!withAmounts, withInfo: !!withInfo, withShare: !!withShare, withTexts: !!withTexts, withBailleur: !!withBailleur && grands.list.length > 0, grands, ligneIdsByKey, ligneById, projectsByLigne, slotsByProject, rankMode: RANK_MODES.includes(rankMode) ? rankMode : DEFAULT_RANK_MODE, projects, projectById, programmeList, structureList,
       programmeById: new Map(programmeList.map(p => [p.id, p])), structureById: new Map(structureList.map(s => [s.id, s])),
       statusChoices: statusChoices || [], // liste de choix de Projets.Statut_operationnel_projet (vide = inconnue : aucun contrôle)
       typeChoices: typeChoices && typeChoices.length ? typeChoices : DEFAULT_TYPE_CHOICES, // valeurs du Choice Projets.Type_projet (celles de Grist ; à défaut, les valeurs connues)
@@ -1250,7 +1265,7 @@
       if (adopt && state === 'same') state = 'fill'; // la ligne du projet sans N° OPE reçoit celui de l'export
       const rank = ranks.get(ope.key) || 1;
       const ocKey = opeCommentKey(key, ope.key), ocG = shownProject ? trimEnd(shownProject[opeCommentColumn(rank)]) : '', ocEdit = edits.has(ocKey) ? trimEnd(edits.get(ocKey)) : null;
-      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, share: buildShare(ctx, ope, rank, shownProject, !gristLines.some(item => item.rank === rank && item.id !== existingId)), shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, adopt, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
+      row.lines.push({ opening: { e: isoOfUnix(ope.dateDebut) || null, g: ligne && !isEmptyDate(ligne.Date_ouverture_OPE) ? isoOfUnix(ligne.Date_ouverture_OPE) : null }, reverse, bailleur, gristLines, slotMates: gristLines.filter(item => item.rank === rank && item.id !== existingId), comment: { id: ocKey, column: opeCommentColumn(rank), g: ocG, edit: ocEdit, write: ocEdit !== null && ocEdit !== ocG, note: '', final: ocEdit }, key: ope.key, ope: ope.ope, amounts: ope.amounts, infos: ope.infos, share: buildShare(ctx, ope, rank, shownProject, !gristLines.some(item => item.rank === rank && item.id !== existingId)), shared: sharedOpe, decisions: ope.decisions || [], existingId, ligne, adopt, isNew: !existingId, cell: structure, conflict, needsLink, state, rank, column: slotColumn(rank), id: conflict && !conflict.resolved ? conflictId : structure.id });
     });
     // Description et commentaire finance d'UB Invest : ils ne sont pas des cellules du tableau (rien à corriger) mais s'écrivent avec le projet, dans leurs colonnes de Projets.
     // `write` : ce qu'il faudra écrire (une valeur d'export qui diffère de celle de Grist) ; l'export ne vide jamais une colonne (une valeur absente n'est pas « effacée »).
@@ -1721,7 +1736,7 @@
   // Ne garde que les colonnes que Grist accepte d'écrire : inexistantes ou calculées, elles feraient refuser toute l'action.
   // Exception : les rangs OPE 2 à 4 de Projets (Ligne_OPE_2…) n'existent peut-être pas encore, la page les crée juste avant d'écrire (plan.neededRank).
   // Les colonnes de montants de Lignes_OPE (AMOUNT_COLUMNS) sont créées de même juste avant l'écriture (plan.neededAmounts).
-  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || isShareColumn(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
+  const isSlotColumn = (table, col) => (table === 'Projets' && (TEXT_IDS.has(col) || isShareColumn(col) || slotRanks().some(rank => rank > 1 && (slotColumn(rank) === col || opeCommentColumn(rank) === col)))) || (table === 'Lignes_OPE' && (AMOUNT_IDS.has(col) || INFO_IDS.has(col) || col === REVERSE_COLUMN || col === BAILLEUR_COLUMN));
   // Dates de fin (07/12/2026, Antoine) : l'import ne touche QUE la fin de l'OPE (`Lignes_OPE.Date_fin_OPE`, lue dans UB Invest). `Date_de_fin_Projet` (fin opérationnelle) ne compte pas, et
   // `Date_limite_financement` est saisie dans la fiche projet (elle diffère de la fin de l'OPE, notamment en cas de renouvellement) : aucune des deux n'est écrite, jamais, quoi qu'on choisisse.
   const NEVER_WRITTEN = { Projets: ['Date_debut_Projet', 'Date_de_fin_Projet', 'Date_limite_financement'] };
@@ -1794,6 +1809,21 @@
     return { fields, before };
   }
 
+  // Libellé et ligne budgétaire à écrire sur une ligne OPE : seulement ce qui diffère du texte de Grist (`current`, null pour une ligne à créer). UB Invest fait foi (référentiel) : un texte déjà saisi à la main
+  // est remplacé, mais sa valeur d'avant est gardée (annulation du lot) et dite dans le récap. Une valeur absente de l'export n'efface rien.
+  function infoFields(infos, current) {
+    if (!infos) return null;
+    const fields = {}, before = {};
+    INFO_COLUMNS.forEach(col => {
+      const value = text(infos[col.id]);
+      if (!value) return;
+      const was = current ? current[col.id] : null;
+      if (text(was) === value) return;
+      fields[col.id] = value; before[col.id] = was == null ? '' : was;
+    });
+    return Object.keys(fields).length ? { fields, before } : null;
+  }
+
   // Ce que la ligne du tableau écrit dans Projets pour la description et le commentaire finance : { colonne: texte }, ou null quand rien ne change.
   function textFields(row) {
     const out = {};
@@ -1811,6 +1841,9 @@
     const noteUnknown = name => { if (!bailleursInconnus.some(item => normalize(item) === normalize(name))) bailleursInconnus.push(name); };
     const gaps = new Map(); // 01/12/2026 : pour chacun, les lignes OPE et les projets ÉCRITS qui restent sans ce bailleur (le message de confirmation le chiffre)
     let neededAmounts = false; // le plan écrit des montants : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
+    let neededInfo = false; // le plan écrit des libellés / lignes budgétaires : leurs colonnes de Lignes_OPE sont à créer avant l'écriture
+    const infoRefusees = []; // colonnes de libellé / ligne budgétaire de Lignes_OPE qui sont des FORMULES : rien n'y est écrit (dit dans le bilan, jamais en silence)
+    const noteInfoRefusee = col => { if (!infoRefusees.includes(col)) infoRefusees.push(col); };
     const neededShare = new Map(); // colonnes « sans masse » de Projets que ce plan écrit et qui n'existent pas encore : { colonne -> { rank, year } }, créées avant l'écriture
     const neededChoices = []; // statuts écrits par ce plan que la liste de choix de Projets.Statut_operationnel_projet n'a pas : à y ajouter avant l'écriture
     const moves = []; // { ownerId, ligneId } : OPE prises à un autre projet
@@ -1820,7 +1853,7 @@
     const usedGrands = new Map(); // tmp -> grand programme à créer
     const grandRef = id => (id > 0 ? id : { tmp: ctx.grands.byId.get(id).tmp });
     const useGrands = value => { if (Array.isArray(value)) value.forEach(item => { if (item && typeof item === 'object' && item.tmp && !usedGrands.has(item.tmp)) usedGrands.set(item.tmp, Array.from(ctx.grands.byId.values()).find(g => g.tmp === item.tmp)); }); };
-    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, decisionsCreees: 0, decisionsRattachees: 0, textesEcrits: 0, partsEcrites: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
+    const counts = { correspondances: 0, opesRetirees: 0, projetsCrees: 0, projetsLies: 0, opesCreees: 0, opesCompletees: 0, montantsEcrits: 0, libellesEcrits: 0, reversesEcrits: 0, bailleursEcrits: 0, grandsCrees: 0, seancesCreees: 0, instancesCreees: 0, instancesRattachees: 0, decisionsCreees: 0, decisionsRattachees: 0, textesEcrits: 0, partsEcrites: 0, dejaAJour: 0, misDeCote: 0, aConfirmer: 0, ecarts: table.ecarts, programmesRenommes: 0, rattaches: 0, typesQualifies: 0 };
     const scope = table.scope || null; // plan d'un seul dossier : ni renommage de programme, ni correspondance, ni rattachement d'autres dossiers
     (scope ? [] : (table.renames || [])).forEach(rename => {
       phase1.push({ table: 'Programmes', kind: 'update', id: rename.id, fields: { Programme: rename.to }, before: { Programme: rename.from }, label: `Programme « ${rename.from} » renommé « ${rename.to} »` });
@@ -1887,6 +1920,9 @@
         if (known !== undefined) { refs.push(known); return; }
         const sid = line.cell.v ? structureId(line.cell.v) : 0;
         const amount = ctx.withAmounts ? amountFields(line.amounts, line.ligne) : null;
+        const info = ctx.withInfo ? infoFields(line.infos, line.ligne) : null; // libellé et ligne budgétaire : un réglage du contexte comme les montants (la page l'allume)
+        const infoWritable = info ? writable(ctx, 'Lignes_OPE', info.fields) : {};
+        if (info) Object.keys(info.fields).filter(col => !(col in infoWritable)).forEach(noteInfoRefusee);
         if (line.existingId) {
           refs.push(line.existingId); opeRef.set(line.key, line.existingId);
           let op = null, counted = false; // `counted` : la ligne est déjà comptée « complétée » (structure posée) ; la reprise du N° OPE ne la compte pas deux fois
@@ -1926,6 +1962,11 @@
               counts.montantsEcrits++; changed = true; neededAmounts = true;
             }
           }
+          if (Object.keys(infoWritable).length) {
+            if (!op) op = { table: 'Lignes_OPE', kind: 'update', id: line.existingId, fields: {}, before: {}, label: `OPE ${line.ope}`, entry: entry.key };
+            Object.keys(infoWritable).forEach(col => { op.fields[col] = infoWritable[col]; op.before[col] = info.before[col]; });
+            counts.libellesEcrits++; changed = true; neededInfo = true;
+          }
           // Ligne du projet SANS N° OPE (OPE 1 créée à la main) : elle reçoit celui de l'export, aucune nouvelle ligne n'est créée à côté ; la valeur d'avant (vide) est gardée pour l'annulation du lot.
           if (line.adopt) {
             const fields = writable(ctx, 'Lignes_OPE', { N_OPE: line.ope });
@@ -1941,8 +1982,9 @@
           refs.push({ tmp }); opeRef.set(line.key, { tmp });
           const bailleurIds = ctx.withBailleur && line.bailleur ? line.bailleur.eIds.map(grandRef) : [];
           if (ctx.withBailleur && line.bailleur) line.bailleur.unknown.forEach(noteUnknown);
-          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, bailleurIds.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurIds] } : {}));
+          const fields = writable(ctx, 'Lignes_OPE', Object.assign({ N_OPE: line.ope, installe_chez: sid }, amount ? amount.fields : {}, info ? info.fields : {}, bailleurIds.length ? { [BAILLEUR_COLUMN]: ['L', ...bailleurIds] } : {}));
           if (amount && Object.keys(amount.fields).some(col => col in fields)) { counts.montantsEcrits++; neededAmounts = true; }
+          if (Object.keys(infoWritable).length) { counts.libellesEcrits++; neededInfo = true; }
           if (BAILLEUR_COLUMN in fields) { counts.bailleursEcrits++; neededBailleur = true; useGrands(fields[BAILLEUR_COLUMN]); }
           phase1.push({ table: 'Lignes_OPE', kind: 'add', tmp, fields, label: `OPE ${line.ope}`, entry: entry.key });
           counts.opesCreees++; changed = true;
@@ -2054,7 +2096,7 @@
     });
     // « Sans dossier » : les lignes que l'export ne cite pas et qu'on rattache à un projet (Projet parent), avec leur valeur d'avant pour annuler.
     if (!scope && table.orphans && global.ImportRattachements) global.ImportRattachements.orphanOps(table.orphans, ctx, writable, rattachHelpers()).forEach(op => { phase2.push(op); counts.rattaches++; });
-    return { phase0, phase1, phaseD, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phaseD.length + phase2.length, neededRank, neededAmounts, neededShare: Array.from(neededShare, ([column, at]) => ({ column, rank: at.rank, year: at.year })), neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
+    return { phase0, phase1, phaseD, phase2, skipped, notReady, counts, actionCount: phase0.length + phase1.length + phaseD.length + phase2.length, neededRank, neededAmounts, neededInfo, infoRefusees, neededShare: Array.from(neededShare, ([column, at]) => ({ column, rank: at.rank, year: at.year })), neededReverse, neededBailleur, grandsAjoutes, bailleursInconnus, bailleursManquants: bailleursInconnus.map(name => { const gap = gaps.get(normalize(name)); return { name, lignes: gap ? gap.lignes.size : 0, projets: gap ? gap.projets.size : 0 }; }), neededTexts, neededChoices, neededAliases: co ? co.tables : [] };
   }
 
   // Raccourci : le plan d'écriture directement depuis les entrées (sans tableau).
@@ -2454,9 +2496,10 @@
       if (op.kind === 'add') return ['ligne OPE créée'];
       const out = [], fields = Object.keys(op.fields || {});
       if (amountOnly(op.fields).length) out.push('montants');
+      if (fields.some(col => INFO_IDS.has(col))) out.push('libellé et ligne budgétaire');
       if (fields.includes(BAILLEUR_COLUMN)) out.push('bailleur');
       if (fields.includes(REVERSE_COLUMN)) out.push('reversé à');
-      if (fields.some(col => !AMOUNT_IDS.has(col) && col !== BAILLEUR_COLUMN && col !== REVERSE_COLUMN)) out.push('ligne OPE');
+      if (fields.some(col => !AMOUNT_IDS.has(col) && !INFO_IDS.has(col) && col !== BAILLEUR_COLUMN && col !== REVERSE_COLUMN)) out.push('ligne OPE');
       return out.length ? out : ['ligne OPE'];
     }
     return [op.table];
@@ -2495,16 +2538,19 @@
     written.forEach(item => {
       const row = after.get(item.key);
       const pending = row ? row.lines.map(line => ({ ope: line.ope, fields: amountFields(line.amounts, line.ligne) })).filter(x => x.fields && amountOnly(x.fields.fields).length) : [];
+      // Libellé / ligne budgétaire relus depuis Grist : un texte qu'UB Invest donne et que la ligne OPE n'a pas gardé (colonne refusée, droits) = un problème dit, jamais un « à jour » silencieux.
+      const infoLeft = row && tableAfter.ctx && tableAfter.ctx.withInfo ? row.lines.filter(line => { const info = infoFields(line.infos, line.ligne); return !!info && Object.keys(writable(tableAfter.ctx, 'Lignes_OPE', info.fields)).length > 0; }).map(line => line.ope) : [];
       const wanted = item.montants.length;
       montantsVerifies += Math.max(0, wanted - pending.length); montantsAbsents += Math.min(wanted, pending.length);
       // Relu depuis Grist : « à jour » = plus rien à lui écrire (point 21 : une description écrite que Grist n'a pas gardée revenait « déjà à jour » alors que « Écrire » la proposait encore).
       const left = row && row.writes ? row.writes : [];
-      const fine = !!row && row.state === 'same' && !row.anomalies && !pending.length && !left.length;
+      const fine = !!row && row.state === 'same' && !row.anomalies && !pending.length && !infoLeft.length && !left.length;
       if (fine) clean++;
       else {
         const why = row && (row.state !== 'same' || row.anomalies) ? rowCause(row)
           : pending.length ? `montants de ${pending.map(x => x.ope).join(', ')} absents de Lignes_OPE après l'écriture`
-            : `écrit, mais Grist n'a pas gardé : ${left.join(', ')}`;
+            : infoLeft.length ? `libellé ou ligne budgétaire de ${infoLeft.join(', ')} absents de Lignes_OPE après l'écriture`
+              : `écrit, mais Grist n'a pas gardé : ${left.join(', ')}`;
         problems.push({ kind: 'ecrit', name: item.name, cause: why });
       }
       items.push({ name: item.name, projet: item.projet, opesCreees: item.opesCreees, opesCompletees: item.opesCompletees, montants: item.montants, ok: fine });
@@ -2525,7 +2571,7 @@
     defaultAcronyme, legacyAcronyme, isCutAcronyme, titleReplaceable, ALIAS_COLUMN, LINK_COLUMN, linkColumnDef, linksOf, KIND_LABEL, NAME_LABEL, ACRONYM_LABEL, SEANCE_COLUMN, DECISION_TABLE, DECISION_COLUMN, DECISION_NUMBERS, DECISION_SEANCE, decisionTokens, seanceDateOf, SEANCE_NEW_PREFIX, INSTANCE_TYPE_PREFIX, noInstanceKey, laterKey, perDecision, isoOfExport, instanceOfLines, instancePairs, instanceFor, matchSeance, buildInstanceContext, normalize, opeKey, noOpeNumber, dice, refListIds, defaultAcronyme, lineKeyOf, isoOfUnix, unixOfIso,
     latestVersions, checkLines, groupProjects, buildContext, matchEntry, matchAll, matchLabel, effectiveDecision,
     isGenericAcronym, buildTable, similarBad, bulkConf, applySide, applyChoice, applyRenames, renameProgramme, exportProgrammeOf, renameKey, RENAME_PREFIX, planFromTable, buildPlan,
-    writable, rankRemoval, planRemoveOpes, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
+    writable, rankRemoval, planRemoveOpes, planCreateProject, CREATED_FROM_CONTROL_NOTE, NEVER_WRITTEN, AMOUNT_COLUMNS, AMOUNT_META, INFO_COLUMNS, INFO_IDS, infoFields, infoOfOpe, CP_COLUMN, TEXT_COLUMNS, REVERSE_COLUMN, reverseColumnDef, BAILLEUR_COLUMN, BAILLEUR_TABLE, BAILLEUR_ADD_PREFIX, bailleurAddKey, bailleurIdsOf, bailleurColumnDef, isReversementLine, commentOfOpe, commentOfProject, aggregateOpe, lotSeconds, convertCell,
     execute, planUndo, planUnload, undoMode, lotIdOf, newLotFields, planLegacyLot, planLegacyRepair, legacyWritten, planLotValidation, planLotCancel, summarizeLots, checkTotals, readExport
   };
 })(window);
