@@ -1120,7 +1120,8 @@
     });
     // « Précédent » / « Suivant » (15/12/2026, Antoine : « un bouton suivant qui passe d'un onglet au suivant ») : mêmes onglets que la barre du haut, dans le même ordre ;
     // JAMAIS de validation en route (les onglets se visitent librement, « Créer le projet » reste le seul endroit qui vérifie). Au premier onglet « Précédent », au dernier
-    // « Suivant » n'ont plus rien à faire : ils disparaissent SANS libérer leur place (visibility, cf. css), donc rien ne bouge et on peut cliquer plusieurs fois au même endroit.
+    // « Suivant » n'ont plus rien à faire : ils disparaissent SANS libérer leur place (attribut data-cp-off + visibility, cf. css ; pas l'attribut `hidden`, qui ne tient pas la place
+    // et que le parcours signale dès qu'il est « affiché »), donc rien ne bouge et on peut cliquer plusieurs fois au même endroit.
     // Chaque bouton dit où il mène (infobulle). Ni bouton grisé, ni hauteur en plus.
     const prevBtn = m.querySelector('[data-cp-prev]'), nextBtn = m.querySelector('[data-cp-next]');
     function updateNav(key) {
@@ -1128,11 +1129,11 @@
       // Le navigateur retire le focus d'un élément dès qu'il est caché : on note AVANT quel bouton l'avait.
       const focused = [prevBtn, nextBtn].find(b => document.activeElement === b);
       [[prevBtn, TABS[at - 1], 'précédent'], [nextBtn, TABS[at + 1], 'suivant']].forEach(([btn, target, word]) => {
-        btn.hidden = !target;
+        btn.toggleAttribute('data-cp-off', !target);
         btn.title = target ? `Onglet ${word} : ${target.label}` : '';
       });
       // Un bouton qui disparaît sous le clavier ou la souris ne laisse pas le focus dans le vide : il passe au bouton voisin.
-      if (focused && focused.hidden) (focused === nextBtn ? prevBtn : nextBtn).focus();
+      if (focused && focused.hasAttribute('data-cp-off')) (focused === nextBtn ? prevBtn : nextBtn).focus();
     }
     function stepTab(delta) {
       const target = TABS[TABS.findIndex(t => t.key === m.dataset.activeTab) + delta];

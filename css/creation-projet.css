@@ -401,8 +401,8 @@
 /* « Suivant » est un bouton secondaire (le bleu plein reste à l'enregistrement : un seul bouton principal par zone) ; « Précédent » a le gris d'« Annuler ». */
 .cp-actions [data-cp-next] { border-color:var(--accent,#2f6fed); background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); }
 .cp-actions [data-cp-next]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-soft-border,#c7dbfd); color:var(--accent-hover,#2558c4); }
-/* Au premier / dernier onglet le bouton n'a rien à faire : invisible mais à sa place (la mise en page ne bouge pas d'un onglet à l'autre). `hidden` seul le retirerait de la mise en page. */
-.cp-nav button[hidden] { display:inline-block; visibility:hidden; }
+/* Au premier / dernier onglet le bouton n'a rien à faire : invisible mais à sa place (la mise en page ne bouge pas d'un onglet à l'autre) ; invisible = ni cliquable, ni atteignable à Tab, ni lu par un lecteur d'écran. */
+.cp-nav button[data-cp-off] { visibility:hidden; }
 .cp-actions [data-cp-save] { border-color:var(--accent,#2f6fed); background:var(--accent,#2f6fed); color:#fff; box-shadow:0 1px 2px rgba(47,111,237,.35); }
 .cp-actions [data-cp-save]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-hover,#2558c4); color:#fff; box-shadow:0 4px 10px rgba(47,111,237,.28); }
 
