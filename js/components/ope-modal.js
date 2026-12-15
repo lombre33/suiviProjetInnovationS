@@ -238,25 +238,22 @@
     const opeInput = opeWrap.querySelector('input');
     opeInput.value = existing ? text(existing.N_OPE) : text(initialName).trim();
 
-    // "installé chez" : sélection parmi les Structures existantes seulement (jamais de
-    // texte libre sur un champ référence, cf. memory grist-referenceList-vs-reference-fixe),
-    // triée par Acronyme pour rester facilement repérable dans une liste potentiellement longue.
-    const structures = rows('Structures').slice().sort((a, b) => text(a.Acronyme).localeCompare(text(b.Acronyme), 'fr'));
-    const structureWrap = document.createElement('div');
-    structureWrap.className = 'cp-field cp-full cp-half-wide';
-    structureWrap.innerHTML = `<label for="cpo-structure">Installée chez</label><select id="cpo-structure"><option value="">— Sélectionner —</option>${structures.map(s => `<option value="${esc(s.id)}">${esc(text(s.Acronyme))}</option>`).join('')}</select>`;
+    // "installé chez" : sélection parmi les Structures existantes seulement (jamais de texte libre sur un champ référence, cf. memory grist-referenceList-vs-reference-fixe).
+    // Champ de recherche (15/12/2026, Antoine : « ici dans la partie installée chez il me faudrait un champ de recherche ») : la liste des structures est longue ; on tape
+    // l'acronyme ou le nom (↑/↓/Entrée/Échap), « + Créer la structure » s'offre si rien ne correspond. Le <select> caché garde l'id `cpo-structure` (même contrat `.value`).
+    const structures = rows('Structures');
+    const structureField = global.PosteModal.searchableRefSelect(form, 'cpo-structure', 'Installée chez', 'Structures', ['Acronyme', 'Nom_Complet'], null, 'installe_chez', { helpTable: 'Lignes_OPE', className: 'cp-full cp-half-wide', sorted: true });
+    const structureWrap = structureField.wrap;
     structureWrap.insertAdjacentHTML('beforeend', '<small class="cp-hint">Structure où la ligne est ou sera ouverte.</small>');
-    withHelp(structureWrap.querySelector('label'), 'installe_chez');
-    form.appendChild(structureWrap);
-    const structureSelect = structureWrap.querySelector('select');
+    const structureSelect = structureField.select;
     if (existing) {
       const chez = existing.installe_chez && typeof existing.installe_chez === 'object' ? existing.installe_chez.id : existing.installe_chez;
-      structureSelect.value = chez ? String(chez) : '';
+      structureField.setValue(chez);
     } else {
       // Sans numéro, la structure où la ligne sera ouverte est obligatoire : on propose celle du porteur 1 (à changer si besoin).
       const preset = Number(defaultInstalleChez) || 0;
       if (preset && !opeInput.value.trim() && structures.some(s => Number(s.id) === preset)) {
-        structureSelect.value = String(preset);
+        structureField.setValue(preset);
         structureWrap.querySelector('.cp-hint').textContent = 'Structure où la ligne est ou sera ouverte. Reprise du porteur 1 : à modifier si besoin.';
       }
     }

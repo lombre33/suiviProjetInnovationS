@@ -28,6 +28,8 @@
    court que la liste déroulante. On réserve donc une hauteur mini au corps de la modale
    Personne pour que le menu ait toujours la place de s'afficher entièrement. */
 #cp-person-modal .cp-body { min-height:min(420px, 60vh); }
+/* Même réserve pour la fiche ligne OPE (« Installée chez » est un champ de recherche, 15/12/2026) et la fiche structure (tutelles) : la liste s'affiche en entier, jamais coupée par le pied de la fenêtre. */
+#cp-ope-modal .cp-body, #cp-structure-modal .cp-body { min-height:min(440px, 62vh); }
 
 /* Onglets (modale Projet uniquement). */
 .cp-tabbar { flex:none; display:flex; gap:0; padding:10px 22px 0; border-bottom:1px solid var(--border,#dde2ea); }
@@ -187,6 +189,9 @@
 .pc-create { color:var(--accent-hover,#2558c4); font-weight:700; }
 .cp-ref-list button.pc-create { position:sticky; bottom:0; border-top:1px solid var(--border,#dde2ea); color:var(--accent-hover,#2558c4); font-weight:700; }
 .cp-ref-list button.pc-create:only-child { border-top:0; }
+.cp-ref-list button.cp-ref-opt { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cp-ref-list .cp-ref-sub { margin-left:6px; color:var(--text-faint,#98a2b3); font-size:12px; }
+.cp-ref-list .cp-ref-more { display:block; padding:8px 12px; border-top:1px solid var(--border,#dde2ea); color:var(--text-muted,#667085); font-size:12px; font-weight:600; }
 
 /* Total du projet, collé en haut de l'onglet quand on défile (une seule ligne : le prévisionnel d'avant, plus le nombre d'OPE). */
 .cp-fin-summary { position:sticky; top:0; z-index:4; display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 -22px 14px; padding:12px 22px 10px; background:var(--surface,#fff); border-bottom:1px solid var(--border,#dde2ea); }

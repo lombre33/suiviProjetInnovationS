@@ -303,6 +303,13 @@
     el.textContent = `${total} tâche${total === 1 ? '' : 's'} visible${total === 1 ? '' : 's'}`;
   }
 
+  // Listes de personnes (« Afficher les tâches de », « Qui êtes-vous ? ») : l'Annuaire compte des dizaines de fiches, une liste native ne se parcourt pas (15/12/2026, Antoine : « vérifier s'il reste des
+  // drop down sans champ de recherche dynamique »). Champ de recherche du composant commun (SearchSelect, variante champ) : le <select> reste la source de vérité (même id, mêmes « change »).
+  // À rappeler après chaque refonte des options (innerHTML).
+  function searchable(select, placeholder) {
+    if (select && window.SearchSelect) window.SearchSelect.field(select, { placeholder }); // (liste native sous 10 options : une équipe de quelques personnes n'a pas besoin de recherche)
+  }
+
   // Non identifié(e) : l'email Grist ne correspond à aucune fiche de l'Annuaire (ou n'a pas pu
   // être lu) — la personne dit une fois qui elle est, le choix est retenu (Todo_personne).
   const CREATE_PERSON = '__create-person__'; // valeur de l'option « + Créer une personne » de « Qui êtes-vous ? » (jamais un numéro de fiche)
@@ -327,8 +334,10 @@
         .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
       // « + Créer une personne » (composant commun PersonCreate) : juste sous l'invite, pas en fin de liste — cette liste est native, sans recherche, et longue ;
       // se créer sa propre fiche est justement le geste attendu quand l'adresse Grist ne correspond à personne.
-      const create = window.PersonCreate ? `<option value="${CREATE_PERSON}">${escape(PersonCreate.entryLabel(''))}</option>` : '';
-      select.innerHTML = '<option value="">Qui êtes-vous ?</option>' + create + people.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
+      const create = window.PersonCreate ? `<option value="${CREATE_PERSON}" data-ss-pin>${escape(PersonCreate.entryLabel(''))}</option>` : '';
+      select.innerHTML = '<option value="" selected disabled hidden>Qui êtes-vous ?</option>' + create + people.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
+      select.value = '';
+      searchable(select, 'Qui êtes-vous ?');
     }
   }
 
@@ -357,6 +366,7 @@
     ].concat(people.map(p => `<option value="${escape(p.id)}">Voir : ${escape(p.name)}</option>`));
     select.innerHTML = options.join('');
     select.value = viewMode;
+    searchable(select);
   }
 
   function render() {
@@ -609,6 +619,7 @@
       const value = event.target.value;
       if (value === CREATE_PERSON) {
         event.target.value = ''; // la modale annulée laisse « Qui êtes-vous ? »
+        if (window.SearchSelect) window.SearchSelect.refresh(document.getElementById('todo-identify-notice')); // le champ visible reprend l'invite
         await PersonCreate.create({ onCreated: person => chooseMe(person.id) }); // la personne créée est « moi »
         return;
       }
