@@ -35,7 +35,6 @@
     return row && row.id != null ? text(row.id) : '';
   };
   const structureLabel = row => labelOf(row, ['Acronyme', 'Nom_Complet']);
-  const etablissementLabel = row => labelOf(row, ['Acronyme', 'Nom_complet']);
   const byLabel = labelFn => (a, b) => labelFn(a).localeCompare(labelFn(b), 'fr');
 
   const api = () => {
@@ -112,6 +111,10 @@
     const select = document.createElement('select');
     select.id = id;
     select.className = 'cp-visually-hidden';
+    // Façade : le champ de recherche visible porte l'étiquette et le clavier ; ce <select> n'est ni tabulable ni lu deux fois.
+    select.setAttribute('aria-label', labelText);
+    select.setAttribute('aria-hidden', 'true');
+    select.tabIndex = -1;
     select.innerHTML = '<option value=""></option>' + items.map(row => `<option value="${esc(row.id)}">${esc(structureLabel(row))}</option>`).join('');
     wrap.appendChild(select);
     parent.appendChild(wrap);
@@ -140,17 +143,12 @@
     return { wrap, select, input };
   }
 
-  // Champ référence vers Etablissements : un <select> simple (peu de lignes), trié par acronyme.
+  // Champ référence vers Etablissements (tutelles) : recherche + liste, comme les structures (15/12/2026, « vérifier s'il reste des listes sans champ de recherche » : une centaine
+  // d'établissements et de tutelles ne se parcourent pas dans un <select>). Même composant que « Installée chez » et la fiche poste (`PosteModal.searchableRefSelect`) ; le <select>
+  // caché garde l'id du champ (`.value` = id de l'établissement).
   function etablissementSelect(parent, def, required, value) {
-    const wrap = document.createElement('div');
-    wrap.className = 'cp-field';
-    const etabs = rows('Etablissements').slice().sort(byLabel(etablissementLabel));
-    wrap.innerHTML = `<label for="${def.id}">${esc(def.label)}${required ? ' *' : ''}</label><select id="${def.id}"><option value="">— Sélectionner —</option>${etabs.map(row => `<option value="${esc(row.id)}">${esc(etablissementLabel(row))}</option>`).join('')}</select>`;
-    withHelp(wrap.querySelector('label'), def.col);
-    parent.appendChild(wrap);
-    const select = wrap.querySelector('select');
-    if (value && etabs.some(row => Number(row.id) === Number(value))) select.value = String(value);
-    return { wrap, select };
+    const field = global.PosteModal.searchableRefSelect(parent, def.id, `${def.label}${required ? ' *' : ''}`, 'Etablissements', ['Acronyme', 'Nom_complet'], value || null, def.col, { helpTable: TABLE, sorted: true });
+    return { wrap: field.wrap, select: field.select, input: field.input };
   }
 
   async function save(mode, existing, fields) {
@@ -223,6 +221,7 @@
     form.appendChild(typeWrap);
     const typeSelect = typeWrap.querySelector('select');
     typeSelect.value = currentType;
+    if (global.SearchSelect) global.SearchSelect.field(typeSelect); // beaucoup de types : champ de recherche (à partir de 10), liste native sinon
 
     // Nom complet *
     const nomWrap = document.createElement('div');

@@ -857,6 +857,49 @@
       assertTrue(document.activeElement === popoverOf().querySelector('[data-visa-model]'), 'le focus va au choix du modèle');
     });
 
+    it('dix modèles de mail ou plus (15/12/2026) : champ de recherche (le focus y va tout seul), taper puis Entrée choisit et enregistre', async function () {
+      await setup(Array.from({ length: 12 }, (_, i) => ({ Nom: 'Modèle ' + String(i + 1).padStart(2, '0'), Contenu: '<p>Visa</p>', Destinataires: 'vp@example.org' })));
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      fireMouse(card.querySelector('.admin-step-mail'), 'click');
+      await waitFor(() => popoverOf()?.querySelector('.ih-ss.is-field'), 'champ de recherche des modèles');
+      const select = popoverOf().querySelector('[data-visa-model]'), input = popoverOf().querySelector('.ih-ss-input');
+      assertFalse(select.disabled, 'la liste est disponible');
+      assertTrue(document.activeElement === input, 'le focus est dans le champ');
+      assertEqual(select.options.length, 13, 'invite + douze modèles');
+      input.focus(); fire(input, 'click');
+      setValue(input, 'modele 11'); fire(input, 'input');
+      assertEqual(newPrefsWrites('Mail_visa_modele').length, 0, 'taper n\'enregistre rien');
+      fireKey(input, 'Enter');
+      await waitFor(() => newPrefsWrites('Mail_visa_modele').length === 1, 'modèle enregistré');
+      assertEqual(newPrefsWrites('Mail_visa_modele')[0].fields.Mail_visa_modele, 'Modèle 11');
+      assertFalse(popoverOf().querySelector('[data-visa-open]').disabled, 'le mail peut s\'ouvrir');
+    });
+
+    it('dix modèles ou plus, modèle retenu disparu : « Choisir un modèle » met le focus dans le champ de recherche (zéro impasse)', async function () {
+      await setup(Array.from({ length: 12 }, (_, i) => ({ Nom: 'Modèle ' + String(i + 1).padStart(2, '0') })));
+      await window.loadAdministratifUserPreferences();
+      const row = (await window.CoreGrist.getTable('Preferences_Widget'))[0];
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', row.id, { Mail_visa_modele: 'Ancien nom' }]]);
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      fireMouse(card.querySelector('.admin-step-mail'), 'click');
+      await waitFor(() => popoverOf()?.querySelector('.admin-pop-notice [data-visa-pick]'), 'bouton dans le message');
+      await waitFor(() => popoverOf().querySelector('.ih-ss.is-field'), 'champ de recherche');
+      popoverOf().querySelector('.ih-ss-input').blur();
+      fireMouse(popoverOf().querySelector('[data-visa-pick]'), 'click');
+      assertTrue(document.activeElement === popoverOf().querySelector('.ih-ss-input'), 'le focus va au champ de recherche');
+    });
+
+    it('moins de dix modèles de mail : la liste reste native (rien n\'est ajouté)', async function () {
+      await setup([{ Nom: MODEL, Contenu: '<p>Bonjour</p>', Destinataires: 'vp@example.org' }, { Nom: 'Autre modèle' }]);
+      await window.loadAdministratifUserPreferences();
+      const card = await showCard('CONVENTIX', SIGNATURE);
+      fireMouse(card.querySelector('.admin-step-mail'), 'click');
+      await waitFor(() => popoverOf()?.querySelector('[data-visa-model]:not([disabled])'), 'liste des modèles');
+      assertEqual(popoverOf().querySelector('.ih-ss'), null);
+    });
+
     it('« Ma messagerie est Zimbra » est enregistré par utilisateur et change le lien', async function () {
       await setup([{ Nom: MODEL, Contenu: '<p>Visa</p>', Destinataires: 'vp@example.org' }]);
       await window.loadAdministratifUserPreferences();
