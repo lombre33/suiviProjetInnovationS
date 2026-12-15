@@ -208,6 +208,10 @@
     if (global.CoreAttachments && typeof global.CoreAttachments.resetCaches === 'function') global.CoreAttachments.resetCaches();
     // Diagnostic d'accès (js/core/access-diagnostic.js) : lectures, journal et identité d'un test ne doivent pas déborder sur le suivant.
     if (global.CoreAccess && typeof global.CoreAccess._reset === 'function') global.CoreAccess._reset();
+    // Brouillons de projet et refus de droits retenus (js/core/drafts.js, js/core/rights.js) : gardés dans le navigateur, donc à vider entre deux tests (leurs écouteurs, eux, restent).
+    if (global.CoreDrafts && typeof global.CoreDrafts._reset === 'function') global.CoreDrafts._reset();
+    if (global.CoreRights && typeof global.CoreRights._reset === 'function') global.CoreRights._reset();
+    if (global.ProjectDraftUi && global.ProjectDraftUi.settings) global.ProjectDraftUi.settings.autosaveMs = 300;
     // Formules de totaux déjà vérifiées pendant la session (js/core/ope-totals.js) : propres à chaque test.
     if (global.CoreOpeTotals && typeof global.CoreOpeTotals._reset === 'function') global.CoreOpeTotals._reset();
     // Pile d'annulation et copie des tables (js/core/undo.js) : celles d'un test ne passent pas au suivant (les écouteurs des pages, eux, restent).
