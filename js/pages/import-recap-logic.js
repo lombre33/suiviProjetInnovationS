@@ -216,6 +216,13 @@
     const secOpeNew = section('opesCreees', 'Lignes OPE créées', ['N° OPE', NAME, 'Structure', 'Bailleur', 'Attribué'], 'Les nouvelles lignes OPE, avec le projet qui les porte.');
     const secOpeFill = section('opesCompletees', 'Lignes OPE complétées', ['N° OPE', NAME, 'Structure (installé chez)'], 'Les lignes OPE qui existaient déjà et reçoivent leur structure ou leur N° OPE (en petit : la valeur d\'avant).');
     const secAmounts = section('montants', 'Lignes OPE avec leurs montants', ['N° OPE', NAME, 'Attribué', 'Consommé AE', 'Total CP consommé', 'Disponible AE', 'Disponible CP', 'Ouverture OPE', 'Fin OPE'], 'Les montants et les dates d\'UB Invest (en petit : la valeur d\'avant, quand la ligne OPE en avait une).');
+    const secInfo = section('libelles', 'Lignes OPE avec libellé et ligne budgétaire', ['N° OPE', NAME, 'Libellé de l\'opération', 'Ligne budgétaire'], 'Le libellé et la ligne budgétaire de l\'OPE, tels qu\'UB Invest les donne (en petit : le texte d\'avant, quand la ligne OPE en avait un).');
+    const hasInfo = fields => Object.keys(fields).some(col => L().INFO_IDS.has(col));
+    const infoCells = (op, was) => L().INFO_COLUMNS.map(col => {
+      if (!(col.id in op.fields)) return DASH;
+      const before = was && col.id in (op.before || {}) ? text(op.before[col.id]) : '';
+      return cellOf(text(op.fields[col.id]), { tone: 'add', title: text(op.fields[col.id]), sub: before && before !== text(op.fields[col.id]) ? 'avant ' + shortText(before, 40) : '' });
+    });
     const secBail = section('bailleurs', 'Lignes OPE avec leur bailleur', ['N° OPE', NAME, 'Bailleur après', 'Avant'], 'Les financeurs notés sur la ligne OPE (jamais retirés : ils s\'ajoutent).');
     const secRev = section('reverses', 'Lignes OPE avec « Reversé à »', ['N° OPE', NAME, 'Reversé à', 'Installé chez'], 'Le partenaire de la convention de reversement.');
     const hasAmount = fields => Object.keys(fields).some(col => SHOWN_AMOUNTS.includes(col) || col === 'Date_fin_OPE' || col === 'Date_ouverture_OPE' || /^Attribue_\d{4}$/.test(col));
@@ -228,6 +235,7 @@
       const f = op.fields, key = op.entry;
       push(secOpeNew, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key), f.installe_chez ? structureName(f.installe_chez) : DASH, f[L().BAILLEUR_COLUMN] ? bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') : DASH, f.Montant_attribue != null ? show('Lignes_OPE', 'Montant_attribue', f.Montant_attribue) : DASH]);
       if (hasAmount(f)) push(secAmounts, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key)].concat(amountCells(op, false)));
+      if (hasInfo(f)) push(secInfo, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key)].concat(infoCells(op, false)));
       if (f[L().BAILLEUR_COLUMN]) push(secBail, [cellOf(text(f.N_OPE) || DASH, { tone: 'add', ope: true }), rowCell(key), cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), DASH]);
     });
     opeUpdates.forEach(op => {
@@ -239,6 +247,7 @@
         push(secOpeFill, [cellOf(n, { tone: takesNumber ? 'add' : 'mod', ope: true, type: typeOfLigne(op.id), sub: takesNumber ? 'avant : sans numéro' : '' }), project, structureCell]);
       }
       if (hasAmount(f)) push(secAmounts, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project].concat(amountCells(op, true)));
+      if (hasInfo(f)) push(secInfo, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project].concat(infoCells(op, true)));
       if (L().BAILLEUR_COLUMN in f) push(secBail, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(bailleurNames(f[L().BAILLEUR_COLUMN]).join(', ') || DASH, { tone: 'add' }), bailleurNames(b[L().BAILLEUR_COLUMN]).join(', ') || DASH]);
       if (L().REVERSE_COLUMN in f) push(secRev, [cellOf(n, { tone: 'mod', ope: true, type: typeOfLigne(op.id) }), project, cellOf(structureName(f[L().REVERSE_COLUMN]), { tone: 'add' }), ligne ? structureName(ligne.installe_chez) : DASH]);
     });
@@ -306,11 +315,12 @@
       }
       // OPE : celles créées ou complétées pour ce projet, et celles rangées dedans.
       const opeLines = [];
-      info.opeAdds.forEach(op => opeLines.push({ n: text(op.fields.N_OPE) || DASH, tags: ['créée'].concat(hasAmount(op.fields) ? ['montants'] : [], op.fields[L().BAILLEUR_COLUMN] ? ['bailleur'] : []), tone: 'add' }));
+      info.opeAdds.forEach(op => opeLines.push({ n: text(op.fields.N_OPE) || DASH, tags: ['créée'].concat(hasAmount(op.fields) ? ['montants'] : [], op.fields[L().BAILLEUR_COLUMN] ? ['bailleur'] : [], hasInfo(op.fields) ? ['libellé'] : []), tone: 'add' }));
       info.opeUpdates.forEach(op => {
-        const ligne = ctx.ligneById.get(Number(op.id)), f = op.fields, tags = [];
-        if ('installe_chez' in f) tags.push('structure'); if (L().REVERSE_COLUMN in f) tags.push('reversé à'); if (L().BAILLEUR_COLUMN in f) tags.push('bailleur'); if (hasAmount(f)) tags.push('montants');
-        opeLines.push({ n: ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, type: typeOfLigne(op.id), tags, tone: 'mod' });
+        const ligne = ctx.ligneById.get(Number(op.id)), f = op.fields, tags = [], takesNumber = 'N_OPE' in f && !text((op.before || {}).N_OPE);
+        if (takesNumber) tags.push('N° OPE'); // la ligne sans numéro reçoit celui d'UB Invest
+        if ('installe_chez' in f) tags.push('structure'); if (L().REVERSE_COLUMN in f) tags.push('reversé à'); if (L().BAILLEUR_COLUMN in f) tags.push('bailleur'); if (hasAmount(f)) tags.push('montants'); if (hasInfo(f)) tags.push('libellé');
+        opeLines.push({ n: takesNumber ? text(f.N_OPE) : ligne ? text(ligne.N_OPE) || '#' + op.id : '#' + op.id, type: typeOfLigne(op.id), tags, tone: 'mod' });
       });
       const known = new Set(opeLines.map(item => item.n));
       const linked = [];

@@ -24,6 +24,7 @@ async function main() {
   // La part de chaque projet « sans masse » (10/12/2026) s'écrit dans Projets à chaque import : les fixtures des autres suites, dont les projets n'ont pas ces colonnes, la verraient partout. Elle est donc
   // éteinte par défaut dans ces tests ; la suite « Sans masse » (suite-import-part-sans-masse.js) la rallume pour ses propres tests de page.
   window.__SUIVI_NO_BUDGET_SHARE__ = true;
+  window.__SUIVI_NO_OPE_INFO__ = true; // libellé / ligne budgétaire de l'OPE : éteints dans les autres suites (leurs lignes OPE n'ont pas ces colonnes), allumés par suite-import-libelle-ligne-budgetaire.js
   await loadScript('fixtures.js');
   await loadScript('fixtures-xlsx.js');
   await loadScript('mock-grist.js');
@@ -243,6 +244,7 @@ async function main() {
   await loadScript('suite-import-instance.js');
   await loadScript('suite-import-decision-numero.js');
   await loadScript('suite-import-ope-sans-numero-reconnu.js');
+  await loadScript('suite-import-libelle-ligne-budgetaire.js');
   await loadScript('suite-import-notes-dates.js');
   await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-couleurs.js');
