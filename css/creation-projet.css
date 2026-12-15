@@ -404,8 +404,8 @@
 .cp-actions button:hover { border-color:var(--text-faint,#98a2b3); background:var(--surface-sunken,#eef1f6); color:var(--text,#1b2430); }
 .cp-actions button:focus-visible { outline:2px solid var(--accent-soft-border,#c7dbfd); outline-offset:2px; }
 /* « Suivant » est un bouton secondaire (le bleu plein reste à l'enregistrement : un seul bouton principal par zone) ; « Précédent » a le gris d'« Annuler ». */
-.cp-actions [data-cp-next] { border-color:var(--accent,#2f6fed); background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); }
-.cp-actions [data-cp-next]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-soft-border,#c7dbfd); color:var(--accent-hover,#2558c4); }
+.cp-actions [data-cp-next] { border-color:var(--accent,#2f6fed); background:var(--accent-soft,#e8f0fe); color:var(--accent-hover-ink,#2558c4); }
+.cp-actions [data-cp-next]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-soft-border,#c7dbfd); color:var(--accent-hover-ink,#2558c4); }
 /* Au premier / dernier onglet le bouton n'a rien à faire : invisible mais à sa place (la mise en page ne bouge pas d'un onglet à l'autre) ; invisible = ni cliquable, ni atteignable à Tab, ni lu par un lecteur d'écran. */
 .cp-nav button[data-cp-off] { visibility:hidden; }
 .cp-actions [data-cp-save] { border-color:var(--accent,#2f6fed); background:var(--accent,#2f6fed); color:#fff; box-shadow:0 1px 2px rgba(47,111,237,.35); }
