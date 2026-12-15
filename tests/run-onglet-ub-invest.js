@@ -8,6 +8,9 @@
  *   2. même depuis un widget dans une iframe cloisonnée comme celle de Grist (avec ou sans `allow-popups-to-escape-sandbox`) ;
  *   3. le piège : le MÊME lien avec rel="noopener" ouvre un nouvel onglet à chaque clic (le navigateur ne cherche plus l'onglet nommé) : c'est pourquoi le lien n'a jamais noopener.
  *
+ * Et le favori qui pose la clé de la fiche (`Link.bookmarkHtml`, js/core/ub-link.js) : cliqué comme un favori (une adresse « javascript: ») sur une page qui a l'adresse d'UB Invest, il pose
+ * `PROJECT_FROM` et recharge une fiche bloquée faute de clé, ou dit « prêt » en vert ; cliqué sur un autre site, il le dit et ne pose rien.
+ *
  * Aucun vrai site n'est contacté : les adresses du widget et d'UB Invest sont servies par Playwright (`route`), UB Invest par une page qui fait ce que le code du site prévoit (la route
  * `projectfund/<id>` est gardée : elle mémorise sa destination, passe par la connexion puis y revient ; un changement de fragment affiche la route demandée sans recharger). Ce modèle
  * n'est PAS une preuve que le vrai site se comporte ainsi : seul un essai sur le vrai site le dit (docs/grist_usage.md).
@@ -94,6 +97,69 @@ async function tryVariant(context, sandbox, withNoopener) {
   return Object.assign(result, { problems });
 }
 
+// Le site, côté fiche : la route `project/form/…` lit la clé `PROJECT_FROM` d'un onglet comme le gabarit du vrai site (code lu dans main-….js) : sans elle, une erreur ; avec elle, la fiche.
+const SITE_FICHE = `<!doctype html><meta charset="utf-8"><title>UB Invest</title><body><p id="route"></p><p id="fiche"></p><div id="mark"></div><script>
+  window.__boot = performance.timeOrigin;
+  const show = () => {
+    document.getElementById('route').textContent = location.hash;
+    let text = 'accueil';
+    if (location.hash.startsWith('#/project/form/')) {
+      try { const from = JSON.parse(sessionStorage.getItem('PROJECT_FROM')); text = 'fiche ' + from.from + ' ' + location.hash.split('/').slice(3, 5).join('/'); }
+      catch (error) { text = 'ERREUR ' + error.message; }
+    }
+    document.getElementById('fiche').textContent = text;
+  };
+  window.addEventListener('hashchange', show); show();
+</script>`;
+
+async function tryBookmark(context) {
+  const problems = [];
+  const page = await context.newPage();
+  const dialogs = [];
+  page.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  const fiche = () => page.textContent('#fiche');
+  const clickBookmark = async () => { await page.evaluate(html => { document.getElementById('mark').innerHTML = html; }, Link.bookmarkHtml('mark')); await page.click('#mark a'); await sleep(500); };
+
+  await page.goto(`${UB_ORIGIN}/#/project/form/139/21961/0`);
+  const blocked = await fiche();
+  if (!/^ERREUR/.test(blocked)) problems.push(`sans la clé la fiche devait être bloquée (le modèle du site), elle dit « ${blocked} »`);
+  await clickBookmark();                                           // une fiche bloquée : la clé est posée et la page rechargée
+  const reloaded = await fiche();
+  if (reloaded !== 'fiche home 139/21961') problems.push(`après le favori, la fiche devait s'afficher (« fiche home 139/21961 »), elle dit « ${reloaded} »`);
+  if (await page.evaluate(() => sessionStorage.getItem('PROJECT_FROM')) !== '{"from":"home"}') problems.push('la clé posée n\'est pas {"from":"home"}');
+  await page.evaluate(() => { window.__boot = 'avant'; location.hash = '#/project/form/142/21196/0'; });   // la fiche suivante : un changement de fragment, la clé suffit, pas de rechargement
+  await sleep(300);
+  if (await fiche() !== 'fiche home 142/21196') problems.push(`la fiche suivante devait s'afficher sans autre geste, la page dit « ${await fiche()} »`);
+  if (await page.evaluate(() => window.__boot) !== 'avant') problems.push('la page s\'est rechargée pour la fiche suivante');
+
+  // Un onglet neuf (sans clé) sur l'accueil : le favori dit « prêt » en vert, sans recharger, puis la fiche s'ouvre.
+  const home = await context.newPage();
+  await home.goto(`${UB_ORIGIN}/#/home`);
+  await home.evaluate(html => { document.getElementById('mark').innerHTML = html; }, Link.bookmarkHtml('mark'));
+  await home.evaluate(() => { window.__boot = 'avant'; });
+  await home.click('#mark a'); await sleep(400);
+  const toast = await home.evaluate(() => { const div = Array.from(document.body.children).find(el => /pr.tes pour cet onglet/.test(el.textContent)); return div ? { text: div.textContent, bg: getComputedStyle(div).backgroundColor } : null; });
+  if (!toast) problems.push('sur l\'accueil, le favori devait afficher « prêtes pour cet onglet »');
+  else if (toast.bg !== 'rgb(26, 127, 55)') problems.push(`le message devait être vert (validé), il est ${toast.bg}`);
+  if (await home.evaluate(() => window.__boot) !== 'avant') problems.push('sur l\'accueil, le favori ne devait pas recharger la page');
+  await home.evaluate(() => { location.hash = '#/project/form/139/21961/0'; }); await sleep(300);
+  if (await home.textContent('#fiche') !== 'fiche home 139/21961') problems.push(`après le favori sur l'accueil, la fiche devait s'ouvrir, la page dit « ${await home.textContent('#fiche')} »`);
+  await sleep(3100);
+  if (await home.evaluate(() => Array.from(document.body.children).some(el => /pr.tes pour cet onglet/.test(el.textContent)))) problems.push('le message vert devait disparaître au bout de 3 secondes');
+
+  // Ailleurs que sur UB Invest (le widget lui-même) : un message, aucune clé posée.
+  const other = await context.newPage();
+  await other.route(`${WIDGET}/page`, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body><div id="mark"></div>' }));
+  await other.goto(`${WIDGET}/page`);
+  await other.evaluate(html => { document.getElementById('mark').innerHTML = html; }, Link.bookmarkHtml('mark'));
+  other.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.dismiss().catch(() => {}); });
+  await other.click('#mark a'); await sleep(400);
+  if (!dialogs.some(text => /onglet UB Invest/.test(text))) problems.push('ailleurs que sur UB Invest, le favori devait dire de le cliquer dans l\'onglet UB Invest');
+  if (await other.evaluate(() => sessionStorage.getItem('PROJECT_FROM')) !== null) problems.push('ailleurs que sur UB Invest, le favori ne devait poser aucune clé');
+  for (const extra of [page, home, other]) await extra.close().catch(() => {});
+  return problems;
+}
+
 async function main() {
   const { chromium } = resolvePlaywright();
   const browser = await chromium.launch();
@@ -111,10 +177,18 @@ async function main() {
     console.log(`${control.problems.length ? '✗' : '✓'} contrôle du piège : ${control.label} → ${control.totalOpened} onglets pour 4 clics (un par clic)`);
     control.problems.forEach(problem => console.log(`    ${problem}`));
     if (control.problems.length) failed = true;
+
+    // Le favori : un contexte à part dont UB Invest est la page modèle de la fiche.
+    const bookContext = await browser.newContext();
+    await bookContext.route(`${UB_ORIGIN}/**`, route => route.fulfill({ contentType: 'text/html', body: SITE_FICHE }));
+    const bookProblems = await tryBookmark(bookContext);
+    console.log(`${bookProblems.length ? '✗' : '✓'} favori « UB Invest : fiches » : pose la clé, recharge une fiche bloquée, dit « prêt » sur l'accueil, refuse ailleurs`);
+    bookProblems.forEach(problem => console.log(`    ${problem}`));
+    if (bookProblems.length) failed = true;
   } finally {
     await browser.close();
   }
-  console.log(failed ? '\n✗ le lien « ↗ » ne rouvre pas le même onglet' : '\n✓ le lien « ↗ » rouvre le même onglet');
+  console.log(failed ? '\n✗ le lien « ↗ » ou le favori de la fiche ne fait pas ce qu\'il doit' : '\n✓ le lien « ↗ » rouvre le même onglet, le favori de la fiche pose la clé');
   process.exitCode = failed ? 1 : 0;
 }
 
