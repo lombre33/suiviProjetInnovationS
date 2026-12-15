@@ -14,6 +14,12 @@
   --shadow-card:0 1px 2px rgba(20,28,46,.05);
   --shadow-float:0 14px 32px -8px rgba(9,16,35,.35),0 2px 8px rgba(9,16,35,.12);
 }
+/* Le widget n'a qu'UN thème, le clair : tous ses fonds sont dessinés en clair (--surface, --bg…). Or l'API de widget de Grist (grist-plugin-api.js) pose
+   `color-scheme: dark` EN LIGNE sur <html> quand l'utilisateur a le thème sombre de Grist (ou « suivre le système » sur un système sombre) : tout champ qui ne dit pas
+   lui-même sa couleur de texte prend alors le blanc du navigateur sur son fond blanc du widget (15/12/2026 : chiffres blancs sur blanc dans les cases du budget, vu chez une
+   collègue). Un `!important` de feuille de style l'emporte sur un style en ligne sans `!important` : le thème clair reste celui du widget quoi que Grist envoie.
+   Garde-fou : tests/suite-modale-contraste-champs.js (thème sombre de Grist posé comme l'API le pose, contraste de tous les champs de la modale projet). */
+html { color-scheme:only light !important; }
 * { box-sizing:border-box; }
 html,body { width:100%; height:100%; overflow-x:hidden; }
 body { margin:0; font-family:'Manrope',system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--text); background:var(--bg); }

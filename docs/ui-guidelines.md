@@ -98,6 +98,8 @@ Vocabulaire général des autres écrans :
 prend le gris ou le bleu ci-dessus (gris soutenu pour la mettre en avant). Cas d'école (07/12, Antoine) : « Idex a une étiquette orange, ça fait penser à une erreur » : l'étiquette est grise,
 et seul un financeur **absent** de Grands programmes (« MESRI ? ») reste orange. Un test (`suite-import-bailleur.js`, « Orange réservé aux problèmes ») balaie les feuilles de style.
 
+**Un seul thème, le clair (15/12/2026)** : l'API de widget de Grist pose `color-scheme: dark` sur `<html>` quand l'utilisateur a le thème sombre de Grist ; le widget dessine tous ses fonds en clair, donc `style.css` impose `color-scheme: only light !important` (un `!important` de feuille l'emporte sur le style en ligne de Grist) et **tout champ dit lui-même sa couleur de texte ET son fond**, jamais « ce que le navigateur choisit » (cas réel : chiffres blancs sur blanc dans les cases du budget de la modale projet, vu chez une collègue en thème sombre). Un message ou un bandeau d'erreur est lu comme un champ : texte jamais proche de son fond (3:1 au moins). Garde-fou : `tests/suite-modale-contraste-champs.js` (tous les champs et messages d'erreur de la modale, à la création, après un refus et en modification, thème sombre de Grist posé comme l'API le pose).
+
 Règles : **la couleur n'est jamais seule** (toujours un mot ou une icône en plus : daltonisme, impression). Pas de violet, jaune, rose « décoratifs » : une couleur de plus = un sens de plus à apprendre.
 Contrastes : `--text-muted` ≥ 4,5:1 (valeurs déjà posées dans `style.css` ; ne pas éclaircir).
 
@@ -204,7 +206,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 - [ ] Rien n'est coupé ni ne déborde à **1100 px** (pastilles rognées à droite, textes tronqués sans `title`), **ni à 1000 px** (PC portable, §13) : `node tests/run-parcours.js --width=1000`.
 - [ ] Un signe = un sens (tableau du §5) ; couleur jamais seule ; **orange/rouge uniquement pour un vrai problème** (une étiquette neutre n'est jamais orange).
 - [ ] Tableau d'import / de comparaison : orange = souci, bleu = modification, gris ou blanc = inchangé, **vert = validé seulement** (coche, 100 % exact, enregistré, prêt) ; pas de rouge, de violet ni d'italique (§5).
-- [ ] États **vide**, **chargement** et **erreur** vus.
+- [ ] États **vide**, **chargement** et **erreur** vus ; un champ neuf fixe sa couleur de texte et son fond (thème sombre de Grist : jamais de texte blanc sur blanc, §5).
 
 **Usage**
 - [ ] Un bouton principal par zone ; actions destructives annulables ; pas de bouton grisé sans raison.
@@ -248,6 +250,7 @@ Capture d'Antoine sur un PC portable (widget d'environ 1 000 px) : « le titre p
 
 ## Historique
 
+- 15/12/2026 : chiffres blancs sur blanc dans les cases du budget de la modale projet (vu chez une collègue, thème sombre de Grist) : `color-scheme: only light !important` sur `<html>` + couleur de texte dite sur `.cp-fin input` ; garde-fou `tests/suite-modale-contraste-champs.js` (contraste de tous les champs et messages d'erreur de la modale, §5). Rouge de la création conservé : le message « Champs obligatoires manquants » y est un refus d'enregistrer (bloquant = `--danger`, tableau du §5) ; en modification tout est déjà orange.
 - 14/12/2026 : anomalie « Prolongation sans parent » posée sur les lignes du Contrôle de gestion et de l'import (pastille orange « Sans parent », trois boutons qui écrivent : « Rattacher à X », « Rattacher à… », « Créer le projet initial »), sans fenêtre (§12) ; garde-fou `tests/suite-projet-parent.js`.
 - 14/12/2026 : Instances, étape Invités : présence prévue (Réponse : bleu / gris / orange) et présence constatée (Appel : vert / rouge) ne partagent plus aucune couleur (§5, garde-fou dans `suite-instances.js`).
 - 11/12/2026 : §13 PC portable (1 000 à 1 366 px) : en-tête en paliers sur une ligne, boutons de regroupement du Dashboard sur leur rangée, colonnes resserrées, garde-fous `suite-entete-responsive` et parcours à 1 000 px.
