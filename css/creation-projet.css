@@ -449,7 +449,7 @@
 .cp-chip:hover { border-color:var(--text-faint,#98a2b3); color:var(--text,#1b2430); }
 .cp-chip:focus-visible { outline:2px solid var(--accent-soft-border,#c7dbfd); outline-offset:2px; }
 .cp-chip.is-ok { border-color:var(--success-soft-border,#bfe6d3); background:var(--success-soft,#e5f6ee); color:var(--success-text,#157a50); }
-.cp-chip.is-warn { border-color:var(--warning-soft-border,#fbd9ab); background:var(--warning-soft,#fff4e5); color:var(--warning,#b45309); }
+.cp-chip.is-warn { border-color:var(--warning-soft-border,#fbd9ab); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); }
 [data-cp-draft-state]:not([data-retry="1"]) { cursor:default; }
 .cp-pop { position:absolute; top:calc(100% + 8px); right:0; z-index:5; box-sizing:border-box; width:340px; max-height:320px; overflow:auto; padding:8px; border:1px solid var(--border,#dde2ea); border-radius:12px; background:var(--surface,#fff); box-shadow:var(--shadow-float); text-align:left; }
 .cp-pop[hidden] { display:none; }
@@ -459,12 +459,12 @@
 .cp-pop-main { flex:1; min-width:0; display:flex; flex-direction:column; }
 .cp-pop-main strong { font-size:13px; font-weight:700; color:var(--text,#1b2430); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cp-pop-main small { font-size:12px; font-weight:600; color:var(--text-muted,#626c7f); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.cp-pop-mark { flex:none; color:var(--warning,#b45309); font-size:12px; font-weight:800; }
+.cp-pop-mark { flex:none; color:var(--warning-ink,#b45309); font-size:12px; font-weight:800; }
 .cp-pop-note { flex:none; font-size:12px; font-weight:600; color:var(--text-muted,#626c7f); }
 .cp-pop-btn { flex:none; height:28px; padding:0 12px; border:1px solid var(--border-strong,#c3cad6); border-radius:999px; background:var(--surface,#fff); color:var(--text,#1b2430); font:inherit; font-size:12px; font-weight:700; white-space:nowrap; cursor:pointer; }
 .cp-pop-btn:hover { background:var(--surface-sunken,#eef1f6); }
 .cp-pop-btn:focus-visible, .cp-pop-x:focus-visible { outline:2px solid var(--accent-soft-border,#c7dbfd); outline-offset:2px; }
-.cp-pop-btn.is-primary { border-color:var(--accent-soft-border,#c7dbfd); background:var(--accent-soft,#e8f0fe); color:var(--accent-hover,#2558c4); }
+.cp-pop-btn.is-primary { border-color:var(--accent-soft-border,#c7dbfd); background:var(--accent-soft,#e8f0fe); color:var(--accent-hover-ink,#2558c4); }
 .cp-pop-x { flex:none; display:grid; place-items:center; width:28px; height:28px; border:0; border-radius:999px; background:transparent; color:var(--text-muted,#626c7f); font-size:16px; line-height:1; cursor:pointer; }
 .cp-pop-x:hover { background:var(--surface-sunken,#eef1f6); color:var(--text,#1b2430); }
 .cp-pop-foot { display:flex; gap:8px; margin-top:4px; padding:8px 8px 4px; border-top:1px solid var(--border,#dde2ea); }
