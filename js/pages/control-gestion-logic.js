@@ -42,7 +42,7 @@
     { key: 'cp', family: 'conso', label: 'CP > AE', glyph: '>', tone: 'warn', help: 'Le payé (CP) dépasse l\'engagé (AE) : normalement impossible.' },
     { key: 'ae0', family: 'conso', label: 'OPE sans engagement (AE = 0)', glyph: '0', tone: 'warn', help: 'Un montant est attribué à cette OPE, mais rien n\'est engagé (AE = 0), alors que le dernier import UB Invest a bien écrit ses montants (positionné, payé).' },
     // Ajoutée le 14/12/2026 (Antoine : « un projet qui n\'a que deux prolongations, et pas de projet parent renseigné ni même créé : ça devrait être une anomalie »). Pas un écart de montant : il manque le lien « rattaché à ».
-    { key: 'sans-parent', family: 'structure', label: 'Sans projet parent', glyph: '✕', tone: 'warn', help: 'Une ligne de Type « Prolongation » ou « Réattribution » n\'a aucun projet parent : le projet initial dont elle prolonge le financement n\'est pas renseigné (ou n\'existe pas dans Grist). « Rattacher à… » ou « Créer le projet initial » l\'écrit tout de suite.' }
+    { key: 'sans-parent', family: 'structure', label: 'Sans projet parent', glyph: '✕', tone: 'warn', help: 'Une ligne de Type « Prolongation », « Réattribution » ou « Arrêt » n\'a aucun projet parent : le projet dont elle est la suite ou le fils (un arrêt est toujours un projet fils) n\'est pas renseigné, ou n\'existe pas dans Grist. « Rattacher à… » ou « Créer le projet initial » l\'écrit tout de suite.' }
   ];
   const CASE_BY_KEY = new Map(CASES.map(item => [item.key, item]));
   // Écarts mis de côté : toujours calculés (`unit.aside`), jamais affichés.

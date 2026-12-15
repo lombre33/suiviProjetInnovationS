@@ -49,8 +49,23 @@
     { value: 'Ingenierie_renouvellement', label: 'Ingénierie renouvellement' },
     { value: 'reattribution', label: 'Réattribution' },
     { value: 'prolongation', label: 'Prolongation' },
-    { value: 'myphd+', label: 'MyPhD+' }
+    { value: 'myphd+', label: 'MyPhD+' },
+    { value: 'Arret', label: 'Arrêt' }
   ];
+  // Les puces du « Type de projet » : la liste ci-dessus, complétée par les valeurs que le Choice de Grist porte en plus (Antoine ajoute les siennes : « Arret » le 15/12/2026). Si Grist écrit la valeur
+  // autrement que la liste (« Arrêt » avec l'accent), c'est SA graphie qui est écrite : une valeur hors du Choice serait refusée ou affichée en erreur par Grist.
+  const PARENT_COLUMN = 'Projet_Parent_le_cas_echeant_';
+  function typeOptions() {
+    let real = [];
+    try { real = (global.CoreGrist && typeof global.CoreGrist.columnChoices === 'function' ? global.CoreGrist.columnChoices('Projets', 'Type_projet') : []) || []; } catch (e) { real = []; }
+    const PT = global.CoreProjectType, same = (a, b) => PT.fold(a) === PT.fold(b);
+    const known = TYPE_OPTIONS.map(option => {
+      const stored = real.find(choice => same(choice, option.value));
+      return stored && stored !== option.value ? { value: stored, label: option.label } : option;
+    });
+    const extra = real.filter(choice => choice && !known.some(option => same(option.value, choice))).map(choice => ({ value: choice, label: PT.label(choice) || choice }));
+    return known.concat(extra);
+  }
 
   const ICON_CHEVRON = '<svg class="cp-ope-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>';
   const ICON_TRASH = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path><path d="M10 11v6M14 11v6"></path></svg>';
@@ -121,7 +136,7 @@
     const typeSlot = table === 'Lignes_OPE' ? wrap.querySelector('.cp-ref-control').insertAdjacentElement('afterbegin', Object.assign(document.createElement('span'), { className: 'cp-ref-ty' })) : null;
     const input = wrap.querySelector('input'), list = wrap.querySelector('.cp-ref-list'), avatar = wrap.querySelector('.cp-ref-avatar'), clearBtn = wrap.querySelector('.cp-ref-clear');
     if (typeSlot) typeSlot.onclick = () => input.click(); // l'icône ne bloque pas le clic : il ouvre la fiche de la ligne OPE comme sur le numéro
-    const all = () => table === '__choice__' ? [] : rows(table);
+    const all = () => (table === '__choice__' ? [] : (typeof display.exclude === 'function' ? rows(table).filter(r => !display.exclude(r)) : rows(table)));
     const displayValue = r => text(display.format ? display.format(r) : label(r, display.fields));
     const initials = str => (str || '').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
     // Bascule l'affichage "bulle" (fond teinté + croix de suppression au survol) dès
@@ -317,7 +332,8 @@
   // dans un <select> invisible (accessible au clavier/lecteur d'écran) que les
   // puces pilotent ; collectFields()/populateModal() continuent de lire/écrire
   // refs.type.input.value exactement comme avec l'ancien champ texte+datalist.
-  function chipGroup(parent, id, labelText, options, initialValue, required = false) {
+  function chipGroup(parent, id, labelText, initialOptions, initialValue, required = false) {
+    let options = initialOptions;
     const wrap = document.createElement('div');
     wrap.className = 'cp-field cp-full';
     wrap.innerHTML = `<label for="${id}">${esc(labelText)}${required ? ' *' : ''}</label><div class="cp-chip-row"></div>`;
@@ -336,9 +352,18 @@
     };
     select.addEventListener('change', render);
     render();
+    // Les puces suivent le Choice de Grist à CHAQUE ouverture de la fiche (une valeur ajoutée entre-temps, comme « Arret » le 15/12/2026, apparaît sans recharger le widget) ; la valeur choisie est gardée.
+    const setOptions = list => {
+      const current = select.value;
+      options = list;
+      Array.from(select.options).filter(o => !o.dataset.cpExtra).forEach(o => o.remove());
+      select.insertAdjacentHTML('afterbegin', list.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join(''));
+      select.value = current;
+      render();
+    };
     withHelp(wrap.querySelector('label'), id.replace(/^cp-/, ''));
     parent.appendChild(wrap);
-    return { wrap, input: select, render };
+    return { wrap, input: select, render, setOptions };
   }
 
   // Recalcule directement depuis les valeurs brutes des champs [data-fin], comme
@@ -605,7 +630,8 @@
     refs.programme.wrap.classList.add('cp-full');
     field(panels.general, 'Projet', 'cp-Projet', 'text', true);
     field(panels.general, 'Acronyme', 'cp-Acronyme', 'text', true);
-    refs.type = chipGroup(panels.general, 'cp-Type_projet', 'Type de projet', TYPE_OPTIONS, 'Projet', true);
+    refs.type = chipGroup(panels.general, 'cp-Type_projet', 'Type de projet', typeOptions(), 'Projet', true);
+    wireParentField(m, refs, panels.general);
     wireHomonymNote(m, refs, panels.general);
 
     // Description rapide du projet (Projets.Description_rapide_projet) : obligatoire à la création, dans le premier onglet, que la convention de reversement soit cochée
@@ -1995,6 +2021,7 @@
     // Grist). La valeur déjà enregistrée est donc gardée comme option (et puce) ; seule une case vide reste « Projet ».
     const typeSelect = refs.type.input;
     typeSelect.querySelectorAll('option[data-cp-extra]').forEach(option => option.remove());
+    refs.type.setOptions(typeOptions());
     const typeNow = text(valueOf(record, ['Type_projet'])).trim();
     if (typeNow && !Array.from(typeSelect.options).some(option => option.value === typeNow)) {
       const extra = document.createElement('option');
@@ -2003,6 +2030,8 @@
     }
     setRef(refs.type, valueOf(record, ['Type_projet']), '__choice__');
     refs.type.render();
+    setRef(refs.Projet_Parent, valueOf(record, [PARENT_COLUMN]), 'Projets', ['Acronyme', 'Projet']);
+    refs._syncParent();
     const refTables = { Porteur_1: 'Annuaire', Porteur_2: 'Annuaire', Porteur_3: 'Annuaire', VP_porteur_signataire_notif: 'Annuaire', Accompagnateur: 'Annuaire', Instance_ratachee: 'Suivi_Instance' };
     Object.keys(refTables).forEach(k => setRef(refs[k], valueOf(record, [k]), refTables[k], ['nom_et_Prenom', 'Prenom', 'NOM', 'Nom', 'name', 'Acronyme', 'Nom_complet']));
     refs._refreshEmailNotes();
@@ -2124,6 +2153,8 @@
         });
       }
     }
+    // Le projet parent ne s'écrit que pour les Types qui en exigent un (et si la colonne existe et n'est pas une formule) : les autres Types gardent la colonne telle quelle.
+    if (global.CoreProjectType.needsParent(fields.Type_projet) && parentWritable(m)) fields[PARENT_COLUMN] = Number(refs.Projet_Parent.input.dataset.id) || 0;
     Object.assign(fields, refs._cofin.collect());
     return fields;
   }
@@ -2260,6 +2291,7 @@
       { tab: 'general', label: 'Projet', ok: !!get('cp-Projet') },
       { tab: 'general', label: 'Acronyme', ok: !!get('cp-Acronyme') },
       { tab: 'general', label: 'Type de projet', ok: !!refs.type.input.value },
+      ...(global.CoreProjectType.needsParent(refs.type.input.value) ? [{ tab: 'general', label: 'Projet parent', ok: hasId(refs.Projet_Parent) }] : []),
       { tab: 'general', label: 'Description rapide du projet', ok: !!get('cp-Description_rapide_projet') },
       { tab: 'porteurs', label: 'Porteur 1', ok: hasId(refs.Porteur_1) },
       { tab: 'porteurs', label: 'VP porteur', ok: hasId(refs.VP_porteur_signataire_notif) },
@@ -2283,6 +2315,25 @@
     }
     return checks.filter(c => !c.ok);
   }
+
+  // Projet parent (15/12/2026) : une prolongation, une réattribution ou un arrêt (« forcément un projet fils », Antoine) est toujours la suite ou le fils d'un projet qui existe. Le champ n'apparaît que
+  // pour ces Types (CoreProjectType.needsParent) ; il est exigé à la création (validateRequiredFields → blockingIssue) et seulement signalé en orange à la modification, comme toute validation.
+  // Le projet lui-même et ceux qui descendent de lui ne sont jamais proposés (une boucle). Pour les autres Types, la colonne n'est ni affichée ni écrite : un enregistrement ne la touche pas.
+  function wireParentField(m, refs, panel) {
+    const PT = global.CoreProjectType, PC = global.ParentCheck;
+    const exclude = row => {
+      const self = Number(m._projectRecord && m._projectRecord.id) || 0;
+      if (!self) return false;
+      if (Number(row.id) === self) return true;
+      return !!PC && PC.descendantsOf(self, rows('Projets')).has(Number(row.id));
+    };
+    refs.Projet_Parent = refField(panel, PARENT_COLUMN, 'Projets', { label: 'Projet parent', fields: ['Acronyme', 'Projet'], exclude, format: row => PT.withType(global.CoreUtils.projectName(row), row, rows('Projets')) }, true);
+    refs.Projet_Parent.wrap.classList.add('cp-full', 'cp-parent');
+    refs._syncParent = () => refs.Projet_Parent.wrap.classList.toggle('cp-hidden', !PT.needsParent(refs.type.input.value));
+    refs.type.input.addEventListener('change', refs._syncParent);
+    refs._syncParent();
+  }
+  const parentWritable = m => projectColumns(m._projectRecord).has(PARENT_COLUMN) && !global.CoreGrist?.isFormulaColumn?.('Projets', PARENT_COLUMN);
 
   // Même nom qu'une autre ligne de Projets (demande d'Antoine du 30/11/2026) : un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution), ce n'est pas un
   // doublon. Sous le « Type de projet », une note n'apparaît que s'il y a doute (une autre ligne porte le même nom ou le même acronyme) : elle dit quelles lignes existent et, si la

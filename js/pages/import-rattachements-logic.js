@@ -140,7 +140,7 @@
   // Deux groupes (Antoine, même jour : « ça ne ratisse pas assez large » — les postes de technicien des tiers lieux n'y étaient pas) : les `primary` (poste d'ingénierie, réattribution, prolongation : presque sûrement un
   // morceau d'un dossier) et toutes les autres lignes sans OPE ni parent, quel que soit leur Type (`primary: false`, liste repliée : projets hors UB Invest ou postes oubliés). On choisit le dossier (projet sans parent
   // qui porte une OPE) ; un même nom que l'unique dossier de ce nom est proposé d'avance pour les `primary` seulement, jamais écrit sans « Écrire ». Choix du brouillon : edits `rat-sans-dossier|<id>` (id du dossier, ou « none »).
-  const ORPHAN_TYPES = ['reattribution', 'prolongation', 'ingenierie_creation', 'ingenierie_renouvellement'];
+  const ORPHAN_TYPES = ['reattribution', 'prolongation', 'ingenierie_creation', 'ingenierie_renouvellement', 'arret']; // « Arret » : un projet fils, donc jamais sans dossier (15/12/2026)
   function orphanLines(ctx, edits, H) {
     const carries = id => (ctx.slotsByProject.get(id) || []).some(slot => slot.ids && slot.ids.length);
     const describe = item => {

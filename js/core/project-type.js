@@ -7,7 +7,7 @@
  * avec le nom).
  *
  * Valeurs du Choice : `Projet` (ligne initiale, défaut), `Ingenierie_creation`, `Ingenierie_renouvellement`, `reattribution`, `prolongation`,
- * `myphd+`. Mêmes libellés que l'outil d'import (`TYPE_LABELS` de js/pages/import-historique-logic.js ; un test vérifie qu'ils ne divergent pas).
+ * `myphd+`, `Arret` (ajouté par Antoine le 15/12/2026 : le projet FILS créé quand un projet s'arrête, donc toujours rattaché à un parent). Mêmes libellés que l'outil d'import (`TYPE_LABELS` de js/pages/import-historique-logic.js ; un test vérifie qu'ils ne divergent pas).
  *
  * Ce module ne lit que des lignes de Projets (aucun accès à Grist, aucune écriture). Étiquette d'une ligne :
  *  - type autre que « Projet » : son libellé (« Prolongation », « Réattribution », « Ingénierie création »…), toujours ;
@@ -18,12 +18,17 @@
 (function (global) {
   'use strict';
 
-  const LABELS = Object.freeze({ 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+' });
+  const LABELS = Object.freeze({ 'projet': '', 'ingenierie_creation': 'Ingénierie création', 'ingenierie_renouvellement': 'Ingénierie renouvellement', 'reattribution': 'Réattribution', 'prolongation': 'Prolongation', 'myphd+': 'MyPhD+', 'arret': 'Arrêt' });
+  // DERIVED : les lignes qui sont « le même projet » que leur ligne initiale (jamais un doublon, leurs montants sont des compléments : Dashboard, OPE, alertes).
+  // Un « Arrêt » n'en est PAS (15/12/2026) : c'est un projet fils à part entière, dont le Type ne change aucun montant ; aucune règle de calcul ne lui est inventée.
   const DERIVED = Object.freeze(['reattribution', 'prolongation']);
+  // NEEDS_PARENT : les types qui sont, par définition, la suite ou le fils d'un projet existant : sans « Projet parent », c'est une anomalie (parent-check-logic.js, modale projet).
+  const NEEDS_PARENT = Object.freeze(DERIVED.concat(['arret']));
   const TAG_INITIAL = 'Initiale';
   const TAG_CHECK = 'À qualifier';
   const TITLES = Object.freeze({
     derived: 'Ligne de prolongation ou de réattribution : même projet que la ligne initiale, pas un doublon.',
+    stop: 'Arrêt : projet fils créé quand un projet s\'arrête, rattaché à son projet parent.',
     typed: 'Type de la ligne dans Projets (colonne « Type de projet »).',
     initial: 'Ligne initiale : d\'autres lignes (prolongation, réattribution…) portent le même nom.',
     check: 'Une autre ligne porte le même nom avec le même type. Ouvrez la fiche pour indiquer s\'il s\'agit d\'une prolongation ou d\'une réattribution.'
@@ -39,9 +44,13 @@
   function label(value) {
     const key = typeKey(value);
     if (!key) return '';
-    return key in LABELS ? LABELS[key] : text(value).trim();
+    if (key in LABELS) return LABELS[key];
+    const plain = fold(value); // « Arrêt » écrit avec l'accent dans le Choice de Grist
+    return plain in LABELS ? LABELS[plain] : text(value).trim();
   }
   const isDerived = value => DERIVED.indexOf(typeKey(value)) >= 0;
+  const isStop = value => fold(value) === 'arret'; // « Arret » ou « Arrêt », quelle que soit la casse
+  const needsParent = value => isDerived(value) || isStop(value);
 
   // Index des noms d'un ensemble de lignes : nom normalisé (Acronyme ET titre, sans accent ni casse) -> lignes qui le portent. Mémorisé par tableau
   // (WeakMap, comme CoreUtils.indexBy : les tables du widget sont remplacées en bloc à chaque rechargement).
@@ -85,7 +94,8 @@
       kind = others.some(other => isPlain(other.Type_projet)) ? 'check' : 'initial';
       tag = kind === 'check' ? TAG_CHECK : TAG_INITIAL;
     }
-    return { tag, kind, title: kind ? TITLES[kind] : '', derived, homonyms: others.length };
+    const title = kind === 'typed' && isStop(type) ? TITLES.stop : (kind ? TITLES[kind] : '');
+    return { tag, kind, title, derived, homonyms: others.length };
   }
 
   const tagOf = (row, pool) => describe(row, pool).tag;
@@ -131,5 +141,5 @@
   const sortRank = row => (isPlain(row && row.Type_projet) ? 0 : (isDerived(row && row.Type_projet) ? 2 : 1));
   const compare = (a, b) => sortRank(a) - sortRank(b);
 
-  global.CoreProjectType = { LABELS, DERIVED, TAG_INITIAL, TAG_CHECK, label, isDerived, isPlain, homonyms, describe, tagOf, tagHtml, withType, searchText, matches, sortRank, compare, fold };
+  global.CoreProjectType = { LABELS, DERIVED, NEEDS_PARENT, TAG_INITIAL, TAG_CHECK, label, isDerived, isStop, needsParent, isPlain, homonyms, describe, tagOf, tagHtml, withType, searchText, matches, sortRank, compare, fold };
 })(window);

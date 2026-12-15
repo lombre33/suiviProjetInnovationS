@@ -127,7 +127,7 @@
       assertDeepEqual(Array.from(status.options).slice(0, 2).map(o => o.textContent.replace(/\s+/g, ' ')), ['→ Projet Zeta (ZETA) · FARE', '→ Projet Zeta (ZETA-PRO) · FARE · Prolongation']);
       const type = inEl(row().key + '|type');
       assertTrue(!!type, 'le choix du type est proposé');
-      assertDeepEqual(Array.from(type.options).map(o => o.textContent), ['Ne pas indiquer (pas de changement)', 'Projet (ligne initiale)', 'Ingénierie création', 'Ingénierie renouvellement', 'Réattribution', 'Prolongation', 'MyPhD+']);
+      assertDeepEqual(Array.from(type.options).map(o => o.textContent), ['Ne pas indiquer (pas de changement)', 'Projet (ligne initiale)', 'Ingénierie création', 'Ingénierie renouvellement', 'Réattribution', 'Prolongation', 'MyPhD+', 'Arrêt']); // la liste de repli (Choice de Grist illisible) connaît « Arret » depuis le 15/12/2026
       assertIncludes(byId('ih-edit').textContent, 'Grist a déjà des lignes au même titre complet');
     });
 

@@ -81,6 +81,20 @@
       assertEqual(found.level, 'warn');
     });
 
+    it('un Arrêt (Type « Arret », 15/12/2026) est un projet fils : sans parent il est compté avec les prolongations et réattributions, rattaché il ne l\'est pas ; un projet ordinaire sans parent ne l\'est jamais', function () {
+      const projets = table([
+        { id: 1, Acronyme: 'ALPHA', Type_projet: 'Projet', Programme: 1 },
+        { id: 2, Acronyme: 'ALPHA-STOP', Type_projet: 'Arret', Programme: 1 },
+        { id: 3, Acronyme: 'BETA', Type_projet: 'prolongation', Programme: 1 },
+        { id: 4, Acronyme: 'GAMMA-STOP', Type_projet: 'Arret', Programme: 1, Projet_Parent_le_cas_echeant_: 1 },
+        { id: 5, Acronyme: 'DELTA-STOP', Type_projet: 'Arrêt', Programme: 1 }
+      ], PROJET_COLS);
+      const found = item(run({ projets }), 'derived-no-parent');
+      assertEqual(found.count, 3, 'deux Arrêts (« Arret » et « Arrêt ») et la prolongation, sans parent');
+      assertEqual(found.of, 4, 'les quatre lignes qui exigent un parent');
+      assertDeepEqual(found.examples.map(example => example.label).sort(), ['ALPHA-STOP', 'BETA', 'DELTA-STOP']);
+    });
+
     it('homonymes que rien ne relie : GAMMA ×2 sans parent ; ALPHA ×3 est relié ; les acronymes génériques « [à compléter] » ne comptent pas', function () {
       const found = item(run(), 'homonyms-unlinked');
       assertEqual(found.count, 1, 'un seul groupe non relié : GAMMA');
@@ -205,7 +219,7 @@
       assertTrue(text.includes('Lecture seule : rien n\'a été modifié'));
       assertTrue(text.includes('16 lignes de Projets lues, 3 lignes OPE'));
       ['LIEN ENTRE LIGNES', 'DÉCISION D\'ORIGINE', 'DATES', 'BAILLEUR', 'COLONNES'].forEach(family => assertTrue(text.includes(family), `famille ${family}`));
-      assertTrue(text.includes('⚠ Réattribution ou prolongation sans parent : 1 / 2'));
+      assertTrue(text.includes('⚠ Réattribution, prolongation ou arrêt sans parent : 1 / 2'));
       assertTrue(text.includes('- BETA · Prolongation · Booster (#3)'), 'exemple : acronyme, type, programme, numéro de ligne');
     });
 
@@ -236,7 +250,7 @@
       for (let i = 1; i <= 12; i += 1) rows.push({ id: i, Acronyme: `D${i}`, Type_projet: 'prolongation', Programme: 1 });
       const projets = table(rows, PROJET_COLS);
       const text = SA().reportLines(run({ projets, lignes: null })).join('\n');
-      assertTrue(text.includes('Réattribution ou prolongation sans parent : 12 / 12'));
+      assertTrue(text.includes('Réattribution, prolongation ou arrêt sans parent : 12 / 12'));
       assertTrue(text.includes('… et 4 autres'), 'huit exemples, puis le reste en nombre');
     });
   });

@@ -52,13 +52,13 @@
   describe('Prolongation ou réattribution sans projet parent — la règle (js/pages/parent-check-logic.js)', function () {
     const row = (id, extra) => Object.assign({ id, Acronyme: `P${id}`, Projet: `Projet ${id}`, Type_projet: 'Projet', [PARENT]: 0 }, extra);
 
-    it('balayage : une ligne est sans parent si et seulement si son Type est prolongation / réattribution ET que son parent est vide, elle-même ou disparu', function () {
-      const types = ['', 'Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'myphd+', 'prolongation', 'reattribution', 'Prolongation'];
+    it('balayage : une ligne est sans parent si et seulement si son Type est prolongation / réattribution / arrêt ET que son parent est vide, elle-même ou disparu', function () {
+      const types = ['', 'Projet', 'Ingenierie_creation', 'Ingenierie_renouvellement', 'myphd+', 'prolongation', 'reattribution', 'Prolongation', 'Arret', 'Arrêt', 'ARRET'];
       const parents = { vide: 0, elleMeme: 1, disparu: 99, valide: 2 };
       types.forEach(type => Object.keys(parents).forEach(state => {
         const pool = [row(1, { Type_projet: type, [PARENT]: parents[state] }), row(2, { Acronyme: 'AUTRE', Projet: 'Autre projet' })];
         const flagged = PC().orphans(pool).some(item => item.id === 1);
-        const derived = /^(prolongation|reattribution)$/i.test(type);
+        const derived = /^(prolongation|reattribution|arr[eê]t)$/i.test(type);
         assertEqual(flagged, derived && state !== 'valide', `type « ${type} », parent ${state}`);
       }));
     });
