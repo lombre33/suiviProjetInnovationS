@@ -2353,3 +2353,20 @@ posée à droite de l'acronyme cachait le début du N° OPE (« ATELIER ▢ OPE-
 **Garde-fous** : `tests/suite-copier-valeurs.js` (valeurs reconnues et refusées, une seule puce, clic = presse-papiers, Ctrl+C survolé / sélection intacte, presse-papiers refusé, et un balayage des six pages qui relève avec ses propres critères tout N° OPE, montant exact et acronyme affiché et exige sa
 puce avec la bonne valeur ; un bouton de projet avec un attribut inconnu de `PROJECT_REFS` le fait échouer) ; règle `copie` du parcours (`copySweep` de `tests/run-parcours.js`, vrai navigateur : puce affichée, dans l'écran, sans rien cacher, clic = bonne valeur, retirée quand le pointeur s'éloigne). Les deux échouent sans le module et avec une puce
 posée toujours à droite (vérifié par mutation). **Une page nouvelle n'a rien à faire** ; son bouton de projet doit porter un attribut `data-…project…` listé dans `PROJECT_REFS`.
+
+## Kanban : tous les projets, sans filtre (15/12/2026)
+
+Antoine : « des projets n'apparaissent pas dans le Kanban quand aucun filtre n'est sélectionné ». Règle : **sans filtre ni colonne masquée, le nombre de cartes = le nombre de lignes de Projets**, quelles que soient les données
+(`tests/suite-kanban-tous-les-projets.js`, 400 projets aux valeurs piégées dans tous les champs affichés). Les chemins par lesquels un projet sortait ou pouvait sortir du tableau :
+
+- **Colonne hors de l'écran (cause reproduite)** : avec « À classer », six colonnes de 190 px minimum dépassaient à droite dès 1 250 px et moins (« Projet en cours » hors de l'écran à 1 100 px ; la barre de défilement est tout en bas
+  d'une page très haute) ; même défaut à cinq colonnes entre 716 et 1 204 px. Les colonnes rétrécissent maintenant (`minmax(0, 1fr)` avec « À classer », 190 px au plus étroit sans elle) : **jamais de défilement horizontal**.
+  Garde-fou : règle `colonne-hors-ecran` du parcours (toutes les colonnes entièrement à l'écran).
+- **Une carte qui échoue** retirait toutes les autres (exception au dessin) : `safeCard` met une carte minimale (« Carte illisible », cliquable) ; `safeClassify` classe un statut illisible dans « À classer » ; un filtre qui ne sait pas lire
+  une ligne la laisse affichée ; si le dessin échoue, l'erreur est dite avec « Réessayer » (jamais un tableau vide ou périmé en silence).
+- **Colonnes masquées** (préférence retenue) : le bouton qui les rend dit combien de projets elles cachent (« Instruction (12) »), et le diagnostic d'accès (Alt+Maj+D) l'écrit avec le nombre de lignes de Projets lues par le widget.
+  Une colonne repliée garde toutes ses cartes et son compteur.
+- **Mesure en lecture seule** (`displayCheck`) : « Kanban : N projets dans des colonnes masquées, sur M lignes de Projets » ; M est ce que le compte a le droit de lire : une règle d'accès par ligne sur Projets cache d'autres lignes
+  que le widget ne peut ni voir ni compter (à comparer avec le nombre de lignes de la table dans Grist).
+- Les lignes homonymes (même nom, même type), les projets fils et les types inconnus ne retirent aucune carte (testé).
+
