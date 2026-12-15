@@ -193,6 +193,8 @@
         programmeGap: null, opes: [], extraOpes: [], issues: {}, flags: new Set(),
         // Un dossier SANS aucun N° OPE (UB Invest le liste sans financement) : il se montre et se compare par son nom, mais l'import ne le traite pas (il ne traite que les lignes avec N° OPE).
         bare: bareEntry,
+        // La fiche du projet dans UB Invest (15/12/2026) : ses deux identifiants, lus tels que le dernier envoi les donne ; null quand l'envoi n'en porte pas (le script à jour les envoie).
+        ub: global.CoreUbLink ? global.CoreUbLink.fromLines(entry.lines) : null,
         // Ce que le brouillon de l'import dit déjà : projet à créer, cellule Programme déjà corrigée (un correctif déjà posé n'est plus à proposer).
         // Où en est ce dossier dans la review de l'import (Antoine, 07/12/2026 : « dire si le projet est quelque part dans À régler ») : les mêmes états et les mêmes causes que le tableau d'import et les triangles du Dashboard.
         imp: importOf(row),

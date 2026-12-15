@@ -25,6 +25,9 @@ jobs:
       - name: Lancer tests/index.html en headless
         run: npm test
 
+      - name: "Lien « UB Invest » : le même onglet est rouvert à chaque clic (vrai Chromium)"
+        run: npm run onglet-ub-invest
+
   parcours:
     name: Parcours du vrai widget (clics, données réalistes, hostiles, vides)
     runs-on: ubuntu-24.04
