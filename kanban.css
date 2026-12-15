@@ -19,7 +19,7 @@
 .filter-reset[hidden] { display:none; }
 .project-filters #btn-new-project { margin-left:auto; }
 
-.kanban-board { display:grid; grid-template-columns:repeat(5, minmax(220px, 1fr)); gap:var(--kanban-gap); align-items:start; overflow-x:auto; padding-bottom:8px; }
+.kanban-board { display:grid; grid-template-columns:repeat(5, minmax(190px, 1fr)); gap:var(--kanban-gap); align-items:start; overflow-x:auto; padding-bottom:8px; }
 .kanban-column { min-height:290px; border:1px solid var(--border); border-top:3px solid var(--column-accent, var(--border-strong)); border-radius:var(--radius-md); background:var(--surface-sunken); overflow:hidden; }
 .kanban-column-header { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:12px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
 .kanban-column-header h3 { margin:0; font-size:13px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -73,7 +73,18 @@
 .kanban-lane-btn:hover { border-color:var(--accent); }
 .kanban-lane-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .kanban-column .programme-badge { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:21px; vertical-align:top; }
-@media (min-width:769px) { .kanban-board.has-lane { grid-template-columns:repeat(6, minmax(190px, 1fr)); } }
+/* Six colonnes TOUJOURS entièrement à l'écran (jamais de défilement horizontal : la barre est tout en bas d'une page très haute, la colonne de droite et ses projets semblent absents, 15/12/2026) : elles rétrécissent. */
+@media (min-width:769px) { .kanban-board.has-lane { grid-template-columns:repeat(6, minmax(0, 1fr)); overflow-x:visible; } }
+@media (min-width:769px) and (max-width:1250px) {
+  .kanban-board.has-lane { gap:8px; }
+  .kanban-board.has-lane .kanban-column-header { flex-wrap:wrap; row-gap:6px; }
+  .kanban-board.has-lane .kanban-column-header h3 { flex:1 1 100%; overflow-wrap:normal; word-break:normal; }
+  .kanban-board.has-lane .kanban-column-actions { margin-left:auto; }
+  .kanban-board.has-lane .kanban-cards { padding:8px; gap:8px; }
+  .kanban-board.has-lane .project-card { padding:10px; }
+  .kanban-board.has-lane .project-holder, .kanban-board.has-lane .project-substatus { font-size:11.5px; overflow-wrap:anywhere; }
+  .kanban-board.has-lane .project-acronym { font-size:13.5px; overflow-wrap:anywhere; }
+}
 /* Six colonnes : la page (filtres et tableau) déborde du cadre de 1280 px, centrée, jusqu'à 1640 px ou la largeur de l'écran moins 64 px, pour que les colonnes restent lisibles. */
 /* Colonnes étroites : en-tête resserré, le titre passe à la ligne plutôt que d'être coupé. */
 .kanban-board.has-lane .kanban-column-header { padding:12px 10px; gap:4px; }
@@ -89,3 +100,5 @@
 .cp-macro-line.is-muted { margin:12px 0 4px; font-size:12px; color:var(--text-muted); }
 .cp-macro-code { display:block; width:100%; padding:12px; border:1px solid var(--border-strong); border-radius:12px; background:var(--surface-sunken); color:var(--text); font-family:ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size:12px; line-height:1.5; resize:none; white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; }
 .cp-macro-status { margin-right:auto; font-size:12px; font-weight:600; color:var(--text-muted); }
+/* Dessin impossible : l'erreur est dite, avec « Réessayer » (jamais un tableau vide ou périmé sans un mot). */
+.kanban-error { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:14px 16px; border:1px solid var(--warning); border-radius:var(--radius-md); background:var(--warning-soft); color:var(--warning); font-size:13px; }

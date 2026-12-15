@@ -145,6 +145,7 @@ async function main() {
   await loadScript('suite-kanban-filtres-recherche.js');
   await loadScript('suite-kanban-bailleur.js');
   await loadScript('suite-kanban-a-classer.js');
+  await loadScript('suite-kanban-tous-les-projets.js');
   await loadScript('suite-help-tooltip.js');
   await loadScript('suite-date-input.js');
   await loadScript('suite-project-modal.js');
@@ -153,6 +154,7 @@ async function main() {
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
   await loadScript('suite-project-modal-cofinancement.js');
   await loadScript('suite-project-modal-ope-multiples.js');
+  await loadScript('suite-modale-pieces-jointes-croix.js');
   await loadScript('suite-bailleur-ope.js');
   await loadScript('suite-ope-totaux.js');
   await loadScript('suite-colonnes-reference.js');

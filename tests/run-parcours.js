@@ -421,6 +421,15 @@ async function main() {
           const own = lane ? lane.getBoundingClientRect() : null;
           return { count: rects.length, lane: !!lane, leftmost: Math.min(...rects.map(r => r.left)), topmost: Math.min(...rects.map(r => r.top)), bottommost: Math.max(...rects.map(r => r.top)), left: own && own.left, top: own && own.top };
         });
+        // Invariant (15/12/2026, « des projets n'apparaissent pas dans le Kanban sans aucun filtre ») : toutes les colonnes sont ENTIÈREMENT à l'écran, sans défilement horizontal. Une colonne au-delà du bord
+        // droit (le tableau défile, sa barre est tout en bas d'une page très haute) cache ses projets sans un mot : « Projet en cours » disparaissait à 1100 px avec « À classer » (6 × 190 px).
+        const fit = await page.evaluate(() => {
+          const board = document.getElementById('projects-kanban'); if (!board) return null;
+          const limit = Math.min(innerWidth, board.getBoundingClientRect().right);
+          const outside = Array.from(board.querySelectorAll(':scope > .kanban-column')).filter(el => el.getBoundingClientRect().right > limit + 1).map(el => (el.querySelector('h3') || el).textContent.trim());
+          return { outside, scroll: board.scrollWidth - board.clientWidth, width: innerWidth };
+        });
+        if (fit && (fit.outside.length || fit.scroll > 1)) note(profile, target.name, 'à l\'ouverture', { kind: 'colonne-hors-ecran', where: 'colonnes du Kanban', sample: 'colonnes du Kanban', detail: `${fit.outside.length ? 'colonne(s) ' + fit.outside.join(', ') + ' au-delà du bord droit' : 'le tableau défile à droite'} (${fit.scroll} px de défilement à ${fit.width} px) : tous les projets doivent être visibles sans défiler sur le côté` });
         if (geometry && geometry.lane && geometry.bottommost > geometry.topmost + 1) note(profile, target.name, 'à l\'ouverture', { kind: 'colonnes-empilees', where: 'colonnes du Kanban', sample: 'colonnes du Kanban', detail: `les ${geometry.count} colonnes doivent être côte à côte sur une seule rangée (certaines commencent ${Math.round(geometry.bottommost - geometry.topmost)} px plus bas)` });
         if (geometry && geometry.lane && (geometry.left > geometry.leftmost + 1 || geometry.top > geometry.topmost + 1)) note(profile, target.name, 'à l\'ouverture', { kind: 'a-classer-place', where: 'colonne « À classer »', sample: 'colonne « À classer »', detail: `elle doit être la première colonne, en haut à gauche (elle est à ${Math.round(geometry.left)} / ${Math.round(geometry.top)} px, la première est à ${Math.round(geometry.leftmost)} / ${Math.round(geometry.topmost)} px)` });
       }
