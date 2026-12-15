@@ -547,6 +547,8 @@
       control.id = id;
       f.control.innerHTML = '';
       f.control.appendChild(control);
+      // Une colonne Choice de Grist peut compter des dizaines de valeurs : à partir de dix, un champ de recherche (SearchSelect, variante champ ; 15/12/2026). Le <select> reste la source de vérité.
+      if (info.kind === 'choice' && global.SearchSelect) global.SearchSelect.field(control, { placeholder: 'Aucune' });
     }
 
     return {

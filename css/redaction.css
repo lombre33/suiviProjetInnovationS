@@ -6,6 +6,7 @@
 .redaction-view { position:relative; }
 
 .redaction-bar { display:flex; align-items:center; gap:12px; height:36px; margin-bottom:12px; }
+.redaction-bar .ih-ss.is-field { flex:0 1 240px; } /* liste des tables en champ de recherche (SearchSelect, à partir de 10 tables) */
 .redaction-back { flex:none; }
 /* Fil d'ariane : quand la rangée manque de place, c'est le chemin « Administratif · Notifications » qui s'abrège (…), jamais l'acronyme du projet. */
 .redaction-crumb { flex:1; min-width:0; display:flex; align-items:baseline; gap:5px; margin:0; font-size:12.5px; font-weight:600; color:var(--text-muted); white-space:nowrap; overflow:hidden; }
