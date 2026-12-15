@@ -140,6 +140,22 @@
       assertEqual(bad.length, 0, `${bad.length} couleur(s) en dur : un thème sombre ne peut pas les adapter. Utiliser un jeton de style.css (--surface, --text, --accent-ink…), un alias (--bg-xxxxxx, --fg-xxxxxx, --bd-xxxxxx : le nom dit la valeur claire) ou en ajouter un dans css/theme.css (clair + sombre) :\n${bad.slice(0, 20).join('\n')}`);
     });
 
+    // Un texte coloré prend l'« encre » du jeton (valeur claire d'origine, éclaircie en sombre) : le jeton plein est celui d'un FOND (un bleu de bouton, #2f6fed, ne se lit qu'à 3,4:1 sur fond sombre).
+    const FILL_TOKENS = 'accent|accent-hover|success|warning|danger|accent-h|ok|viol|ih-new|ih-maybe|ih-bad|install-alert|prevu-no|prevu-h|primary|ih-warn';
+    const textUsesFill = (css, file) => {
+      const found = [];
+      const re = new RegExp(`(?<![-\\w])color\\s*:\\s*[^;}]*var\\(--(?:${FILL_TOKENS})(?=[,)\\s])[^;}]*`, 'g');
+      (stripComments(css).match(re) || []).forEach(declaration => found.push(`${file} · ${declaration.trim().slice(0, 90)}`));
+      return found;
+    };
+    it('un texte coloré prend le jeton « encre » (--accent-ink, --warning-ink…), jamais le jeton plein d\'un fond', async function () {
+      const bad = [];
+      for (const file of CSS_FILES) bad.push(...textUsesFill(await read(file), file));
+      assertEqual(bad.length, 0, `${bad.length} texte(s) coloré(s) avec un jeton de fond : en thème sombre ils se lisent mal. Utiliser le jeton -ink (ex. color:var(--accent-hover-ink)) :\n${bad.slice(0, 20).join('\n')}`);
+      assertEqual(textUsesFill('.a { color:var(--accent-hover) } .b { color:var(--warning,#b45309) } .c { background:var(--accent); color:#fff }', 'x.css').length, 2, 'le détecteur voit un texte coloré avec un jeton de fond');
+      assertEqual(textUsesFill('.a { color:var(--accent-hover-ink) } .b { border-color:var(--accent) } .c { color:var(--text-muted) }', 'x.css').length, 0, 'encre, bordure et jetons de texte : rien à dire');
+    });
+
     it('le détecteur voit une couleur en dur (sinon la garde ne prouverait rien)', function () {
       assertEqual(rawColors('.x { color:#1d4fb8; background:#e8f0fe; border:1px solid #c7dbfd }', 'x.css').length, 3, 'trois couleurs en dur trouvées');
       assertEqual(rawColors('.x { color:var(--accent-ink,#2f6fed); background:var(--surface,#fff); box-shadow:0 1px 2px rgba(0,0,0,.2); --t:#fff }', 'x.css').length, 0, 'jetons, replis, ombres et définitions de jeton : rien à dire');
@@ -147,9 +163,10 @@
     });
 
     it('le code des pages ne pose aucune couleur en dur dans un style (hors feuilles de papier imprimées et la pastille blanche d\'un choix actif)', async function () {
-      const FILES = ['js/pages/dashboard-logic.js', 'js/pages/page-dashboard.js', 'js/pages/page-projets.js', 'js/pages/page-administratif.js', 'js/pages/page-annuaire.js', 'js/pages/page-controle-gestion.js',
-        'js/pages/page-import-historique.js', 'js/pages/page-installation.js', 'js/pages/page-ope.js', 'js/pages/page-instances.js', 'js/pages/instances-print.js', 'js/components/project-modal.js',
-        'js/components/ope-modal.js', 'js/components/person-modal.js', 'js/components/poste-modal.js', 'js/components/pp-reader.js'];
+      // Tous les scripts de index.html (un fichier neuf est balayé sans qu'il faille y penser).
+      const html = await read('index.html');
+      const FILES = [...html.matchAll(/<script[^>]*\ssrc="([^"]+)"/g)].map(m => m[1].split('?')[0]).filter(src => !/^https?:/.test(src) && /\.js$/.test(src));
+      assertTrue(FILES.length > 40, `le balayage voit les scripts de index.html (${FILES.length})`);
       const PAPER_FILES = ['js/pages/instances-print.js', 'js/pages/page-instances.js'];   // feuilles A4 et PDF : du papier, blanc dans les deux thèmes
       const bad = [];
       for (const file of FILES) {
@@ -157,6 +174,7 @@
         if (!text) continue;
         text.split('\n').forEach((line, i) => {
           if (PAPER_FILES.includes(file)) return;
+          if (file === 'js/core/ub-link.js' && /d\.style\.cssText='position:fixed/.test(line)) return;   // le favori s'exécute sur le SITE d'UB Invest, pas dans le widget : aucun thème à suivre
           if (/style="background:#fff"/.test(line) && file === 'js/components/project-modal.js') return;   // le point blanc d'un choix actif (bouton bleu plein)
           if (/(?:^|[\s"';{])(?:color|background(?:-color)?|border(?:-color)?)\s*:\s*(?:#[0-9a-f]{3,8}\b|rgba?\()/i.test(line)) bad.push(`${file}:${i + 1} ${line.trim().slice(0, 100)}`);
         });
