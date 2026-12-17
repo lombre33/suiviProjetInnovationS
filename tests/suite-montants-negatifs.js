@@ -354,7 +354,7 @@
         window.__TEST_CALLS__.length = 0;
         const probes = [
           { entry: VIEWS[0], read: dashboardCons, ecartes: 3000, inclus: 2500 },
-          { entry: VIEWS[2], read: controlAtt, ecartes: 10000, inclus: 6000 },
+          { entry: VIEWS[2], read: controlAtt, ecartes: 10000, inclus: 9000 }, // le contrôle lit le DERNIER ENVOI (audit C1) : 10 000 − 1 000 (la ligne négative d'OPE-A) ; OPE-B n'est pas dans l'envoi (R2) : le −4 000 de sa ligne OPE n'est pas côté UB Invest ; la page OPE lit les lignes OPE de Grist
           { entry: VIEWS[3], read: opeAtt, ecartes: 10000, inclus: 6000 }
         ];
         for (const probe of probes) {

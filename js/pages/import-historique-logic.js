@@ -352,7 +352,6 @@
     { id: 'annees', label: 'Somme des années = montant attribué' },
     { id: 'disponible', label: 'Disponible (positionné − consommé) = attribué − consommé, AE et CP, par N° OPE' },
     { id: 'cp-ae', label: 'Consommé CP ≤ consommé AE' },
-    { id: 'parts', label: 'Parts d\'un projet = 100 %' },
     { id: 'financeurs', label: 'Financeurs du projet = financeurs de ses lignes' },
     { id: 'ope-projets', label: 'N° OPE partagé par plusieurs projets (information)' },
     { id: 'dates', label: 'Date fin ≥ date début' }
@@ -379,7 +378,7 @@
       const start = toNumber(line.Date_debut), end = toNumber(line.Date_fin);
       if (start != null && end != null && end < start) add('warn', 'dates', line, 'Date de fin avant la date de début');
     });
-    // Disponible (04/12/2026, Antoine : « d'où vient les 5 840 de disponible alors que 75 000 AE et CP ? ») : le script d'export calcule le disponible d'une OPE sur le montant POSITIONNÉ dans UB Invest
+    // Disponible (04/12/2026, Antoine : « d'où vient les 5 840 de disponible alors que 75 000 AE et CP ? » ; audit M10 du 17/12 : c'est une valeur du SCRIPT, jamais dite « d'UB Invest ») : le script d'export calcule le disponible d'une OPE sur le montant POSITIONNÉ dans UB Invest
     // (positionné − consommé, cumulé sur tous les exercices), pas sur l'attribué. Le consommé et le disponible valent pour tout le N° OPE (ils se répètent sur chacune de ses lignes d'export) : on les compare
     // à l'attribué de TOUTES les lignes du N° OPE (plusieurs financeurs = plusieurs lignes), une fois par OPE, sur la ligne la plus récente. Le message donne le positionné déduit (consommé + disponible).
     const byOpe = new Map();
@@ -395,18 +394,15 @@
       if (!found.length) return;
       const same = found.length === 2 && near(found[0].d, found[1].d) && near(found[0].c, found[1].c);
       (same ? [{ label: 'AE et CP', c: found[0].c, d: found[0].d }] : found).forEach(({ label, c, d }) => {
-        add('warn', 'disponible', last, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)}) : calculé par UB Invest sur le positionné (positionné − consommé), soit ${money(c + d)} positionnés pour ${money(attribue)} attribués`);
+        add('warn', 'disponible', last, `Disponible ${label} ${money(d)} ≠ attribué − consommé (${money(attribue - c)}) : calculé par le script, pas donné par UB Invest (positionné − consommé), soit ${money(c + d)} positionnés pour ${money(attribue)} attribués`);
       });
     });
     const byProject = new Map();
     lines.forEach(line => { if (text(line.Projet)) pushTo(byProject, projectKey(line), line); });
     byProject.forEach(group => {
       const first = group[0];
-      const parts = group.map(line => toNumber(line.Part_du_projet));
-      if (parts.every(p => p != null)) {
-        const percent = parts.some(p => p > 1.5), total = parts.reduce((a, b) => a + b, 0);
-        if (!near(total, percent ? 100 : 1, 0.011)) add('warn', 'parts', first, `Parts du projet : total ${money(total)} au lieu de ${percent ? 100 : 1}`);
-      }
+      // Plus de contrôle « parts du projet = 100 % » (audit M10, 17/12/2026, avis du fil expert) : la part est CALCULÉE par le script d'export (montant attribué ÷ total du projet), elle fait 1 par construction ; la contrôler
+      // n'aurait jamais rien dit, et la présenter comme une donnée d'UB Invest serait faux (R1). La colonne `Part_du_projet` reste lisible telle quelle, sans valeur de contrôle.
       const declared = splitFinanceurs(first.Financeurs_du_projet), actual = unique(group.map(line => normalize(line.Financeur)).filter(Boolean)).sort();
       if (declared.length && JSON.stringify(declared) !== JSON.stringify(actual)) add('warn', 'financeurs', first, `Financeurs du projet « ${text(first.Financeurs_du_projet)} » ≠ ceux de ses lignes (${unique(group.map(l => text(l.Financeur))).join(', ')})`);
     });
