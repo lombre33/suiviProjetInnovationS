@@ -133,6 +133,8 @@ reste alors utilisable, simplement sans bulles d'aide.
 
 Écrite par la modale projet (`AddRecord` en création, `UpdateRecord` en édition).
 
+**En édition, « Enregistrer » n'envoie que les colonnes dont la valeur a changé** (audit approfondi E1, 17/12/2026 : une description changée écrivait 39 colonnes, dont `Convention_montant_partenaire_1` à 0 puis au total du budget pour un projet sans convention). Le point de départ est `collectFields` juste après le remplissage de la fiche (`m._baseline`) ; une colonne absente du point de départ est comparée à ce que Grist porte déjà (vide sur vide = pas de modification) ; rien de changé = aucun `UpdateRecord` (la fiche se referme). `Convention_montant_partenaire_1/2` n'existent dans `collectFields` que si la convention est cochée, jamais seuls. Test : une modification = une colonne écrite (`tests/suite-project-modal-ecrit-le-modifie.js`) ; `ProjectModal.currentFields()` dit ce que la fiche *sait* écrire (pour les tests).
+
 ### Colonnes écrites
 
 | Colonne | Type | Remarque |

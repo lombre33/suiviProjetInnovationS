@@ -239,6 +239,7 @@
     it('l\'enregistrement répare la colonne affichée des colonnes d\'OPE déjà créées, avant d\'écrire le projet', async function () {
       await projectWithOpe2Unset();
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(displays().length, 2);
       const first = window.__TEST_CALLS__.findIndex(call => call.type === 'SetDisplayFormula');
@@ -263,6 +264,7 @@
       };
       try {
         window.ProjectModal.open(projectRecord(11));
+        setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
         await modalEl().querySelector('[data-cp-save]').onclick();
       } finally { window.grist.docApi.applyUserActions = original; }
       assertEqual(calls('UpdateRecord').filter(call => call.table === 'Projets').length, 1);
