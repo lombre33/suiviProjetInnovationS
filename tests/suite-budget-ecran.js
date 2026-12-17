@@ -45,6 +45,28 @@
       assertDeepEqual(fontSizes('a{font-size:10.5px} b{font:700 12.5px/1.4 Manrope} c{font-size:13px} d{font:12px/1.45 monospace} e{font-size:.7rem}').filter(offScale).sort(), ['font-size: .7rem', 'font-size: 10.5px', 'font-size: 12.5px']);
     });
 
+    // Un texte bleu a UNE encre (--accent-hover-ink), un texte vert UNE encre (--success-text) : deux jetons de la même teinte donnent deux couleurs de texte sur un même
+    // écran (parcours du 17/12 : l'onglet actif en #2f6fed, le contenu du Contrôle en #2558c4 = 6 couleurs au lieu de 5).
+    const TEXT_INKS = { '--accent-ink': '--accent-hover-ink', '--success-ink': '--success-text' };
+    const wrongInks = (css, file) => {
+      const found = [];
+      (css.match(/(?<![-\w])color\s*:\s*var\(\s*--[\w-]+/g) || []).forEach(decl => {
+        const token = decl.match(/--[\w-]+/)[0];
+        if (TEXT_INKS[token]) found.push(`${file} : « ${decl.replace(/\s+/g, ' ')} » → ${TEXT_INKS[token]}`);
+      });
+      return found;
+    };
+
+    it('un texte bleu ou vert prend toujours la même encre (--accent-hover-ink, --success-text) : jamais deux bleus ni deux verts de texte sur un écran', async function () {
+      const all = await sheets(), offenders = [];
+      Object.keys(all).forEach(file => offenders.push(...wrongInks(all[file], file)));
+      assertEqual(offenders.length, 0, `${offenders.length} texte(s) avec une encre en trop :\n${offenders.slice(0, 20).join('\n')}`);
+    });
+
+    it('garde-fou des encres : --accent-ink et --success-ink en couleur de texte sont repérés, la bonne encre, une bordure et un fond non', function () {
+      assertDeepEqual(wrongInks('a{color:var(--accent-ink)} b{color: var(--accent-ink, #2f6fed)} c{color:var(--success-ink)} d{color:var(--accent-hover-ink)} e{border-color:var(--accent-ink)} f{background:var(--accent-ink)} g{color:var(--success-text)}', 'x.css').length, 3);
+    });
+
     it('aucune règle ne coupe son texte par « … » sur une boîte flex : les points ne se dessinent que dans un bloc', async function () {
       const all = await sheets(), offenders = [];
       Object.keys(all).forEach(file => (all[file].match(/[^{}]+\{[^{}]*\}/g) || []).forEach(rule => {

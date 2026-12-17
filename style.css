@@ -63,7 +63,7 @@ button,input,select,textarea { font:inherit; }
 .brand-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9px; background:var(--accent); color:#fff; font-size:13px; font-weight:800; flex:none; }
 .hist { display:flex; gap:2px; flex:none; margin:0 -12px 0 auto; padding:3px; border-radius:999px; background:var(--surface-sunken); } /* flèches précédent / suivant (js/core/nav-history.js) : collées à la barre, aucune ligne de plus */
 .hist-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; border-radius:999px; background:transparent; color:var(--text-muted); cursor:pointer; }
-.hist-btn:hover:not(:disabled) { color:var(--accent-ink); background:var(--surface); box-shadow:var(--shadow-card); }
+.hist-btn:hover:not(:disabled) { color:var(--accent-hover-ink); background:var(--surface); box-shadow:var(--shadow-card); }
 .hist-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .hist-btn:disabled { opacity:.4; cursor:default; }
 .hist #btn-undo, .hist #btn-redo { width:26px; height:26px; } /* ↶ ↷ : plus étroits que ‹ › pour que l'en-tête garde ses lignes (titre sur 1 ligne à 1280 px, comme avant) */
@@ -71,14 +71,14 @@ button,input,select,textarea { font:inherit; }
 .nav { display:flex; gap:2px; flex:none; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .nav-btn { background:transparent; border:none; color:var(--text-muted); padding:var(--nav-py,8px) var(--nav-px,12px); border-radius:999px; cursor:pointer; font:inherit; font-size:12px; font-weight:700; white-space:nowrap; }
 .nav-btn:hover { color:var(--text); }
-.nav-btn.active { color:var(--accent-ink); background:var(--surface); box-shadow:var(--shadow-card); }
+.nav-btn.active { color:var(--accent-hover-ink); background:var(--surface); box-shadow:var(--shadow-card); }
 /* Sous-header du Dashboard (js/core/subnav.js, 07/12/2026) : une bande sous l'en-tête, seulement sur Dashboard, Import UB Invest et Contrôle de gestion. Le logo, l'onglet « Dashboard » et son reste ne bougent pas. */
 .subnav { display:flex; flex-wrap:wrap; row-gap:4px; align-items:center; margin:0 -24px 12px; padding:4px 24px; background:var(--surface); border-bottom:1px solid var(--border); }
 .subnav[hidden] { display:none; }
 .subnav-tabs { display:flex; gap:2px; height:28px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
 .subnav-btn { appearance:none; border:0; background:transparent; height:24px; padding:0 9px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .subnav-btn:hover { color:var(--text); }
-.subnav-btn.is-active { background:var(--surface); color:var(--accent-ink); box-shadow:var(--shadow-card); }
+.subnav-btn.is-active { background:var(--surface); color:var(--accent-hover-ink); box-shadow:var(--shadow-card); }
 .subnav-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 /* Financeur (08/12/2026, Antoine : « UN filtre par financeur, dans le sous-header, sur toutes les vues Finance ») : InnovationS / Idex / Les deux, le même choix que DashboardPage.bailleurMode(), à droite de la bande (aucune ligne de plus). */
 .subnav-fin { display:flex; align-items:center; gap:2px; height:28px; margin-left:auto; padding:2px; border-radius:999px; background:var(--surface-sunken); flex:none; }
@@ -94,10 +94,10 @@ button,input,select,textarea { font:inherit; }
 .db-neg-slot { display:inline-flex; align-items:center; flex:none; }
 .db-neg { appearance:none; display:inline-flex; align-items:center; height:36px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
 .db-neg:hover { background:var(--surface-sunken); color:var(--text); }
-.db-neg.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-ink); }
+.db-neg.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-hover-ink); }
 .neg-chip { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 8px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text-muted); font:inherit; font-size:12px; font-weight:700; cursor:pointer; white-space:nowrap; }
 .neg-chip:hover { background:var(--surface-sunken); color:var(--text); }
-.neg-chip.is-set { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-ink); }
+.neg-chip.is-set { background:var(--accent-soft); border-color:var(--accent-soft-border); color:var(--accent-hover-ink); }
 .neg-chip:focus-visible, .db-neg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /* l'en-tête et la bande ne font qu'un bloc blanc */
 /* Paliers de l'en-tête (voir plus haut). Le texte masqué reste lu par les lecteurs d'écran : il est rogné (clip), pas retiré ; le nom du widget reste au survol (title du <h1>).
@@ -182,7 +182,7 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
    champ (js/components/help-tooltip.js) : survol ou clic (épinglé) affichent
    une bulle flottante, jamais d'icône sans description. */
 .help-icon { display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; margin-left:4px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text-faint); cursor:help; vertical-align:middle; }
-.help-icon:hover, .help-icon:focus-visible { color:var(--accent-ink); }
+.help-icon:hover, .help-icon:focus-visible { color:var(--accent-hover-ink); }
 /* z-index au-dessus de toute modale (.cp-modal:1000, .cp-person-modal:1010 pour
    les modales imbriquées personne/poste/OPE, cf. css/creation-projet.css) : sans
    ça la bulle, ajoutée telle quelle à la fin de <body>, se retrouvait DERRIÈRE

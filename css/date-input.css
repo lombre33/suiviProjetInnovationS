@@ -4,7 +4,7 @@
 [data-dp-wrap] > input[data-dp] { width:100%; padding-right:30px; font-variant-numeric:tabular-nums; }
 [data-dp-wrap] > input[data-dp][data-dp-bad] { border-color:var(--danger,#d84343); box-shadow:0 0 0 3px var(--danger-soft,#fbe9e9); }
 [data-dp-open] { position:absolute; top:50%; right:4px; transform:translateY(-50%); display:flex; align-items:center; justify-content:center; width:24px; height:24px; padding:0; border:0; border-radius:6px; background:transparent; color:var(--text-muted,#667085); cursor:pointer; opacity:.7; transition:opacity .12s ease, background .12s ease, color .12s ease; }
-[data-dp-open]:hover, [data-dp-open]:focus-visible { opacity:1; background:var(--accent-soft,#e8f0fe); color:var(--accent-ink,#2f6fed); }
+[data-dp-open]:hover, [data-dp-open]:focus-visible { opacity:1; background:var(--accent-soft,#e8f0fe); color:var(--accent-hover-ink,#2558c4); }
 [data-dp-open]:focus-visible { outline:2px solid var(--accent,#2f6fed); outline-offset:1px; }
 
 /* Le calendrier est posé sur <body>, au-dessus des modales (1000-1010) et des popovers (60). */
@@ -22,7 +22,7 @@
 .dp-day.is-sel { background:var(--accent,#2f6fed); border-color:var(--accent,#2f6fed); color:#fff; font-weight:800; }
 .dp-day:focus-visible, .dp-nav:focus-visible, .dp-link:focus-visible { outline:2px solid var(--accent,#2f6fed); outline-offset:1px; }
 .dp-foot { display:flex; justify-content:space-between; margin-top:6px; padding-top:6px; border-top:1px solid var(--border,#dde2ea); }
-.dp-link { padding:4px 6px; border:0; border-radius:6px; background:transparent; color:var(--accent-ink,#2f6fed); font-size:12px; font-weight:700; cursor:pointer; }
+.dp-link { padding:4px 6px; border:0; border-radius:6px; background:transparent; color:var(--accent-hover-ink,#2558c4); font-size:12px; font-weight:700; cursor:pointer; }
 .dp-link:hover { background:var(--accent-soft,#e8f0fe); }
 @media (prefers-reduced-motion: no-preference) { .dp-pop { animation:dp-in .1s ease-out; } }
 @keyframes dp-in { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }
