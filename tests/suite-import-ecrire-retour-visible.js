@@ -272,6 +272,7 @@
       assertEqual(shownRows(), 1);
       assertIncludes(tallyText(), '2 projets'); assertIncludes(tallyText(), '1 affiché', 'le pied dit combien sont affichés');
       assertIncludes(document.querySelector('[data-ih-tally-shown]').title, 'recherche');
+      assertIncludes(tallyText(), '1 hors filtres', 'les projets que le filtre masque sont comptés dans « à écrire » et dits « hors filtres » (règle du 08/12)');
       const again = byId('ih-search'); again.value = ''; fire(again, 'input');   // la page se redessine : le champ d'avant n'existe plus
       assertFalse(/affich/.test(tallyText()), 'sans recherche, plus de note');
     });
