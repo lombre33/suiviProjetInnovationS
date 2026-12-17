@@ -1076,7 +1076,7 @@
   // Intitulé court de la puce (une seule ligne) ; le titre complet est dans l'infobulle et en tête du volet.
   const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux', rangs: 'Rangs OPE' };
   function toneOf(id) {
-    if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider' && !card.excluded) ? 'is-warn' : 'is-ok';
+    if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider') ? 'is-warn' : 'is-ok';   // à relire OU mis de côté (incomplet, doublé) : un envoi que le widget n'a pas pris ne passe jamais inaperçu
     if (id === 'checks') return state.issues.length ? 'is-warn' : 'is-ok';
     if (id === 'totals') return state.totals && state.totals.available ? (state.totals.gaps ? 'is-bad' : 'is-ok') : 'is-off';
     if (id === 'montants') return 'is-info';
@@ -2222,6 +2222,7 @@
     state.cards = cards;
     if (!cards.length) return '';
     const review = cards.filter(card => card.status === 'A valider' && !card.excluded).length;
+    const aside = cards.filter(card => card.status === 'A valider' && card.excluded).length;   // incomplet ou doublé : le widget l'a mis de côté, « Refuser » le règle
     const items = cards.map(card => {
       const [cls, label] = LOT_TAG[card.status] || ['is-skip', card.status];
       const photo = card.photo ? [card.photo.added && plural(card.photo.added, 'projet ajouté', 'projets ajoutés'), card.photo.changed && plural(card.photo.changed, 'projet modifié', 'projets modifiés'), card.photo.gone && plural(card.photo.gone, 'ligne disparue', 'lignes disparues')].filter(Boolean).join(', ') : '';
@@ -2232,7 +2233,7 @@
         <div class="ih-muted">${source} · ${plural(card.count, 'ligne', 'lignes')}${diffText(card) ? ' · ' + diffText(card) : ''}${photo ? ' · ' + photo : ''}</div>
         ${card.excluded ? `<div class="ih-warn-inline">${esc(card.excluded)}</div>` : ''}${card.note && !card.excluded ? `<div class="ih-muted">${esc(card.note)}</div>` : ''}</li>`;
     }).join('');
-    return boxHtml('envois', 'Envois reçus', review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
+    return boxHtml('envois', 'Envois reçus', aside ? `<span class="ih-warn-inline">${plural(aside, 'envoi mis de côté', 'envois mis de côté')}</span>` : review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
       `<ul class="ih-lots">${items}</ul>${K.queueSummary(state.rows, state.lots).lots ? '<p><button type="button" class="btn btn-secondary" data-ih-clear-from-drawer>Vider la file d\'attente</button></p>' : ''}<p class="ih-muted">Un envoi n'écrit rien dans Grist tant que tu ne l'as pas validé : relis le tableau et les montants ci-dessous, puis « Écrire ». Un envoi refusé ne compte plus.</p>`, review > 0);
   }
 
