@@ -314,7 +314,7 @@
   const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
   function groupRowHtml(group, open) {
     return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><b>${esc(group.name)}</b>`
-      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : `${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : (group.totals.absentN > 0 ? `${group.totals.absentN} pas dans l'envoi` : 'rien à vérifier')}`}</small></div></div></td>${totalCells(group.totals)}</tr>`;
+      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : [plural(group.units.length, 'OPE', 'OPE'), group.flagged ? `${group.flagged} à vérifier` : (group.totals.absentN > 0 ? '' : 'rien à vérifier')].filter(Boolean).join(' · ')}</small></div></div></td>${totalCells(group.totals)}</tr>`;
   }
   // « 120 OPE · 3 financements sans N° OPE » : une OPE a un N° OPE, un financement sans N° OPE n'est jamais compté comme une OPE.
   const countText = units => { const bare = units.filter(unit => unit.bare).length; return [plural(units.length - bare, 'OPE', 'OPE'), bare ? `${plural(bare, 'financement', 'financements')} sans N° OPE` : ''].filter(Boolean).join(' · '); };
