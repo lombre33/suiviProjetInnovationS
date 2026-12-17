@@ -2074,7 +2074,7 @@
     // le pied le dit avec le même mot, au lieu de laisser deux nombres sans explication.
     const filteredBy = displayFilterParts();
     const inTable = t.rows.filter(row => rowMatchesFilter(row, 'all', null)).length, expectedInTable = t.projects - t.okSame;
-    const hiddenNote = filteredBy.length && inTable < expectedInTable ? ` <span class="ih-muted" title="${esc(`${plural(expectedInTable - inTable, 'projet masqué', 'projets masqués')} par : ${filteredBy.join(', ')}`)}" data-ih-tally-shown>· ${inTable} affiché${inTable > 1 ? 's' : ''}</span>` : '';
+    const hiddenNote = filteredBy.length && inTable < expectedInTable ? ` <span class="ih-muted" title="${esc(`${plural(expectedInTable - inTable, 'projet masqué', 'projets masqués')} par : ${filteredBy.join(', ')}`)}" data-ih-tally-shown>· ${inTable} affiché${inTable > 1 ? 's' : ''}, ${expectedInTable - inTable} hors filtres</span>` : '';   // « hors filtres » : le chiffre de « à écrire » les compte (règle d'Antoine du 08/12 ; contre-essai M8 du 17/12)
     return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b>${hiddenNote} : ${parts.join(' · ')}</span>`;
   }
 
