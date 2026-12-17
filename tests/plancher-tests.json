@@ -51,6 +51,7 @@
     "suite-financeur-reel.js": 8,
     "suite-financeur-sous-header.js": 5,
     "suite-help-tooltip.js": 14,
+    "suite-import-annees-programme.js": 6,
     "suite-import-appliquer-aux-autres.js": 6,
     "suite-import-bailleur-resolution.js": 21,
     "suite-import-bailleur.js": 29,
