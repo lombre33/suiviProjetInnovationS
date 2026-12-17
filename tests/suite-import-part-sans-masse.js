@@ -218,7 +218,6 @@
       line('Projet Alpha', 'OPE-2024-0001', 100000, { 2024: 60000, 2025: 40000 }), line('Projet Beta', 'OPE-2024-0001', 50000, { 2024: 50000 }), line('Projet Gamma', 'OPE-2022-0452', 1175300)
     ]);
     async function setup() {
-      window.__SUIVI_NO_BUDGET_SHARE__ = false; // les autres suites l'éteignent (voir tests/loader.js)
       window.CoreOpes.shareRule.validated = true; // la règle n'est pas validée par Antoine : en production l'import n'écrit rien (test « tant que la règle n'est pas validée »), ces scénarios la lèvent
       try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ }
       window.__mockSetTable('Import_Financements', columnar(JOURNAL()));
@@ -228,7 +227,7 @@
       P().resetState();
       await P().open();
     }
-    const clean = () => { window.__SUIVI_NO_BUDGET_SHARE__ = true; window.CoreOpes.shareRule.validated = false; try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
+    const clean = () => { window.CoreOpes.shareRule.validated = false; try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(COLS_KEY); } catch (err) { /* pas de stockage */ } P().resetState(); };
     const withClean = body => async function () { try { await body(); } finally { clean(); } };
     const ack = () => { const box = byId('ih-ack'); box.checked = true; box.dispatchEvent(new Event('change', { bubbles: true })); };
     const projectRow = async id => (await window.CoreGrist.getTable('Projets')).find(item => item.id === id);

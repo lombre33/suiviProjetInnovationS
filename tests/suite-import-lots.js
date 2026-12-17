@@ -630,8 +630,8 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Écrit');
       assertIncludes(document.querySelector('.ih-banner').textContent, 'colonnes de montants créées dans Lignes_OPE');
       const added = window.__TEST_CALLS__.filter(call => call.type === 'AddColumn' && call.table === 'Lignes_OPE').map(call => call.colId);
-      assertDeepEqual(added, ['Montant_attribue'].concat(window.CoreYears.list().map(year => 'Attribue_' + year), ['Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso']),
-        'seules les colonnes manquantes sont créées (pas totalCPConsomme, déjà là) : ' + added.join(', '));
+      assertDeepEqual(added, ['Montant_attribue'].concat(window.CoreYears.list().map(year => 'Attribue_' + year), ['Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso', 'Libelle_Operation_IGEO', 'Ligne_Budgetaire_IGEO']),
+        'seules les colonnes manquantes sont créées (pas totalCPConsomme, déjà là ; le libellé et la ligne budgétaire de l\'OPE s\'y ajoutent depuis le 15/12/2026) : ' + added.join(', '));
       const firstWrite = window.__TEST_CALLS__.findIndex(call => ['AddRecord', 'UpdateRecord'].includes(call.type) && call.table === 'Lignes_OPE');
       assertTrue(window.__TEST_CALLS__.findIndex(call => call.colId === 'Consomme_AE') < firstWrite, 'les colonnes existent avant la première écriture');
       const lignes = await grist('Lignes_OPE');
