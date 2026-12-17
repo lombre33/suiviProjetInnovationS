@@ -108,7 +108,7 @@
       const restore = prepare();
       try {
         window.__mockSetTable(PREFS, { id: [1], Email_utilisateur: [''] });
-        localStorage.removeItem('suiviProjetInnovationS:prefsRowId');
+        window.CoreUtils.storageRemove('suiviProjetInnovationS:prefsRowId'); // la clé du document (audit M2)
         const rows = await window.CoreGrist.getTable(PREFS);
         const before = window.__TEST_CALLS__.length;
         const answers = await Promise.all(Array.from({ length: 10 }, () => window.CoreUtils.ensurePrefsRow(rows, PREFS)));
