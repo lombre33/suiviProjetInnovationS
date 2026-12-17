@@ -844,6 +844,7 @@
     it('un projet ancien sans ces colonnes s\'ouvre et s\'enregistre sans erreur, sans écrire une colonne que Grist ne connaît pas', async function () {
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await save();
       assertEqual(modalEl().querySelector('#cp-project-error').textContent, '');
       assertEqual(projectReversementKeys(calls('UpdateRecord').find(call => call.table === 'Projets').fields).length, 0);
@@ -922,7 +923,7 @@
       setTranche(1, 0, { amount: 9753, date: '2027-03-15' });
       await withModalCss(async () => {
         showTab('budget');
-        assertTrue(Math.abs(modalEl().querySelector('.cp-box').getBoundingClientRect().width - 820) < 2, 'la boîte de la modale fait 820 px');
+        assertTrue(Math.abs(modalEl().querySelector('.cp-box').getBoundingClientRect().width - 900) < 2, 'la boîte de la modale fait 900 px (la fiche projet est plus large que les autres fenêtres depuis l\'audit F6 : le tableau du budget à six années y tient)');
         [1, 2].forEach(rank => {
           noOverflow(slot(rank), `bloc de l'OPE ${rank}`);
           [strip(rank), trBlock(rank)].forEach(part => noOverflow(part, `partie du bloc de l'OPE ${rank}`));

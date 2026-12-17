@@ -165,8 +165,10 @@
       try {
         window.ProjectModal.open(projectRecord(11));
         setFin(SANS(2026), 9);
+        setValue(modalEl().querySelector('#cp-comment'), 'Un autre champ change : c\'est lui seul qui part'); // en modification, seule une colonne changée est écrite (audit E1)
         await modalEl().querySelector('[data-cp-save]').onclick();
-        assertFalse(Object.keys(calls('UpdateRecord')[0].fields).includes(SANS(2026)));
+        assertEqual(calls('UpdateRecord').length, 1, 'la fiche est enregistrée');
+        assertFalse(Object.keys(calls('UpdateRecord')[0].fields).includes(SANS(2026)), 'la colonne calculée n\'est jamais écrite');
       } finally { window.CoreGrist.isFormulaColumn = real; }
     });
 

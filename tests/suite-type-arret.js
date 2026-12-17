@@ -268,14 +268,16 @@
       const conventix = tables.Projets.find(p => p.Acronyme === 'CONVENTIX');
       window.ProjectModal.open(Object.assign({}, conventix, { Type_projet: 'Arret', [PARENT]: 0, Description_rapide_projet: 'x' }));
       assertTrue(parentShown(), 'un Arrêt déjà enregistré montre son champ');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await save();
       assertEqual(errorText(), '', 'jamais de rouge en modification : ' + errorText());
       assertIncludes(warningText(), 'Projet parent');
       assertEqual(writes().length, 1, 'l\'enregistrement part');
-      assertEqual(writes()[0].fields.Type_projet, 'Arret');
+      assertFalse('Type_projet' in writes()[0].fields, 'le Type, inchangé, n\'est pas réécrit');
       window.__TEST_CALLS__.length = 0;
       window.ProjectModal.open(Object.assign({}, conventix, { Type_projet: 'Projet', [PARENT]: 1, Description_rapide_projet: 'x' }));
       assertFalse(parentShown(), 'un projet ordinaire ne montre pas le champ');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction');
       await save();
       assertTrue(writes().length === 1 && !(PARENT in writes()[0].fields), 'la colonne n\'est pas dans l\'écriture : ' + JSON.stringify(writes()[0] && writes()[0].fields[PARENT]));
     });
