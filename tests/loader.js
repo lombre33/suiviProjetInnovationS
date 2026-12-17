@@ -60,6 +60,7 @@ async function main() {
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
+  await loadScript('../js/core/window-guard.js');
   await loadScript('../js/core/copy-value.js');
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
@@ -317,6 +318,8 @@ async function main() {
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-echap-ferme.js');
+  await loadScript('suite-fenetre-base-commune.js');
+  await loadScript('suite-fiche-budget-mise-en-page.js');
   await loadScript('suite-nom-projet.js');
   await loadScript('suite-da-vert-valide.js');
   await loadScript('suite-zero-impasse.js');
