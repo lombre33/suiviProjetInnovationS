@@ -243,7 +243,7 @@
     const noAtt = att > 0 ? `UB Invest ne détaille pas l'attribué par année pour cette OPE : il n'est que dans ${where}.` : 'Aucun montant attribué sur cette OPE.';
     const rows = years.map(year => {
       const inside = ATTRIBUE_YEARS.includes(year);
-      const attCell = breakdown ? (inside ? cell(attByYear.get(year), '') : cell(null, 'UB Invest ne donne l\'attribué par année que de 2022 à 2026.')) : cell(null, noAtt);
+      const attCell = breakdown ? (inside ? cell(attByYear.get(year), '') : cell(null, `UB Invest ne donne l'attribué par année que de ${global.CoreYears.FIRST} à ${global.CoreYears.LAST}.`)) : cell(null, noAtt);
       const spent = detail.get(year);
       const noDetail = source === 'empty' ? 'L\'import BO n\'est pas encore écrit dans Grist'
         : source === 'other' ? 'L\'import BO ne contient aucune dépense pour cette OPE'

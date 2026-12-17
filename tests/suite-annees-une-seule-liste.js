@@ -92,15 +92,13 @@
     });
   });
 
-  // Le balayage : aucun fichier du widget ne réécrit une liste d'années. Les exceptions sont de DEUX sortes, dites une par une : le schéma de Projets (colonnes d'OPE 2 à 4, formules d'origine), et les fichiers du fil
-  // Imports, migrés par lui (il retire alors sa ligne d'ici).
+  // Le balayage : aucun fichier du widget ne réécrit une liste d'années. Les seules exceptions sont dites une par une : le SCHÉMA de Projets (colonnes d'OPE 2 à 4, formules d'origine), pas des années lues.
+  // (Les fichiers d'import, migrés par le fil Imports le 17/12/2026, n'y sont plus.)
   const EXCEPTIONS = {
     'js/core/program-years.js': 'la source unique',
     'js/core/ope-totals.js': 'schéma de Projets : formules d\'origine Total_2026/27/28',
     'js/core/project-opes.js': 'schéma de Projets : colonnes des OPE 2 à 4 (2026 à 2029)',
-    'js/pages/redaction-variables.js': 'schéma de Projets : mêmes colonnes d\'OPE 2 à 4, pour les variables de rédaction',
-    'js/pages/import-historique-logic.js': 'fil Imports : à migrer (CoreYears.columns(\'Attribue_\'))',
-    'js/pages/import-lots-logic.js': 'fil Imports : à migrer (comparaison d\'un envoi à l\'autre)'
+    'js/pages/redaction-variables.js': 'schéma de Projets : mêmes colonnes d\'OPE 2 à 4, pour les variables de rédaction'
   };
   const codeOf = text => text.split('\n').map(row => row.trim()).filter(row => row && !row.startsWith('//') && !row.startsWith('*') && !row.startsWith('/*')).map(row => row.replace(/\s\/\/.*$/, '')).join('\n');
   const YEAR = '20(?:2[2-9]|30)';

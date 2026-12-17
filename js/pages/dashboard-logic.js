@@ -769,7 +769,7 @@
     // Ce que Grist compte d'une ligne OPE dans les années cochées : ses « Attribué AAAA », plus le reste de son total (« Sans année ») quand cette puce est cochée (comme `resolveOpeAmounts`).
     const lineRest = line => Math.max(0, line.attAE - YEARS.reduce((sum, year) => sum + (line.attYears[year] || 0), 0));
     const lineScoped = line => datedSel.reduce((sum, year) => sum + (line.attYears[year] || 0), 0) + (noYearSel ? lineRest(line) : 0);
-    // Ce que l'export d'UB Invest dit d'un financeur sur une OPE, dans les mêmes années (il ne date que 2022 à 2026 ; le reste de son total est « Sans année »).
+    // Ce que l'export d'UB Invest dit d'un financeur sur une OPE, dans les mêmes années (il date les années du programme, 2022 à 2030, CoreYears ; le reste de son total est « Sans année »).
     // Le reste non daté ne descend sous 0 que pour un montant NÉGATIF d'UB Invest (réglage « Inclus » des négatifs : il doit compter comme sur le site) ; un reste négatif parce que les années dépassent le total d'une ligne
     // positive est une incohérence d'UB Invest, dite par la cause « années au-dessus du total », jamais retranchée ici.
     const ubScoped = item => {

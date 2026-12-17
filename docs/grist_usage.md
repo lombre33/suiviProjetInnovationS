@@ -2326,9 +2326,10 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
   `DashboardLogic.futureYears()` / `defaultYearsList()` sont lues à chaque calcul, le 01/01/2027 la puce 2027 est cochée seule (plus de `FUTURE_YEARS` figé).
 - **Contrôle de gestion, « Déclaré par année »** : une colonne par année du programme jusqu'à l'année en cours, plus toute année à venir qui porte un montant (fiche projet ou UB Invest) ; le tableau prend toute la largeur du détail
   (il défilait de côté dès 6 années). Même règle pour chaque année : une cellule « Fiche projet » orange quand elle diffère de la cellule « UB Invest ». La bulle « Comparer à UB Invest » a une ligne par année du programme.
-- **Exceptions dites une par une** (schéma de Projets, pas une liste d'années lues) : `ope-totals.js` (formules d'origine 2026-2028), `project-opes.js` et `redaction-variables.js` (colonnes des OPE 2 à 4, 2026-2029). **Fichiers du fil Imports**
-  (`import-historique-logic.js`, `import-lots-logic.js`) : migrés par ce fil sur `CoreYears.columns('Attribue_')`, qui retire alors sa ligne de l'exception du garde-fou. **Ordre à respecter pour le script** : le widget crée les colonnes
-  `Attribue_2027…2030` d'`Import_Financements` et les champs du formulaire à l'ouverture de la page Import UB Invest ; le script ne les envoie qu'après.
+- **Exceptions dites une par une** (schéma de Projets, pas une liste d'années lues) : seulement `program-years.js` (la source), `ope-totals.js` (formules d'origine 2026-2028), `project-opes.js` et `redaction-variables.js` (colonnes des OPE 2 à 4, 2026-2029).
+  **Fichiers de l'import** (`import-historique-logic.js`, `import-lots-logic.js`) : migrés par le fil Imports sur `CoreYears.columns('Attribue_')` (2022-2026 exigées, 2027-2030 facultatives : un ancien envoi ne les porte pas), ils n'ont plus d'exception.
+  **Ordre à respecter pour le script** : le widget crée les colonnes `Attribue_2027…2030` d'`Import_Financements` et les champs du formulaire à l'ouverture de la page Import UB Invest ; le script ne les envoie qu'après.
+  Hors du périmètre de ce constat : la carte du Kanban lit le budget 2026 (`grist-api.js`, `CoreOpes.yearAmount(project, 2026)`) ; c'est le choix de l'année affichée sur la carte, une règle métier à confirmer avec Antoine.
 - Tests : `tests/suite-annees-une-seule-liste.js` (source, passage au 01/01/2027 à Paris, une année de 2027 lue au Dashboard et au Contrôle, **balayage : un fichier qui réécrit une liste d'années fait échouer la suite**),
   `tests/suite-controle-gestion.js` (colonnes de « Déclaré par année »).
 
