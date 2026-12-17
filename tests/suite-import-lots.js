@@ -111,6 +111,110 @@
   });
 
   // ===========================================================================================================
+  describe('Envois du script — un envoi doublé ou en trop est mis de côté (E4, 17/12/2026)', function () {
+    // Choix d'Antoine (17/12) : un envoi compte tout de suite s'il est complet ET sans doublon ; sinon le widget le met de côté seul, « Refuser » le règle.
+    const twice = rows => rows.concat(rows.map(r => Object.assign({}, r, { id: nextId++ })));   // le POST du script rejoué : mêmes lignes, nouveaux id
+
+    it('un envoi reçu deux fois est doublé : lignes en trop (plus que d\'annoncées) ET lignes identiques', function () {
+      const group = K().lotGroups(twice(sent(T2, ['A', 'B', 'C']))).get(T2);
+      assertEqual(group.count, 6); assertEqual(group.expected, 3);
+      assertEqual(group.excess, 3); assertEqual(group.duplicates, 3);
+      assertTrue(group.doubled); assertFalse(group.incomplete);
+    });
+
+    it('un envoi complet et sans doublon n\'est PAS doublé, même avec deux financements voisins qui diffèrent d\'une colonne', function () {
+      const rows = sent(T2, ['A', 'A', 'B']);
+      rows[1].Montant_attribue = 2500;   // même OPE, même projet : autre montant = autre financement, pas un doublon
+      const group = K().lotGroups(rows).get(T2);
+      assertFalse(group.doubled); assertEqual(group.duplicates, 0); assertEqual(group.excess, 0);
+    });
+
+    it('plus de lignes que d\'annoncées suffit (sans doublon exact) ; des lignes identiques suffisent (même nombre que d\'annoncées)', function () {
+      const tooMany = sent(T2, ['A', 'B']); tooMany.push(row(T2, 'C', { Lignes_du_lot: 2 }));
+      const g1 = K().lotGroups(tooMany).get(T2);
+      assertTrue(g1.doubled); assertEqual(g1.excess, 1); assertEqual(g1.duplicates, 0);
+      const same = sent(T2, ['A', 'B', 'C']); same[2] = Object.assign({}, same[0], { id: same[2].id });   // la ligne A reçue deux fois, C jamais reçue
+      const g2 = K().lotGroups(same).get(T2);
+      assertTrue(g2.doubled); assertEqual(g2.duplicates, 1); assertEqual(g2.excess, 0);
+    });
+
+    it('sans nombre annoncé (anciens chargements) seuls les doublons exacts comptent : jamais de « trop de lignes » inventé', function () {
+      const rows = ['A', 'B', 'C'].map(ope => row(T2, ope, { Lignes_du_lot: null }));
+      assertFalse(K().lotGroups(rows).get(T2).doubled);
+    });
+
+    it('le retrait d\'une ligne de la file (colonne du widget) ne crée ni ne cache un doublon', function () {
+      const rows = sent(T2, ['A', 'B']);
+      rows[0].Retire_de_la_file = '2026-12-17T08:00:00Z';
+      assertFalse(K().lotGroups(rows).get(T2).doubled);
+      const dup = twice(sent(T2, ['A'])); dup[1].Retire_de_la_file = '2026-12-17T08:00:00Z';
+      assertTrue(K().lotGroups(dup).get(T2).doubled, 'la copie retirée reste la même ligne reçue deux fois');
+    });
+
+    it('un envoi doublé à valider ne compte pas : le dernier envoi qui compte reste l\'envoi d\'avant, UB Invest n\'est pas lu deux fois', function () {
+      const before = sent(T1, ['A', 'B'], { Montant_attribue: 1000 }), doubled = twice(sent(T2, ['A', 'B'], { Montant_attribue: 5000 }));
+      const lots = [lotRow(1, T1, 'Valide'), lotRow(2, T2, 'A valider')];
+      assertEqual(K().currentLot(before.concat(doubled), lots), T1);
+      assertTrue(K().activeRows(before.concat(doubled), lots).every(r => r.Lot === T1 && r.Montant_attribue === 1000));
+      assertEqual(K().liveRows(doubled, lots).length, 0);
+    });
+
+    it('un envoi complet et sans doublon compte tout de suite, sans validation (choix d\'Antoine)', function () {
+      const rows = sent(T1, ['A', 'B']).concat(sent(T2, ['A', 'B', 'C']));
+      assertEqual(K().currentLot(rows, [lotRow(1, T1, 'Valide'), lotRow(2, T2, 'A valider')]), T2);
+      assertEqual(K().currentLot(rows, [lotRow(1, T1, 'Valide')]), T2, 'même sans ligne Import_Lots');
+    });
+
+    it('un envoi doublé déjà validé reste compté (déjà écrit dans Grist) ; refusé ou annulé, il ne compte pas non plus', function () {
+      const doubled = twice(sent(T2, ['A', 'B']));
+      assertEqual(K().activeRows(doubled, [lotRow(1, T2, 'Valide')]).length, 4);
+      assertEqual(K().activeRows(doubled, [lotRow(1, T2, 'Refuse')]).length, 0);
+      assertEqual(K().activeRows(doubled, [lotRow(1, T2, 'Annule')]).length, 0);
+    });
+
+    it('la liste des envois dit pourquoi : « doublé : 6 lignes pour 3 annoncées, dont 3 en double » (chaque fait dit une fois), sans comparaison', function () {
+      const cards = K().lotCards(twice(sent(T2, ['A', 'B', 'C'])), [lotRow(1, T2, 'A valider')]);
+      assertIncludes(cards[0].excluded, 'doublé : 6 lignes pour 3 annoncées, dont 3 en double');
+      assertIncludes(cards[0].excluded, 'relance l\'envoi en entier');
+      assertEqual(cards[0].diff, undefined);
+      const one = sent(T2, ['A', 'B']); one[1] = Object.assign({}, one[0], { id: one[1].id });
+      assertIncludes(K().lotCards(one, [lotRow(1, T2, 'A valider')])[0].excluded, '1 ligne reçue deux fois');
+      const tooMany = sent(T2, ['A', 'B']); tooMany.push(row(T2, 'C', { Lignes_du_lot: 2 }));
+      assertIncludes(K().lotCards(tooMany, [lotRow(1, T2, 'A valider')])[0].excluded, 'doublé : 3 lignes pour 2 annoncées, relance');
+    });
+
+    it('la ligne Import_Lots d\'un envoi doublé porte la note « Envoi doublé », retirée quand l\'envoi est refait ; une autre note reste', function () {
+      const doubled = twice(sent(T2, ['A', 'B']));
+      const first = K().planDiscovery(doubled, [], Date.now());
+      assertIncludes(first.actions[0][3].Note, 'Envoi doublé : 4 lignes pour 2 annoncées, dont 2 en double');
+      const fixed = K().planDiscovery(sent(T2, ['A', 'B']), [lotRow(4, T2, 'A valider', { Lignes: 4, Note: first.actions[0][3].Note })], Date.now());
+      assertDeepEqual(fixed.actions, [['UpdateRecord', 'Import_Lots', 4, { Lignes: 2, Note: '' }]]);
+      const other = K().planDiscovery(sent(T2, ['A', 'B']), [lotRow(5, T2, 'A valider', { Lignes: 2, Note: 'Chargement antérieur aux lots' })], Date.now());
+      assertEqual(other.actions.length, 0, 'une note qui n\'est pas celle du widget n\'est pas effacée');
+    });
+
+    it('règle générale : sur toutes les tailles et toutes les places de doublon, « doublé » veut dire plus de lignes que d\'annoncées OU une ligne identique, et jamais un envoi doublé non validé ne compte', function () {
+      for (let expected = 1; expected <= 5; expected++) {
+        for (let extra = 0; extra <= 3; extra++) {
+          for (let copies = 0; copies <= 2; copies++) {
+            const lot = '2026-12-1' + (expected + extra + copies) + 'T10:00:0' + copies + 'Z';
+            const opes = Array.from({ length: expected }, (_, i) => 'OPE-' + i);
+            let rows = sent(lot, opes);
+            for (let c = 0; c < copies; c++) rows.push(Object.assign({}, rows[c % rows.length], { id: nextId++ }));
+            for (let e = 0; e < extra; e++) rows.push(row(lot, 'EXTRA-' + e, { Lignes_du_lot: expected }));
+            const group = K().lotGroups(rows).get(lot);
+            const shouldBeDoubled = rows.length > expected || copies > 0;
+            assertEqual(group.doubled, shouldBeDoubled, `annoncées ${expected}, en trop ${extra}, copies ${copies}`);
+            const counted = K().liveRows(rows, [lotRow(1, lot, 'A valider')]);
+            assertEqual(counted.length > 0, !shouldBeDoubled, 'un envoi doublé à valider ne compte jamais, un envoi sain compte toujours');
+            assertEqual(K().liveRows(rows, [lotRow(1, lot, 'Valide')]).length, rows.length, 'validé : toujours compté');
+          }
+        }
+      }
+    });
+  });
+
+  // ===========================================================================================================
   describe('Envois du script — comparer à l\'envoi validé', function () {
     it('nouvelles, modifiées (avant / après), disparues, inchangées', function () {
       const before = sent(T1, ['A', 'B', 'C', 'D']);
@@ -447,6 +551,26 @@
       await setup(complete);
       assertEqual(P().state.entries.length, 1);
       assertIncludes(writeBox().textContent, 'incomplet');
+    });
+
+    it('un envoi doublé est mis de côté seul avec son motif et « Refuser » ; un envoi complet et sans doublon compte tout de suite', async function () {
+      const first = sendRows(T1);
+      const doubled = sendRows(T2, { Montant_attribue: 9000 }); doubled.forEach(r => { r.Lignes_du_lot = 2; });
+      const copies = doubled.map(r => Object.assign({}, r, { id: nextId++ }));   // le même envoi reçu une seconde fois
+      await setup(first.concat(doubled, copies), { lots: [lotRow(1, T1, 'Valide', { Lignes: 2 })] });
+      assertIncludes(writeBox().textContent, 'doublé : 4 lignes pour 2 annoncées');
+      assertIncludes(writeBox().textContent, 'dont 2 en double');
+      assertTrue(Array.from(writeBox().querySelectorAll('li')).some(li => /doublé/.test(li.textContent) && li.querySelector('[data-ih-refuse]')), 'le bouton « Refuser » est sur la ligne de l\'envoi doublé');
+      assertTrue(P().state.rows.length >= 6, 'les lignes restent lisibles dans le journal (jamais réécrites)');
+      const lots = await grist('Import_Lots');
+      assertEqual(lots.find(l => l.Lot === T2).Statut, 'A valider');
+      assertIncludes(lots.find(l => l.Lot === T2).Note, 'Envoi doublé');
+      const seen = P().state.entries.flatMap(entry => entry.opes.map(o => o.ope)).length;
+      assertTrue(seen <= 2, 'rien du doublé n\'est lu : au plus les deux OPE du dernier bon envoi');
+      click(Array.from(writeBox().querySelectorAll('li')).find(li => /doublé/.test(li.textContent)).querySelector('[data-ih-refuse]'));
+      await waitFor(() => document.querySelector('[data-ih-restore]'), 'envoi doublé refusé');
+      assertEqual((await grist('Import_Lots')).find(l => l.Lot === T2).Statut, 'Refuse');
+      assertFalse(window.__TEST_CALLS__.some(call => call.table === 'Import_Financements' && ['UpdateRecord', 'BulkUpdateRecord', 'RemoveRecord', 'BulkRemoveRecord'].includes(call.type)), 'jamais une ligne d\'UB Invest réécrite ou supprimée');
     });
 
     it('l\'envoi d\'essai n\'apparaît pas et ne compte pas', async function () {
