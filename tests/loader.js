@@ -175,6 +175,7 @@ async function main() {
   await loadScript('suite-administratif-derniere-action.js');
   await loadScript('suite-administratif-conventions-structure.js');
   await loadScript('suite-visa-mail.js');
+  await loadScript('suite-liens-surs.js');
   await loadScript('suite-installation.js');
   await loadScript('suite-installation-filtres.js');
   await loadScript('suite-todo.js');

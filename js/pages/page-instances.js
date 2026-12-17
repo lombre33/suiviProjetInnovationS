@@ -2504,7 +2504,12 @@
 
   function openLink(V, type, link) {
     if (type === 'gfs') { const file = V.m.gfsByIdent[link]; if (file) openGfs(file); }
-    else if (link) global.open(link, '_blank', 'noopener');
+    else if (link) {
+      // Seul un lien http(s) s'ouvre (même règle que la page Administratif : CoreUtils.safeLink) ; une valeur écrite directement dans Grist (« javascript: », « file: »…) reste un texte.
+      const href = global.CoreUtils.safeLink(link);
+      if (href) global.open(href, '_blank', 'noopener');
+      else toast('Lien non ouvert : seules les adresses http(s) s\'ouvrent. Retire-le ou corrige-le dans « Dossier du point ».', true);
+    }
   }
   const setLinkOps = (V, id, type, link) => [upd('Instance_Points', id, { Lien_type: type ? C.lien[type] : '', Lien: link })];
   const linkOf = (V, id) => { const p = pointOf(V, id); return { type: p.lienType, link: p.lien }; };
@@ -2835,7 +2840,12 @@
       write([upd('Suivi_Instance', V.s.id, { Commentaire_cellule_op: el.value })], { defer: true });
     },
     'pt-duree': (el, V) => write([upd('Instance_Points', el.dataset.id, { Duree_min: Math.max(0, Math.round(Number(el.value) || 0)) })], { defer: true }),
-    'pt-url': (el, V) => write(setLinkOps(V, el.dataset.id, el.value.trim() ? 'externe' : '', el.value.trim()), { defer: true }),
+    'pt-url': (el, V) => {
+      // Même règle que la page Administratif : adresse http(s) seulement (« monserveur/doc » reçoit https://) ; une saisie refusée n'est pas écrite et reste dans le champ pour être corrigée.
+      const parsed = global.CoreUtils.normalizeLink(el.value);
+      if (parsed.error) { toast(parsed.error + ' : corrige l\'adresse du dossier.', true); return; }
+      write(setLinkOps(V, el.dataset.id, parsed.value ? 'externe' : '', parsed.value), { defer: true });
+    },
     'g-comm': (el, V) => write([upd('Instance_Invites', el.dataset.id, { Commentaire: el.value })], { defer: true }),
     // Champs date jj/mm/aaaa (DateInput) : iso() vaut null pour une saisie incomplète ou fausse (champ signalé), alors rien n'est écrit.
     'inv-date': (el, V) => { const iso = DateInput.iso(el); if (iso !== null) write(setInvitationDate(V, iso), { defer: true }); },

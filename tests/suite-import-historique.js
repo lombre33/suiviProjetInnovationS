@@ -2090,7 +2090,7 @@
   });
   // ===========================================================================================================
   describe('Import historique — brouillon de tri : les choix sont enregistrés tant que « Écrire » n\'a pas été cliqué (24/11/2026)', function () {
-    const LS = 'suiviProjetInnovationS:importBrouillon';
+    const LS = () => window.CoreUtils.scopedKey('suiviProjetInnovationS:importBrouillon'); // la clé porte l'identifiant du document (audit M2)
     it('rétroactif (01/12/2026, Antoine : « la première colonne en erreur n\'a pas été corrigée rétroactivement ») : un brouillon enregistré avec une case corrigée mais sans accord sur la piste confirme la piste à la réouverture', async function () {
       await setup();
       // Brouillon d'avant la règle « corriger une case = accord » : la correction est là, aucune décision.

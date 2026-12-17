@@ -253,5 +253,20 @@
     return `<div class="absent-table"><p class="absent-table-text"><strong>Table ${escapeHtml(name)} absente.</strong> Cet onglet n'a plus de données.</p>` +
       `<button type="button" class="absent-table-btn" ${action.attr}>${escapeHtml(action.label)}</button></div>`;
   }
-  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  // Un lien saisi à la main ou écrit directement dans Grist (lien d'une convention, dossier d'un point d'ODJ…) : seuls http(s) sont ouvrables. Une valeur comme « javascript:… »,
+  // « data:… » ou « file:… » ne devient jamais un href ni une adresse ouverte (audit du 15/12/2026, M13 : deux pages n'appliquaient pas la même règle). Une seule fonction pour toutes les pages.
+  // Rend { value: adresse complète } (vide si la valeur est vide) ou { error: raison } ; « monserveur/doc » reçoit https://, « monserveur:8080/doc » est un hôte:port, pas un schéma.
+  function normalizeLink(raw) {
+    const value = raw == null ? '' : String(raw).trim();
+    if (!value) return { value: '' };
+    const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(value) ? value : `https://${value}`;
+    let url;
+    try { url = new URL(withScheme); } catch (err) { return { error: 'Lien invalide' }; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: 'Seuls les liens http(s) sont acceptés' };
+    return { value: url.href };
+  }
+  // L'adresse à ouvrir, ou '' quand elle n'est pas un lien http(s) sûr : à utiliser partout où une valeur de Grist devient un href ou un window.open.
+  const safeLink = raw => normalizeLink(raw).value || '';
+
+  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink };
 })(window);

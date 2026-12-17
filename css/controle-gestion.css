@@ -102,7 +102,7 @@
 /* Acronyme gardé : le nom d'UB Invest associé, en gris sous le nom de Grist (jamais d'orange : ce n'est pas un écart). */
 .cg-proj small.cg-kept { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; line-height:1.3; }
 .cg-none { color:var(--text-faint); }
-.cg-instwhy { margin:0 0 10px; font-size:12.5px; line-height:1.45; color:var(--text-muted); } .cg-instwhy:empty, #cg-instwhy:empty { display:none; } .cg-instwhy b { color:var(--text); } /* pourquoi l'installé n'est pas reçu, par cause et geste (Antoine, 14/12/2026) */
+.cg-instwhy { margin:0 0 10px; font-size:12.5px; line-height:1.45; color:var(--text-muted); } .cg-instwhy:empty, #cg-instwhy:empty { display:none; } .cg-instwhy b { color:var(--text); } .cg-instwhy { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; } .cg-instwhy-t { min-width:0; } .cg-instwhy .cg-act { flex:none; } /* le geste a son bouton, à droite (une action par ligne) */ /* pourquoi l'installé n'est pas reçu, par cause et geste (Antoine, 14/12/2026) */
 .cg-unr { display:block; font-size:10.5px; font-weight:600; line-height:1.2; color:var(--text-muted); white-space:nowrap; } /* « N non lues » sous l'installé d'un total : les OPE dont l'installé n'est pas lu, dites à part, jamais un écart (recette R5, 14/12/2026) */
 .cg-ecart { font-weight:800; }
 .cg-ecart.is-diff { color:var(--warning-ink); } .cg-ecart.is-ok { color:var(--text-muted); font-weight:700; }
