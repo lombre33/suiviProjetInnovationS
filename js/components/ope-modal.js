@@ -34,7 +34,7 @@
     ['AE', 'Montant_attribue', 'Consomme_AE', 'Disponible_AE'],
     ['CP', null, 'totalCPConsomme', 'Disponible_CP']
   ];
-  const UB_YEARS = [2022, 2023, 2024, 2025, 2026];
+  const UB_YEARS = window.CoreYears.attribue();
   const isEmpty = value => value == null || value === '' || (Array.isArray(value) && value.filter(item => item !== 'L').length === 0);
   function formatUb(value, kind) {
     if (isEmpty(value)) return '—';
