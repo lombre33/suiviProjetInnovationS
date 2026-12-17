@@ -23,11 +23,13 @@
   function mapProjects(rows, annuaire) {
     const people = new Map(annuaire.map(person => [person.id, person.nom_et_Prenom ||
       [person.Prenom, person.NOM].filter(Boolean).join(' ')]));
+    // Budget d'un projet = celui de l'année EN COURS (audit C2, 17/12/2026 : « 2026 » écrit en dur, le 01/01/2027 il aurait montré l'année passée) ; CoreYears.current().
+    const year = global.CoreYears ? global.CoreYears.current() : new Date().getFullYear();
     return rows.map(project => {
-      // Plusieurs OPE par projet (24/11/2026) : le budget 2026 additionne les OPE 1 à 4. Lu dans les colonnes de montants plutôt que dans Total_2026 :
+      // Plusieurs OPE par projet (24/11/2026) : le budget de l'année additionne les OPE 1 à 4. Lu dans les colonnes de montants plutôt que dans Total_AAAA :
       // cette formule Grist ne couvre que l'OPE 1 tant que le widget ne l'a pas adaptée (js/core/ope-totals.js), puis couvre déjà les OPE 2 à 4.
-      const all = global.CoreOpes ? global.CoreOpes.yearAmount(project, 2026) : 0;
-      const budget = all || project.Total_2026 || project.Montant_annuel_charge_attribue || 0;
+      const all = global.CoreOpes ? global.CoreOpes.yearAmount(project, year) : 0;
+      const budget = all || project[`Total_${year}`] || project.Montant_annuel_charge_attribue || 0;
       return {
         ...project,
         // Display aliases keep the existing renderer independent from Grist names.
