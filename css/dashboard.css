@@ -92,7 +92,7 @@
 /* PC portable (≤ 1110 px, 11/12/2026) : colonnes chiffrées resserrées pour que la première (nom, « Total », pastilles) garde ≥ 320 px au lieu de 245 : « Total » disparaissait à 1000 px. */
 @media (max-width: 1110px) { .db-list { --db-cols:minmax(0,1fr) 160px 96px 126px 100px 100px; --db-gap:10px; } }
 .db-totalrow { margin:0 0 2px; border:1px solid var(--accent-soft-border); border-radius:var(--radius-md); background:var(--accent-soft); box-shadow:var(--shadow-card); }
-.db-totalrow .db-pn { font-size:13px; }
+.db-totalrow .db-pn { font-size:13px; flex:none; } /* « Total » ne rétrécit jamais (17/12/2026 : à 1 000 px avec des pastilles longues, il passait à 0 px et disparaissait : parcours « portable » rouge) */
 .db-colhead { padding-top:0; padding-bottom:0; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 .db-r, .db-att, .db-cons { text-align:right; font-variant-numeric:tabular-nums; }
 /* Date limite de financement (07/12/2026) : colonne propre entre le statut et la consommation ; dossier replié = la plus lointaine (pointillé), vide = « — ». Une ligne, jamais plus haute. */

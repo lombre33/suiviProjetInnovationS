@@ -420,4 +420,86 @@
       K().unloadPage();
     });
   });
+
+  // ---- Recette du fil expert (17/12) : OPE partagée sans ✓, OPE absente en gris, années sans colonne -----------------------------------------
+  describe('Contrôle de gestion — recette du fil expert : OPE partagée sans ✓, OPE absente du dernier envoi en gris, année sans colonne de fiche', function () {
+    const root = () => K().byId('cg-root');
+    const cellsOf = tr => Array.from(tr.children);
+    const rowOf = id => Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-main')).find(tr => tr.getAttribute('data-cg-row') === id);
+    const detailOf = id => { const main = rowOf(id); if (main.getAttribute('aria-expanded') !== 'true') K().click(main); return K().byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${id}"]`); };
+    const unitOf2 = code => window.ControlGestionPage.state.model.units.find(item => item.codes.includes(code));
+    const open = async tables => {
+      const k = K(); k.unloadPage(); await k.loadPage(tables, { schema: true });
+      await waitFor(() => !!window.ControlGestionPage.state.model && !!k.byId('cg-tbl') && !!k.byId('cg-tbl').querySelector('tr.cg-prog'), 'la page Contrôle est affichée', 6000);
+      const all = root().querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) k.click(all);
+    };
+    const tables = () => {
+      const k = K();
+      const projets = [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 30000 }), k.proj(2, 'BETA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }),
+        k.proj(3, 'GAMMA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 5000 }), k.proj(4, 'GONE', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 80000 })];
+      const lignes = [k.lg(1, 'OPE-2024-0201', { Montant_attribue: 40000 }), k.lg(2, 'OPE-2024-0202', { Montant_attribue: 5000, Attribue_2022: 5000 }), k.lg(3, 'OPE-2024-0203', { Montant_attribue: 80000 })];
+      const rows = [k.exp(1, 'ALPHA', 'OPE-2024-0201', 'InnovationS', { Montant_attribue: 30000 }), k.exp(2, 'BETA', 'OPE-2024-0201', 'InnovationS', { Montant_attribue: 10000 }),
+        k.exp(3, 'GAMMA', 'OPE-2024-0202', 'InnovationS', { Montant_attribue: 5000, Attribue_2022: 5000 })];
+      return { Projets: projets, Programmes: PROGRAMMES, Lignes_OPE: lignes, Import_Financements: rows, Import_Journal: [] };
+    };
+
+    it('une OPE PARTAGÉE n\'a jamais de ✓ (deux projets qui se compensent font le même total) : une pastille grise « par projet » et une ligne grise renvoient à la vue Structure ; une OPE d\'un seul projet garde son ✓', async function () {
+      await open(tables());
+      const shared = unitOf2('OPE-2024-0201'), single = unitOf2('OPE-2024-0202');
+      assertEqual(shared.projects.length, 2); assertEqual(shared.attP, shared.attO, 'même total des deux côtés');
+      const sharedLink = cellsOf(rowOf(shared.id))[2], singleLink = cellsOf(rowOf(single.id))[2];
+      assertFalse(!!sharedLink.querySelector('.is-ok'), 'aucun ✓ entre fiche et UB Invest sur une OPE partagée : ' + sharedLink.innerHTML);
+      assertEqual(K().norm(sharedLink.textContent), 'par projet');
+      assertTrue(/Structure/.test(sharedLink.querySelector('[title]').title), 'la bulle renvoie à la vue Structure');
+      assertTrue(!!singleLink.querySelector('.is-ok'), 'une OPE d\'un seul projet garde son ✓ : un total identique est complet');
+      const detail = K().norm(detailOf(shared.id).textContent);
+      assertIncludes(detail, 'OPE partagée'); assertIncludes(detail, 'vue Structure');
+      assertFalse(/Aucun écart sur cette OPE/.test(detail), 'pas de coche verte « Aucun écart » dans le détail non plus');
+      assertEqual(shared.cases.length, 0, 'ce n\'est pas une anomalie de plus : une information grise');
+      K().unloadPage();
+    });
+
+    it('une OPE de Grist ABSENTE du dernier envoi (R2) : le déclaré dit « pas dans l\'envoi » (jamais un 0 d\'UB Invest), UNE ligne grise sans orange ni « Budget ≠ UB Invest », et le total dit combien d\'OPE et combien de fiches', async function () {
+      await open(tables());
+      const gone = unitOf2('OPE-2024-0203');
+      assertTrue(gone.absent); assertEqual(gone.attO, 0); assertFalse(gone.cases.includes('budget'), 'plus de « Budget ≠ UB Invest » : la ligne grise dit la cause');
+      assertEqual(gone.cases.length, 0, 'aucune anomalie : une disparition ne s\'alerte pas');
+      const cells = cellsOf(rowOf(gone.id));
+      assertEqual(K().norm(cells[3].textContent), 'pas dans l\'envoi', 'le déclaré : pas de 0 € qu\'UB Invest n\'a pas envoyé');
+      assertEqual(K().norm(cells[2].textContent), 'absente');
+      assertFalse(!!cells[2].querySelector('.is-bad'), 'jamais orange ni rouge');
+      assertTrue(!!cells[2].querySelector('.is-mute'), 'gris');
+      const detailRow = detailOf(gone.id), detail = K().norm(detailRow.textContent);
+      assertIncludes(detail, 'OPE pas dans le dernier envoi'); assertIncludes(detail, 'vérifier son N° OPE');
+      assertEqual(detailRow.querySelectorAll('.cg-gap').length, 1, 'UNE seule ligne');
+      assertFalse(!!detailRow.querySelector('.cg-cb.is-warn, .cg-cb.is-bad'), 'sans orange');
+      assertFalse(/Ouvrir/.test(K().norm(detailRow.querySelector('.cg-gf').textContent)), 'un bouton de plus, pas un « Ouvrir… »');
+      assertTrue(!!detailRow.querySelector('.cg-gf button[data-cg-ope-open]'), 'un bouton qui mène à la ligne OPE à vérifier');
+      const total = cellsOf(K().byId('cg-tbl').querySelector('tr.cg-tot'))[3].querySelector('.cg-unr');
+      assertTrue(!!total && /^1 pas dans l'envoi$/.test(K().norm(total.textContent)), 'le total le dit : ' + (total ? total.textContent : 'rien'));
+      assertIncludes(total.title, '1 OPE de Grist absente du dernier envoi'); assertIncludes(total.title, '80 000 € de fiches projet');
+      assertEqual(window.ControlGestionPage.state.model.totals.absentN, 1);
+      const totalBudget = cellsOf(K().byId('cg-tbl').querySelector('tr.cg-tot'))[2];
+      assertFalse(!!totalBudget.querySelector('.cg-df'), 'le total ne fait pas un écart orange des 80 000 € de fiche d\'une OPE absente : comme pour comme, sans elle : ' + totalBudget.innerHTML);
+      assertFalse(!!totalBudget.querySelector('.is-ok'), 'et pas de ✓ tant qu\'une OPE est absente : ' + totalBudget.innerHTML);
+      assertIncludes(total.title, '80 000'); // le passage d'un total à l'autre se comprend au survol
+      K().unloadPage();
+    });
+
+    it('une année sans colonne dans la fiche projet (2022, 2030) : la fiche dit « — » avec sa raison et le détail dit « la fiche projet n\'a pas de colonne 2022 », pas une erreur de saisie', async function () {
+      await open(tables());
+      const single = unitOf2('OPE-2024-0202');
+      K().click(rowOf(single.id)); // déplie la ligne
+      const detail = detailOf(single.id);
+      K().click(detail.querySelector('[data-cg-years]'));
+      await waitFor(() => !!K().byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${single.id}"] .cg-yr`), 'le détail par année s\'ouvre', 4000);
+      const yr = K().byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${single.id}"] .cg-yr`);
+      assertIncludes(K().norm(yr.textContent), 'La fiche projet n\'a pas de colonne 2022');
+      assertIncludes(K().norm(yr.textContent), 'pas de pendant à comparer');
+      const dash = Array.from(yr.querySelectorAll('td.cg-none[title]')).find(td => /colonne 2022/.test(td.title));
+      assertTrue(!!dash, 'la cellule « — » de 2022 dit pourquoi au survol');
+      K().unloadPage();
+    });
+  });
+
 })();
