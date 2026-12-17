@@ -12,7 +12,7 @@
   'use strict';
 
   // Les années du programme (2022 à 2030) : la liste partagée (js/core/program-years.js), la même que celle des puces du Dashboard.
-  const YEARS = global.CoreYears ? global.CoreYears.list() : [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
+  const YEARS = global.CoreYears.list();
   const FINANCEUR = 'InnovationS';
   const SPECS = {
     plan: { table: 'Plan_engagement', columns: [{ id: 'Annee', type: 'Int' }, { id: 'Texte', type: 'Text' }] },

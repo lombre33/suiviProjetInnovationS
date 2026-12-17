@@ -46,6 +46,8 @@ async function main() {
   await loadScript('../js/core/labels.js');
   await loadScript('../js/core/ub-link.js');
   await loadScript('../js/core/program-years.js');
+  // La suite tourne à une date FIXE (17/12/2026) : les années à venir et l'année en cours ne dépendent jamais de l'horloge de la machine qui la joue (suite-annees-une-seule-liste.js teste le passage au 01/01/2027).
+  window.CoreYears.setToday(new Date('2026-12-17T12:00:00Z'));
   await loadScript('../js/core/negative-amounts.js');
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
@@ -69,6 +71,7 @@ async function main() {
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
+  await loadScript('../js/core/window-guard.js');
   await loadScript('../js/core/copy-value.js');
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
@@ -164,6 +167,7 @@ async function main() {
   await loadScript('suite-project-modal-complements.js');
   await loadScript('suite-project-modal-email-porteur.js');
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
+  await loadScript('suite-project-modal-ecrit-le-modifie.js');
   await loadScript('suite-modale-contraste-champs.js');
   await loadScript('suite-theme-sombre.js');
   await loadScript('suite-modale-projet-suivant.js');
@@ -221,6 +225,7 @@ async function main() {
   await loadScript('suite-dashboard-attribue-ope.js');
   await loadScript('suite-dashboard-rapprochement.js');
   await loadScript('suite-dashboard-sans-numero-ope.js');
+  await loadScript('suite-annees-une-seule-liste.js');
   await loadScript('suite-dashboard-bailleur-ope.js');
   await loadScript('suite-dashboard-axe-reattrib.js');
   await loadScript('suite-dashboard-rattache.js');
@@ -326,6 +331,8 @@ async function main() {
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-echap-ferme.js');
+  await loadScript('suite-fenetre-base-commune.js');
+  await loadScript('suite-fiche-budget-mise-en-page.js');
   await loadScript('suite-nom-projet.js');
   await loadScript('suite-da-vert-valide.js');
   await loadScript('suite-zero-impasse.js');

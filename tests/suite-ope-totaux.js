@@ -449,6 +449,8 @@
       await installMeta(1);
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
+      assertEqual(Object.keys(window.ProjectModal.currentFields()).filter(field => /^Total_/.test(field)).length, 0, 'la fiche ne sait pas écrire ces colonnes');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await modalEl().querySelector('[data-cp-save]').onclick();
       const fields = calls('UpdateRecord').filter(call => call.table === 'Projets')[0].fields;
       assertEqual(Object.keys(fields).filter(field => /^Total_/.test(field)).length, 0);
@@ -706,6 +708,7 @@
       await loadFixtureState();
       window.__TEST_CALLS__.length = 0;
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await saveButton().onclick();
       assertEqual(modifies().length, 8);
       assertTrue(indexOf('ModifyColumn') !== -1 && indexOf('ModifyColumn') < indexOf('UpdateRecord', call => call.table === 'Projets'), 'les totaux sont adaptés avant l\'écriture du projet');
@@ -788,6 +791,7 @@
       };
       try {
         window.ProjectModal.open(projectRecord(11));
+        setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
         await saveButton().onclick();
       } finally { window.grist.docApi.applyUserActions = original; }
       assertEqual(calls('UpdateRecord').filter(call => call.table === 'Projets').length, 1, 'le projet est enregistré malgré tout');
@@ -802,6 +806,7 @@
       await loadFixtureState();
       window.__TEST_CALLS__.length = 0;
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await saveButton().onclick();
       assertEqual(modifies().length, 0);
       assertEqual(calls('UpdateRecord').filter(call => call.table === 'Projets').length, 1);

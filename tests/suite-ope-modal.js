@@ -564,10 +564,11 @@
     it('enregistrer le projet sans toucher au champ garde la ligne OPE illisible (rien n\'est écrit à sa place)', async function () {
       await hideOpeRow(1);
       window.ProjectModal.open(innovx());
+      setValue(projectModalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await projectModalEl().querySelector('[data-cp-save]').onclick();
       const update = window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord')[0];
       assertTrue(!!update, 'l\'enregistrement part');
-      assertDeepEqual(update.fields.Ligne_OPE, ['L', 1], 'la référence est réécrite telle quelle');
+      assertFalse('Ligne_OPE' in update.fields, 'la référence illisible n\'est pas touchée : rien n\'est écrit à sa place (audit E1 : elle n\'est même pas renvoyée)');
     });
 
     it('même règle pour les autres références : un porteur illisible s\'écrit « Personne (id N) non lisible » (sans initiales) ; un texte non numérique reste tel quel', async function () {

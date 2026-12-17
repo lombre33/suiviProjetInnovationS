@@ -266,6 +266,7 @@
       window.ProjectModal.open(record);
       assertIncludes(warningText(), 'Email du porteur 1 (Claire Sansmail)');
       assertTrue(noteShown('Porteur_1'));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await save();
       assertEqual(projectWrites().length, 1, 'l\'édition n\'est pas bloquée : beaucoup de fiches anciennes n\'ont pas d\'email');
       assertEqual(projectWrites()[0].type, 'UpdateRecord');
