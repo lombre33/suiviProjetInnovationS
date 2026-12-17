@@ -167,6 +167,7 @@
       const { columns, at, rowId } = await openWithFiles();
       await removeAt(columns[0], 0);
       window.__TEST_CALLS__.length = 0;
+      setValue(modal().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que la fiche s'enregistre
       await modal().querySelector('[data-cp-save]').onclick();
       const saved = writes().filter(c => c.table === 'Projets' && c.id === rowId);
       assertTrue(saved.length >= 1, 'la fiche s\'enregistre');

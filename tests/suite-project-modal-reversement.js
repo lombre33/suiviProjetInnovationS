@@ -844,6 +844,7 @@
     it('un projet ancien sans ces colonnes s\'ouvre et s\'enregistre sans erreur, sans écrire une colonne que Grist ne connaît pas', async function () {
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await save();
       assertEqual(modalEl().querySelector('#cp-project-error').textContent, '');
       assertEqual(projectReversementKeys(calls('UpdateRecord').find(call => call.table === 'Projets').fields).length, 0);
