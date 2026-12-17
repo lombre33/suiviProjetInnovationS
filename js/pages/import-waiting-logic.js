@@ -35,7 +35,7 @@
   // Copie locale du brouillon (localStorage, clé de la page d'import) ; stockage bloqué ou illisible = null.
   function readLocalDraft(storage) {
     try {
-      const raw = JSON.parse((storage || global.localStorage).getItem(DRAFT_STORAGE_KEY) || 'null');
+      const raw = JSON.parse((storage ? storage.getItem(DRAFT_STORAGE_KEY) : global.CoreUtils.storageGet(DRAFT_STORAGE_KEY)) || 'null'); // sans stockage fourni : celui du document ouvert (CoreUtils.storageGet)
       if (raw && typeof raw.json === 'string') return { json: raw.json, at: Number(raw.at) || 0 };
     } catch (err) { /* stockage bloqué ou copie illisible */ }
     return null;

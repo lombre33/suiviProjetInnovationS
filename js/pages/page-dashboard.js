@@ -1339,8 +1339,7 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
         CoreGrist.invalidateTable(PREFS_TABLE);

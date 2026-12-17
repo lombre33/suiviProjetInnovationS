@@ -2113,7 +2113,7 @@
       P().state.decisions.set(KEY.gamma, { mode: 'skip' });
       P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       await reload(false);
       assertEqual(P().state.decisions.get(KEY.gamma).mode, 'skip', 'le choix de l\'utilisateur prime');
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'skip');
@@ -2149,9 +2149,9 @@
     const draftWrites = () => window.__TEST_CALLS__.filter(call => call.table === 'Import_Brouillon' && ['AddRecord', 'UpdateRecord'].includes(call.type));
     // Un rechargement du widget : la mémoire repart de zéro, la copie locale du navigateur reste (ou non).
     async function reload(keepLocal = true) {
-      const kept = localStorage.getItem(LS);
+      const kept = localStorage.getItem(LS());
       P().resetState();
-      if (keepLocal && kept != null) localStorage.setItem(LS, kept);
+      if (keepLocal && kept != null) localStorage.setItem(LS(), kept);
       await P().open();
     }
 
@@ -2177,7 +2177,7 @@
       fixCell(KEY.fictif + '|prog', 'FARE');
       fixCell(KEY.gamma + '|status', 'p:12');
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       window.__TEST_CALLS__.length = 0;
       await reload(false);
       assertEqual(P().state.edits.get(KEY.fictif + '|prog'), 'FARE');
@@ -2243,8 +2243,8 @@
     it('un brouillon illisible est ignoré (aucune erreur, le tableau s\'ouvre normalement)', async function () {
       await setup();
       window.__mockSetTable('Import_Brouillon', { id: [1], Contenu: ['{pas du json'], Nb_choix: [3], Modifie_le: [1] });
-      localStorage.setItem(LS, 'n\'importe quoi');
-      P().resetState(); localStorage.setItem(LS, 'n\'importe quoi');
+      localStorage.setItem(LS(), 'n\'importe quoi');
+      P().resetState(); localStorage.setItem(LS(), 'n\'importe quoi');
       await P().open();
       assertEqual(P().state.phase, 'ready');
       assertEqual(P().state.edits.size, 0);
