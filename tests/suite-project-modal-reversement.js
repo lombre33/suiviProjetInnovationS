@@ -923,7 +923,7 @@
       setTranche(1, 0, { amount: 9753, date: '2027-03-15' });
       await withModalCss(async () => {
         showTab('budget');
-        assertTrue(Math.abs(modalEl().querySelector('.cp-box').getBoundingClientRect().width - 820) < 2, 'la boîte de la modale fait 820 px');
+        assertTrue(Math.abs(modalEl().querySelector('.cp-box').getBoundingClientRect().width - 900) < 2, 'la boîte de la modale fait 900 px (la fiche projet est plus large que les autres fenêtres depuis l\'audit F6 : le tableau du budget à six années y tient)');
         [1, 2].forEach(rank => {
           noOverflow(slot(rank), `bloc de l'OPE ${rank}`);
           [strip(rank), trBlock(rank)].forEach(part => noOverflow(part, `partie du bloc de l'OPE ${rank}`));

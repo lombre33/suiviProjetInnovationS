@@ -136,6 +136,8 @@
       icon.dataset.helpText = desc;
       icon.setAttribute('aria-label', `Aide : ${desc}`);
       icon.innerHTML = ICON_HELP;
+      // Le libellé dit qu'il porte une icône : les fenêtres le passent en « inline-block » pour que le « ? » reste sur la ligne du libellé (un libellé en bloc le renvoyait dessous).
+      labelEl.classList.add('has-help');
       labelEl.parentNode.insertBefore(icon, labelEl.nextSibling);
     }
   };
