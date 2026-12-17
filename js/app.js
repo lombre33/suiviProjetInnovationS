@@ -209,8 +209,7 @@ async function loadNavigationPreference() {
     if (CoreGrist.gristInstance) {
       await CoreGrist.ensureColumns(NAV_PREFS_TABLE, NAV_PREFS_COLUMNS); // aucun appel une fois la colonne connue
       const rows = await CoreGrist.getTable(NAV_PREFS_TABLE, { shared: true });
-      const cachedId = CoreUtils.getCachedPrefsRowId(); // même ligne que les pages (page-projets.js…)
-      const row = cachedId ? CoreUtils.findById(rows, cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows); // même ligne que les pages (page-projets.js…)
       if (row) { navPrefsRowId = row.id; saved = String(row.Page_courante || '').trim(); }
     }
   } catch (err) { console.warn('Chargement de la dernière page ouverte a échoué :', err.message); }

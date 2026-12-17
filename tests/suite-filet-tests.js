@@ -140,4 +140,13 @@
       assertTrue(Date.now() - started < 500, `rien à attendre : ${Date.now() - started} ms`);
     });
   });
+
+  describe('Filet des tests — le test des pannes volontaires tourne aussi en CI (npm ci)', function () {
+    it('la copie jetable de tests/run-filet-test.js reçoit un lien vers node_modules : sans lui, le Playwright du dépôt (celui de `npm ci`) est introuvable et chaque cas échoue en CI alors qu\'il passe ici, où Playwright est installé globalement', async function () {
+      const source = await (await fetch('run-filet-test.js', { cache: 'no-store' })).text();
+      const lines = source.split('\n');
+      assertTrue(lines.some(line => /cpSync\(/.test(line) && /node_modules/.test(line)), 'la copie écarte bien node_modules (sinon elle serait énorme)');
+      assertTrue(lines.some(line => /symlinkSync\(/.test(line) && /node_modules/.test(line)), 'run-filet-test.js lie node_modules dans la copie');
+    });
+  });
 }());

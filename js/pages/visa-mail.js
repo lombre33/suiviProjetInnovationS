@@ -946,17 +946,35 @@
 
   // ───────────────────────── Aperçu d'un courrier (modèle de type « document ») ─────────────────────────
 
-  // Le HTML d'un modèle est écrit par l'éditeur de Publipostage+ ; il est tout de même nettoyé avant d'être affiché dans la page : ni script,
-  // ni cadre, ni formulaire, ni feuille de style, aucun gestionnaire d'événement, aucun lien « javascript: ».
-  const DROPPED_TAGS = 'script, style, iframe, object, embed, link, meta, base, form, noscript, template';
+  // Le HTML d'un modèle est écrit par l'éditeur de Publipostage+ ; il est tout de même nettoyé avant d'être affiché dans la page, par LISTE BLANCHE (audit du 15/12/2026, M13 : l'ancienne liste
+  // de balises à retirer laissait passer tout ce qu'on n'y avait pas pensé) : seules les balises de mise en forme d'un courrier et les attributs sûrs sont gardés.
+  //  - une balise hors liste est dépliée (son texte reste) ; les balises qui exécutent, chargent ou saisissent (script, cadre, objet, feuille de style, formulaire, svg, média…) sont retirées avec leur contenu ;
+  //  - un attribut hors liste disparaît (tous les « on… », « formaction », « srcdoc », « target »…) ; les `data-*` restent (inertes) ;
+  //  - un lien ne garde son adresse que si elle est http(s), mailto, tel ou une ancre ; une image que si sa source est http(s) ou une image « data: » ;
+  //  - un style qui appelle une adresse ou un script (url(), expression(), @import, javascript:) est retiré en entier.
+  const REMOVED_WITH_CONTENT = 'script, style, iframe, frame, frameset, object, embed, applet, link, meta, base, form, noscript, template, svg, math, head, title, audio, video, source, track, canvas, dialog, select, textarea, option, optgroup, xmp, listing, noframes, noembed, plaintext, portal';
+  const ALLOWED_TAGS = new Set(['a', 'abbr', 'address', 'article', 'aside', 'b', 'bdi', 'bdo', 'big', 'blockquote', 'br', 'caption', 'center', 'cite', 'code', 'col', 'colgroup', 'dd', 'del', 'details', 'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'font', 'footer', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'main', 'mark', 'nav', 'ol', 'p', 'pre', 'q', 's', 'samp', 'section', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'time', 'tr', 'tt', 'u', 'ul', 'var', 'wbr']);
+  const ALLOWED_ATTRIBUTES = new Set(['class', 'id', 'lang', 'dir', 'title', 'style', 'align', 'valign', 'width', 'height', 'colspan', 'rowspan', 'border', 'cellpadding', 'cellspacing', 'bgcolor', 'color', 'face', 'size', 'nowrap', 'start', 'type', 'reversed', 'value', 'span', 'scope', 'headers', 'abbr', 'alt', 'datetime', 'cite', 'href', 'src']);
+  const SAFE_HREF = /^(?:https?:|mailto:|tel:|#)/i;
+  const SAFE_SRC = /^(?:https?:|data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml)[;,])/i;
+  const UNSAFE_STYLE = /url\s*\(|expression\s*\(|@import|javascript:|vbscript:|behavior\s*:|-moz-binding/i;
+  // Ce qu'un navigateur lit d'une adresse : espaces et caractères de contrôle ignorés (« java\tscript: »), majuscules sans importance.
+  const compact = value => String(value || '').replace(/[\u0000-\u001f\u007f\s]+/g, '');
   function sanitizeHtml(root) {
-    root.querySelectorAll(DROPPED_TAGS).forEach(node => node.remove());
+    root.querySelectorAll(REMOVED_WITH_CONTENT).forEach(node => node.remove());
+    // Les balises hors liste sont dépliées du plus profond au plus haut : leurs enfants remontent d'un cran, puis sont examinés à leur tour.
+    Array.from(root.querySelectorAll('*')).reverse().forEach(node => {
+      if (!node.parentNode || ALLOWED_TAGS.has(node.tagName.toLowerCase())) return;
+      node.replaceWith(...Array.from(node.childNodes));
+    });
     root.querySelectorAll('*').forEach(node => {
       Array.from(node.attributes).forEach(attribute => {
-        const name = attribute.name.toLowerCase();
-        const value = attribute.value.trim().toLowerCase().replace(/[\u0000-\u001f\s]+/g, '');
-        if (name.startsWith('on')) node.removeAttribute(attribute.name);
-        else if ((name === 'href' || name === 'src' || name === 'xlink:href' || name === 'action' || name === 'formaction') && /^(?:javascript|vbscript|data:text\/html)/.test(value)) node.removeAttribute(attribute.name);
+        const name = attribute.name.toLowerCase(), value = compact(attribute.value);
+        let keep = ALLOWED_ATTRIBUTES.has(name) || /^data-[a-z0-9_.:-]+$/.test(name);
+        if (keep && name === 'href') keep = node.tagName === 'A' && SAFE_HREF.test(value);
+        else if (keep && name === 'src') keep = node.tagName === 'IMG' && SAFE_SRC.test(value);
+        else if (keep && name === 'style') keep = !UNSAFE_STYLE.test(value);
+        if (!keep) node.removeAttribute(attribute.name);
       });
     });
     return root;

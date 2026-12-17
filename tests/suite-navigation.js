@@ -64,12 +64,12 @@
   }
   async function gristPage() {
     const table = await window.grist.docApi.fetchTable('Preferences_Widget');
-    const id = Number(localStorage.getItem('suiviProjetInnovationS:prefsRowId'));
+    const id = Number(window.CoreUtils.getCachedPrefsRowId());
     const index = table.id.indexOf(id);
     return index < 0 || !table.Page_courante ? null : table.Page_courante[index];
   }
   async function setGristPage(value) {
-    const id = Number(localStorage.getItem('suiviProjetInnovationS:prefsRowId'));
+    const id = Number(window.CoreUtils.getCachedPrefsRowId());
     await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', id, { Page_courante: value }]]);
   }
   const pageWrites = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget' && call.fields && 'Page_courante' in call.fields);
@@ -326,7 +326,7 @@
     const adminTabWrites = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget' && call.fields && 'Admin_onglet_actif' in call.fields);
     const collapsedNotif = () => document.querySelectorAll('#admin-col-notif .admin-panel.is-collapsed').length;
     async function setPrefs(fields) {
-      const id = Number(localStorage.getItem('suiviProjetInnovationS:prefsRowId'));
+      const id = Number(window.CoreUtils.getCachedPrefsRowId());
       await window.grist.docApi.applyUserActions([['UpdateRecord', 'Preferences_Widget', id, fields]]);
     }
 

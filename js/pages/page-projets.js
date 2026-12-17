@@ -407,8 +407,7 @@
       await CoreGrist.ensureTable(PREFS_TABLE, PREFS_COLUMNS);
       await ensureBailleurPref();
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         // Première utilisation dans ce navigateur (ou cache perdu) : nouvelle
         // ligne, dont Grist remplit lui-même Email_utilisateur (formule

@@ -1398,20 +1398,20 @@
 
     it('?publipostage= surcharge l\'URL ; access et readonly de Grist sont transmis', function () {
       try {
-        history.replaceState(null, '', `?publipostage=${encodeURIComponent('https://exemple.test/pp/')}&access=full&readonly=false&autre=1`);
+        history.replaceState(null, '', `?publipostage=${encodeURIComponent('https://lombre33.github.io/une-autre-version/pp/')}&access=full&readonly=false&autre=1`);
         const target = window.PageRedaction.resolveTarget();
         const url = new URL(target.url);
-        assertEqual(url.origin + url.pathname, 'https://exemple.test/pp/');
+        assertEqual(url.origin + url.pathname, 'https://lombre33.github.io/une-autre-version/pp/');
         assertEqual(url.searchParams.get('access'), 'full');
         assertEqual(url.searchParams.get('readonly'), 'false');
         assertEqual(url.searchParams.has('autre'), false, 'seuls access et readonly sont transmis');
-        assertEqual(target.origin, 'https://exemple.test');
+        assertEqual(target.origin, 'https://lombre33.github.io');
       } finally { resetPage(); }
     });
 
-    it('une surcharge qui n\'est pas https (ou http vers localhost) est ignorée : javascript:, data:, http distant', function () {
+    it('une surcharge qui n\'est pas https (ou http vers localhost) ou dont l\'hôte n\'est pas autorisé est ignorée : javascript:, data:, http distant, https vers un autre site (audit M12)', function () {
       try {
-        ['javascript:alert(1)', 'data:text/html,<p>x</p>', 'http://exemple.test/pp/', 'pas une url'].forEach(bad => {
+        ['javascript:alert(1)', 'data:text/html,<p>x</p>', 'http://exemple.test/pp/', 'https://exemple.test/pp/', 'https://lombre33.github.io.exemple.test/pp/', 'https://autre.github.io/pp/', 'pas une url'].forEach(bad => {
           history.replaceState(null, '', `?publipostage=${encodeURIComponent(bad)}`);
           assertEqual(window.PageRedaction.resolveTarget().url, 'https://lombre33.github.io/publipostageGrist/', bad);
         });
@@ -1420,10 +1420,14 @@
       } finally { resetPage(); }
     });
 
-    it('?bridgeOrigin=* : le pont n\'exige plus que la fenêtre de l\'iframe (Grist qui sandboxe les widgets)', function () {
+    it('?bridgeOrigin=* : le pont n\'exige plus que la fenêtre de l\'iframe (Grist qui sandboxe les widgets), mais jamais pour un hôte hors de la liste', function () {
       try {
         history.replaceState(null, '', '?bridgeOrigin=*');
         assertEqual(window.PageRedaction.resolveTarget().origin, '*');
+        history.replaceState(null, '', `?publipostage=${encodeURIComponent('https://exemple.test/pp/')}&bridgeOrigin=*`);
+        const refused = window.PageRedaction.resolveTarget();
+        assertEqual(refused.url, 'https://lombre33.github.io/publipostageGrist/', 'l\'adresse hors liste est ignorée');
+        assertEqual(refused.origin, '*', '* ne s\'applique qu\'à l\'adresse officielle qui a pris sa place, jamais à l\'hôte refusé');
         history.replaceState(null, '', '?bridgeOrigin=oui');
         assertEqual(window.PageRedaction.resolveTarget().origin, 'https://lombre33.github.io', 'toute autre valeur est ignorée');
       } finally { resetPage(); }

@@ -9,12 +9,17 @@
    vient de _grist_Attachments.fileName ; le contenu se lit et s'envoie par l'API REST du
    document, avec un jeton d'accès (getAccessToken).
 
-   readOnly:false est VOLONTAIRE, pas un oubli : un jeton readOnly:true est plafonné côté
-   serveur Grist au rôle Lecteur (AccessTokenCredential.docAuth, grist-core), quel que soit
-   le vrai rôle de la personne. Une règle d'accès qui limite une pièce jointe à
-   Éditeur/Propriétaire faisait alors échouer son propre téléchargement ("Cannot access
-   attachment"), et l'envoi d'un fichier exige de toute façon le droit d'édition. Le jeton
-   porte le vrai rôle, dure quelques minutes et n'est jamais stocké en dehors de la mémoire. */
+   Deux jetons, pour deux usages (audit E6, 17/12/2026) :
+    - LIRE un fichier (adresse ?auth=…, que le navigateur garde dans son historique, ses journaux et
+      les en-têtes) : un jeton en LECTURE SEULE d'abord, vérifié par une requête HEAD ; le jeton qui
+      porte le vrai rôle n'est demandé que si Grist le refuse. Un jeton readOnly:true est en effet
+      plafonné côté serveur au rôle Lecteur (AccessTokenCredential.docAuth, grist-core) : une règle
+      d'accès qui limite une pièce jointe à Éditeur/Propriétaire (le cas du document d'Antoine,
+      03/11/2026) répond 403/404 à ce jeton, et le téléchargement retombe alors sur le jeton qui
+      porte le vrai rôle, comme avant. Rien ne casse, mais un jeton d'écriture n'apparaît plus dans
+      une adresse là où la lecture suffit.
+    - ENVOYER un fichier (POST) : readOnly:false, le droit d'édition est de toute façon exigé.
+   Les jetons durent quelques minutes et ne sont jamais stockés en dehors de la mémoire. */
 (function (global) {
   'use strict';
 
@@ -77,17 +82,53 @@
     return true;
   }
 
-  // ── Jeton d'accès à l'API REST du document ─────────────────────────────────────────
-  let tokenCache = null;
+  // ── Jetons d'accès à l'API REST du document ────────────────────────────────────────
   const TOKEN_REUSE_MS = 10 * 60 * 1000;
-  async function getToken() {
+  const PROBE_TIMEOUT_MS = 8000;
+  const caches = { full: null, read: null };
+  async function tokenOf(kind) {
     const api = global.CoreGrist?.gristInstance;
     if (!api) throw new Error('Grist non disponible');
-    if (tokenCache && Date.now() < tokenCache.until) return tokenCache.value;
-    const value = await api.docApi.getAccessToken({ readOnly: false });
+    const cached = caches[kind];
+    if (cached && Date.now() < cached.until) return cached.value;
+    const value = await api.docApi.getAccessToken({ readOnly: kind === 'read' });
     const ttl = Number(value && value.ttlMsecs);
-    tokenCache = { value, until: Date.now() + Math.min(TOKEN_REUSE_MS, Number.isFinite(ttl) && ttl > 0 ? Math.max(0, ttl - 60 * 1000) : TOKEN_REUSE_MS) };
+    caches[kind] = { value, until: Date.now() + Math.min(TOKEN_REUSE_MS, Number.isFinite(ttl) && ttl > 0 ? Math.max(0, ttl - 60 * 1000) : TOKEN_REUSE_MS) };
     return value;
+  }
+  // Jeton qui porte le vrai rôle de la personne : l'envoi d'un fichier, et le repli quand la lecture seule est refusée.
+  const getToken = () => tokenOf('full');
+  const getReadToken = () => tokenOf('read');
+
+  // Quel jeton lit quel fichier : retenu par fichier et par cellule pour ne sonder qu'une fois (dix minutes, comme le jeton).
+  const readDecisions = new Map();
+  const decisionKey = (id, cell) => [id, cell && cell.tableId, cell && cell.colId, cell && cell.rowId].join('|');
+
+  // Le jeton en lecture seule lit-il ce fichier ? Requête HEAD sans cookie. Un refus (401/403/404 : la règle d'accès limite le fichier à un rôle plus haut),
+  // une erreur réseau ou une réponse trop lente : non, le jeton complet prend le relais (le comportement d'avant).
+  async function readTokenWorks(token, id, cell) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS) : null;
+    try {
+      const response = await global.fetch(downloadUrl(token, id, cell), { method: 'HEAD', credentials: 'omit', signal: controller ? controller.signal : undefined });
+      return !!response && response.ok;
+    } catch (err) {
+      return false;
+    } finally { if (timer) clearTimeout(timer); }
+  }
+
+  // Le jeton à mettre dans l'adresse d'un fichier à LIRE ou à télécharger : lecture seule quand Grist l'accepte, sinon le jeton complet.
+  async function downloadToken(id, cell) {
+    const key = decisionKey(id, cell), known = readDecisions.get(key);
+    if (known && Date.now() < known.until && known.full) return getToken();
+    let read = null;
+    try { read = await getReadToken(); } catch (err) { /* jeton en lecture seule refusé : repli sur le jeton complet */ }
+    if (read && ((known && Date.now() < known.until) || await readTokenWorks(read, id, cell))) {
+      readDecisions.set(key, { until: Date.now() + TOKEN_REUSE_MS, full: false });
+      return read;
+    }
+    readDecisions.set(key, { until: Date.now() + TOKEN_REUSE_MS, full: true });
+    return getToken();
   }
 
   // Adresse d'une pièce jointe. `cell` ({ tableId, colId, rowId }) permet à Grist de prouver
@@ -123,7 +164,7 @@
   // téléchargement (Content-Disposition: attachment) sous le vrai nom du fichier.
   function open(id, cell, options) {
     const win = openWindow('Téléchargement en cours… vous pouvez fermer cet onglet.');
-    return getToken().then(token => go(win, downloadUrl(token, id, cell, options))).catch(err => fail(win, err));
+    return downloadToken(id, cell).then(token => go(win, downloadUrl(token, id, cell, options))).catch(err => fail(win, err));
   }
 
   // Octets d'une pièce jointe (GET avec le jeton). L'API répond en CORS à toute origine non Grist
@@ -134,13 +175,26 @@
   // Les erreurs disent ce qui s'est passé (réseau, droits, introuvable) : elles sont affichées telles
   // quelles dans la visionneuse. Grist répond 404 quand la règle d'accès refuse la lecture.
   async function fetchBytes(id, cell) {
-    const token = await getToken();
-    let response;
-    try {
-      response = await global.fetch(downloadUrl(token, id, cell), { credentials: 'omit' });
-    } catch (err) {
-      throw new Error('lecture impossible, vérifiez la connexion');
+    const key = decisionKey(id, cell), known = readDecisions.get(key);
+    const get = async token => {
+      try {
+        return await global.fetch(downloadUrl(token, id, cell), { credentials: 'omit' });
+      } catch (err) {
+        throw new Error('lecture impossible, vérifiez la connexion');
+      }
+    };
+    let response = null;
+    // Lecture seule d'abord (sauf si Grist l'a déjà refusée pour ce fichier) ; refusée (401/403/404), le jeton complet reprend, comme avant.
+    if (!(known && Date.now() < known.until && known.full)) {
+      let read = null;
+      try { read = await getReadToken(); } catch (err) { /* repli sur le jeton complet */ }
+      if (read) {
+        response = await get(read);
+        if (response.ok) readDecisions.set(key, { until: Date.now() + TOKEN_REUSE_MS, full: false });
+        else if ([401, 403, 404].includes(response.status)) { readDecisions.set(key, { until: Date.now() + TOKEN_REUSE_MS, full: true }); response = null; }
+      }
     }
+    if (!response) response = await get(await getToken());
     if (!response.ok) {
       if (response.status === 401 || response.status === 403 || response.status === 404) throw new Error(`pièce jointe introuvable ou accès refusé (HTTP ${response.status})`);
       throw new Error(`HTTP ${response.status}`);
@@ -176,7 +230,7 @@
 
   // Remet à zéro les mémoires (noms, jeton) : utilisé par les tests entre deux cas, et sans danger ailleurs
   // (la prochaine demande relit simplement la table / redemande un jeton).
-  function resetCaches() { names.clear(); missingSince.clear(); tokenCache = null; metaInFlight = null; }
+  function resetCaches() { names.clear(); missingSince.clear(); caches.full = null; caches.read = null; readDecisions.clear(); metaInFlight = null; }
 
-  global.CoreAttachments = { ids, encode, loadMeta, nameOf, rememberName, ensureNames, getToken, downloadUrl, open, fetchBytes, upload, resetCaches };
+  global.CoreAttachments = { ids, encode, loadMeta, nameOf, rememberName, ensureNames, getToken, getReadToken, downloadToken, downloadUrl, open, fetchBytes, upload, resetCaches };
 }(window));

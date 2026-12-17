@@ -109,6 +109,19 @@ Antoine a reçu « Création de ligne refusée par une règle d'accès de Grist 
 
 Tests : `tests/suite-brouillon-droits.js` (module, fenêtre, droits, boutons, menus, garde-fous de code).
 
+## Accès et envois : ce que fait le widget des jetons, des clés et des adresses (audit, lot 4, 17/12/2026)
+
+- **Jetons d'accès (`CoreAttachments`)** : un fichier se LIT avec un jeton en lecture seule d'abord (sonde HEAD sans cookie ; la visionneuse tente directement le GET), pour qu'un jeton d'écriture
+  ne reste pas dans une adresse que le navigateur garde. Grist plafonne un jeton `readOnly:true` au rôle Lecteur : une règle d'accès qui limite la pièce jointe à Éditeur/Propriétaire (le cas du
+  document d'Antoine) répond 401/403/404, et le widget retombe sur le jeton qui porte le vrai rôle, comme avant (choix retenu pour le fichier pendant dix minutes). Le jeton complet sert aussi à
+  téléverser. Reste voulu : là où la règle l'exige, une adresse porte encore le jeton complet ; les widgets imbriqués (GFS, publipostage+) reçoivent par le pont un jeton non plafonné (GFS écrit les PDF).
+- **Mémoire du navigateur** : le widget est servi depuis une seule origine pour tous les documents ; toute clé passe par `CoreUtils.storageGet/Set/Remove` (clé `nom:<identifiant du document>`, lu au
+  démarrage par `resolveDocumentKey`). La mémoire d'avant (sans document) est reprise une seule fois par le premier document ouvert. La ligne de préférences retenue (`findCachedPrefsRow`) n'est
+  reprise que si son adresse est celle de la personne.
+- **Adresses des widgets imbriqués** : `CoreEmbed` (`js/core/embed-hosts.js`) : seuls `lombre33.github.io`, l'origine du widget et localhost. Une adresse refusée est dite dans la console.
+- **Envois du script** : un envoi complet et sans doublon compte tout de suite (choix d'Antoine) ; incomplet ou doublé (plus de lignes que d'annoncées, ou deux lignes identiques), il est mis de côté
+  avec son motif et « Refuser ».
+
 ## Bon à savoir côté Grist
 
 - La modale projet réécrit **toutes** les colonnes à l'enregistrement : une seule colonne en lecture seule pour un rôle suffit à refuser tout l'enregistrement
