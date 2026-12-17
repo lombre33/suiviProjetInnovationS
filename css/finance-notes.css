@@ -15,8 +15,8 @@
 .fnp-head h3 { margin:0; font-size:16px; font-weight:800; color:var(--text); }
 .fnp-sp { flex:1; }
 .fnp-state { font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap; }
-.fnp-state.is-dirty { color:var(--accent-ink); }
-.fnp-chip { display:inline-flex; align-items:center; height:24px; padding:0 8px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-ink); font-size:12px; font-weight:700; white-space:nowrap; }
+.fnp-state.is-dirty { color:var(--accent-hover-ink); }
+.fnp-chip { display:inline-flex; align-items:center; height:24px; padding:0 8px; border:1px solid var(--accent-soft-border); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:700; white-space:nowrap; }
 .fnp-chip.is-warn { border-color:var(--warning-soft-border); background:var(--warning-soft); color:var(--warning-ink); }
 .fnp-text { display:block; width:100%; min-height:320px; padding:12px; border:1px solid var(--border-strong); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:13px; font-weight:500; line-height:1.5; resize:vertical; }
 .fnp-text:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
