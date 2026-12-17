@@ -64,6 +64,7 @@ async function main() {
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
   await loadScript('../js/core/xlsx-reader.js');
+  await loadScript('../js/core/embed-hosts.js');
   await loadScript('../js/core/grist-bridge.js');
   await loadScript('../js/core/virtual-doc.js');
   // Dossier du widget pour js/components/pdf-viewer.js : pdf.js (signature/vendor/pdfjs) est chargé à la demande.
@@ -176,6 +177,7 @@ async function main() {
   await loadScript('suite-administratif-conventions-structure.js');
   await loadScript('suite-visa-mail.js');
   await loadScript('suite-liens-surs.js');
+  await loadScript('suite-hotes-widgets-imbriques.js');
   await loadScript('suite-installation.js');
   await loadScript('suite-installation-filtres.js');
   await loadScript('suite-todo.js');

@@ -2097,14 +2097,8 @@
     gfs: { frame: null, bridge: null, timer: null, reloadTimer: null, phase: 'waiting', timedOut: false, opening: 0, rowId: 0, url: '' }
   };
 
-  // http(s) uniquement (jamais javascript:, data:… dans une iframe qui reçoit l'accès complet au document), comme page-redaction.js.
-  function safeUrl(value) {
-    try {
-      const url = new URL(value);
-      const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url : null;
-    } catch (err) { return null; }
-  }
+  // Adresse d'un widget imbriqué : http(s) ET d'un hôte autorisé seulement (js/core/embed-hosts.js : jamais javascript:, data:… ni un site quelconque dans une iframe qui reçoit l'accès complet au document).
+  const safeUrl = value => global.CoreEmbed.safeUrl(value);
   // Adresse du widget d'une section « personnalisée » du document (_grist_Views_section.options.customView.url).
   function customUrlOf(optionsText) {
     try {
@@ -2132,9 +2126,11 @@
   async function resolveGfsTarget() {
     if (viewer.targetOverride) return viewer.targetOverride;
     const params = new URLSearchParams(global.location.search);
-    const asked = params.get('gfs') ? safeUrl(params.get('gfs')) : null;
+    const wanted = params.get('gfs');
+    const asked = wanted ? safeUrl(wanted) : null;
+    if (wanted && !asked) global.console.warn('Paramètre ?gfs= ignoré : ' + global.CoreEmbed.refusalReason(wanted) + '. L\'adresse du document ou l\'adresse officielle est utilisée.');
     const url = asked || await findGfsSectionUrl() || safeUrl(GFS_URL);
-    return { url: url.href, origin: params.get('bridgeOrigin') === '*' ? '*' : url.origin };
+    return { url: url.href, origin: global.CoreEmbed.bridgeOrigin(params, url) };
   }
 
   async function attachmentUrl(attachmentId, cell) {
@@ -3200,7 +3196,7 @@
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false; S.dragPending = false;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
-      setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
+      setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
     }

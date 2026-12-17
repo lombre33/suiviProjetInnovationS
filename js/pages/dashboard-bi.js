@@ -60,21 +60,12 @@
     return { TableId: tableId, ConfigJSON: JSON.stringify(presetConfig(mode)), Nom: REPORT_NAME, TypeRapport: 'rapport', DateModif: Math.floor((now || Date.now()) / 1000), ModifiePar: '' };
   }
 
-  // http(s) uniquement (jamais javascript: ni data:) : l'iframe obtient, via le pont, la table de données de cette page.
-  function safeUrl(value) {
-    try {
-      const url = new URL(value);
-      const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url : null;
-    } catch (err) { return null; }
-  }
-
   // ?gristbi=<adresse> remplace l'adresse de Grist-BI (essais, copie locale) ; ?bridgeOrigin=* quand Grist exécute les widgets en bac à sable.
+  // L'iframe obtient, via le pont, la table de données de cette page : l'adresse ne vient que d'un hôte autorisé (js/core/embed-hosts.js : ni javascript:, ni data:, ni un site quelconque).
   function resolveTarget(search) {
     const params = new URLSearchParams(search || '');
-    const override = params.get('gristbi');
-    const url = (override && safeUrl(override)) || safeUrl(GRIST_BI_URL);
-    return { url: url.href, origin: params.get('bridgeOrigin') === '*' ? '*' : url.origin };
+    const url = global.CoreEmbed.resolve(params.get('gristbi'), GRIST_BI_URL, '?gristbi=');
+    return { url: url.href, origin: global.CoreEmbed.bridgeOrigin(params, url) };
   }
 
   /**
@@ -197,5 +188,5 @@
     };
   }
 
-  global.DashboardBi = { config, GRIST_BI_URL, STATE_KEY, OPTIONS_KEY, CONFIG_TABLE, CONFIG_COLUMNS, PRESET_TILES, PRESET_TILES_AXE, presetConfig, presetRow, resolveTarget, safeUrl, mount };
+  global.DashboardBi = { config, GRIST_BI_URL, STATE_KEY, OPTIONS_KEY, CONFIG_TABLE, CONFIG_COLUMNS, PRESET_TILES, PRESET_TILES_AXE, presetConfig, presetRow, resolveTarget, safeUrl: value => global.CoreEmbed.safeUrl(value), mount };
 })(window);

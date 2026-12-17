@@ -2795,12 +2795,20 @@
     it('GFS : si le document a déjà une vue GFS, la page reprend son adresse ; sinon l\'adresse publique ; ?gfs= non http(s) refusé', async function () {
       await setup();
       window.__mockSetTable('_grist_Views_section', {
-        id: [1, 2], options: [JSON.stringify({ customView: JSON.stringify({ url: 'https://exemple.github.io/mon-gfs/' }) }), JSON.stringify({ customView: JSON.stringify({ url: 'https://lombre33.github.io/suiviProjetInnovationS/' }) })]
+        id: [1, 2], options: [JSON.stringify({ customView: JSON.stringify({ url: 'https://lombre33.github.io/mon-gfs/' }) }), JSON.stringify({ customView: JSON.stringify({ url: 'https://lombre33.github.io/suiviProjetInnovationS/' }) })]
       });
       step('cr');
       const frame = await waitFor(() => q('iframe.in-gframe'), 'iframe GFS');
-      assertEqual(frame.getAttribute('src'), 'https://exemple.github.io/mon-gfs/', 'vue GFS du document (pas celle de ce widget)');
-      assertEqual(window.InstancesPage._gfs.url, 'https://exemple.github.io/mon-gfs/');
+      assertEqual(frame.getAttribute('src'), 'https://lombre33.github.io/mon-gfs/', 'vue GFS du document (pas celle de ce widget)');
+      assertEqual(window.InstancesPage._gfs.url, 'https://lombre33.github.io/mon-gfs/');
+    });
+
+    it('GFS : une vue GFS du document sur un hôte hors de la liste n\'est jamais imbriquée (audit M12) : l\'adresse officielle sert', async function () {
+      await setup();
+      window.__mockSetTable('_grist_Views_section', { id: [1], options: [JSON.stringify({ customView: JSON.stringify({ url: 'https://exemple.github.io/mon-gfs/' }) })] });
+      step('cr');
+      const frame = await waitFor(() => q('iframe.in-gframe'), 'iframe GFS');
+      assertEqual(frame.getAttribute('src'), 'https://lombre33.github.io/grist-widget-GFS/prototype/', 'pas le code d\'un autre site avec les droits de la personne sur le document');
     });
 
     it('GFS : sans vue GFS dans le document, l\'adresse publique de GFS est utilisée', async function () {
