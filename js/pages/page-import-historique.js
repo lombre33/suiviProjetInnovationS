@@ -3892,7 +3892,7 @@
         : undo.plan.actions.concat(undo.plan.done.map(id => ['UpdateRecord', L.JOURNAL_TABLE, Number(id), { Annule: true }]));
       // Retirer les lignes d'un chargement de fichier est le seul retrait permis dans Import_Financements (js/core/source-guard.js) : le widget l'a ajouté, il le défait.
       const writeAll = async () => { for (let i = 0; i < actions.length; i += L.CHUNK) await CoreGrist.gristInstance.docApi.applyUserActions(actions.slice(i, i + L.CHUNK)); };
-      if (undo.kind === 'chargement' && global.SourceGuard) await global.SourceGuard.allowRemoval(writeAll); else await writeAll();
+      if (undo.kind === 'chargement' && global.SourceGuard) await global.SourceGuard.allowRemoval(global.SourceGuard.removalsIn(actions), writeAll); else await writeAll();
       await cancelLots(undo);
       state.result = { kind: 'undone', tab: boLotIds().has(lot) ? 'bo' : 'ubinvest', done: undo.plan.actions.length, skipped: undo.plan.skipped.length, unit: undo.kind === 'chargement', closed: mode === 'close' };
     } catch (err) { state.result = { kind: 'error', message: 'Annulation impossible : ' + CoreUtils.failureReason(err, { what: 'annulation d\'un lot', table: L.SOURCE_TABLE }) }; }
