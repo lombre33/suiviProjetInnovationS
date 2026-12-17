@@ -546,6 +546,7 @@
     it('un envoi incomplet est signalé et ne remplit pas le tableau ; relancé en entier, le nouvel envoi compte', async function () {
       await setup(sendRows(T1, {}, 5));
       assertIncludes(writeBox().textContent, 'incomplet');
+      assertTrue(writeBox().classList.contains('is-warn') && /envoi mis de côté/.test(writeBox().querySelector('summary').textContent), 'la puce dit « mis de côté » sans qu\'on l\'ouvre');
       assertEqual(P().state.entries.length, 0, 'aucun projet tiré d\'un envoi à moitié reçu');
       const complete = sendRows(T1, {}, 5).concat(sendRows(T2));
       await setup(complete);
@@ -558,6 +559,9 @@
       const doubled = sendRows(T2, { Montant_attribue: 9000 }); doubled.forEach(r => { r.Lignes_du_lot = 2; });
       const copies = doubled.map(r => Object.assign({}, r, { id: nextId++ }));   // le même envoi reçu une seconde fois
       await setup(first.concat(doubled, copies), { lots: [lotRow(1, T1, 'Valide', { Lignes: 2 })] });
+      // Contre-essai du 17/12/2026 : la puce « Envois » dit, SANS qu'on l'ouvre, que le dernier envoi est mis de côté (avant : grise, rien ne le disait).
+      assertTrue(writeBox().classList.contains('is-warn'), 'la puce passe à l\'orange');
+      assertIncludes(writeBox().querySelector('summary').textContent, '1 envoi mis de côté');
       assertIncludes(writeBox().textContent, 'doublé : 4 lignes pour 2 annoncées');
       assertIncludes(writeBox().textContent, 'dont 2 en double');
       assertTrue(Array.from(writeBox().querySelectorAll('li')).some(li => /doublé/.test(li.textContent) && li.querySelector('[data-ih-refuse]')), 'le bouton « Refuser » est sur la ligne de l\'envoi doublé');
@@ -569,6 +573,8 @@
       assertTrue(seen <= 2, 'rien du doublé n\'est lu : au plus les deux OPE du dernier bon envoi');
       click(Array.from(writeBox().querySelectorAll('li')).find(li => /doublé/.test(li.textContent)).querySelector('[data-ih-refuse]'));
       await waitFor(() => document.querySelector('[data-ih-restore]'), 'envoi doublé refusé');
+      assertFalse(writeBox().classList.contains('is-warn'), 'refusé : plus rien à relire, la puce n\'est plus orange');
+      assertFalse(/mis de côté/.test(writeBox().querySelector('summary').textContent));
       assertEqual((await grist('Import_Lots')).find(l => l.Lot === T2).Statut, 'Refuse');
       assertFalse(window.__TEST_CALLS__.some(call => call.table === 'Import_Financements' && ['UpdateRecord', 'BulkUpdateRecord', 'RemoveRecord', 'BulkRemoveRecord'].includes(call.type)), 'jamais une ligne d\'UB Invest réécrite ou supprimée');
     });
