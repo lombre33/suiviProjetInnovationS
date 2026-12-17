@@ -142,7 +142,7 @@
       hasColumn: (table, col) => { const known = CoreGrist.knownColumns(table); return !known || known.has(col); },
       statusChoices: CoreGrist.columnChoices('Projets', 'Statut_operationnel_projet'),
       typeChoices: CoreGrist.columnChoices('Projets', 'Type_projet'),
-      withAmounts: true, withInfo: !global.__SUIVI_NO_OPE_INFO__, withShare: !global.__SUIVI_NO_BUDGET_SHARE__ && !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
+      withAmounts: true, withInfo: true, withShare: !!(global.CoreOpes && global.CoreOpes.shareRule && global.CoreOpes.shareRule.validated), projectColumns: () => projectColumnSet(projets), withTexts: true, withBailleur: true, grandsProgrammes: grandsProgrammes || [],
       seances: seances || [], instanceTypes: instanceTypes || [], withInstance: !!seances, decisions: decisions || [], withDecisions: !!decisions
     });
     state.readAt = Date.now();
@@ -3313,7 +3313,7 @@
       : check(true, `Relu depuis Grist : <b>${b.written > 1 ? `les ${b.written} projets écrits sont` : 'le projet écrit est'}</b> bien « déjà à jour ».`));
     if (fresh.length) checks.push(check(false, `<b>${plural(fresh.length, 'autre projet est devenu', 'autres projets sont devenus')} « à régler »</b> sans avoir été écrit${fresh.length > 1 ? 's' : ''}.`));
     if (b.montants && b.montants.ecrits) checks.push(check(!b.montants.absents, (b.montants.absents ? `<b>Montants : ${plural(b.montants.absents, 'N° OPE sans', 'N° OPE sans')} ses montants dans Lignes_OPE</b> après l'écriture.` : `Montants : ${plural(b.montants.verifies, 'N° OPE retrouvé', 'N° OPE retrouvés')} dans Lignes_OPE.`)
-      + ` <span class="ih-q" tabindex="0" role="img" aria-label="Où sont les montants ?" title="Dans la table Lignes_OPE (une ligne par N° OPE) : « Montant attribué », « Attribué 2022 » à « Attribué 2026 », « Consommé AE », « Total CP consommé », « Disponible AE », « Disponible CP » et « Données UB Invest au ». Ils ne sont pas copiés dans Projets.">?</span>`));
+      + ` <span class="ih-q" tabindex="0" role="img" aria-label="Où sont les montants ?" title="Dans la table Lignes_OPE (une ligne par N° OPE) : « Montant attribué », « Attribué ${CoreYears.FIRST} » à « Attribué ${CoreYears.LAST} », « Consommé AE », « Total CP consommé », « Disponible AE », « Disponible CP » et « Données UB Invest au ». Ils ne sont pas copiés dans Projets.">?</span>`));
     checks.push(check(!b.left, b.left ? `<b>${plural(b.left, 'projet reste à régler', 'projets restent à régler')}</b> sur ${b.total}.` : `Plus aucun projet à régler sur ${b.total}.`));
     const notes = (b.notes || []).map(note => `<li class="${note.warn ? 'is-warn' : ''}">${esc(note.text)}</li>`).join('');
     const problems = b.problems.map(p => `<li><b>${esc(p.name)}</b> <span class="ih-muted">(${p.kind === 'ecrit' ? 'écrit, mais pas relu à l\'identique' : 'devenu à régler, non écrit'})</span> : ${esc(p.cause)}</li>`);

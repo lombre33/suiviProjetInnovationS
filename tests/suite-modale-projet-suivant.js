@@ -293,12 +293,15 @@
   });
 
   describe('Modale projet — « Précédent » / « Suivant » : mise en page (CSS réel, hauteur inchangée)', function () {
+    // Chaque mesure attend la fin des mouvements de la fiche (settleLayout, tests/harness.js) : le point d'étape actif s'élargit en .15 s (transition de width) et pousse « Suivant », le volet glisse en .22 s.
+    // Mesurée en plein mouvement, la position de « Suivant » dépendait de la vitesse de la machine (« x : 450,6 ≠ 458 » sous charge, F8 de l'audit du 15/12/2026 : 4 échecs sur 15 exécutions parallèles).
     async function measureFooter() {
       const out = {};
       const all = keys();
+      await settleLayout();
       for (const key of all) {
         modalEl()._setActiveTab(key);
-        await tick();
+        await settleLayout();
         out[key] = { footer: rect(modalEl().querySelector('.cp-actions')), box: rect(modalEl().querySelector('.cp-box')), save: rect(saveBtn()), cancel: rect(cancelBtn()), next: rect(nextBtn()), prev: rect(prevBtn()), nextShown: !off(nextBtn()), prevShown: !off(prevBtn()), dots: rect(modalEl().querySelector('#cp-project-steps')) };
       }
       return out;
@@ -393,6 +396,7 @@
           await withCss(async () => {
             await openCreate();
             modalEl()._setActiveTab(keys()[1]);
+            await settleLayout(); // les couleurs du bouton passent par une transition de .15 s : on lit l'état final
             for (const btn of [prevBtn(), nextBtn()]) {
               const at = getComputedStyle(btn);
               assertTrue(ratio(parse(at.color), parse(at.backgroundColor)) >= 4.5, `${btn.textContent.trim()} au repos : ${at.color} sur ${at.backgroundColor}`);

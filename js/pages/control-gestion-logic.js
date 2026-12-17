@@ -25,7 +25,7 @@
 
   const L = global.DashboardLogic;
   const TOLERANCE = 0.5; // euro : « égaux à 0,50 € près » (Antoine, 08/12/2026), comme le Dashboard (GAP_TOLERANCE) et la vue Structure
-  const PROJECT_YEARS = [2023, 2024, 2025, 2026]; // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
+  const PROJECT_YEARS = global.CoreYears.compared(); // années présentes des deux côtés : budget de la fiche projet et attribué d'UB Invest (Attribue_2022 n'a pas d'équivalent dans Projets)
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const sum = list => list.reduce((total, value) => total + value, 0);
   const near = (a, b) => Math.abs(a - b) <= TOLERANCE;
@@ -308,7 +308,7 @@
     const counts = {};
     CASES.forEach(item => { counts[item.key] = shown.filter(unit => unit.cases.includes(item.key)).length; });
     const totals = Object.assign(totalsOf(shown), { ok: opeShown.filter(unit => !unit.cases.length).length });
-    totals.years = {}; // total attribué de chaque année : OPE (Attribue_<année>) et Projets (budget saisi par année, 2023-2026 seulement)
+    totals.years = {}; // total attribué de chaque année : OPE (Attribue_<année>) et Projets (budget saisi par année, les années de budget de la fiche seulement)
     L.OPE_YEARS.forEach(year => { totals.years[year] = { o: sum(shown.map(unit => unit.yearsO[year] || 0)), p: PROJECT_YEARS.includes(year) ? sum(shown.map(unit => unit.yearsP[year] || 0)) : null }; });
     const otherAmount = sum(out.map(unit => unit.attO || 0));
     const bar = { tableTotal, shown: totals.attO, other: otherAmount, unlinked };
