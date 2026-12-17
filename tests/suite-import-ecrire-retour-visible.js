@@ -40,7 +40,9 @@
   // Deux dossiers. SPARK : seule sa description diffère de Grist (les montants et les dates de sa ligne OPE sont ceux de l'export). « Autre projet » : à jour, ou avec ses montants à écrire (`otherAmounts`).
   async function setup(options) {
     const opts = Object.assign({ sparkText: true, otherAmounts: false }, options || {});
-    const aligned = { Montant_attribue: 1000, Date_ouverture_OPE: UTC(2024, 1, 1) };
+    // Une ligne OPE « à jour » porte aussi le libellé et la ligne budgétaire de l'export (l'import les copie depuis le 15/12/2026, sans interrupteur de test : le code joué ici est celui de la production).
+    const info = { Libelle_Operation_IGEO: '', Ligne_Budgetaire_IGEO: 'CRB / SO' };
+    const aligned = Object.assign({ Montant_attribue: 1000, Date_ouverture_OPE: UTC(2024, 1, 1) }, info);
     window.__mockSetTable('Import_Financements', columnar([
       exportLine(1, { Projet: SPARK, N_OPE: 'OPE-1', Description_du_projet: 'Nouvelle description UB Invest.' }),
       exportLine(2, { Projet: 'Autre projet', N_OPE: 'OPE-2' })
@@ -51,7 +53,7 @@
     ]));
     window.__mockSetTable('Lignes_OPE', columnar([
       Object.assign({ id: 1, N_OPE: 'OPE-1', installe_chez: 1, Type_ligne_OPE: 'Projet', Date_fin_OPE: UTC(2027, 12, 31), Structure: 1, Bailleur: ['L', 1] }, aligned),
-      Object.assign({ id: 2, N_OPE: 'OPE-2', installe_chez: 1, Type_ligne_OPE: 'Projet', Date_fin_OPE: UTC(2027, 12, 31), Structure: 1, Bailleur: ['L', 1] }, opts.otherAmounts ? {} : aligned)
+      Object.assign({ id: 2, N_OPE: 'OPE-2', installe_chez: 1, Type_ligne_OPE: 'Projet', Date_fin_OPE: UTC(2027, 12, 31), Structure: 1, Bailleur: ['L', 1] }, info, opts.otherAmounts ? {} : aligned)
     ]));
     window.__mockSetTable('Programmes', columnar([{ id: 1, Programme: 'FARE' }]));
     window.__mockSetTable('Structures', columnar([{ id: 1, Acronyme: 'LAB1', Nom_Complet: 'LAB1' }]));
