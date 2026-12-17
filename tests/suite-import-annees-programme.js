@@ -105,6 +105,20 @@
       assertTrue(plan.neededAmounts, 'les colonnes de montants sont à créer avant l\'écriture');
     });
 
+    it('la part « sans masse » du projet lit TOUS les exercices du programme : 2027, 2028 et 2030 sont posés année par année, aucun reste « non réparti »', function () {
+      // La règle « sans masse » n'est pas validée en écriture (CoreOpes.shareRule) : ce test garde la LECTURE (une liste d'exercices qui s'arrêterait à 2026 reverserait tout sur l'année du N° OPE).
+      const journal = [exportLine({ Montant_attribue: 100000, Attribue_2027: 60000, Attribue_2028: 30000, Attribue_2030: 10000 })];
+      const lines = L().latestVersions(withIds(journal)).lines, grouped = L().groupProjects(lines, L().checkLines(lines));
+      const ctx = L().buildContext({ projets: [projet()], lignes: [bareLine()], programmes: PROGRAMMES, structures: STRUCT, withAmounts: true, withShare: true, hasColumn: () => true, isFormula: () => false });
+      const matches = L().matchAll(grouped.entries, ctx);
+      const table = L().buildTable({ entries: grouped.entries, matches, decisions: new Map(), edits: new Map(), ctx, now: NOW });
+      const share = table.rows[0].lines[0].share;
+      assertEqual(share.on, true); assertEqual(share.why, '');
+      years().forEach(year => assertEqual(share.wanted[year], { 2027: 60000, 2028: 30000, 2030: 10000 }[year], `part ${year} lue dans l'export`));
+      assertEqual(share.unsplit, null, 'les exercices couvrent tout le total : rien n\'est rejeté sur l\'année du N° OPE');
+      assertDeepEqual(share.cells.map(cell => [cell.column, cell.value]).sort(), [['c2027_M00_Sans_masse', 60000], ['c2028_M00_Sans_masse', 30000], ['c2030_M00_Sans_masse', 10000]]);
+    });
+
     it('un attribué 2027 qui change entre deux envois est un écart : « Attribué 2027 » est dit, avant et après', function () {
       let nextId = 1;
       const row = (lot, extra) => Object.assign({ id: nextId++, Lot: lot, Cle_ligne: 'OPE-2027-0001|InnovationS|CRB 1 / SO 2', Exporte_le: 1, Montant_attribue: 25000 }, exportLine(extra));
