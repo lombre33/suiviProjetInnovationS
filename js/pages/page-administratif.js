@@ -1170,7 +1170,7 @@
     const programme = programmeLabel(programmeValue);
     const tip = tips => tips.length ? ` title="${escape(tips.join('\n'))}"` : '';
     const holderTip = tip(refTips(holderValue, 'Annuaire', 'Personne'));
-    const programmeTip = tip(refTips(programmeValue, 'Programmes', 'Programme'));
+    const programmeTip = tip((programme ? [programme] : []).concat(refTips(programmeValue, 'Programmes', 'Programme'))); // le nom entier au survol : la pastille le coupe quand il est long
     const cto = ctoRef(project);
     return `<div class="admin-card" data-project-id="${escape(project.id)}">` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
