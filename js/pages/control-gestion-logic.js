@@ -3,7 +3,7 @@
  *
  * Demande d'Antoine (04/12/2026) : « une page dédiée, un vrai dashboard dédié au contrôle de gestion », puis (07-08/12/2026) « repartir des anomalies que l'on veut soulever,
  * on en fait une structure, et après on avance sur l'UI ». Une ligne par N° OPE (un N° OPE = une ligne de `Lignes_OPE`) ; la CHAÎNE DES CHIFFRES, de gauche à droite, avec ses mots à lui :
- *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO`, `Lignes_OPE.Montant_attribue`) → installé sur l'OPE (`inst`, le « Montant total » d'UB Invest, lu tel quel) → engagé (AE) → payé (CP).
+ *   budget déclaré dans la fiche projet (`attP`) → déclaré à UB Invest (`attO` : le DERNIER envoi valide, audit C1 ; la copie de Grist `Lignes_OPE.Montant_attribue` est `attG`) → installé sur l'OPE (`inst`, le « Montant total » d'UB Invest, lu tel quel) → engagé (AE) → payé (CP).
  * Une anomalie est un MAILLON CASSÉ de cette chaîne (sept, rangées en deux familles) :
  *   Budget : budget ≠ UB Invest · attribué non installé · projet sans OPE · OPE sans projet
  *   Consommation : AE > attribué · CP > AE · OPE sans engagement (AE = 0)
@@ -35,6 +35,8 @@
   const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }, { key: 'structure', label: 'Structure des projets' }];
   const CASES = [
     { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant déclaré à UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
+    // Ajoutée le 17/12/2026 (audit C1) : le déclaré lu dans le dernier envoi n'est pas celui que la ligne OPE de Grist porte (l'import n'a pas encore été écrit). Un seul geste : « Prendre UB Invest : X € ».
+    { key: 'ligne', family: 'budget', label: 'Ligne OPE pas à jour', glyph: '≠', tone: 'warn', help: 'Le montant de la ligne OPE de Grist n\'est plus celui que le dernier envoi d\'UB Invest donne pour cette OPE : « Prendre UB Invest » met la ligne à jour.' },
     { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le « Montant total » d\'UB Invest, lu tel quel) n\'est pas celui qui a été déclaré.' },
     { key: 'sans-ope', family: 'budget', label: 'Projet sans OPE', glyph: '✕', tone: 'bad', help: 'Un projet a un budget saisi mais aucune ligne OPE n\'y est reliée : le montant n\'est comparable à rien.' },
     { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
@@ -65,6 +67,7 @@
   function casesOf(unit, ctx) {
     const found = [];
     const hasProject = unit.attP !== null, hasLine = unit.attO !== null;
+    if (unit.stale) found.push('ligne');
     if (hasProject && hasLine && !near(unit.attO, unit.attP)) found.push('budget');
     if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
     if (hasProject && !hasLine) found.push('sans-ope');
@@ -96,7 +99,7 @@
     const bareUnits = units.filter(unit => unit.bare);
     units = units.filter(unit => !unit.bare);
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
-    const unread = units.filter(unit => unit.attO > 0 && unit.inst === null);
+    const unread = units.filter(unit => (unit.attO > 0 || unit.absent) && unit.inst === null);
     // Les OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : leur engagé est dans le total « Engagé » mais pas dans l'installé : sans cette précision, « engagé > installé » se lirait comme une anomalie (recette R5, 14/12).
     const noInst = units.filter(unit => unit.attO !== null && unit.inst === null);
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
@@ -168,7 +171,7 @@
       L.OPE_YEARS.forEach(year => { yearsO[year] = num(line[`Attribue_${year}`]); });
       return {
         id: `sans-ope|${line.id}`, exportId: line.id, bare: true, name, programme, financeur, holder, keys: [], codes: [], lineIds: [], libelle: '', multi: false, projects: [], shares: new Map(), noLine: false, elsewhere: null,
-        attP: null, attO: amount, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0), ae: 0, cp: 0, dispoAE: 0, dispoCP: 0, hasConso: false, hasDispo: false,
+        attP: null, attO: amount, attG: null, ubFrom: 'envoi', inEnvoi: true, stale: false, absent: false, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0), ae: 0, cp: 0, dispoAE: 0, dispoCP: 0, hasConso: false, hasDispo: false,
         instState: 'noline', instRead: null, instWhy: null, instValues: null, inst: null, consoUnread: false, detail: { any: false, ae: 0, cp: 0 },
         bailleur: financeur || 'InnovationS', bailleurFrom: 'export', financeurs: [], exportAtt: amount, cases: [], aside: [], mother: null, motherUnitId: '',
         inScope: finScope.counted({ bailleur: financeur }), search: [name, financeur, programme].join(' ')
@@ -243,10 +246,22 @@
       unit.projects = Array.from(unit.shares.values()).sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank)
         .map(share => ({ id: share.project.id, label: share.project.label, acronyme: share.project.acronyme, programme: share.project.programme, amount: share.amount, ranks: share.ranks }));
       unit.attP = unit.shares.size ? sum(Array.from(unit.shares.values()).map(share => share.amount)) : null;
-      unit.attO = hasLine ? sum(lines.map(line => line.attAE)) : null;
+      // C1 (audit du 15/12/2026, avis du fil expert 17/12 : « c'est R1 et R2 appliquées ») : le « déclaré UB Invest » est ce que le DERNIER envoi valide dit de l'OPE (somme de ses lignes de financement, négatifs lus selon le
+      // réglage), jamais la copie que Grist garde depuis le dernier « Écrire » (`Lignes_OPE.Montant_attribue`, `unit.attG`, le côté Grist). Quand les deux diffèrent, `unit.stale` : « Ligne OPE pas à jour ». Une OPE absente du
+      // dernier envoi n'a plus de montant chez UB Invest (R2 : une ligne disparue n'est plus comptée) ; elle n'est jamais « à mettre à jour ». Sans aucun envoi lu (`financeurs` vide), la ligne OPE reste la seule source.
+      const exportKeys = Array.from(new Set(unit.keys)), exportItems = key => (financeurs instanceof Map ? financeurs.get(key) || [] : []);
+      const fromEnvoi = hasLine && financeurs instanceof Map && financeurs.size > 0;
+      unit.exportAtt = sum(exportKeys.map(key => sum(exportItems(key).map(item => item.att)))); // tous financeurs : ce que l'envoi dit de cette OPE
+      unit.inEnvoi = fromEnvoi && exportKeys.some(key => financeurs.has(key));
+      unit.attG = hasLine ? sum(lines.map(line => line.attAE)) : null;
+      unit.ubFrom = fromEnvoi ? 'envoi' : 'ligne';
+      unit.attO = !hasLine ? null : (fromEnvoi ? unit.exportAtt : unit.attG);
       unit.ecart = unit.attP !== null && unit.attO !== null ? unit.attO - unit.attP : null;
       unit.yearsO = {};
-      L.OPE_YEARS.forEach(year => { unit.yearsO[year] = sum(lines.map(line => line.attYears[year] || 0)); });
+      L.OPE_YEARS.forEach(year => { unit.yearsO[year] = fromEnvoi ? sum(exportKeys.map(key => sum(exportItems(key).map(item => (item.years && item.years[year]) || 0)))) : sum(lines.map(line => line.attYears[year] || 0)); });
+      unit.stale = unit.inEnvoi && !near(unit.attG, unit.attO);
+      // `absent` : la ligne OPE de Grist porte un montant mais l'OPE n'est PAS dans le dernier envoi (R2 : plus comptée côté UB Invest). Pas une anomalie de plus : le déclaré lit 0, et « pas reçu » en dit la cause (« pas dans le dernier envoi »).
+      unit.absent = fromEnvoi && !unit.inEnvoi && unit.attG > TOLERANCE;
       unit.hasYears = lines.some(line => L.OPE_YEARS.some(year => line.attYears[year] > 0));
       unit.ae = sum(lines.map(line => line.AE)); unit.cp = sum(lines.map(line => line.CP));
       unit.dispoAE = sum(lines.map(line => line.dispoAE)); unit.dispoCP = sum(lines.map(line => line.dispoCP));
@@ -277,8 +292,6 @@
       unit.bailleurFrom = rawBailleur ? 'ligne' : (exportBailleur ? 'export' : (unit.entryBailleur ? 'projet' : 'defaut'));
       unit.inScope = finScope.counted({ bailleur: unit.bailleur });
       unit.financeurs = L.financeursOfOpe(financeurs, unit.keys);
-      // Ce que l'export d'UB Invest dit de cette OPE (tous financeurs) : sert à ne pas écrire « rien n'est déclaré » quand c'est la ligne OPE de Grist qui n'a pas reçu le montant.
-      unit.exportAtt = financeurs instanceof Map ? sum(Array.from(new Set(unit.keys)).map(key => sum((financeurs.get(key) || []).map(item => item.att)))) : 0;
       unit.cases = casesOf(unit, ctx); unit.aside = asideOf(unit, ctx);
     });
 

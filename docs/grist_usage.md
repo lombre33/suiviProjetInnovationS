@@ -2335,6 +2335,26 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
 - Tests : `tests/suite-annees-une-seule-liste.js` (source, passage au 01/01/2027 à Paris, une année de 2027 lue au Dashboard et au Contrôle, **balayage : un fichier qui réécrit une liste d'années fait échouer la suite**),
   `tests/suite-controle-gestion.js` (colonnes de « Déclaré par année »).
 
+## Contrôle de gestion, Montants : le « Déclaré UB Invest » est celui du dernier envoi (audit C1, 17/12/2026)
+
+**Constat de l'audit (15/12)** : la colonne lisait `Lignes_OPE.Montant_attribue`, la copie que Grist garde depuis le dernier « Écrire » de l'import. Quand UB Invest changeait un montant sans que personne ne clique « Écrire » (OPE-2024-0001 : 60 000 → 99 999 dans l'envoi),
+le Contrôle gardait « 60 000 ✓ 60 000 » et son total, alors que le Dashboard bougeait. **Avis du fil expert (17/12)** : « c'est R1 et R2 appliquées », aucune carte (aucune règle de calcul de plus : des sommes de lignes).
+- **Lecture** (`ControlGestionLogic.compute`) : `unit.attO` = la somme des lignes de l'OPE dans le DERNIER envoi valide (`financeurs` = `DashboardLogic.financeurSplit`, négatifs lus selon le réglage), `unit.yearsO` = leurs montants par année ; `unit.attG` = la ligne OPE de Grist (le côté « Grist ») ;
+  `unit.ubFrom` dit d'où vient le déclaré (`'envoi'`, ou `'ligne'` quand AUCUN envoi n'est lu : la ligne OPE reste alors la seule source, rien à comparer). Une OPE = une ligne OPE = TOUTES ses lignes d'envoi, comme l'import les écrit (`aggregateOpe`) ; la part de chaque projet reste celle de la vue Structure.
+- **« Ligne OPE pas à jour »** (neuvième anomalie, famille Budget, `unit.stale`) : l'OPE est dans le dernier envoi ET sa ligne OPE de Grist porte un autre montant. Le détail dit les deux côtés et l'écart en mots (« soit X de plus / de moins dans UB Invest ») ;
+  UN bouton qui écrit, « Prendre UB Invest : X € » (`CoreLabels.takeUb`), sans fenêtre ni fiche : `ImportHistoriquePage.takeLigneAmountsNow(ids)` met à jour, par id de ligne Grist, les montants que l'import écrirait (`amountFields` + `aggregateOpe` : attribué, années, consommé, disponible, dates),
+  seulement ce qui diffère ; un lot annulable au journal de l'import ; message ✓ dans la page, ou ✕ avec la raison exacte et « Réessayer ». Une OPE absente de l'envoi n'est jamais écrite.
+- **OPE absente du dernier envoi** (`unit.absent`) : R2, une ligne disparue n'est plus comptée côté UB Invest : déclaré 0, aucune anomalie « pas à jour », aucun bouton « Prendre UB Invest : 0 € » ; son installé dit « pas reçu : pas dans le dernier envoi d'UB Invest » (cause comptée dans le total).
+  Les anomalies de la chaîne se calculent sur ce 0 (budget de la fiche ≠ UB Invest, engagé > attribué : « rien n'est déclaré à UB Invest pour cette OPE »).
+- Tests : `tests/suite-controle-declare-dernier-envoi.js` (11 : cas de l'audit, balayage 4 × 4 montants × 4 situations d'envoi, absente, années, plusieurs lignes, sans N° OPE, page, clic de bout en bout + annulation du lot, refus de Grist, aucun bouton quand rien à prendre) ;
+  `suite-controle-gestion.js` (neuf anomalies, le jeu de la page porte l'envoi et ses années), `suite-montants-negatifs.js`, `suite-financeur-reel.js` (le déclaré est celui de l'envoi). Trois mutations attrapées sur C1 ; pour C2, une mutation par page lisant les années (page OPE, fiche OPE, Structure, Dashboard, Contrôle) est attrapée par un test de comportement (lecture de la ligne OPE, anomalie sur une OPE absente, bouton qui ouvre au lieu d'écrire).
+- **Engagé, payé et disponible** restent lus sur la ligne OPE de Grist (même famille que ce constat, hors périmètre : « Prendre UB Invest » les met aussi à jour avec le montant, mais le Contrôle ne les compare pas encore à l'envoi) : à voir avec Antoine.
+
+### Valeurs calculées par le script d'export (audit M10, 17/12/2026)
+Le script (`resumer_ope`, `export_data.py`) calcule lui-même le **disponible** AE/CP (somme du positionné − somme du consommé, tous exercices ; faux pour une OPE en report) et la **part du projet** (attribué ÷ total du projet) : ce ne sont pas des champs d'UB Invest.
+Le widget ne dit donc plus « calculé par UB Invest » (l'écart de disponible dit « calculé par le script, pas donné par UB Invest ») et le contrôle « parts d'un projet = 100 % » est retiré (la part fait 1 par construction, il ne pouvait rien dire). Le disponible n'est pas un enjeu d'Antoine (10/12) : on l'étiquette, on ne le soigne pas.
+Reste côté script (fil Imports) : envoyer les champs de l'API tels quels s'ils existent.
+
 ## Financements sans N° OPE : dans le total d'UB Invest, listés, jamais écartés (R3, 14/12/2026)
 
 **Antoine 14/12 15:26** : « les financements acceptés sans N° OPE : oui ils ont bien été attribués » ; « le total sans masse et le total des masses doivent être égaux, si écart anomalie à détecter ; on va éviter les calculs dans le widget autre que des sommes de lignes ».
