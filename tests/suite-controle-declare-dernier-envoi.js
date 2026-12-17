@@ -486,6 +486,40 @@
       K().unloadPage();
     });
 
+    it('l\'en-tête d\'un programme ne dit « rien à vérifier » que si aucune OPE n\'est absente du dernier envoi (« N pas dans l\'envoi » sinon : une seule voix avec la ligne grise du détail) ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
+      await open(tables());
+      const heads = Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-prog'));
+      assertTrue(heads.length > 0, 'au moins un programme');
+      const model = window.ControlGestionPage.state.model, groups = window.ControlGestionLogic.groupByProgramme(model.units);
+      let checked = 0;
+      heads.forEach(tr => {
+        const name = tr.getAttribute('data-cg-pg'), group = groups.find(item => item.name === name), text = K().norm(tr.querySelector('.cg-wm small').textContent);
+        if (!group || group.flagged) return;
+        checked++;
+        if (group.totals.absentN > 0) { assertIncludes(text, group.totals.absentN + ' pas dans l\'envoi'); assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE manque : ' + text); }
+        else assertIncludes(text, 'rien à vérifier');
+      });
+      assertTrue(checked > 0, 'au moins un programme sans anomalie était à juger');
+      assertTrue(groups.some(group => !group.flagged && group.totals.absentN > 0), 'le jeu contient bien un programme sans anomalie avec une OPE absente');
+      K().unloadPage();
+      // Un vrai écart sur une OPE comparée + l\'OPE absente : le survol de la pastille du total donne de quoi soustraire à la main.
+      const t = tables(), k = K();
+      t.Projets.push(k.proj(5, 'DELTA', { Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 20000 }));
+      t.Lignes_OPE.push(k.lg(4, 'OPE-2024-0204', { Montant_attribue: 15000 }));
+      t.Import_Financements.push(k.exp(4, 'DELTA', 'OPE-2024-0204', 'InnovationS', { Montant_attribue: 15000 }));
+      await open(t);
+      const totals = window.ControlGestionPage.state.model.totals;
+      assertEqual(totals.absentN, 1);
+      const pill = K().byId('cg-tbl').querySelector('tr.cg-tot').querySelectorAll('td')[2].querySelector('.cg-df, [title]');
+      assertTrue(!!pill && /5\s?000/.test(K().norm(pill.textContent)), 'la pastille orange du total : ' + (pill ? pill.textContent : 'rien'));
+      const title = K().norm(pill.getAttribute('title') || '');
+      const n = value => String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, '[\\s\\u202f\\u00a0]?');
+      assertTrue(new RegExp('Fiches projets ' + n(totals.attP) + '[^=]*= ' + n(totals.attPBase) + '[^+]*\\+ ' + n(totals.absentP) + '[^0-9]*1 pas dans l\'envoi').test(title), 'fiches = comparées + absentes : ' + title);
+      assertIncludes(title, 'OPE comparée');
+      assertEqual(Math.round(totals.attP), Math.round(totals.attPBase + totals.absentP), 'l\'arithmétique du survol tombe juste');
+      K().unloadPage();
+    });
+
     it('une année sans colonne dans la fiche projet (2022, 2030) : la fiche dit « — » avec sa raison et le détail dit « la fiche projet n\'a pas de colonne 2022 », pas une erreur de saisie', async function () {
       await open(tables());
       const single = unitOf2('OPE-2024-0202');
