@@ -575,7 +575,7 @@
       assertEqual(calls('AddColumn').length, 0);
       const update = calls('UpdateRecord')[0];
       assertEqual(update.fields.c2026_M10_Fonctionnement_2, 41);
-      assertEqual(update.fields.Commentaire_ligne_OPE_2, 'déjà là');
+      assertFalse('Commentaire_ligne_OPE_2' in update.fields, 'le commentaire de l\'OPE 2, inchangé, n\'est pas réécrit (audit E1)');
     });
 
     it('colonnes d\'un autre rang déjà créées (OPE 2) mais OPE 3 ajoutée : seules les 17 colonnes de l\'OPE 3 sont créées', async function () {
@@ -600,12 +600,14 @@
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
       assertEqual(cards().length, 2, 'le projet porte bien une OPE 2');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertDeepEqual(calls('AddColumn').map(call => call.colId), ['Ligne_OPE_installe_chez_2']);
       assertEqual(calls('AddColumn')[0].colInfo.formula, '$Ligne_OPE_2.installe_chez');
       assertEqual(calls('AddColumn')[0].colInfo.isFormula, true);
       assertEqual(Object.keys(calls('UpdateRecord')[0].fields).filter(field => field.indexOf('installe') !== -1).length, 0, 'la colonne calculée n\'est jamais écrite');
-      assertEqual(calls('UpdateRecord')[0].fields.Commentaire_ligne_OPE_2, 'ancienne OPE 2', 'les données de l\'OPE 2 sont conservées');
+      assertFalse('Commentaire_ligne_OPE_2' in calls('UpdateRecord')[0].fields, 'les données de l\'OPE 2 sont conservées : elles ne sont même pas renvoyées (audit E1)');
+      assertEqual(window.ProjectModal.currentFields().Commentaire_ligne_OPE_2, 'ancienne OPE 2', 'et la fiche les porte toujours');
     });
 
     it('jamais écrite : ni « Ligne_OPE_installe_chez » (OPE 1) ni les _2/_3/_4 ne partent dans l\'enregistrement, même colonnes existantes', async function () {
@@ -613,10 +615,13 @@
       await giveProjectOpes(11, 3, { Ligne_OPE_2: ['L', 2], Ligne_OPE_3: ['L', 3] });
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
+      const wouldWrite = window.ProjectModal.currentFields();
+      assertEqual(Object.keys(wouldWrite).filter(field => field.indexOf('installe') !== -1).length, 0, 'la fiche ne sait pas écrire ces colonnes calculées');
+      assertTrue('Ligne_OPE_2' in wouldWrite && 'Ligne_OPE_3' in wouldWrite, 'les lignes, elles, sont écrites par la fiche');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
       await modalEl().querySelector('[data-cp-save]').onclick();
       const fields = calls('UpdateRecord')[0].fields;
       assertEqual(Object.keys(fields).filter(field => field.indexOf('installe') !== -1).length, 0);
-      assertTrue('Ligne_OPE_2' in fields && 'Ligne_OPE_3' in fields, 'les lignes, elles, sont écrites');
     });
 
     it('création des colonnes impossible : message clair, le projet n\'est pas enregistré à moitié, le bouton se réarme', async function () {
@@ -665,8 +670,7 @@
       await giveProjectOpes(11, 2, { c2026_M10_Fonctionnement_2: 40 });
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
-      await modalEl().querySelector('[data-cp-save]').onclick();
-      const written = Object.keys(calls('UpdateRecord')[0].fields);
+      const written = Object.keys(window.ProjectModal.currentFields()); // ce que la fiche sait écrire (en modification seule une colonne changée part, audit E1)
       const RV = window.RedactionVariables;
       assertEqual(written.filter(field => !RV.MODAL_FIELDS.includes(field)).length, 0, 'colonne écrite absente de MODAL_FIELDS');
       O().columnsOf(2).forEach(col => assertTrue(written.includes(col), `${col} écrite`));
@@ -737,7 +741,7 @@
       assertEqual(fields.Action_Ligne_OPE_a_faire_3, '');
       assertEqual(fields.Commentaire_ligne_OPE_3, '');
       assertEqual(fields.c2027_M20_Investissement_3, 0);
-      assertEqual(fields.c2026_M10_Fonctionnement_2, 500, 'l\'OPE 2 est intacte');
+      assertFalse(Object.keys(fields).some(field => O().columnsOf(2).includes(field)), 'l\'OPE 2 est intacte : aucune de ses colonnes n\'est renvoyée (audit E1)');
       assertEqual(calls('AddColumn').length, 0);
     });
 
@@ -766,6 +770,7 @@
     it('retirer toutes les OPE 2 à 4 d\'un projet vide leurs colonnes ; sans colonne dans Grist, rien n\'est écrit pour elles', async function () {
       await loadFixtureState();
       window.ProjectModal.open(projectRecord(11));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
       await modalEl().querySelector('[data-cp-save]').onclick();
       const written = Object.keys(calls('UpdateRecord')[0].fields);
       assertEqual(written.filter(field => [2, 3, 4].some(rank => O().columnsOf(rank).includes(field))).length, 0);

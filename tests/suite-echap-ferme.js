@@ -3,7 +3,7 @@
  *
  * Le « parcours » du vrai index.html (tests/run-parcours.js) a constaté qu'AUCUNE fenêtre du widget (fiche projet, ligne OPE, personne, poste, structure) ne se fermait
  * à Échap, et que le menu des Instances restait ouvert quand le focus était retombé sur <body>. Règle générale, pas un cas : Échap fait ce que fait la croix de
- * la fenêtre, sauf si la personne a commencé à la modifier, si une liste ouverte doit se refermer d'abord, ou pendant une composition.
+ * la fenêtre, sauf si une liste ouverte doit se refermer d'abord ou pendant une composition ; si la personne a commencé à la modifier, la croix et Échap posent la question « Abandonner la saisie ? » (tests/suite-fenetre-base-commune.js).
  */
 (function () {
   'use strict';
@@ -74,15 +74,21 @@
   });
 
   describe('Échap ne perd jamais une saisie ni ne casse ce qui traite déjà la touche', function () {
-    it('une fiche modifiée par la personne ne se ferme pas à Échap (la croix et « Annuler » restent volontaires)', async function () {
+    it('une fiche modifiée par la personne ne se ferme pas d\'une touche : Échap pose la question « Abandonner la saisie ? » (17/12/2026, audit M4), la croix aussi', async function () {
       await loadFixtureState(); cleanup();
-      const modal = window.ProjectModal.open();
+      const modal = window.ProjectModal.open(window.CoreState.getTable('Projets')[0]);
       E().markTouched(modal);
       assertTrue(E().isTouched(modal));
-      key();
+      const event = key();
       assertTrue(shown(modal), 'toujours ouverte : on ne perd pas une fiche à moitié remplie');
+      assertTrue(event.defaultPrevented, 'la touche est traitée : Échap n\'est plus muet');
+      assertTrue(!!modal.querySelector('.cp-abandon'), 'et dit pourquoi la fenêtre reste : la question est posée');
+      key();
+      assertFalse(!!modal.querySelector('.cp-abandon'), 'Échap pendant la question = « Continuer la saisie »');
       modal.querySelector('[data-cp-close]').click();
-      assertFalse(shown(modal), 'la croix ferme');
+      assertTrue(shown(modal) && !!modal.querySelector('.cp-abandon'), 'la croix pose la même question');
+      modal.querySelector('[data-cp-abandon-go]').click();
+      assertFalse(shown(modal), '« Abandonner » ferme');
       await wait(20);
       assertFalse(E().isTouched(modal), 'et le repère « modifiée » tombe avec la fenêtre : la fiche, réutilisée, rouvre propre');
       window.ProjectModal.open();

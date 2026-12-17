@@ -4,8 +4,9 @@
  *
  * Une seule règle, pour toutes les fenêtres du widget (`.cp-modal` : fiche projet, ligne OPE, personne, poste, structure, convention…), au lieu d'un
  * écouteur par fenêtre. Échap fait exactement ce que fait le bouton × de la fenêtre (on clique sa croix : son nettoyage propre s'exécute), mais JAMAIS :
- *  - si la personne a commencé à modifier la fenêtre (une saisie, un choix, une case : repère `data-cp-touched`) : une touche tapée par réflexe ne doit pas
- *    perdre une fiche à moitié remplie ; la croix et « Annuler » restent des gestes volontaires ;
+ *  - sans demander, si la personne a commencé à modifier la fenêtre (une saisie, un choix, une case : repère `data-cp-touched`) : une touche tapée par réflexe ne doit
+ *    pas perdre une fiche à moitié remplie. Depuis le 17/12/2026 Échap n'est plus muet : il « clique » la croix, qui pose la question « Abandonner la saisie ? »
+ *    (window-guard.js) ; « Annuler » reste un geste volontaire, sans question ;
  *  - si un calendrier ou une bulle d'aide est ouvert, ou si quelqu'un a déjà traité la touche (preventDefault) ; si une liste déroulante est ouverte dans la
  *    fenêtre, Échap la referme (elle-même, même si le focus l'a quittée) et la fenêtre reste ;
  *  - pendant une saisie accentuée (composition) ;
@@ -22,7 +23,7 @@
   const CLOSERS = '[data-cp-close], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-cancel]';
   // Ce qui, dans une fenêtre, compte comme « j'ai commencé à la modifier » en dehors des champs : un bouton d'action (retirer une pastille, cocher un interrupteur…),
   // pas les onglets ni la croix.
-  const NEUTRAL_BUTTON = '[role="tab"], [data-cp-close], [data-cp-cancel], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-tab], .cp-tab';
+  const NEUTRAL_BUTTON = '[role="tab"], [data-cp-close], [data-cp-cancel], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-tab], .cp-tab, [data-cp-prev], [data-cp-next], .help-icon, .cp-ope-head, [data-cp-abandon-keep], [data-cp-abandon-go]';
   const OPEN_LIST = '[role="listbox"]:not([hidden]), .combo-list:not([hidden]), .cp-ref-list:not(.cp-hidden)';
 
   const shown = el => !el.hidden && !el.classList.contains('cp-hidden') && el.getAttribute('aria-hidden') !== 'true';
@@ -34,10 +35,15 @@
   function closerOf(modal) { return modal ? modal.querySelector(CLOSERS) : null; }
   function isTouched(modal) { return !!(modal && modal.hasAttribute('data-cp-touched')); }
 
+  // Échap = la croix de la fenêtre (17/12/2026, audit M4). Une fenêtre modifiée ne se ferme plus en silence : la croix pose la question « Abandonner la saisie ? »
+  // (js/core/window-guard.js), et Échap aussi puisqu'il « clique » cette croix ; une question déjà posée est refermée par Échap (« Continuer la saisie »).
   function closeTop(root) {
     const modal = topModal(root);
     const closer = closerOf(modal);
-    if (!modal || !closer || isTouched(modal)) return false;
+    if (!modal || !closer) return false;
+    const guard = global.WindowGuard;
+    if (!guard && isTouched(modal)) return false;   // sans la question, une saisie ne se ferme jamais d'une touche
+    if (guard && guard.escape(modal)) return true;
     closer.click();
     return true;
   }
@@ -83,8 +89,7 @@
   function onKeydown(event) {
     if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
     if (held === event) { held = null; return; }
-    const modal = topModal();
-    if (!modal || isTouched(modal)) return;
+    if (!topModal()) return;
     if (closeTop()) event.preventDefault();
   }
 
