@@ -1146,22 +1146,56 @@
       assertEqual(href, `http://127.0.0.1/api/docs/test/attachments/501/download?auth=jeton-de-test&tableId=Projets&colId=Notifications_Signees&rowId=${record.id}`);
     });
 
-    it('demande un jeton readOnly:false (pas readOnly:true, qui plafonnerait l\'accès au rôle Lecteur côté Grist)', async function () {
+    // Audit E6 (17/12/2026) : un jeton qui porte le vrai rôle (écriture) n'est plus mis dans l'adresse d'un fichier que le navigateur garde (historique, journaux,
+    // en-tête Referer) quand la lecture seule suffit. Mais un jeton readOnly:true est plafonné au rôle Lecteur côté Grist : une règle d'accès qui limite la pièce
+    // jointe à Éditeur/Propriétaire (le document d'Antoine, 03/11/2026) le refuse, et le téléchargement retombe alors sur le jeton qui porte le vrai rôle.
+    async function openWithTokens(headStatus) {
       const tables = await loadFixtureState();
       window.__mockSetTable('_grist_Attachments', { id: [501], fileName: ['Notification_signee.pdf'] });
       const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX');
       record.Notifications_Signees = ['L', 501];
-      const calls = [];
-      const realGetAccessToken = window.grist.docApi.getAccessToken;
-      window.grist.docApi.getAccessToken = async function (options) { calls.push(options); return realGetAccessToken(options); };
+      const calls = [], probes = [];
+      const realGetAccessToken = window.grist.docApi.getAccessToken, realFetch = window.fetch;
+      window.grist.docApi.getAccessToken = async function (options) {
+        calls.push(options);
+        return Object.assign({}, await realGetAccessToken(options), { token: options && options.readOnly ? 'jeton-lecture' : 'jeton-complet' });
+      };
+      window.fetch = async function (url, init) { probes.push({ url: String(url), init }); return new Response('', { status: String(url).includes('jeton-lecture') ? headStatus : 200 }); };
+      window.CoreAttachments.resetCaches();
       try {
         window.ProjectModal.open(record);
-        await flush();
-      } finally {
-        window.grist.docApi.getAccessToken = realGetAccessToken;
+        await flush(); await flush();
+      } finally { window.grist.docApi.getAccessToken = realGetAccessToken; window.fetch = realFetch; }
+      return { calls, probes, href: attachmentsEl('Notifications_Signees').querySelector('a').getAttribute('href'), record };
+    }
+
+    it('E6 — le fichier se lit avec un jeton en LECTURE SEULE quand Grist l\'accepte : le jeton complet n\'est même pas demandé', async function () {
+      const { calls, probes, href, record } = await openWithTokens(200);
+      assertTrue(calls.length >= 1 && calls.every(opts => opts.readOnly === true), 'jetons demandés : ' + JSON.stringify(calls));
+      assertEqual(href, `http://127.0.0.1/api/docs/test/attachments/501/download?auth=jeton-lecture&tableId=Projets&colId=Notifications_Signees&rowId=${record.id}`);
+      assertEqual(probes.length, 1, 'une seule sonde');
+      assertEqual(probes[0].init.method, 'HEAD'); assertEqual(probes[0].init.credentials, 'omit', 'aucun cookie');
+    });
+
+    it('E6 — une règle d\'accès qui limite la pièce jointe à Éditeur/Propriétaire refuse la lecture seule : le jeton complet reprend, le téléchargement marche comme avant (03/11/2026)', async function () {
+      for (const status of [401, 403, 404]) {
+        const { calls, href, record } = await openWithTokens(status);
+        assertDeepEqual(calls.map(opts => opts.readOnly).filter((v, i, all) => all.indexOf(v) === i).sort(), [false, true], 'lecture seule essayée, puis jeton complet (HTTP ' + status + ')');
+        assertEqual(href, `http://127.0.0.1/api/docs/test/attachments/501/download?auth=jeton-complet&tableId=Projets&colId=Notifications_Signees&rowId=${record.id}`, 'HTTP ' + status);
       }
-      assertTrue(calls.length >= 1, 'getAccessToken doit avoir été appelé');
-      calls.forEach(opts => assertEqual(opts.readOnly, false, 'readOnly:true plafonne le jeton au rôle Lecteur côté serveur Grist, ce qui bloquait le téléchargement de la Convention chez Antoine (03/11/2026)'));
+    });
+
+    it('E6 — une sonde qui échoue (réseau coupé, trop lente) ne bloque jamais le fichier : repli sur le jeton complet', async function () {
+      const tables = await loadFixtureState();
+      window.__mockSetTable('_grist_Attachments', { id: [501], fileName: ['Notification_signee.pdf'] });
+      const record = tables.Projets.find(p => p.Acronyme === 'CONVENTIX');
+      record.Notifications_Signees = ['L', 501];
+      const realGetAccessToken = window.grist.docApi.getAccessToken, realFetch = window.fetch;
+      window.grist.docApi.getAccessToken = async function (options) { return Object.assign({}, await realGetAccessToken(options), { token: options && options.readOnly ? 'jeton-lecture' : 'jeton-complet' }); };
+      window.fetch = async () => { throw new TypeError('Failed to fetch'); };
+      window.CoreAttachments.resetCaches();
+      try { window.ProjectModal.open(record); await flush(); await flush(); } finally { window.grist.docApi.getAccessToken = realGetAccessToken; window.fetch = realFetch; }
+      assertIncludes(attachmentsEl('Notifications_Signees').querySelector('a').getAttribute('href'), 'auth=jeton-complet');
     });
 
     it('une pièce jointe sans métadonnée connue affiche un libellé de repli plutôt que rien', async function () {

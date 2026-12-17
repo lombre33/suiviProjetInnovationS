@@ -252,8 +252,48 @@
         assertEqual(rest.log.length, 1);
         assertEqual(rest.log[0].url, SERVER_URL(501), 'fichier lu avec la preuve d\'accès sur la cellule');
         assertEqual(rest.log[0].init.credentials, 'omit', 'aucun cookie');
-        assertDeepEqual(spy.tokenOptions, [{ readOnly: false }], 'jeton non plafonné au rôle Lecteur');
+        assertDeepEqual(spy.tokenOptions, [{ readOnly: true }], 'E6 : un fichier se lit avec un jeton en lecture seule ; le jeton complet n\'est pas demandé tant que Grist accepte');
       } finally { closeViewer(); open.restore(); spy.restore(); rest.restore(); }
+    });
+
+    it('E6 — la lecture seule refusée par une règle d\'accès (Éditeur/Propriétaire) : le widget relit avec le jeton complet, la visionneuse affiche le fichier', async function () {
+      await loadState({ files: { CONVENTIX: ['L', 501] }, attachments });
+      await waitFor(() => names('CONVENTIX')[0] === 'Convention_ACME.pdf', 'nom du fichier');
+      const spy = spyDocApi(), api = window.grist.docApi, plain = api.getAccessToken;
+      api.getAccessToken = async function (options) { const t = await plain.call(api, options); return Object.assign({}, t, { token: options && options.readOnly ? 'jeton-lecture' : 'jeton-complet' }); };
+      window.CoreAttachments.resetCaches();
+      const rest = stubFetch(async url => (url.includes('jeton-lecture') ? new Response('', { status: 404 }) : new Response(await makePdf(1))));
+      try {
+        fileCell('CONVENTIX').querySelector('[data-open-file]').click();
+        await waitFor(() => viewer() && viewer().querySelectorAll('canvas').length === 1, 'page dessinée avec le jeton complet');
+        assertEqual(rest.log.length, 2, 'lecture seule refusée, puis jeton complet');
+        assertIncludes(rest.log[0].url, 'auth=jeton-lecture'); assertIncludes(rest.log[1].url, 'auth=jeton-complet');
+        // Grist a refusé la lecture seule pour ce fichier : la deuxième ouverture ne la réessaie pas.
+        closeViewer();
+        fileCell('CONVENTIX').querySelector('[data-open-file]').click();
+        await waitFor(() => viewer() && viewer().querySelectorAll('canvas').length === 1, 'deuxième ouverture');
+        assertEqual(rest.log.length, 3, 'une seule requête de plus, avec le jeton complet');
+        assertIncludes(rest.log[2].url, 'auth=jeton-complet');
+      } finally { closeViewer(); api.getAccessToken = plain; spy.restore(); rest.restore(); }
+    });
+
+    it('E6 — le téléchargement (nouvel onglet) sonde d\'abord la lecture seule (HEAD) : accepté, l\'adresse porte le jeton en lecture seule ; refusé, le jeton complet', async function () {
+      await loadState({ files: { CONVENTIX: ['L', 502] }, attachments });
+      const open = stubOpen(), api = window.grist.docApi, plain = api.getAccessToken;
+      api.getAccessToken = async function (options) { const t = await plain.call(api, options); return Object.assign({}, t, { token: options && options.readOnly ? 'jeton-lecture' : 'jeton-complet' }); };
+      let status = 200;
+      const rest = stubFetch(async url => new Response('', { status: url.includes('jeton-lecture') ? status : 200 }));
+      try {
+        window.CoreAttachments.resetCaches();
+        fileCell('CONVENTIX').querySelector('[data-download-file]').click();
+        await waitFor(() => open.opened[0] && open.opened[0].location.href.includes('/attachments/'), 'onglet dirigé vers le PDF');
+        assertIncludes(open.opened[0].location.href, 'auth=jeton-lecture');
+        assertEqual(rest.log[0].init.method, 'HEAD');
+        status = 403; window.CoreAttachments.resetCaches();
+        fileCell('CONVENTIX').querySelector('[data-download-file]').click();
+        await waitFor(() => open.opened[1] && open.opened[1].location.href.includes('/attachments/'), 'deuxième onglet');
+        assertIncludes(open.opened[1].location.href, 'auth=jeton-complet');
+      } finally { api.getAccessToken = plain; open.restore(); rest.restore(); }
     });
 
     it('fermer la visionneuse (croix, Échap, clic hors de la fenêtre) la retire ; une seule à la fois', async function () {
@@ -397,7 +437,7 @@
         const url = open.opened[0].location.href;
         assertIncludes(url, '/attachments/502/download?auth=jeton-de-test');
         assertFalse(url.includes('inline'), 'pas d\'affichage en ligne');
-        assertEqual(rest.log.length, 0, 'le fichier n\'est pas lu par le widget : c\'est le navigateur qui le télécharge, sous son vrai nom');
+        assertTrue(rest.log.every(call => call.init && call.init.method === 'HEAD'), 'le fichier n\'est pas lu par le widget (c\'est le navigateur qui le télécharge, sous son vrai nom) : seule la sonde HEAD du jeton part');
       } finally { open.restore(); rest.restore(); }
     });
 

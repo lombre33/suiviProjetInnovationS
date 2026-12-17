@@ -2092,7 +2092,7 @@
   const GFS_READY_TIMEOUT_MS = 10000;
   const GFS_STATUS = { waiting: 'Connexion à GFS…', ready: 'GFS connecté', rejected: 'Origine de GFS refusée', timeout: 'GFS ne répond pas' };
   const viewer = {
-    token: null, tokenAt: 0, mode: 'edit', pdfKey: '', pdfHandle: null, uploading: new Set(), targetOverride: null,
+    mode: 'edit', pdfKey: '', pdfHandle: null, uploading: new Set(), targetOverride: null,
     gfs: { frame: null, bridge: null, timer: null, reloadTimer: null, phase: 'waiting', timedOut: false, opening: 0, rowId: 0, url: '' }
   };
 
