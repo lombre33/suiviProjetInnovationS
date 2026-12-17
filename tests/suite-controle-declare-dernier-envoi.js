@@ -486,7 +486,7 @@
       K().unloadPage();
     });
 
-    it('l\'en-tête d\'un programme ne dit « rien à vérifier » que si aucune OPE n\'est absente du dernier envoi (« N pas dans l\'envoi » sinon : une seule voix avec la ligne grise du détail) ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
+    it('l\'en-tête d\'un programme ne dit « rien à vérifier » que si aucune OPE n\'est absente du dernier envoi (sinon il se tait : le nombre est dit une seule fois, sous « Déclaré UB Invest ») ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
       await open(tables());
       const heads = Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-prog'));
       assertTrue(heads.length > 0, 'au moins un programme');
@@ -496,7 +496,11 @@
         const name = tr.getAttribute('data-cg-pg'), group = groups.find(item => item.name === name), text = K().norm(tr.querySelector('.cg-wm small').textContent);
         if (!group || group.flagged) return;
         checked++;
-        if (group.totals.absentN > 0) { assertIncludes(text, group.totals.absentN + ' pas dans l\'envoi'); assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE manque : ' + text); }
+        if (group.totals.absentN > 0) {
+          assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE manque : ' + text);
+          assertFalse(/pas dans l'envoi/.test(text), 'le nombre n\'est dit qu\'une fois (sous « Déclaré UB Invest »), pas aussi dans l\'en-tête : ' + text);
+          assertIncludes(K().norm(cellsOf(tr)[3].textContent), group.totals.absentN + ' pas dans l\'envoi');
+        }
         else assertIncludes(text, 'rien à vérifier');
       });
       assertTrue(checked > 0, 'au moins un programme sans anomalie était à juger');
