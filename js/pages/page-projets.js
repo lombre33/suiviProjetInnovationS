@@ -272,7 +272,7 @@
     try { return card(project, info); }
     catch (err) {
       console.warn('Kanban : carte illisible pour le projet', project && project.id, err);
-      const name = safeText(project && project.Acronyme).trim() || safeText(project && project.Projet).trim() || `Projet ${safeText(project && project.id)}`;
+      const name = CoreUtils.projectName(project, `Projet ${safeText(project && project.id)}`);
       return `<button type="button" class="project-card" data-project-id="${escape(safeText(project && project.id))}"><span class="project-acronym">${escape(name)}</span><span class="project-substatus is-unclassified"><strong>Raison :</strong> Carte illisible, ouvrir la fiche</span></button>`;
     }
   }

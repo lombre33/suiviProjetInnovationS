@@ -185,7 +185,7 @@
           const current = refId(row.numero_decision);
           if (current) {
             if (targets.has(current)) kinds.ok += 1;
-            else if (targets.size) { kinds.other += 1; others.push({ label: text(row.Acronyme) || text(row.Projet) || `#${row.id}`, note: 'relié à une autre décision que celles d\'UB Invest', noId: true }); }
+            else if (targets.size) { kinds.other += 1; others.push({ label: global.CoreUtils.projectName(row, `#${row.id}`), note: 'relié à une autre décision que celles d\'UB Invest', noId: true }); }
             else kinds.unverifiable += 1;
           } else if (targets.size === 1) kinds.toLink += 1;
           else if (targets.size > 1) kinds.several += 1;
@@ -217,7 +217,7 @@
     const byId = new Map(projets.map(row => [row.id, row]));
     const hasColumn = name => projets.length > 0 && Object.prototype.hasOwnProperty.call(projets[0], name);
     const programmeName = new Map((programmes || []).map(row => [row.id, text(row.Programme)]));
-    const labelOf = row => text(row.Acronyme).trim() || text(row.Projet).trim() || `Projet #${row.id}`;
+    const labelOf = row => global.CoreUtils.projectName(row, `Projet #${row.id}`);
     const example = (row, note) => ({ id: row.id, label: labelOf(row), type: typeLabel(row.Type_projet), programme: programmeName.get(refId(row.Programme)) || '', note: note || '' });
     const take = (rows, note) => rows.slice(0, EXAMPLES).map(row => example(row, typeof note === 'function' ? note(row) : note));
     const out = [];

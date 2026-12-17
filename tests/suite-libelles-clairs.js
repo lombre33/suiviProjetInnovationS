@@ -168,6 +168,25 @@
       assertDeepEqual(offenders, [], 'chaînes ambiguës dans le code');
     });
 
+    // 17/12/2026 (audit F7 : 18 lectures « acronyme sinon titre » écrites à la main, hors de `CoreUtils.projectName`) : le nom d'un projet affiché se lit à UN seul endroit (acronyme, sinon titre,
+    // sinon le repli donné). Une lecture à la main change de règle sans qu'on le voie (espaces, valeur vide). Une lecture « titre d'abord » (le titre complet) n'est pas un nom : elle reste libre.
+    const HAND_NAME = /\bAcronyme\b[)\s]*\|\|[^;{}|,]{0,30}?\bProjet\b/;
+    it('le nom d\'un projet affiché passe par CoreUtils.projectName : aucune lecture « Acronyme sinon Projet » écrite à la main', async function () {
+      const offenders = [];
+      for (const file of (await sourceFiles()).filter(name => name !== 'js/core/utils.js')) {
+        let source = '';
+        try { const response = await fetch(`../${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
+        codeLines(source).forEach(({ n, text }) => { if (HAND_NAME.test(text)) offenders.push(`${file}:${n} ${text.trim().slice(0, 120)}`); });
+      }
+      assertDeepEqual(offenders, [], 'lectures du nom de projet écrites à la main (utiliser CoreUtils.projectName(projet, repli))');
+    });
+
+    it('garde-fou de la règle du nom de projet : une lecture à la main est repérée, CoreUtils.projectName et un titre complet ne le sont pas', function () {
+      const probe = ['const a = row.Acronyme || row.Projet;', 'const b = text(row.Acronyme) || text(row.Projet) || `#${row.id}`;', 'const c = CoreUtils.projectName(row, `#${row.id}`);', 'const d = model.Projet || model.Acronyme;', 'const e = structure.Acronyme || structure.Nom_Complet;', 'const f = text(row && row.Acronyme) || text(row && row.Projet);', 'return !q || n(text(p.Acronyme)).includes(q) || n(text(p.Projet)).includes(q);', 'setCrumb({ Acronyme: (data.Acronyme || [])[at], Projet: (data.Projet || [])[at] });'];
+      const hits = probe.filter(line => HAND_NAME.test(line));
+      assertDeepEqual(hits, [probe[0], probe[1], probe[5]], 'seules les trois lectures à la main sont repérées (pas une recherche sur les deux colonnes, pas un objet reconstruit)');
+    });
+
     it('garde-fou du balayage : une ligne fautive est bien repérée, un commentaire ne l\'est pas', function () {
       const probe = ['  const a = \'Prendre l\\\'export : X\';', '  // Prendre l\'export : dans un commentaire', '  const b = label + " // l\'export dans un commentaire de fin"; // fin'];
       const hits = codeLines(probe.join('\n')).filter(({ text }) => RULES.some(([re]) => re.test(text)));

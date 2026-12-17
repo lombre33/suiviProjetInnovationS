@@ -26,7 +26,7 @@
     const n = Array.isArray(value) ? Number(value[value.length - 1]) : (value && typeof value === 'object' ? Number(value.id) : Number(value));
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
-  const nameOf = row => (global.CoreUtils && global.CoreUtils.projectName ? global.CoreUtils.projectName(row) : '') || text(row && row.Acronyme) || text(row && row.Projet) || `Projet #${row && row.id}`;
+  const nameOf = row => global.CoreUtils.projectName(row, `Projet #${row && row.id}`);
   const typeKey = row => text(row && row.Type_projet).trim().toLowerCase();
   const needsParent = row => !!row && !!PT() && PT().needsParent(row.Type_projet); // prolongation, réattribution, arrêt : CoreProjectType.NEEDS_PARENT
   const rowsOf = pool => (Array.isArray(pool) ? pool : []).filter(row => row && Number(row.id) > 0);

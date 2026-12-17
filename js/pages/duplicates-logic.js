@@ -229,7 +229,7 @@
 
     const header = rows.map(id => ({
       id, kept: id === keepId,
-      name: String(read.get(id, 'Acronyme') || read.get(id, 'Projet') || ''), title: String(read.get(id, 'Projet') || ''),
+      name: global.CoreUtils.projectName({ Acronyme: read.get(id, 'Acronyme'), Projet: read.get(id, 'Projet') }), title: String(read.get(id, 'Projet') || ''),
       type: String(read.get(id, 'Type_projet') || '') || 'Projet',
       programme: display(typeOf(columns, 'Programme'), read.get(id, 'Programme'), ctx), instance: display(typeOf(columns, 'Instance_ratachee'), read.get(id, 'Instance_ratachee'), ctx),
       opes: opesOfRow(id).map(ope => ({ id: ope, code: opeCode(ope) })), refs: Object.values((input.refs && input.refs[id]) || {}).reduce((sum, n) => sum + n, 0), total: totalOf(id)
@@ -254,7 +254,7 @@
     });
     const refs = (input.refs && input.refs[id]) || {};
     return {
-      id, name: String(read.get(id, 'Acronyme') || read.get(id, 'Projet') || ''), title: String(read.get(id, 'Projet') || ''), type: String(read.get(id, 'Type_projet') || '') || 'Projet',
+      id, name: global.CoreUtils.projectName({ Acronyme: read.get(id, 'Acronyme'), Projet: read.get(id, 'Projet') }), title: String(read.get(id, 'Projet') || ''), type: String(read.get(id, 'Type_projet') || '') || 'Projet',
       programmeId: Number(read.get(id, 'Programme')) || 0, opes, total, refs: Object.keys(refs).map(name => ({ table: name, label: tableLabel(name), n: refs[name] })), refCount: Object.values(refs).reduce((sum, n) => sum + n, 0)
     };
   }

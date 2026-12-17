@@ -307,7 +307,7 @@
   }
 
   function jalonSelect(project, zone, current) {
-    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(project.Acronyme || project.Projet ? projectName(project) : 'ce projet')}">` +
+    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(CoreUtils.projectName(project) ? projectName(project) : 'ce projet')}">` +
       zone.labels.map((label, idx) => `<option value="${idx}"${idx === current ? ' selected' : ''}>${idx + 1} · ${escape(label)}</option>`).join('') + `</select>`;
   }
 
