@@ -41,9 +41,10 @@
 
   // Années du Dashboard : une puce par année du programme, de 2022 (premier attribué d'UB Invest) à 2030 (fin du programme, Antoine 07/12/2026 : « prévoir dès à présent les années manquantes, décochées par défaut »).
   // Les années à venir (2027-2030) sont affichées mais décochées tant que personne ne les coche ; « Sans année » ne s'affiche que s'il reste un montant sans date.
-  const YEARS = global.CoreYears ? global.CoreYears.list() : [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]; // la liste des années du programme est partagée (js/core/program-years.js)
-  const FUTURE_YEARS = [2027, 2028, 2029, 2030];
-  const DEFAULT_YEARS = YEARS.filter(year => !FUTURE_YEARS.includes(year));
+  const YEARS = global.CoreYears.list(); // UNE seule liste d'années pour tout le widget (js/core/program-years.js, audit C2 du 15/12/2026)
+  // Les années à venir (après l'année en cours) sont décochées par défaut ; elles vieillissent seules, lues à chaque calcul (01/01/2027 : 2027 devient l'année en cours, jamais « décochée » par un 2027 écrit en dur).
+  const futureYears = () => global.CoreYears.future();
+  const defaultYearsList = () => { const future = futureYears(); return YEARS.filter(year => !future.includes(year)); };
   const NO_YEAR = 0;
   const NO_YEAR_LABEL = 'Sans année';
   const NO_PROGRAMME = 'Sans programme';
@@ -167,7 +168,7 @@
   const yearLabel = year => (year === NO_YEAR ? NO_YEAR_LABEL : String(year));
   // Consommé CP d'une ligne OPE : totalCPConsomme (l'import UB Invest y écrit le consommé CP, il n'y a pas de colonne Consomme_CP).
   const lineCP = line => num(line.totalCPConsomme);
-  const BUDGET_YEARS = [2023, 2024, 2025, 2026, 2027, 2028, 2029];
+  const BUDGET_YEARS = global.CoreYears.budget(); // les années de budget saisi dans la fiche projet (colonnes cAAAA_… de Projets)
   // Montant attribué d'une année sur l'OPE d'un rang (rang 1 = colonnes historiques, 2 à 4 = colonnes suffixées).
   function rankAmount(row, year, rank, opes) {
     if (opes) return opes.yearAmount(row, year, [rank]);
@@ -175,7 +176,7 @@
   }
   // Montants de l'import UB Invest portés par une ligne OPE (30/11/2026) : `Montant_attribue` (attribué AE, toutes années) et `Attribue_2022…2026`,
   // `Bailleur` (ChoiceList notée par l'import). Colonnes créées par l'import : absentes tant qu'il n'a pas écrit, d'où `hasAttAE` / `attYears`.
-  const OPE_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'import écrit une colonne Attribue_AAAA (le contrôle de gestion et le détail par financeur s'en tiennent là)
+  const OPE_YEARS = global.CoreYears.attribue(); // les années dont l'import écrit une colonne Attribue_AAAA : toutes celles du programme (audit C2 : plus d'arrêt à 2026)
   // Bailleur d'une OPE d'après ses lignes `Lignes_OPE.Bailleur` (l'import le note là, 30/11/2026 : on ne lit plus `Projets.Bailleur` pour un projet importé) ;
   // '' tant qu'aucune ligne n'en porte (projet pas encore importé : repli sur Projets). Une OPE à plusieurs financeurs reste une seule ligne, aux montants
   // additionnés : si InnovationS en fait partie elle compte côté InnovationS (la part Idex ne peut pas être séparée), sinon c'est le premier financeur.
@@ -768,7 +769,7 @@
     // Ce que Grist compte d'une ligne OPE dans les années cochées : ses « Attribué AAAA », plus le reste de son total (« Sans année ») quand cette puce est cochée (comme `resolveOpeAmounts`).
     const lineRest = line => Math.max(0, line.attAE - YEARS.reduce((sum, year) => sum + (line.attYears[year] || 0), 0));
     const lineScoped = line => datedSel.reduce((sum, year) => sum + (line.attYears[year] || 0), 0) + (noYearSel ? lineRest(line) : 0);
-    // Ce que l'export d'UB Invest dit d'un financeur sur une OPE, dans les mêmes années (il ne date que 2022 à 2026 ; le reste de son total est « Sans année »).
+    // Ce que l'export d'UB Invest dit d'un financeur sur une OPE, dans les mêmes années (il date les années du programme, 2022 à 2030, CoreYears ; le reste de son total est « Sans année »).
     // Le reste non daté ne descend sous 0 que pour un montant NÉGATIF d'UB Invest (réglage « Inclus » des négatifs : il doit compter comme sur le site) ; un reste négatif parce que les années dépassent le total d'une ligne
     // positive est une incohérence d'UB Invest, dite par la cause « années au-dessus du total », jamais retranchée ici.
     const ubScoped = item => {
@@ -945,14 +946,14 @@
     const measure = MEASURES.includes(state.measure) ? state.measure : 'CP';
     const hasNoYear = dataset.projects.some(project => project.cons[measure][NO_YEAR] > 0 || project.att[NO_YEAR] > 0);
     const availableYears = hasNoYear ? YEARS.concat([NO_YEAR]) : YEARS.slice();
-    const defaultYears = hasNoYear ? DEFAULT_YEARS.concat([NO_YEAR]) : DEFAULT_YEARS.slice(); // le choix quand personne n'a rien décoché : tout sauf les années à venir
+    const defaultYears = hasNoYear ? defaultYearsList().concat([NO_YEAR]) : defaultYearsList(); // le choix quand personne n'a rien décoché : tout sauf les années à venir
     const picked = Array.isArray(state.years) ? state.years.filter(year => availableYears.includes(year)) : [];
     const selYears = picked.length ? picked : defaultYears;
     const allYears = defaultYears.every(year => selYears.includes(year)); // toutes les années du bilan (les années à venir sont en plus) : un projet sans montant reste listé
     // Le consommé sans année (cumul de la ligne OPE depuis l'origine : UB Invest ne le date pas) est compté dès que toutes les années du programme sont choisies, même « Sans année » décochée : décocher
     // une puce ne fait jamais tomber à 0 ce qui a été dépensé (Antoine, 08/12/2026 : « le consommé vaut 0 € avec « Sans année masquée » »). Avec une SEULE partie des années, il suit la puce (un cumul
     // depuis l'origine n'est pas comparable à l'attribué d'une année) et la pastille de la ligne Total dit ce qui est mis de côté.
-    const everyDatedYear = DEFAULT_YEARS.every(year => selYears.includes(year));
+    const everyDatedYear = defaultYearsList().every(year => selYears.includes(year));
     const undatedConsCounted = selYears.includes(NO_YEAR) || everyDatedYear;
     const query = fold(state.search);
     // Bailleurs comptés (OPE par OPE) : InnovationS par défaut, Idex à la demande ; jamais aucun (les deux décochés = InnovationS).
@@ -1205,7 +1206,7 @@
   }
 
   global.DashboardLogic = {
-    YEARS, FUTURE_YEARS, DEFAULT_YEARS, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
+    YEARS, futureYears, defaultYearsList, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, scopeOf, financeurScope, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
     eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, noOpeLines, noOpeLinesRaw, financeurSplit, financeursOfOpe, installeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList

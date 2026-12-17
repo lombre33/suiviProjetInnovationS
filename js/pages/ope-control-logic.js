@@ -23,7 +23,7 @@
   const TOLERANCE = 1; // euro
   const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, ok: 4 };
   const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué' };
-  const COMPARED_YEARS = [2023, 2024, 2025, 2026]; // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
+  const COMPARED_YEARS = global.CoreYears.compared(); // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
 
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 

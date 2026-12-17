@@ -29,6 +29,12 @@
     currentSuite.tests.push({ name, fn });
   };
 
+  // Combien de suites et de tests sont enregistrés à cet instant : tests/loader.js le relève avant et après chaque script pour savoir combien de tests CHAQUE fichier a donnés
+  // (un fichier qui lève en route, ou qui ne donne rien, ne doit jamais passer pour « tout est vert » : voir tests/filet.js).
+  global.__suiteStats = function () {
+    return { suites: suites.length, tests: suites.reduce((total, suite) => total + suite.tests.length, 0) };
+  };
+
   global.assertEqual = function (actual, expected, msg) {
     if (actual !== expected) {
       throw new Error(`${msg ? msg + ' — ' : ''}expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
@@ -103,6 +109,24 @@
       if (Date.now() > deadline) throw new Error(`Délai dépassé : ${label}`);
       await global.wait(20);
     }
+  };
+
+  // Attend que la page ait fini de bouger avant de MESURER : transitions et animations CSS finies (un point d'étape qui s'élargit en .15 s, un volet qui glisse en .22 s…), polices prêtes.
+  // Une mesure prise pendant un mouvement dépend de la vitesse de la machine : le même test passe sur un poste rapide et échoue sous charge (« Suivant x : 450,6 ≠ 458 », F8 de l'audit du 15/12/2026).
+  // Les animations sans fin (un indicateur qui tourne) sont laissées de côté, sinon l'attente ne finirait jamais.
+  global.settleLayout = async function (root) {
+    const scope = root && root.getAnimations ? root : document;
+    for (let pass = 0; pass < 8; pass++) {
+      const running = scope.getAnimations().filter(animation => {
+        const end = animation.effect && animation.effect.getComputedTiming().endTime;
+        return animation.playState !== 'finished' && Number.isFinite(end);
+      });
+      if (!running.length) break;
+      await Promise.all(running.map(animation => animation.finished.catch(() => {})));
+    }
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    // Une image de plus : la mise en page est recalculée avec l'état final (le délai de secours sert à un onglet caché, où le navigateur suspend requestAnimationFrame).
+    await new Promise(resolve => { const timer = setTimeout(resolve, 100); requestAnimationFrame(() => { clearTimeout(timer); resolve(); }); });
   };
 
   global.runAllTests = async function () {

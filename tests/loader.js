@@ -7,12 +7,24 @@
 // which sends no cache-control headers to tell it not to). No eval(): the page
 // never turns text into code (Gw audit C-XSS-03).
 const RUN_ID = Date.now();
+
+// Rapport de chargement (constat E2 de l'audit du 15/12/2026) : pour chaque script, les erreurs levées PENDANT son chargement et le nombre de tests qu'il a enregistrés.
+// Un script qui lève déclenche pourtant son `load` : sans ce rapport, une suite qui plante (même à sa première ligne) disparaissait et le lanceur affichait « tout vert » sur ce qui restait.
+// tests/run-headless.js (via tests/filet.js) et tests/suite-filet-tests.js le relisent ; `window.__LOAD_REPORT__` reste en place après le chargement.
+const LOAD_REPORT = window.__LOAD_REPORT__ = { files: [], errors: [] };
+window.addEventListener('error', event => { LOAD_REPORT.errors.push(event.message || String(event.error)); });
+const suiteTests = () => (typeof window.__suiteStats === 'function' ? window.__suiteStats().tests : 0); // le harnais n'existe pas encore pour les premiers scripts
+
 function loadScript(url) {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script');
+    const errorsBefore = LOAD_REPORT.errors.length, testsBefore = suiteTests();
     script.async = false;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${url}`));
+    script.onload = () => {
+      LOAD_REPORT.files.push({ file: url, tests: suiteTests() - testsBefore, errors: LOAD_REPORT.errors.slice(errorsBefore) });
+      resolve();
+    };
+    script.onerror = () => { LOAD_REPORT.files.push({ file: url, missing: true, tests: 0, errors: [] }); reject(new Error(`Failed to load ${url}`)); };
     script.src = url + '?run=' + RUN_ID;
     document.head.appendChild(script);
   });
@@ -21,10 +33,6 @@ function loadScript(url) {
 async function main() {
   // Test-only scripts, must load before the app's core so window.grist exists
   // before CoreGrist.ready() starts polling for it.
-  // La part de chaque projet « sans masse » (10/12/2026) s'écrit dans Projets à chaque import : les fixtures des autres suites, dont les projets n'ont pas ces colonnes, la verraient partout. Elle est donc
-  // éteinte par défaut dans ces tests ; la suite « Sans masse » (suite-import-part-sans-masse.js) la rallume pour ses propres tests de page.
-  window.__SUIVI_NO_BUDGET_SHARE__ = true;
-  window.__SUIVI_NO_OPE_INFO__ = true; // libellé / ligne budgétaire de l'OPE : éteints dans les autres suites (leurs lignes OPE n'ont pas ces colonnes), allumés par suite-import-libelle-ligne-budgetaire.js
   await loadScript('fixtures.js');
   await loadScript('fixtures-xlsx.js');
   await loadScript('mock-grist.js');
@@ -38,6 +46,8 @@ async function main() {
   await loadScript('../js/core/labels.js');
   await loadScript('../js/core/ub-link.js');
   await loadScript('../js/core/program-years.js');
+  // La suite tourne à une date FIXE (17/12/2026) : les années à venir et l'année en cours ne dépendent jamais de l'horloge de la machine qui la joue (suite-annees-une-seule-liste.js teste le passage au 01/01/2027).
+  window.CoreYears.setToday(new Date('2026-12-17T12:00:00Z'));
   await loadScript('../js/core/negative-amounts.js');
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
@@ -60,6 +70,7 @@ async function main() {
   await loadScript('../js/core/attachments.js');
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
+  await loadScript('../js/core/window-guard.js');
   await loadScript('../js/core/copy-value.js');
   await loadScript('../js/core/cut-tip.js');
   await loadScript('../js/core/subnav.js');
@@ -156,6 +167,7 @@ async function main() {
   await loadScript('suite-project-modal-complements.js');
   await loadScript('suite-project-modal-email-porteur.js');
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
+  await loadScript('suite-project-modal-ecrit-le-modifie.js');
   await loadScript('suite-modale-contraste-champs.js');
   await loadScript('suite-theme-sombre.js');
   await loadScript('suite-modale-projet-suivant.js');
@@ -213,6 +225,7 @@ async function main() {
   await loadScript('suite-dashboard-attribue-ope.js');
   await loadScript('suite-dashboard-rapprochement.js');
   await loadScript('suite-dashboard-sans-numero-ope.js');
+  await loadScript('suite-annees-une-seule-liste.js');
   await loadScript('suite-dashboard-bailleur-ope.js');
   await loadScript('suite-dashboard-axe-reattrib.js');
   await loadScript('suite-dashboard-rattache.js');
@@ -257,6 +270,7 @@ async function main() {
   await loadScript('suite-import-decision-numero.js');
   await loadScript('suite-import-ope-sans-numero-reconnu.js');
   await loadScript('suite-import-libelle-ligne-budgetaire.js');
+  await loadScript('suite-import-annees-programme.js');
   await loadScript('suite-import-notes-dates.js');
   await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-couleurs.js');
@@ -320,6 +334,8 @@ async function main() {
   await loadScript('suite-filtres-complements.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-echap-ferme.js');
+  await loadScript('suite-fenetre-base-commune.js');
+  await loadScript('suite-fiche-budget-mise-en-page.js');
   await loadScript('suite-nom-projet.js');
   await loadScript('suite-da-vert-valide.js');
   await loadScript('suite-zero-impasse.js');
@@ -330,6 +346,8 @@ async function main() {
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
   await loadScript('suite-lien-ub-invest.js');
+  await loadScript('suite-publication-prod.js');
+  await loadScript('suite-filet-tests.js'); // le rapport de chargement ci-dessus, relu comme un test : ouvrir tests/index.html à la main montre aussi une suite qui plante
   await loadScript('suite-csp.js'); // toujours la dernière : elle vérifie qu'aucune autre suite n'a été bloquée par la CSP
 
   await window.CoreGrist.ready();
@@ -337,5 +355,6 @@ async function main() {
 }
 
 main().catch(err => {
-  document.getElementById('test-results').innerHTML = `<pre style="color:#b42318">${String(err && err.stack || err)}</pre>`;
+  window.__LOADER_ERROR__ = String(err && err.stack || err); // tests/run-headless.js le lit tout de suite, sans attendre un résumé qui ne viendra pas
+  document.getElementById('test-results').innerHTML = `<pre style="color:#b42318">${window.__LOADER_ERROR__.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]))}</pre>`;
 });

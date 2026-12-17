@@ -125,9 +125,10 @@
   }
 
   // Colonnes comparées d'un envoi à l'autre (les valeurs qui font bouger Grist ou le Dashboard).
+  // Une colonne « Attribué AAAA » par exercice du programme (liste partagée js/core/program-years.js, 2022 à 2030 : audit C2 du 15/12/2026).
   const COMPARED = [
-    ['Montant_attribue', 'Montant attribué', 'n'], ['Attribue_2022', 'Attribué 2022', 'n'], ['Attribue_2023', 'Attribué 2023', 'n'], ['Attribue_2024', 'Attribué 2024', 'n'],
-    ['Attribue_2025', 'Attribué 2025', 'n'], ['Attribue_2026', 'Attribué 2026', 'n'], ['Consomme_AE', 'Consommé AE', 'n'], ['Consomme_CP', 'Consommé CP', 'n'],
+    ['Montant_attribue', 'Montant attribué', 'n'], ...global.CoreYears.list().map(year => ['Attribue_' + year, 'Attribué ' + year, 'n']),
+    ['Consomme_AE', 'Consommé AE', 'n'], ['Consomme_CP', 'Consommé CP', 'n'],
     ['Disponible_AE', 'Disponible AE', 'n'], ['Disponible_CP', 'Disponible CP', 'n'], ['Date_debut', 'Date début', 'd'], ['Date_fin', 'Date fin', 'd'],
     ['Statuts', 'Statuts', 't'], ['N_decision', 'N° décision', 't'], ['Libelle_operation', 'Libellé', 't']
   ];
