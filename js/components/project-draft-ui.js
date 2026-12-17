@@ -9,7 +9,7 @@
  * Et, quand l'enregistrement échoue, les boutons du message d'erreur (« Réessayer », « Copier la demande », « Voir les droits ») : aucun refus sans geste qui règle le problème.
  *
  * Menus : `aria-haspopup` + `aria-expanded`, fermés par un clic ailleurs (écoute sur le document, en capture) et par Échap (règle d'Antoine du 10/12/2026).
- * API : mount(m, hooks) → { begin, schedule, flushNow, consumed, refused, failureActions, refresh, key }. hooks : { snapshot(), title(snapshot), mode(), pick(item) }.
+ * API : mount(m, hooks) → { begin, schedule, flushNow, safeToClose, consumed, refused, failureActions, refresh, key }. hooks : { snapshot(), title(snapshot), mode(), pick(item) }.
  */
 (function (global) {
   'use strict';
@@ -269,6 +269,18 @@
       paintDraftsButton();
       if (isCreate()) refreshCount();
     }
+    // Fermer la fenêtre perd-elle quelque chose ? Non si rien n'est saisi par rapport au départ, ou si la saisie est gardée en brouillon (navigateur ou Grist) ; oui si le
+    // brouillon ne peut être gardé nulle part. Lu par la base commune des fenêtres (window-guard.js) avant de poser « Abandonner la saisie ? ».
+    function safeToClose() {
+      if (!isCreate() || !D() || ctl.finished) return false;
+      let snap;
+      try { snap = hooks.snapshot(); } catch (err) { return false; }
+      if (!snap) return false;
+      check();
+      if (!ctl.key) return JSON.stringify(snap) === ctl.baseline;
+      const st = D().status(ctl.key);
+      return !!st && st.where !== 'none';
+    }
     // Le projet est créé : le brouillon a fait son travail.
     function consumed() {
       clearTimeout(ctl.timer); ctl.timer = null;
@@ -311,7 +323,7 @@
       box.appendChild(wrap);
     }
 
-    return { begin, schedule, flushNow, consumed, refused, failureActions, refresh: () => { paintState(); paintRights(); refreshCount(); }, key: () => ctl.key, state: ctl };
+    return { begin, schedule, flushNow, safeToClose, consumed, refused, failureActions, refresh: () => { paintState(); paintRights(); refreshCount(); }, key: () => ctl.key, state: ctl };
   }
 
   global.ProjectDraftUi = { mount, settings };

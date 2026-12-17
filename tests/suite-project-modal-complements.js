@@ -303,12 +303,13 @@
     it('en édition sans rien saisir : l\'enregistrement passe quand même (fiche ancienne incomplète) et le bandeau reste affiché', async function () {
       const tables = await loadFixtureState();
       window.ProjectModal.open(tables.Projets.find(p => p.Acronyme === 'INNOVX'));
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await save();
       assertEqual(projectWrites().length, 1, 'jamais bloquant en édition');
       assertIncludes(modalEl().querySelector('#cp-project-warning').textContent, 'Description rapide du projet');
     });
 
-    it('la description d\'une fiche existante est reprise telle quelle (convention ou non) et réécrite sans changement', async function () {
+    it('la description d\'une fiche existante est reprise telle quelle (convention ou non) et n\'est pas réécrite tant qu\'on n\'y touche pas', async function () {
       const tables = await loadFixtureState();
       const record = tables.Projets.find(p => p.Acronyme === 'INNOVX');
       record.Description_rapide_projet = 'Description déjà saisie dans Grist';
@@ -316,8 +317,10 @@
       assertFalse(descriptionWrap().classList.contains('cp-hidden'), 'convention non activée : le champ est affiché quand même');
       assertEqual(descriptionInput().value, 'Description déjà saisie dans Grist');
       assertTrue(!modalEl().querySelector('#cp-project-warning').textContent.includes('Description rapide'), 'renseignée : pas dans le bandeau');
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
       await save();
-      assertEqual(writtenFields().Description_rapide_projet, 'Description déjà saisie dans Grist');
+      assertEqual(writtenFields().comentaire_general_Suivi_projet, 'Une correction');
+      assertFalse('Description_rapide_projet' in writtenFields(), 'la description de Grist, inchangée, n\'est pas réécrite');
     });
 
     it('rouvrir la modale sur un autre projet recalcule le champ : la description du projet précédent ne reste pas affichée', async function () {
