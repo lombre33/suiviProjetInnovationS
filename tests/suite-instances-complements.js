@@ -50,6 +50,35 @@
       assertIncludes(String(opened[0][2]), 'noopener');
     });
 
+    // Audit du 15/12/2026 (M13) : la page Administratif n'ouvrait que les liens http(s), pas la page Instances. Une seule règle (CoreUtils.safeLink / normalizeLink), partout.
+    it('dossier du point : une adresse qui n\'est pas http(s) (écrite directement dans Grist) ne s\'ouvre JAMAIS, le message dit quoi faire', async function () {
+      for (const bad of ['javascript:alert(1)', ' JaVa\tScript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'file:///etc/passwd', 'vbscript:x']) {
+        await setup({ rows: d => { const p = d.Instance_Points.find(x => x.id === 3); p.Lien_type = 'Lien externe'; p.Lien = bad; } });
+        step('odj');
+        click('menu', { v: 'lien:3' });
+        const opened = [], original = window.open;
+        window.open = (...args) => { opened.push(args); return null; };
+        try { click('pt-link-open', { id: 3 }); } finally { window.open = original; }
+        assertEqual(opened.length, 0, 'aucun onglet pour ' + JSON.stringify(bad));
+        assertTrue(document.getElementById('toast').classList.contains('error'), 'un message d\'erreur : ' + bad);
+        assertIncludes(document.getElementById('toast').textContent, 'http(s)');
+        assertTrue(!!q('[data-act="pt-link-clear"]'), 'le menu garde « Retirer » : le lien se corrige sans quitter la page');
+      }
+    });
+
+    it('dossier du point : l\'adresse saisie suit la règle des autres pages (https:// ajouté, « javascript: » refusé et rien d\'écrit)', async function () {
+      await setup();
+      step('odj');
+      click('menu', { v: 'lien:3' });
+      change('pt-url', { id: 3 }, 'javascript:alert(1)');
+      assertEqual(calls('UpdateRecord', 'Instance_Points').filter(c => c.id === 3 && c.fields && 'Lien' in c.fields).length, 0, 'rien n\'est écrit pour une adresse refusée');
+      assertTrue(document.getElementById('toast').classList.contains('error'), 'le refus est dit');
+      change('pt-url', { id: 3 }, 'exemple.fr/dossier');
+      const fields = await waitCall('UpdateRecord', 'Instance_Points', 3, 'adresse enregistrée');
+      assertEqual(fields.Lien, 'https://exemple.fr/dossier');
+      assertEqual(fields.Lien_type, 'Lien externe');
+    });
+
     it('créneau de présence : l\'heure de fin se choisit puis s\'efface, comme celle du début', async function () {
       await setup();
       step('invites');

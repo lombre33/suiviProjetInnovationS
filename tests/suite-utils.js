@@ -156,15 +156,16 @@
   });
 
   describe('Outils communs — ligne de préférences retenue dans le navigateur (une seule clé pour toutes les pages)', function () {
-    const KEY = 'suiviProjetInnovationS:prefsRowId';
-    const keep = () => localStorage.getItem(KEY);
-    const restore = value => { if (value == null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, value); };
+    const BASE = 'suiviProjetInnovationS:prefsRowId';
+    const KEY = () => U().scopedKey(BASE);   // la clé est propre au document ouvert (M2, 17/12/2026)
+    const keep = () => localStorage.getItem(KEY());
+    const restore = value => { if (value == null) localStorage.removeItem(KEY()); else localStorage.setItem(KEY(), value); };
 
     it('écrire puis lire : le numéro revient (nombre), sous la clé unique que lisent toutes les pages et le démarrage', function () {
       const before = keep();
       try {
         U().setCachedPrefsRowId(42);
-        assertEqual(localStorage.getItem(KEY), '42');
+        assertEqual(localStorage.getItem(KEY()), '42');
         assertEqual(U().getCachedPrefsRowId(), 42);
       } finally { restore(before); }
     });
@@ -172,9 +173,9 @@
     it('rien d\'enregistré (ou valeur vide) : null, jamais 0 ni NaN', function () {
       const before = keep();
       try {
-        localStorage.removeItem(KEY);
+        localStorage.removeItem(KEY());
         assertEqual(U().getCachedPrefsRowId(), null);
-        localStorage.setItem(KEY, '');
+        localStorage.setItem(KEY(), '');
         assertEqual(U().getCachedPrefsRowId(), null);
       } finally { restore(before); }
     });
@@ -193,7 +194,7 @@
       const files = ['js/app.js', 'js/pages/page-todo.js', 'js/pages/page-instances.js', 'js/pages/page-installation.js', 'js/pages/page-administratif.js', 'js/pages/page-dashboard.js', 'js/pages/page-annuaire.js', 'js/pages/page-projets.js', 'js/pages/page-ope.js', 'js/pages/page-finance-notes.js'];
       for (const file of files) {
         const source = await (await fetch('../' + file)).text();
-        assertTrue(!source.includes(KEY), `${file} recopie la clé « ${KEY} » : utiliser CoreUtils.getCachedPrefsRowId / setCachedPrefsRowId`);
+        assertTrue(!source.includes(BASE), `${file} recopie la clé « ${BASE} » : utiliser CoreUtils.getCachedPrefsRowId / setCachedPrefsRowId`);
       }
     });
   });

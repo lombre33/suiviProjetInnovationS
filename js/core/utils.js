@@ -61,16 +61,65 @@
     return (err && err.message) || String(err || 'erreur inconnue');
   }
 
-  // Numéro de la ligne de préférences de la personne (Preferences_Widget), retenu dans le navigateur : une seule clé pour toutes les pages (Kanban, To Do,
+  // ── Mémoire du navigateur rattachée au DOCUMENT (audit du 15/12/2026, M2) ──────────────────────────────────────────────────────────────
+  // Le widget tourne à la même adresse pour tous les documents Grist (copie, document de démonstration, autre équipe) : sa mémoire locale est donc commune à tous. Une clé « numéro de
+  // ma ligne de préférences » ou « mes brouillons » sans document faisait reprendre, dans un autre document, la ligne (donc l'identité et les réglages) d'une autre personne, ou un
+  // brouillon d'un autre dossier. Chaque clé de ce type porte maintenant l'identifiant du document (`clé:<document>`).
+  //  - L'identifiant se lit UNE fois au démarrage (resolveDocumentKey, appelé par CoreGrist.ready) : l'adresse de l'API du document que Grist donne avec son jeton d'accès.
+  //    S'il est illisible, les clés restent celles d'avant (sans document) : rien ne se perd.
+  //  - Reprise d'une mémoire d'avant ce changement : la première lecture d'un document adopte la valeur de l'ancienne clé, qui est alors RETIRÉE (un second document ne peut plus
+  //    l'adopter : une seule reprise).
+  let documentKey = '';
+  function setDocumentKey(id) { documentKey = id == null ? '' : String(id).replace(/[^A-Za-z0-9_.-]/g, ''); return documentKey; }
+  const getDocumentKey = () => documentKey;
+  // L'identifiant du document d'après l'adresse de son API (« …/api/docs/<id> ») ; '' si elle n'a pas cette forme.
+  const documentIdOf = baseUrl => { const found = /\/docs\/([^/?#]+)\/?(?:[?#].*)?$/.exec(String(baseUrl || '')); return found ? found[1] : ''; };
+  async function resolveDocumentKey(docApi, timeoutMs) {
+    try {
+      const wait = new Promise((resolve, reject) => setTimeout(() => reject(new Error('délai dépassé')), timeoutMs || 5000));
+      const token = await Promise.race([docApi.getAccessToken({ readOnly: true }), wait]);
+      return setDocumentKey(documentIdOf(token && token.baseUrl));
+    } catch (err) {
+      console.warn('Identifiant du document illisible, la mémoire du navigateur reste commune à tous les documents :', err && err.message);
+      return setDocumentKey('');
+    }
+  }
+  const scopedKey = base => (documentKey ? `${base}:${documentKey}` : base);
+  function storageGet(base) {
+    try {
+      const own = global.localStorage.getItem(scopedKey(base));
+      if (own !== null || !documentKey) return own;
+      const legacy = global.localStorage.getItem(base);
+      if (legacy === null) return null;
+      global.localStorage.setItem(scopedKey(base), legacy);
+      global.localStorage.removeItem(base);
+      return legacy;
+    } catch (err) { return null; }
+  }
+  function storageSet(base, value) { try { global.localStorage.setItem(scopedKey(base), value); return true; } catch (err) { return false; } }
+  function storageRemove(base) { try { global.localStorage.removeItem(scopedKey(base)); } catch (err) { /* stockage bloqué : rien à retirer */ } }
+
+  // Numéro de la ligne de préférences de la personne (Preferences_Widget), retenu dans le navigateur : une seule clé par document pour toutes les pages (Kanban, To Do,
   // Administratif, Installation, Dashboard, Annuaire, Instances), donc une seule ligne par personne.
   const PREFS_ROWID_STORAGE_KEY = 'suiviProjetInnovationS:prefsRowId';
   function getCachedPrefsRowId() {
-    try { const raw = localStorage.getItem(PREFS_ROWID_STORAGE_KEY); return raw ? Number(raw) : null; }
-    catch (err) { return null; }
+    const raw = storageGet(PREFS_ROWID_STORAGE_KEY);
+    return raw ? Number(raw) : null;
   }
-  function setCachedPrefsRowId(id) {
-    try { localStorage.setItem(PREFS_ROWID_STORAGE_KEY, String(id)); }
-    catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
+  function setCachedPrefsRowId(id) { storageSet(PREFS_ROWID_STORAGE_KEY, String(id)); /* stockage bloqué : tant pis, pas de persistance entre sessions */ }
+  // Adresse de la personne quand le widget la connaît déjà (page To Do) ; '' sinon : le widget ne sait pas la lire seul (voir page-todo.js).
+  const knownEmail = () => {
+    const known = global.CoreAccess && typeof global.CoreAccess.identity === 'function' ? global.CoreAccess.identity() : null;
+    return known && known.email ? String(known.email).trim().toLowerCase() : '';
+  };
+  // La ligne de préférences de la personne dans `rows` (lecture de Preferences_Widget) : celle dont le numéro est retenu pour CE document, ou null (première utilisation : la page crée
+  // sa ligne). Une ligne dont l'adresse (Email_utilisateur, posée par Grist) n'est pas celle de la personne, quand celle-ci est connue, n'est jamais reprise : ce serait celle d'une autre personne.
+  function findCachedPrefsRow(rows) {
+    const id = getCachedPrefsRowId();
+    const row = id != null && Array.isArray(rows) ? rows.find(item => Number(item.id) === id) : null;
+    if (!row) return null;
+    const mine = knownEmail(), theirs = String(row.Email_utilisateur == null ? '' : row.Email_utilisateur).trim().toLowerCase();
+    return mine && theirs.includes('@') && mine !== theirs ? null : row;
   }
 
   // LA création de la ligne de préférences de la personne (Preferences_Widget) : un seul endroit pour toutes les pages (audit M1, 17/12/2026 : chaque page
@@ -83,7 +132,7 @@
   async function ensurePrefsRow(rows, table) {
     const tableId = table || 'Preferences_Widget';
     const cachedId = getCachedPrefsRowId();
-    const found = cachedId != null && Array.isArray(rows) ? rows.find(r => r.id === cachedId) : null;
+    const found = findCachedPrefsRow(rows); // celle de CE document, et jamais celle d'une autre personne (audit M2)
     if (found) return { id: found.id, row: found, created: false };
     if (cachedId != null && prefsRowsCreated.has(cachedId)) return { id: cachedId, row: null, created: false };
     if (!prefsRowCreation) {
@@ -281,5 +330,20 @@
     return `<div class="absent-table"><p class="absent-table-text"><strong>Table ${escapeHtml(name)} absente.</strong> Cet onglet n'a plus de données.</p>` +
       `<button type="button" class="absent-table-btn" ${action.attr}>${escapeHtml(action.label)}</button></div>`;
   }
-  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  // Un lien saisi à la main ou écrit directement dans Grist (lien d'une convention, dossier d'un point d'ODJ…) : seuls http(s) sont ouvrables. Une valeur comme « javascript:… »,
+  // « data:… » ou « file:… » ne devient jamais un href ni une adresse ouverte (audit du 15/12/2026, M13 : deux pages n'appliquaient pas la même règle). Une seule fonction pour toutes les pages.
+  // Rend { value: adresse complète } (vide si la valeur est vide) ou { error: raison } ; « monserveur/doc » reçoit https://, « monserveur:8080/doc » est un hôte:port, pas un schéma.
+  function normalizeLink(raw) {
+    const value = raw == null ? '' : String(raw).trim();
+    if (!value) return { value: '' };
+    const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(value) ? value : `https://${value}`;
+    let url;
+    try { url = new URL(withScheme); } catch (err) { return { error: 'Lien invalide' }; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: 'Seuls les liens http(s) sont acceptés' };
+    return { value: url.href };
+  }
+  // L'adresse à ouvrir, ou '' quand elle n'est pas un lien http(s) sûr : à utiliser partout où une valeur de Grist devient un href ou un window.open.
+  const safeLink = raw => normalizeLink(raw).value || '';
+
+  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink, setDocumentKey, getDocumentKey, documentIdOf, resolveDocumentKey, scopedKey, storageGet, storageSet, storageRemove, findCachedPrefsRow };
 })(window);

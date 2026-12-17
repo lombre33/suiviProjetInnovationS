@@ -200,8 +200,7 @@ async function loadNavigationPreference() {
   try {
     if (CoreGrist.gristInstance) {
       const rows = await CoreGrist.getTable(NAV_PREFS_TABLE, { shared: true });
-      const cachedId = CoreUtils.getCachedPrefsRowId(); // même ligne que les pages (page-projets.js…)
-      const row = cachedId ? CoreUtils.findById(rows, cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows); // même ligne que les pages (page-projets.js…)
       if (row) legacy = String(row.Page_courante || '').trim();
     }
   } catch (err) { console.warn('Chargement de la dernière page ouverte a échoué :', err.message); }

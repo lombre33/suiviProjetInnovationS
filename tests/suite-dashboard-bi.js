@@ -316,6 +316,9 @@
       assertEqual(DashboardBi.resolveTarget('?gristbi=javascript:alert(1)').url, DashboardBi.GRIST_BI_URL);
       assertEqual(DashboardBi.resolveTarget('?gristbi=data:text/html,x').url, DashboardBi.GRIST_BI_URL);
       assertEqual(DashboardBi.resolveTarget('?gristbi=http://exemple.fr/x').url, DashboardBi.GRIST_BI_URL, 'http hors machine locale refusé');
+      assertEqual(DashboardBi.resolveTarget('?gristbi=https://exemple.fr/x').url, DashboardBi.GRIST_BI_URL, 'https vers un hôte hors de la liste refusé (audit M12)');
+      assertEqual(DashboardBi.resolveTarget('?gristbi=https://exemple.fr/x&bridgeOrigin=*').origin, '*', '* seulement pour l\'adresse officielle qui a pris la place');
+      assertEqual(DashboardBi.resolveTarget('?gristbi=' + encodeURIComponent('https://lombre33.github.io/Grist-BI-beta/')).url, 'https://lombre33.github.io/Grist-BI-beta/', 'un autre widget du même hôte est permis');
       assertEqual(DashboardBi.resolveTarget('').origin, 'https://lombre33.github.io');
       assertEqual(DashboardBi.resolveTarget('?bridgeOrigin=*').origin, '*');
       assertEqual(DashboardBi.resolveTarget('?gristbi=http://localhost:9/x').origin, 'http://localhost:9');
