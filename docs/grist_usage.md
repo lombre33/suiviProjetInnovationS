@@ -2316,6 +2316,22 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
   le bouton les ajoute des deux côtés.
 - Tests : `tests/suite-montants-negatifs.js` (17), `tests/suite-dashboard-rapprochement.js` (plus de ④, panneau identique masqués / affichés), `tests/suite-subnav.js` (largeur du bandeau et de la puce à 1 100 px) ; vérifiés par 5 mutations.
 
+## Une seule liste d'années pour tout le widget (audit C2, 17/12/2026)
+
+**Constat de l'audit (15/12)** : 13 listes d'années écrites en dur, toutes différentes, la plupart arrêtées à 2026 ; le script ne pouvait envoyer ni le widget lire aucun « Attribué 2027 » (le contrôle « somme des années ≠ total » se serait déclenché sur chaque financement de 2027).
+- **Source unique** : `js/core/program-years.js` (`CoreYears`), chargée après `utils.js`. `list()` = programme 2022-2030 ; `attribue()` = années qui portent un « Attribué AAAA » d'UB Invest (colonnes `Attribue_AAAA`, tout le programme) ;
+  `budget()` = années de budget saisi dans la fiche projet (colonnes `cAAAA_M10…` de Projets : 2023-2029, c'est le SCHÉMA de Projets) ; `compared()` = années présentes des deux côtés (comparaison fiche projet ↔ UB Invest) ;
+  `columns('Attribue_')` ; `current()` = l'année civile à PARIS ; `future()` = les années après l'année en cours ; `setToday(date)` fixe « aujourd'hui » (les tests tournent au 17/12/2026, `tests/loader.js`).
+- **Lue partout** : Dashboard (`YEARS`, `OPE_YEARS`, `BUDGET_YEARS`), alertes, Contrôle de gestion (Montants, Structure, OPE), page OPE, modale « ligne OPE », Plan d'engagement. Le Dashboard ouvre sur les années écoulées + l'année en cours :
+  `DashboardLogic.futureYears()` / `defaultYearsList()` sont lues à chaque calcul, le 01/01/2027 la puce 2027 est cochée seule (plus de `FUTURE_YEARS` figé).
+- **Contrôle de gestion, « Déclaré par année »** : une colonne par année du programme jusqu'à l'année en cours, plus toute année à venir qui porte un montant (fiche projet ou UB Invest) ; le tableau prend toute la largeur du détail
+  (il défilait de côté dès 6 années). Même règle pour chaque année : une cellule « Fiche projet » orange quand elle diffère de la cellule « UB Invest ». La bulle « Comparer à UB Invest » a une ligne par année du programme.
+- **Exceptions dites une par une** (schéma de Projets, pas une liste d'années lues) : `ope-totals.js` (formules d'origine 2026-2028), `project-opes.js` et `redaction-variables.js` (colonnes des OPE 2 à 4, 2026-2029). **Fichiers du fil Imports**
+  (`import-historique-logic.js`, `import-lots-logic.js`) : migrés par ce fil sur `CoreYears.columns('Attribue_')`, qui retire alors sa ligne de l'exception du garde-fou. **Ordre à respecter pour le script** : le widget crée les colonnes
+  `Attribue_2027…2030` d'`Import_Financements` et les champs du formulaire à l'ouverture de la page Import UB Invest ; le script ne les envoie qu'après.
+- Tests : `tests/suite-annees-une-seule-liste.js` (source, passage au 01/01/2027 à Paris, une année de 2027 lue au Dashboard et au Contrôle, **balayage : un fichier qui réécrit une liste d'années fait échouer la suite**),
+  `tests/suite-controle-gestion.js` (colonnes de « Déclaré par année »).
+
 ## Financements sans N° OPE : dans le total d'UB Invest, listés, jamais écartés (R3, 14/12/2026)
 
 **Antoine 14/12 15:26** : « les financements acceptés sans N° OPE : oui ils ont bien été attribués » ; « le total sans masse et le total des masses doivent être égaux, si écart anomalie à détecter ; on va éviter les calculs dans le widget autre que des sommes de lignes ».

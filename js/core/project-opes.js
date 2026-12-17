@@ -354,7 +354,7 @@
   // Définition de la colonne à créer dans Projets (Numeric, bulle d'aide) : le widget la crée juste avant d'écrire, jamais avant (aucune colonne vide à tout hasard).
   const noMassDefinition = (rank, year) => ({ id: noMassColumn(rank, year), isFormula: false, type: 'Numeric', description: NO_MASS_HELP });
   const cents = value => Math.round(num(value) * 100) / 100;
-  const PROGRAM_YEARS = Object.freeze([2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030]);
+  const PROGRAM_YEARS = Object.freeze(global.CoreYears.list());
 
   // Le montant attribué à UN projet pour UNE OPE, année par année : `years` = « Attribué AAAA » d'UB Invest, `total` = « Montant attribué » (toutes années). UB Invest ne répartit pas toujours tout par année
   // (10/12/2026, OPE-2022-0452 : 1 175 300 € et aucune année) : le reste non réparti se pose sur l'année de l'OPE (celle de son numéro « OPE-2022-… »), jamais ailleurs, et la restitution le dit (`unsplit`).

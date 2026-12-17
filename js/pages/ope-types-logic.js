@@ -195,7 +195,7 @@
   // cumul UB Invest moins détail BO, attribué non détaillé par année. Le TOTAL est celui d'UB Invest (le même que le « % consommé » de la ligne) ; son disponible = attribué − AE, jamais négatif.
   // Le disponible d'une année = attribué de l'année − AE de l'année, seulement si les deux sont connus (négatif = orange : `over`).
   // Les années : de l'ouverture de l'OPE (ou de la première année où une donnée existe) jusqu'à aujourd'hui (ou la dernière année de donnée).
-  const ATTRIBUE_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'import UB Invest écrit une colonne Attribue_AAAA
+  const ATTRIBUE_YEARS = global.CoreYears.attribue(); // les années dont l'import UB Invest écrit une colonne Attribue_AAAA
   const eurText = value => `${Math.round(value).toLocaleString('fr-FR')} €`;
   function yearsOf({ ligne = {}, created = '', depenses = [], thisYear = new Date().getFullYear() } = {}) {
     const code = text(ligne.N_OPE), key = code ? opeKeyOf(code) : '';
