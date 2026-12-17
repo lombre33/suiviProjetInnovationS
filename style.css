@@ -197,9 +197,8 @@ body:has(#subnav:not([hidden])) .header { margin-bottom:0; border-bottom:0; } /*
 .type-tag, .in-type-tag { display:inline-block; max-width:11em; margin:0 0 0 6px; padding:1px 6px; border-radius:4px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; line-height:1.3; letter-spacing:.01em; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .type-tag.is-derived, .in-type-tag.in-is-derived { background:var(--warning-soft); color:var(--warning-ink); }
 .type-tag.is-initial, .in-type-tag.in-is-initial { background:transparent; box-shadow:inset 0 0 0 1px var(--border-strong); }
-.type-tag.is-check, .in-type-tag.in-is-check { background:var(--danger-soft); color:var(--danger-ink); }
-/* Pages Finance : un seul vocabulaire de couleur (orange = souci, jamais de rouge) : « À qualifier » y est orange, comme les autres soucis. */
-#view-dashboard .type-tag.is-check, #view-controle-gestion .type-tag.is-check, #view-ope .type-tag.is-check, #view-import-historique .type-tag.is-check { background:var(--warning-soft); color:var(--warning-ink); }
+/* « À qualifier » : un souci, donc ORANGE sur toutes les pages (code couleur unique d'Antoine, 07/12 ; étendu hors Finance le 17/12/2026, audit F4). */
+.type-tag.is-check, .in-type-tag.in-is-check { background:var(--warning-soft); color:var(--warning-ink); }
 /* La page Instances préfixe ses classes par « in- » au rendu (withPrefix) : mêmes règles pour .in-type-tag. */
 
 @media (max-width:700px) {

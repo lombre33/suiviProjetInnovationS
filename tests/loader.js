@@ -225,6 +225,7 @@ async function main() {
   await loadScript('suite-controle-jamais-a-la-main.js');
   await loadScript('suite-clic-exterieur.js');
   await loadScript('suite-copier-valeurs.js');
+  await loadScript('suite-code-couleur-hors-finance.js');
   await loadScript('suite-controle-aucune-fenetre.js');
   await loadScript('suite-retirer-ope-dossier-sans-numero.js');
   await loadScript('suite-import-installe-ub-invest.js');

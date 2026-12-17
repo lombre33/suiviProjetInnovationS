@@ -275,7 +275,7 @@
 .db-alerts-btn { display:inline-flex; align-items:center; gap:7px; flex:none; }
 .db-alerts-btn[hidden] { display:none; }
 .db-alerts-btn.is-on { background:var(--accent-soft); border-color:var(--accent-soft-border); }
-.db-alerts-n { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 6px; border-radius:999px; background:var(--bg-b42323,#b42323); color:#fff; font-size:11.5px; font-weight:800; }
+.db-alerts-n { display:inline-flex; align-items:center; justify-content:center; min-width:20px; height:20px; padding:0 6px; border-radius:999px; background:var(--warning); color:#fff; font-size:11.5px; font-weight:800; }
 .db-alerts-n[hidden] { display:none; }
 .db-chip { appearance:none; border:0; flex:none; height:19px; padding:0 8px; border-radius:999px; font:inherit; font-size:10.5px; font-weight:800; cursor:pointer; white-space:nowrap; }
 .db-chip.is-late { background:var(--bg-1b2430,#1b2430); color:#fff; }

@@ -310,6 +310,31 @@ async function main() {
       }
     };
 
+    // Code couleur unique (Antoine, 07/12/2026 ; étendu hors Finance le 17/12/2026, audit F4) : orange = souci, bleu = sélection / modification, gris = le reste, vert = validé. Sur chaque page affichée, aucun texte,
+    // fond ni trait ROUGE ou VIOLET (teinte 345-12° ou 250-335°, saturation ≥ 0,25), sauf les repères de palette qui ne disent rien d'un souci : colonnes du Kanban (une couleur par statut), pastilles de statut du
+    // Dashboard, avatars et pastilles de l'Annuaire (une couleur par personne ou par structure).
+    const colorSweep = async pageName => {
+      step = { page: pageName, label: 'couleurs' };
+      const found = await page.evaluate(() => {
+        const hue = css => { const m = css.match(/rgba?\(([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)(?:[ ,/]+([\d.]+))?\)/); if (!m) return null; if (m[4] !== undefined && Number(m[4]) < 0.2) return null; const r = m[1] / 255, g = m[2] / 255, b = m[3] / 255, max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min; if (d < 0.12) return null; let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4; h = Math.round(h * 60); if (h < 0) h += 360; const l = (max + min) / 2; return { h, s: d / (1 - Math.abs(2 * l - 1)) }; };
+        const kind = c => (c && c.s >= 0.25) ? ((c.h >= 345 || c.h < 12) ? 'rouge' : (c.h >= 250 && c.h < 335) ? 'violet' : null) : null;
+        const PALETTE = '.kanban-column, .db-dot, [class*="annu-av"], [class*="annu-pill"], [class*="annu-"][class*="-av"]';
+        const out = {};
+        Array.from(document.querySelectorAll('.view:not(.hidden) *')).forEach(el => {
+          const r = el.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return; if (el.closest(PALETTE)) return;
+          const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none') return;
+          const own = Array.from(el.childNodes).filter(n => n.nodeType === 3 && n.textContent.trim()).map(n => n.textContent.trim()).join(' ');
+          [['texte', own ? cs.color : ''], ['fond', cs.backgroundColor], ['trait', parseFloat(cs.borderTopWidth) > 0 ? cs.borderTopColor : '']].forEach(([prop, value]) => {
+            const k = kind(value ? hue(value) : null); if (!k) return;
+            const klass = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 3).join('.') : el.tagName.toLowerCase();
+            const key = `${k} ${prop} ${klass}`; if (!out[key]) out[key] = { n: 0, sample: (own || el.getAttribute('title') || el.getAttribute('aria-label') || '').slice(0, 40) }; out[key].n++;
+          });
+        });
+        return Object.keys(out).slice(0, 12).map(key => ({ key, n: out[key].n, sample: out[key].sample }));
+      });
+      found.forEach(item => note(profile, pageName, step.label, { kind: 'couleur', where: item.key, sample: item.key, detail: `${item.n} élément(s) ${item.key.split(' ')[0]} (${item.key.split(' ')[1]}) ${item.sample ? '« ' + item.sample + ' » ' : ''}: le code couleur est orange (souci), bleu (sélection), gris, vert (validé) : ni rouge ni violet` }));
+    };
+
     // Copier en un geste (règle d'Antoine, 10/12/2026 : « pouvoir copier facilement les numéros d'OPE, les montants et les acronymes ») : sur chaque page, des N° OPE, des montants exacts et des acronymes de projet
     // AFFICHÉS (repérés par ce qu'ils sont, pas par la page), survolés à la souris pour de vrai, doivent faire apparaître la puce « copier » : dans l'écran, sans cacher le texte, l'icône ou le bouton d'à côté,
     // et un clic dessus copie la valeur exacte ; elle se retire quand le pointeur s'en va (kind « copie », profil « realiste »).
@@ -441,6 +466,7 @@ async function main() {
       }
       await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
       if (profile === 'realiste') await menusSweep(target.name).catch(err => note(profile, target.name, 'menus', { kind: 'menu-ouvert', where: 'balayage', detail: 'le balayage des menus a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
+      if (profile === 'realiste') await colorSweep(target.name).catch(err => note(profile, target.name, 'couleurs', { kind: 'couleur', where: 'balayage', detail: 'le balayage des couleurs a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
       if (profile === 'realiste') await copySweep(target.name, target.root).catch(err => note(profile, target.name, 'copie', { kind: 'copie', where: 'balayage', detail: 'le balayage de la copie a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
 
       const before = await snapshot().catch(() => null);
