@@ -11,7 +11,11 @@
    la boîte ne se redimensionne plus en changeant d'onglet (chaque panneau a un
    contenu de longueur différente) — .cp-body (flex:1, overflow:auto) absorbe la
    différence en scrollant si besoin. */
-#cp-project-modal .cp-box { height:min(92vh,880px); }
+#cp-project-modal .cp-box { width:min(100%,900px); height:min(92vh,880px); }
+/* Fiche projet un peu plus large que les autres fenêtres (audit F6, 17/12/2026) : à 820 px le tableau du budget (6 années + total) dépassait de 40 px et la colonne « Total » était coupée. */
+.cp-ope .cp-fin th, .cp-ope .cp-fin td { padding:9px 6px; }
+/* Un libellé qui porte une bulle d'aide reste sur sa ligne avec son « ? » (audit F6 : le « ? » du Bailleur tombait sous son libellé, le libellé étant en bloc). */
+.cp-field > label.has-help { display:inline-block; }
 
 /* En-tête, partagé par les 3 modales : titre (une seule ligne) + fermeture. */
 .cp-head { flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:18px 20px 4px 22px; }
@@ -140,15 +144,17 @@
 .cp-switch-hint { font-size:11.5px; color:var(--text-faint,#98a2b3); }
 
 /* Champs "personne" (Porteurs) : petit avatar (initiales) à gauche du champ de recherche. */
-.cp-ref-person { display:grid; grid-template-columns:26px 1fr; column-gap:9px; align-items:center; }
-.cp-ref-person label { grid-column:1/-1; grid-row:1; margin-bottom:7px; }
+/* Trois colonnes (avatar, reste du libellé, reste de la ligne) : le libellé s'étend sur les deux premières, sa largeur est celle de son texte, et le « ? » d'aide prend la 3e colonne, juste à sa droite, sur la même ligne (audit F6, 17/12/2026 : il tombait sous le libellé). */
+.cp-ref-person { display:grid; grid-template-columns:26px max-content 1fr; column-gap:9px; align-items:center; }
+.cp-ref-person label { grid-column:1/3; grid-row:1; justify-self:start; margin-bottom:7px; }
+.cp-ref-person > .help-icon { grid-column:3; grid-row:1; justify-self:start; align-self:start; margin:-1px 0 0 -5px; }
 .cp-ref-avatar { grid-column:1; width:24px; height:24px; border-radius:999px; background:var(--accent-soft,#e8f0fe); color:var(--accent-hover-ink,#2558c4); display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; }
 .cp-ref-avatar:empty { background:transparent; }
 .cp-ref-control { position:relative; width:100%; }
-.cp-ref-person .cp-ref-control { grid-column:2; min-width:0; }
+.cp-ref-person .cp-ref-control { grid-column:2/-1; min-width:0; }
 /* Porteur sans email (03/12/2026) : la pastille se glisse à droite de la ligne du libellé (même rangée de la grille que lui, aucune hauteur prise) ; elle n'existe que
    lorsqu'une personne retenue n'a pas d'email. Un clic ouvre sa fiche pour le compléter. */
-.cp-ref-person .cp-email-missing { grid-row:1; grid-column:2; justify-self:end; align-self:start; height:18px; margin:-2px 0 0; padding:0 10px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font:inherit; font-size:11.5px; font-weight:700; line-height:16px; cursor:pointer; }
+.cp-ref-person .cp-email-missing { grid-row:1; grid-column:3; justify-self:end; align-self:start; height:18px; margin:-2px 0 0; padding:0 10px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font:inherit; font-size:11.5px; font-weight:700; line-height:16px; cursor:pointer; }
 .cp-ref-person .cp-email-missing:hover, .cp-ref-person .cp-email-missing:focus-visible { background:var(--warning,#b45309); border-color:var(--warning,#b45309); color:#fff; outline:none; }
 
 /* Valeur retenue affichée "en bulle" (fond teinté, coins arrondis) plutôt qu'un simple
@@ -412,6 +418,22 @@
 .cp-actions [data-cp-save] { border-color:var(--accent,#2f6fed); background:var(--accent,#2f6fed); color:#fff; box-shadow:0 1px 2px rgba(47,111,237,.35); }
 .cp-actions [data-cp-save]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-hover,#2558c4); color:#fff; box-shadow:0 4px 10px rgba(47,111,237,.28); }
 
+/* Base commune des fenêtres (17/12/2026, js/core/window-guard.js). La boîte prend le focus à l'ouverture sans anneau (elle n'est pas un champ). La question « Abandonner la saisie ? »
+   remplace le pied de la fenêtre (même hauteur : rien ne se recouvre, rien ne bouge) ; orange = souci, un seul bouton plein (« Continuer la saisie », la réponse sûre, prise par défaut). */
+.cp-box:focus { outline:none; }
+.cp-box > .cp-actions[hidden] { display:none; }
+.cp-box > [inert] { opacity:.7; }
+.cp-abandon { flex:none; box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px 10px; padding:14px 22px; border-top:1px solid var(--warning-soft-border,#fbd9ab); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); }
+.cp-abandon-text { flex:1; min-width:200px; display:flex; flex-direction:column; gap:2px; }
+.cp-abandon-text strong { font-size:14px; font-weight:800; }
+.cp-abandon-text span { font-size:12.5px; font-weight:600; }
+.cp-abandon button { height:36px; padding:0 15px; border:1px solid var(--warning-ink,#b45309); border-radius:var(--radius-sm,7px); background:transparent; color:var(--warning-ink,#b45309); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+.cp-abandon button:hover { background:var(--warning-soft-border,#fbd9ab); }
+.cp-abandon button:focus-visible { outline:2px solid var(--accent-soft-border,#c7dbfd); outline-offset:2px; }
+.cp-abandon [data-cp-abandon-keep] { border-color:var(--accent,#2f6fed); background:var(--accent,#2f6fed); color:#fff; box-shadow:0 1px 2px rgba(47,111,237,.35); }
+.cp-abandon [data-cp-abandon-keep]:hover { border-color:var(--accent-hover,#2558c4); background:var(--accent-hover,#2558c4); color:#fff; }
+@media (max-width: 720px) { .cp-abandon { padding:12px 16px; } }
+
 .cp-error { margin:10px 22px 0; color:var(--danger-ink,#d84343); font-size:13px; font-weight:600; }
 .cp-error:empty { display:none; }
 .cp-warning-banner { margin:10px 22px 0; padding:8px 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:var(--radius-sm,7px); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:13px; font-weight:600; }
@@ -445,7 +467,7 @@
   .cp-grid { grid-template-columns:1fr; gap:14px; }
   .cp-full { grid-column:auto; }
   .cp-fin { display:block; overflow-x:auto; white-space:nowrap; font-size:11.5px; }
-  .cp-fin th, .cp-fin td { padding:7px 6px; }
+  .cp-fin th, .cp-fin td, .cp-ope .cp-fin th, .cp-ope .cp-fin td { padding:7px 6px; }
   .cp-actions { flex-wrap:wrap; padding:12px 16px; }
   .cp-nav { width:100%; margin-right:0; order:-1; }
   .cp-error { margin:10px 16px 0; }

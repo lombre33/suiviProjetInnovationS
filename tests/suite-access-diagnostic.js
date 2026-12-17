@@ -599,6 +599,7 @@
       const project = window.CoreState.getTable('Projets').find(p => p.id === 11);
       window.ProjectModal.open(project);
       const modal = document.getElementById('cp-project-modal');
+      setValue(modal.querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : sans elle, rien ne part et rien n'est refusé
       await withDenied({ write: UPDATE_DENIED }, async () => {
         const save = modal.querySelector('#cp-project-save, [data-cp-save], .cp-save');
         assertTrue(!!save, 'bouton d\'enregistrement');

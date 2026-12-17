@@ -202,7 +202,8 @@
         assertDeepEqual(active, [stored], 'et sa puce est active');
         setValue(modalEl().querySelector('#cp-Acronyme'), 'INNOVX2'); // une simple correction ailleurs dans la fiche
         await modalEl().querySelector('[data-cp-save]').onclick();
-        assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, stored, 'le Type écrit est celui de Grist, pas « Projet »');
+        assertEqual(window.__TEST_CALLS__[0].fields.Acronyme, 'INNOVX2', 'la correction part');
+        assertFalse('Type_projet' in window.__TEST_CALLS__[0].fields, 'le Type de Grist n\'est ni remplacé par « Projet » ni même réécrit (audit E1 : seule la colonne changée part)');
         window.ProjectModal.open({ ...base, Type_projet: 'Projet' });
         assertEqual(modalEl().querySelector('#cp-Type_projet').querySelectorAll('option[data-cp-extra]').length, 0, 'l\'option ajoutée est retirée à l\'ouverture suivante');
       }
@@ -213,12 +214,15 @@
       const base = tables.Projets.find(p => p.Acronyme === 'INNOVX');
       window.ProjectModal.open({ ...base, Type_projet: 'Ingenierie_renouvellement' });
       assertEqual(modalEl().querySelectorAll('option[data-cp-extra]').length, 0, 'valeur de la liste : aucune option ajoutée');
+      assertEqual(modalEl().querySelector('#cp-Type_projet').value, 'Ingenierie_renouvellement', 'le Type de la liste reste sélectionné');
+      setValue(modalEl().querySelector('#cp-comment'), 'Simple correction');
       await modalEl().querySelector('[data-cp-save]').onclick();
-      assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, 'Ingenierie_renouvellement');
+      assertFalse('Type_projet' in window.__TEST_CALLS__[0].fields, 'Type inchangé : il n\'est pas réécrit (audit E1)');
       window.__TEST_CALLS__.length = 0;
       window.ProjectModal.open({ ...base, Type_projet: null });
+      setValue(modalEl().querySelector('#cp-comment'), 'Simple correction');
       await modalEl().querySelector('[data-cp-save]').onclick();
-      assertEqual(window.__TEST_CALLS__[0].fields.Type_projet, 'Projet', 'vide : « Projet » comme avant');
+      assertFalse('Type_projet' in window.__TEST_CALLS__[0].fields, 'vide et non touché : rien n\'est écrit à la place (un type vide se lit « Projet » partout), la valeur de Grist n\'est pas fabriquée');
       window.__TEST_CALLS__.length = 0;
       window.ProjectModal.open({ ...base, Type_projet: 'Ingénierie renouvellement' });
       modalEl().querySelector('#cp-Type_projet').parentNode.querySelector('.cp-chip[data-value="prolongation"]').click();
@@ -244,7 +248,7 @@
     // Revue de bugs du 10/11/2026 : la liste du statut opérationnel n'a que 7 valeurs fixes. Un projet dont
     // le statut vient d'ailleurs (saisi dans Grist, ancienne valeur) voyait la liste se vider à l'ouverture,
     // et le moindre enregistrement (une simple correction de commentaire) effaçait son statut.
-    it('un statut opérationnel hors de la liste fixe est conservé : affiché à l\'ouverture, réécrit tel quel à l\'enregistrement', async function () {
+    it('un statut opérationnel hors de la liste fixe est conservé : affiché à l\'ouverture, jamais effacé ni réécrit à l\'enregistrement', async function () {
       const tables = await loadFixtureState();
       const record = { ...tables.Projets.find(p => p.Acronyme === 'INNOVX'), Statut_operationnel_projet: 'Reporté à 2027' };
       window.ProjectModal.open(record);
@@ -252,7 +256,8 @@
       setValue(modalEl().querySelector('#cp-comment'), 'Simple correction de commentaire');
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(window.__TEST_CALLS__.length, 1);
-      assertEqual(window.__TEST_CALLS__[0].fields.Statut_operationnel_projet, 'Reporté à 2027', 'le statut ne doit pas être effacé');
+      assertEqual(window.__TEST_CALLS__[0].fields.comentaire_general_Suivi_projet, 'Simple correction de commentaire');
+      assertFalse('Statut_operationnel_projet' in window.__TEST_CALLS__[0].fields, 'le statut de Grist ne doit pas être effacé : il n\'est même pas envoyé (audit E1)');
     });
 
     it('le statut hors liste n\'est pas reporté sur le projet ouvert ensuite (création ou autre projet)', async function () {
@@ -269,7 +274,7 @@
     // Signalé par le fil Installation des fonds (12/11/2026) : le Grist d'Antoine contient des valeurs d'Action ligne
     // OPE que la modale ne propose pas (ex. « ligne validée »). Le <select> se vidait à l'ouverture et le moindre
     // enregistrement effaçait l'action dans Grist.
-    it('une Action ligne OPE hors liste (« ligne validée ») est conservée : puce affichée à l\'ouverture, réécrite telle quelle à l\'enregistrement', async function () {
+    it('une Action ligne OPE hors liste (« ligne validée ») est conservée : puce affichée à l\'ouverture, jamais effacée ni réécrite à l\'enregistrement', async function () {
       const tables = await loadFixtureState();
       const record = { ...tables.Projets.find(p => p.Acronyme === 'INNOVX'), Action_Ligne_OPE_a_faire: 'ligne validée' };
       window.ProjectModal.open(record);
@@ -279,7 +284,8 @@
       setValue(modalEl().querySelector('#cp-comment'), 'Simple correction de commentaire');
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(window.__TEST_CALLS__.length, 1);
-      assertEqual(window.__TEST_CALLS__[0].fields.Action_Ligne_OPE_a_faire, 'ligne validée', 'l\'action ne doit pas être effacée');
+      assertEqual(window.__TEST_CALLS__[0].fields.comentaire_general_Suivi_projet, 'Simple correction de commentaire');
+      assertFalse('Action_Ligne_OPE_a_faire' in window.__TEST_CALLS__[0].fields, 'l\'action de Grist ne doit pas être effacée : elle n\'est même pas envoyée (audit E1)');
     });
 
     it('la puce d\'une Action ligne OPE hors liste peut être décochée puis recochée, et choisir une autre action la remplace', async function () {
@@ -732,6 +738,7 @@
       assertEqual(refInput('VP_porteur_signataire_notif').dataset.id, '', 'VP porteur non renseigné dans la fixture');
       assertEqual(modalEl().querySelector('#cp-Date_limite_financement').value, '', 'Date limite de financement non renseignée dans la fixture');
 
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1) : elle prouve que l'enregistrement part
       await modalEl().querySelector('[data-cp-save]').onclick();
 
       assertEqual(window.__TEST_CALLS__.length, 1, 'l\'édition doit réussir malgré les champs obligatoires manquants');
@@ -752,6 +759,7 @@
       assertIncludes(warning.textContent, 'Date limite de financement');
       assertIncludes(warning.textContent, 'Action ligne OPE');
 
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(window.__TEST_CALLS__.length, 1, 'le bandeau est informatif, il ne doit jamais bloquer l\'enregistrement');
     });

@@ -507,6 +507,7 @@
       window.ProjectModal.open({ ...base, Date_limite_financement: 1805500800 });
       assertEqual(field('Date_limite_financement').value, '20/03/2027');
       type(field('Date_limite_financement'), '20/03');
+      setValue(modalEl().querySelector('#cp-comment'), 'Un autre champ change'); // seule une colonne changée est écrite (audit E1) : ce changement prouve que l'enregistrement part
       await save();
       assertEqual(errorText(), '', 'aucun message rouge en modification');
       assertEqual(window.__TEST_CALLS__.length, 1, 'l\'enregistrement passe (règle d\'Antoine du 07/12/2026 : en modification rien ne bloque)');
@@ -528,7 +529,7 @@
       assertEqual(window.__TEST_CALLS__.length, 1);
       const fields = window.__TEST_CALLS__[0].fields;
       assertEqual(fields.comentaire_general_Suivi_projet, 'Commentaire modifié');
-      assertEqual(fields.Date_limite_financement, 1805500800, 'la date valide est écrite telle quelle');
+      assertEqual('Date_limite_financement' in fields, false, 'la date valide, inchangée, n\'est pas réécrite (audit E1)');
       assertEqual('Date_debut_Projet' in fields, false, 'la date fausse n\'est pas écrite');
     });
 

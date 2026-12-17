@@ -2097,6 +2097,29 @@
     });
   }
 
+  // Montants des deux partenaires de la convention de reversement (Numeric) : écrits seulement avec la convention.
+  const CONVENTION_AMOUNTS = ['Convention_montant_partenaire_1', 'Convention_montant_partenaire_2'];
+
+  // Audit E1 (15/12/2026) : en MODIFICATION, « Enregistrer » n'envoie que les colonnes dont la valeur a changé depuis l'ouverture de la fiche (`m._baseline` : ce que collectFields rendait
+  // juste après le remplissage). Avant, les 39 colonnes partaient pour une description changée : un montant s'écrivait sans saisie, une fiche restée ouverte pendant un « Écrire » de
+  // l'import remettait ses anciennes valeurs de budget, et le message Ctrl+Z listait trente colonnes. Une colonne que la fiche n'avait pas au départ (convention cochée depuis, OPE retirée)
+  // se compare à ce que Grist porte déjà : une valeur vide sur une case déjà vide n'est pas une modification. Sans point de départ (ne devrait pas arriver), tout part, comme avant.
+  const sameValue = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+  const isBlankValue = value => value === null || value === undefined || value === '' || value === 0 || value === false || (Array.isArray(value) && (value.length === 0 || (value.length === 1 && value[0] === 'L')));
+  function changedFields(m, fields) {
+    const base = m._baseline, record = m._projectRecord || {};
+    if (!base) return fields;
+    const out = {};
+    Object.keys(fields).forEach(col => {
+      const value = fields[col];
+      if (col in base) { if (!sameValue(value, base[col])) out[col] = value; return; }
+      const stored = record[col];
+      if (!(isBlankValue(value) && isBlankValue(stored)) && !sameValue(value, stored)) out[col] = value;
+    });
+    return out;
+  }
+  function safeCollect(m, refs) { try { return JSON.parse(JSON.stringify(collectFields(m, refs))); } catch (err) { return null; } }
+
   function collectFields(m, refs) {
     const get = id => m.querySelector('#' + id)?.value.trim() || '';
     const fields = {
@@ -2123,10 +2146,11 @@
       Commentaire_ligne_OPE: get('cp-Commentaire_ligne_OPE'),
       Convention_de_reversement: m.querySelector('#cp-Convention_de_reversement').checked,
       Partenaire_s_convention_reversement: ['L', ...refs.Partenaire_s_convention_reversement.ids],
-      Convention_montant_partenaire_1: Number(m.querySelector('#cp-Convention_montant_partenaire_1').value) || 0,
-      Convention_montant_partenaire_2: Number(m.querySelector('#cp-Convention_montant_partenaire_2').value) || 0,
       Description_rapide_projet: get('cp-Description_rapide_projet')
     };
+    // Audit E1 (15/12/2026) : les montants des partenaires de la convention n'existent que dans une convention. Sans la case cochée, le total du budget que la fiche affiche par défaut
+    // dans ces champs n'est PAS une saisie et ne s'écrit jamais (il passait de 0 au total du budget sur des projets sans convention).
+    if (fields.Convention_de_reversement) CONVENTION_AMOUNTS.forEach((col, index) => { fields[col] = Number(m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`).value) || 0; });
     const saved = refs._opeCountToSave();
     const existingColumns = projectColumns(m._projectRecord);
     refs._opes.slice(0, saved).forEach(card => card.el.querySelectorAll('[data-fin]').forEach(i => {
@@ -2613,6 +2637,8 @@
     if ((m.dataset.mode || 'create') !== 'create') return null;
     let fields = {};
     try { fields = collectFields(m, refs); } catch (err) { fields = {}; }
+    // Le brouillon garde tout ce qui est saisi, convention cochée ou non (jamais de saisie perdue) : les montants de convention n'ont pas d'autre trace.
+    CONVENTION_AMOUNTS.forEach((col, index) => { const input = m.querySelector(`#cp-Convention_montant_partenaire_${index + 1}`); if (input && !(col in fields)) fields[col] = Number(input.value) || 0; });
     const details = {};
     m.querySelectorAll('tbody tr[data-detail]').forEach(tr => { const input = tr.querySelector('th input'); if (input) details[tr.dataset.detail] = input.value; });
     return {
@@ -2673,11 +2699,13 @@
       // plusieurs OPE ; au mieux (un refus ne bloque jamais l'enregistrement), une seule vérification par session.
       if (global.CoreOpeTotals) await global.CoreOpeTotals.adaptAndNotify(opeCount);
       await ensureBailleurColumn(m);
-      const fields = collectFields(m, refs);
+      let fields = collectFields(m, refs);
+      // Modification : seules les colonnes changées depuis l'ouverture partent (audit E1) ; rien de changé = aucune écriture dans Projets.
+      if (mode === 'edit') fields = changedFields(m, fields);
       await ensureExtraAmountColumns(m, fields);
       // Date à moitié tapée en modification : le champ n'est pas écrit (la date de la fiche reste ; l'écrire à null l'effacerait), le bandeau orange l'a dit.
       if (mode === 'edit') issues.dates.forEach(([key]) => delete fields[key]);
-      if (mode === 'edit') await updateRecord('Projets', record.id, fields);
+      if (mode === 'edit') { if (Object.keys(fields).length) await updateRecord('Projets', record.id, fields); }
       else await addRecord('Projets', fields);
       if (mode !== 'edit' && m._draft) m._draft.consumed();   // le projet existe : le brouillon a fini son travail
       // Le projet est enregistré : le partenaire et les tranches du reversement s'inscrivent ensuite sur les lignes OPE choisies (un refus ne défait jamais le projet).
@@ -2766,6 +2794,12 @@
     if (pre.parentId) { setRef(m._refs.Projet_Parent, pre.parentId, 'Projets', ['Acronyme', 'Projet']); m._refs._syncParent(); }
   }
   global.ProjectModal = {
+    // Les colonnes de Projets que la fiche OUVERTE saurait écrire telle qu'elle est (collectFields), avant l'écart avec l'ouverture qui, en modification, ne laisse partir que les colonnes
+    // changées. Sert à vérifier que la liste des champs de la fiche (RedactionVariables.MODAL_FIELDS) suit ce que la fiche sait écrire.
+    currentFields() {
+      const m = global.document.getElementById('cp-project-modal');
+      return m && m._refs ? collectFields(m, m._refs) : {};
+    },
     // Séance de Suivi_Instance de type CTO Innovation / CTO FARE : même règle que le pré-remplissage ci-dessus,
     // réutilisée par le filtre Instance du Kanban (prochain / dernier CTO épinglés, 24/11/2026).
     isCtoSeance: isEligibleInstanceType,
@@ -2817,6 +2851,8 @@
       // L'état de départ de la fiche : tout écart avec lui est une modification non enregistrée (guardUnsaved).
       m._baseline = snapshotKey(m, m._refs);
       // La fiche est dans son état de départ : tout écart avec lui est une saisie, gardée en brouillon au fil de l'eau (création seulement).
+      // Point de départ de la modification (audit E1) : ce que la fiche écrirait telle qu'elle est, avant tout geste ; « Enregistrer » n'envoie que l'écart avec lui.
+      m._baseline = record ? safeCollect(m, m._refs) : null;
       if (m._draft) m._draft.begin({ mode: record ? 'edit' : 'create', draft: draftSnap ? resumed : null });
       return m;
     }

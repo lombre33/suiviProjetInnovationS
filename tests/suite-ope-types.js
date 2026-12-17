@@ -1865,11 +1865,11 @@
       const result = years({ created: '2020-02-01' });
       const first = result.rows[0];
       assertEqual(first.year, 2020);
-      assertEqual(result.rows.find(row => row.year === 2024).att.value, 0, 'dans 2022-2026, un attribué de 0 € est donné par UB Invest : un vrai zéro, pas un tiret');
+      assertEqual(result.rows.find(row => row.year === 2024).att.value, 0, 'dans les années du programme, un attribué de 0 € est donné par UB Invest : un vrai zéro, pas un tiret');
       [first.att, first.cp, first.ae, first.dispo].forEach(cell => assertTrue(cell.value === null && cell.why.length > 20, 'cellule vide : « — » et une raison : ' + JSON.stringify(cell)));
       assertIncludes(first.cp.why, '2020', 'la raison dit l\'année');
       assertIncludes(first.cp.why, 'import BO');
-      assertIncludes(first.att.why, 'de 2022 à 2026', 'UB Invest ne donne pas l\'attribué hors 2022-2026');
+      assertIncludes(first.att.why, `de ${window.CoreYears.FIRST} à ${window.CoreYears.LAST}`, 'UB Invest ne donne pas l\'attribué hors des années du programme (2020 : avant 2022)');
       const noDetail = years({ depenses: [] }, {});
       assertIncludes(noDetail.rows[0].cp.why, 'L\'import BO n\'est pas encore écrit', 'aucun détail du tout : le dit autrement que « cette année-là », et dit pourquoi');
       assertTrue(noDetail.rows.every(row => row.cp.value === null && row.ae.value === null && row.dispo.value === null), 'sans détail BO : aucune valeur inventée par année');

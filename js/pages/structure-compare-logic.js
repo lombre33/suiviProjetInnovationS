@@ -24,9 +24,9 @@
   const text = value => (value == null ? '' : String(value).trim());
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const AMOUNT_TOLERANCE = 0.5; // un montant se compare à l'euro près (les arrondis d'affichage ne font pas un écart)
-  const ATT_YEARS = [2022, 2023, 2024, 2025, 2026]; // les années dont l'export donne un « Attribué AAAA » (colonnes Attribue_AAAA)
+  const ATT_YEARS = global.CoreYears.attribue(); // les années dont l'export donne un « Attribué AAAA » (colonnes Attribue_AAAA)
   const TYPED_MASSES = ['M10_Fonctionnement', 'M20_Investissement', 'M30_Personnel']; // les trois masses saisies dans la fiche projet (colonnes c{année}_{masse}[_rang])
-  const TYPED_YEARS = [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030];
+  const TYPED_YEARS = global.CoreYears.list();
   const unique = list => Array.from(new Set(list));
   const fmtEur = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : `${Math.round(Number(value) || 0).toLocaleString('fr-FR')} €`);
   // Une liste de noms dans une phrase ne dépasse jamais deux noms (une OPE partagée par 11 projets ferait un paragraphe) : « A, B et 9 autres ».

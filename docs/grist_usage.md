@@ -143,6 +143,8 @@ reste alors utilisable, simplement sans bulles d'aide.
 
 Écrite par la modale projet (`AddRecord` en création, `UpdateRecord` en édition).
 
+**En édition, « Enregistrer » n'envoie que les colonnes dont la valeur a changé** (audit approfondi E1, 17/12/2026 : une description changée écrivait 39 colonnes, dont `Convention_montant_partenaire_1` à 0 puis au total du budget pour un projet sans convention). Le point de départ est `collectFields` juste après le remplissage de la fiche (`m._baseline`) ; une colonne absente du point de départ est comparée à ce que Grist porte déjà (vide sur vide = pas de modification) ; rien de changé = aucun `UpdateRecord` (la fiche se referme). `Convention_montant_partenaire_1/2` n'existent dans `collectFields` que si la convention est cochée, jamais seuls. Test : une modification = une colonne écrite (`tests/suite-project-modal-ecrit-le-modifie.js`) ; `ProjectModal.currentFields()` dit ce que la fiche *sait* écrire (pour les tests).
+
 ### Colonnes écrites
 
 | Colonne | Type | Remarque |
@@ -2325,6 +2327,23 @@ comptée en entier sur UN projet (le porteur) et à 0 € sur les autres, attrib
 - **Lecture** : inchangée (`NegativeAmounts.apply('depenses'|'lignes'|'export', …)` enveloppe chaque lecture de montants, garde-fou statique dans `tests/suite-montants-negatifs.js`). Le total d'UB Invest du panneau est donc celui du widget : sans les négatifs il peut différer du site d'UB Invest (le site les compte) ;
   le bouton les ajoute des deux côtés.
 - Tests : `tests/suite-montants-negatifs.js` (17), `tests/suite-dashboard-rapprochement.js` (plus de ④, panneau identique masqués / affichés), `tests/suite-subnav.js` (largeur du bandeau et de la puce à 1 100 px) ; vérifiés par 5 mutations.
+
+## Une seule liste d'années pour tout le widget (audit C2, 17/12/2026)
+
+**Constat de l'audit (15/12)** : 13 listes d'années écrites en dur, toutes différentes, la plupart arrêtées à 2026 ; le script ne pouvait envoyer ni le widget lire aucun « Attribué 2027 » (le contrôle « somme des années ≠ total » se serait déclenché sur chaque financement de 2027).
+- **Source unique** : `js/core/program-years.js` (`CoreYears`), chargée après `utils.js`. `list()` = programme 2022-2030 ; `attribue()` = années qui portent un « Attribué AAAA » d'UB Invest (colonnes `Attribue_AAAA`, tout le programme) ;
+  `budget()` = années de budget saisi dans la fiche projet (colonnes `cAAAA_M10…` de Projets : 2023-2029, c'est le SCHÉMA de Projets) ; `compared()` = années présentes des deux côtés (comparaison fiche projet ↔ UB Invest) ;
+  `columns('Attribue_')` ; `current()` = l'année civile à PARIS ; `future()` = les années après l'année en cours ; `setToday(date)` fixe « aujourd'hui » (les tests tournent au 17/12/2026, `tests/loader.js`).
+- **Lue partout** : Dashboard (`YEARS`, `OPE_YEARS`, `BUDGET_YEARS`), alertes, Contrôle de gestion (Montants, Structure, OPE), page OPE, modale « ligne OPE », Plan d'engagement. Le Dashboard ouvre sur les années écoulées + l'année en cours :
+  `DashboardLogic.futureYears()` / `defaultYearsList()` sont lues à chaque calcul, le 01/01/2027 la puce 2027 est cochée seule (plus de `FUTURE_YEARS` figé).
+- **Contrôle de gestion, « Déclaré par année »** : une colonne par année du programme jusqu'à l'année en cours, plus toute année à venir qui porte un montant (fiche projet ou UB Invest) ; le tableau prend toute la largeur du détail
+  (il défilait de côté dès 6 années). Même règle pour chaque année : une cellule « Fiche projet » orange quand elle diffère de la cellule « UB Invest ». La bulle « Comparer à UB Invest » a une ligne par année du programme.
+- **Exceptions dites une par une** (schéma de Projets, pas une liste d'années lues) : seulement `program-years.js` (la source), `ope-totals.js` (formules d'origine 2026-2028), `project-opes.js` et `redaction-variables.js` (colonnes des OPE 2 à 4, 2026-2029).
+  **Fichiers de l'import** (`import-historique-logic.js`, `import-lots-logic.js`) : migrés par le fil Imports sur `CoreYears.columns('Attribue_')` (2022-2026 exigées, 2027-2030 facultatives : un ancien envoi ne les porte pas), ils n'ont plus d'exception.
+  **Ordre à respecter pour le script** : le widget crée les colonnes `Attribue_2027…2030` d'`Import_Financements` et les champs du formulaire à l'ouverture de la page Import UB Invest ; le script ne les envoie qu'après.
+  Hors du périmètre de ce constat : la carte du Kanban lit le budget 2026 (`grist-api.js`, `CoreOpes.yearAmount(project, 2026)`) ; c'est le choix de l'année affichée sur la carte, une règle métier à confirmer avec Antoine.
+- Tests : `tests/suite-annees-une-seule-liste.js` (source, passage au 01/01/2027 à Paris, une année de 2027 lue au Dashboard et au Contrôle, **balayage : un fichier qui réécrit une liste d'années fait échouer la suite**),
+  `tests/suite-controle-gestion.js` (colonnes de « Déclaré par année »).
 
 ## Financements sans N° OPE : dans le total d'UB Invest, listés, jamais écartés (R3, 14/12/2026)
 
