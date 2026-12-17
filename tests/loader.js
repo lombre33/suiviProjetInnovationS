@@ -257,6 +257,7 @@ async function main() {
   await loadScript('suite-import-decision-numero.js');
   await loadScript('suite-import-ope-sans-numero-reconnu.js');
   await loadScript('suite-import-libelle-ligne-budgetaire.js');
+  await loadScript('suite-import-annees-programme.js');
   await loadScript('suite-import-notes-dates.js');
   await loadScript('suite-import-dates-fin.js');
   await loadScript('suite-import-couleurs.js');
