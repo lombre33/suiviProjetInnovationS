@@ -424,7 +424,7 @@
 .cp-box > [inert] { opacity:.7; }
 .cp-abandon { flex:none; box-sizing:border-box; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px 10px; padding:14px 22px; border-top:1px solid var(--warning-soft-border,#fbd9ab); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); }
 .cp-abandon-text { flex:1; min-width:200px; display:flex; flex-direction:column; gap:2px; }
-.cp-abandon-text strong { font-size:14px; font-weight:800; }
+.cp-abandon-text strong { font-size:13px; font-weight:800; }
 .cp-abandon-text span { font-size:12px; font-weight:600; }
 .cp-abandon button { height:36px; padding:0 15px; border:1px solid var(--warning-ink,#b45309); border-radius:var(--radius-sm,7px); background:transparent; color:var(--warning-ink,#b45309); font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
 .cp-abandon button:hover { background:var(--warning-soft-border,#fbd9ab); }
