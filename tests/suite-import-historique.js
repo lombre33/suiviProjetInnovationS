@@ -170,13 +170,14 @@
     it('les deux lignes du tableur de test passent les 7 contrôles', function () {
       const test = lines().filter(line => /^FICTIF/.test(line.N_OPE));
       assertEqual(L().checkLines(test).length, 0);
-      assertEqual(L().CHECKS.length, 7);
+      assertEqual(L().CHECKS.length, 6, 'six contrôles : « parts du projet » n\'existe plus (audit M10 : la part est calculée par le script)');
     });
 
-    it('signale chaque écart : années, disponible, CP > AE, parts, financeurs, dates', function () {
+    it('signale chaque écart : années, disponible, CP > AE, financeurs, dates (jamais « parts » : la part est calculée par le script, audit M10)', function () {
       const bad = Object.assign({}, fictif1, { _key: 'x', Attribue_2024: 99, Disponible_CP: 1, Consomme_CP: 99999, Part_du_projet: 0.9, Financeurs_du_projet: 'IDEX', Date_fin: UTC(2020, 1, 1) });
       const checks = L().checkLines([bad, Object.assign({}, fictif2, { _key: 'y', Part_du_projet: 0.9 })]).map(issue => issue.check);
-      ['annees', 'disponible', 'cp-ae', 'parts', 'financeurs', 'dates'].forEach(check => assertTrue(checks.includes(check), 'écart « ' + check + ' » signalé'));
+      ['annees', 'disponible', 'cp-ae', 'financeurs', 'dates'].forEach(check => assertTrue(checks.includes(check), 'écart « ' + check + ' » signalé'));
+      assertFalse(checks.includes('parts'), 'la part du projet est une valeur du script : aucun contrôle ne la présente comme donnée d\'UB Invest');
     });
 
     it('disponible (04/12/2026) : « 4 000 » alors que 75 000 attribués et consommés = positionné − consommé côté UB Invest ; un seul écart AE et CP, avec le positionné déduit', function () {
@@ -188,7 +189,7 @@
       assertEqual(issues[0].ope, 'OPE-2024-0427');
       const message = flat(issues[0].message);
       assertIncludes(message, 'Disponible AE et CP 4 000 ≠ attribué − consommé (0)');
-      assertIncludes(message, 'calculé par UB Invest sur le positionné (positionné − consommé)');
+      assertIncludes(message, 'calculé par le script, pas donné par UB Invest (positionné − consommé)', 'une valeur calculée par le script n\'est jamais dite « d\'UB Invest » (audit M10)');
       assertIncludes(message, '79 000 positionnés pour 75 000 attribués');
       // AE et CP qui ne s'écartent pas pareil : un écart par ligne.
       const two = L().checkLines([Object.assign({}, base, { Disponible_CP: 100 })]).filter(issue => issue.check === 'disponible').map(issue => flat(issue.message));
@@ -216,10 +217,6 @@
       assertTrue(grouped.entries.every(entry => !entry.blocked), 'les deux projets sont gardés');
     });
 
-    it('les parts en pourcentage (40 + 60) sont aussi acceptées', function () {
-      const a = Object.assign({}, fictif1, { _key: 'a', Part_du_projet: 60 }), b = Object.assign({}, fictif2, { _key: 'b', Part_du_projet: 40 });
-      assertEqual(L().checkLines([a, b]).filter(i => i.check === 'parts').length, 0);
-    });
   });
 
   describe('Import historique — retrouver le projet (N° OPE, N° décision, nom, sinon nouveau)', function () {

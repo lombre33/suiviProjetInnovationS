@@ -3767,6 +3767,53 @@
     return { ok: true, message, lot: result.lot };
   }
 
+  // « Prendre UB Invest : X € » sur une LIGNE OPE pas à jour (Contrôle de gestion, vue Montants, audit C1 du 17/12/2026 : « Déclaré UB Invest » lit désormais le dernier envoi, la ligne OPE de Grist en est la copie) : écrit
+  // TOUT DE SUITE, sur les lignes OPE désignées (par id de ligne Grist, jamais par le nom), les montants que le dernier envoi dit de leur N° OPE : les mêmes colonnes et la même agrégation que « Écrire » (`amountFields`,
+  // `aggregateOpe` : attribué, années, consommé, disponible, dates), seulement ce qui diffère. Un lot annulable (la valeur d'avant de chaque case est au journal). Une OPE absente du dernier envoi n'est jamais écrite
+  // (R2 : une ligne disparue n'est plus comptée, rien à prendre). Rend { ok, message, lot, written } ou { ok: false, message } avec la raison exacte.
+  async function takeLigneAmountsNow(ids) {
+    if (!state.writing && state.phase !== 'ready') await load(); // le contrôle n'a pas forcément ouvert l'import
+    if (state.writing || state.phase !== 'ready') return { ok: false, message: 'L\'import est occupé : réessaie dans un instant.' };
+    if (!state.ctx) return { ok: false, message: 'Les projets de Grist ne sont pas lus : réessaie dans un instant.' };
+    const wanted = Array.from(new Set((ids || []).map(Number).filter(Boolean)));
+    if (!wanted.length) return { ok: false, message: 'Aucune ligne OPE à mettre à jour.' };
+    const ops = [], codes = [];
+    let total = 0;
+    wanted.forEach(id => {
+      const ligne = (state.tables.Lignes_OPE || []).find(row => Number(row.id) === id);
+      const key = ligne ? L.opeKey(ligne.N_OPE) : '';
+      const lines = key ? state.lines.filter(line => L.opeKey(line.N_OPE) === key) : [];
+      if (!ligne || !lines.length) return;
+      const amounts = L.aggregateOpe(lines), amount = L.amountFields(amounts, ligne), code = String(ligne.N_OPE == null ? '' : ligne.N_OPE).trim();
+      if (!amount) return;
+      const fields = L.writable(state.ctx, 'Lignes_OPE', amount.fields);
+      if (!Object.keys(fields).length) return;
+      const before = {}; Object.keys(fields).forEach(col => { before[col] = amount.before[col]; });
+      ops.push({ table: 'Lignes_OPE', kind: 'update', id, fields, before, label: `OPE ${code}` });
+      codes.push(code); total += Number(amounts.Montant_attribue) || 0;
+    });
+    if (!ops.length) return { ok: true, message: 'Rien à mettre à jour : la ligne OPE de Grist a déjà les montants du dernier envoi d\'UB Invest.', written: 0 };
+    state.writing = true;
+    let result = null, failure = '';
+    try {
+      await ensureAmountColumns({ neededAmounts: true });
+      await ensureJournal();
+      result = await L.execute({ phase0: [], phase1: [], phase2: ops }, io());
+      if (result.error) failure = CoreUtils.failureReason(result.error, { what: 'mise à jour de la ligne OPE', table: 'Lignes_OPE' });
+    } catch (err) { failure = CoreUtils.failureReason(err, { what: 'mise à jour de la ligne OPE', table: 'Lignes_OPE' }); }
+    state.writing = false;
+    if (failure) { state.result = { kind: 'error', message: 'Écriture impossible : ' + failure }; render(); return { ok: false, message: failure }; }
+    CoreGrist.invalidateTable(L.JOURNAL_TABLE); CoreGrist.invalidateTable('Lignes_OPE');
+    const money = value => (global.DashboardLogic && global.DashboardLogic.eur ? global.DashboardLogic.eur(value) : String(value));
+    // Le consommé et le disponible suivent l'attribué quand ils ont changé dans l'envoi (les mêmes montants que « Écrire ») : le message le dit, jamais un chiffre qui bouge sans prévenir.
+    const withConso = ops.some(op => Object.keys(op.fields).some(col => /^Consomme|^Disponible|^totalCP/.test(col)));
+    const message = `✓ ${ops.length > 1 ? `${ops.length} lignes OPE mises à jour` : `Ligne OPE ${codes[0]} mise à jour`} avec UB Invest : ${money(total)} attribués${withConso ? ', consommé et disponible compris' : ''} (lot ${result.lot}, annulable dans l'import).`;
+    state.result = { kind: 'info', message };
+    await load();
+    notifyChanged();
+    return { ok: true, message, lot: result.lot, written: ops.length };
+  }
+
   // « Rétablir les acronymes entiers (N) » (Contrôle de gestion, 08/12/2026, Antoine : « le nom complet tronqué, c'était ton code qui a cassé des noms entiers ? ») : remet, EN UN SEUL LOT annulable, le nom complet dans
   // Projets.Acronyme de chaque projet dont l'import avait coupé l'acronyme à 40 caractères. `items` : [{ id, label, from, to }] (StructureCompareLogic.cutNamesOf). Seule la colonne Acronyme est touchée (le titre
   // complet n'a jamais été coupé) ; la valeur d'avant de chaque projet est au journal. Un acronyme modifié depuis l'affichage est laissé tel quel et dit. Rend { ok, message, lot, written, skipped }.
@@ -4460,5 +4507,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, fixParentNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, takeLigneAmountsNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, fixParentNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

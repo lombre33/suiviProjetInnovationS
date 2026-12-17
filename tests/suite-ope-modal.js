@@ -253,6 +253,28 @@
       assertEqual(single.querySelector('[data-ub-financeurs]'), null, 'un seul financeur : pas de tableau');
     });
 
+    it('2027 à 2030 (audit C2, contre-essai du 17/12/2026) : la fiche de l\'OPE montre l\'« Attribué AAAA » d\'UB Invest de 2027 et de 2030 comme celui de 2026, dans le tableau par année et dans « Attribué par financeur »', async function () {
+      await loadFixtureState();
+      const columnar = rows => { const cols = Array.from(new Set(rows.flatMap(r => Object.keys(r)))); const out = {}; cols.forEach(c => { out[c] = rows.map(r => (r[c] === undefined ? null : r[c])); }); return out; };
+      const row = (id, financeur, att, extra) => Object.assign({ id, Lot: '', N_OPE: 'OPE-2026-002', Projet: 'Tiers lieux', Financeur: financeur, Ligne_budgetaire: `L${id}`, Montant_attribue: att }, extra);
+      window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2 ? { ...l, Montant_attribue: 40000, Attribue_2026: 10000, Attribue_2027: 25111, Attribue_2030: 4889 } : l)));
+      window.__mockSetTable('Import_Financements', columnar([
+        row(1, 'InnovationS', 30000, { Attribue_2026: 10000, Attribue_2027: 20000 }),
+        row(2, 'IdEx', 10000, { Attribue_2027: 5111, Attribue_2030: 4889 })
+      ]));
+      const flat = el => el.textContent.replace(/[\u00a0\u202f]/g, ' ');
+      const modal = window.openEditOpeModal(2);
+      await waitFor(() => modal.querySelector('[data-ub-financeurs]'), 'tableau par financeur');
+      // Le tableau « Attribué (AE) » par année : une colonne par année que la ligne OPE porte, 2027 et 2030 comprises.
+      assertEqual(flat(modal.querySelector('[data-ub-col="Attribue_2027"]')), '25 111 €', 'la fiche lit Attribue_2027');
+      assertEqual(flat(modal.querySelector('[data-ub-col="Attribue_2030"]')), '4 889 €', 'la fiche lit Attribue_2030');
+      // « Attribué par financeur » : une colonne par année qui porte un montant chez un financeur.
+      const box = modal.querySelector('[data-ub-financeurs]');
+      assertEqual(Array.from(box.querySelectorAll('thead th')).map(th => th.textContent).join('|'), '|Attribué|2026|2027|2030');
+      const lines = Array.from(box.querySelectorAll('tbody tr')).map(tr => Array.from(tr.children).map(flat).join('|'));
+      assertDeepEqual(lines, ['InnovationS|30 000 €|10 000 €|20 000 €|—', 'IdEx|10 000 €|—|5 111 €|4 889 €']);
+    });
+
     it('le disponible d\'UB Invest (positionné − consommé) qui s\'écarte de attribué − consommé est marqué « ≠ » avec le positionné déduit, et le « ? » du libellé explique d\'où il vient (04/12/2026)', async function () {
       await loadFixtureState();
       window.CoreState.setTable('Lignes_OPE', window.CoreState.getTable('Lignes_OPE').map(l => (l.id === 2

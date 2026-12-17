@@ -171,7 +171,10 @@
         assertEqual(inn.units.length, want === 'inn' ? 1 : 0, `${label} : sous InnovationS`);
         assertEqual(idex.units.length, want === 'idx' ? 1 : 0, `${label} : sous Idex`);
         assertEqual(both.units.length, 1, `${label} : « Les deux » les montrent toutes`);
-        assertEqual(both.units[0].attO, 50000, `${label} : l'attribué de l'OPE est celui de la ligne`);
+        // Audit C1 (17/12/2026) : le déclaré UB Invest est celui du DERNIER ENVOI (somme de ses lignes) ; la ligne OPE de Grist ne parle que lorsqu'aucun envoi ne dit rien de l'OPE (aucun envoi lu).
+        const sent = exported[e].reduce((total, name, at) => total + 25000 + at, 0);
+        assertEqual(both.units[0].attO, e === 'rien' ? 50000 : sent, `${label} : le déclaré de l'OPE est celui du dernier envoi (la ligne OPE à défaut d'envoi)`);
+        if (inn.units.length) assertEqual(inn.units[0].attO, both.units[0].attO, `${label} : le filtre ne change jamais le déclaré`);
         if (inn.units.length) assertDeepEqual(inn.units[0].cases, both.units[0].cases, `${label} : le filtre ne change aucune anomalie`);
         assertEqual(DB && L().compute(dataset, {}).rows.some(row => row.project.acronyme === 'ZED'), want === 'inn', `${label} : le Dashboard suit le même financeur`);
         checked += 1;
