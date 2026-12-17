@@ -37,14 +37,14 @@
   function modelSources() {
     const P = global.DashboardPage;
     if (!P || !C) return null;
-    return [P.getDataset(), negatives('lignes', table('Lignes_OPE')), P.state.grands, negatives('depenses', P.state.expenses), P.state.financeurs, P.state.innovations !== false, !!P.state.idex, P.state.installes, P.state.noOpe];
+    return [P.getDataset(), negatives('lignes', table('Lignes_OPE')), P.state.grands, negatives('depenses', P.state.expenses), P.state.financeurs, P.state.innovations !== false, !!P.state.idex, P.state.installes, P.state.noOpe, P.state.consommes];
   }
   function buildModel() {
     const sources = modelSources();
     if (!sources) return null;
     state.modelSig = sources;
-    const [dataset, lignes, grands, depenses, financeurs, innovations, idex, installes, noOpe] = sources;
-    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, noOpe: noOpe || [], bailleur: { innovations, idex } });
+    const [dataset, lignes, grands, depenses, financeurs, innovations, idex, installes, noOpe, consommes] = sources;
+    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, consommes, noOpe: noOpe || [], bailleur: { innovations, idex } });
   }
   // « Dans Structure le projet a bien son OPE, dans Montants il apparaît sans » (Antoine, 10/12/2026) : la vue Structure se recalcule à chaque relecture de Grist, le modèle des montants gardait celui du moment où la page
   // s'était ouverte. Une écriture faite depuis la vue Structure (ou l'import) ne changeait donc rien dans Montants, qui continuait à dire « Projet sans OPE ». Chaque affichage compare maintenant ses sources à celles du modèle
@@ -173,8 +173,12 @@
         + (unit.multi ? ' · plusieurs lignes OPE sur un même rang : comparées ensemble' : '');
     }
     if (key === 'ligne') { // la ligne OPE de Grist n'est pas à jour : UB Invest dit autre chose dans son dernier envoi (audit C1) ; l'écart se dit en mots, jamais par un signe seul (audit E5)
-      const gap = unit.attO - unit.attG;
-      return `Ligne OPE de Grist ${strong(unit.attG)} · UB Invest ${strong(unit.attO)} · soit ${orange(esc(eur(Math.abs(gap))))} de ${gap > 0 ? 'plus' : 'moins'} dans UB Invest`;
+      const gap = unit.attW - unit.attG; // `attW` : ce que le bouton écrit (toutes les lignes de l'OPE dans l'envoi), égal au déclaré affiché quand aucun négatif n'est masqué
+      if (unit.staleFields.length === 1 && unit.staleFields[0] === 'att') return `Ligne OPE de Grist ${strong(unit.attG)} · UB Invest ${strong(unit.attW)} · soit ${orange(esc(eur(Math.abs(gap))))} de ${gap > 0 ? 'plus' : 'moins'} dans UB Invest`;
+      // Engagé, payé ou disponible qui diffèrent aussi (recette du fil expert, 17/12) : la ligne du Contrôle montre déjà les valeurs d'UB Invest, le détail dit ce que la ligne OPE de Grist garde, maillon par
+      // maillon, dans l'ordre de la chaîne (deux lignes au plus, sans conclusion : le titre de l'anomalie la dit).
+      const kept = { att: ['attribué', unit.attG], ae: ['engagé', unit.aeG], cp: ['payé', unit.cpG], dispoAE: ['disponible AE', unit.dispoAEG], dispoCP: ['disponible CP', unit.dispoCPG] };
+      return `Ligne OPE de Grist : ${unit.staleFields.map(id => `${kept[id][0]} ${strong(kept[id][1])}`).join(' · ')}`;
     }
     if (key === 'install') {
       return unit.inst < unit.attO ? `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.attO - unit.inst)))} restent à installer`
@@ -203,7 +207,8 @@
     const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
     // Une prolongation sans parent se règle sur place : les boutons écrivent tout de suite (rattacher, créer le projet initial), aucun lien vers une fiche.
     // « Prendre UB Invest : X » écrit tout de suite le montant du dernier envoi sur la (les) ligne(s) OPE de Grist : un lot annulable (audit C1). Jamais un lien : le widget peut écrire.
-    const take = [actBtn(CoreLabels.takeUb(eur(unit.attO)), `data-cg-take-ligne="${esc(unit.lineIds.join(','))}"`, 'Met la ligne OPE de Grist à jour avec ce que le dernier envoi d\'UB Invest dit de cette OPE (montants attribués, consommés, disponibles). Écrit tout de suite : lot annulable dans l\'import.')];
+    const takeValue = unit.staleFields && unit.staleFields.length ? { att: unit.attW, ae: unit.ae, cp: unit.cp, dispoAE: unit.dispoAE, dispoCP: unit.dispoCP }[unit.staleFields[0]] : unit.attO; // la valeur d'UB Invest du premier maillon qui diffère
+    const take = [actBtn(CoreLabels.takeUb(eur(takeValue)), `data-cg-take-ligne="${esc(unit.lineIds.join(','))}"`, 'Met la ligne OPE de Grist à jour avec ce que le dernier envoi d\'UB Invest dit de cette OPE (montants attribués, consommés, disponibles). Écrit tout de suite : lot annulable dans l\'import.')];
     const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
     // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');

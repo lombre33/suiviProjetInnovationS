@@ -74,6 +74,21 @@
       assertEqual(checked, 64, 'les 4 × 4 montants × 4 situations d\'envoi ont été vérifiés');
     });
 
+    it('OPE PARTAGÉE par deux projets (recette du fil expert, 17/12) : UNE seule ligne pour l\'OPE, son déclaré est le total de ses lignes d\'envoi, comparé à la SOMME des budgets des deux fiches ; aucun projet ne se voit attribuer le total de l\'autre', function () {
+      const projets = [projet(1, 'ALPHA', 30000), Object.assign(projet(2, 'BETA', 10000), { Ligne_OPE: ['L', 1] })];
+      const lignes = [ligne(1, 'OPE-PARTAGEE', 30000)];
+      const rows = [sent('OPE-PARTAGEE', 30000, { Projet: 'ALPHA' }), sent('OPE-PARTAGEE', 10000, { Projet: 'BETA' })];
+      const result = compute(projets, lignes, rows);
+      assertEqual(result.units.filter(unit => unit.codes.includes('OPE-PARTAGEE')).length, 1, 'une OPE = une ligne du Contrôle, même portée par deux projets');
+      const unit = unitOf(result, 'OPE-PARTAGEE');
+      assertDeepEqual(unit.projects.map(project => [project.label, project.amount]), [['ALPHA', 30000], ['BETA', 10000]], 'chaque projet garde SA part de la fiche');
+      assertEqual(unit.attP, 40000, 'les fiches des deux projets, additionnées');
+      assertEqual(unit.attO, 40000, 'UB Invest : le total de l\'OPE (ses deux lignes d\'envoi), comparé au total des fiches : comparer comme pour comme');
+      assertEqual(unit.attG, 30000, 'la ligne OPE de Grist (la seule) ne porte encore que 30 000');
+      assertTrue(unit.stale, 'la ligne OPE est à mettre à jour : le total de l\'OPE a changé dans l\'envoi');
+      assertFalse(unit.cases.includes('budget'), 'les fiches (30 000 + 10 000) égalent UB Invest (40 000) : pas d\'écart de budget');
+    });
+
     it('une OPE absente du dernier envoi n\'a plus de montant chez UB Invest (R2) : déclaré 0, jamais « à mettre à jour », jamais un bouton « Prendre UB Invest : 0 € » ; son installé dit « pas dans le dernier envoi »', function () {
       const projets = [projet(1, 'GONE', 80000), projet(2, 'HERE', 1000)];
       const lignes = [ligne(1, 'OPE-GONE', 80000, { Consomme_AE: 5000 }), ligne(2, 'OPE-HERE', 1000)];
@@ -114,6 +129,119 @@
       const result = compute(projets, lignes, [sent('OPE-A', 99999)], { noOpe });
       assertEqual(result.totals.attLines, 99999); assertEqual(result.totals.attBare, 7000); assertEqual(result.totals.attO, 106999);
     });
+
+    // ---- Engagé, payé, disponible : lus aussi dans le dernier envoi (recette du fil expert, 17/12 : « le même défaut ») ------------------------
+    const conso = (ae, cp, dispoAE, dispoCP) => ({ Consomme_AE: ae, Consomme_CP: cp, Disponible_AE: dispoAE, Disponible_CP: dispoCP });
+    const withConso = (projets, lignes, rows, extra) => compute(projets, lignes, rows, Object.assign({ consommes: rows ? L().consommeSplit(rows) : null }, extra || {}));
+
+    it('engagé, payé et disponible sont ceux du dernier envoi (la lecture de l\'import) ; la copie de Grist reste le côté Grist ; « Ligne OPE pas à jour » dit lesquels diffèrent, dans l\'ordre de la chaîne', function () {
+      const projets = [projet(1, 'ALPHA', 60000)];
+      const lignes = [ligne(1, 'OPE-X', 60000, { Consomme_AE: 18000, totalCPConsomme: 12000, Disponible_AE: 42000, Disponible_CP: 48000 })];
+      const rows = [sent('OPE-X', 60000, conso(40000, 20000, 20000, 40000))];
+      const unit = unitOf(withConso(projets, lignes, rows), 'OPE-X');
+      assertDeepEqual([unit.ae, unit.cp, unit.dispoAE, unit.dispoCP], [40000, 20000, 20000, 40000], 'le Contrôle affiche ce que l\'envoi dit');
+      assertDeepEqual([unit.aeG, unit.cpG, unit.dispoAEG, unit.dispoCPG], [18000, 12000, 42000, 48000], 'la copie de Grist reste visible comme côté Grist');
+      assertDeepEqual(unit.staleFields, ['ae', 'cp', 'dispoAE', 'dispoCP'], 'l\'attribué est le même : seuls les maillons qui diffèrent sont dits');
+      assertTrue(unit.stale && unit.cases.includes('ligne'));
+      assertTrue(unit.hasConso && unit.hasDispo);
+      const same = unitOf(withConso(projets, [ligne(1, 'OPE-X', 60000, { Consomme_AE: 40000, totalCPConsomme: 20000, Disponible_AE: 20000, Disponible_CP: 40000 })], rows), 'OPE-X');
+      assertFalse(same.stale, 'la ligne OPE dit déjà la même chose : rien à mettre à jour');
+    });
+
+    it('la chaîne ne mélange plus deux sources : un engagé d\'UB Invest qui dépasse le déclaré d\'UB Invest est signalé même si la copie de Grist disait moins', function () {
+      const projets = [projet(1, 'ALPHA', 60000)];
+      const lignes = [ligne(1, 'OPE-X', 60000, { Consomme_AE: 18000, totalCPConsomme: 12000 })];
+      const unit = unitOf(withConso(projets, lignes, [sent('OPE-X', 60000, conso(70000, 20000, 0, 0))], { }), 'OPE-X');
+      assertEqual(unit.ae, 70000);
+      assertTrue(unit.cases.includes('ae'), 'engagé 70 000 > déclaré 60 000 : ' + unit.cases.join(','));
+    });
+
+    it('général : pour tout engagé de Grist × tout engagé de l\'envoi × toute situation, l\'engagé affiché est celui de l\'envoi (Grist à défaut de donnée d\'envoi ou d\'envoi), 0 pour une OPE disparue (R2), « pas à jour » seulement si les deux diffèrent', function () {
+      const grists = [0, 18000, 40000], sents = [null, 0, 18000, 40000];
+      let checked = 0;
+      grists.forEach(grist => sents.forEach(ub => {
+        const projets = [projet(1, 'ALPHA', 60000), projet(2, 'AUTRE', 1000)];
+        const lignes = [ligne(1, 'OPE-X', 60000, { Consomme_AE: grist, totalCPConsomme: 0 }), ligne(2, 'OPE-Y', 1000)];
+        const ubRow = sent('OPE-X', 60000, ub === null ? {} : { Consomme_AE: ub });
+        const variants = {
+          'dans l\'envoi': { rows: [ubRow, sent('OPE-Y', 1000)], ae: ub === null ? grist : ub, stale: ub !== null && Math.abs(ub - grist) > 0.5 },
+          'absente d\'un envoi qui existe': { rows: [sent('OPE-Y', 1000)], ae: 0, stale: false },
+          'aucun envoi lu': { rows: null, ae: grist, stale: false }
+        };
+        Object.keys(variants).forEach(name => {
+          const variant = variants[name], unit = unitOf(withConso(projets, lignes, variant.rows), 'OPE-X'), label = `Grist ${grist} × envoi ${ub} (${name})`;
+          assertEqual(unit.ae, variant.ae, `${label} : l'engagé affiché`);
+          assertEqual(unit.aeG, grist, `${label} : l'engagé de Grist reste visible`);
+          assertEqual(unit.staleFields.includes('ae'), variant.stale, `${label} : l'engagé fait « pas à jour »`);
+          checked += 1;
+        });
+      }));
+      assertEqual(checked, 36, 'les 3 × 4 × 3 situations ont été vérifiées');
+    });
+
+    it('une OPE disparue du dernier envoi n\'a plus d\'engagé ni de payé chez UB Invest (R2) : « pas reçu », jamais les chiffres de la copie de Grist ; sans envoi lu, la ligne OPE reste la source', function () {
+      const projets = [projet(1, 'GONE', 80000), projet(2, 'HERE', 1000)];
+      const lignes = [ligne(1, 'OPE-GONE', 80000, { Consomme_AE: 5000, totalCPConsomme: 3000 }), ligne(2, 'OPE-HERE', 1000)];
+      const gone = unitOf(withConso(projets, lignes, [sent('OPE-HERE', 1000)]), 'OPE-GONE');
+      assertDeepEqual([gone.ae, gone.cp, gone.hasConso, gone.consoUnread], [0, 0, false, true]);
+      assertFalse(gone.stale);
+      const noEnvoi = unitOf(withConso(projets, lignes, null), 'OPE-GONE');
+      assertDeepEqual([noEnvoi.ae, noEnvoi.cp, noEnvoi.hasConso], [5000, 3000, true]);
+    });
+
+    it('la lecture du consommé est celle de l\'import (ImportHistoriqueLogic.aggregateOpe) : la valeur de la ligne la plus récente qui en donne une, jamais une somme ; le conflit est signalé ; une valeur absente reste « null »', function () {
+      const rows = [
+        { id: 1, N_OPE: 'OPE-M', Consomme_AE: 100, Consomme_CP: 10 },
+        { id: 2, N_OPE: 'OPE-M', Consomme_AE: 300, Consomme_CP: 10 },
+        { id: 3, N_OPE: 'OPE-N', Montant_attribue: 5 }
+      ];
+      const split = L().consommeSplit(rows), IH = window.ImportHistoriqueLogic;
+      assertDeepEqual(split.get('OPE-M'), { att: null, AE: 300, CP: 10, dispoAE: null, dispoCP: null, conflict: true });
+      assertDeepEqual(split.get('OPE-N'), { att: 5, AE: null, CP: null, dispoAE: null, dispoCP: null, conflict: false }, 'rien donné : null, pas 0');
+      const agg = IH.aggregateOpe(rows.filter(row => row.N_OPE === 'OPE-M'));
+      assertEqual(split.get('OPE-M').AE, agg.Consomme_AE, 'la même valeur que celle que l\'import écrit sur la ligne OPE');
+      assertEqual(split.get('OPE-M').CP, agg[IH.CP_COLUMN]);
+      assertEqual(L().consommeSplit([]).size, 0);
+    });
+
+    // ---- Négatifs masqués, deux lignes OPE d'un même rang (contre-essai du fil d'audit, 17/12) ---------------------------------------------------
+    it('négatifs MASQUÉS (réglage par défaut) : une ligne OPE à 50 050 (57 750 − 7 700, ce que « Écrire » écrit) n\'est PAS « pas à jour » ; l\'écart se juge sur ce que le bouton écrit, la somme de toutes les lignes ; négatifs affichés : même verdict', function () {
+      const projets = [projet(1, 'ALPHA', 75000)];
+      const rows = [sent('OPE-N', 75000, { id: 1, Projet: 'ALPHA' }), sent('OPE-N', -10000, { id: 2, Projet: 'ALPHA', Ligne_budgetaire: 'AUTRE' })];
+      // Comme la page : le split du Contrôle lit les lignes SELON LE RÉGLAGE des négatifs, le consommé et le montant « à écrire » lisent l'envoi tel qu'il est.
+      const read = lignes => {
+        const financeurs = L().financeurSplit(L().exportLines(rows, []));
+        const dataset = L().buildDataset({ projets, programmes: PROGRAMMES, lignes, depenses: [], grandsProgrammes: GRANDS, financeurs });
+        return unitOf(G().compute({ dataset, lignes, grands: GRANDS, depenses: [], financeurs, consommes: L().consommeSplit(L().exportLinesRaw(rows, [])), bailleur: {} }), 'OPE-N');
+      };
+      const NA = window.NegativeAmounts, before = NA.mode();
+      try {
+        ['ecartes', 'inclus'].forEach(mode => {
+          NA.setMode(mode);
+          const ok = read([ligne(1, 'OPE-N', 65000)]);
+          assertEqual(ok.attO, mode === 'ecartes' ? 75000 : 65000, `${mode} : le déclaré affiché suit le réglage`);
+          assertEqual(ok.attW, 65000, `${mode} : ce que le bouton écrit ne dépend pas du réglage`);
+          assertFalse(ok.stale, `${mode} : la ligne OPE a déjà la somme de toutes les lignes : rien à mettre à jour, pour toujours`);
+          assertFalse(ok.cases.includes('ligne'));
+          const old = read([ligne(1, 'OPE-N', 60000)]);
+          assertTrue(old.stale && old.staleFields.join() === 'att', `${mode} : une vraie différence reste signalée`);
+          assertEqual(old.attW, 65000, `${mode} : et le bouton dira ce qu'il écrit`);
+        });
+      } finally { NA.setMode(before); }
+    });
+
+    it('deux lignes OPE sur le même rang de la fiche : « pas à jour » se juge ligne par ligne (deux écarts opposés ne se compensent pas)', function () {
+      const projets = [Object.assign(projet(1, 'ALPHA', 3000), { Ligne_OPE: ['L', 1, 2] })];
+      const lignes = [ligne(1, 'OPE-L1', 1000), ligne(2, 'OPE-L2', 2000)];
+      const compensated = unitOf(withConso(projets, lignes, [sent('OPE-L1', 1500), sent('OPE-L2', 1500)]), 'OPE-L1');
+      assertEqual(compensated.lineIds.length, 2, 'une unité, deux lignes OPE');
+      assertEqual(compensated.attO, 3000); assertEqual(compensated.attG, 3000, 'les sommes sont égales…');
+      assertTrue(compensated.stale && compensated.staleFields.includes('att'), '… mais chaque ligne diffère : « pas à jour »');
+      const onlySecond = unitOf(withConso(projets, lignes, [sent('OPE-L1', 1000), sent('OPE-L2', 2500)]), 'OPE-L1');
+      assertTrue(onlySecond.stale, 'la seconde ligne seule diffère');
+      const same = unitOf(withConso(projets, lignes, [sent('OPE-L1', 1000), sent('OPE-L2', 2000)]), 'OPE-L1');
+      assertFalse(same.stale);
+    });
   });
 
   // ---- La page : le bouton qui écrit, de bout en bout -----------------------------------------------------------------------
@@ -127,9 +255,9 @@
     const tables = options => {
       const k = K(), o = Object.assign({ sent: 99999, ligne: 60000 }, options || {});
       const projets = [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 60000 }), k.proj(2, 'BETA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 1000 })];
-      const lignes = [k.lg(1, 'OPE-2024-0001', { Montant_attribue: o.ligne }), k.lg(2, 'OPE-2024-0002', { Montant_attribue: 1000 })];
+      const lignes = [k.lg(1, 'OPE-2024-0001', Object.assign({ Montant_attribue: o.ligne }, o.aeG === undefined ? {} : { Consomme_AE: o.aeG, totalCPConsomme: o.cpG })), k.lg(2, 'OPE-2024-0002', Object.assign({ Montant_attribue: 1000 }, o.aeG === undefined ? {} : { Consomme_AE: 0, totalCPConsomme: 0 }))];
       const rows = [k.exp(2, 'BETA', 'OPE-2024-0002', 'InnovationS', { Montant_attribue: 1000 })];
-      if (!o.gone) rows.unshift(k.exp(1, 'ALPHA', 'OPE-2024-0001', 'InnovationS', { Montant_attribue: o.sent }));
+      if (!o.gone) rows.unshift(k.exp(1, 'ALPHA', 'OPE-2024-0001', 'InnovationS', Object.assign({ Montant_attribue: o.sent }, o.aeS === undefined ? {} : { Consomme_AE: o.aeS, Consomme_CP: o.cpS })));
       return { Projets: projets, Programmes: PROGRAMMES, Lignes_OPE: lignes, Import_Financements: rows, Import_Journal: [] };
     };
     const open = async options => { const k = K(); k.unloadPage(); await k.loadPage(tables(options), { schema: true }); await waitFor(() => !!window.ControlGestionPage.state.model && !!k.byId('cg-tbl') && !!k.byId('cg-tbl').querySelector('tr.cg-prog'), 'la page Contrôle est affichée', 6000); const all = root().querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) k.click(all); }; // les programmes sont repliés à l'ouverture
@@ -187,6 +315,65 @@
       assertTrue(!!restore, 'annuler le lot remet la ligne OPE');
       assertEqual(restore[3].Montant_attribue, 60000, 'la valeur d\'avant');
       K().unloadPage();
+    });
+
+    it('engagé et payé : quand SEULS eux diffèrent, le détail dit les deux côtés, le bouton écrit la ligne OPE (engagé, payé), la page affiche alors l\'engagé d\'UB Invest et la ligne n\'est plus « pas à jour »', async function () {
+      await open({ sent: 60000, ligne: 60000, aeG: 18000, cpG: 12000, aeS: 40000, cpS: 20000 });
+      const item = unit();
+      assertEqual(item.attO, 60000); assertEqual(item.attG, 60000);
+      assertDeepEqual(item.staleFields, ['ae', 'cp'], 'seuls l\'engagé et le payé diffèrent');
+      const detail = K().norm(detailOf(item).textContent);
+      assertIncludes(detail, 'Ligne OPE de Grist : engagé 18 000 € · payé 12 000 €', 'ce que Grist garde, maillon par maillon ; les valeurs d\'UB Invest sont celles de la ligne du tableau');
+      assertFalse(/attribué/.test(detail.slice(detail.indexOf('Ligne OPE de Grist :'), detail.indexOf('Ligne OPE de Grist :') + 90)), 'l\'attribué est le même : il n\'est pas redit');
+      const main = Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-main')).find(tr => tr.getAttribute('data-cg-row') === item.id);
+      assertIncludes(K().norm(main.textContent), '40 000', 'la ligne du tableau montre l\'engagé d\'UB Invest');
+      assertEqual(K().norm(takeButton().textContent), 'Prendre UB Invest : 40 000 €', 'le bouton dit la valeur d\'UB Invest du premier maillon qui diffère');
+      assertDeepEqual(window.CoreLabels.lint(takeButton().textContent, 'button'), []);
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      K().click(takeButton());
+      await waitFor(() => dataWrites(from).some(call => call.table === 'Lignes_OPE'), 'la ligne OPE s\'écrit', 8000);
+      await waitFor(() => /✓/.test(noticeText()), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      const after = await row('Lignes_OPE', 1);
+      assertEqual(after.Consomme_AE, 40000, 'l\'engagé d\'UB Invest est écrit sur la ligne OPE');
+      assertEqual(after.totalCPConsomme, 20000, 'le payé aussi');
+      assertEqual(after.Montant_attribue, 60000, 'l\'attribué n\'a pas bougé');
+      await waitFor(() => unit() && !unit().stale, 'Montants relit la ligne : plus « pas à jour »', 6000);
+      assertEqual(unit().ae, 40000); assertEqual(unit().aeG, 40000);
+      K().unloadPage();
+    });
+
+    it('deux lignes OPE sur le même rang : UN clic écrit CHAQUE ligne qui diffère (par son id) et laisse celle qui est à jour ; négatifs masqués, une ligne à 50 050 = 57 750 − 7 700 n\'a ni anomalie ni bouton', async function () {
+      const k = K();
+      const projets = [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1, 2], c2026_M10_Fonctionnement: 3000 }), k.proj(2, 'BETA', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 65000 })];
+      const lignes = [k.lg(1, 'OPE-2024-0101', { Montant_attribue: 1000 }), k.lg(2, 'OPE-2024-0102', { Montant_attribue: 2000 }), k.lg(3, 'OPE-2024-0103', { Montant_attribue: 65000 })];
+      const rows = [k.exp(1, 'ALPHA', 'OPE-2024-0101', 'InnovationS', { Montant_attribue: 1500 }), k.exp(2, 'ALPHA', 'OPE-2024-0102', 'InnovationS', { Montant_attribue: 2500 }),
+        k.exp(3, 'BETA', 'OPE-2024-0103', 'InnovationS', { Montant_attribue: 75000 }), k.exp(4, 'BETA', 'OPE-2024-0103', 'InnovationS', { Montant_attribue: -10000, Ligne_budgetaire: 'AUTRE' })];
+      k.unloadPage(); await k.loadPage({ Projets: projets, Programmes: PROGRAMMES, Lignes_OPE: lignes, Import_Financements: rows, Import_Journal: [] }, { schema: true });
+      await waitFor(() => !!window.ControlGestionPage.state.model && !!k.byId('cg-tbl') && !!k.byId('cg-tbl').querySelector('tr.cg-prog'), 'la page Contrôle est affichée', 6000);
+      const all = root().querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) k.click(all);
+      const unitOfCode = code => window.ControlGestionPage.state.model.units.find(item => item.codes.includes(code));
+      const pair = () => unitOfCode('OPE-2024-0101'), third = () => unitOfCode('OPE-2024-0103');
+      assertTrue(!!pair() && !!third());
+      assertEqual(pair().lineIds.length, 2, 'les deux premières lignes forment une unité');
+      assertFalse(third().stale, 'négatifs masqués : 75 000 − 10 000 = 65 000 est déjà sur la ligne OPE');
+      assertFalse(third().cases.includes('ligne'));
+      const main = Array.from(k.byId('cg-tbl').querySelectorAll('tr.cg-main')).find(tr => tr.getAttribute('data-cg-row') === pair().id);
+      if (main.getAttribute('aria-expanded') !== 'true') k.click(main);
+      const button = k.byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${pair().id}"] button[data-cg-take-ligne]`);
+      assertTrue(!!button, 'un bouton pour la paire');
+      const from = window.__TEST_CALLS__.length;
+      refreshOn();
+      k.click(button);
+      await waitFor(() => dataWrites(from).filter(call => call.table === 'Lignes_OPE').length >= 2, 'les deux lignes s\'écrivent', 8000);
+      await waitFor(() => /✓/.test(noticeText()), 'un message visible dit ce qui est écrit', 6000);
+      refreshOff();
+      assertEqual((await row('Lignes_OPE', 1)).Montant_attribue, 1500, 'la première ligne');
+      assertEqual((await row('Lignes_OPE', 2)).Montant_attribue, 2500, 'la seconde ligne : un bouton qui n\'écrirait que la première laisserait « pas à jour » pour toujours');
+      assertEqual((await row('Lignes_OPE', 3)).Montant_attribue, 65000, 'la ligne déjà à jour n\'est pas touchée');
+      await waitFor(() => pair() && !pair().stale, 'Montants relit les lignes : plus « pas à jour »', 6000);
+      k.unloadPage();
     });
 
     it('Grist refuse l\'écriture : « ✕ Non écrit » avec la raison exacte à côté du bouton et dans la page, rien n\'est écrit, le bouton devient « Réessayer » (puis un nouvel essai écrit)', async function () {
