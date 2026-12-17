@@ -203,11 +203,14 @@
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
   function yearsTable(unit) {
-    const years = C.PROJECT_YEARS, all = L.OPE_YEARS;
-    const sumP = years.reduce((total, year) => total + (unit.yearsP[year] || 0), 0), sumO = all.reduce((total, year) => total + unit.yearsO[year], 0);
-    const head = `<tr><th></th>${all.map(year => `<th>${year}</th>`).join('')}<th title="Ce qui n'est pas dans les années affichées (après 2026, ou avant 2022)">Reste</th><th>Total</th></tr>`;
+    // Les colonnes : chaque année du programme jusqu'à l'année en cours, et toute année à venir qui porte un montant d'un côté ou de l'autre (audit C2, 17/12/2026 : 2027 à 2030 existent, mais neuf colonnes
+    // de zéros ne disent rien) ; au 01/01/2027, 2027 s'ajoute seule.
+    const years = C.PROJECT_YEARS, every = L.OPE_YEARS, now = global.CoreYears.current();
+    const all = every.filter(year => year <= now || unit.yearsO[year] || unit.yearsP[year]);
+    const sumP = years.reduce((total, year) => total + (unit.yearsP[year] || 0), 0), sumO = every.reduce((total, year) => total + unit.yearsO[year], 0);
+    const head = `<tr><th></th>${all.map(year => `<th>${year}</th>`).join('')}<th title="Ce qu'UB Invest ne répartit pas par année : son montant total moins les années ci-dessus">Reste</th><th>Total</th></tr>`;
     const projRow = unit.attP === null ? `<tr><td>Fiche projet</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
-      : `<tr><td>Fiche projet</td>${all.map(year => (year < 2023 ? '<td class="cg-none">—</td>' : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
+      : `<tr><td>Fiche projet</td>${all.map(year => (!years.includes(year) ? '<td class="cg-none">—</td>' : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
     const opeRow = unit.attO === null ? `<tr><td>UB Invest</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
       : `<tr><td>UB Invest</td>${all.map(year => `<td>${esc(plain(unit.yearsO[year]))}</td>`).join('')}<td>${esc(plain(Math.max(0, unit.attO - sumO)))}</td><td>${esc(plain(unit.attO))}</td></tr>`;
     return `<div><h3>Déclaré par année</h3><div class="cg-sc"><table class="cg-mini"><thead>${head}</thead><tbody>${projRow}${opeRow}</tbody></table></div></div>`;

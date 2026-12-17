@@ -37,7 +37,7 @@
   const ECH_STATUSES = ['en cours', 'En retard'];
   const OPE_STATUSES = ECH_STATUSES.concat(['En attente des dispo des fonds']);
   const REL_STATUS = 'cloturé avec Reliquat à traiter';
-  const BUDGET_YEARS = [2023, 2024, 2025, 2026, 2027, 2028, 2029];
+  const BUDGET_YEARS = global.CoreYears.budget(); // les années de budget de la fiche projet (une seule liste : js/core/program-years.js)
   const REASONS = {
     none: 'Aucune ligne OPE', rank: 'sans ligne OPE', nonum: 'N° OPE manquant', unknown: 'N° inconnu d\'UB Invest'
   };
