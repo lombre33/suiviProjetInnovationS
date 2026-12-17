@@ -137,6 +137,7 @@
     "suite-memoire-par-document.js": 16,
     "suite-modale-contraste-champs.js": 13,
     "suite-modale-pieces-jointes-croix.js": 22,
+    "suite-modale-projet-famille.js": 26,
     "suite-modale-projet-suivant.js": 25,
     "suite-montants-negatifs.js": 17,
     "suite-nav-history.js": 15,
