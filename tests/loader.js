@@ -178,6 +178,7 @@ async function main() {
   await loadScript('suite-visa-mail.js');
   await loadScript('suite-liens-surs.js');
   await loadScript('suite-hotes-widgets-imbriques.js');
+  await loadScript('suite-memoire-par-document.js');
   await loadScript('suite-installation.js');
   await loadScript('suite-installation-filtres.js');
   await loadScript('suite-todo.js');

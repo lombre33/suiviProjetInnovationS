@@ -614,8 +614,7 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...ANNU_PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, ANNU_PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         // Première utilisation dans ce navigateur : nouvelle ligne, partagée avec les autres pages.
         const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);

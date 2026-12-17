@@ -257,8 +257,7 @@
         await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
       }
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
         global.CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
@@ -2137,11 +2136,8 @@
     const api = global.CoreGrist && global.CoreGrist.gristInstance;
     if (!api) throw new Error('Grist non disponible');
     if (!attachmentId) throw new Error('Ce fichier n\'a pas de contenu');
-    // readOnly:false volontaire, comme dans project-modal.js : un jeton readOnly:true est plafonné au rôle Lecteur côté Grist.
-    if (!viewer.token || Date.now() - viewer.tokenAt > 10 * 60 * 1000) { viewer.token = await api.docApi.getAccessToken({ readOnly: false }); viewer.tokenAt = Date.now(); }
-    const t = viewer.token;
-    return t.baseUrl + '/attachments/' + attachmentId + '/download?auth=' + encodeURIComponent(t.token)
-      + '&tableId=' + encodeURIComponent(cell.tableId) + '&colId=' + encodeURIComponent(cell.colId) + '&rowId=' + encodeURIComponent(cell.rowId);
+    // Jeton en lecture seule quand Grist l'accepte, jeton complet seulement si une règle d'accès l'exige (CoreAttachments.downloadToken, audit E6).
+    return global.CoreAttachments.downloadUrl(await global.CoreAttachments.downloadToken(attachmentId, cell), attachmentId, cell);
   }
   const gfsCell = file => ({ tableId: 'GFS_Fichiers', colId: 'Contenu', rowId: file.id });
   const crPdfOf = s => ({ id: s.crPdf[s.crPdf.length - 1] || 0, cell: { tableId: 'Suivi_Instance', colId: CR_PDF_COLUMN, rowId: s.id } });

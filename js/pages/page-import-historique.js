@@ -103,7 +103,7 @@
   function resetState(options) {
     releaseEmbed();
     clearTimeout(state.draft && state.draft.timer); clearTimeout(state.preparedTimer); clearTimeout(state.flashTimer);
-    try { localStorage.removeItem('suiviProjetInnovationS:importBrouillon'); localStorage.removeItem('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); if (!(options && options.keepColumns)) localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué */ }
+    try { CoreUtils.storageRemove('suiviProjetInnovationS:importBrouillon'); CoreUtils.storageRemove('suiviProjetInnovationS:importBilan'); localStorage.removeItem(BAILLEUR_FILTER_KEY); if (!(options && options.keepColumns)) localStorage.removeItem(COLS_KEY); } catch (err) { /* stockage bloqué */ }
     Object.assign(state, freshState());
   }
 
@@ -162,12 +162,12 @@
   const draftCount = () => state.edits.size + state.decisions.size;
   const draftJson = () => (draftCount() ? JSON.stringify({ v: 1, edits: Array.from(state.edits), decisions: Array.from(state.decisions) }) : '');
   function readLocalDraft() {
-    try { const raw = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || 'null'); if (raw && typeof raw.json === 'string') return { json: raw.json, at: Number(raw.at) || 0 }; }
+    try { const raw = JSON.parse(CoreUtils.storageGet(DRAFT_STORAGE_KEY) || 'null'); if (raw && typeof raw.json === 'string') return { json: raw.json, at: Number(raw.at) || 0 }; }
     catch (err) { /* copie illisible ou stockage bloqué : comme s'il n'y en avait pas */ }
     return null;
   }
   function writeLocalDraft(json) {
-    try { localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ json, at: Math.floor(Date.now() / 1000) })); }
+    try { CoreUtils.storageSet(DRAFT_STORAGE_KEY, JSON.stringify({ json, at: Math.floor(Date.now() / 1000) })); }
     catch (err) { /* navigation privée / stockage bloqué : le brouillon ne sera que dans Grist */ }
   }
   // Écrit le brouillon dans Grist s'il a changé depuis la dernière écriture. Au mieux : un échec est dit dans la page, jamais bloquant.
@@ -3270,8 +3270,8 @@
   // prochaine écriture.
   // ----------------------------------------------------------------------------------------------------------
   const BILAN_KEY = 'suiviProjetInnovationS:importBilan';
-  function readBilan() { try { const raw = JSON.parse(localStorage.getItem(BILAN_KEY) || 'null'); return raw && raw.v === 1 ? raw : null; } catch (err) { return null; } }
-  function saveBilan(bilan) { try { if (bilan) localStorage.setItem(BILAN_KEY, JSON.stringify(bilan)); else localStorage.removeItem(BILAN_KEY); } catch (err) { /* stockage bloqué : le bilan reste affiché jusqu'au rechargement */ } }
+  function readBilan() { try { const raw = JSON.parse(CoreUtils.storageGet(BILAN_KEY) || 'null'); return raw && raw.v === 1 ? raw : null; } catch (err) { return null; } }
+  function saveBilan(bilan) { try { if (bilan) CoreUtils.storageSet(BILAN_KEY, JSON.stringify(bilan)); else CoreUtils.storageRemove(BILAN_KEY); } catch (err) { /* stockage bloqué : le bilan reste affiché jusqu'au rechargement */ } }
   function makeBilan(tableBefore, plan) {
     const r = state.result;
     if (!r || !state.table || state.phase !== 'ready' || (r.kind !== 'written' && r.kind !== 'error')) return;
