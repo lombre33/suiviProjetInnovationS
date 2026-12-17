@@ -42,6 +42,7 @@ async function main() {
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/project-family.js');
   await loadScript('../js/core/kanban-status.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
@@ -321,6 +322,7 @@ async function main() {
   await loadScript('suite-zero-impasse.js');
   await loadScript('suite-projet-parent.js');
   await loadScript('suite-type-arret.js');
+  await loadScript('suite-modale-projet-famille.js');
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-traces-debug.js');
