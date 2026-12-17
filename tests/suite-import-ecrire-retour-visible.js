@@ -234,4 +234,44 @@
       assertEqual(kept.clean, 1); assertEqual(kept.problems.length, 0);
     });
   });
+
+  // Audit approfondi du 15/12/2026, constat M8 : « Tous 31 » dans les puces, « 37 projets » au pied de page : la puce cachait les projets « inchangés » dont « Écrire » écrit quelque chose, que le pied compte « à écrire ».
+  describe('Import — les nombres de projets s\'expliquent : la puce « Tous » et le pied de page comptent les mêmes projets', function () {
+    const chipCount = id => { const chip = document.querySelector(`[data-ih-filter="${id}"]`); return chip ? Number(chip.querySelector('.kanban-count').textContent) : null; };
+    const shownRows = () => document.querySelectorAll('tr[data-ih-entry]').length;
+    const tallyText = () => norm((document.querySelector('.ih-actions-bar .ih-tally') || {}).textContent);
+
+    const SCENES = [
+      ['un projet inchangé à écrire (sa description) et un à jour', { sparkText: true, otherAmounts: false }],
+      ['deux projets inchangés, tous les deux à écrire (description et montants)', { sparkText: true, otherAmounts: true }],
+      ['aucun projet inchangé à écrire', { sparkText: false, otherAmounts: false }]
+    ];
+    SCENES.forEach(([label, options]) => {
+      it(`${label} : « Tous » = les projets du pied de page sauf ceux déjà à jour = les lignes affichées`, async function () {
+        await setup(options);
+        const t = P().state.table;
+        const all = chipCount('all');
+        assertEqual(all, t.projects - t.okSame, 'la puce compte tout sauf les projets déjà à jour');
+        assertEqual(all, t.todo + t.later + t.toWrite + t.skip, 'les mêmes projets que le pied de page : à régler + plus tard + à écrire + écartés');
+        assertEqual(shownRows(), all, 'le tableau montre autant de lignes que la puce en annonce');
+        assertIncludes(tallyText(), `${t.projects} ${t.projects > 1 ? 'projets' : 'projet'}`, 'le pied compte tous les projets');
+        assertFalse(/affich/.test(tallyText()), 'aucun filtre d\'affichage : le pied n\'a rien à expliquer de plus : ' + tallyText());
+        // « Inchangés » garde les projets sans différence d\'identité : ceux qui ont pourtant quelque chose à écrire le disent au survol.
+        if (t.pendingSame) assertIncludes(document.querySelector('[data-ih-filter="same"]').title, 'à écrire');
+      });
+    });
+
+    it('un filtre d\'affichage qui cache des projets le dit au pied de page avec le mot « affichés » (le nombre de la puce et celui du pied ne se contredisent plus)', async function () {
+      await setup({ sparkText: true, otherAmounts: true });
+      const t = P().state.table;
+      assertEqual(t.projects, 2);
+      const search = byId('ih-search'); search.value = 'SPARK'; fire(search, 'input');
+      assertEqual(chipCount('all'), 1, 'la recherche ne garde qu\'un projet');
+      assertEqual(shownRows(), 1);
+      assertIncludes(tallyText(), '2 projets'); assertIncludes(tallyText(), '1 affiché', 'le pied dit combien sont affichés');
+      assertIncludes(document.querySelector('[data-ih-tally-shown]').title, 'recherche');
+      const again = byId('ih-search'); again.value = ''; fire(again, 'input');   // la page se redessine : le champ d'avant n'existe plus
+      assertFalse(/affich/.test(tallyText()), 'sans recherche, plus de note');
+    });
+  });
 })();
