@@ -137,10 +137,14 @@
     });
   });
 
-  describe('Libellés clairs — balayage du code des écrans de contrôle et d\'import', function () {
-    const FILES = ['page-controle-gestion.js', 'structure-compare-logic.js', 'control-gestion-logic.js', 'page-import-historique.js', 'import-historique-logic.js', 'import-recap-logic.js', 'import-recap.js',
-      'import-rattachements.js', 'import-rattachements-logic.js', 'import-sens-inverse.js', 'import-sens-inverse-logic.js', 'import-correspondances.js', 'import-correspondances-logic.js',
-      'import-waiting-logic.js', 'import-rangs-logic.js', 'import-lots-logic.js', 'import-detail-logic.js'];
+  describe('Libellés clairs — balayage du code de TOUS les écrans', function () {
+    // 17/12/2026 (audit M/F3 : « l'export » restait dans 11 textes du Dashboard, hors de la liste de fichiers d'avant) : la liste n'est plus tenue à la main, ce sont TOUS les scripts de index.html.
+    // `labels.js` dit les formules interdites (c'est lui qui les écrit) : seul fichier écarté.
+    const SKIPPED = ['js/core/labels.js'];
+    async function sourceFiles() {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      return (html.match(/src="js\/[^"]+"/g) || []).map(src => src.slice(5, -1)).filter(name => !SKIPPED.includes(name));
+    }
     // Hors commentaires : une ligne qui commence par // ou *, et la fin de ligne après « // » précédé d'un blanc.
     const codeLines = source => source.split('\n').map((line, i) => ({ n: i + 1, text: line })).filter(item => { const t = item.text.trim(); return t && !t.startsWith('//') && !t.startsWith('*') && !t.startsWith('/*'); })
       .map(item => ({ n: item.n, text: item.text.replace(/\s\/\/\s.*$/, '') }));
@@ -154,10 +158,11 @@
       [/act: 'write'(?!.*side: 'ub')/, 'un bouton qui écrit la valeur d\'UB Invest à « Écrire » dit son côté : side \'ub\' et « Prendre UB Invest : valeur »']
     ];
     it('aucune chaîne affichée ne dit « l\'export » comme un côté, « Prendre l\'import », « Garder « X » », « Choix à faire » ni « À la main »', async function () {
-      const offenders = [];
-      for (const file of FILES) {
+      const offenders = [], names = await sourceFiles();
+      assertTrue(names.length > 40, 'les scripts de index.html sont tous balayés (pas seulement les écrans de contrôle) : ' + names.length);
+      for (const file of names) {
         let source = '';
-        try { const response = await fetch(`../js/pages/${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
+        try { const response = await fetch(`../${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
         codeLines(source).forEach(({ n, text }) => RULES.forEach(([re, why]) => { if (re.test(text)) offenders.push(`${file}:${n} ${why} — ${text.trim().slice(0, 110)}`); }));
       }
       assertDeepEqual(offenders, [], 'chaînes ambiguës dans le code');
