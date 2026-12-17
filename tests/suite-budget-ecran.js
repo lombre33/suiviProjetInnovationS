@@ -94,6 +94,45 @@
       } finally { links.forEach(l => l.remove()); }
     });
 
+    // Balayage du RENDU : les feuilles se combinent (« .install-chip » est inline-flex, « .install-chip-programme » ajoute « … » sans le dire : les points ne se dessinaient pas, vu au parcours à 1 000 px, 17/12/2026).
+    // Pour chaque règle qui demande « text-overflow: ellipsis », un élément portant les classes de son dernier sélecteur est monté avec TOUTES les feuilles de index.html : il doit rendre un bloc.
+    it('toute règle qui demande « … » rend un bloc (block ou inline-block) une fois toutes les feuilles combinées, jamais une boîte flex ou grille héritée d\'une autre règle', async function () {
+      const all = await sheets(), links = [];
+      const html = await read('../index.html');
+      const hrefs = (html.match(/<link[^>]+rel="stylesheet"[^>]*>/g) || []).map(tag => (tag.match(/href="([^"]+)"/) || [])[1]).filter(href => href && !/^https?:/.test(href));
+      const probes = [];
+      Object.keys(all).forEach(file => (all[file].match(/[^{}]+\{[^{}]*text-overflow\s*:\s*ellipsis[^{}]*\}/g) || []).forEach(rule => {
+        rule.slice(0, rule.indexOf('{')).split(',').forEach(selector => {
+          const last = selector.trim().split(/[\s>+~]+/).pop();
+          if (!last || last.includes('::') || /\[|:not|:is|:where|:has/.test(last)) return;
+          const classes = (last.replace(/:[\w-]+(\([^)]*\))?/g, '').match(/\.[\w-]+/g) || []).map(c => c.slice(1));
+          if (classes.length) probes.push({ file, selector: selector.trim(), classes });
+        });
+      }));
+      assertTrue(probes.length > 15, probes.length + ' règles à « … » repérées');
+      // Les classes réellement posées ENSEMBLE par le code (class="install-chip install-chip-programme") : la classe de base peut être flex sans que la règle à « … » le dise.
+      const scripts = Array.from(new Set((html.match(/src="js\/[^"?]+\.js/g) || []).map(src => src.slice(5))));
+      const lists = [];
+      for (const file of scripts) (await read('../' + file)).replace(/class="([^"]*)"/g, (m, value) => { const tokens = value.split(/\s+/).filter(t => /^[\w-]+$/.test(t)); if (tokens.length > 1) lists.push(tokens); return m; });
+      assertTrue(lists.length > 200, lists.length + ' listes de classes lues dans les scripts');
+      probes.forEach(probe => { probe.sets = lists.filter(tokens => probe.classes.every(c => tokens.includes(c))).map(tokens => Array.from(new Set(tokens))); if (!probe.sets.length) probe.sets = [probe.classes]; });
+      try {
+        for (const href of hrefs) await new Promise(resolve => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = '../' + href + '?bud=' + Date.now(); l.onload = l.onerror = resolve; document.head.appendChild(l); links.push(l); });
+        const box = document.createElement('div'); box.style.cssText = 'position:absolute;left:0;top:0;width:200px;z-index:9999';
+        document.body.appendChild(box);
+        const offenders = [];
+        probes.forEach(probe => probe.sets.forEach(set => {
+          const el = document.createElement('span'); el.className = set.join(' '); el.textContent = 'Un texte très long qui ne tient pas dans la boîte de deux cents pixels';
+          box.appendChild(el);
+          const style = getComputedStyle(el);
+          if (style.textOverflow === 'ellipsis' && /flex|grid/.test(style.display)) offenders.push(`${probe.file} : « ${probe.selector} » posée avec « ${set.join(' ')} » rend ${style.display}`);
+          el.remove();
+        }));
+        box.remove();
+        assertDeepEqual(Array.from(new Set(offenders)), [], 'règles à « … » qui rendent une boîte flex ou grille (les points ne se dessinent pas) : display:inline-block ou block');
+      } finally { links.forEach(l => l.remove()); }
+    });
+
     describe('infobulle d\'un texte coupé (js/core/cut-tip.js)', function () {
       let host = null;
       const CUT = 'display:block;width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';

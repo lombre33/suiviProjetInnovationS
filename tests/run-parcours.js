@@ -341,7 +341,7 @@ async function main() {
         if (noDots.length) out.push({ kind: 'coupe', where: label(noDots[0]), detail: `${noDots.length} texte(s) coupé(s) net, sans « … » (ex. ${label(noDots[0])}) : points de suspension dans un bloc (pas une boîte flex)` });
         if (noTip.length) out.push({ kind: 'coupe', where: label(noTip[0]), detail: `${noTip.length} texte(s) coupé(s) par « … » sans bulle du texte entier (ex. ${label(noTip[0])})` });
         return out.concat(oneRowBar ? (() => { const bar = Array.from(document.querySelectorAll('.view:not(.hidden) .project-filters')).filter(visible)[0]; return bar && bar.getBoundingClientRect().height > 62 ? [{ kind: 'barre', where: 'barre de filtres', detail: `la barre de filtres passe sur 2 lignes (${Math.round(bar.getBoundingClientRect().height)} px de haut) : un seul rang à 1100 px, la recherche rétrécit au besoin` }] : []; })() : []);
-      }, ONE_ROW_BAR.includes(pageName));
+      }, ONE_ROW_BAR.includes(pageName) && WIDTH >= 1100);   // la barre sur UNE ligne est la règle de 1100 px (F5) : à 1000 px (parcours:portable) elle peut passer sur deux rangs
       found.forEach(item => note(profile, pageName, step.label, { kind: item.kind, where: item.where, sample: item.where, detail: item.detail }));
     };
 
