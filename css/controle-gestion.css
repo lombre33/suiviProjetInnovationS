@@ -140,7 +140,7 @@
 .cg-split tr.cg-prog > td { padding:8px 10px; background-color:transparent; border-bottom:0; font-size:12px; }
 .cg-split tr.cg-prog > td:first-child { border-radius:9px 0 0 9px; }
 .cg-split tr.cg-prog > td:last-child { border-radius:0 9px 9px 0; }
-.cg-split tr.cg-prog b { font-size:13px; font-weight:800; }
+.cg-split tr.cg-prog b { font-size:16px; font-weight:800; }
 .cg-split tr.cg-prog:hover > td { background-color:var(--cg-prog-hover); }
 .cg-split tr.cg-prog[aria-expanded="true"] > td { background-color:var(--cg-prog-open); }
 .cg-split tr.cg-prog[aria-expanded="true"]:hover > td { background-color:var(--cg-prog-open-hover); }
@@ -343,7 +343,7 @@ a.cg-ubfund:hover, a.cg-ubfund:focus-visible { text-decoration:underline; }
 .cg-chain-t tr.cg-main.cg-kid-1 > td.cg-who { padding-left:44px; }
 .cg-chain-t tr.cg-main.cg-kid-2 > td.cg-who { padding-left:64px; }
 .cg-kid .cg-wh::before { content:'↳'; flex:none; margin-left:-16px; color:var(--text-faint); font-weight:800; }
-.cg-df { display:inline-flex; align-items:center; height:22px; padding:0 7px; border-radius:999px; background:var(--warning-soft); color:var(--warning-ink); font-size:12px; font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.cg-df { display:inline-flex; align-items:center; height:22px; padding:0 7px; border-radius:999px; background:var(--warning-soft); color:var(--warning-ink); font-size:11px; font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .cg-df.is-bad { border:1px solid var(--warning-soft-border); }
 .cg-df.is-mute { background:var(--surface-sunken); color:var(--text-muted); } /* écart normal (payé < engagé) : gris, pas de ✓ */
 .cg-dash { display:inline-block; width:14px; height:1px; background:var(--border-strong); vertical-align:middle; }
@@ -358,7 +358,7 @@ a.cg-ubfund:hover, a.cg-ubfund:focus-visible { text-decoration:underline; }
 .cg-chain-t tr.cg-prog:hover > td { background:var(--cg-prog-hover); }
 .cg-chain-t tr.cg-prog[aria-expanded="true"] > td { background:var(--cg-prog-open); }
 .cg-chain-t tr.cg-prog[aria-expanded="true"]:hover > td { background:var(--cg-prog-open-hover); }
-.cg-chain-t tr.cg-prog b { font-size:13px; font-weight:800; }
+.cg-chain-t tr.cg-prog b { font-size:16px; font-weight:800; }
 .cg-chain-t tr.cg-prog small, .cg-chain-t tr.cg-tot small { font-size:12px; font-weight:600; color:var(--text-muted); }
 /* Le détail : « Écart | Où corriger » (même carte que la vue Structure), puis le détail par année seulement en creusant */
 .cg-dm { display:flex; flex-direction:column; align-items:flex-start; gap:12px; padding-top:4px; }
