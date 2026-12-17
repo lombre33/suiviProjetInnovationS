@@ -66,9 +66,11 @@
   // ma ligne de préférences » ou « mes brouillons » sans document faisait reprendre, dans un autre document, la ligne (donc l'identité et les réglages) d'une autre personne, ou un
   // brouillon d'un autre dossier. Chaque clé de ce type porte maintenant l'identifiant du document (`clé:<document>`).
   //  - L'identifiant se lit UNE fois au démarrage (resolveDocumentKey, appelé par CoreGrist.ready) : l'adresse de l'API du document que Grist donne avec son jeton d'accès.
-  //    S'il est illisible, les clés restent celles d'avant (sans document) : rien ne se perd.
+  //    S'il est illisible, la session écrit dans sa propre mémoire « document inconnu » (`clé:_sans-document`), que ni la reprise ni un autre document n'adoptent jamais : elle
+  //    ne garde donc que ce qu'elle a elle-même retenu (contre-essai du 17/12/2026 : avant, ses clés sans document étaient reprises par le document suivant).
   //  - Reprise d'une mémoire d'avant ce changement : la première lecture d'un document adopte la valeur de l'ancienne clé, qui est alors RETIRÉE (un second document ne peut plus
-  //    l'adopter : une seule reprise).
+  //    l'adopter : une seule reprise). Une session sans document connu ne lit que sa propre mémoire : l'ancienne clé attend un document connu.
+  const UNKNOWN_DOCUMENT = '_sans-document';
   let documentKey = '';
   function setDocumentKey(id) { documentKey = id == null ? '' : String(id).replace(/[^A-Za-z0-9_.-]/g, ''); return documentKey; }
   const getDocumentKey = () => documentKey;
@@ -80,15 +82,15 @@
       const token = await Promise.race([docApi.getAccessToken({ readOnly: true }), wait]);
       return setDocumentKey(documentIdOf(token && token.baseUrl));
     } catch (err) {
-      console.warn('Identifiant du document illisible, la mémoire du navigateur reste commune à tous les documents :', err && err.message);
+      console.warn('Identifiant du document illisible, la mémoire du navigateur reste à part (« document inconnu », jamais reprise par un autre document) :', err && err.message);
       return setDocumentKey('');
     }
   }
-  const scopedKey = base => (documentKey ? `${base}:${documentKey}` : base);
+  const scopedKey = base => `${base}:${documentKey || UNKNOWN_DOCUMENT}`;
   function storageGet(base) {
     try {
       const own = global.localStorage.getItem(scopedKey(base));
-      if (own !== null || !documentKey) return own;
+      if (own !== null || !documentKey) return own;   // document inconnu : seulement sa propre mémoire (l'ancienne clé attend un document connu)
       const legacy = global.localStorage.getItem(base);
       if (legacy === null) return null;
       global.localStorage.setItem(scopedKey(base), legacy);
