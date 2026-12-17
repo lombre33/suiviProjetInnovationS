@@ -150,7 +150,8 @@
     const onlyBare = t.units === 0 && t.bareN > 0; // le groupe « Sans N° OPE » : des montants déclarés, rien d'autre à comparer
     // « Comme pour comme » aussi pour le budget : les OPE de Grist que le dernier envoi ne porte plus (leur déclaré lit 0) ne font pas un écart orange au total (R2 : une disparition ne s'alerte pas) ; elles se disent à part,
     // sous le déclaré, et le ✓ ne se pose que si aucune n'est absente.
-    const absentWhy = t.absentN > 0 ? ` ; sans les ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi (${eur(t.absentP)} de fiches projet)` : '';
+    // L'arithmétique pour qui soustrait à la main (recette du fil expert, 17/12) : fiches = fiches des OPE comparées + fiches des absentes ; l'écart n'est que sur les comparées.
+    const absentWhy = t.absentN > 0 ? `. Fiches projets ${eur(t.attP)} = ${eur(t.attPBase)} sur ${plural(t.units - t.absentN, 'OPE comparée', 'OPE comparées')} + ${eur(t.absentP)} sur ${t.absentN} pas dans l'envoi (UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus) ; l'écart se lit sur les ${plural(t.units - t.absentN, 'OPE comparée', 'OPE comparées')} : ${eur(t.attOBase)} déclarés` : '';
     const budget = onlyBare ? DASH : (same(t.attLines, t.attP) ? glyph('ok', 'Identiques') : (t.absentN > 0 ? (same(t.attOBase, t.attPBase) ? DASH : diffPill(dpl(t.attOBase - t.attPBase), `${T_BUDGET} (total), sans les financements sans N° OPE${absentWhy}`)) : diffPill(dpl(t.attLines - t.attP), `${T_BUDGET} (total), sans les financements sans N° OPE`)));
     // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
     // Les OPE dont l'installé n'est pas reçu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
@@ -311,7 +312,7 @@
   const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
   function groupRowHtml(group, open) {
     return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><b>${esc(group.name)}</b>`
-      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : `${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'}`}</small></div></div></td>${totalCells(group.totals)}</tr>`;
+      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : `${plural(group.units.length, 'OPE', 'OPE')} · ${group.flagged ? `${group.flagged} à vérifier` : (group.totals.absentN > 0 ? `${group.totals.absentN} pas dans l'envoi` : 'rien à vérifier')}`}</small></div></div></td>${totalCells(group.totals)}</tr>`;
   }
   // « 120 OPE · 3 financements sans N° OPE » : une OPE a un N° OPE, un financement sans N° OPE n'est jamais compté comme une OPE.
   const countText = units => { const bare = units.filter(unit => unit.bare).length; return [plural(units.length - bare, 'OPE', 'OPE'), bare ? `${plural(bare, 'financement', 'financements')} sans N° OPE` : ''].filter(Boolean).join(' · '); };
