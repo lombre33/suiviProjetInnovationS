@@ -285,13 +285,13 @@
       await P().load();
       assertEqual(P().state.table.todo, 0); assertEqual(P().state.table.okAdd, 1);
       await P().flushDraft();
-      assertTrue(!!localStorage.getItem('suiviProjetInnovationS:importBrouillon'), 'le brouillon (avec le choix) est bien gardé avant l\'écriture');
+      assertTrue(!!localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:importBrouillon')), 'le brouillon (avec le choix) est bien gardé avant l\'écriture');
       await writeAll();
       assertEqual((await grist('Projets')).filter(p => p.Projet === 'Projet mère').length, 2, 'créé une fois');
       assertEqual(P().state.decisions.size, 0, 'le choix « nouveau » écrit n\'est pas ressuscité par le brouillon');
       assertEqual(P().state.table.todo, 0, 'rien à régler : ' + P().state.table.rows.map(r => L().rowCause(r)).join(' | '));
       assertEqual(P().state.table.okSame, 1);
-      const saved = JSON.parse(localStorage.getItem('suiviProjetInnovationS:importBrouillon') || 'null');
+      const saved = JSON.parse(localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:importBrouillon')) || 'null');
       assertTrue(!saved || !saved.json, 'le brouillon gardé dans le navigateur est vidé');
     });
 
@@ -345,7 +345,7 @@
       const first = P().state.bilan;
       assertEqual(first.written, 1);
       // Rechargement de la page : plus rien en mémoire, le tableau relu, mais le bilan du navigateur est là.
-      const stored = localStorage.getItem('suiviProjetInnovationS:importBilan');
+      const stored = localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:importBilan'));
       assertTrue(!!stored, 'le bilan est gardé dans le navigateur');
       P().state.result = null; P().state.bilan = null; P().state.bilanPop = false;
       await P().load();
@@ -359,10 +359,10 @@
       click(banner.querySelector('[data-ih-bilan-detail]'));
       assertIncludes(document.querySelector('.ih-bilan-detail').textContent, 'P1 simple');
       click(document.querySelector('[data-ih-bilan-close]'));
-      assertFalse(!!document.querySelector('.ih-bilan'), 'fermée'); assertTrue(!!localStorage.getItem('suiviProjetInnovationS:importBilan'), 'fermer la bulle garde le bilan');
+      assertFalse(!!document.querySelector('.ih-bilan'), 'fermée'); assertTrue(!!localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:importBilan')), 'fermer la bulle garde le bilan');
       click(document.querySelector('.ih-last')); click(document.querySelector('[data-ih-bilan-clear]'));
       assertFalse(!!document.querySelector('.ih-last'), 'masqué : plus de puce');
-      assertEqual(localStorage.getItem('suiviProjetInnovationS:importBilan'), null, 'effacé du navigateur');
+      assertEqual(localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:importBilan')), null, 'effacé du navigateur');
     });
   });
 })();

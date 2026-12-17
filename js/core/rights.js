@@ -43,14 +43,14 @@
     memory = {};
     if (!hasStorage()) return memory;
     try {
-      const raw = JSON.parse(global.localStorage.getItem(STORAGE_KEY) || 'null');
+      const raw = JSON.parse(global.CoreUtils.storageGet(STORAGE_KEY) || 'null'); // par document : un refus vu dans un autre document ne s'annonce pas ici
       if (raw && typeof raw === 'object') Object.keys(raw).forEach(id => { const item = raw[id]; if (item && typeof item === 'object' && item.table && item.right) memory[id] = item; });
     } catch (err) { /* illisible : on repart de rien */ }
     return memory;
   }
   function persist() {
     if (!hasStorage()) return;
-    try { if (Object.keys(memory).length) global.localStorage.setItem(STORAGE_KEY, JSON.stringify(memory)); else global.localStorage.removeItem(STORAGE_KEY); } catch (err) { /* stockage bloqué : la session le sait quand même */ }
+    try { if (Object.keys(memory).length) global.CoreUtils.storageSet(STORAGE_KEY, JSON.stringify(memory)); else global.CoreUtils.storageRemove(STORAGE_KEY); } catch (err) { /* stockage bloqué : la session le sait quand même */ }
   }
   function emit() { listeners.forEach(fn => { try { fn(); } catch (err) { /* un afficheur défaillant ne bloque rien */ } }); }
   const idOf = (table, right) => `${table}|${right}`;
@@ -133,7 +133,7 @@
   function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   // Pour les tests : la page est rechargée (la mémoire de la session est perdue, le navigateur garde les refus).
   function _reload() { memory = null; }
-  function _reset() { memory = null; if (hasStorage()) { try { global.localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ } } }
+  function _reset() { memory = null; if (hasStorage()) { try { global.CoreUtils.storageRemove(STORAGE_KEY); } catch (err) { /* ignore */ } } }
 
   // Branché une seule fois sur les écritures vues par CoreAccess (js/core/access-diagnostic.js : ce module est chargé avant, son instrumentation est posée par CoreGrist.ready).
   let wired = false;

@@ -257,8 +257,7 @@
         await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
       }
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
         global.CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
@@ -2093,18 +2092,12 @@
   const GFS_READY_TIMEOUT_MS = 10000;
   const GFS_STATUS = { waiting: 'Connexion à GFS…', ready: 'GFS connecté', rejected: 'Origine de GFS refusée', timeout: 'GFS ne répond pas' };
   const viewer = {
-    token: null, tokenAt: 0, mode: 'edit', pdfKey: '', pdfHandle: null, uploading: new Set(), targetOverride: null,
+    mode: 'edit', pdfKey: '', pdfHandle: null, uploading: new Set(), targetOverride: null,
     gfs: { frame: null, bridge: null, timer: null, reloadTimer: null, phase: 'waiting', timedOut: false, opening: 0, rowId: 0, url: '' }
   };
 
-  // http(s) uniquement (jamais javascript:, data:… dans une iframe qui reçoit l'accès complet au document), comme page-redaction.js.
-  function safeUrl(value) {
-    try {
-      const url = new URL(value);
-      const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url : null;
-    } catch (err) { return null; }
-  }
+  // Adresse d'un widget imbriqué : http(s) ET d'un hôte autorisé seulement (js/core/embed-hosts.js : jamais javascript:, data:… ni un site quelconque dans une iframe qui reçoit l'accès complet au document).
+  const safeUrl = value => global.CoreEmbed.safeUrl(value);
   // Adresse du widget d'une section « personnalisée » du document (_grist_Views_section.options.customView.url).
   function customUrlOf(optionsText) {
     try {
@@ -2132,20 +2125,19 @@
   async function resolveGfsTarget() {
     if (viewer.targetOverride) return viewer.targetOverride;
     const params = new URLSearchParams(global.location.search);
-    const asked = params.get('gfs') ? safeUrl(params.get('gfs')) : null;
+    const wanted = params.get('gfs');
+    const asked = wanted ? safeUrl(wanted) : null;
+    if (wanted && !asked) global.console.warn('Paramètre ?gfs= ignoré : ' + global.CoreEmbed.refusalReason(wanted) + '. L\'adresse du document ou l\'adresse officielle est utilisée.');
     const url = asked || await findGfsSectionUrl() || safeUrl(GFS_URL);
-    return { url: url.href, origin: params.get('bridgeOrigin') === '*' ? '*' : url.origin };
+    return { url: url.href, origin: global.CoreEmbed.bridgeOrigin(params, url) };
   }
 
   async function attachmentUrl(attachmentId, cell) {
     const api = global.CoreGrist && global.CoreGrist.gristInstance;
     if (!api) throw new Error('Grist non disponible');
     if (!attachmentId) throw new Error('Ce fichier n\'a pas de contenu');
-    // readOnly:false volontaire, comme dans project-modal.js : un jeton readOnly:true est plafonné au rôle Lecteur côté Grist.
-    if (!viewer.token || Date.now() - viewer.tokenAt > 10 * 60 * 1000) { viewer.token = await api.docApi.getAccessToken({ readOnly: false }); viewer.tokenAt = Date.now(); }
-    const t = viewer.token;
-    return t.baseUrl + '/attachments/' + attachmentId + '/download?auth=' + encodeURIComponent(t.token)
-      + '&tableId=' + encodeURIComponent(cell.tableId) + '&colId=' + encodeURIComponent(cell.colId) + '&rowId=' + encodeURIComponent(cell.rowId);
+    // Jeton en lecture seule quand Grist l'accepte, jeton complet seulement si une règle d'accès l'exige (CoreAttachments.downloadToken, audit E6).
+    return global.CoreAttachments.downloadUrl(await global.CoreAttachments.downloadToken(attachmentId, cell), attachmentId, cell);
   }
   const gfsCell = file => ({ tableId: 'GFS_Fichiers', colId: 'Contenu', rowId: file.id });
   const crPdfOf = s => ({ id: s.crPdf[s.crPdf.length - 1] || 0, cell: { tableId: 'Suivi_Instance', colId: CR_PDF_COLUMN, rowId: s.id } });
@@ -2504,7 +2496,12 @@
 
   function openLink(V, type, link) {
     if (type === 'gfs') { const file = V.m.gfsByIdent[link]; if (file) openGfs(file); }
-    else if (link) global.open(link, '_blank', 'noopener');
+    else if (link) {
+      // Seul un lien http(s) s'ouvre (même règle que la page Administratif : CoreUtils.safeLink) ; une valeur écrite directement dans Grist (« javascript: », « file: »…) reste un texte.
+      const href = global.CoreUtils.safeLink(link);
+      if (href) global.open(href, '_blank', 'noopener');
+      else toast('Lien non ouvert : seules les adresses http(s) s\'ouvrent. Retire-le ou corrige-le dans « Dossier du point ».', true);
+    }
   }
   const setLinkOps = (V, id, type, link) => [upd('Instance_Points', id, { Lien_type: type ? C.lien[type] : '', Lien: link })];
   const linkOf = (V, id) => { const p = pointOf(V, id); return { type: p.lienType, link: p.lien }; };
@@ -2835,7 +2832,12 @@
       write([upd('Suivi_Instance', V.s.id, { Commentaire_cellule_op: el.value })], { defer: true });
     },
     'pt-duree': (el, V) => write([upd('Instance_Points', el.dataset.id, { Duree_min: Math.max(0, Math.round(Number(el.value) || 0)) })], { defer: true }),
-    'pt-url': (el, V) => write(setLinkOps(V, el.dataset.id, el.value.trim() ? 'externe' : '', el.value.trim()), { defer: true }),
+    'pt-url': (el, V) => {
+      // Même règle que la page Administratif : adresse http(s) seulement (« monserveur/doc » reçoit https://) ; une saisie refusée n'est pas écrite et reste dans le champ pour être corrigée.
+      const parsed = global.CoreUtils.normalizeLink(el.value);
+      if (parsed.error) { toast(parsed.error + ' : corrige l\'adresse du dossier.', true); return; }
+      write(setLinkOps(V, el.dataset.id, parsed.value ? 'externe' : '', parsed.value), { defer: true });
+    },
     'g-comm': (el, V) => write([upd('Instance_Invites', el.dataset.id, { Commentaire: el.value })], { defer: true }),
     // Champs date jj/mm/aaaa (DateInput) : iso() vaut null pour une saisie incomplète ou fausse (champ signalé), alors rien n'est écrit.
     'inv-date': (el, V) => { const iso = DateInput.iso(el); if (iso !== null) write(setInvitationDate(V, iso), { defer: true }); },
@@ -3190,7 +3192,7 @@
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false; S.dragPending = false;
       S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
-      setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.token = null; viewer.mode = 'edit'; viewer.targetOverride = null;
+      setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');
       const root = rootEl(); if (root) { root.classList.remove('in-plein'); root.innerHTML = ''; }
     }

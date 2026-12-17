@@ -323,7 +323,8 @@
   // Une ligne au-dessus du tableau : POURQUOI l'installé n'est pas reçu, par cause avec son nombre d'OPE et le geste qui la règle (Antoine, 14/12 : remonter à la source facilement). Rien quand tout est reçu.
   function instWhyHtml(units) {
     const lines = reasonsList(C.totalsOf(units).instUnreadWhy, true);
-    return lines.length ? `<p class="cg-instwhy" role="status"><b>Installé pas reçu</b> · ${esc(lines.join(' · '))}</p>` : '';
+    // Le geste est dit en toutes lettres (« lancer synchroniser.bat… ») ET a son bouton (audit 15/12/2026, M13 : zéro impasse) : l'import est l'endroit où l'on voit les envois reçus et leur état.
+    return lines.length ? `<p class="cg-instwhy" role="status"><span class="cg-instwhy-t"><b>Installé pas reçu</b> · ${esc(lines.join(' · '))}</span><button type="button" class="cg-act" data-cg-hidimp>Ouvrir l'import</button></p>` : '';
   }
   function renderTable() {
     const m = state.model, host = $('cg-tbl');

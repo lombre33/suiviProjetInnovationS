@@ -532,8 +532,7 @@
       await CoreGrist.ensureColumns(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...TODO_PREFS_COLUMNS]);
       await CoreGrist.convertToReference(PREFS_TABLE, TODO_PERSON_PREF, { lenient: true, match: CoreGrist.matchById });
       let rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      let row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      let row = CoreUtils.findCachedPrefsRow(rows);
       const createdNow = !row;
       if (!row) {
         // Première utilisation dans ce navigateur : nouvelle ligne, normalement
