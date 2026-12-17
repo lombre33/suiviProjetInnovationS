@@ -32,8 +32,9 @@
 #cp-ope-modal .cp-body, #cp-structure-modal .cp-body { min-height:min(440px, 62vh); }
 
 /* Onglets (modale Projet uniquement). */
-.cp-tabbar { flex:none; display:flex; gap:0; padding:10px 22px 0; border-bottom:1px solid var(--border,#dde2ea); }
-.cp-tab { flex:none; white-space:nowrap; border:none; background:none; padding:9px 3px; margin-right:22px; color:var(--text-faint,#98a2b3); font:inherit; font-size:12.5px; font-weight:700; border-bottom:2px solid transparent; cursor:pointer; transition:color .15s ease, border-bottom-color .15s ease; }
+.cp-tabbar { flex:none; display:flex; gap:0; padding:10px 22px 0; border-bottom:1px solid var(--border,#dde2ea); overflow-x:auto; scrollbar-width:none; } /* six onglets (17/12/2026) : sur une fenêtre étroite la barre défile (l'onglet choisi reste visible, Précédent / Suivant aussi) */
+.cp-tabbar::-webkit-scrollbar { display:none; }
+.cp-tab { flex:none; white-space:nowrap; border:none; background:none; padding:9px 3px; margin-right:18px; color:var(--text-faint,#98a2b3); font:inherit; font-size:12.5px; font-weight:700; border-bottom:2px solid transparent; cursor:pointer; transition:color .15s ease, border-bottom-color .15s ease; }
 .cp-tab:hover { color:var(--text,#1b2430); }
 .cp-tab.active { color:var(--accent-ink,#2f6fed); border-bottom-color:var(--accent,#2f6fed); }
 /* Nombre d'OPE du projet, sur l'onglet « Budget et OPE » (visible dès deux OPE). */
@@ -489,3 +490,52 @@
   .cp-head-tools { order:3; flex:1 0 100%; margin-left:0; flex-wrap:wrap; }
   .cp-pop { right:auto; left:0; width:min(340px,calc(100vw - 48px)); }
 }
+
+/* Onglet « Réattribution / Prolongation » (17/12/2026) : le projet parent, puis la famille du projet en arbre ; une ligne = un fait. Gris = inchangé, bleu = la fiche en création / un lien, orange = souci. */
+.cp-tab-count.is-warn { background:var(--warning,#b45309); }
+.cp-parent-sum { display:flex; align-items:center; gap:8px; min-height:24px; font-size:13px; color:var(--text,#1b2430); }
+.cp-parent-sum.cp-hidden { display:none!important; }
+.cp-ps-label { color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
+.cp-ps-todo { color:var(--warning-ink,#b45309); font-size:13px; font-weight:700; }
+.cp-parent-sum button { border:0; background:none; padding:0 2px; color:var(--accent-ink,#2f6fed); font:inherit; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.cp-fam-todo { margin-left:8px; padding:1px 8px; border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:11px; font-weight:800; }
+.cp-fam { margin-top:14px; }
+.cp-panel > .cp-parent + .cp-fam { margin-top:16px; }
+.cp-fam-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.cp-fam-head h3 { margin:0; color:var(--text,#1b2430); font-size:13px; font-weight:800; }
+.cp-fam-add { display:flex; flex-wrap:wrap; gap:8px; }
+.cp-fam-add button { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border,#c7dbfd); border-radius:999px; background:var(--surface,#fff); color:var(--accent-ink,#2f6fed); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.cp-fam-add button:hover { background:var(--accent-soft,#e8f0fe); }
+.cp-fam-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; padding:8px 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:var(--radius-sm,7px); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:13px; font-weight:600; }
+.cp-fam-confirm span { margin-right:auto; }
+.cp-fam-confirm button { height:28px; padding:0 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:999px; background:var(--surface,#fff); color:var(--warning-ink,#b45309); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.cp-fam-confirm button:hover { background:var(--warning,#b45309); border-color:var(--warning,#b45309); color:var(--inverse-fg,#fff); }
+.cp-fam-confirm.cp-hidden { display:none!important; }
+.cp-fam-empty { margin:0; padding:14px 12px; border:1px dashed var(--border-strong,#c3cad6); border-radius:var(--radius-sm,7px); color:var(--text-muted,#626c7f); font-size:13px; }
+.cp-fam-scroll { overflow-x:auto; }
+.cp-fam-table { table-layout:fixed; width:100%; min-width:640px; border-collapse:separate; border-spacing:0; border:1px solid var(--border,#dde2ea); border-radius:var(--radius-md,11px); background:var(--surface,#fff); }
+.cp-fam-c-dec { width:112px; } .cp-fam-c-status { width:124px; } .cp-fam-c-end { width:168px; } .cp-fam-c-amt { width:128px; }
+.cp-panel > .cp-parent.cp-hidden + .cp-fam { margin-top:0; }
+.cp-fam-table th { padding:8px 10px; background:var(--surface-sunken,#eef1f6); color:var(--text-muted,#626c7f); font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; text-align:left; white-space:nowrap; }
+.cp-fam-table th:first-child { border-top-left-radius:var(--radius-md,11px); }
+.cp-fam-table th:last-child { border-top-right-radius:var(--radius-md,11px); }
+.cp-fam-table td { padding:9px 10px; border-top:1px solid var(--border,#dde2ea); vertical-align:middle; color:var(--text-muted,#626c7f); font-size:12px; }
+.cp-fam-table .cp-fam-amt { text-align:right; white-space:nowrap; }
+.cp-fam-table .help-icon { margin-left:4px; vertical-align:-2px; }
+.cp-fam-table tr.is-current td { background:var(--surface-sunken,#eef1f6); }
+.cp-fam-table tr.is-new td { background:var(--accent-soft,#e8f0fe); }
+.cp-fam-name { padding-left:calc(10px + var(--d,0) * 18px)!important; color:var(--text,#1b2430)!important; font-size:13px!important; font-weight:700; overflow-wrap:anywhere; }
+.cp-fam-name .type-tag { margin:0 4px 0 0; background:var(--surface-sunken,#eef1f6); color:var(--text-muted,#626c7f); vertical-align:1px; }
+.cp-fam-table tr.is-current .type-tag { background:var(--surface,#fff); }
+.cp-fam-branch { display:inline-block; width:10px; height:10px; margin:0 6px 4px 0; border-left:1px solid var(--border-strong,#c3cad6); border-bottom:1px solid var(--border-strong,#c3cad6); vertical-align:middle; }
+.cp-fam-link { border:0; background:none; padding:0; color:var(--accent-ink,#2f6fed); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.cp-fam-link:hover { text-decoration:underline; text-underline-offset:2px; }
+.cp-fam-here { margin-left:4px; color:var(--text-muted,#626c7f); font-size:12px; font-weight:600; }
+.cp-fam-num { color:var(--text,#1b2430); font-size:13px; font-weight:700; }
+.cp-fam-dec .cp-fam-num, .cp-fam-dec .cp-fam-date { display:block; }
+.cp-fam-end { white-space:nowrap; }
+.cp-fam-end b { color:var(--text,#1b2430); font-size:13px; font-weight:700; }
+.cp-fam-arrow { margin:0 2px; color:var(--text-muted,#626c7f); }
+.cp-fam-eur { color:var(--text,#1b2430); font-size:13px; font-weight:800; }
+.cp-fam-plus { color:var(--accent-ink,#2f6fed); font-size:13px; font-weight:800; }
+.cp-fam-total { display:flex; align-items:baseline; justify-content:flex-end; gap:12px; padding:10px 10px 0; color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
