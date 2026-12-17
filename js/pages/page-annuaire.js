@@ -122,7 +122,7 @@
       }));
     });
     // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : js/core/project-type.js) : « INNOVX · Prolongation » les distingue dans la liste des projets d'une personne.
-    const projectLabel = project => { const name = text(project.Acronyme) || text(project.Projet) || `Projet ${project.id}`; return window.CoreProjectType ? window.CoreProjectType.withType(name, project) : name; };
+    const projectLabel = project => { const name = CoreUtils.projectName(project, `Projet ${project.id}`); return window.CoreProjectType ? window.CoreProjectType.withType(name, project) : name; };
 
     const people = annuaire.map(row => {
       const prenom = text(row.Prenom), nom = text(row.NOM);
@@ -595,7 +595,6 @@
 
   // --- Préférences (Preferences_Widget) ---------------------------------------------------------------
   let prefsRowId = null;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   function applyStoredPreferences(row) {
     if (TABS.includes(text(row.Annu_onglet))) state.tab = text(row.Annu_onglet);
     if (VIEWS.includes(text(row.Annu_vue))) state.view = text(row.Annu_vue);
@@ -614,15 +613,9 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...ANNU_PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, ANNU_PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        // Première utilisation dans ce navigateur : nouvelle ligne, partagée avec les autres pages.
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE);
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       if (ANNU_PREFS_COLUMNS.some(column => text(row[column.id]))) applyStoredPreferences(row);
     } catch (err) {

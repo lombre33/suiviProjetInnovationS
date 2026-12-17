@@ -515,15 +515,9 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        // Première utilisation dans ce navigateur : nouvelle ligne, partagée avec les autres pages.
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE);
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        CoreUtils.setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // première utilisation : une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       if (FILTERS.includes(text(row.Ope_filtre))) state.filter = text(row.Ope_filtre);
       state.search = text(row.Ope_recherche);

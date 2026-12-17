@@ -38,7 +38,7 @@
   const typeOf = value => (global.OpeType ? global.OpeType.normalize(value) : (TYPES.find(type => type.toLowerCase() === text(value).toLowerCase()) || ''));
   const isIngenierie = row => /^ingenierie/.test(fold(row && row.Type_projet));
   const isDerived = row => (global.CoreProjectType ? global.CoreProjectType.isDerived(row && row.Type_projet) : /^(reattribution|prolongation)$/.test(fold(row && row.Type_projet)));
-  const nameOf = row => (global.CoreUtils ? global.CoreUtils.projectName(row, '') : text(row && (row.Acronyme || row.Projet))) || `#${row && row.id}`;
+  const nameOf = row => global.CoreUtils.projectName(row, '') || `#${row && row.id}`;
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
   const tagOf = (row, pool) => (global.CoreProjectType ? global.CoreProjectType.tagOf(row, pool) : '');
 

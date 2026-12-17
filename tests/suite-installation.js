@@ -658,7 +658,7 @@
   });
 
   describe('Installation des fonds — colonne Jalon_installation_fonds créée par le widget, ancienne colonne reprise', function () {
-    it('crée la colonne Choice sur Projets, puis reprend les anciennes valeurs dans la nouvelle (une seule écriture groupée, une seule fois)', async function () {
+    it('crée la colonne Choice sur Projets mais NE reprend PLUS les anciennes valeurs en écrivant à l\'ouverture : la page lit l\'ancienne colonne telle quelle (audit M1, 17/12/2026)', async function () {
       await loadFixtureState();
       await window.loadInstallationUserPreferences();
 
@@ -667,24 +667,21 @@
       assertEqual(columnCalls[0].colInfo.type, 'Choice');
       assertDeepEqual(JSON.parse(columnCalls[0].colInfo.widgetOptions).choices, J);
 
-      assertEqual(jalonWrites().length, 2, 'INNOVX et NOTIFY avaient un ancien statut');
-      const byId = Object.fromEntries(jalonWrites().map(c => [c.id, c.fields[JALON]]));
-      assertEqual(byId[10], '2) En attente DF (ou OPE sur UBInvest)', 'INNOVX : « 2) Ouverture demandée à la DF »');
-      assertEqual(byId[11], '3) OPE disponible UB Invest', 'NOTIFY : « 3) Installé »');
-      assertEqual(project('INNOVX')[JALON], '2) En attente DF (ou OPE sur UBInvest)', 'données chargées à jour');
+      assertEqual(jalonWrites().length, 0, 'INNOVX et NOTIFY ont un ancien statut : ouvrir la page n\'écrit rien dans Projets (31 écritures au nom de qui ouvre, avant)');
       assertEqual(project('INNOVX').Statut_installation_fonds, '2) Ouverture demandée à la DF', 'l\'ancienne colonne n\'est jamais modifiée');
-
-      const before = jalonWrites().length;
-      await window.loadInstallationUserPreferences();
-      assertEqual(jalonWrites().length, before, 'plus rien à reprendre au chargement suivant');
+      assertEqual(window.InstallationLogic.rawJalonIndex(project('INNOVX')), 1, 'INNOVX est lu au 2e jalon d\'après l\'ancienne colonne');
+      assertEqual(window.InstallationLogic.rawJalonIndex(project('NOTIFY')), 2, 'NOTIFY au 3e');
+      // La personne déplace le projet : c'est un geste, la nouvelle colonne est alors écrite.
+      window.renderInstallation();
+      assertTrue(!!cardAt('creation', 1, 'INNOVX'), 'la carte est au bon jalon sans rien avoir écrit');
     });
 
-    it('la reprise des anciens statuts est faite par le widget tout seul : elle n\'entre PAS dans la pile Ctrl+Z (un premier Ctrl+Z ne « défait » pas ce que personne n\'a fait)', async function () {
+    it('ouvrir la page ne met RIEN dans la pile Ctrl+Z (rien n\'est écrit : un premier Ctrl+Z ne « défait » pas ce que personne n\'a fait) ; un geste de la personne, lui, y entre', async function () {
       await loadFixtureState();
       window.CoreUndo._reset();
       await window.loadInstallationUserPreferences();
-      assertTrue(jalonWrites().length > 0, 'la reprise a bien écrit (sinon le test ne prouve rien)');
-      assertEqual(window.CoreUndo.canUndo(), false, 'rien à annuler : la pile reste vide après une reprise automatique');
+      assertEqual(jalonWrites().length, 0, 'rien écrit à l\'ouverture');
+      assertEqual(window.CoreUndo.canUndo(), false, 'rien à annuler : la pile reste vide après l\'ouverture');
       assertEqual(window.CoreUndo.canRedo(), false);
       // et un geste de la personne, lui, est bien annulable (la pile fonctionne)
       await window.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', 'Projets', 10, { [JALON]: J[3] }]]);

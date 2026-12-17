@@ -66,9 +66,11 @@
   // ma ligne de préférences » ou « mes brouillons » sans document faisait reprendre, dans un autre document, la ligne (donc l'identité et les réglages) d'une autre personne, ou un
   // brouillon d'un autre dossier. Chaque clé de ce type porte maintenant l'identifiant du document (`clé:<document>`).
   //  - L'identifiant se lit UNE fois au démarrage (resolveDocumentKey, appelé par CoreGrist.ready) : l'adresse de l'API du document que Grist donne avec son jeton d'accès.
-  //    S'il est illisible, les clés restent celles d'avant (sans document) : rien ne se perd.
+  //    S'il est illisible, la session écrit dans sa propre mémoire « document inconnu » (`clé:_sans-document`), que ni la reprise ni un autre document n'adoptent jamais : elle
+  //    ne garde donc que ce qu'elle a elle-même retenu (contre-essai du 17/12/2026 : avant, ses clés sans document étaient reprises par le document suivant).
   //  - Reprise d'une mémoire d'avant ce changement : la première lecture d'un document adopte la valeur de l'ancienne clé, qui est alors RETIRÉE (un second document ne peut plus
-  //    l'adopter : une seule reprise).
+  //    l'adopter : une seule reprise). Une session sans document connu ne lit que sa propre mémoire : l'ancienne clé attend un document connu.
+  const UNKNOWN_DOCUMENT = '_sans-document';
   let documentKey = '';
   function setDocumentKey(id) { documentKey = id == null ? '' : String(id).replace(/[^A-Za-z0-9_.-]/g, ''); return documentKey; }
   const getDocumentKey = () => documentKey;
@@ -80,15 +82,15 @@
       const token = await Promise.race([docApi.getAccessToken({ readOnly: true }), wait]);
       return setDocumentKey(documentIdOf(token && token.baseUrl));
     } catch (err) {
-      console.warn('Identifiant du document illisible, la mémoire du navigateur reste commune à tous les documents :', err && err.message);
+      console.warn('Identifiant du document illisible, la mémoire du navigateur reste à part (« document inconnu », jamais reprise par un autre document) :', err && err.message);
       return setDocumentKey('');
     }
   }
-  const scopedKey = base => (documentKey ? `${base}:${documentKey}` : base);
+  const scopedKey = base => `${base}:${documentKey || UNKNOWN_DOCUMENT}`;
   function storageGet(base) {
     try {
       const own = global.localStorage.getItem(scopedKey(base));
-      if (own !== null || !documentKey) return own;
+      if (own !== null || !documentKey) return own;   // document inconnu : seulement sa propre mémoire (l'ancienne clé attend un document connu)
       const legacy = global.localStorage.getItem(base);
       if (legacy === null) return null;
       global.localStorage.setItem(scopedKey(base), legacy);
@@ -120,6 +122,34 @@
     if (!row) return null;
     const mine = knownEmail(), theirs = String(row.Email_utilisateur == null ? '' : row.Email_utilisateur).trim().toLowerCase();
     return mine && theirs.includes('@') && mine !== theirs ? null : row;
+  }
+
+  // LA création de la ligne de préférences de la personne (Preferences_Widget) : un seul endroit pour toutes les pages (audit M1, 17/12/2026 : chaque page
+  // avait sa copie du « cherche la ligne retenue, sinon AddRecord », donc deux créations possibles à la suite, et deux onglets ouverts en même temps en créaient
+  // chacun une). `rows` = la table déjà lue par la page. Rend { id, row, created } : `row` = la ligne trouvée (null si elle vient d'être créée : aucun champ à lire).
+  // Une création en cours est attendue, jamais doublée ; une ligne créée pendant cette session est reconnue même si `rows` a été lu avant.
+  let prefsRowCreation = null;
+  const prefsRowsCreated = new Set();
+  function resetPrefsRowSession() { prefsRowCreation = null; prefsRowsCreated.clear(); } // pour les tests : un nouveau document, rien de connu
+  async function ensurePrefsRow(rows, table) {
+    const tableId = table || 'Preferences_Widget';
+    const cachedId = getCachedPrefsRowId();
+    const found = findCachedPrefsRow(rows); // celle de CE document, et jamais celle d'une autre personne (audit M2)
+    if (found) return { id: found.id, row: found, created: false };
+    if (cachedId != null && prefsRowsCreated.has(cachedId)) return { id: cachedId, row: null, created: false };
+    if (!prefsRowCreation) {
+      prefsRowCreation = (async () => {
+        const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', tableId, null, {}]]);
+        global.CoreGrist.invalidateTable(tableId); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
+        const id = extractAddedRecordId(result);
+        if (id != null) { prefsRowsCreated.add(id); setCachedPrefsRowId(id); }
+        return id;
+      })().finally(() => { prefsRowCreation = null; });
+      const id = await prefsRowCreation;
+      return { id, row: null, created: true };
+    }
+    const id = await prefsRowCreation;
+    return { id, row: null, created: false };
   }
 
   function gristDateToInput(value) {
@@ -317,5 +347,5 @@
   // L'adresse à ouvrir, ou '' quand elle n'est pas un lien http(s) sûr : à utiliser partout où une valeur de Grist devient un href ou un window.open.
   const safeLink = raw => normalizeLink(raw).value || '';
 
-  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink, setDocumentKey, getDocumentKey, documentIdOf, resolveDocumentKey, scopedKey, storageGet, storageSet, storageRemove, findCachedPrefsRow };
+  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink, setDocumentKey, getDocumentKey, documentIdOf, resolveDocumentKey, scopedKey, storageGet, storageSet, storageRemove, findCachedPrefsRow };
 })(window);

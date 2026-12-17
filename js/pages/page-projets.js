@@ -48,7 +48,6 @@
   let prefsRowId = null;
   const encodeColumnList = CoreUtils.encodeList; // colonnes repliées / masquées, et libellés des filtres (qui peuvent contenir une virgule)
   const decodeColumnList = CoreUtils.decodeList;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   const ICON_CHEVRON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>';
   const ICON_EYE_OFF = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a20.3 20.3 0 0 1 5.06-5.94M9.9 4.24A10.94 10.94 0 0 1 12 4c7 0 11 8 11 8a20.3 20.3 0 0 1-3.22 4.44M14.12 14.12a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
   // Icône "œil ouvert" — symétrique de ICON_EYE_OFF (même eye-off sans la barre),
@@ -272,7 +271,9 @@
     try { return card(project, info); }
     catch (err) {
       console.warn('Kanban : carte illisible pour le projet', project && project.id, err);
-      const name = safeText(project && project.Acronyme).trim() || safeText(project && project.Projet).trim() || `Projet ${safeText(project && project.id)}`;
+      const fallbackName = `Projet ${safeText(project && project.id)}`;
+      let name = fallbackName;
+      try { name = CoreUtils.projectName(project, fallbackName); } catch (readError) { /* une valeur dont la lecture lève : la carte minimale garde son numéro, jamais de page vide */ }
       return `<button type="button" class="project-card" data-project-id="${escape(safeText(project && project.id))}"><span class="project-acronym">${escape(name)}</span><span class="project-substatus is-unclassified"><strong>Raison :</strong> Carte illisible, ouvrir la fiche</span></button>`;
     }
   }
@@ -407,17 +408,11 @@
       await CoreGrist.ensureTable(PREFS_TABLE, PREFS_COLUMNS);
       await ensureBailleurPref();
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        // Première utilisation dans ce navigateur (ou cache perdu) : nouvelle
-        // ligne, dont Grist remplit lui-même Email_utilisateur (formule
-        // déclenchée). Rien à appliquer : les valeurs par défaut restent en place.
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      // Première utilisation dans ce navigateur (ou cache perdu) : nouvelle ligne, dont Grist remplit lui-même Email_utilisateur (formule déclenchée), créée UNE
+      // fois pour toutes les pages (js/core/utils.js). Rien à appliquer : les valeurs par défaut restent en place.
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE);
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       // Une ligne trouvée mais jamais encore sauvegardée (créée par un précédent
       // chargement, fermée avant tout changement) a ses champs vides : les

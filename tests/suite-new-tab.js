@@ -234,7 +234,7 @@
   });
 
   describe('Nouvel onglet : démarrage du widget dans l\'onglet ouvert (js/app.js)', function () {
-    it('la page demandée s\'affiche à la place de la dernière page retenue, est retenue dans Grist, et la demande est consommée', async function () {
+    it('la page demandée s\'affiche à la place de la dernière page retenue, est retenue dans le navigateur, et la demande est consommée', async function () {
       const restore = prepare();
       try {
         localStorage.setItem('suiviProjetInnovationS:lastView', JSON.stringify({ view: 'view-administratif', pending: false })); // la page de l'onglet d'origine
@@ -245,9 +245,8 @@
         assertTrue(document.querySelectorAll('#todo-panels .admin-panel').length > 0, 'page rendue');
         assertEqual(localStorage.getItem(NT()._internals.ACK_KEY), 'req-start', 'accusé pour l\'onglet d\'origine');
         assertEqual(NT()._internals.loadRequests(Date.now()).length, 0, 'demande consommée');
-        await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
-        assertEqual(readMirror().view, 'view-todo');
-        assertTrue(pageWrites().length >= 1 && pageWrites()[pageWrites().length - 1].fields.Page_courante === 'view-todo', 'Grist retient aussi cette page : un rechargement de CET onglet la retrouve');
+        assertEqual(readMirror().view, 'view-todo', 'retenue dans le navigateur : un rechargement de CET onglet la retrouve');
+        assertEqual(pageWrites().length, 0, 'rien n\'est écrit dans Grist (audit M1)');
       } finally { restore(); }
     });
 

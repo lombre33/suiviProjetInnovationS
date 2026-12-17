@@ -33,10 +33,8 @@
   const PREFS_TABLE = 'Preferences_Widget';
   const EMAIL_TRIGGER_COLUMN = { id: 'Email_utilisateur', type: 'Text', isFormula: false, formula: 'user.Email', recalcWhen: 0 };
   const MODAL_MENUS = ['relpick', 'permpick', 'dur', 'cfgtime'];
-  const VARIANTS = ['A', 'B', 'C'];
-  // Vue d'ensemble : le rail complet (variante C : les étapes 1 à 6 dans le fil) est la vue par défaut (Antoine, 12/11/2026). Le choix est retenu
-  // dans Inst_vue_ensemble (l'ancienne colonne Inst_vue gardait « A » par simple défaut : elle n'est plus lue).
-  const DEFAULT_VUE = 'C';
+  // Vue d'ensemble : UN seul rail (les étapes 1 à 7 et le timing dans le fil). Antoine a gardé la variante C, « Rail complet » (17/12/2026, audit M9) : plus de sélecteur « Proposition de vue »,
+  // plus de vues A et B, plus de préférence à retenir (la colonne Inst_vue_ensemble des anciens documents n'est plus lue ni écrite).
   // Gagner de la place pour GFS (étape Compte rendu) : bandeau replié, relecture repliée, « plein cadre » (en-tête de l'appli et
   // panneaux masqués, GFS sur toute la hauteur) et hauteur de GFS. Retenu par utilisateur (Preferences_Widget.Inst_cadre, JSON).
   const HAUTEURS = ['ajustee', 'haute', 'tres-haute'];
@@ -75,7 +73,7 @@
 
   const S = {
     loaded: false, loading: null, error: '', errorHtml: '', raw: {}, access: {}, schemaIssues: [], store: null, model: null, defer: false, drag: null, dragSubs: false,
-    prefs: { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
+    prefs: { instanceId: null, seances: {}, etape: 'macro', odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }, prefsRowId: null, personId: 0,
     ui: { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} }
   };
 
@@ -246,7 +244,6 @@
   // ---------------------------------------------------------------------------------------------
   // Préférences par utilisateur (Preferences_Widget) et identification de « moi » (Annuaire.Email)
   // ---------------------------------------------------------------------------------------------
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   async function loadInstancesUserPreferences() {
     if (!global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
@@ -257,14 +254,9 @@
         await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
       }
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        global.CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        S.prefsRowId = global.CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(S.prefsRowId);
-        return;
-      }
+      const found = await global.CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { S.prefsRowId = found.id; return; }
       S.prefsRowId = row.id;
       const email = text(row.Email_utilisateur).trim().toLowerCase();
       const me = email ? tableOf('Annuaire').find(p => text(p.Email).trim().toLowerCase() === email) : null;
@@ -272,7 +264,6 @@
       S.prefs.instanceId = Number(row.Inst_instance) || null;
       try { const map = JSON.parse(text(row.Inst_seances) || '{}'); S.prefs.seances = map && typeof map === 'object' ? map : {}; } catch (err) { S.prefs.seances = {}; }
       if (text(row.Inst_etape)) S.prefs.etape = text(row.Inst_etape);
-      if (VARIANTS.indexOf(text(row.Inst_vue_ensemble)) >= 0) S.prefs.vue = text(row.Inst_vue_ensemble);
       if (ODJ_VUES.indexOf(text(row.Inst_odj_vue)) >= 0) S.prefs.odjVue = text(row.Inst_odj_vue);
       S.prefs.cadre = parseCadre(text(row.Inst_cadre));
       S.prefs.invTri = L.GUEST_TRI.test(text(row.Inst_tri_invites)) ? text(row.Inst_tri_invites) : '';
@@ -291,7 +282,7 @@
     try {
       await global.CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, S.prefsRowId, {
         Inst_instance: S.prefs.instanceId || 0, Inst_seances: JSON.stringify(S.prefs.seances),
-        Inst_etape: S.prefs.etape, Inst_vue_ensemble: S.prefs.vue, Inst_odj_vue: S.prefs.odjVue, Inst_cadre: JSON.stringify(S.prefs.cadre), Inst_tri_invites: S.prefs.invTri,
+        Inst_etape: S.prefs.etape, Inst_odj_vue: S.prefs.odjVue, Inst_cadre: JSON.stringify(S.prefs.cadre), Inst_tri_invites: S.prefs.invTri,
         Inst_notif_vue: S.prefs.notifVue, Inst_messagerie: S.prefs.messagerie, Inst_notif_large: S.prefs.notifLarge, Inst_notif_programmes: JSON.stringify(S.prefs.notifProgs), Inst_recap: RC.serialize(S.prefs.recap), Inst_lien_portee: S.prefs.suitePortee
       }]]);
     } catch (err) { console.warn('Enregistrement des préférences Instances a échoué :', err.message); }
@@ -634,7 +625,6 @@
   // ---------------------------------------------------------------------------------------------
   function macroHtml(V) {
     const { s, cfg, m } = V;
-    const vue = S.prefs.vue;
     const nWritten = s.guests.filter(g => g.ecritLe).length;
     const nYes = s.guests.filter(g => g.reponse === 'viendra').length, nNo = s.guests.filter(g => g.reponse === 'excuse').length, nAsk = s.guests.length - nYes - nNo;
     const nUnconf = s.guests.filter(g => !L.hasAnswered(g)).length; // ni réponse à l'invitation ni appel : présence encore inconnue
@@ -649,15 +639,14 @@
     const toSend = projIds.filter(id => V.ctx.projectVp[id].key === 'none');
     const sdot = key => { const done = V.valid(key); return '<span class="sdot ' + (done ? 'done' : (key === V.firstOpen ? 'cur' : 'todo')) + '">' + (done ? ic('check', 'xs') : '') + '</span>'; };
     const spanTxt = L.durTxt(V.lastEnd - V.startMin);
-    let h = accessBarHtml(D.PAGE_TABLES) + '<div class="vswitch"><span>Proposition de vue</span><div class="seg" role="group" aria-label="Variante de la vue d\'ensemble">'
-      + [['A', 'A · Fil horizontal'], ['B', 'B · Fil vertical'], ['C', 'C · Rail complet']].map(v => '<button type="button" class="' + (vue === v[0] ? 'on' : '') + '" ' + da('vue', { v: v[0] }) + '>' + v[1] + '</button>').join('') + '</div></div>';
+    let h = accessBarHtml(D.PAGE_TABLES);
     if (V.active.some(x => x.key === 'invites')) {
       h += '<div class="kpi4"><button type="button" class="ksq" ' + da('step', { v: 'invites' }) + '><span class="kv">' + s.guests.length + '</span><span class="kl">invités</span></button>'
         + '<button type="button" class="ksq" ' + da('step', { v: 'invites' }) + '><span class="kv ' + (nWritten < s.guests.length ? 'warn' : '') + '">' + nWritten + '/' + s.guests.length + '</span><span class="kl">invitations écrites</span><span class="kl">horaires de passage ' + horOk + '/' + horTot + '</span></button>'
         + '<button type="button" class="ksq" ' + da('step', { v: 'invites' }) + '><span class="kv"><span class="kmini">' + ic('check', 's') + nYes + '</span><span class="kmini">' + ic('ask', 's') + nAsk + '</span><span class="kmini">' + ic('x', 's') + nNo + '</span></span><span class="kl">réponses</span></button>'
         + '<button type="button" class="ksq" ' + da('step', { v: 'invites' }) + '><span class="kv">' + nAppel + '/' + s.guests.length + '</span><span class="kl">appel du jour</span></button></div>';
     }
-    h += '<div class="dash v' + vue.toLowerCase() + '">';
+    h += '<div class="dash">';
     if (V.active.some(x => x.key === 'odj')) {
       h += '<button type="button" class="tile s2" ' + da('step', { v: 'odj' }) + '><span class="th2">' + ic('list') + 'Ordre du jour<span class="sp"></span>'
         + (nConf ? '<span class="alert-pill" title="' + esc(nConf + ' point(s) avec un invité indisponible') + '">' + ic('warn', 's') + nConf + '</span>' : '') + sdot('odj') + '</span>'
@@ -698,7 +687,7 @@
       all.splice(timingAt + 1, 0, { key: 'timing', go: V.active.some(x => x.key === 'invites') ? 'invites' : 'invitation', num: '', icon: 'clock', title: 'Timing envoyé aux invités', done: timingDone, cls: timingDone ? 'done' : 'todo', warn: nStale > 0,
         value: horTot ? horOk + '/' + horTot + ' envoyés' : 'Aucun horaire', valueCls: horTot ? '' : 'dim', sub: nStale ? plural(nStale, 'à renvoyer (horaire modifié)', 'à renvoyer (horaire modifié)') : (horTot && timingDone ? 'Tous les horaires de passage' : 'Horaires de passage'), pct: horTot ? Math.round(100 * horOk / horTot) + '%' : '' });
     }
-    const items = vue === 'C' ? all : all.filter(x => x.key !== 'odj' && x.key !== 'invites');
+    const items = all;
     if (items.length) {
       h += '<div class="thread" role="list" aria-label="Progression de la séance">' + items.map(mi => '<button type="button" role="listitem" class="ms ' + mi.cls + (mi.icon ? ' sub' : '') + '" ' + da('step', { v: mi.go || mi.key }) + '><span class="msn">' + (mi.done ? ic('check', 'xs') : (mi.icon ? ic(mi.icon, 'xs') : mi.num)) + '</span><span class="msb"><span class="msl">' + esc(mi.title) + (mi.warn ? '<span class="wdot"></span>' : '') + '</span><span class="msv ' + mi.valueCls + '">' + esc(mi.value) + '</span><span class="mss">' + esc(mi.sub) + '</span>'
         + (mi.pct ? '<span class="bar"><i style="width:' + mi.pct + '"></i></span>' : '') + (mi.tags && mi.tags.length ? '<span class="cols2">' + mi.tags.map(t => '<span class="tag plain ' + t.cls + '">' + esc(t.name) + '</span>').join('') + '</span>' : '') + '</span></button>').join('') + '</div>';
@@ -2584,7 +2573,6 @@
     'menu': (el) => setMenu(el.dataset.v),
     'menu-close': () => { S.ui.menu = null; render(); },
     'step': (el) => setStep(el.dataset.v),
-    'vue': (el) => { S.prefs.vue = el.dataset.v; render(); savePrefs(); },
     'odj-vue': (el) => { if (ODJ_VUES.indexOf(el.dataset.v) < 0) return; S.prefs.odjVue = el.dataset.v; render(); savePrefs(); },
     'inst-pick': el => { const id = Number(el.dataset.id), fromRecap = recapOn(); S.ui.menu = null; S.prefs.recap.actif = false; if (S.prefs.instanceId !== id || fromRecap) { S.prefs.instanceId = id; render(); savePrefs(); } else render(); },
     // récap des instances à venir
@@ -3190,7 +3178,7 @@
     open: ensureLoaded, render, state: S, _setToday: iso => { todayOverride = iso; }, _setWarm: on => { warmEnabled = !!on; }, _setReader: (on, opts) => { reader.on = !!on; reader.target = opts && opts.target || null; reader.opts = opts && opts.pace || {}; }, _reader: () => S.ui.rev.doc.reader, _setGfsTarget: target => { viewer.targetOverride = target; }, _gfs: viewer.gfs, _onGfsWrite: onGfsWrite, _init: init, _reset() {
       clearTimeout(renderTimer); renderTimer = null;
       S.loaded = false; S.loading = null; S.error = ''; S.errorHtml = ''; S.access = {}; S.schemaIssues = []; S.store = null; S.model = null; S.view = null; S.drag = null; S.dragSubs = false; S.dragPending = false;
-      S.prefs = { instanceId: null, seances: {}, etape: 'macro', vue: DEFAULT_VUE, odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
+      S.prefs = { instanceId: null, seances: {}, etape: 'macro', odjVue: 'timing', cadre: defaultCadre(), invTri: '', notifVue: 'suivi', messagerie: '', notifLarge: '', notifProgs: [], recap: RC.defaults(), suitePortee: 'other' }; S.prefsRowId = null; S.personId = 0;
       releaseDoc(true); releaseInv(true); S.ui = { menu: null, settings: false, subs: {}, repShown: false, rev: newRev(), inv: newInv(), recapFolded: {}, recapSubs: {}, recapScroll: 0, recapJump: true, suiteQ: '', notes: {}, noteFocus: 0, coSaved: {} };
       setRaw({}); dropGfs(); releasePdf(); viewer.uploading.clear(); viewer.pdfKey = ''; viewer.mode = 'edit'; viewer.targetOverride = null;
       document.body.classList.remove('in-plein-body');

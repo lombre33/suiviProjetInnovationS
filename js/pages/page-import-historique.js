@@ -566,7 +566,8 @@
     if (!bare && state.dossier && !state.dossier.keys.includes(row.key)) return false; // ouvert sur un dossier précis depuis le Contrôle de gestion (07/12/2026)
     const needle = bare ? '' : L.normalize(state.search);
     // Une instance d'export inconnue de Grist demande un choix : le projet reste visible (une séance à créer se règle en bloc avec « Créer N séances manquantes »).
-    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(state.dossier && !bare) && !(row.inst && row.inst.state === 'type') && !hasRattach(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
+    // 17/12/2026 (audit M8 : « Tous 31 » contre « 37 projets » au pied) : un projet « inchangé » dont « Écrire » écrit quelque chose (description, montants) n'est pas « déjà à jour » : le pied de page le compte « à écrire », donc « Tous » le montre aussi.
+    if (f === 'all' && row.state === 'same' && !row.anomalies && !needle && !(state.dossier && !bare) && !(row.inst && row.inst.state === 'type') && !hasRattach(row) && !pendingWrite(row)) return false; // un projet dont on vient de décocher les rattachements reste là : sinon le bloc disparaît sous les doigts // sans différence avec Grist : pas proposé d'office (la recherche les retrouve toujours)
     if (!needle) return true;
     const typed = state.search.trim();
     if (typed.startsWith('#')) return numberOf(row) === Number(typed.slice(1));
@@ -1037,7 +1038,7 @@
     if (global.ImportRattachementsUI) { const extra = global.ImportRattachementsUI.orphanCount(); totals.rat += extra; counts.rat += extra; } // les lignes « Sans dossier » comptent dans la puce Rattachements
     if (global.ImportSensInverseUI) { const extra = global.ImportSensInverseUI.pendingCount(); totals.todo += extra; counts.todo += extra; } // un projet de Grist qui porte des OPE en trop est « À régler » (review dans les deux sens, 04/12/2026)
     const chipTitle = id => {
-      const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : '';
+      const tip = id === 'all' && t.okSame ? `Tous les projets sauf les ${t.okSame} déjà à jour dans Grist (puce « Inchangés »)` : id === 'same' && t.pendingSame ? `Sans différence d'identité avec Grist ; ${plural(t.pendingSame, 'projet a', 'projets ont')} pourtant quelque chose à écrire (description, montants) : ${t.pendingSame > 1 ? 'ils sont comptés' : 'il est compté'} « à écrire » au pied de page` : '';
       const hidden = (totals[id] || 0) - (counts[id] || 0);
       const cut = filtered.length && hidden > 0 ? `${plural(hidden, 'projet masqué', 'projets masqués')} par : ${filtered.join(', ')}` : '';
       const absent = id === 'todo' && counts.todo ? sumAmount(state.table.rows.filter(row => row.state === 'add' && rowMatchesFilter(row, 'todo', null))) : 0;
@@ -1075,7 +1076,7 @@
   // Intitulé court de la puce (une seule ligne) ; le titre complet est dans l'infobulle et en tête du volet.
   const PILL_SHORT = { envois: 'Envois', montants: 'Montants', checks: 'Contrôles', totals: 'Totaux', rangs: 'Rangs OPE' };
   function toneOf(id) {
-    if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider' && !card.excluded) ? 'is-warn' : 'is-ok';
+    if (id === 'envois') return (state.cards || []).some(card => card.status === 'A valider') ? 'is-warn' : 'is-ok';   // à relire OU mis de côté (incomplet, doublé) : un envoi que le widget n'a pas pris ne passe jamais inaperçu
     if (id === 'checks') return state.issues.length ? 'is-warn' : 'is-ok';
     if (id === 'totals') return state.totals && state.totals.available ? (state.totals.gaps ? 'is-bad' : 'is-ok') : 'is-off';
     if (id === 'montants') return 'is-info';
@@ -2069,7 +2070,12 @@
     if (same) parts.push(`${same} déjà à jour`);
     if (t.skip) parts.push(plural(t.skip, 'écarté', 'écartés'));
     const title = `Chaque projet d'UB Invest est compté une seule fois : ${t.projects} = ${t.todo} à régler (au moins une cellule rouge ou orange, ${plural(t.left, 'anomalie', 'anomalies')} en tout) + ${t.later} plus tard (mis de côté, non écrits) + ${ready} à écrire (créés ou complétés dans Grist) + ${same} déjà à jour (rien à changer) + ${t.skip} écartés. Montants attribués (entre parenthèses) : ${euros(am.todo)} à régler (dont ${euros(am.todoAbsent)} de projets absents de Grist, le reste est déjà dans Grist), ${euros(am.later)} plus tard, ${euros(am.ready)} à écrire, ${euros(am.same)} déjà à jour, ${euros(am.skip)} écartés, ${euros(am.todo + am.later + am.ready + am.same + am.skip)} en tout.`;
-    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b> : ${parts.join(' · ')}</span>`;
+    // 17/12/2026 (audit M8) : le pied compte TOUS les projets (ce qui s'écrit ne dépend pas de l'affichage) ; quand un filtre d'affichage (financeur du sous-header, recherche, colonnes) en cache, la puce « Tous » en montre moins :
+    // le pied le dit avec le même mot, au lieu de laisser deux nombres sans explication.
+    const filteredBy = displayFilterParts();
+    const inTable = t.rows.filter(row => rowMatchesFilter(row, 'all', null)).length, expectedInTable = t.projects - t.okSame;
+    const hiddenNote = filteredBy.length && inTable < expectedInTable ? ` <span class="ih-muted" title="${esc(`${plural(expectedInTable - inTable, 'projet masqué', 'projets masqués')} par : ${filteredBy.join(', ')}`)}" data-ih-tally-shown>· ${inTable} affiché${inTable > 1 ? 's' : ''}</span>` : '';
+    return `<span class="ih-tally" title="${esc(title)}"><b>${plural(t.projects, 'projet', 'projets')}</b>${hiddenNote} : ${parts.join(' · ')}</span>`;
   }
 
   // Note du pied de page (remplacée quelques secondes par un message d'annulation).
@@ -2216,6 +2222,7 @@
     state.cards = cards;
     if (!cards.length) return '';
     const review = cards.filter(card => card.status === 'A valider' && !card.excluded).length;
+    const aside = cards.filter(card => card.status === 'A valider' && card.excluded).length;   // incomplet ou doublé : le widget l'a mis de côté, « Refuser » le règle
     const items = cards.map(card => {
       const [cls, label] = LOT_TAG[card.status] || ['is-skip', card.status];
       const photo = card.photo ? [card.photo.added && plural(card.photo.added, 'projet ajouté', 'projets ajoutés'), card.photo.changed && plural(card.photo.changed, 'projet modifié', 'projets modifiés'), card.photo.gone && plural(card.photo.gone, 'ligne disparue', 'lignes disparues')].filter(Boolean).join(', ') : '';
@@ -2226,7 +2233,7 @@
         <div class="ih-muted">${source} · ${plural(card.count, 'ligne', 'lignes')}${diffText(card) ? ' · ' + diffText(card) : ''}${photo ? ' · ' + photo : ''}</div>
         ${card.excluded ? `<div class="ih-warn-inline">${esc(card.excluded)}</div>` : ''}${card.note && !card.excluded ? `<div class="ih-muted">${esc(card.note)}</div>` : ''}</li>`;
     }).join('');
-    return boxHtml('envois', 'Envois reçus', review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
+    return boxHtml('envois', 'Envois reçus', aside ? `<span class="ih-warn-inline">${plural(aside, 'envoi mis de côté', 'envois mis de côté')}</span>` : review ? `<span class="ih-warn-inline">${plural(review, 'envoi à relire', 'envois à relire')}</span>` : plural(cards.length, 'envoi', 'envois'),
       `<ul class="ih-lots">${items}</ul>${K.queueSummary(state.rows, state.lots).lots ? '<p><button type="button" class="btn btn-secondary" data-ih-clear-from-drawer>Vider la file d\'attente</button></p>' : ''}<p class="ih-muted">Un envoi n'écrit rien dans Grist tant que tu ne l'as pas validé : relis le tableau et les montants ci-dessous, puis « Écrire ». Un envoi refusé ne compte plus.</p>`, review > 0);
   }
 
@@ -3489,9 +3496,9 @@
     if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
     if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
     const AC = global.ImportCorrespondances, before = L.linksOf(projet), has = before.some(item => L.normalize(item) === wanted);
-    if (add && has) return { ok: false, message: `« ${name} » est déjà relié à « ${projet.Acronyme || projet.Projet} ».` };
+    if (add && has) return { ok: false, message: `« ${name} » est déjà relié à « ${CoreUtils.projectName(projet)} ».` };
     if (!add && !has) return { ok: false, message: `« ${name} » n'est plus relié à ce projet.` };
-    const after = add ? before.concat([name]) : before.filter(item => L.normalize(item) !== wanted), label = String(projet.Acronyme || projet.Projet || `#${id}`);
+    const after = add ? before.concat([name]) : before.filter(item => L.normalize(item) !== wanted), label = CoreUtils.projectName(projet, `#${id}`);
     state.writing = true;
     let result = null, failure = '';
     try {
@@ -3524,7 +3531,7 @@
     const id = Number(projectId), name = String(exportName == null ? '' : exportName).trim(), wanted = L.normalize(name), projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
     if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
     if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
-    const AC = global.ImportCorrespondances, label = String(projet.Acronyme || projet.Projet || `#${id}`), fields = {}, before = {};
+    const AC = global.ImportCorrespondances, label = CoreUtils.projectName(projet, `#${id}`), fields = {}, before = {};
     const links = L.linksOf(projet);
     if (!links.some(item => L.normalize(item) === wanted)) { fields[L.LINK_COLUMN] = AC.join(links.concat([name])); before[L.LINK_COLUMN] = links.length ? AC.join(links) : ''; }
     if (mode === 'keep') {

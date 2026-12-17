@@ -85,16 +85,15 @@
     });
   });
 
-  describe('Finance : un seul vocabulaire de couleur — « À qualifier » est orange, jamais rouge', function () {
-    it('l\'étiquette « À qualifier » prend l\'orange des soucis sur le Dashboard, le contrôle de gestion, la page OPE et l\'import ; elle garde son style ailleurs (Kanban)', async function () {
+  describe('Finance : un seul vocabulaire de couleur — « À qualifier » est orange, jamais rouge, sur TOUTES les pages', function () {
+    it('l\'étiquette « À qualifier » prend l\'orange des soucis sur le Dashboard, le contrôle de gestion, la page OPE, l\'import ET le Kanban (code couleur étendu hors Finance, Antoine 17/12/2026)', async function () {
       const html = `<span id="view-dashboard"><small class="type-tag is-check">À qualifier</small></span><span id="view-controle-gestion"><small class="type-tag is-check">À qualifier</small></span>
         <span id="view-ope"><small class="type-tag is-check">À qualifier</small></span><span id="view-import-historique"><small class="type-tag is-check">À qualifier</small></span>
         <span id="view-projects"><small class="type-tag is-check">À qualifier</small></span>`;
       await inFrame(html, host => {
         const color = id => getComputedStyle(host.querySelector(`#${id} .type-tag`)).color;
         const orange = (() => { const probe = document.createElement('i'); probe.style.color = 'var(--warning)'; host.appendChild(probe); const c = getComputedStyle(probe).color; probe.remove(); return c; })();
-        ['view-dashboard', 'view-controle-gestion', 'view-ope', 'view-import-historique'].forEach(id => assertEqual(color(id), orange, `${id} : orange`));
-        assertTrue(color('view-projects') !== orange, 'Kanban : style inchangé');
+        ['view-dashboard', 'view-controle-gestion', 'view-ope', 'view-import-historique', 'view-projects'].forEach(id => assertEqual(color(id), orange, `${id} : orange`));
         const [r, g, b] = color('view-dashboard').match(/\d+/g).map(Number);
         assertTrue(r > g && g > b && g > 60, 'c\'est bien un orange (pas un rouge) : ' + color('view-dashboard'));
       });

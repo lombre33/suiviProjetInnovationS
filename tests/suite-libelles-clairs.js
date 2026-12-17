@@ -137,10 +137,14 @@
     });
   });
 
-  describe('Libellés clairs — balayage du code des écrans de contrôle et d\'import', function () {
-    const FILES = ['page-controle-gestion.js', 'structure-compare-logic.js', 'control-gestion-logic.js', 'page-import-historique.js', 'import-historique-logic.js', 'import-recap-logic.js', 'import-recap.js',
-      'import-rattachements.js', 'import-rattachements-logic.js', 'import-sens-inverse.js', 'import-sens-inverse-logic.js', 'import-correspondances.js', 'import-correspondances-logic.js',
-      'import-waiting-logic.js', 'import-rangs-logic.js', 'import-lots-logic.js', 'import-detail-logic.js'];
+  describe('Libellés clairs — balayage du code de TOUS les écrans', function () {
+    // 17/12/2026 (audit M/F3 : « l'export » restait dans 11 textes du Dashboard, hors de la liste de fichiers d'avant) : la liste n'est plus tenue à la main, ce sont TOUS les scripts de index.html.
+    // `labels.js` dit les formules interdites (c'est lui qui les écrit) : seul fichier écarté.
+    const SKIPPED = ['js/core/labels.js'];
+    async function sourceFiles() {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      return (html.match(/src="js\/[^"]+"/g) || []).map(src => src.slice(5, -1)).filter(name => !SKIPPED.includes(name));
+    }
     // Hors commentaires : une ligne qui commence par // ou *, et la fin de ligne après « // » précédé d'un blanc.
     const codeLines = source => source.split('\n').map((line, i) => ({ n: i + 1, text: line })).filter(item => { const t = item.text.trim(); return t && !t.startsWith('//') && !t.startsWith('*') && !t.startsWith('/*'); })
       .map(item => ({ n: item.n, text: item.text.replace(/\s\/\/\s.*$/, '') }));
@@ -154,13 +158,33 @@
       [/act: 'write'(?!.*side: 'ub')/, 'un bouton qui écrit la valeur d\'UB Invest à « Écrire » dit son côté : side \'ub\' et « Prendre UB Invest : valeur »']
     ];
     it('aucune chaîne affichée ne dit « l\'export » comme un côté, « Prendre l\'import », « Garder « X » », « Choix à faire » ni « À la main »', async function () {
-      const offenders = [];
-      for (const file of FILES) {
+      const offenders = [], names = await sourceFiles();
+      assertTrue(names.length > 40, 'les scripts de index.html sont tous balayés (pas seulement les écrans de contrôle) : ' + names.length);
+      for (const file of names) {
         let source = '';
-        try { const response = await fetch(`../js/pages/${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
+        try { const response = await fetch(`../${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
         codeLines(source).forEach(({ n, text }) => RULES.forEach(([re, why]) => { if (re.test(text)) offenders.push(`${file}:${n} ${why} — ${text.trim().slice(0, 110)}`); }));
       }
       assertDeepEqual(offenders, [], 'chaînes ambiguës dans le code');
+    });
+
+    // 17/12/2026 (audit F7 : 18 lectures « acronyme sinon titre » écrites à la main, hors de `CoreUtils.projectName`) : le nom d'un projet affiché se lit à UN seul endroit (acronyme, sinon titre,
+    // sinon le repli donné). Une lecture à la main change de règle sans qu'on le voie (espaces, valeur vide). Une lecture « titre d'abord » (le titre complet) n'est pas un nom : elle reste libre.
+    const HAND_NAME = /\bAcronyme\b[)\s]*\|\|[^;{}|,]{0,30}?\bProjet\b/;
+    it('le nom d\'un projet affiché passe par CoreUtils.projectName : aucune lecture « Acronyme sinon Projet » écrite à la main', async function () {
+      const offenders = [];
+      for (const file of (await sourceFiles()).filter(name => name !== 'js/core/utils.js')) {
+        let source = '';
+        try { const response = await fetch(`../${file}`, { cache: 'no-store' }); if (!response.ok) continue; source = await response.text(); } catch (err) { continue; }
+        codeLines(source).forEach(({ n, text }) => { if (HAND_NAME.test(text)) offenders.push(`${file}:${n} ${text.trim().slice(0, 120)}`); });
+      }
+      assertDeepEqual(offenders, [], 'lectures du nom de projet écrites à la main (utiliser CoreUtils.projectName(projet, repli))');
+    });
+
+    it('garde-fou de la règle du nom de projet : une lecture à la main est repérée, CoreUtils.projectName et un titre complet ne le sont pas', function () {
+      const probe = ['const a = row.Acronyme || row.Projet;', 'const b = text(row.Acronyme) || text(row.Projet) || `#${row.id}`;', 'const c = CoreUtils.projectName(row, `#${row.id}`);', 'const d = model.Projet || model.Acronyme;', 'const e = structure.Acronyme || structure.Nom_Complet;', 'const f = text(row && row.Acronyme) || text(row && row.Projet);', 'return !q || n(text(p.Acronyme)).includes(q) || n(text(p.Projet)).includes(q);', 'setCrumb({ Acronyme: (data.Acronyme || [])[at], Projet: (data.Projet || [])[at] });'];
+      const hits = probe.filter(line => HAND_NAME.test(line));
+      assertDeepEqual(hits, [probe[0], probe[1], probe[5]], 'seules les trois lectures à la main sont repérées (pas une recherche sur les deux colonnes, pas un objet reconstruit)');
     });
 
     it('garde-fou du balayage : une ligne fautive est bien repérée, un commentaire ne l\'est pas', function () {
