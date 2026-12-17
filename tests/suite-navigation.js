@@ -121,7 +121,8 @@
         assertTrue(buttons.length >= 6, `les pages de la barre sont là (${buttons.length})`);
         for (const btn of buttons) { fire(btn, 'click'); await wait(0); }
         await wait(30);
-        const written = writesSince(from).filter(call => !(call.table === 'Preferences_Widget' && call.fields && Object.keys(call.fields).every(key => /^(Inst_|Todo_|Admin_|Install_|Kanban_|Annu_|Dash_|Ope_)/.test(key))));
+        // Les tables et colonnes qu'une page crée à sa première visite (AddTable, AddColumn : « le widget crée lui-même ce dont il a besoin ») ne sont pas des écritures de données et dépendent de ce que la session a déjà vu.
+        const written = writesSince(from).filter(call => ['AddRecord', 'UpdateRecord', 'RemoveRecord', 'BulkAddRecord', 'BulkUpdateRecord', 'BulkRemoveRecord'].includes(call.type)).filter(call => !(call.table === 'Preferences_Widget' && call.fields && Object.keys(call.fields).every(key => /^(Inst_|Todo_|Admin_|Install_|Kanban_|Annu_|Dash_|Ope_)/.test(key))));
         assertDeepEqual(written.map(describeCall), [], 'naviguer n\'écrit aucune donnée du document (seules les préférences propres à une page, posées par un geste dans cette page, sont permises)');
         assertEqual(pageWrites().length, 0, 'et jamais la page courante');
       } finally { restore(); }
@@ -218,6 +219,21 @@
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-todo'], 'retrouvée au rechargement');
       } finally { api.applyUserActions = original; restore(); }
+    });
+
+    it('table de préférences illisible au démarrage : la page retenue dans le navigateur s\'affiche quand même, sans erreur', async function () {
+      const restore = prepare();
+      const api = window.grist.docApi;
+      const original = api.fetchTable;
+      try {
+        await app().initializeApp();
+        app().showView('view-todo');
+        await wait(10);
+        await reload();
+        api.fetchTable = function (name) { return name === 'Preferences_Widget' ? Promise.reject(new Error('lecture refusée')) : original.call(api, name); };
+        await app().initializeApp();
+        assertDeepEqual(visibleIds(), ['view-todo'], 'To Do retrouvée grâce à la copie du navigateur, sans lire Grist');
+      } finally { api.fetchTable = original; restore(); }
     });
 
     it('deux navigations rapprochées : la plus récente reste retenue', async function () {
