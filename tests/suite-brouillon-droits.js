@@ -60,7 +60,7 @@
   }
   const save = () => q('[data-cp-save]').onclick();
   const drafts = () => D().list();
-  const stored = () => { try { return JSON.parse(window.localStorage.getItem(STORAGE) || '{}'); } catch (err) { return {}; } };
+  const stored = () => { try { return JSON.parse(window.localStorage.getItem(window.CoreUtils.scopedKey(STORAGE)) || '{}'); } catch (err) { return {}; } };
   const storedKeys = () => Object.keys(stored().items || {});
   const draftWrites = () => calls().filter(c => c.table === 'Brouillons_Projets');
   // Les délais du brouillon sont réduits : un test n'attend pas des centaines de millisecondes.
@@ -455,7 +455,7 @@
       await loadFixtureState();
       await refuseCreate();
       assertEqual(R().count(), 1);
-      assertTrue(!!window.localStorage.getItem('suiviProjetInnovationS:refus'), 'retenu dans le navigateur (survit au rechargement)');
+      assertTrue(!!window.localStorage.getItem(window.CoreUtils.scopedKey('suiviProjetInnovationS:refus')), 'retenu dans le navigateur (survit au rechargement)');
       window.ProjectModal.open();
       await wait(30);
       assertFalse(chip('rights').hidden, 'pastille visible dès l\'ouverture');

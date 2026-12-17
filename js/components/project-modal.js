@@ -1764,19 +1764,19 @@
     (async () => {
       const api = global.CoreGrist?.gristInstance;
       if (!api) return;
-      let token, meta;
+      // Un jeton par fichier : en lecture seule quand Grist l'accepte, avec le vrai rôle seulement si une règle d'accès l'exige (CoreAttachments.downloadToken, audit E6).
+      let tokens, meta;
       try {
-        [token, meta] = await Promise.all([api.docApi.getAccessToken({ readOnly: false }), loadAttachmentMeta()]);
+        [tokens, meta] = await Promise.all([Promise.all(ids.map(id => global.CoreAttachments.downloadToken(id, cell))), loadAttachmentMeta()]);
       } catch (err) {
         if (container._cpAttachmentsGen === gen) container.innerHTML = '<span class="cp-attachments-empty">Pièces jointes indisponibles.</span>';
         return;
       }
       if (container._cpAttachmentsGen !== gen) return;
-      const cellParams = cell ? `&tableId=${encodeURIComponent(cell.tableId)}&colId=${encodeURIComponent(cell.colId)}&rowId=${encodeURIComponent(cell.rowId)}` : '';
-      container._cpItems = ids.map(id => {
+      container._cpItems = ids.map((id, index) => {
         const name = meta.get(id) || `Pièce jointe #${id}`;
         if (meta.get(id)) global.CoreAttachments.rememberName(id, meta.get(id)); // titre de la visionneuse
-        const url = `${token.baseUrl}/attachments/${id}/download?auth=${encodeURIComponent(token.token)}${cellParams}`;
+        const url = global.CoreAttachments.downloadUrl(tokens[index], id, cell);
         return { id, name, url, state: 'ok', entry: null, kind: '', error: '' };
       });
       paintAttachments(container);

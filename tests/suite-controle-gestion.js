@@ -658,6 +658,15 @@
         expandAll();
         const line = norm(byId('cg-instwhy').textContent);
         assertTrue(line.startsWith('Installé pas reçu ·'), one.label + ' : une ligne au-dessus du tableau : ' + line);
+        // Zéro impasse (audit du 15/12/2026, M13) : le geste dit en toutes lettres a aussi son bouton, qui ouvre l'import (où l'on voit les envois reçus).
+        const open = byId('cg-instwhy').querySelector('button[data-cg-hidimp]');
+        assertTrue(!!open && norm(open.textContent) === 'Ouvrir l\'import', one.label + ' : la ligne a son bouton « Ouvrir l\'import » : ' + (open ? open.textContent : 'absent'));
+        if (one.label === 'colonne absente') {
+          const original = window.DashboardPage.openImportOn; let opened = 0;
+          window.DashboardPage.openImportOn = () => { opened++; };
+          try { open.click(); } finally { window.DashboardPage.openImportOn = original; }
+          assertEqual(opened, 1, 'un clic ouvre l\'import');
+        }
         one.causes.forEach(re => assertTrue(re.test(line), `${one.label} : la ligne dit la cause ${re} : ${line}`));
         one.fixes.forEach(re => assertTrue(re.test(line), `${one.label} : la ligne dit le geste ${re} : ${line}`));
         const shown = Array.from(byId('cg-tbl').querySelectorAll('tr.cg-main')).map(row => ({ code: row.querySelector('.cg-code') ? norm(row.querySelector('.cg-code').textContent) : '?', span: cellsOf(row)[5].querySelector('span.cg-none[title]') })).filter(item => item.span && /^(pas reçu|divergent)$/.test(norm(item.span.textContent)));
