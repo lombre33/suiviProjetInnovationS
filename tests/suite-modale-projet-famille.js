@@ -375,14 +375,24 @@
 
     it('rien n\'est écrit dans les colonnes copiées en enregistrant une prolongation ou une réattribution déjà là', async function () {
       const tables = await loadFamily();
+      const COPIED = ['prolongation_numeroDecisionInitial', 'prolongation_DateCTOInitial', 'Reattribution_montant'];
       for (const acronyme of ['NOTIFY', 'CONVENTIX', 'COURSIX']) {
+        // Sans saisie : « Enregistrer » n'écrit que l'écart avec l'ouverture (audit E1), donc rien du tout dans Projets ; l'onglet n'ajoute aucune écriture.
         open(tables, acronyme, { tab: 'suites' });
+        window.__TEST_CALLS__.length = 0;
+        await modalEl().querySelector('[data-cp-save]').onclick();
+        assertEqual(writes().length, 0, `${acronyme} : une fiche ouverte puis enregistrée telle quelle n'écrit rien`);
+        closeModal();
+        // Avec une saisie anodine : seule cette colonne part, jamais une colonne copiée, et le parent reste celui de Grist.
+        open(tables, acronyme, { tab: 'suites' });
+        setValue(modalEl().querySelector('#cp-Description_rapide_projet'), `Description revue pour ${acronyme}`); fire(modalEl().querySelector('#cp-Description_rapide_projet'), 'input');
         window.__TEST_CALLS__.length = 0;
         await modalEl().querySelector('[data-cp-save]').onclick();
         const update = writes().find(call => call.type === 'UpdateRecord');
         assertTrue(!!update, `${acronyme} : enregistré`);
-        ['prolongation_numeroDecisionInitial', 'prolongation_DateCTOInitial', 'Reattribution_montant'].forEach(col => assertFalse(col in update.fields, `${acronyme} : ${col} jamais écrite`));
-        assertEqual(update.fields[PARENT], record(tables, acronyme)[PARENT], `${acronyme} : le parent est conservé`);
+        assertEqual(update.fields.Description_rapide_projet, `Description revue pour ${acronyme}`, `${acronyme} : la saisie part`);
+        COPIED.forEach(col => assertFalse(col in update.fields, `${acronyme} : ${col} jamais écrite`));
+        assertTrue(!(PARENT in update.fields) || update.fields[PARENT] === record(tables, acronyme)[PARENT], `${acronyme} : le parent est conservé`);
         closeModal();
       }
     });
@@ -433,6 +443,7 @@
       closeModal();
       const lone = await loadFamily(rows => rows.map(r => (r.id === 11 ? Object.assign({}, r, { [PARENT]: 0 }) : r)));
       open(lone, 'NOTIFY');
+      setValue(modalEl().querySelector('#cp-Description_rapide_projet'), 'Description revue'); fire(modalEl().querySelector('#cp-Description_rapide_projet'), 'input');
       window.__TEST_CALLS__.length = 0;
       await modalEl().querySelector('[data-cp-save]').onclick();
       assertEqual(modalEl().querySelector('#cp-project-error').textContent, '', 'jamais de rouge en modification');

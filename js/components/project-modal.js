@@ -2519,12 +2519,14 @@
 
   // Quitter cette fiche pour une autre (une suite, une ligne de la famille) ne perd JAMAIS une saisie : s'il y a des modifications non enregistrées (fiche déjà créée ; une création garde son brouillon),
   // une ligne le dit et propose d'abandonner ou de rester.
-  function snapshotKey(m, refs) {
-    try { return JSON.stringify(collectFields(m, refs)); } catch (err) { return ''; }
+  // « Modifié » = ce qu'« Enregistrer » enverrait (changedFields : l'écart avec l'état d'ouverture, audit E1) : une seule définition, jamais deux qui divergent.
+  function hasUnsavedChanges(m, refs) {
+    if ((m.dataset.mode || 'create') !== 'edit') return false;
+    try { return Object.keys(changedFields(m, collectFields(m, refs))).length > 0; } catch (err) { return true; }
   }
   function guardUnsaved(m, refs, proceed) {
     const confirmBar = refs._family.querySelector('[data-cp-fam-confirm]');
-    if ((m.dataset.mode || 'create') !== 'edit' || snapshotKey(m, refs) === m._baseline) { confirmBar.classList.add('cp-hidden'); proceed(); return; }
+    if (!hasUnsavedChanges(m, refs)) { confirmBar.classList.add('cp-hidden'); proceed(); return; }
     m._famPending = proceed;
     confirmBar.classList.remove('cp-hidden');
   }
@@ -2848,10 +2850,9 @@
       m._setActiveTab(wantedTab);
       m.querySelector('#cp-project-form').scrollTop = 0;
       m._refs.Periode.oninput = () => {};
-      // L'état de départ de la fiche : tout écart avec lui est une modification non enregistrée (guardUnsaved).
-      m._baseline = snapshotKey(m, m._refs);
       // La fiche est dans son état de départ : tout écart avec lui est une saisie, gardée en brouillon au fil de l'eau (création seulement).
-      // Point de départ de la modification (audit E1) : ce que la fiche écrirait telle qu'elle est, avant tout geste ; « Enregistrer » n'envoie que l'écart avec lui.
+      // Point de départ de la modification (audit E1) : ce que la fiche écrirait telle qu'elle est, avant tout geste ; « Enregistrer » n'envoie que l'écart avec lui,
+      // et l'onglet « Réattribution / Prolongation » s'en sert pour savoir s'il y a une saisie à ne pas perdre (guardUnsaved).
       m._baseline = record ? safeCollect(m, m._refs) : null;
       if (m._draft) m._draft.begin({ mode: record ? 'edit' : 'create', draft: draftSnap ? resumed : null });
       return m;
