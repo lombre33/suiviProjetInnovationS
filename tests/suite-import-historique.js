@@ -2097,7 +2097,7 @@
       P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
       assertEqual(P().state.decisions.get(KEY.gamma), undefined);
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       await reload(false);
       const decision = P().state.decisions.get(KEY.gamma);
       assertDeepEqual({ mode: decision.mode, projectId: decision.projectId, confirmed: decision.confirmed }, { mode: 'project', projectId: 12, confirmed: true });

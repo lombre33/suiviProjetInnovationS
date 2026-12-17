@@ -1616,8 +1616,7 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...ADMIN_PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, ADMIN_PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const row = CoreUtils.findCachedPrefsRow(rows);
       if (!row) {
         // Première utilisation dans ce navigateur (ou cache perdu) : nouvelle
         // ligne, partagée avec le Kanban Projets — normalement déjà créée par
