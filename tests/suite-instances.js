@@ -2563,13 +2563,16 @@
       assertFalse(btn.disabled);
       const original = window.grist.docApi.getAccessToken;
       window.grist.docApi.getAccessToken = async () => ({ token: 'jeton-de-test', baseUrl: 'https://grist.exemple/api/docs/doc1', ttlMsecs: 60000 });
-      const opened = [], fakeWin = { location: {}, close() {} };
-      const originalOpen = window.open;
+      const opened = [], fakeWin = { location: {}, close() {} }, probes = [];
+      const originalOpen = window.open, originalFetch = window.fetch;
       window.open = (...args) => { opened.push(args); return fakeWin; };
+      window.fetch = async (url, init) => { probes.push({ url: String(url), method: init && init.method }); return new Response('', { status: 200 }); };   // la sonde du jeton en lecture seule (E6) ne sort pas du test
+      window.CoreAttachments.resetCaches();
       try {
         click('cr-download');
         await waitFor(() => fakeWin.location.href, 'adresse du PDF');
-      } finally { window.open = originalOpen; window.grist.docApi.getAccessToken = original; }
+      } finally { window.open = originalOpen; window.fetch = originalFetch; window.grist.docApi.getAccessToken = original; }
+      assertEqual(probes.length, 1); assertEqual(probes[0].method, 'HEAD', 'jeton en lecture seule sondé avant d\'ouvrir l\'onglet');
       const url = fakeWin.location.href;
       assertIncludes(url, '/attachments/91/download', 'le dernier fichier de la cellule');
       assertIncludes(url, 'auth=jeton-de-test');
