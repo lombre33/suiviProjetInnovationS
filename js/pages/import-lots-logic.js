@@ -26,15 +26,23 @@
   // « 2026-11-24T14:05:30Z » (format du script et du widget) -> secondes Unix ; « 2026-11-24 14:05:30 » (ancien format du script) lu tel quel.
   const lotTime = lot => L().lotSeconds(lot);
 
-  // Un groupe par valeur de `Lot` de la table d'arrivée : ses lignes, leur nombre, le nombre annoncé par le script (« Lignes du lot »).
+  // Ce qui distingue une ligne d'une autre dans un envoi : toutes ses colonnes, sauf celles que le widget écrit lui-même (id, ordre, retrait de la file).
+  // Deux lignes du MÊME envoi identiques sur tout le reste sont une ligne reçue deux fois (POST rejoué par le script) : aucune règle de calcul, un constat.
+  const isWidgetOwnColumn = key => key === 'id' || key === 'manualSort' || key === REMOVED_FIELD || /^gristHelper_/.test(key);
+  const signatureOf = row => JSON.stringify(Object.keys(row).filter(key => !isWidgetOwnColumn(key)).sort().map(key => [key, row[key]]));
+
+  // Un groupe par valeur de `Lot` de la table d'arrivée : ses lignes, leur nombre, le nombre annoncé par le script (« Lignes du lot »),
+  // les lignes reçues en double et celles en trop (Antoine, 17/12/2026 : « un envoi compte tout de suite s'il est complet et sans doublon »).
   function lotGroups(sourceRows) {
     const groups = new Map();
     (sourceRows || []).forEach(row => {
       const lot = text(row.Lot);
       if (!lot) return;
-      if (!groups.has(lot)) groups.set(lot, { lot, ids: [], count: 0, expected: 0, exporteLe: null });
+      if (!groups.has(lot)) groups.set(lot, { lot, ids: [], count: 0, expected: 0, exporteLe: null, signatures: new Set(), duplicates: 0 });
       const group = groups.get(lot);
       group.ids.push(Number(row.id)); group.count++;
+      const signature = signatureOf(row);
+      if (group.signatures.has(signature)) group.duplicates++; else group.signatures.add(signature);
       const announced = toNumber(row[COUNT_FIELD]);
       if (announced && announced > group.expected) group.expected = announced;
       const stamp = toNumber(row.Exporte_le);
@@ -44,6 +52,9 @@
       group.trial = isTrial(group.lot);
       group.incomplete = group.expected > group.count;
       group.missing = group.incomplete ? group.expected - group.count : 0;
+      group.excess = group.expected && group.count > group.expected ? group.count - group.expected : 0;   // plus de lignes reçues que le script n'en a annoncé
+      group.doubled = group.excess > 0 || group.duplicates > 0;
+      delete group.signatures;
       group.time = lotTime(group.lot) || group.exporteLe;
     });
     return groups;
@@ -56,8 +67,9 @@
     const actions = [], created = [], updated = [];
     const seconds = Math.floor((now ? new Date(now) : new Date()).getTime() / 1000);
     // La note d'un envoi incomplet est posée et retirée ici ; toute autre note (ex. « Chargement antérieur aux lots ») reste telle quelle.
-    const wantedNote = (row, group) => (group.incomplete ? noteOf(group) : (text(row.Note) && !/^Envoi incomplet/.test(text(row.Note)) ? text(row.Note) : ''));
-    const noteOf = group => (group.incomplete ? `Envoi incomplet : ${group.count} lignes reçues sur ${group.expected}` : '');
+    const ours = /^Envoi (incomplet|doublé)/;
+    const noteOf = group => (group.incomplete ? `Envoi incomplet : ${group.count} lignes reçues sur ${group.expected}` : group.doubled ? `Envoi doublé : ${doubledWhy(group)}` : '');
+    const wantedNote = (row, group) => (group.incomplete || group.doubled ? noteOf(group) : (text(row.Note) && !ours.test(text(row.Note)) ? text(row.Note) : ''));
     Array.from(lotGroups(sourceRows).values()).filter(group => !group.trial).sort((a, b) => String(a.lot).localeCompare(String(b.lot))).forEach(group => {
       const row = known.get(group.lot);
       if (!row) {
@@ -72,7 +84,9 @@
   }
 
   // Les lignes qui comptent pour le tableau de contrôle : celles d'un envoi refusé ou annulé, l'essai, et un envoi encore incomplet qui n'est pas
-  // validé ne comptent pas (un export à moitié reçu ferait croire à des lignes disparues).
+  // validé ne comptent pas (un export à moitié reçu ferait croire à des lignes disparues) ; un envoi DOUBLÉ (lignes reçues deux fois, ou plus de lignes
+  // que le script n'en a annoncé) non plus : il ferait lire deux fois les mêmes financements (17/12/2026). Un envoi complet et sans doublon compte
+  // tout de suite, avant toute validation (choix d'Antoine, 17/12/2026) ; « Refuser » le met de côté, « Valider » (écriture) le garde malgré tout.
   // UB Invest EST ce que contient son DERNIER envoi (10/12/2026, Antoine : « le widget ne devrait JAMAIS afficher côté UB Invest quelque chose qui n'est pas sur UB Invest ») : chaque envoi du script pousse TOUTES ses
   // lignes dans Import_Financements, qui garde les envois les uns à côté des autres. Seules les lignes du dernier envoi qui compte sont lues, telles quelles ; une ligne d'un envoi plus ancien (variante d'une ligne
   // aujourd'hui différente, ligne disparue d'UB Invest) n'est plus UB Invest : OPE-2026-0728, un seul financement de 67 500 € chez UB Invest, était lu trois fois (202 500 €) à travers trois envois.
@@ -86,7 +100,7 @@
       if (!lot) return true;
       const group = groups.get(lot), state = status.get(lot);
       if (group.trial || state === 'Refuse' || state === 'Annule') return false;
-      return !(group.incomplete && state !== 'Valide');
+      return !((group.incomplete || group.doubled) && state !== 'Valide');
     });
   }
   // Le dernier envoi qui compte : le plus récent par sa date (celle du Lot, sinon celle de l'export), puis par ses lignes les plus récentes. '' = aucun envoi (lignes d'avant les lots seulement).
@@ -108,12 +122,20 @@
     return liveRows(sourceRows, lotRows).filter(row => !current.has(row));
   }
 
+  // Pourquoi un envoi est dit doublé, en une phrase (chaque fait dit une fois) : plus de lignes que d'annoncées, et/ou des lignes reçues deux fois.
+  function doubledWhy(group) {
+    const dup = `${group.duplicates} ${group.duplicates > 1 ? 'lignes reçues' : 'ligne reçue'} deux fois`;
+    if (group.excess && group.duplicates) return `${group.count} lignes pour ${group.expected} annoncées, dont ${group.duplicates} en double`;
+    return group.excess ? `${group.count} lignes pour ${group.expected} annoncées` : dup;
+  }
+
   // Explication d'un envoi mis de côté, pour la liste des envois (« essai », « incomplet », …) ; chaîne vide quand il compte.
   function excludedReason(group, state, newest) {
     if (group.trial) return 'essai : ignoré';
     if (state === 'Refuse') return 'refusé';
     if (state === 'Annule') return 'annulé';
     if (group.incomplete && state !== 'Valide') return `incomplet : ${group.count} lignes sur ${group.expected}, relance l'envoi en entier`;
+    if (group.doubled && state !== 'Valide') return `doublé : ${doubledWhy(group)}, relance l'envoi en entier`;
     if (newest && group.lot !== newest) return 'ancien : remplacé par le dernier envoi';
     return '';
   }

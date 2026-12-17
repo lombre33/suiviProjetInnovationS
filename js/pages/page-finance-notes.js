@@ -26,7 +26,6 @@
   const esc = value => CoreUtils.escapeHtml(value);
   const L = () => global.FinanceNotesLogic;
   const help = (table, column, fallback) => (global.HelpTooltip ? HelpTooltip.markup(table, column, fallback) : '');
-  const cachedPrefsRowId = CoreUtils.getCachedPrefsRowId;
   const hhmm = date => `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
 
   function createPage(cfg) {
@@ -120,8 +119,7 @@
       try {
         if (!(await CoreGrist.tableExists(PREFS_TABLE))) return null; // table absente : rien à lire (et aucune lecture ratée notée dans le diagnostic d'accès)
         const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-        const id = cachedPrefsRowId();
-        const row = id != null ? rows.find(item => item.id === id) : null;
+        const row = CoreUtils.findCachedPrefsRow(rows);
         if (row) { prefsRowId = row.id; preferred = row.Plan_engagement_annee; }
       } catch (err) { /* préférences illisibles : l'année en cours */ }
       return preferred;

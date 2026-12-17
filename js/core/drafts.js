@@ -54,13 +54,13 @@
   // --- Navigateur --------------------------------------------------------------------------------------------------------------------------------
   function readStore() {
     try {
-      const raw = JSON.parse(global.localStorage.getItem(STORAGE_KEY) || 'null');
+      const raw = JSON.parse(global.CoreUtils.storageGet(STORAGE_KEY) || 'null'); // la clé porte l'identifiant du document : jamais le brouillon d'un autre document (audit M2)
       if (raw && typeof raw === 'object' && raw.items && typeof raw.items === 'object') return { items: raw.items, deleted: raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {}, author: text(raw.author) };
     } catch (err) { /* illisible ou bloqué : on repart d'un stockage vide */ }
     return { items: {}, deleted: {}, author: '' };
   }
   function writeStore(store) {
-    try { global.localStorage.setItem(STORAGE_KEY, JSON.stringify(store)); localOk = true; return true; }
+    try { localOk = global.CoreUtils.storageSet(STORAGE_KEY, JSON.stringify(store)); return localOk; }
     catch (err) { localOk = false; return false; }
   }
   // Ce qui est en mémoire est ce qui fait foi dans la session ; le navigateur le recopie à chaque changement (et le rend au rechargement).
@@ -243,9 +243,8 @@
     if (known && validEmail(known.email)) email = validEmail(known.email);
     if (!email && global.CoreGrist && global.CoreUtils && typeof global.CoreUtils.getCachedPrefsRowId === 'function') {
       try {
-        const id = global.CoreUtils.getCachedPrefsRowId();
-        const prefs = id ? await global.CoreGrist.getTable('Preferences_Widget', { shared: true }) : [];
-        const row = (prefs || []).find(entry => Number(entry.id) === Number(id));
+        const prefs = global.CoreUtils.getCachedPrefsRowId() ? await global.CoreGrist.getTable('Preferences_Widget', { shared: true }) : [];
+        const row = global.CoreUtils.findCachedPrefsRow(prefs);
         email = validEmail(row && (row.Email_utilisateur || row.Todo_email));
       } catch (err) { /* table illisible ou absente : pas d'adresse */ }
     }
@@ -317,8 +316,14 @@
     timers.forEach(timer => clearTimeout(timer)); timers.clear();
     items.clear(); deleted = {}; remote = { state: 'idle', reason: '' }; queue = Promise.resolve(); inflight = 0; localOk = true; email = ''; loaded = false;
     config.enabled = true;
-    try { global.localStorage.removeItem(STORAGE_KEY); } catch (err) { /* ignore */ }
+    try { global.CoreUtils.storageRemove(STORAGE_KEY); } catch (err) { /* ignore */ }
   }
 
-  global.CoreDrafts = { TABLE, SPEC, config, newKey, save, flush, status, get, remove, restore, list, count, currentEmail, retryRemote, onChange, _reset, _remote: () => Object.assign({}, remote) };
+  // Pour les tests : la page est rechargée (la mémoire de la session est perdue, le navigateur garde les brouillons de ce document).
+  function _reload() {
+    timers.forEach(timer => clearTimeout(timer)); timers.clear();
+    items.clear(); deleted = {}; remote = { state: 'idle', reason: '' }; queue = Promise.resolve(); inflight = 0; localOk = true; email = ''; loaded = false;
+  }
+
+  global.CoreDrafts = { TABLE, SPEC, config, newKey, save, flush, status, get, remove, restore, list, count, currentEmail, retryRemote, onChange, _reset, _reload, _remote: () => Object.assign({}, remote) };
 })(window);

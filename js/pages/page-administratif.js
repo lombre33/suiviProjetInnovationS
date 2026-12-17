@@ -338,19 +338,10 @@
     if (!(LAST_ACTION_FIELD in stamp)) return;
     try { await optimisticWrite('Projets', project, stamp); } finally { syncLastActionInput(project); }
   }
-  // Seuls http(s) sont ouvrables : une valeur saisie directement dans Grist
-  // (ex. "javascript:...") ne doit jamais devenir un href cliquable.
-  function normalizeLink(raw) {
-    const value = text(raw).trim();
-    if (!value) return { value: '' };
-    // "monserveur:8080/doc" est un hôte:port, pas un schéma.
-    const withScheme = /^[a-z][a-z0-9+.-]*:(?!\d+(?:[/?#]|$))/i.test(value) ? value : `https://${value}`;
-    let url;
-    try { url = new URL(withScheme); } catch (err) { return { error: 'Lien invalide' }; }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return { error: 'Seuls les liens http(s) sont acceptés' };
-    return { value: url.href };
-  }
-  const safeLink = raw => normalizeLink(raw).value || '';
+  // Seuls http(s) sont ouvrables : une valeur saisie directement dans Grist (ex. "javascript:...") ne doit jamais devenir un href cliquable.
+  // La règle est celle de toutes les pages (CoreUtils.normalizeLink / safeLink, js/core/utils.js).
+  const normalizeLink = raw => CoreUtils.normalizeLink(raw);
+  const safeLink = raw => CoreUtils.safeLink(raw);
   function partnerStatusIndex(project, fieldName) {
     const idx = PARTNER_STATUSES.indexOf(text(project[fieldName]));
     return idx === -1 ? 0 : idx;
