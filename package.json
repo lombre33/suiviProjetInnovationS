@@ -4,6 +4,7 @@
   "description": "Dépendances de développement pour exécuter tests/index.html en headless en CI. Le widget lui-même reste zéro-dépendance.",
   "scripts": {
     "test": "node tests/run-headless.js",
+    "filet": "node tests/run-filet-test.js",
     "parcours": "node tests/run-parcours.js",
     "parcours:portable": "node tests/run-parcours.js --width=1000 --profile=realiste",
     "parcours:sombre": "node tests/run-parcours.js --theme=sombre --profile=realiste,hostile",

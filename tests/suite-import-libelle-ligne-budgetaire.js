@@ -143,10 +143,9 @@
   });
 
   describe('Import UB Invest : la page écrit le libellé et la ligne budgétaire (colonnes créées en texte, erreur dite, annulable)', function () {
-    // Les autres suites éteignent la copie du libellé (voir tests/loader.js) : celle-ci l'allume, et le dernier test de la série la rééteint.
+    // La copie du libellé est celle de la production (aucun interrupteur de test) ; cette série remplace seulement la lecture du schéma, et le dernier test la rend aux suites suivantes.
     let realKnown = null; // la vraie lecture du schéma, rendue aux suites suivantes par le dernier test
     async function setup(opts = {}) {
-      window.__SUIVI_NO_OPE_INFO__ = false;
       if (!realKnown) realKnown = window.CoreGrist.knownColumns;
       window.__mockSetTable('Import_Financements', columnar(withIds(opts.journal || [exportLine()])));
       window.__mockSetTable('Projets', columnar([projet()])); window.__mockSetTable('Lignes_OPE', columnar([ligne(opts.ligne || {})]));
@@ -260,10 +259,9 @@
       assertIncludes(cell.getAttribute('title'), 'Sera écrit dans Lignes_OPE');
     });
 
-    it('(nettoyage) la copie du libellé est rééteinte et la lecture du schéma rendue aux suites suivantes (tests/loader.js)', function () {
-      window.__SUIVI_NO_OPE_INFO__ = true;
+    it('(nettoyage) la lecture du schéma est rendue aux suites suivantes', function () {
       if (realKnown) window.CoreGrist.knownColumns = realKnown;
-      assertTrue(window.__SUIVI_NO_OPE_INFO__);
+      assertTrue(!realKnown || window.CoreGrist.knownColumns === realKnown);
     });
   });
 })();
