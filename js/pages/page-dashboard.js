@@ -1315,7 +1315,6 @@
 
   // --- Préférences (Preferences_Widget) -----------------------------------------------------------------
   let prefsRowId = null;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   function applyStoredPreferences(row) {
     const years = decodeList(row.Dash_annees).map(Number).filter(year => L.YEARS.includes(year) || year === L.NO_YEAR);
     state.years = years.length ? years : null;
@@ -1339,15 +1338,9 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
-      if (!row) {
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE);
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       if (PREFS_COLUMNS.some(column => text(row[column.id]))) applyStoredPreferences(row);
     } catch (err) { console.warn('Chargement des préférences Dashboard a échoué :', err.message); }

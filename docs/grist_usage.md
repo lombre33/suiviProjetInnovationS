@@ -1758,13 +1758,11 @@ Le widget revient sur la dernière page ouverte (Dashboard, Projets, Administrat
 Instances, Annuaire) après un rechargement (Ctrl+Maj+R), une fermeture/réouverture ou un changement de page dans Grist. Avant, il
 repartait toujours sur le Kanban. Code : `js/app.js` (section « Dernière page ouverte »).
 
-- **Où** : colonne `Preferences_Widget.Page_courante` (Text, auto-créée avec `CoreGrist.ensureColumns`, aucune écriture
-  tant que la colonne existe déjà), sur la ligne de préférences de l'utilisateur (même id de ligne en cache que les autres
-  pages). Valeur : l'id de la page, par ex. `view-todo`. Une écriture à chaque changement de page, aucune au démarrage.
-- **Copie locale** : `localStorage` clé `suiviProjetInnovationS:lastView` = `{"view":"view-todo","pending":false}`, écrite
-  tout de suite. `pending: true` = Grist n'a pas (encore) confirmé l'écriture (rechargement lancé juste après le clic,
-  droits insuffisants…) : la copie, plus récente, fait alors foi. Sinon Grist a le dernier mot. La copie sert aussi à
-  afficher la page retenue **avant** la fin de la lecture des tables (pas d'éclair du Kanban).
+- **Où (changé le 17/12/2026, audit M1)** : dans le navigateur seulement, `localStorage` clé `suiviProjetInnovationS:lastView` = `{"view":"view-todo"}`, écrite
+  tout de suite à chaque changement de page. **Plus rien n'est écrit dans Grist** : avant, une écriture `Preferences_Widget.Page_courante` à chaque clic
+  remplissait l'historique du document au nom de la personne (colonne auto-créée, `saveViewToGrist`). Conséquence assumée : la page retenue l'est par navigateur,
+  plus par utilisateur d'un appareil à l'autre. Une valeur `Page_courante` déjà dans Grist (versions d'avant) sert seulement de repli quand le navigateur n'a
+  rien retenu ; la colonne n'est plus créée ni mise à jour. La copie sert aussi à afficher la page retenue **avant** la fin de la lecture des tables (pas d'éclair du Kanban).
 - **Quelles pages** : toutes celles qui ont un bouton `.nav-btn[data-view]` dans la barre — une page ajoutée à la barre est
   donc retenue sans rien toucher. Les écrans passagers (fiche projet, Rédaction) ne le sont pas : après un rechargement
   depuis la Rédaction, on retrouve Administratif. Une valeur inconnue (page supprimée, texte illisible) est ignorée : Kanban.
@@ -2387,3 +2385,24 @@ Antoine : « des projets n'apparaissent pas dans le Kanban quand aucun filtre n'
   que le widget ne peut ni voir ni compter (à comparer avec le nombre de lignes de la table dans Grist).
 - Les lignes homonymes (même nom, même type), les projets fils et les types inconnus ne retirent aucune carte (testé).
 
+## Ouvrir le widget n'écrit rien d'inutile et relit peu (17/12/2026, audit M1 et M3)
+
+Mesure de l'audit sur le jeu de test : 17 écritures au démarrage (31 `UpdateRecord Projets {Jalon_installation_fonds}`, deux créations puis une suppression de ligne de
+préférences), une écriture `Page_courante` par clic, 54 lectures de tables (`Preferences_Widget` ×18, `_grist_Tables` ×7, `_grist_Tables_column` ×7). Chaque écriture
+entre dans l'historique du document au nom de la personne qui OUVRE.
+
+- **Page courante** : dans le navigateur seulement (voir « Dernière page ouverte »).
+- **Reprise de l'ancien statut d'Installation** (`Statut_installation_fonds` → `Jalon_installation_fonds`) : plus faite à l'ouverture. La page, et la To Do, lisent
+  l'ancienne colonne telle quelle (`InstallationLogic.rawJalonIndex`) : rien n'est perdu ; la nouvelle colonne est écrite quand la personne déplace le projet.
+- **Ligne de préférences** : UN seul créateur, `CoreUtils.ensurePrefsRow(rows)` (js/core/utils.js). Une création en cours est attendue, jamais doublée (deux pages qui
+  démarrent ensemble) ; une ligne créée pendant la session est reconnue même si la table a été lue avant. Une page n'écrit plus jamais `['AddRecord', PREFS_TABLE…]` :
+  balayage dans `tests/suite-ouverture-sans-ecriture.js` (seule exception : la sonde d'identité de To Do, ligne créée puis supprimée aussitôt).
+- **Lectures du démarrage** : pendant la fenêtre de démarrage (`openSharedWindow` → `closeSharedWindow`), `Preferences_Widget`, `_grist_Tables` et `_grist_Tables_column`
+  ne sont demandées qu'une fois à Grist, **quel que soit l'appel** (`CoreGrist.getTable` partagé ou `docApi.fetchTable` direct : `installWindowReadCache`, js/core/grist-api.js).
+  Toute écriture vide cette mémoire avant et après sa réponse ; un échec n'est jamais gardé ; fenêtre fermée, rien n'est gardé. Les tables de données ne sont jamais mises
+  en mémoire (les pages les relisent pour voir les écritures des autres).
+- **Pas fait** : le chargement différé des pages lourdes (Import 431 Ko, Instances 300 Ko) et les relectures faites À L'OUVERTURE d'une page (Import 16 tables, Instances 12) :
+  ce sont des lectures de données, pas de préférences ; à traiter page par page.
+- **Garde-fous** : `tests/suite-ouverture-sans-ecriture.js` (premier lancement : aucune donnée de projet écrite, une ligne de préférences gardée ; seconde ouverture : zéro écriture ;
+  dix demandes simultanées = une création ; balayage du code ; lectures du démarrage ; écriture vide la mémoire), `tests/suite-navigation.js` (parcours de toutes les pages
+  de la barre : aucune écriture), `__TEST_READS__` du faux Grist (une entrée par lecture arrivée au document).

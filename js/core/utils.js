@@ -73,6 +73,34 @@
     catch (err) { /* navigation privée / stockage bloqué : tant pis, pas de persistance entre sessions */ }
   }
 
+  // LA création de la ligne de préférences de la personne (Preferences_Widget) : un seul endroit pour toutes les pages (audit M1, 17/12/2026 : chaque page
+  // avait sa copie du « cherche la ligne retenue, sinon AddRecord », donc deux créations possibles à la suite, et deux onglets ouverts en même temps en créaient
+  // chacun une). `rows` = la table déjà lue par la page. Rend { id, row, created } : `row` = la ligne trouvée (null si elle vient d'être créée : aucun champ à lire).
+  // Une création en cours est attendue, jamais doublée ; une ligne créée pendant cette session est reconnue même si `rows` a été lu avant.
+  let prefsRowCreation = null;
+  const prefsRowsCreated = new Set();
+  function resetPrefsRowSession() { prefsRowCreation = null; prefsRowsCreated.clear(); } // pour les tests : un nouveau document, rien de connu
+  async function ensurePrefsRow(rows, table) {
+    const tableId = table || 'Preferences_Widget';
+    const cachedId = getCachedPrefsRowId();
+    const found = cachedId != null && Array.isArray(rows) ? rows.find(r => r.id === cachedId) : null;
+    if (found) return { id: found.id, row: found, created: false };
+    if (cachedId != null && prefsRowsCreated.has(cachedId)) return { id: cachedId, row: null, created: false };
+    if (!prefsRowCreation) {
+      prefsRowCreation = (async () => {
+        const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', tableId, null, {}]]);
+        global.CoreGrist.invalidateTable(tableId); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
+        const id = extractAddedRecordId(result);
+        if (id != null) { prefsRowsCreated.add(id); setCachedPrefsRowId(id); }
+        return id;
+      })().finally(() => { prefsRowCreation = null; });
+      const id = await prefsRowCreation;
+      return { id, row: null, created: true };
+    }
+    const id = await prefsRowCreation;
+    return { id, row: null, created: false };
+  }
+
   function gristDateToInput(value) {
     if (!value) return '';
     const date = new Date(Number(value) * 1000);
@@ -253,5 +281,5 @@
     return `<div class="absent-table"><p class="absent-table-text"><strong>Table ${escapeHtml(name)} absente.</strong> Cet onglet n'a plus de données.</p>` +
       `<button type="button" class="absent-table-btn" ${action.attr}>${escapeHtml(action.label)}</button></div>`;
   }
-  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
+  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav };
 })(window);

@@ -303,6 +303,7 @@ async function main() {
   await loadScript('suite-duplicates.js');
   await loadScript('suite-duplicates-ui.js');
   await loadScript('suite-navigation.js');
+  await loadScript('suite-ouverture-sans-ecriture.js');
   await loadScript('suite-new-tab.js');
   await loadScript('suite-new-tab-balayage.js');
   await loadScript('suite-parcours-mesure-nouvel-onglet.js');
