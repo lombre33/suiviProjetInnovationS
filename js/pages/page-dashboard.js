@@ -1173,7 +1173,7 @@
       scheduleStatusRefresh();
     } catch (err) {
       row.Statut_operationnel_projet = before;
-      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du statut', { what: `changement du statut du projet ${row.Acronyme || row.Projet || id}`, columns: ['Statut_operationnel_projet'] });
+      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du statut', { what: `changement du statut du projet ${CoreUtils.projectName(row, id)}`, columns: ['Statut_operationnel_projet'] });
       datasetCache = null; render();
     }
   }

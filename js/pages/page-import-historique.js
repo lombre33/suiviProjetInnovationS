@@ -3495,9 +3495,9 @@
     if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
     if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
     const AC = global.ImportCorrespondances, before = L.linksOf(projet), has = before.some(item => L.normalize(item) === wanted);
-    if (add && has) return { ok: false, message: `« ${name} » est déjà relié à « ${projet.Acronyme || projet.Projet} ».` };
+    if (add && has) return { ok: false, message: `« ${name} » est déjà relié à « ${CoreUtils.projectName(projet)} ».` };
     if (!add && !has) return { ok: false, message: `« ${name} » n'est plus relié à ce projet.` };
-    const after = add ? before.concat([name]) : before.filter(item => L.normalize(item) !== wanted), label = String(projet.Acronyme || projet.Projet || `#${id}`);
+    const after = add ? before.concat([name]) : before.filter(item => L.normalize(item) !== wanted), label = CoreUtils.projectName(projet, `#${id}`);
     state.writing = true;
     let result = null, failure = '';
     try {
@@ -3530,7 +3530,7 @@
     const id = Number(projectId), name = String(exportName == null ? '' : exportName).trim(), wanted = L.normalize(name), projet = (state.tables.Projets || []).find(row => Number(row.id) === id);
     if (!projet) return { ok: false, message: 'Projet introuvable : relance la comparaison.' };
     if (!wanted) return { ok: false, message: 'Aucun nom de dossier à relier.' };
-    const AC = global.ImportCorrespondances, label = String(projet.Acronyme || projet.Projet || `#${id}`), fields = {}, before = {};
+    const AC = global.ImportCorrespondances, label = CoreUtils.projectName(projet, `#${id}`), fields = {}, before = {};
     const links = L.linksOf(projet);
     if (!links.some(item => L.normalize(item) === wanted)) { fields[L.LINK_COLUMN] = AC.join(links.concat([name])); before[L.LINK_COLUMN] = links.length ? AC.join(links) : ''; }
     if (mode === 'keep') {

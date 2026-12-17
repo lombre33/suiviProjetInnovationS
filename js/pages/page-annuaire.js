@@ -122,7 +122,7 @@
       }));
     });
     // Un projet peut avoir plusieurs lignes de même nom (prolongation, réattribution : js/core/project-type.js) : « INNOVX · Prolongation » les distingue dans la liste des projets d'une personne.
-    const projectLabel = project => { const name = text(project.Acronyme) || text(project.Projet) || `Projet ${project.id}`; return window.CoreProjectType ? window.CoreProjectType.withType(name, project) : name; };
+    const projectLabel = project => { const name = CoreUtils.projectName(project, `Projet ${project.id}`); return window.CoreProjectType ? window.CoreProjectType.withType(name, project) : name; };
 
     const people = annuaire.map(row => {
       const prenom = text(row.Prenom), nom = text(row.NOM);
