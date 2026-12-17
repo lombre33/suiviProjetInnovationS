@@ -25,7 +25,7 @@
   // Toutes les tailles de police déclarées : « font-size: 12px » et le raccourci « font: 700 12px/1.4 … ».
   function fontSizes(css) {
     const found = [];
-    (css.match(/font-size\s*:\s*[^;}]+/g) || []).forEach(decl => found.push(decl.replace(/\s*:\s*/, ': ').replace(/\s+/g, ' ').trim()));
+    (css.match(/font-size\s*:\s*[^;}]+/g) || []).forEach(decl => found.push(decl.replace(/\s*!important\s*$/, '').replace(/\s*:\s*/, ': ').replace(/\s+/g, ' ').trim()));   // « !important » ne change pas la taille
     (css.match(/(?<![-\w])font\s*:\s*[^;}]*?\d+(?:\.\d+)?px[^;}]*/g) || []).forEach(decl => { const m = decl.match(/(\d+(?:\.\d+)?)px/); if (m) found.push('font-size: ' + m[1] + 'px'); });
     return found;
   }
@@ -42,7 +42,7 @@
     });
 
     it('garde-fou de l\'échelle : une taille hors échelle est repérée, une taille de l\'échelle non', function () {
-      assertDeepEqual(fontSizes('a{font-size:10.5px} b{font:700 12.5px/1.4 Manrope} c{font-size:13px} d{font:12px/1.45 monospace} e{font-size:.7rem}').filter(offScale).sort(), ['font-size: .7rem', 'font-size: 10.5px', 'font-size: 12.5px']);
+      assertDeepEqual(fontSizes('a{font-size:10.5px} b{font:700 12.5px/1.4 Manrope} c{font-size:13px} d{font:12px/1.45 monospace} e{font-size:.7rem} f{font-size:13px!important} g{font-size:14px !important}').filter(offScale).sort(), ['font-size: .7rem', 'font-size: 10.5px', 'font-size: 12.5px', 'font-size: 14px']);
     });
 
     // Un texte bleu a UNE encre (--accent-hover-ink), un texte vert UNE encre (--success-text) : deux jetons de la même teinte donnent deux couleurs de texte sur un même
