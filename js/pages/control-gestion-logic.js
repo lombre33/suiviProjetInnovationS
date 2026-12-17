@@ -171,7 +171,7 @@
       L.OPE_YEARS.forEach(year => { yearsO[year] = num(line[`Attribue_${year}`]); });
       return {
         id: `sans-ope|${line.id}`, exportId: line.id, bare: true, name, programme, financeur, holder, keys: [], codes: [], lineIds: [], libelle: '', multi: false, projects: [], shares: new Map(), noLine: false, elsewhere: null,
-        attP: null, attO: amount, attG: null, ubFrom: 'envoi', inEnvoi: true, stale: false, absent: false, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0), ae: 0, cp: 0, dispoAE: 0, dispoCP: 0, hasConso: false, hasDispo: false,
+        attP: null, attO: amount, attG: null, attW: null, ubFrom: 'envoi', inEnvoi: true, stale: false, staleFields: [], absent: false, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0), ae: 0, cp: 0, dispoAE: 0, dispoCP: 0, hasConso: false, hasDispo: false,
         instState: 'noline', instRead: null, instWhy: null, instValues: null, inst: null, consoUnread: false, detail: { any: false, ae: 0, cp: 0 },
         bailleur: financeur || 'InnovationS', bailleurFrom: 'export', financeurs: [], exportAtt: amount, cases: [], aside: [], mother: null, motherUnitId: '',
         inScope: finScope.counted({ bailleur: financeur }), search: [name, financeur, programme].join(' ')
@@ -181,7 +181,7 @@
 
   // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), noOpe (DashboardLogic.noOpeLines : les financements sans N° OPE, R3), bailleur: { innovations, idex } }
   function compute(input) {
-    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, noOpe = [], bailleur = {} } = input || {};
+    const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, consommes = null, noOpe = [], bailleur = {} } = input || {};
     const blank = { available: false, units: [], counts: {}, totals: null, bar: null, outOfScope: { count: 0, amount: 0 }, hasDetail: false, scope: { innovations: true, idex: false } };
     if (!dataset || !dataset.hasOpeAmounts || !L) return blank;
     const finScope = L.financeurScope(bailleur), { includeIdx, includeInn } = finScope; // la même lecture du filtre Financeur que la liste du Dashboard
@@ -259,13 +259,44 @@
       unit.ecart = unit.attP !== null && unit.attO !== null ? unit.attO - unit.attP : null;
       unit.yearsO = {};
       L.OPE_YEARS.forEach(year => { unit.yearsO[year] = fromEnvoi ? sum(exportKeys.map(key => sum(exportItems(key).map(item => (item.years && item.years[year]) || 0)))) : sum(lines.map(line => line.attYears[year] || 0)); });
-      unit.stale = unit.inEnvoi && !near(unit.attG, unit.attO);
       // `absent` : la ligne OPE de Grist porte un montant mais l'OPE n'est PAS dans le dernier envoi (R2 : plus comptée côté UB Invest). Pas une anomalie de plus : le déclaré lit 0, et « pas reçu » en dit la cause (« pas dans le dernier envoi »).
       unit.absent = fromEnvoi && !unit.inEnvoi && unit.attG > TOLERANCE;
       unit.hasYears = lines.some(line => L.OPE_YEARS.some(year => line.attYears[year] > 0));
-      unit.ae = sum(lines.map(line => line.AE)); unit.cp = sum(lines.map(line => line.CP));
-      unit.dispoAE = sum(lines.map(line => line.dispoAE)); unit.dispoCP = sum(lines.map(line => line.dispoCP));
-      unit.hasConso = lines.some(line => line.hasConso); unit.hasDispo = lines.some(line => line.hasDispo);
+      // Engagé, payé et disponible (audit C1 « bis », recette du fil expert 17/12 : « le même défaut, et dans la chaîne d'Antoine ils viennent d'UB Invest ») : ce que le DERNIER envoi dit de l'OPE (`consommes`, la lecture
+      // même de l'import, `DashboardLogic.consommeSplit`), la copie de Grist (`*G`) n'étant que le côté Grist. Un champ que l'envoi ne donne pas garde la valeur de Grist (rien n'est inventé) ; une OPE absente du dernier
+      // envoi n'a plus rien de tout cela chez UB Invest (R2), comme son déclaré. Sans envoi lu, la ligne OPE reste la seule source.
+      const readConso = id => {
+        if (!(consommes instanceof Map) || !unit.inEnvoi) return null;
+        const got = exportKeys.map(key => { const item = consommes.get(key); return item ? item[id] : null; });
+        return got.length && got.every(value => value !== null && value !== undefined) ? sum(got) : null;
+      };
+      const conso = { ae: readConso('AE'), cp: readConso('CP'), dispoAE: readConso('dispoAE'), dispoCP: readConso('dispoCP') };
+      unit.aeG = sum(lines.map(line => line.AE)); unit.cpG = sum(lines.map(line => line.CP));
+      unit.dispoAEG = sum(lines.map(line => line.dispoAE)); unit.dispoCPG = sum(lines.map(line => line.dispoCP));
+      const noConso = unit.absent && consommes instanceof Map;
+      unit.ae = noConso ? 0 : (conso.ae !== null ? conso.ae : unit.aeG); unit.cp = noConso ? 0 : (conso.cp !== null ? conso.cp : unit.cpG);
+      unit.dispoAE = noConso ? 0 : (conso.dispoAE !== null ? conso.dispoAE : unit.dispoAEG); unit.dispoCP = noConso ? 0 : (conso.dispoCP !== null ? conso.dispoCP : unit.dispoCPG);
+      const fromEnvoiConso = Object.keys(conso).some(id => conso[id] !== null);
+      unit.hasConso = noConso ? false : (fromEnvoiConso ? unit.ae > 0 || unit.cp > 0 || unit.dispoAE > 0 || unit.dispoCP > 0 : lines.some(line => line.hasConso));
+      unit.hasDispo = noConso ? false : (conso.dispoAE !== null || lines.some(line => line.hasDispo));
+      // « Ligne OPE pas à jour » : l'OPE est dans le dernier envoi ET la ligne OPE de Grist ne dit pas la même chose (attribué, engagé, payé ou disponible que l'envoi donne). `staleFields` dit lesquels, dans l'ordre
+      // de la chaîne ; le bouton écrit la ligne OPE avec la lecture de l'envoi (celle de l'import), annulable.
+      // Clé par clé (deux lignes OPE d'un même rang ne se compensent jamais) et sur la base de ce que le bouton ÉCRIT : la somme de toutes les lignes de l'OPE dans l'envoi, négatifs compris (`consommes.att`), jamais le
+      // montant lu selon le réglage des négatifs (audit, contre-essai du 17/12 : une ligne OPE à 39 650 = 45 750 − 6 100 ne devient « pas à jour » pour toujours quand les négatifs sont masqués).
+      // `attW` : ce que le bouton écrit sur l'attribué.
+      const rawAtt = key => { const item = consommes instanceof Map ? consommes.get(key) : null; return item && item.att !== null && item.att !== undefined ? item.att : sum(exportItems(key).map(entry => entry.att)); };
+      unit.attW = !hasLine ? null : (fromEnvoi ? sum(exportKeys.map(key => (financeurs.has(key) ? rawAtt(key) : 0))) : unit.attG);
+      const stale = new Set();
+      if (fromEnvoi) {
+        exportKeys.forEach(key => {
+          const info = infoByKey.get(key), item = consommes instanceof Map ? consommes.get(key) : null;
+          if (!info || !financeurs.has(key)) return;
+          if (!near(info.attAE, rawAtt(key))) stale.add('att');
+          if (item) [['ae', 'AE', info.AE], ['cp', 'CP', info.CP], ['dispoAE', 'dispoAE', info.dispoAE], ['dispoCP', 'dispoCP', info.dispoCP]].forEach(([id, field, was]) => { if (item[field] !== null && item[field] !== undefined && !near(item[field], was)) stale.add(id); });
+        });
+      }
+      unit.staleFields = ['att', 'ae', 'cp', 'dispoAE', 'dispoCP'].filter(id => stale.has(id));
+      unit.stale = unit.staleFields.length > 0;
       // Installé sur l'OPE = le « Montant total » d'UB Invest, LU dans le dernier envoi valide (R5) : jamais recalculé. `instRead` : ce que l'envoi dit (somme des « Montants totaux » des OPE de l'unité, seulement quand
       // chacune est lue) ; `instState` : 'read' | 'unread' (« non lu » : colonne absente ou vide, OPE absente du dernier envoi) | 'divergent' | 'noline'. `inst` : ce qui se compare au déclaré : un attribué > 0 (pas de faux
       // écart sur une ligne jamais importée) ; sinon null.

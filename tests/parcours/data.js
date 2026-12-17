@@ -142,6 +142,13 @@ function build(base, profile, options) {
   rows.push(exp(rows.length + 1, 'Programmation 2026', 'OPE-2026-P26', 'InnovationS', { Montant_attribue: 30000 }));
   rows.push(exp(rows.length + 1, 'Programmation 2027', 'OPE-2027-P27', 'InnovationS', { Montant_attribue: 30000 }));
   stressRows.forEach(item => rows.push(exp(rows.length + 1, item.projet, item.ope, item.fin || 'InnovationS', Object.assign({ Montant_attribue: item.att }, item.extra))));
+  // Un envoi RÉEL donne, sur chaque ligne d'une OPE, le consommé et le disponible de l'OPE (le même sur toutes ses lignes) : ceux que l'import écrit ensuite sur la ligne OPE. Le jeu les aligne sur la ligne OPE
+  // de même N° OPE (audit C1 « bis » : le Contrôle lit le consommé dans le dernier envoi ; un jeu où l'envoi dit 32 400 partout inventerait des écarts que le vrai document n'a pas).
+  const ligneByOpe = new Map(lignes.map(item => [item.N_OPE, item]));
+  rows.forEach(row => {
+    const ligne = ligneByOpe.get(row.N_OPE);
+    if (ligne) Object.assign(row, { Consomme_AE: ligne.Consomme_AE, Consomme_CP: ligne.totalCPConsomme, Disponible_AE: ligne.Disponible_AE, Disponible_CP: ligne.Disponible_CP });
+  });
   F.Import_Financements = columnar(rows);
   F.Import_Lots = columnar([{ id: 1, Lot: '2026-11-30T09:00:00Z', Type: 'Macro', Source: 'Script', Statut: 'Valide', Lignes: rows.length }]);
   F.Import_Brouillon = { id: [] };
