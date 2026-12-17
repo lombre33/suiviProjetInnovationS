@@ -155,6 +155,7 @@ async function main() {
   await loadScript('suite-project-modal-complements.js');
   await loadScript('suite-project-modal-email-porteur.js');
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
+  await loadScript('suite-project-modal-ecrit-le-modifie.js');
   await loadScript('suite-modale-contraste-champs.js');
   await loadScript('suite-theme-sombre.js');
   await loadScript('suite-modale-projet-suivant.js');

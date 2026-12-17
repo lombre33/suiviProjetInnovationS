@@ -131,11 +131,10 @@
     it('MODAL_FIELDS = les colonnes que la modale projet enregistre (collectFields), ni plus ni moins', async function () {
       const tables = await window.CoreGrist.loadAllTables();
       Object.entries(tables).forEach(([name, data]) => window.CoreState.setTable(name, data));
-      window.ProjectModal.open(window.CoreState.getTable('Projets').find(project => project.id === 11));
-      await document.getElementById('cp-project-modal').querySelector('[data-cp-save]').onclick();
-      const update = window.__TEST_CALLS__.find(call => call.type === 'UpdateRecord' && call.table === 'Projets');
-      assertTrue(!!update, 'la modale a enregistré le projet');
-      const written = Object.keys(update.fields);
+      // Un projet AVEC convention (les montants des partenaires ne s'écrivent qu'avec elle, audit E1) ; en modification seule une colonne changée part : on lit donc ce que la fiche sait écrire.
+      window.ProjectModal.open(window.CoreState.getTable('Projets').find(project => project.Convention_de_reversement));
+      const written = Object.keys(window.ProjectModal.currentFields());
+      assertTrue(written.includes('Convention_montant_partenaire_1'), 'la fiche écrit les montants de convention (convention cochée)');
       // Les colonnes des OPE 2 à 4 ne sont écrites que par un projet qui en porte (ou en a porté) : cf. tests/suite-project-modal-ope-multiples.js. Le reversement par OPE s'écrit dans Lignes_OPE, jamais dans Projets (suite-project-modal-reversement.js).
       const alwaysWritten = RV().MODAL_FIELDS.filter(field => !RV().OPE_EXTRA_COLUMNS.includes(field));
       const added = written.filter(field => !RV().MODAL_FIELDS.includes(field));
