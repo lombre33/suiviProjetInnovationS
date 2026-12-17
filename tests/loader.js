@@ -61,6 +61,7 @@ async function main() {
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
   await loadScript('../js/core/copy-value.js');
+  await loadScript('../js/core/cut-tip.js');
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
   await loadScript('../js/core/xlsx-reader.js');
@@ -226,6 +227,7 @@ async function main() {
   await loadScript('suite-clic-exterieur.js');
   await loadScript('suite-copier-valeurs.js');
   await loadScript('suite-code-couleur-hors-finance.js');
+  await loadScript('suite-budget-ecran.js');
   await loadScript('suite-controle-aucune-fenetre.js');
   await loadScript('suite-retirer-ope-dossier-sans-numero.js');
   await loadScript('suite-import-installe-ub-invest.js');

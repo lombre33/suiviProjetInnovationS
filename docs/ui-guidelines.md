@@ -36,9 +36,10 @@ Corollaires :
 | Mesure | Plafond | Pourquoi |
 |---|---|---|
 | Tailles de police | **5** (voir §3) | Instances en a 5 ; les écrans à 9 ou 10 tailles ont une hiérarchie illisible. |
-| Couleurs de texte | **4** : texte, secondaire (gris), accent (bleu), + 1 couleur d'état dans la ligne | |
+| Couleurs de texte | **4 par ligne** : texte, secondaire (gris), accent (bleu), + 1 couleur d'état ; **5 par écran** (le vert « validé » et l'orange « souci » peuvent y coexister ; le blanc d'un bouton plein ne compte pas) | Mesuré par le parcours (`couleur-ecran`, `couleur-ligne`). Un seul gris de texte (`--text-muted`), un seul bleu de texte (`--accent-ink`). |
 | Pastilles par ligne de tableau | **2** (état + compteur) | Les lignes à 3 pastilles et un triangle ne se lisent pas. |
 | Libellé d'une pastille ou d'un bouton | **3 mots** | Une pastille n'est pas une phrase. |
+| Texte coupé | **jamais net** | Un texte coupé finit par « … » (dans un bloc, pas une boîte flex) et dit son texte entier en infobulle (`js/core/cut-tip.js`, posé tout seul) ; la barre de filtres d'une page tient sur UNE ligne à 1100 px. Règles `coupe` et `barre` du parcours. |
 | Constat dans un tableau | **10 mots** | Au-delà : le texte long va dans une bulle « ? » ou un volet replié. |
 | Paragraphe visible sans clic | **2 lignes** | « Lecture : … » de 3 lignes en bas de page = bulle « ? ». |
 | Colonnes d'un tableau | **7** | |
@@ -56,7 +57,7 @@ Cinq rôles, pas une taille de plus :
 | Secondaire | 12 px / 600, couleur `--text-muted` | Libellé sous un chiffre, précisions, dates. |
 | Étiquette | 11 px / 800, majuscules, `letter-spacing:.06em` | **En-têtes de colonnes uniquement.** |
 
-À proscrire : 10, 10,5, 11,5, 13,5, 14, 14,5 px. Un texte qui doit rester lisible n'est jamais en dessous de 11 px. Les nombres sont alignés à droite avec `font-variant-numeric: tabular-nums`.
+À proscrire : 9, 10, 10,5, 11,5, 12,5, 13,5, 14, 14,5, 15, 17, 18 px (17/12/2026 : plus aucune dans les feuilles de style, gardé par `tests/suite-budget-ecran.js` ; un écran garde 5 tailles au plus, règle `police` du parcours). Un texte qui doit rester lisible n'est jamais en dessous de 11 px. Les nombres sont alignés à droite avec `font-variant-numeric: tabular-nums`.
 
 ## 4. Espacement et formes
 

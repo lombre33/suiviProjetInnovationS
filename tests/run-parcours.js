@@ -310,6 +310,41 @@ async function main() {
       }
     };
 
+    // Budget de lisibilité d'un écran (guide §2-3, audit M7 et F5, 17/12/2026), mesuré sur la vraie page à 1100 px : 5 tailles de police au plus, 5 couleurs de texte au plus (texte, gris, bleu, orange, vert : le blanc
+    // d'un bouton plein ne compte pas), 4 par ligne (texte, gris, bleu + UNE couleur d'état), jamais de texte coupé net sans « … » ni sans bulle, et la barre de filtres des pages à une seule ligne.
+    const ONE_ROW_BAR = ['Projets (Kanban)', 'Administratif · Notifications', 'Administratif · Conventions', 'Installation des fonds', 'To Do'];
+    const budgetSweep = async pageName => {
+      step = { page: pageName, label: 'budget d\'écran' };
+      await sleep(300); // js/core/cut-tip.js pose les bulles des textes coupés 120 ms après le rendu
+      const found = await page.evaluate(oneRowBar => {
+        const visible = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05 && !el.closest('.visually-hidden, .annu-av, .annu-pill:not(.is-type):not(.is-plain):not(.is-warn)'); }; // avatars et pastilles d'employeur de l'Annuaire : une teinte par personne ou par structure, pas un signal
+        const root = Array.from(document.querySelectorAll('.view')).filter(visible)[0]; if (!root) return [];
+        const notWhite = c => { const m = c.match(/\d+/g); return m && !(Number(m[0]) > 235 && Number(m[1]) > 235 && Number(m[2]) > 235); };
+        const sizes = new Map(), colours = new Map(), out = [];
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const text = walker.currentNode.nodeValue.trim(), el = walker.currentNode.parentElement; if (!text || !el || !visible(el)) continue;
+          const style = getComputedStyle(el); sizes.set(style.fontSize, (sizes.get(style.fontSize) || 0) + 1); if (notWhite(style.color)) colours.set(style.color, (colours.get(style.color) || 0) + 1);
+        }
+        if (sizes.size > 5) out.push({ kind: 'police', where: 'tailles de police', detail: `${sizes.size} tailles de police à l'écran (${Array.from(sizes.keys()).sort((a, b) => parseFloat(a) - parseFloat(b)).join(', ')}) : le guide en autorise 5` });
+        if (colours.size > 5) out.push({ kind: 'couleur-ecran', where: 'couleurs de texte', detail: `${colours.size} couleurs de texte à l'écran (${Array.from(colours.keys()).join(' ')}) : texte, gris, bleu, orange, vert, pas une de plus` });
+        // Une ligne (tableau, liste, carte) : 4 couleurs de texte au plus.
+        const rows = Array.from(root.querySelectorAll('tr, li, [class*="-row"], .admin-card, .install-card, .annu-card, .project-card')).filter(visible).filter(row => !row.querySelector('tr, li, .admin-card, .install-card, .annu-card, .project-card'));
+        let worst = null;
+        rows.forEach(row => { const set = new Set(); const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); while (w.nextNode()) { if (!w.currentNode.nodeValue.trim() || !w.currentNode.parentElement || !visible(w.currentNode.parentElement)) continue; const c = getComputedStyle(w.currentNode.parentElement).color; if (notWhite(c)) set.add(c); } if (!worst || set.size > worst.n) worst = { n: set.size, cls: String(row.className).split(/\s+/).slice(0, 2).join('.') || row.tagName.toLowerCase() }; });
+        if (worst && worst.n > 4) out.push({ kind: 'couleur-ligne', where: worst.cls, detail: `une ligne (${worst.cls}) a ${worst.n} couleurs de texte : texte, gris, bleu et UNE couleur d'état au plus` });
+        // Texte coupé : points de suspension dessinés ET texte entier en bulle.
+        const cut = Array.from(root.querySelectorAll('*')).filter(el => visible(el) && el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0 && !/^(INPUT|SELECT|TEXTAREA|SVG)$/i.test(el.tagName) && getComputedStyle(el).whiteSpace === 'nowrap' && getComputedStyle(el).overflowX !== 'visible' && Array.from(el.childNodes).some(n => n.nodeType === 3 && n.nodeValue.trim()));
+        const label = el => `${String(el.className).split(/\s+/).slice(0, 2).join('.') || el.tagName.toLowerCase()} « ${(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 28)} »`;
+        const noDots = cut.filter(el => { const s = getComputedStyle(el); return s.textOverflow !== 'ellipsis' || /flex|grid/.test(s.display); });
+        const noTip = cut.filter(el => !noDots.includes(el) && !el.title && !el.closest('[title]'));
+        if (noDots.length) out.push({ kind: 'coupe', where: label(noDots[0]), detail: `${noDots.length} texte(s) coupé(s) net, sans « … » (ex. ${label(noDots[0])}) : points de suspension dans un bloc (pas une boîte flex)` });
+        if (noTip.length) out.push({ kind: 'coupe', where: label(noTip[0]), detail: `${noTip.length} texte(s) coupé(s) par « … » sans bulle du texte entier (ex. ${label(noTip[0])})` });
+        return out.concat(oneRowBar ? (() => { const bar = Array.from(document.querySelectorAll('.view:not(.hidden) .project-filters')).filter(visible)[0]; return bar && bar.getBoundingClientRect().height > 62 ? [{ kind: 'barre', where: 'barre de filtres', detail: `la barre de filtres passe sur 2 lignes (${Math.round(bar.getBoundingClientRect().height)} px de haut) : un seul rang à 1100 px, la recherche rétrécit au besoin` }] : []; })() : []);
+      }, ONE_ROW_BAR.includes(pageName));
+      found.forEach(item => note(profile, pageName, step.label, { kind: item.kind, where: item.where, sample: item.where, detail: item.detail }));
+    };
+
     // Code couleur unique (Antoine, 07/12/2026 ; étendu hors Finance le 17/12/2026, audit F4) : orange = souci, bleu = sélection / modification, gris = le reste, vert = validé. Sur chaque page affichée, aucun texte,
     // fond ni trait ROUGE ou VIOLET (teinte 345-12° ou 250-335°, saturation ≥ 0,25), sauf les repères de palette qui ne disent rien d'un souci : colonnes du Kanban (une couleur par statut), pastilles de statut du
     // Dashboard, avatars et pastilles de l'Annuaire (une couleur par personne ou par structure).
@@ -396,7 +431,7 @@ async function main() {
         });
         if (!chip) {
           // La page a pu bouger entre le calcul de la position et la fin du survol (défilement, redessin) : si le pointeur n'est plus sur la valeur, ce n'est pas un défaut de la puce.
-          const stillOver = await page.evaluate(([x, y, n]) => { const top = document.elementFromPoint(x, y), target = document.querySelector(`[data-pcopy="${n}"]`); return !!top && !!target && (target.contains(top) || top.contains(target)); }, [at.x, at.y, pick.n]);
+          const stillOver = await page.evaluate(([x, y, n]) => { const top = document.elementFromPoint(x, y), target = document.querySelector(`[data-pcopy="${n}"]`); if (!top || !target) return false; const r = target.getBoundingClientRect(); return (target.contains(top) || top.contains(target)) && x >= r.left - 1 && x <= r.right + 1 && y >= r.top - 1 && y <= r.bottom + 1; /* le pointeur est SUR la valeur : une carte qui la contient ne suffit pas (la page a pu défiler d'un cran sous le pointeur) */ }, [at.x, at.y, pick.n]);
           if (!stillOver) continue;
           note(profile, pageName, step.label, { kind: 'copie', where, sample: where, detail: `aucune puce « copier » au survol de ${where} (un N° OPE, un montant ou un acronyme doit se copier en un geste)` });
           continue;
@@ -466,6 +501,7 @@ async function main() {
       }
       await newTabSweep(target.name).catch(err => note(profile, target.name, 'nouvel onglet', { kind: 'nouvel-onglet', where: 'balayage', detail: 'le balayage a échoué : ' + String(err.message).split('\n')[0].slice(0, 160) }));
       if (profile === 'realiste') await menusSweep(target.name).catch(err => note(profile, target.name, 'menus', { kind: 'menu-ouvert', where: 'balayage', detail: 'le balayage des menus a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
+      if (profile === 'realiste') await budgetSweep(target.name).catch(err => note(profile, target.name, 'budget', { kind: 'police', where: 'balayage', detail: 'le balayage du budget d\'écran a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
       if (profile === 'realiste') await colorSweep(target.name).catch(err => note(profile, target.name, 'couleurs', { kind: 'couleur', where: 'balayage', detail: 'le balayage des couleurs a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
       if (profile === 'realiste') await copySweep(target.name, target.root).catch(err => note(profile, target.name, 'copie', { kind: 'copie', where: 'balayage', detail: 'le balayage de la copie a échoué : ' + String(err.message).split('\n')[0].slice(0, 120) }));
 
