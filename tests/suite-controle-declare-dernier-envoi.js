@@ -520,6 +520,39 @@
       K().unloadPage();
     });
 
+    it('chaque ligne de total (programmes et Total) se soustrait à l\'euro près SANS survol : fiches − « dont X pas dans l\'envoi » + écart = déclaré UB Invest − « dont Y sans N° OPE » ; la note grise porte les mêmes mots que le nombre côté UB Invest', async function () {
+      const k = K();
+      const num = text => { const m = String(text || '').replace(/[\s\u202f\u00a0]/g, '').replace(/\u2212/g, '-').match(/[+-]?\d+(?:[.,]\d+)?/); return m ? Number(m[0].replace(',', '.')) : 0; };
+      const mainOf = td => { const clone = td.cloneNode(true); clone.querySelectorAll('.cg-unr').forEach(node => node.remove()); return num(k.norm(clone.textContent)); };
+      const noteOf = (td, word) => { const node = Array.from(td.querySelectorAll('.cg-unr')).find(item => word.test(k.norm(item.textContent))); return node ? num(node.querySelector('.cg-amt').textContent) : 0; };
+      const sample = (label, t) => async () => {
+        await open(t);
+        const rows = [k.byId('cg-tbl').querySelector('tr.cg-tot')].concat(Array.from(k.byId('cg-tbl').querySelectorAll('tr.cg-prog')));
+        let judged = 0, withAbsent = 0;
+        rows.forEach(tr => {
+          const cells = cellsOf(tr);
+          if (!/\d/.test(k.norm(cells[0].textContent)) || !/\d/.test(k.norm(cells[1].textContent)) || /^—$/.test(k.norm(cells[1].textContent))) return;
+          const pill = cells[2].querySelector('.cg-df');
+          const gap = pill ? num(pill.textContent) : 0, absent = noteOf(cells[1], /pas dans l'envoi/), bare = noteOf(cells[3], /sans N° OPE/);
+          const nombre = (k.norm(cells[3].textContent).match(/(\d+) pas dans l'envoi/) || [])[1];
+          if (absent) { withAbsent++; assertTrue(!!nombre, label + ' : « pas dans l\'envoi » dit des deux côtés (nombre côté UB Invest, montant côté Grist) : ' + k.norm(tr.textContent)); }
+          else assertFalse(!!nombre, label + ' : pas de nombre sans montant : ' + k.norm(tr.textContent));
+          judged++;
+          assertEqual(mainOf(cells[1]) - absent + gap, mainOf(cells[3]) - bare, label + ' : la ligne se soustrait à l\'euro près : ' + k.norm(tr.textContent));
+        });
+        assertTrue(judged >= 2, label + ' : au moins un programme et le Total jugés');
+        assertTrue(withAbsent >= 1, label + ' : une ligne avec une OPE absente jugée');
+        k.unloadPage();
+      };
+      await sample('sans écart ni N° OPE manquant', tables())();
+      const t = tables();
+      t.Projets.push(k.proj(5, 'DELTA', { Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 20000 }));
+      t.Lignes_OPE.push(k.lg(4, 'OPE-2024-0204', { Montant_attribue: 15000 }));
+      t.Import_Financements.push(k.exp(4, 'DELTA', 'OPE-2024-0204', 'InnovationS', { Montant_attribue: 15000 }));
+      t.Import_Financements.push(k.exp(5, 'ZETA', '', 'InnovationS', { Montant_attribue: 7000 }));
+      await sample('avec un écart et un financement sans N° OPE', t)();
+    });
+
     it('une année sans colonne dans la fiche projet (2022, 2030) : la fiche dit « — » avec sa raison et le détail dit « la fiche projet n\'a pas de colonne 2022 », pas une erreur de saisie', async function () {
       await open(tables());
       const single = unitOf2('OPE-2024-0202');
