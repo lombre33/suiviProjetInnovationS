@@ -26,6 +26,8 @@ const SMALL = '--only=Filet des tests';
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'filet-'));
 const copy = path.join(work, 'depot');
 fs.cpSync(ROOT, copy, { recursive: true, filter: source => { const name = path.basename(source); return name !== '.git' && name !== 'node_modules'; } });
+// Le Playwright du dépôt (celui qu'installe `npm ci` en CI) vit dans node_modules : la copie le retrouve par un lien, sinon chaque cas échouait « Playwright introuvable » (ici il est installé globalement, donc l'oubli ne se voyait pas).
+if (fs.existsSync(path.join(ROOT, 'node_modules'))) fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copy, 'node_modules'), 'dir');
 process.on('exit', () => { try { fs.rmSync(work, { recursive: true, force: true }); } catch (err) { /* déjà parti */ } });
 
 const inCopy = (...parts) => path.join(copy, ...parts);
