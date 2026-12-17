@@ -522,7 +522,7 @@
       assertFalse(root().textContent.includes('Notifications liées'));
     });
 
-    it('vue d\'ensemble : 4 carrés, tuiles ODJ et invités, rail complet par défaut (8 jalons : étapes 1 à 7 + timing), variante A à 5 jalons, choix retenu', async function () {
+    it('vue d\'ensemble : 4 carrés, tuiles ODJ et invités, UN seul rail complet (8 jalons : étapes 1 à 7 + timing), sans sélecteur de variante', async function () {
       await setup();
       const kpis = qa('.in-ksq').map(k => k.textContent.replace(/\s+/g, ' ').trim());
       assertEqual(kpis.length, 4);
@@ -532,13 +532,21 @@
       assertIncludes(kpis[1], 'horaires de passage 1/2');
       assertEqual(qa('.in-tile').length, 2);
       assertIncludes(text('.in-tile .in-alert-pill'), '1', 'le conflit de Chloé alerte sur la tuile ODJ');
-      assertTrue(!!q('.in-dash.in-vc'), 'le rail complet est la vue par défaut');
       assertEqual(qa('.in-thread .in-ms').length, 8, 'étapes 1 à 7 + « Timing envoyé aux invités »');
       assertDeepEqual(qa('.in-thread .in-msn').map(e => e.textContent.trim()).filter(Boolean), ['1', '2', '3', '4', '5', '6', '7'], 'les numéros restent ceux des étapes (le jalon timing n\'en porte pas)');
-      click('vue', { v: 'A' });
-      assertEqual(qa('.in-thread .in-ms').length, 6, 'variante A : sans ODJ ni invités (tuiles), avec la Cellule op et le timing');
-      assertTrue(!q('.in-dash.in-vc'));
-      await waitFor(() => (lastFields('UpdateRecord', 'Preferences_Widget') || {}).Inst_vue_ensemble === 'A', 'variante enregistrée');
+      // 17/12/2026 (audit M9, choix d'Antoine : « C · Rail complet ») : la « Proposition de vue A / B / C » n'existe plus, ni à l'écran ni dans les préférences.
+      assertEqual(qa('[data-act="vue"]').length, 0, 'aucun bouton de choix de variante');
+      assertFalse(/Proposition de vue|Fil horizontal|Fil vertical/.test(text('.in-root') || document.body.textContent), 'plus aucun mot de la proposition de vue');
+      assertEqual(qa('.in-dash.in-va, .in-dash.in-vb').length, 0, 'plus de variante A ni B dans le rendu');
+      click('step', { v: 'invites' });
+      await waitFor(() => (lastFields('UpdateRecord', 'Preferences_Widget') || {}).Inst_etape === 'invites', 'l\'étape est retenue');
+      assertFalse('Inst_vue_ensemble' in (lastFields('UpdateRecord', 'Preferences_Widget') || {}), 'la variante n\'est plus écrite dans les préférences');
+    });
+
+    it('vue d\'ensemble : le code n\'a plus de variante A / B (balayage de la page et de sa feuille de style)', async function () {
+      const js = await (await fetch('../js/pages/page-instances.js', { cache: 'no-store' })).text(), css = await (await fetch('../css/instances.css', { cache: 'no-store' })).text();
+      assertFalse(/Proposition de vue|VARIANTS|DEFAULT_VUE|S\.prefs\.vue\b|Inst_vue_ensemble/.test(js.replace(/\/\/[^\n]*/g, '')), 'plus de sélecteur ni de préférence de variante dans page-instances.js');
+      assertFalse(/\.in-dash\.in-v[ab]\b|\.in-vswitch/.test(css), 'plus de règle des variantes A / B dans instances.css');
     });
 
     it('rail : les jalons 1 et 2 s\'appellent « ODJ validé » et « Présence invités confirmée », avec leur état et leurs compteurs', async function () {

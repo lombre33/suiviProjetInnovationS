@@ -67,7 +67,7 @@
   // avait été créée en texte (l'identifiant en toutes lettres) la voient convertie en place par convertPrefs, sans perdre la valeur.
   const INSTANCE_PREF = col('Inst_instance', 'Ref:Instances', { display: { column: 'Instances' } });
   const PREFS_COLUMNS = [
-    INSTANCE_PREF, col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_vue_ensemble', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text'),
+    INSTANCE_PREF, col('Inst_seances', 'Text'), col('Inst_etape', 'Text'), col('Inst_odj_vue', 'Text'), col('Inst_cadre', 'Text'), col('Inst_tri_invites', 'Text'), col('Inst_notif_vue', 'Text'), col('Inst_messagerie', 'Text'), col('Inst_notif_large', 'Text'), col('Inst_notif_programmes', 'Text'), col('Inst_recap', 'Text'),
     col('Inst_lien_portee', 'Text') // fenêtre « Lier à un autre point » : « autres instances » ou « toutes » (01/12/2026)
   ];
 
