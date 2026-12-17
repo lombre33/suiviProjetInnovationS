@@ -62,25 +62,16 @@
   const byId = id => document.getElementById(id);
   const findProject = id => ((window.CoreState && CoreState.getTable('Projets')) || []).find(p => String(p.id) === String(id));
 
-  // http(s) uniquement : jamais javascript:, data:... dans une iframe qui obtient un accès complet au document.
-  function safeUrl(value) {
-    try {
-      const url = new URL(value);
-      const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url : null;
-    } catch (err) { return null; }
-  }
-
   // URL de publipostage+ et origine que le pont acceptera. access/readonly sont transmis comme Grist le fait pour un widget.
+  // L'adresse venue de ?publipostage= n'est reprise que si son hôte est autorisé (js/core/embed-hosts.js : jamais javascript:, data:, ni un site quelconque dans une iframe qui obtient
+  // un accès complet au document) ; sinon l'adresse officielle sert.
   function resolveTarget() {
     const params = new URLSearchParams(location.search);
-    const override = params.get('publipostage');
-    const url = (override && safeUrl(override)) || safeUrl(PUBLIPOSTAGE_URL);
-    if (override && !safeUrl(override)) console.warn('Paramètre ?publipostage= ignoré : URL http(s) attendue');
+    const url = window.CoreEmbed.resolve(params.get('publipostage'), PUBLIPOSTAGE_URL, '?publipostage=');
     ['access', 'readonly'].forEach(key => { if (params.has(key)) url.searchParams.set(key, params.get(key)); });
     // ?bridgeOrigin=* : à n'utiliser que si Grist exécute les widgets dans une iframe sandboxée (origine "null") — le pont
-    // se contente alors de vérifier que le message vient bien de l'iframe.
-    return { url: url.href, origin: params.get('bridgeOrigin') === '*' ? '*' : url.origin };
+    // se contente alors de vérifier que le message vient bien de l'iframe ; jamais pour une adresse hors de la liste (CoreEmbed.bridgeOrigin).
+    return { url: url.href, origin: window.CoreEmbed.bridgeOrigin(params, url) };
   }
 
   function showOnly(viewId) {

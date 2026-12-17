@@ -28,6 +28,11 @@
       ['renommer une colonne', [['RenameColumn', T, 'Projet', 'Nom']]],
       ['remplacer toutes les données', [['ReplaceTableData', T, [1], {}]]],
       ['ajouter-ou-mettre-à-jour (réécrit une ligne existante)', [['AddOrUpdateRecord', T, {}, {}]]],
+      ['faire d\'une colonne d\'UB Invest une colonne formule (ses données seraient recalculées)', [['ModifyColumn', T, 'Montant_attribue', { isFormula: true, formula: '0' }]]],
+      ['poser une formule sur une colonne', [['ModifyColumn', T, 'Projet', { formula: '$Acronyme' }]]],
+      ['changer le type d\'une colonne (les valeurs seraient converties)', [['ModifyColumn', T, 'Montant_attribue', { type: 'Text' }]]],
+      ['changer le recalcul d\'une colonne', [['ModifyColumn', T, 'Consomme_AE', { recalcWhen: 2, recalcDeps: [3] }]]],
+      ['présentation ET type dans la même action', [['ModifyColumn', T, 'Projet', { description: 'x', type: 'Int' }]]],
       ['une action refusée au milieu d\'actions permises', [['UpdateRecord', 'Projets', 1, { Acronyme: 'x' }], ['UpdateRecord', T, 4, { Projet: 'x' }], ['AddRecord', 'Projets', null, {}]]]
     ];
     const allowed = [
@@ -36,6 +41,7 @@
       ['rattacher une ligne à son lot (Lot)', [['UpdateRecord', T, 4, { Lot: 'Reprise unique' }]]],
       ['retirer / remettre un projet de la file d\'attente (Retire_de_la_file)', [['BulkUpdateRecord', T, [1, 2], { Retire_de_la_file: ['2026-12-10T10:00:00Z', ''] }]]],
       ['créer la table et ses colonnes', [['AddTable', T, []], ['AddColumn', T, 'Lot', {}], ['ModifyColumn', T, 'Lot', {}]]],
+      ['décrire une colonne (description, options d\'affichage) : la présentation ne touche pas aux données', [['ModifyColumn', T, 'Projet', { description: 'Nom court du projet', widgetOptions: '{"alignment":"left"}' }]]],
       ['toute écriture sur une AUTRE table, même du même nom de colonne', [['UpdateRecord', 'Projets', 1, { Projet: 'x', Montant_attribue: 3 }], ['RemoveRecord', 'Projets', 3]]]
     ];
 
@@ -51,13 +57,50 @@
       allowed.forEach(([what, actions]) => assertEqual(G().refusal(actions), '', 'permis : ' + what));
     });
 
-    it('retirer des lignes n\'est permis QUE pour défaire un chargement de fichier (allowRemoval), et le permis ne survit pas au bloc', async function () {
+    it('retirer des lignes n\'est permis QUE pour les lignes d\'un chargement de fichier annulé (allowRemoval(ids, tâche)), et le permis ne survit pas au bloc', async function () {
       const removal = [['BulkRemoveRecord', T, [1, 2]]];
       assertTrue(!!G().refusal(removal), 'refusé hors du bloc');
-      await G().allowRemoval(async () => { assertEqual(G().refusal(removal), '', 'permis dans le bloc'); });
+      await G().allowRemoval([1, 2], async () => { assertEqual(G().refusal(removal), '', 'permis dans le bloc, pour ses lignes'); });
       assertTrue(!!G().refusal(removal), 'refusé de nouveau après le bloc');
-      try { await G().allowRemoval(async () => { throw new Error('échec'); }); } catch (err) { /* attendu */ }
+      try { await G().allowRemoval([1, 2], async () => { throw new Error('échec'); }); } catch (err) { /* attendu */ }
       assertTrue(!!G().refusal(removal), 'refusé aussi après un bloc qui a échoué');
+    });
+
+    it('le permis de retrait est lié aux LIGNES visées : pendant une annulation, supprimer une autre ligne reste refusé (audit F1)', async function () {
+      await G().allowRemoval([1, 2], async () => {
+        assertEqual(G().refusal([['RemoveRecord', T, 1]]), '', 'une ligne du chargement : permis');
+        assertEqual(G().refusal([['BulkRemoveRecord', T, [2, 1]]]), '', 'ses deux lignes : permis');
+        const why = G().refusal([['RemoveRecord', T, 3]]);
+        assertTrue(!!why && why.includes(T) && why.includes('3'), 'une ligne qui n\'est pas du chargement : refusé, la raison nomme la ligne : ' + why);
+        assertTrue(!!G().refusal([['BulkRemoveRecord', T, [1, 2, 3]]]), 'une seule ligne en trop suffit à tout refuser');
+        assertTrue(!!G().refusal([['BulkRemoveRecord', T, []]]), 'une suppression sans ligne nommée n\'est jamais permise');
+        assertEqual(G().refusal([['RemoveRecord', 'Projets', 3]]), '', 'une autre table n\'est pas concernée');
+      });
+    });
+
+    it('deux annulations qui se chevauchent : chacune garde SES lignes, la fin de l\'une ne retire pas le permis de l\'autre', async function () {
+      let releaseFirst;
+      const first = G().allowRemoval([10], () => new Promise(resolve => { releaseFirst = resolve; }));
+      await G().allowRemoval([20], async () => {
+        assertEqual(G().refusal([['RemoveRecord', T, 10]]), '', 'ligne de la première annulation, toujours en cours');
+        assertEqual(G().refusal([['RemoveRecord', T, 20]]), '', 'ligne de la seconde');
+      });
+      assertEqual(G().refusal([['RemoveRecord', T, 10]]), '', 'la première garde son permis après la fin de la seconde');
+      assertTrue(!!G().refusal([['RemoveRecord', T, 20]]), 'la seconde a rendu le sien');
+      releaseFirst(); await first;
+      assertTrue(!!G().refusal([['RemoveRecord', T, 10]]), 'plus rien ne reste permis');
+    });
+
+    it('l\'ancienne forme allowRemoval(tâche), sans liste de lignes, est refusée : plus de permis de table', async function () {
+      let message = '';
+      try { await G().allowRemoval(async () => 'x'); } catch (err) { message = err.message; }
+      assertTrue(/liste des lignes/.test(message), 'dit quoi fournir : ' + message);
+      assertTrue(!!G().refusal([['RemoveRecord', T, 1]]), 'aucun permis laissé derrière');
+    });
+
+    it('removalsIn : les lignes qu\'un plan d\'annulation retire d\'Import_Financements, et seulement elles', function () {
+      const ids = G().removalsIn([['RemoveRecord', T, 7], ['BulkRemoveRecord', T, [8, 9]], ['RemoveRecord', 'Projets', 99], ['UpdateRecord', 'Import_Journal', 1, { Annule: true }]]);
+      assertDeepEqual(ids.sort((a, b) => a - b), [7, 8, 9], 'les lignes de la table source seulement');
     });
 
     it('branché sur Grist : une écriture refusée ne part PAS (aucun appel), l\'erreur dit pourquoi ; un ajout et un suivi partent', async function () {

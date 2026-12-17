@@ -40,7 +40,9 @@
     { key: 'porteurs', label: 'Porteurs' },
     { key: 'dates', label: 'Instance et dates' },
     { key: 'budget', label: 'Budget et OPE' },
-    { key: 'conventions', label: 'Convention' }
+    { key: 'conventions', label: 'Convention' },
+    // 17/12/2026 (Antoine : « un onglet dédié réattribution/prolongation dans la modale projet ») : le projet parent et la famille du projet (ses prolongations, réattributions, arrêts), en dernier.
+    { key: 'suites', label: 'Réattribution / Prolongation' }
   ];
 
   const TYPE_OPTIONS = [
@@ -603,7 +605,7 @@
     m.className = 'cp-modal cp-hidden';
     m.innerHTML = `<div class="cp-box" role="dialog" aria-modal="true">` +
       `<div class="cp-head"><h2></h2><div class="cp-head-tools" data-cp-head-tools></div><button type="button" data-cp-close aria-label="Fermer">×</button></div>` +
-      `<div class="cp-tabbar" role="tablist">${TABS.map(t => `<button type="button" class="cp-tab" data-cp-tab="${t.key}" role="tab">${esc(t.label)}${t.key === 'budget' ? '<span class="cp-tab-count" hidden></span>' : ''}</button>`).join('')}</div>` +
+      `<div class="cp-tabbar" role="tablist">${TABS.map(t => `<button type="button" class="cp-tab" data-cp-tab="${t.key}" role="tab">${esc(t.label)}${t.key === 'budget' || t.key === 'suites' ? '<span class="cp-tab-count" hidden></span>' : ''}</button>`).join('')}</div>` +
       `<div id="cp-project-form" class="cp-body"></div>` +
       `<p id="cp-project-error" class="cp-error" role="alert"></p>` +
       `<p id="cp-project-warning" class="cp-warning-banner" role="status"></p>` +
@@ -618,7 +620,7 @@
     const panels = {};
     TABS.forEach(t => {
       const panel = document.createElement('div');
-      const layout = t.key === 'budget' ? '' : (t.key === 'porteurs' ? ' cp-panel-list' : ' cp-grid');
+      const layout = t.key === 'budget' || t.key === 'suites' ? '' : (t.key === 'porteurs' ? ' cp-panel-list' : ' cp-grid');
       panel.className = `cp-panel${layout} cp-hidden`;
       panel.dataset.cpPanel = t.key;
       f.appendChild(panel);
@@ -631,8 +633,10 @@
     field(panels.general, 'Projet', 'cp-Projet', 'text', true);
     field(panels.general, 'Acronyme', 'cp-Acronyme', 'text', true);
     refs.type = chipGroup(panels.general, 'cp-Type_projet', 'Type de projet', typeOptions(), 'Projet', true);
-    wireParentField(m, refs, panels.general);
+    wireParentSummary(m, refs, panels.general);
     wireHomonymNote(m, refs, panels.general);
+    wireParentField(m, refs, panels.suites);
+    wireFamilyTab(m, refs, panels.suites);
 
     // Description rapide du projet (Projets.Description_rapide_projet) : obligatoire à la création, dans le premier onglet, que la convention de reversement soit cochée
     // ou non (demande d'Antoine du 03/12/2026 ; le 01/12 elle n'était exigée qu'avec la convention, dans l'onglet Convention). La formule `visas_corps` (mail de demande de
@@ -1178,6 +1182,8 @@
         dots[i].classList.toggle('active', t.key === key);
       });
       m.dataset.activeTab = key;
+      // L'onglet « Réattribution / Prolongation » se relit à chaque affichage : il montre ce que la fiche contient à cet instant (acronyme, dates, budget saisis dans les autres onglets).
+      if (key === 'suites' && refs._refreshFamily) refs._refreshFamily();
       updateNav(key);
       // Sur un écran étroit la barre d'onglets défile : l'onglet choisi reste visible.
       if (tabButtons[key].scrollIntoView) tabButtons[key].scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -1758,19 +1764,19 @@
     (async () => {
       const api = global.CoreGrist?.gristInstance;
       if (!api) return;
-      let token, meta;
+      // Un jeton par fichier : en lecture seule quand Grist l'accepte, avec le vrai rôle seulement si une règle d'accès l'exige (CoreAttachments.downloadToken, audit E6).
+      let tokens, meta;
       try {
-        [token, meta] = await Promise.all([api.docApi.getAccessToken({ readOnly: false }), loadAttachmentMeta()]);
+        [tokens, meta] = await Promise.all([Promise.all(ids.map(id => global.CoreAttachments.downloadToken(id, cell))), loadAttachmentMeta()]);
       } catch (err) {
         if (container._cpAttachmentsGen === gen) container.innerHTML = '<span class="cp-attachments-empty">Pièces jointes indisponibles.</span>';
         return;
       }
       if (container._cpAttachmentsGen !== gen) return;
-      const cellParams = cell ? `&tableId=${encodeURIComponent(cell.tableId)}&colId=${encodeURIComponent(cell.colId)}&rowId=${encodeURIComponent(cell.rowId)}` : '';
-      container._cpItems = ids.map(id => {
+      container._cpItems = ids.map((id, index) => {
         const name = meta.get(id) || `Pièce jointe #${id}`;
         if (meta.get(id)) global.CoreAttachments.rememberName(id, meta.get(id)); // titre de la visionneuse
-        const url = `${token.baseUrl}/attachments/${id}/download?auth=${encodeURIComponent(token.token)}${cellParams}`;
+        const url = global.CoreAttachments.downloadUrl(tokens[index], id, cell);
         return { id, name, url, state: 'ok', entry: null, kind: '', error: '' };
       });
       paintAttachments(container);
@@ -2315,7 +2321,6 @@
       { tab: 'general', label: 'Projet', ok: !!get('cp-Projet') },
       { tab: 'general', label: 'Acronyme', ok: !!get('cp-Acronyme') },
       { tab: 'general', label: 'Type de projet', ok: !!refs.type.input.value },
-      ...(global.CoreProjectType.needsParent(refs.type.input.value) ? [{ tab: 'general', label: 'Projet parent', ok: hasId(refs.Projet_Parent) }] : []),
       { tab: 'general', label: 'Description rapide du projet', ok: !!get('cp-Description_rapide_projet') },
       { tab: 'porteurs', label: 'Porteur 1', ok: hasId(refs.Porteur_1) },
       { tab: 'porteurs', label: 'VP porteur', ok: hasId(refs.VP_porteur_signataire_notif) },
@@ -2337,12 +2342,15 @@
       checks.push({ tab: 'conventions', label: 'Partenaire(s) de convention', ok: refs.Partenaire_s_convention_reversement.ids.length >= 1 });
       checks.push({ tab: 'conventions', label: 'Montant de convention (ne peut pas être à 0)', ok: conventionAmount !== 0 });
     }
+    // Le projet parent se choisit dans le DERNIER onglet (« Réattribution / Prolongation », 17/12/2026) : il vient donc en dernier, l'ordre des constats suit celui des onglets.
+    if (global.CoreProjectType.needsParent(refs.type.input.value)) checks.push({ tab: 'suites', label: 'Projet parent', ok: hasId(refs.Projet_Parent) });
     return checks.filter(c => !c.ok);
   }
 
   // Projet parent (15/12/2026) : une prolongation, une réattribution ou un arrêt (« forcément un projet fils », Antoine) est toujours la suite ou le fils d'un projet qui existe. Le champ n'apparaît que
   // pour ces Types (CoreProjectType.needsParent) ; il est exigé à la création (validateRequiredFields → blockingIssue) et seulement signalé en orange à la modification, comme toute validation.
   // Le projet lui-même et ceux qui descendent de lui ne sont jamais proposés (une boucle). Pour les autres Types, la colonne n'est ni affichée ni écrite : un enregistrement ne la touche pas.
+  // 17/12/2026 : le champ vit dans l'onglet « Réattribution / Prolongation » (le dernier), avec la famille du projet ; l'onglet Général n'en garde qu'un résumé d'une ligne (wireParentSummary).
   function wireParentField(m, refs, panel) {
     const PT = global.CoreProjectType, PC = global.ParentCheck;
     const exclude = row => {
@@ -2353,9 +2361,174 @@
     };
     refs.Projet_Parent = refField(panel, PARENT_COLUMN, 'Projets', { label: 'Projet parent', fields: ['Acronyme', 'Projet'], exclude, format: row => PT.withType(global.CoreUtils.projectName(row), row, rows('Projets')) }, true);
     refs.Projet_Parent.wrap.classList.add('cp-full', 'cp-parent');
-    refs._syncParent = () => refs.Projet_Parent.wrap.classList.toggle('cp-hidden', !PT.needsParent(refs.type.input.value));
+    refs._syncParent = () => {
+      refs.Projet_Parent.wrap.classList.toggle('cp-hidden', !PT.needsParent(refs.type.input.value));
+      if (refs._refreshFamily) refs._refreshFamily();
+    };
+    // Un choix, une croix : la famille, la pastille de l'onglet et le résumé de Général suivent tout de suite.
+    const baseSync = refs.Projet_Parent.input._cpRefSync;
+    refs.Projet_Parent.input._cpRefSync = () => { baseSync(); if (refs._refreshFamily) refs._refreshFamily(); };
+    refs.Projet_Parent.input.addEventListener('input', () => { if (refs._refreshFamily) refs._refreshFamily(); });
     refs.type.input.addEventListener('change', refs._syncParent);
     refs._syncParent();
+  }
+
+  // Résumé du projet parent dans l'onglet Général (17/12/2026) : une ligne, seulement pour les Types qui en exigent un ; « Modifier » / « Choisir » mène au champ, dans le dernier onglet.
+  function wireParentSummary(m, refs, panel) {
+    const box = document.createElement('div');
+    box.className = 'cp-field cp-full cp-parent-sum cp-hidden';
+    box.setAttribute('data-cp-parent-summary', '');
+    box.setAttribute('role', 'status');
+    box.onclick = event => {
+      if (!event.target.closest('[data-cp-parent-edit]')) return;
+      m._setActiveTab('suites');
+      refs.Projet_Parent.input.focus();
+    };
+    panel.appendChild(box);
+    refs._parentSummary = box;
+  }
+
+  // --- Onglet « Réattribution / Prolongation » (17/12/2026, Antoine : « un onglet dédié réattribution/prolongation dans la modale projet ») -----------------------------------------------------
+  // Le projet parent, puis la famille du projet : le projet initial et toutes ses suites en arbre, une ligne = un fait (acronyme, décision, statut, fin de financement, budget). Les règles sont dans
+  // CoreProjectFamily (js/core/project-family.js) : tout est LU dans Projets, l'onglet n'écrit rien d'autre que le projet parent (déjà écrit par « Enregistrer »).
+  //  - une réattribution est un ajout de financement : son montant s'affiche « + 65 000 € » et le « Nouveau montant » (projet initial + réattributions) est dit une fois, sous le tableau ;
+  //  - une prolongation montre la fin de financement qu'elle prolonge (celle de son parent), puis la sienne ;
+  //  - « + Prolongation / + Réattribution / + Arrêt » ouvre la création d'une suite déjà rattachée à cette fiche (acronyme, titre, programme et parent repris), rien n'est écrit avant « Créer le projet ».
+  const FAMILY_HELP = {
+    title: 'Le projet initial et toutes ses suites : prolongations, réattributions, arrêts. Cliquer un nom ouvre sa fiche. Les montants sont ceux saisis dans Grist ; l\'attribué fait foi chez UB Invest.',
+    end: 'Date limite de financement saisie dans chaque fiche. Une prolongation montre la date de son parent (celle qu\'elle prolonge), puis la sienne.',
+    budget: 'Budget saisi dans la fiche (toutes OPE, toutes années). Une réattribution est un ajout de financement : son montant s\'ajoute à celui du projet initial (« Nouveau montant »).'
+  };
+  const FAMILY_ADD = [['prolongation', '+ Prolongation', 'Créer une prolongation de cette fiche'], ['reattribution', '+ Réattribution', 'Créer une réattribution de cette fiche'], ['arret', '+ Arrêt', 'Créer l\'arrêt de cette fiche']];
+  const helpBubble = text => global.HelpTooltip.markup('Projets', '__famille_du_projet__', text);
+
+  function wireFamilyTab(m, refs, panel) {
+    const section = document.createElement('div');
+    section.className = 'cp-fam';
+    section.setAttribute('data-cp-family', '');
+    section.innerHTML = `<div class="cp-fam-head"><h3>Parent et fils${helpBubble(FAMILY_HELP.title)}</h3><div class="cp-fam-add" data-cp-fam-add>` +
+      FAMILY_ADD.map(([kind, label, title]) => `<button type="button" data-cp-fam-add-kind="${kind}" title="${esc(title)}">${esc(label)}</button>`).join('') + `</div></div>` +
+      `<div class="cp-fam-confirm cp-hidden" data-cp-fam-confirm role="alert"><span>Cette fiche a des modifications non enregistrées.</span><button type="button" data-cp-fam-go>Abandonner et continuer</button><button type="button" data-cp-fam-stay>Rester ici</button></div>` +
+      `<div class="cp-fam-body" data-cp-fam-body></div>`;
+    panel.appendChild(section);
+    refs._family = section;
+    section.onclick = event => {
+      const add = event.target.closest('[data-cp-fam-add-kind]');
+      if (add) { guardUnsaved(m, refs, () => openFamilyMember(m, refs, add.dataset.cpFamAddKind)); return; }
+      const open = event.target.closest('[data-fam-open]');
+      if (open) {
+        const row = rows('Projets').find(item => String(item.id) === String(open.dataset.famOpen));
+        if (row) guardUnsaved(m, refs, () => global.ProjectModal.open(row, { tab: 'suites' }));
+        return;
+      }
+      if (event.target.closest('[data-cp-fam-stay]')) { m._famPending = null; section.querySelector('[data-cp-fam-confirm]').classList.add('cp-hidden'); return; }
+      if (event.target.closest('[data-cp-fam-go]')) { const go = m._famPending; m._famPending = null; section.querySelector('[data-cp-fam-confirm]').classList.add('cp-hidden'); if (go) go(); }
+    };
+    refs._refreshFamily = () => refreshFamily(m, refs);
+  }
+
+  // Ce que la fiche contient maintenant, sous la forme d'une ligne de Projets (Type, parent, dates, statut, budget saisis) : l'onglet montre ce qui sera enregistré.
+  function familySelf(m, refs) {
+    const PT = global.CoreProjectType, record = m._projectRecord;
+    const type = refs.type.input.value || 'Projet';
+    // Un Type sans parent ne touche pas la colonne : la fiche garde le parent déjà enregistré (jamais celui d'un champ caché).
+    const parent = PT.needsParent(type) ? (Number(refs.Projet_Parent.input.dataset.id) || 0) : (record ? Number(record[PARENT_COLUMN]) || 0 : 0);
+    const own = Object.assign({}, record || {}, {
+      id: record ? record.id : 0,
+      Acronyme: m.querySelector('#cp-Acronyme').value.trim(),
+      Projet: m.querySelector('#cp-Projet').value.trim(),
+      Type_projet: type,
+      [PARENT_COLUMN]: parent,
+      Date_limite_financement: global.DateInput.iso(refs.Date_limite_financement),
+      Statut_operationnel_projet: m.querySelector('#cp-statut').value
+    });
+    const saved = refs._opeCountToSave();
+    let budget = 0;
+    refs._opes.slice(0, saved).forEach(card => card.el.querySelectorAll('[data-fin]').forEach(input => { budget += normaliseBudgetValue(input.value); }));
+    return { self: own, selfBudget: budget };
+  }
+
+  function refreshFamily(m, refs) {
+    const PF = global.CoreProjectFamily, PT = global.CoreProjectType;
+    if (!PF || !refs._family || !refs.Date_limite_financement || !refs._opes) return;
+    const { self, selfBudget } = familySelf(m, refs);
+    const view = PF.build({ pool: rows('Projets'), self, selfBudget, decisions: rows('Suivi_Descisions_Instances') });
+    m._family = view;
+    const needs = PT.needsParent(self.Type_projet), missingParent = needs && !refs.Projet_Parent.input.dataset.id;
+    // Pastille de l'onglet : orange « ! » si le parent manque, sinon le nombre de suites (bleu) ; rien sans suite.
+    const badge = m.querySelector('[data-cp-tab="suites"] .cp-tab-count');
+    if (badge) {
+      badge.hidden = !missingParent && view.others === 0;
+      badge.classList.toggle('is-warn', missingParent);
+      badge.textContent = missingParent ? '!' : String(view.others);
+      badge.setAttribute('aria-label', missingParent ? 'Projet parent à renseigner' : `${view.others} suite${view.others > 1 ? 's' : ''}`);
+    }
+    // Résumé de l'onglet Général.
+    const box = refs._parentSummary;
+    if (box) {
+      box.classList.toggle('cp-hidden', !needs);
+      box.innerHTML = refs.Projet_Parent.input.dataset.id
+        ? `<span class="cp-ps-label">Projet parent</span><b>${esc(refs.Projet_Parent.input.value)}</b><button type="button" data-cp-parent-edit>Modifier</button>`
+        : `<span class="cp-ps-todo">Projet parent à renseigner</span><button type="button" data-cp-parent-edit>Choisir</button>`;
+    }
+    // Un « À renseigner » orange dans le libellé du champ, tant que le parent manque (le même constat que la pastille, au bon endroit).
+    let todo = refs.Projet_Parent.wrap.querySelector('.cp-fam-todo');
+    if (missingParent && !todo) {
+      todo = document.createElement('span');
+      todo.className = 'cp-fam-todo';
+      todo.textContent = 'À renseigner';
+      refs.Projet_Parent.wrap.querySelector('label').appendChild(todo);
+    } else if (!missingParent && todo) todo.remove();
+    // Les boutons « + » : seulement sur une fiche enregistrée (une suite se rattache à une fiche qui existe).
+    refs._family.querySelector('[data-cp-fam-add]').classList.toggle('cp-hidden', !m._projectRecord);
+    refs._family.querySelector('[data-cp-fam-body]').innerHTML = familyHtml(view, needs && missingParent);
+  }
+
+  function familyHtml(view, orphan) {
+    const PF = global.CoreProjectFamily, eur = global.CoreUtils.formatCurrency;
+    if (view.others === 0) return `<p class="cp-fam-empty">${orphan ? 'Choisissez le projet parent pour voir sa famille.' : 'Pas encore de prolongation ni de réattribution.'}</p>`;
+    const date = iso => (PF.frDate(iso) ? `<span class="cp-fam-date">${esc(PF.frDate(iso))}</span>` : '<span class="cp-fam-none">—</span>');
+    const rowsHtml = view.lines.map(line => {
+      const tag = line.tag ? `<small class="type-tag is-${esc(line.tagKind || 'typed')}" title="${esc(line.tagTitle)}">${esc(line.tag)}</small>` : '';
+      const name = line.current ? `<b>${esc(line.name)}</b> <span class="cp-fam-here">${line.isNew ? 'Nouvelle' : 'Cette fiche'}</span>` : `<button type="button" class="cp-fam-link" data-open-project="${line.id}" data-fam-open="${line.id}">${esc(line.name)}</button>`;
+      const decision = line.decision.number || line.decision.date
+        ? `<span class="cp-fam-num">${esc(line.decision.number || '—')}</span>${line.decision.date ? `<span class="cp-fam-date">${esc(PF.frDate(line.decision.date))}</span>` : ''}`
+        : '<span class="cp-fam-none">—</span>';
+      const end = line.kind === 'prolongation'
+        ? `${date(line.endFrom)} <span class="cp-fam-arrow" aria-hidden="true">→</span> <b>${line.endTo ? esc(PF.frDate(line.endTo)) : '—'}</b>`
+        : date(line.endTo);
+      const endTitle = line.kind === 'prolongation' ? ` title="${esc(`Fin de financement : ${PF.frDate(line.endFrom) || 'non renseignée'} avant la prolongation, ${PF.frDate(line.endTo) || 'non renseignée'} avec elle`)}"` : '';
+      const amount = !line.budget ? '<span class="cp-fam-none">—</span>' : (line.added ? `<span class="cp-fam-plus">+</span> <span class="cp-fam-eur">${esc(eur(line.budget))}</span>` : `<span class="cp-fam-eur">${esc(eur(line.budget))}</span>`);
+      return `<tr class="${line.current ? (line.isNew ? 'is-new' : 'is-current') : ''}" data-fam-row="${line.id}">` +
+        `<td class="cp-fam-name" style="--d:${line.depth}">${line.depth ? '<span class="cp-fam-branch" aria-hidden="true"></span>' : ''}${tag} ${name}</td>` +
+        `<td class="cp-fam-dec">${decision}</td><td class="cp-fam-status">${line.status ? esc(line.status) : '<span class="cp-fam-none">—</span>'}</td>` +
+        `<td class="cp-fam-end"${endTitle}>${end}</td><td class="cp-fam-amt">${amount}</td></tr>`;
+    }).join('');
+    const total = view.reattribution ? `<div class="cp-fam-total"><span>Nouveau montant</span><b class="cp-fam-eur">${esc(eur(view.reattribution.total))}</b></div>` : '';
+    return `<div class="cp-fam-scroll"><table class="cp-fam-table"><colgroup><col><col class="cp-fam-c-dec"><col class="cp-fam-c-status"><col class="cp-fam-c-end"><col class="cp-fam-c-amt"></colgroup><thead><tr><th scope="col">Acronyme</th><th scope="col">Décision</th><th scope="col">Statut</th>` +
+      `<th scope="col">Fin de financement${helpBubble(FAMILY_HELP.end)}</th><th scope="col" class="cp-fam-amt">Budget Grist${helpBubble(FAMILY_HELP.budget)}</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>${total}`;
+  }
+
+  // Une suite : la création d'un projet de ce Type, déjà rattaché à cette fiche (acronyme, titre complet, programme et parent repris ; le reste garde ses valeurs par défaut).
+  function openFamilyMember(m, refs, kind) {
+    const record = m._projectRecord;
+    if (!record) return;
+    const programmeId = Number(record.Programme && typeof record.Programme === 'object' ? record.Programme.id : record.Programme) || 0;
+    global.ProjectModal.open(null, { prefill: { titre: text(record.Projet), acronyme: text(record.Acronyme), programmeId, typeProjet: kind, parentId: Number(record.id) } });
+  }
+
+  // Quitter cette fiche pour une autre (une suite, une ligne de la famille) ne perd JAMAIS une saisie : s'il y a des modifications non enregistrées (fiche déjà créée ; une création garde son brouillon),
+  // une ligne le dit et propose d'abandonner ou de rester.
+  // « Modifié » = ce qu'« Enregistrer » enverrait (changedFields : l'écart avec l'état d'ouverture, audit E1) : une seule définition, jamais deux qui divergent.
+  function hasUnsavedChanges(m, refs) {
+    if ((m.dataset.mode || 'create') !== 'edit') return false;
+    try { return Object.keys(changedFields(m, collectFields(m, refs))).length > 0; } catch (err) { return true; }
+  }
+  function guardUnsaved(m, refs, proceed) {
+    const confirmBar = refs._family.querySelector('[data-cp-fam-confirm]');
+    if (!hasUnsavedChanges(m, refs)) { confirmBar.classList.add('cp-hidden'); proceed(); return; }
+    m._famPending = proceed;
+    confirmBar.classList.remove('cp-hidden');
   }
   const parentWritable = m => projectColumns(m._projectRecord).has(PARENT_COLUMN) && !global.CoreGrist?.isFormulaColumn?.('Projets', PARENT_COLUMN);
 
@@ -2614,6 +2787,13 @@
     set('cp-Acronyme', pre.acronyme);
     if (pre.programmeId) setRef(m._refs.programme, pre.programmeId, 'Programmes', ['Programme']);
     if (pre.ligneId && m._refs.Ligne_OPE) setRef(m._refs.Ligne_OPE, pre.ligneId, 'Lignes_OPE', ['N_OPE']);
+    // Une suite d'un projet (onglet « Réattribution / Prolongation », 17/12/2026) : son Type et son projet parent. Le Type se prend dans la liste de la fiche (la graphie de Grist est gardée).
+    if (pre.typeProjet) {
+      const PT = global.CoreProjectType, wanted = PT.fold(pre.typeProjet), select = m._refs.type.input;
+      const option = Array.from(select.options).find(item => PT.fold(item.value) === wanted);
+      if (option) { select.value = option.value; m._refs.type.render(); select.dispatchEvent(new Event('change')); }
+    }
+    if (pre.parentId) { setRef(m._refs.Projet_Parent, pre.parentId, 'Projets', ['Acronyme', 'Projet']); m._refs._syncParent(); }
   }
   global.ProjectModal = {
     // Les colonnes de Projets que la fiche OUVERTE saurait écrire telle qu'elle est (collectFields), avant l'écart avec l'ouverture qui, en modification, ne laisse partir que les colonnes
@@ -2662,13 +2842,17 @@
       }
       if (!record && !draftSnap && options && options.prefill) applyPrefill(m, options.prefill);
       m._refreshHomonyms();
+      m._refs._refreshFamily();
+      m._famPending = null;
+      m._refs._family.querySelector('[data-cp-fam-confirm]').classList.add('cp-hidden');
       m.classList.remove('cp-hidden');
       const wantedTab = options && TABS.some(t => t.key === options.tab) ? options.tab : (draftSnap && TABS.some(t => t.key === draftSnap.tab) ? draftSnap.tab : 'general');
       m._setActiveTab(wantedTab);
       m.querySelector('#cp-project-form').scrollTop = 0;
       m._refs.Periode.oninput = () => {};
       // La fiche est dans son état de départ : tout écart avec lui est une saisie, gardée en brouillon au fil de l'eau (création seulement).
-      // Point de départ de la modification (audit E1) : ce que la fiche écrirait telle qu'elle est, avant tout geste ; « Enregistrer » n'envoie que l'écart avec lui.
+      // Point de départ de la modification (audit E1) : ce que la fiche écrirait telle qu'elle est, avant tout geste ; « Enregistrer » n'envoie que l'écart avec lui,
+      // et l'onglet « Réattribution / Prolongation » s'en sert pour savoir s'il y a une saisie à ne pas perdre (guardUnsaved).
       m._baseline = record ? safeCollect(m, m._refs) : null;
       if (m._draft) m._draft.begin({ mode: record ? 'edit' : 'create', draft: draftSnap ? resumed : null });
       return m;

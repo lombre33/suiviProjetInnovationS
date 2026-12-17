@@ -2028,7 +2028,7 @@
       const lot = (await grist('Import_Journal')).find(r => r.Operation === 'chargement').Lot;
       const lines = await grist('Import_Financements');
       // Quelqu'un d'autre retire les lignes dans Grist (le widget, lui, ne le fait que pour défaire un chargement : source-guard.js) : le test joue cet acteur extérieur.
-      await window.SourceGuard.allowRemoval(() => CoreGrist.gristInstance.docApi.applyUserActions(lines.map(r => ['RemoveRecord', 'Import_Financements', r.id])));
+      await window.SourceGuard.allowRemoval(lines.map(r => r.id), () => CoreGrist.gristInstance.docApi.applyUserActions(lines.map(r => ['RemoveRecord', 'Import_Financements', r.id])));
       CoreGrist.invalidateTable('Import_Financements');
       await P().load();
       const summary = document.querySelector('[data-ih-box="lots"] summary');
@@ -2088,14 +2088,14 @@
   });
   // ===========================================================================================================
   describe('Import historique — brouillon de tri : les choix sont enregistrés tant que « Écrire » n\'a pas été cliqué (24/11/2026)', function () {
-    const LS = 'suiviProjetInnovationS:importBrouillon';
+    const LS = () => window.CoreUtils.scopedKey('suiviProjetInnovationS:importBrouillon'); // la clé porte l'identifiant du document (audit M2)
     it('rétroactif (01/12/2026, Antoine : « la première colonne en erreur n\'a pas été corrigée rétroactivement ») : un brouillon enregistré avec une case corrigée mais sans accord sur la piste confirme la piste à la réouverture', async function () {
       await setup();
       // Brouillon d'avant la règle « corriger une case = accord » : la correction est là, aucune décision.
       P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
       assertEqual(P().state.decisions.get(KEY.gamma), undefined);
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       await reload(false);
       const decision = P().state.decisions.get(KEY.gamma);
       assertDeepEqual({ mode: decision.mode, projectId: decision.projectId, confirmed: decision.confirmed }, { mode: 'project', projectId: 12, confirmed: true });
@@ -2111,7 +2111,7 @@
       P().state.decisions.set(KEY.gamma, { mode: 'skip' });
       P().state.edits.set(KEY.gamma + '|name', 'GAMMA - Projet Gamma financé');
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       await reload(false);
       assertEqual(P().state.decisions.get(KEY.gamma).mode, 'skip', 'le choix de l\'utilisateur prime');
       assertEqual(rowState('GAMMA - Projet Gamma financé'), 'skip');
@@ -2147,9 +2147,9 @@
     const draftWrites = () => window.__TEST_CALLS__.filter(call => call.table === 'Import_Brouillon' && ['AddRecord', 'UpdateRecord'].includes(call.type));
     // Un rechargement du widget : la mémoire repart de zéro, la copie locale du navigateur reste (ou non).
     async function reload(keepLocal = true) {
-      const kept = localStorage.getItem(LS);
+      const kept = localStorage.getItem(LS());
       P().resetState();
-      if (keepLocal && kept != null) localStorage.setItem(LS, kept);
+      if (keepLocal && kept != null) localStorage.setItem(LS(), kept);
       await P().open();
     }
 
@@ -2175,7 +2175,7 @@
       fixCell(KEY.fictif + '|prog', 'FARE');
       fixCell(KEY.gamma + '|status', 'p:12');
       await P().flushDraft();
-      localStorage.removeItem(LS);
+      localStorage.removeItem(LS());
       window.__TEST_CALLS__.length = 0;
       await reload(false);
       assertEqual(P().state.edits.get(KEY.fictif + '|prog'), 'FARE');
@@ -2241,8 +2241,8 @@
     it('un brouillon illisible est ignoré (aucune erreur, le tableau s\'ouvre normalement)', async function () {
       await setup();
       window.__mockSetTable('Import_Brouillon', { id: [1], Contenu: ['{pas du json'], Nb_choix: [3], Modifie_le: [1] });
-      localStorage.setItem(LS, 'n\'importe quoi');
-      P().resetState(); localStorage.setItem(LS, 'n\'importe quoi');
+      localStorage.setItem(LS(), 'n\'importe quoi');
+      P().resetState(); localStorage.setItem(LS(), 'n\'importe quoi');
       await P().open();
       assertEqual(P().state.phase, 'ready');
       assertEqual(P().state.edits.size, 0);

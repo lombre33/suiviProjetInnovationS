@@ -195,7 +195,13 @@
     store = cloneFixtures();
     widgetOptions = null;
     global.__TEST_CALLS__.length = 0;
-    try { localStorage.removeItem('suiviProjetInnovationS:prefsRowId'); } catch (err) { /* ignore */ }
+    // Les clés « par document » (CoreUtils.scopedKey : `clé:<document>`) et leur ancienne forme sans document : toutes repartent de rien.
+    try {
+      ['prefsRowId', 'brouillons', 'refus', 'importBrouillon', 'importBilan'].forEach(name => {
+        const base = 'suiviProjetInnovationS:' + name;
+        Object.keys(localStorage).filter(key => key === base || key.startsWith(base + ':')).forEach(key => localStorage.removeItem(key));
+      });
+    } catch (err) { /* ignore */ }
     // Dernière page ouverte (js/app.js) : copie locale et mémoire de l'appli, sinon la page d'un test serait « retrouvée » par le suivant.
     if (global.SuiviApp && typeof global.SuiviApp.resetLastView === 'function') global.SuiviApp.resetLastView();
     try { localStorage.removeItem('suiviProjetInnovationS:lastView'); } catch (err) { /* ignore */ }

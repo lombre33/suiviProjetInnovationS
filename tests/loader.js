@@ -52,6 +52,7 @@ async function main() {
   await loadScript('../js/core/project-opes.js');
   await loadScript('../js/core/ope-reversement.js');
   await loadScript('../js/core/project-type.js');
+  await loadScript('../js/core/project-family.js');
   await loadScript('../js/core/kanban-status.js');
   await loadScript('../js/core/ope-type.js');
   await loadScript('../js/core/ope-totals.js');
@@ -75,6 +76,7 @@ async function main() {
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
   await loadScript('../js/core/xlsx-reader.js');
+  await loadScript('../js/core/embed-hosts.js');
   await loadScript('../js/core/grist-bridge.js');
   await loadScript('../js/core/virtual-doc.js');
   // Dossier du widget pour js/components/pdf-viewer.js : pdf.js (signature/vendor/pdfjs) est chargé à la demande.
@@ -187,6 +189,9 @@ async function main() {
   await loadScript('suite-administratif-derniere-action.js');
   await loadScript('suite-administratif-conventions-structure.js');
   await loadScript('suite-visa-mail.js');
+  await loadScript('suite-liens-surs.js');
+  await loadScript('suite-hotes-widgets-imbriques.js');
+  await loadScript('suite-memoire-par-document.js');
   await loadScript('suite-installation.js');
   await loadScript('suite-installation-filtres.js');
   await loadScript('suite-todo.js');
@@ -338,6 +343,7 @@ async function main() {
   await loadScript('suite-zero-impasse.js');
   await loadScript('suite-projet-parent.js');
   await loadScript('suite-type-arret.js');
+  await loadScript('suite-modale-projet-famille.js');
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-traces-debug.js');
