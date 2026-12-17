@@ -957,7 +957,8 @@
   const ALLOWED_ATTRIBUTES = new Set(['class', 'id', 'lang', 'dir', 'title', 'style', 'align', 'valign', 'width', 'height', 'colspan', 'rowspan', 'border', 'cellpadding', 'cellspacing', 'bgcolor', 'color', 'face', 'size', 'nowrap', 'start', 'type', 'reversed', 'value', 'span', 'scope', 'headers', 'abbr', 'alt', 'datetime', 'cite', 'href', 'src']);
   const SAFE_HREF = /^(?:https?:|mailto:|tel:|#)/i;
   const SAFE_SRC = /^(?:https?:|data:image\/(?:png|jpe?g|gif|webp|bmp|svg\+xml)[;,])/i;
-  const UNSAFE_STYLE = /url\s*\(|expression\s*\(|@import|javascript:|vbscript:|behavior\s*:|-moz-binding/i;
+  // Une barre oblique inverse (échappement CSS : « \75rl( » = « url( ») fait aussi retirer le style : le filtre lit le texte tel qu'il est écrit, il ne sait pas décoder le CSS (contre-essai du 17/12/2026).
+  const UNSAFE_STYLE = /\\|url\s*\(|expression\s*\(|@import|javascript:|vbscript:|behavior\s*:|-moz-binding/i;
   // Ce qu'un navigateur lit d'une adresse : espaces et caractères de contrôle ignorés (« java\tscript: »), majuscules sans importance.
   const compact = value => String(value || '').replace(/[\u0000-\u001f\u007f\s]+/g, '');
   function sanitizeHtml(root) {
