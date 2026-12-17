@@ -975,6 +975,28 @@
       unloadPage();
     });
 
+    // Audit C2 (17/12/2026) : le tableau « Déclaré par année » n'était qu'en 2022-2026. Une colonne par année du programme jusqu'à l'année EN COURS, et toute année à venir qui porte un montant d'un côté ou de l'autre.
+    it('« Déclaré par année » : les années écoulées et l\'année en cours, plus une année à venir seulement si elle porte un montant ; au 01/01/2027, 2027 s\'ajoute seule', async function () {
+      const lignes = withIdex().map(ligne => (ligne.N_OPE === 'OPE-A' ? Object.assign({}, ligne, { Montant_attribue: 320000, Attribue_2027: 20000 }) : ligne));
+      const yearHeads = () => {
+        click(rowOfCode('OPE-A'));
+        const detail = rowOfCode('OPE-A').nextElementSibling, toggle = detail.querySelector('[data-cg-years]'); if (toggle) click(toggle);
+        return Array.from(rowOfCode('OPE-A').nextElementSibling.querySelectorAll('.cg-mini')[0].querySelectorAll('th')).map(th => norm(th.textContent)).filter(text => /^\d{4}$/.test(text));
+      };
+      await loadPage({ Lignes_OPE: lignes });
+      assertDeepEqual(yearHeads(), ['2022', '2023', '2024', '2025', '2026', '2027'], 'au 17/12/2026 : 2027 est là parce qu\'UB Invest y porte 20 000 ; 2028 à 2030 ne portent rien, pas de colonne de zéros');
+      unloadPage();
+      await loadPage({ Lignes_OPE: withIdex() });
+      assertDeepEqual(yearHeads(), ['2022', '2023', '2024', '2025', '2026'], 'sans montant à venir : les années écoulées et l\'année en cours');
+      unloadPage();
+      const before = window.CoreYears.setToday(new Date('2027-01-01T12:00:00Z'));
+      try {
+        await loadPage({ Lignes_OPE: withIdex() });
+        assertDeepEqual(yearHeads(), ['2022', '2023', '2024', '2025', '2026', '2027'], 'le 01/01/2027, 2027 est l\'année en cours : sa colonne apparaît sans qu\'un montant l\'y oblige');
+        unloadPage();
+      } finally { window.CoreYears.setToday(before); }
+    });
+
     it('un envoi sans la colonne « Installe » (script plus ancien) : « pas reçu » sur chaque OPE déclarée, aucune anomalie « attribué non installé » inventée', async function () {
       const lignes = withIdex();
       const rows = exportRowsOf(lignes).map(row => { const copy = Object.assign({}, row); delete copy.Installe; return copy; });
@@ -1136,9 +1158,11 @@
   describe('Contrôle de gestion — totaux attribués par année : calculés et saisis (règles pures)', function () {
     it('le total de chaque année vient des lignes OPE (Attribue_<année>) et des projets (2023-2026) du financeur choisi ; 2022 n\'a pas d\'équivalent dans Projets', function () {
       const years = run({ lignes: withIdex() }).totals.years;
-      assertDeepEqual(Object.keys(years).map(Number), [2022, 2023, 2024, 2025, 2026]);
+      // Audit C2 (17/12/2026) : toutes les années du programme (2022 à 2030) ont leur ligne ; 2027 à 2029 ont un budget de fiche (zéro ici), 2022 et 2030 n'en ont pas de colonne.
+      assertDeepEqual(Object.keys(years).map(Number), window.CoreYears.list());
       assertDeepEqual([2022, 2023, 2024, 2025, 2026].map(year => years[year].o), [0, 190000, 420000, 490000, 0], 'OPE, sans l\'OPE Idex');
       assertDeepEqual([2022, 2023, 2024, 2025, 2026].map(year => years[year].p), [null, 150000, 380000, 300000, 380000], 'Projets : 2022 absent, projet sans ligne OPE compris');
+      assertDeepEqual([2027, 2028, 2029, 2030].map(year => [years[year].o, years[year].p]), [[0, 0], [0, 0], [0, 0], [0, null]], 'les années à venir : rien de saisi, et 2030 n\'a pas de budget de fiche');
       const both = run({ lignes: withIdex(), bailleur: { innovations: true, idex: true } }).totals.years;
       assertEqual(both[2025].o, 535000, 'avec l\'OPE Idex : +45 000');
       assertEqual(both[2026].o, 45000);
@@ -1166,7 +1190,7 @@
       const model = run();
       const cmp = G().compareUb(model, { inn: { 2023: 190000, 2024: 400000 }, idex: {} }, 'inn');
       const by = year => cmp.rows.find(row => row.year === year);
-      assertEqual(cmp.rows.length, 5); assertEqual(cmp.entered, 2);
+      assertEqual(cmp.rows.length, window.CoreYears.list().length); assertEqual(cmp.entered, 2);
       assertEqual(by(2022).ub, null); assertEqual(by(2022).eo, null); assertEqual(by(2022).differs, false, 'rien saisi : rien à comparer');
       assertEqual(by(2023).eo, 0, 'UB Invest = OPE'); assertEqual(by(2023).ep, 40000, 'mais 40 000 de plus que Projets'); assertEqual(by(2023).differs, true);
       assertEqual(by(2024).eo, -20000); assertEqual(by(2024).ep, 20000);
@@ -1197,7 +1221,7 @@
       assertEqual(ubBtn().getAttribute('aria-expanded'), 'false');
       openBubble();
       assertEqual(ubBtn().getAttribute('aria-expanded'), 'true');
-      assertDeepEqual(Array.from(byId('cg-ub').querySelectorAll('[data-cg-ub-input]')).map(input => input.getAttribute('data-cg-ub-input')), ['2022', '2023', '2024', '2025', '2026']);
+      assertDeepEqual(Array.from(byId('cg-ub').querySelectorAll('[data-cg-ub-input]')).map(input => input.getAttribute('data-cg-ub-input')), window.CoreYears.list().map(String));
       assertIncludes(norm(byId('cg-ub').textContent), 'UB Invest (à saisir)');
       assertIncludes(norm(byId('cg-ub').textContent), 'InnovationS');
       assertIncludes(rowOf(2024), '420 000', 'le total OPE calculé de l\'année est déjà là');
