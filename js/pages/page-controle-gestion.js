@@ -80,10 +80,15 @@
   const DASH = '<span class="cg-dash" aria-hidden="true"></span>';
   // Une pastille d'écart : orange (à vérifier), ou grise quand l'écart est normal (`tone` = 'mute') ; jamais de ✓ entre deux montants qui diffèrent (Antoine, 08/12/2026).
   const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}${tone === 'mute' ? ' is-mute' : ''}" title="${esc(title)}">${text}</span>`;
+  const ABSENT_WHY = 'OPE de Grist pas dans le dernier envoi d\'UB Invest : son déclaré n\'est plus compté (une disparition ne s\'alerte pas). Vérifier son N° OPE.';
   const T_BUDGET = 'Déclaré UB Invest − budget de la fiche projet', T_INST = 'Installé sur l\'OPE − déclaré UB Invest', T_PAID = 'Payé (CP) − engagé (AE)';
   function linkBudget(unit) {
     if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
     if (unit.attO === null) return diffPill('sans OPE', 'Ce projet a un budget mais aucune ligne OPE n\'y est reliée', 'bad');
+    if (unit.absent) return diffPill('absente', ABSENT_WHY, 'mute'); // R2 : une disparition ne s'alerte pas ; la cause est dite, en gris, une seule fois
+    // Une OPE partagée n'a pas de ✓ : deux projets qui se compensent (+X chez l'un, −X chez l'autre) font le même total (recette du fil expert, 17/12 : « un parent n'est jamais vert si un enfant a un écart ») ;
+    // la part de chaque projet se compare dans la vue Structure.
+    if (same(unit.attO, unit.attP) && unit.projects.length > 1) return diffPill('par projet', `Le total est le même, mais cette OPE est portée par ${unit.projects.length} projets : la part de chaque projet se compare dans la vue Structure (le total ne voit pas qu'un projet a de trop ce qu'un autre a de moins).`, 'mute');
     return same(unit.attO, unit.attP) ? glyph('ok', 'Identiques : le budget de la fiche projet est le montant déclaré à UB Invest') : diffPill(dpl(unit.attO - unit.attP), T_BUDGET);
   }
   // L'installé d'UB Invest (« Montant total », lu tel quel) ; « pas reçu » quand le dernier envoi ne le porte pas : jamais une valeur retrouvée par calcul (R5, Antoine 10/12/2026). UB Invest donne toujours un total (qui peut
@@ -143,7 +148,10 @@
   const bareTerm = t => (t.bareN ? ` + ${eur(t.attBare)} sur ${plural(t.bareN, 'financement', 'financements')} sans N° OPE (pas d'OPE : ni installé, ni engagé)` : '');
   function totalCells(t) {
     const onlyBare = t.units === 0 && t.bareN > 0; // le groupe « Sans N° OPE » : des montants déclarés, rien d'autre à comparer
-    const budget = onlyBare ? DASH : (same(t.attLines, t.attP) ? glyph('ok', 'Identiques') : diffPill(dpl(t.attLines - t.attP), `${T_BUDGET} (total), sans les financements sans N° OPE`));
+    // « Comme pour comme » aussi pour le budget : les OPE de Grist que le dernier envoi ne porte plus (leur déclaré lit 0) ne font pas un écart orange au total (R2 : une disparition ne s'alerte pas) ; elles se disent à part,
+    // sous le déclaré, et le ✓ ne se pose que si aucune n'est absente.
+    const absentWhy = t.absentN > 0 ? ` ; sans les ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi (${eur(t.absentP)} de fiches projet)` : '';
+    const budget = onlyBare ? DASH : (same(t.attLines, t.attP) ? glyph('ok', 'Identiques') : (t.absentN > 0 ? (same(t.attOBase, t.attPBase) ? DASH : diffPill(dpl(t.attOBase - t.attPBase), `${T_BUDGET} (total), sans les financements sans N° OPE${absentWhy}`)) : diffPill(dpl(t.attLines - t.attP), `${T_BUDGET} (total), sans les financements sans N° OPE`)));
     // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
     // Les OPE dont l'installé n'est pas reçu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
     // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE dont l'installé est reçu + déclaré des OPE dont il n'est pas reçu (+ les financements sans N° OPE, R3).
@@ -158,8 +166,10 @@
     // L'engagé d'un total compte TOUTES les OPE ; l'installé affiché seulement celles où il est reçu : sous l'engagé, la part des OPE sans installé affiché, pour qu'« engagé > installé » ne se lise pas comme une anomalie.
     const aeNoInst = t.aeNoInst > C.TOLERANCE ? `<span class="cg-unr" title="${esc(`Sur l'engagé total de ${eur(t.ae)}, ${eur(t.aeNoInst)} viennent de ${t.aeNoInstN} OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : cet engagé ne se compare pas à l'installé affiché.`)}">dont <span class="cg-amt">${esc(plain(t.aeNoInst))}</span> <br>sans installé</span>` : '';
     const paid = onlyBare || !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
+    // Les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0 et leur fiche reste ; le total le dit pour que le passage d'un total à l'autre se comprenne sans chercher (recette du fil expert, 17/12).
+    const absentNote = t.absentN > 0 ? `<span class="cg-unr" title="${esc(`${plural(t.absentN, 'OPE de Grist absente', 'OPE de Grist absentes')} du dernier envoi, ${eur(t.absentP)} de fiches projet : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comptée${t.absentN > 1 ? 's' : ''} dans le déclaré (R2).`)}">${t.absentN} pas dans l'envoi</span>` : '';
     const none = '<span class="cg-none">—</span>';
-    return `<td class="is-r">${onlyBare ? none : cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${bareNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
+    return `<td class="is-r">${onlyBare ? none : cell(t.attP)}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
       + `<td class="is-r">${onlyBare ? none : cell(t.ae)}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : cell(t.cp)}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
 
@@ -221,10 +231,13 @@
     const sumP = years.reduce((total, year) => total + (unit.yearsP[year] || 0), 0), sumO = every.reduce((total, year) => total + unit.yearsO[year], 0);
     const head = `<tr><th></th>${all.map(year => `<th>${year}</th>`).join('')}<th title="Ce qu'UB Invest ne répartit pas par année : son montant total moins les années ci-dessus">Reste</th><th>Total</th></tr>`;
     const projRow = unit.attP === null ? `<tr><td>Fiche projet</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
-      : `<tr><td>Fiche projet</td>${all.map(year => (!years.includes(year) ? '<td class="cg-none">—</td>' : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
+      : `<tr><td>Fiche projet</td>${all.map(year => (!years.includes(year) ? `<td class="cg-none" title="La fiche projet n'a pas de colonne ${year}">—</td>` : `<td${unit.attO !== null && unit.hasYears && Math.abs((unit.yearsP[year] || 0) - unit.yearsO[year]) > C.TOLERANCE ? ' class="is-diff"' : ''}>${esc(plain(unit.yearsP[year] || 0))}</td>`)).join('')}<td>${esc(plain(Math.max(0, unit.attP - sumP)))}</td><td>${esc(plain(unit.attP))}</td></tr>`;
     const opeRow = unit.attO === null ? `<tr><td>UB Invest</td>${all.map(() => '<td class="cg-none">—</td>').join('')}<td class="cg-none">—</td><td class="cg-none">—</td></tr>`
       : `<tr><td>UB Invest</td>${all.map(year => `<td>${esc(plain(unit.yearsO[year]))}</td>`).join('')}<td>${esc(plain(Math.max(0, unit.attO - sumO)))}</td><td>${esc(plain(unit.attO))}</td></tr>`;
-    return `<div><h3>Déclaré par année</h3><div class="cg-sc"><table class="cg-mini"><thead>${head}</thead><tbody>${projRow}${opeRow}</tbody></table></div></div>`;
+    // Une année sans colonne dans la fiche projet (2022, 2030) est un fait du schéma, pas une faute de saisie : le montant d'UB Invest n'a pas de pendant à comparer (recette du fil expert, 17/12).
+    const noColumn = all.filter(year => !years.includes(year) && unit.yearsO[year]);
+    const noColumnNote = noColumn.length ? `<p class="cg-note">La fiche projet n'a pas de colonne ${esc(noColumn.join(' ni '))} : ${noColumn.length > 1 ? 'ces montants d\'UB Invest n\'ont' : 'ce montant d\'UB Invest n\'a'} pas de pendant à comparer, ce n'est pas une erreur de saisie.</p>` : '';
+    return `<div><h3>Déclaré par année</h3><div class="cg-sc"><table class="cg-mini"><thead>${head}</thead><tbody>${projRow}${opeRow}</tbody></table></div>${noColumnNote}</div>`;
   }
   function consoTable(unit) {
     if (unit.attO === null || !unit.hasConso) return '';
@@ -245,6 +258,9 @@
       const def = C.CASE_BY_KEY.get(key);
       rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-${def.tone}" aria-hidden="true">${esc(def.glyph)}</span><p class="cg-gt" role="cell"><b>${esc(def.label)}</b> · ${whyHtml(unit, key)}</p><div class="cg-gf" role="cell">${actsHtml(unit, key)}</div></div>`);
     });
+    // Gris, jamais orange (R2, recette du fil expert 17/12) : l'OPE de Grist que le dernier envoi ne porte plus, et l'OPE partagée dont le total ne voit pas la part de chaque projet.
+    if (unit.absent) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE pas dans le dernier envoi</b> · OPE de Grist absente du dernier envoi d'UB Invest · vérifier son N° OPE</p><div class="cg-gf" role="cell">${unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds) pour vérifier son N° OPE')).join('')}</div></div>`);
+    else if (unit.projects.length > 1 && unit.attP !== null && unit.attO !== null && same(unit.attO, unit.attP)) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE partagée</b> · même total des deux côtés ; la part de chaque projet se compare dans la vue Structure</p><div class="cg-gf" role="cell"></div></div>`);
     const gaps = rows.length
       ? `<section class="cg-sec"><div class="cg-gaps" role="table" aria-label="Écarts et où corriger"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Où corriger</span></div>${rows.join('')}</div></section>`
       : `<section class="cg-sec"><p class="cg-okline">${glyph('ok', 'Aucun écart')}Aucun écart sur cette OPE.</p></section>`;
@@ -286,7 +302,7 @@
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
     const money = (value, over, why) => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`);
     return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
-      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
+      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${unit.absent ? `<span class="cg-none" title="${esc(ABSENT_WHY)}">pas dans l'envoi</span>` : cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
       + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
       + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? detailHtml(unit) : ''}</td></tr>`;

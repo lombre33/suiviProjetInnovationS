@@ -687,7 +687,7 @@
         const counted = Array.from(line.matchAll(/(\d+) OPE : /g)).reduce((sum, found) => sum + Number(found[1]), 0);
         const totalUnread = Number((norm(cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[5].querySelector('.cg-unr').textContent).match(/^\d+/) || [0])[0]);
         assertEqual(counted, totalUnread, one.label + ' : la ligne et le total comptent les mêmes OPE');
-        assertTrue(/Pourquoi : .*OPE : /.test(byId('cg-tbl').querySelector('tr.cg-tot .cg-unr').title), one.label + ' : le survol du total donne les causes avec leur nombre');
+        assertTrue(/Pourquoi : .*OPE : /.test(cellsOf(byId('cg-tbl').querySelector('tr.cg-tot'))[5].querySelector('.cg-unr').title), one.label + ' : le survol du total (cellule installé) donne les causes avec leur nombre');
         unloadPage();
       }
       await loadPage({ Lignes_OPE: lignes, Import_Financements: base });

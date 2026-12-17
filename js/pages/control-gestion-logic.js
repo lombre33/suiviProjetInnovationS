@@ -68,7 +68,8 @@
     const found = [];
     const hasProject = unit.attP !== null, hasLine = unit.attO !== null;
     if (unit.stale) found.push('ligne');
-    if (hasProject && hasLine && !near(unit.attO, unit.attP)) found.push('budget');
+    // Une OPE de Grist absente du dernier envoi (`absent`, R2) ne s'alerte pas : son déclaré lit 0, mais « budget ≠ UB Invest » redirait en chiffres ce que la ligne grise « pas dans le dernier envoi » dit déjà (recette du fil expert, 17/12).
+    if (hasProject && hasLine && !unit.absent && !near(unit.attO, unit.attP)) found.push('budget');
     if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
     if (hasProject && !hasLine) found.push('sans-ope');
     if (hasLine && !hasProject) found.push('sans-projet');
@@ -104,9 +105,10 @@
     const noInst = units.filter(unit => unit.attO !== null && unit.inst === null);
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
     const attLines = sum(units.map(unit => unit.attO || 0)), attBare = sum(bareUnits.map(unit => unit.attO || 0));
+    const absent = units.filter(unit => unit.absent); // les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0, le total le dit (le passage d'un total à l'autre se comprend sans chercher)
     return {
       // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
-      units: units.length, bareN: bareUnits.length, attBare, attLines, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attBare,
+      units: units.length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
     };

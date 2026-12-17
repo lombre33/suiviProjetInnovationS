@@ -889,6 +889,22 @@
       unload();
     });
 
+    it('le libellé « Total » ne rétrécit jamais (parcours « portable », 17/12/2026 : à 1 000 px avec des pastilles longues il passait à 0 px et disparaissait) : sa case ne se comprime pas, ses voisines (pastilles) cèdent', async function () {
+      await load();
+      // Le harnais ne charge aucune feuille de style : on pose celles de la page, comme les autres tests de mise en page.
+      const styles = [];
+      for (const href of ['../style.css', '../css/dashboard.css']) {
+        const style = document.createElement('style');
+        style.textContent = await (await fetch(href, { cache: 'no-store' })).text();
+        document.head.appendChild(style); styles.push(style);
+      }
+      try {
+        const label = list().querySelector('.db-totalrow .db-pn');
+        assertTrue(!!label && label.textContent === 'Total', 'le libellé de la ligne Total');
+        assertEqual(getComputedStyle(label).flexShrink, '0', 'le libellé « Total » est une case qui ne rétrécit pas : sinon son overflow:hidden la réduit à 0 px quand les pastilles voisines manquent de place');
+      } finally { styles.forEach(style => style.remove()); unload(); }
+    });
+
     it('la ligne « Total » ouvre la liste : projets comptés, attribué, consommé et avancement des filtres en cours', async function () {
       await load();
       const row = list().querySelector('.db-totalrow');
