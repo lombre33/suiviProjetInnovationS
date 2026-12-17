@@ -165,8 +165,8 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
    déjà haute, aucune largeur ni hauteur en plus). */
 .admin-start { display:inline-flex; align-self:flex-start; flex:none; align-items:center; gap:5px; height:22px; padding:0 9px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:default; }
 .admin-start svg { flex:none; }
-.admin-start.is-red { background:var(--danger-soft); border-color:var(--danger-soft-border); color:var(--fg-a32626,#a32626); }
-.admin-start.is-orange { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning-ink); }
+.admin-start.is-red { background:var(--warning-soft); border-color:var(--warning); color:var(--warning-ink); font-weight:800; } /* urgent : l'orange plein (fond, trait, gras) ; « à surveiller » = le même orange, plus léger : jamais de rouge (code couleur unique) */
+.admin-start.is-orange { background:var(--surface); border-color:var(--warning-soft-border); color:var(--warning-ink); }
 .admin-start.is-green { background:var(--success-soft); border-color:var(--success-soft-border); color:var(--fg-14724a,#14724a); }
 
 /* Conventions (03/11/2026) : deuxième ligne « Dernière action » à côté du commentaire,
