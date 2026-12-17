@@ -15,7 +15,7 @@
 .install-lieu-btn.is-autre.is-on { background:var(--install-autre,#5b6577); border-color:var(--install-autre,#5b6577); color:#fff; }
 .install-lieu-btn.is-on .install-lieu-dot { background:var(--surface,#fff); border-color:var(--surface,#fff); }
 .install-lieu-btn.is-diese:not(.is-on):hover { border-color:var(--bd-2f6fed,#2f6fed); color:var(--fg-2558c4,#2558c4); }
-.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--install-autre,#5b6577); color:var(--install-autre-text,#46536a); }
+.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--install-autre,#5b6577); color:var(--text); }   /* --install-autre-text n'existe que DANS .install-zones : ici (la bascule est au-dessus) son repli clair #46536a restait sur le fond sombre (parcours --theme=sombre, 17/12/2026) */
 .install-lieu-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 /* Zones */
