@@ -25,6 +25,9 @@ jobs:
       - name: Lancer tests/index.html en headless
         run: npm test
 
+      - name: "Le lanceur de tests refuse un « tout vert » quand une suite manque (15 mutations, tests/run-filet-test.js)"
+        run: npm run filet
+
       - name: "Lien « UB Invest » : le même onglet est rouvert à chaque clic (vrai Chromium)"
         run: npm run onglet-ub-invest
 
@@ -52,3 +55,52 @@ jobs:
 
       - name: "Ouvrir chaque page dans le thème sombre de Grist : aucun texte ne se fond dans son fond"
         run: npm run parcours:sombre
+
+  # Mise en ligne (constat E3 de l'audit du 15/12/2026) : le widget en service est ce que GitHub Pages sert, et Pages doit servir la branche « prod », jamais « main ».
+  # « prod » n'avance qu'ici, au commit EXACT que les deux jobs ci-dessus viennent de tester et de trouver verts : un commit dont la CI est rouge, ou pas encore finie, n'atteint jamais les utilisateurs.
+  # Le travail continue sur « main » comme avant ; la mise en ligne arrive quand la CI a fini (≈ 15 minutes). Jamais de poussée forcée : prod ne fait qu'avancer.
+  # Réglage à faire une fois par le propriétaire (voir docs/publication.md) : Settings → Pages → Branch = prod, dossier / (root).
+  publier:
+    name: Mettre en ligne sur prod (seulement si les deux jobs sont verts)
+    needs: [headless-suite, parcours]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+    concurrency:
+      group: mise-en-ligne-prod
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Avancer prod au commit testé (jamais de poussée forcée)
+        run: |
+          set -euo pipefail
+          tested="$GITHUB_SHA"
+          if git ls-remote --exit-code --heads origin prod > /dev/null 2>&1; then
+            git fetch --no-tags origin prod
+            online="$(git rev-parse FETCH_HEAD)"
+            if [ "$online" = "$tested" ]; then
+              echo "prod est déjà sur ce commit ($tested) : rien à faire."
+              exit 0
+            fi
+            if git merge-base --is-ancestor "$tested" "$online"; then
+              echo "prod est déjà plus avancée que ce commit (une CI plus récente a fini avant celle-ci) : on ne recule jamais."
+              exit 0
+            fi
+            if ! git merge-base --is-ancestor "$online" "$tested"; then
+              echo "::error::prod ($online) n'est pas un ancêtre du commit testé ($tested) : l'historique a divergé, rien n'est poussé. Une personne doit regarder."
+              exit 1
+            fi
+          fi
+          git push origin "$tested:refs/heads/prod"
+          echo "prod est maintenant sur $tested, testé vert."
+
+      - name: Demander la construction du site (sans effet si Pages sert encore main)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" > /dev/null || echo "::warning::la demande de construction de Pages a échoué ; la poussée sur prod déclenche normalement la construction seule."
