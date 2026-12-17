@@ -123,6 +123,13 @@ et change de page à chaque clic, depuis une iframe cloisonnée comme celle de G
 Les tests tournent contre un faux Grist (`js/core/virtual-doc.js` et le gabarit de `tests/index.html`) ; ils sont rejoués par GitHub Actions
 à chaque push sur `main` (`.github/workflows/`). Chaque correction de bug s'accompagne d'un test de non-régression.
 
+**« Vert » veut dire que toutes les suites ont tourné** (`tests/filet.js`, audit du 15/12/2026, constat E2) : `node tests/run-headless.js` échoue (code 1) si un script plante au chargement, si une suite n'enregistre aucun test, si un
+`tests/suite-*.js` n'est pas chargé par `tests/loader.js`, si une suite donne moins de tests que son plancher (`tests/plancher-tests.json`) ou si `--only=` ne trouve rien. Ajouter des tests ne demande rien ; en retirer exprès :
+`node tests/run-headless.js --ecrire-plancher`. `--charger-seulement` contrôle ce filet sans jouer un test (≈ 10 s). `node tests/run-filet-test.js` (`npm run filet`, ≈ 2 min, étape de la CI) abîme une copie jetable du dépôt de 15 façons
+(erreur à la première ligne d'une suite, suite vide, fichier oublié du chargeur, test retiré…) et vérifie que le lanceur refuse chaque fois. Un test qui mesure la mise en page attend d'abord la fin des mouvements (`settleLayout`, `tests/harness.js`).
+
+**Mise en ligne** : Pages sert la branche `prod`, qui n'avance que sur CI verte (job `publier`) ; voir [`docs/publication.md`](docs/publication.md).
+
 Avant de livrer une interface (page, fenêtre, volet, tableau) : lire [`docs/ui-guidelines.md`](docs/ui-guidelines.md) (lisibilité, budget de densité, checklist de relecture visuelle).
 
 ## Organisation du code
