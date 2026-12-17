@@ -7,19 +7,19 @@ button.ih-kpi:focus-visible { outline:2px solid var(--accent); outline-offset:1p
 button.ih-kpi.is-on { border-color:var(--accent); background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
 .ih-wm-detail > summary { padding:2px 0; }
 .ih-rc { margin-top:8px; }
-.ih-rc-bar { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:13.5px; }
+.ih-rc-bar { display:flex; align-items:center; gap:8px; margin:0 0 4px; font-size:13px; }
 .ih-rc-bar .ih-linkbtn { margin-left:auto; }
 .ih-rc-intro { margin:0 0 6px; font-size:12px; color:var(--text-muted); }
 .ih-rc-scroll { max-height:min(46vh,460px); overflow:auto; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
-.ih-rc-t { width:100%; border-collapse:collapse; font-size:12.5px; line-height:1.35; }
-.ih-rc-t th { position:sticky; top:0; z-index:1; padding:6px 10px; text-align:left; font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); background:var(--surface-sunken); border-bottom:1px solid var(--border); white-space:nowrap; }
+.ih-rc-t { width:100%; border-collapse:collapse; font-size:12px; line-height:1.35; }
+.ih-rc-t th { position:sticky; top:0; z-index:1; padding:6px 10px; text-align:left; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.02em; color:var(--text-muted); background:var(--surface-sunken); border-bottom:1px solid var(--border); white-space:nowrap; }
 .ih-rc-t td { padding:5px 10px; vertical-align:top; border-top:1px solid var(--border); }
 .ih-rc-t tbody tr:first-child td { border-top:0; }
 .ih-rc-t tbody tr.ih-rc-cont td { border-top:1px dotted var(--border); } /* le 2e fait du même projet : le nom du projet (rowspan) n'est dit qu'une fois */
 .ih-rc-t tbody tr:hover td { background:var(--surface-sunken); }
 .ih-rc-line { display:block; }
 .ih-rc-line + .ih-rc-line { margin-top:2px; }
-.ih-rc-line small { color:var(--text-muted); font-size:11.5px; }
+.ih-rc-line small { color:var(--text-muted); font-size:12px; }
 .ih-rc-line.is-add { color:var(--ih-new-ink); font-weight:600; }
 .ih-rc-line.is-mod { color:var(--ih-new-ink); font-weight:600; }
 .ih-rc-line.is-del { color:var(--ih-new-ink); font-weight:600; }

@@ -11,11 +11,11 @@
 .dp-pop { position:fixed; z-index:1100; box-sizing:border-box; width:252px; padding:10px; border:1px solid var(--border,#dde2ea); border-radius:var(--radius-md,11px); background:var(--surface,#fff); color:var(--text,#1b2430); font:13px/1.2 'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif; box-shadow:0 14px 32px -8px rgba(9,16,35,.35), 0 2px 8px rgba(9,16,35,.12); }
 .dp-head { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; }
 .dp-title { flex:1; text-align:center; font-size:13px; font-weight:800; text-transform:capitalize; }
-.dp-nav { display:flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border:0; border-radius:7px; background:transparent; color:var(--text-muted,#667085); font-size:18px; line-height:1; cursor:pointer; }
+.dp-nav { display:flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border:0; border-radius:7px; background:transparent; color:var(--text-muted,#667085); font-size:19px; line-height:1; cursor:pointer; }
 .dp-nav:hover { background:var(--surface-sunken,#eef1f6); color:var(--text,#1b2430); }
 .dp-grid { display:grid; grid-template-columns:repeat(7, 1fr); gap:2px; }
-.dp-dow { text-align:center; padding:3px 0 5px; font-size:10.5px; font-weight:800; color:var(--text-faint,#98a2b3); text-decoration:none; cursor:default; }
-.dp-day { display:flex; align-items:center; justify-content:center; height:30px; padding:0; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--text,#1b2430); font-size:12.5px; font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; }
+.dp-dow { text-align:center; padding:3px 0 5px; font-size:11px; font-weight:800; color:var(--text-faint,#98a2b3); text-decoration:none; cursor:default; }
+.dp-day { display:flex; align-items:center; justify-content:center; height:30px; padding:0; border:1px solid transparent; border-radius:7px; background:transparent; color:var(--text,#1b2430); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; cursor:pointer; }
 .dp-day:hover { background:var(--accent-soft,#e8f0fe); }
 .dp-day.is-out { color:var(--text-faint,#98a2b3); font-weight:500; }
 .dp-day.is-today { border-color:var(--accent,#2f6fed); }
