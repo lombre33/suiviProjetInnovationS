@@ -29,7 +29,7 @@
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
   const PT = () => global.CoreProjectType;
-  const nameOf = row => (global.CoreUtils && global.CoreUtils.projectName ? global.CoreUtils.projectName(row) : '') || text(row && row.Acronyme) || text(row && row.Projet) || `Projet #${row && row.id}`;
+  const nameOf = row => { const fallback = `Projet #${row && row.id}`; return global.CoreUtils && global.CoreUtils.projectName ? global.CoreUtils.projectName(row, fallback) || fallback : fallback; };
 
   // 'reattribution' | 'prolongation' | 'arret' | '' : ce que dit le Type de la ligne (graphie et casse tolérées).
   function kindOf(row) {

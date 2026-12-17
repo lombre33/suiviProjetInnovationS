@@ -519,14 +519,14 @@
 .cp-parent-sum.cp-hidden { display:none!important; }
 .cp-ps-label { color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
 .cp-ps-todo { color:var(--warning-ink,#b45309); font-size:13px; font-weight:700; }
-.cp-parent-sum button { border:0; background:none; padding:0 2px; color:var(--accent-ink,#2f6fed); font:inherit; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.cp-parent-sum button { border:0; background:none; padding:0 2px; color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .cp-fam-todo { margin-left:8px; padding:1px 8px; border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:11px; font-weight:800; }
 .cp-fam { margin-top:14px; }
 .cp-panel > .cp-parent + .cp-fam { margin-top:16px; }
 .cp-fam-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
 .cp-fam-head h3 { margin:0; color:var(--text,#1b2430); font-size:13px; font-weight:800; }
 .cp-fam-add { display:flex; flex-wrap:wrap; gap:8px; }
-.cp-fam-add button { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border,#c7dbfd); border-radius:999px; background:var(--surface,#fff); color:var(--accent-ink,#2f6fed); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.cp-fam-add button { height:28px; padding:0 12px; border:1px solid var(--accent-soft-border,#c7dbfd); border-radius:999px; background:var(--surface,#fff); color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
 .cp-fam-add button:hover { background:var(--accent-soft,#e8f0fe); }
 .cp-fam-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; padding:8px 12px; border:1px solid var(--warning-soft-border,#fbd9ab); border-radius:var(--radius-sm,7px); background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:13px; font-weight:600; }
 .cp-fam-confirm span { margin-right:auto; }
@@ -550,7 +550,7 @@
 .cp-fam-name .type-tag { margin:0 4px 0 0; background:var(--surface-sunken,#eef1f6); color:var(--text-muted,#626c7f); vertical-align:1px; }
 .cp-fam-table tr.is-current .type-tag { background:var(--surface,#fff); }
 .cp-fam-branch { display:inline-block; width:10px; height:10px; margin:0 6px 4px 0; border-left:1px solid var(--border-strong,#c3cad6); border-bottom:1px solid var(--border-strong,#c3cad6); vertical-align:middle; }
-.cp-fam-link { border:0; background:none; padding:0; color:var(--accent-ink,#2f6fed); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
+.cp-fam-link { border:0; background:none; padding:0; color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:13px; font-weight:700; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
 .cp-fam-link:hover { text-decoration:underline; text-underline-offset:2px; }
 .cp-fam-here { margin-left:4px; color:var(--text-muted,#626c7f); font-size:12px; font-weight:600; }
 .cp-fam-num { color:var(--text,#1b2430); font-size:13px; font-weight:700; }
@@ -559,5 +559,5 @@
 .cp-fam-end b { color:var(--text,#1b2430); font-size:13px; font-weight:700; }
 .cp-fam-arrow { margin:0 2px; color:var(--text-muted,#626c7f); }
 .cp-fam-eur { color:var(--text,#1b2430); font-size:13px; font-weight:800; }
-.cp-fam-plus { color:var(--accent-ink,#2f6fed); font-size:13px; font-weight:800; }
+.cp-fam-plus { color:var(--accent-hover-ink,#2558c4); font-size:13px; font-weight:800; }
 .cp-fam-total { display:flex; align-items:baseline; justify-content:flex-end; gap:12px; padding:10px 10px 0; color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
