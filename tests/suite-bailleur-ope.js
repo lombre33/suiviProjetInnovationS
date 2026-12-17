@@ -160,7 +160,7 @@
       assertEqual(activeChip(1), 'InnovationS', 'bailleur vide : InnovationS par défaut');
     });
 
-    it('un bailleur hors de la liste (ex. « ANR ») est gardé : puce supplémentaire, réécrit tel quel', async function () {
+    it('un bailleur hors de la liste (ex. « ANR ») est gardé : puce supplémentaire, jamais effacé ni réécrit', async function () {
       const table = await window.grist.docApi.fetchTable('Projets');
       table.Bailleur[table.id.indexOf(11)] = 'ANR';
       window.__mockSetTable('Projets', table);
@@ -168,8 +168,10 @@
       window.ProjectModal.open(projectRecord(11));
       assertEqual(activeChip(1), 'ANR');
       assertDeepEqual(chips(1).map(button => button.textContent), ['InnovationS', 'Idex', 'ANR']);
+      setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
       await modalEl().querySelector('[data-cp-save]').onclick();
-      assertEqual(calls('UpdateRecord').filter(call => call.table === 'Projets')[0].fields.Bailleur, 'ANR');
+      assertFalse('Bailleur' in calls('UpdateRecord').filter(call => call.table === 'Projets')[0].fields, 'le bailleur de Grist n\'est pas effacé : il n\'est pas renvoyé');
+      assertEqual(window.ProjectModal.currentFields().Bailleur, 'ANR', 'la fiche le porte toujours');
     });
 
     it('la création enregistre InnovationS par défaut, ou le bailleur choisi', async function () {
@@ -289,6 +291,7 @@
       window.CoreGrist.ensureColumns = async () => { throw new Error('droits insuffisants (test)'); };
       try {
         window.ProjectModal.open(projectRecord(11));
+        setValue(modalEl().querySelector('#cp-comment'), 'Une correction'); // seule une colonne changée est écrite (audit E1)
         await modalEl().querySelector('[data-cp-save]').onclick();
         const update = calls('UpdateRecord').filter(call => call.table === 'Projets')[0];
         assertTrue(!!update, 'le projet est enregistré');

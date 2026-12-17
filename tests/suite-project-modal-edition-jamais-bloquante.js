@@ -125,6 +125,7 @@
         await calmCompleteProject();
         assertEqual(warningText(), '', 'point de départ conforme : aucun bandeau');
         commit();
+        setValue(field('comment'), 'Commentaire de contrôle'); // en modification seule une colonne changée est écrite (audit E1) : ce changement-ci prouve que l'enregistrement part
         await save();
         assertEqual(errorText(), '', `aucun message rouge : ${errorText()}`);
         assertEqual(projectWrites().length, 1, 'une seule écriture : la modification n\'est pas retenue');
@@ -154,6 +155,7 @@
       setConvention(true);
       modalEl().querySelector('[data-cp-tab="budget"]').click();
       const tab = modalEl().dataset.activeTab;
+      setValue(field('comment'), 'Commentaire de contrôle'); // seule une colonne changée est écrite (audit E1)
       await save();
       assertEqual(errorText(), '', `aucun message rouge : ${errorText()}`);
       assertEqual(projectWrites().length, 1, 'l\'enregistrement part malgré tout');
@@ -187,7 +189,7 @@
       await save();
       const fields = projectWrites()[0].fields;
       assertEqual(fields.comentaire_general_Suivi_projet, 'Commentaire modifié');
-      assertEqual(fields.Date_limite_financement, 1805500800, 'la date valide est réécrite telle quelle');
+      assertEqual('Date_limite_financement' in fields, false, 'la date valide, inchangée, n\'est pas réécrite (audit E1)');
       assertEqual('Date_debut_Projet' in fields, false);
     });
 

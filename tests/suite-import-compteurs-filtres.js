@@ -34,7 +34,9 @@
     Date_debut: UTC(2024, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1', Montant_attribue: 1000
   }));
   const projets = () => SPEC.map(([name], i) => ({ id: 11 + i, Acronyme: 'P' + (i + 1), Projet: name, Programme: 0, Ligne_OPE: ['L', i + 1], Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours', Type_projet: 'Projet' }));
-  const lignes = () => SPEC.map((spec, i) => ({ id: i + 1, N_OPE: 'OPE-' + (i + 1), installe_chez: 1, Type_ligne_OPE: 'Projet' }));
+  // Le libellé et la ligne budgétaire de l'OPE sont déjà dans Grist (l'import les copie depuis le 15/12/2026 ; aucun interrupteur de test) : ces scénarios parlent d'autre chose.
+  const INFO = { Libelle_Operation_IGEO: '', Ligne_Budgetaire_IGEO: 'CRB / SO' };
+  const lignes = () => SPEC.map((spec, i) => Object.assign({ id: i + 1, N_OPE: 'OPE-' + (i + 1), installe_chez: 1, Type_ligne_OPE: 'Projet' }, INFO));
 
   async function setup() {
     window.SubNav.wire(); window.DashboardPage.setBailleurs('both'); // ces tests lisent tous les projets ; le financeur du sous-header se choisit dans le test
@@ -155,7 +157,7 @@
       try { localStorage.removeItem(VIEW_KEY); localStorage.removeItem(FIN_KEY); } catch (err) { /* pas de stockage */ }
       window.__mockSetTable('Import_Financements', columnar(journalFab()));
       window.__mockSetTable('Projets', columnar(projetsRows));
-      window.__mockSetTable('Lignes_OPE', columnar([{ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet' }]));
+      window.__mockSetTable('Lignes_OPE', columnar([Object.assign({ id: 1, N_OPE: OPE, installe_chez: 1, Type_ligne_OPE: 'Projet' }, INFO)]));
       window.__mockSetTable('Programmes', columnar(PROGRAMMES)); window.__mockSetTable('Structures', columnar(STRUCTURES));
       P().resetState();
       await P().open();

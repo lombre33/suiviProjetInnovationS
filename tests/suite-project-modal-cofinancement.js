@@ -56,6 +56,9 @@
   }
   const setChecked = (col, checked) => { const box = control(col); box.checked = checked; fire(box, 'change'); };
   const typeIn = (col, value) => { const input = control(col); setValue(input, value); fire(input, 'input'); };
+  // En modification seule une colonne changée est écrite (audit E1, 17/12/2026) : un changement SANS rapport avec les co-financements prouve que l'enregistrement part, et que les
+  // colonnes qu'on n'a pas touchées n'y figurent pas.
+  const bump = () => setValue(modalEl().querySelector('#cp-comment'), 'Une correction');
 
   describe('Modale Projet — volet Co-financements : placement et ouverture', function () {
     it('un volet « Co-financements » replié par défaut, dans l\'onglet Budget, sous le tableau budgétaire', async function () {
@@ -115,7 +118,7 @@
   });
 
   describe('Modale Projet — volet Co-financements : champ selon le type de la colonne', function () {
-    it('colonne Bool : interrupteur Oui/Non reprenant la valeur de Grist, écrit tel quel à l\'enregistrement', async function () {
+    it('colonne Bool : interrupteur Oui/Non reprenant la valeur de Grist ; seule la case changée est écrite', async function () {
       await installProjectMeta({ Part_Idex: { type: 'Bool' }, Part_recette_RNA_PREMAT_MAT: { type: 'Bool' }, Commentaire_budget: { type: 'Text' } });
       await openProject(11);
       assertEqual(control('Part_Idex').type, 'checkbox');
@@ -125,26 +128,28 @@
       assertEqual(fieldEl('Part_recette_RNA_PREMAT_MAT').querySelector('.cp-cofin-state').textContent, 'Non');
       setChecked('Part_recette_RNA_PREMAT_MAT', true);
       assertEqual(fieldEl('Part_recette_RNA_PREMAT_MAT').querySelector('.cp-cofin-state').textContent, 'Oui');
+      setChecked('Part_Idex', false);
       await save();
       const fields = projectWrites()[0].fields;
-      assertEqual(fields.Part_Idex, true);
+      assertEqual(fields.Part_Idex, false);
       assertEqual(fields.Part_recette_RNA_PREMAT_MAT, true);
-      assertEqual(fields.Commentaire_budget, 'Co-financé à 50 % par Idex');
+      assertFalse('Commentaire_budget' in fields, 'le commentaire, inchangé, n\'est pas réécrit');
     });
 
     it('colonne Numeric : montant saisi (chiffres et un point seulement), écrit en nombre ; vide = 0', async function () {
-      await editProjectsTable(table => { table.Part_Idex = [0, 2500.5, 0, 0, 0, 0, 0]; table.Part_recette_RNA_PREMAT_MAT = [0, 0, 0, 0, 0, 0, 0]; });
+      await editProjectsTable(table => { table.Part_Idex = [0, 2500.5, 0, 0, 0, 0, 0]; table.Part_recette_RNA_PREMAT_MAT = [0, 700, 0, 0, 0, 0, 0]; });
       await installProjectMeta({ Part_Idex: { type: 'Numeric' }, Part_recette_RNA_PREMAT_MAT: { type: 'Numeric' } });
       await openProject(11);
       assertEqual(control('Part_Idex').type, 'text');
       assertEqual(control('Part_Idex').value, '2500.5');
       typeIn('Part_Idex', '12x5.5.5');
       assertEqual(control('Part_Idex').value, '125.55', 'lettres et second point retirés');
+      assertEqual(control('Part_recette_RNA_PREMAT_MAT').value, '700');
       typeIn('Part_recette_RNA_PREMAT_MAT', '');
       await save();
       const fields = projectWrites()[0].fields;
       assertEqual(fields.Part_Idex, 125.55);
-      assertEqual(fields.Part_recette_RNA_PREMAT_MAT, 0);
+      assertEqual(fields.Part_recette_RNA_PREMAT_MAT, 0, 'vide = 0');
     });
 
     it('colonne Choice : liste de choix de Grist, valeur déjà enregistrée hors liste conservée', async function () {
@@ -155,8 +160,9 @@
       assertEqual(select.tagName, 'SELECT');
       assertDeepEqual(Array.from(select.options).map(o => o.value), ['', 'Oui', 'Non', 'Partiel', 'Ancienne valeur']);
       assertEqual(select.value, 'Ancienne valeur', 'la valeur hors liste reste sélectionnée');
+      bump();
       await save();
-      assertEqual(projectWrites()[0].fields.Part_Idex, 'Ancienne valeur', 'elle n\'est pas effacée à l\'enregistrement');
+      assertFalse('Part_Idex' in projectWrites()[0].fields, 'elle n\'est pas effacée à l\'enregistrement : elle n\'est même pas envoyée');
     });
 
     it('colonne Choice de dix valeurs ou plus : champ de recherche (15/12/2026), le <select> reste la source de vérité et la valeur choisie s\'écrit telle quelle ; sous dix valeurs, liste native', async function () {
@@ -196,8 +202,14 @@
       assertTrue(control('Part_Idex').checked);
       assertEqual(control('Commentaire_budget').tagName, 'TEXTAREA');
       assertEqual(control('Commentaire_budget').value, 'Co-financé à 50 % par Idex');
+      bump();
       await save();
-      assertEqual(projectWrites()[0].fields.Part_Idex, true);
+      assertFalse('Part_Idex' in projectWrites()[0].fields, 'inchangé : pas réécrit');
+      window.__TEST_CALLS__.length = 0;
+      window.ProjectModal.open(projectRecord(11));
+      setChecked('Part_Idex', false);
+      await save();
+      assertEqual(projectWrites()[0].fields.Part_Idex, false, 'changé : écrit');
     });
 
     it('sans métadonnées, des montants dans la colonne donnent un champ numérique', async function () {
@@ -205,8 +217,14 @@
       await openProject(11);
       assertEqual(control('Part_Idex').type, 'text');
       assertEqual(control('Part_Idex').value, '4000');
+      bump();
       await save();
-      assertEqual(projectWrites()[0].fields.Part_Idex, 4000);
+      assertFalse('Part_Idex' in projectWrites()[0].fields, 'inchangé : pas réécrit');
+      window.__TEST_CALLS__.length = 0;
+      window.ProjectModal.open(projectRecord(11));
+      typeIn('Part_Idex', '4500');
+      await save();
+      assertEqual(projectWrites()[0].fields.Part_Idex, 4500, 'changé : écrit en nombre');
     });
   });
 
@@ -218,10 +236,11 @@
       assertFalse(voletEl().classList.contains('cp-hidden'), 'le volet reste (deux colonnes sur trois existent)');
       assertEqual(fieldEl('Part_recette_RNA_PREMAT_MAT').querySelectorAll('input, select, textarea').length, 0, 'aucune saisie possible');
       assertIncludes(fieldEl('Part_recette_RNA_PREMAT_MAT').textContent, 'absente de la table Projets');
+      bump();
       await save();
       const fields = projectWrites()[0].fields;
       assertFalse('Part_recette_RNA_PREMAT_MAT' in fields, 'colonne absente jamais écrite');
-      assertEqual(fields.Part_Idex, true);
+      assertFalse('Part_Idex' in fields, 'colonne présente mais inchangée : pas réécrite');
       assertEqual(modalEl().querySelector('#cp-project-error').textContent, '', 'aucune erreur');
       assertTrue(modalEl().classList.contains('cp-hidden'), 'la modale s\'est fermée après l\'enregistrement');
     });
@@ -231,6 +250,7 @@
       await openProject(11);
       assertEqual(window.CoreGrist.knownColumns('Projets'), null, 'schéma illisible dans ce test');
       assertIncludes(fieldEl('Commentaire_budget').textContent, 'absente');
+      bump();
       await save();
       assertFalse('Commentaire_budget' in projectWrites()[0].fields);
     });
@@ -240,6 +260,7 @@
       await installProjectMeta();
       await openProject(11);
       assertTrue(voletEl().classList.contains('cp-hidden'), 'volet masqué');
+      bump();
       await save();
       const fields = projectWrites()[0].fields;
       COLS.forEach(col => assertFalse(col in fields, `${col} jamais écrite`));
@@ -260,6 +281,7 @@
       const input = control('Part_Idex');
       assertTrue(input.readOnly, 'lecture seule');
       assertIncludes(fieldEl('Part_Idex').textContent, 'calculée');
+      bump();
       await save();
       assertFalse('Part_Idex' in projectWrites()[0].fields, 'colonne formule jamais écrite');
     });
@@ -276,6 +298,7 @@
       await openProject(11);
       assertTrue(control('Commentaire_budget').readOnly);
       assertIncludes(fieldEl('Commentaire_budget').textContent, 'non géré');
+      bump();
       await save();
       assertFalse('Commentaire_budget' in projectWrites()[0].fields);
     });
@@ -285,6 +308,7 @@
       await installProjectMeta({ Part_Idex: { type: 'Any', isFormula: true }, Commentaire_budget: { type: 'Any', isFormula: true } });
       await openProject(11);
       assertEqual(control('Part_Idex').type, 'checkbox', 'interrupteur par défaut');
+      bump();
       await save();
       let fields = projectWrites()[0].fields;
       assertFalse('Part_Idex' in fields, 'colonne encore vide laissée telle quelle');
@@ -299,7 +323,7 @@
       fields = projectWrites()[0].fields;
       assertEqual(fields.Part_Idex, true, 'écrite une fois touchée');
       assertEqual(fields.Commentaire_budget, 'Voir Idex');
-      assertEqual(fields.Part_recette_RNA_PREMAT_MAT, false, 'l\'autre drapeau (type connu) garde sa valeur');
+      assertFalse('Part_recette_RNA_PREMAT_MAT' in fields, 'l\'autre drapeau (type connu), non touché, garde sa valeur : il n\'est pas réécrit');
     });
 
     it('valeur que le champ ne sait pas afficher (texte dans une colonne numérique) : conservée tant qu\'on n\'y touche pas', async function () {
@@ -307,6 +331,7 @@
       await installProjectMeta({ Part_Idex: { type: 'Numeric' } });
       await openProject(11);
       assertEqual(control('Part_Idex').value, '', 'affichée vide');
+      bump();
       await save();
       assertFalse('Part_Idex' in projectWrites()[0].fields, 'non réécrite à 0');
       window.__TEST_CALLS__.length = 0;

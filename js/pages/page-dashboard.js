@@ -761,7 +761,7 @@
     const years = $('db-years');
     const yearHint = year => (year === L.NO_YEAR
       ? ' title="Montants qu\'UB Invest ne rattache à aucune année : l\'attribué non réparti entre les années et le consommé cumulé de la ligne OPE (UB Invest ne le donne pas par année ; le détail de l\'import BO le date). Décochée : ils ne sont plus comptés (une note le dit), sauf le consommé cumulé quand toutes les années sont cochées : il n\'est jamais ramené à 0 par une puce."'
-      : (L.FUTURE_YEARS.includes(year) ? ' title="Année à venir du programme (jusqu\'en 2030) : décochée tant qu\'on ne la coche pas"' : ''));
+      : (L.futureYears().includes(year) ? ` title="Année à venir du programme (jusqu'en ${global.CoreYears.LAST}) : décochée tant qu'on ne la coche pas"` : ''));
     if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${yearHint(year)}>${esc(L.yearLabel(year))}</button>`).join('');
     // Le financeur n'est plus une puce du Dashboard : un seul filtre, dans le sous-header (js/core/subnav.js, 08/12/2026). Ici seulement sa bulle d'aide, qui dit ce que « Idex » change pour ce Dashboard.
     const idexButton = document.querySelector('#subnav [data-subnav-fin="idex"]');
