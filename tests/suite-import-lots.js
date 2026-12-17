@@ -194,9 +194,9 @@
       ['Financeur', 'Ligne_budgetaire', 'Date_debut_OPE', 'Lot_maj', 'Consomme_CP'].forEach(id => assertFalse(id in a, id + ' ne doit pas être écrit'));
     });
 
-    it('les colonnes de Lignes_OPE que l\'import écrit : 5 montants dont le Total CP consommé (colonne déjà là), 5 années, la fin et l\'ouverture de l\'OPE et la date des données ; rien d\'autre', function () {
-      assertDeepEqual(L().AMOUNT_COLUMNS.map(col => col.id), ['Montant_attribue', 'Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026',
-        'Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso']);
+    it('les colonnes de Lignes_OPE que l\'import écrit : 5 montants dont le Total CP consommé (colonne déjà là), une année par exercice du programme (2022 à 2030, liste partagée), la fin et l\'ouverture de l\'OPE et la date des données ; rien d\'autre', function () {
+      assertDeepEqual(L().AMOUNT_COLUMNS.map(col => col.id), ['Montant_attribue'].concat(window.CoreYears.list().map(year => 'Attribue_' + year),
+        ['Consomme_AE', 'totalCPConsomme', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso']));
       assertEqual(L().AMOUNT_COLUMNS.find(col => col.id === 'Date_fin_OPE').type, 'Date', 'colonne Date, comme le Dashboard la lit');
       assertEqual(L().AMOUNT_COLUMNS.find(col => col.id === 'Date_ouverture_OPE').type, 'Date');
       assertEqual(L().CP_COLUMN, 'totalCPConsomme');
@@ -630,8 +630,8 @@
       assertIncludes(document.querySelector('.ih-banner').textContent, 'Écrit');
       assertIncludes(document.querySelector('.ih-banner').textContent, 'colonnes de montants créées dans Lignes_OPE');
       const added = window.__TEST_CALLS__.filter(call => call.type === 'AddColumn' && call.table === 'Lignes_OPE').map(call => call.colId);
-      assertDeepEqual(added, ['Montant_attribue', 'Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026', 'Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso'],
-        'seules les colonnes manquantes sont créées (pas totalCPConsomme, déjà là) : ' + added.join(', '));
+      assertDeepEqual(added, ['Montant_attribue'].concat(window.CoreYears.list().map(year => 'Attribue_' + year), ['Consomme_AE', 'Disponible_AE', 'Disponible_CP', 'Date_fin_OPE', 'Date_ouverture_OPE', 'Date_maj_conso', 'Libelle_Operation_IGEO', 'Ligne_Budgetaire_IGEO']),
+        'seules les colonnes manquantes sont créées (pas totalCPConsomme, déjà là ; le libellé et la ligne budgétaire de l\'OPE s\'y ajoutent depuis le 15/12/2026) : ' + added.join(', '));
       const firstWrite = window.__TEST_CALLS__.findIndex(call => ['AddRecord', 'UpdateRecord'].includes(call.type) && call.table === 'Lignes_OPE');
       assertTrue(window.__TEST_CALLS__.findIndex(call => call.colId === 'Consomme_AE') < firstWrite, 'les colonnes existent avant la première écriture');
       const lignes = await grist('Lignes_OPE');

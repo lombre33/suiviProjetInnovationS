@@ -37,7 +37,14 @@
     { id: 'Ajoutees', type: 'Int' }, { id: 'Modifiees', type: 'Int' }, { id: 'Absentes', type: 'Int' }, { id: 'Anomalies', type: 'Int' }, { id: 'Inchangees', type: 'Int' },
     { id: 'Valide_par', type: 'Text' }, { id: 'Valide_le', type: 'DateTime:Europe/Paris' }, { id: 'Lot_journal', type: 'Text' }, { id: 'Note', type: 'Text' }
   ];
-  const YEAR_COLUMNS = ['Attribue_2022', 'Attribue_2023', 'Attribue_2024', 'Attribue_2025', 'Attribue_2026'];
+  // Les exercices du programme : UNE liste pour tout le widget (js/core/program-years.js, 2022 à 2030 ; audit du 15/12/2026, constat C2 : cinq années en dur s'arrêtaient à 2026,
+  // et le montant du premier financement de l'exercice 2027 n'aurait été ni envoyé, ni lu, ni écrit). Une colonne « Attribué AAAA » par exercice, de la table d'arrivée à Lignes_OPE.
+  const PROGRAM_YEARS = global.CoreYears.list();
+  const YEAR_COLUMNS = PROGRAM_YEARS.map(year => 'Attribue_' + year);
+  const yearField = year => ['Attribue_' + year, 'Attribué ' + year, 'Numeric'];
+  // Les exercices que TOUT export porte depuis le début (2022 à 2026) restent obligatoires ; ceux d'après (2027 à 2030) sont facultatifs : un fichier ou un formulaire
+  // d'avant le 17/12/2026 ne les a pas et se charge comme avant (colonne absente = rien à lire, jamais un 0).
+  const LAST_ALWAYS_SENT_YEAR = 2026;
   const STATUS_CLOSED = 'Suposé cloturé sans information sur ...'; // orthographe réelle du Choice dans Grist
   const STATUS_RUNNING = 'en cours';
   const CREATED_NOTE = 'Créé par l\'import de l\'historique financier (18/11/2026) : à compléter (porteur, instance…).';
@@ -67,8 +74,7 @@
     ['Programme', 'Programme', 'Text'], ['Projet', 'Projet', 'Text'], ['Financeur', 'Financeur', 'Text'], ['Financeurs_du_projet', 'Financeurs du projet', 'Text'],
     ['N_OPE', 'N° OPE', 'Text'], ['Libelle_operation', 'Libellé opération', 'Text'], ['Ligne_budgetaire', 'Ligne budgétaire', 'Text'],
     ['Date_debut', 'Date début', 'Date'], ['Date_fin', 'Date fin', 'Date'], ['Montant_attribue', 'Montant attribué', 'Numeric'], ['Part_du_projet', 'Part du projet', 'Numeric'],
-    ['Attribue_2022', 'Attribué 2022', 'Numeric'], ['Attribue_2023', 'Attribué 2023', 'Numeric'], ['Attribue_2024', 'Attribué 2024', 'Numeric'],
-    ['Attribue_2025', 'Attribué 2025', 'Numeric'], ['Attribue_2026', 'Attribué 2026', 'Numeric'],
+    ...PROGRAM_YEARS.filter(year => year <= LAST_ALWAYS_SENT_YEAR).map(yearField),
     ['Consomme_AE', 'Consommé AE', 'Numeric'], ['Consomme_CP', 'Consommé CP', 'Numeric'], ['Disponible_AE', 'Disponible AE', 'Numeric'], ['Disponible_CP', 'Disponible CP', 'Numeric'],
     ['Statuts', 'Statuts', 'Text'], ['N_decision', 'N° décision', 'Text'], ['Structure', 'Structure', 'Text'], ['Etablissement', 'Établissement', 'Text']
   ];
@@ -82,7 +88,7 @@
   // le commentaire est propre à chaque OPE (et financeur). Un export ou un formulaire qui ne les a pas fonctionne comme avant.
   // Instance et date de l'instance de la décision (30/11/2026, Antoine : « le script d'import récupère désormais l'instance avec son nom et sa date pour pouvoir remplir la colonne instance
   // rapportée ») : deux textes facultatifs de l'export. Une seule valeur est reprise telle quelle ; plusieurs décisions donnent une ligne « n° de décision : valeur » par décision.
-  const OPTIONAL_FIELDS = [['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text'],
+  const OPTIONAL_FIELDS = [...PROGRAM_YEARS.filter(year => year > LAST_ALWAYS_SENT_YEAR).map(yearField), ['Detail_decisions', 'Détail des décisions', 'Text'], ['Description_du_projet', 'Description du projet', 'Text'], ['Commentaire_financement', 'Commentaire financement', 'Text'],
     ['Instance', 'Instance', 'Text'], ['Date_instance', 'Date instance', 'Text'],
     // Installé d'une OPE = son « Montant total » chez UB Invest, lu tel quel par le script (R5, Antoine 10/12/2026 ; montantHtOpe) : jamais recalculé ici. Facultatif : un export plus ancien n'en a pas.
     ['Installe', 'Installé', 'Numeric'],
@@ -1024,7 +1030,7 @@
   // "sans masse" plutôt que de deviner »). Elle vient des lignes de CE dossier pour cette OPE (jamais du total de l'OPE : une OPE partagée donne à chaque projet sa part), année par année (« Attribué AAAA »), le reste non
   // réparti sur l'année du N° OPE ; les trois masses saisies dans la fiche ne sont JAMAIS touchées (CoreOpes.planNoMass : seul le reste va « sans masse »). Rend toujours un objet : `on` (la ligne en parle), `write` (une case change),
   // `why` (la raison quand rien ne s'écrit : une case de rang qui porte plusieurs OPE ne se découpe pas, colonne calculée, aucun montant…), `cells` { column, year, value, before, create }, `wanted`, `unsplit`.
-  const SHARE_YEARS = YEAR_COLUMNS.map(id => Number(id.slice(-4)));
+  const SHARE_YEARS = PROGRAM_YEARS;
   function buildShare(ctx, ope, rank, project, alone) {
     const none = why => ({ on: false, write: false, why, rank, cells: [], wanted: {}, unsplit: null, total: 0 });
     if (!ctx.withShare || !ctx.withAmounts || !global.CoreOpes) return none('');
