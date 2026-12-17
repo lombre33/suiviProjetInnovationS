@@ -417,7 +417,6 @@
   let prefsRowId = null;
   const encodeIdxList = indices => indices.join(',');
   const decodeIdxList = value => text(value).split(',').map(s => s.trim()).filter(Boolean).map(Number);
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   const emailsOf = value => text(value).split(/[;,\s]+/).map(normalized).filter(Boolean);
   // Email Grist d'abord (une fiche peut en porter plusieurs : « a@x ; b@y »), puis le choix
@@ -532,16 +531,12 @@
       await CoreGrist.ensureColumns(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...TODO_PREFS_COLUMNS]);
       await CoreGrist.convertToReference(PREFS_TABLE, TODO_PERSON_PREF, { lenient: true, match: CoreGrist.matchById });
       let rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      let row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      let row = found.row;
       const createdNow = !row;
       if (!row) {
-        // Première utilisation dans ce navigateur : nouvelle ligne, normalement
-        // déjà créée par loadKanbanUserPreferences() avant celui-ci (js/app.js).
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
+        // Première utilisation dans ce navigateur : nouvelle ligne, normalement déjà créée par loadKanbanUserPreferences() avant celui-ci (js/app.js).
+        prefsRowId = found.id;
         // Relue pour y trouver l'email que Grist vient d'y poser (avant, cette 1re ouverture restait « non identifié »).
         rows = await CoreGrist.getTable(PREFS_TABLE);
         row = rows.find(r => r.id === prefsRowId);

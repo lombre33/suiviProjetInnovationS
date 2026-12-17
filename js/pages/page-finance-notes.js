@@ -204,12 +204,7 @@
           if (made.status !== 'created' && made.status !== 'already') return false;
         }
         const api = CoreGrist.gristInstance.docApi;
-        if (!prefsRowId) {
-          const result = await api.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-          CoreGrist.invalidateTable(PREFS_TABLE);
-          prefsRowId = CoreUtils.extractAddedRecordId(result);
-          CoreUtils.setCachedPrefsRowId(prefsRowId);
-        }
+        if (!prefsRowId) prefsRowId = (await CoreUtils.ensurePrefsRow(null, PREFS_TABLE)).id; // une seule création de la ligne pour toutes les pages (js/core/utils.js)
         await api.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, { Plan_engagement_annee: year }]]);
         CoreGrist.invalidateTable(PREFS_TABLE);
         return true;

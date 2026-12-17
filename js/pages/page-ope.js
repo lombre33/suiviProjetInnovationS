@@ -508,7 +508,6 @@
 
   // --- Préférences par utilisateur (Preferences_Widget : Ope_filtre, Ope_recherche, Ope_programme_tri, Ope_programmes_masques) ------------------
   let prefsRowId = null;
-  const cachedPrefsRowId = CoreUtils.getCachedPrefsRowId;
   const parseNames = raw => { try { const list = JSON.parse(raw || '[]'); return Array.isArray(list) ? list.filter(item => typeof item === 'string') : []; } catch (err) { return []; } };
   async function loadPreferences() {
     if (!global.CoreGrist || !CoreGrist.gristInstance) return;
@@ -516,16 +515,9 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-      const cachedId = cachedPrefsRowId();
-      const row = cachedId != null ? rows.find(item => item.id === cachedId) : null;
-      if (!row) {
-        // Première utilisation dans ce navigateur : nouvelle ligne, partagée avec les autres pages.
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE);
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        CoreUtils.setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // première utilisation : une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       if (FILTERS.includes(text(row.Ope_filtre))) state.filter = text(row.Ope_filtre);
       state.search = text(row.Ope_recherche);

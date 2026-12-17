@@ -244,7 +244,6 @@
   // ---------------------------------------------------------------------------------------------
   // Préférences par utilisateur (Preferences_Widget) et identification de « moi » (Annuaire.Email)
   // ---------------------------------------------------------------------------------------------
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   async function loadInstancesUserPreferences() {
     if (!global.CoreGrist || !global.CoreGrist.gristInstance) return;
     try {
@@ -255,15 +254,9 @@
         await D.convertPrefs(); // une colonne « dernière instance » encore en texte devient une référence, valeur gardée
       }
       const rows = await global.CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const cachedId = getCachedPrefsRowId();
-      const row = cachedId != null ? rows.find(r => r.id === cachedId) : null;
-      if (!row) {
-        const result = await global.CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        global.CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        S.prefsRowId = global.CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(S.prefsRowId);
-        return;
-      }
+      const found = await global.CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { S.prefsRowId = found.id; return; }
       S.prefsRowId = row.id;
       const email = text(row.Email_utilisateur).trim().toLowerCase();
       const me = email ? tableOf('Annuaire').find(p => text(p.Email).trim().toLowerCase() === email) : null;

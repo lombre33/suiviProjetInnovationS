@@ -18,6 +18,8 @@
 
   let store = cloneFixtures();
   global.__TEST_CALLS__ = [];
+  // Lectures reçues par Grist (nom de table, une entrée par appel de fetchTable ARRIVÉ au document : une lecture servie par la mémoire du démarrage n'y figure pas).
+  global.__TEST_READS__ = [];
 
   function columnCount(table) {
     return table.id.length;
@@ -153,6 +155,7 @@
       getDocName: async function () { return 'Document de test'; },
       getAccessToken: async function () { return { token: 'jeton-de-test', baseUrl: 'http://127.0.0.1/api/docs/test', ttlMsecs: 60000 }; },
       fetchTable: async function (name) {
+        global.__TEST_READS__.push(name);
         const table = store[name];
         // Real Grist rejects/omits unknown tables; CoreGrist.loadAllTables() already
         // catches per-table errors and falls back to [], so throwing here is realistic.
@@ -195,7 +198,9 @@
     store = cloneFixtures();
     widgetOptions = null;
     global.__TEST_CALLS__.length = 0;
+    global.__TEST_READS__.length = 0;
     try { localStorage.removeItem('suiviProjetInnovationS:prefsRowId'); } catch (err) { /* ignore */ }
+    if (global.CoreUtils && typeof global.CoreUtils.resetPrefsRowSession === 'function') global.CoreUtils.resetPrefsRowSession(); // lignes de préférences créées pendant ce test (js/core/utils.js)
     // Dernière page ouverte (js/app.js) : copie locale et mémoire de l'appli, sinon la page d'un test serait « retrouvée » par le suivant.
     if (global.SuiviApp && typeof global.SuiviApp.resetLastView === 'function') global.SuiviApp.resetLastView();
     try { localStorage.removeItem('suiviProjetInnovationS:lastView'); } catch (err) { /* ignore */ }
