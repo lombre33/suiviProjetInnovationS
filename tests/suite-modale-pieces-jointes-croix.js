@@ -393,7 +393,7 @@
         const row = rows(col)[0];
         assertEqual(row.getBoundingClientRect().height, rowBefore, 'même hauteur de ligne');
         assertEqual(getComputedStyle(row.querySelector('.cp-attachment-name')).textDecorationLine, 'line-through');
-        assertEqual(getComputedStyle(row.querySelector('[data-cp-attachment-undo]')).color, 'rgb(47, 111, 237)', '« Annuler » en bleu d\'accent');
+        assertEqual(getComputedStyle(row.querySelector('[data-cp-attachment-undo]')).color, 'rgb(37, 88, 196)', '« Annuler » en bleu d\'accent (l\'encre bleue unique)');
         assertTrue(getComputedStyle(row.querySelector('.cp-attachment-name')).color !== getComputedStyle(rows(col)[1].querySelector('.cp-attachment-link')).color, 'le nom retiré n\'a plus la couleur d\'un lien');
       });
     });

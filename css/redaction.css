@@ -9,9 +9,9 @@
 .redaction-bar .ih-ss.is-field { flex:0 1 240px; } /* liste des tables en champ de recherche (SearchSelect, à partir de 10 tables) */
 .redaction-back { flex:none; }
 /* Fil d'ariane : quand la rangée manque de place, c'est le chemin « Administratif · Notifications » qui s'abrège (…), jamais l'acronyme du projet. */
-.redaction-crumb { flex:1; min-width:0; display:flex; align-items:baseline; gap:5px; margin:0; font-size:12.5px; font-weight:600; color:var(--text-muted); white-space:nowrap; overflow:hidden; }
+.redaction-crumb { flex:1; min-width:0; display:flex; align-items:baseline; gap:5px; margin:0; font-size:12px; font-weight:600; color:var(--text-muted); white-space:nowrap; overflow:hidden; }
 .redaction-crumb-path { min-width:0; overflow:hidden; text-overflow:ellipsis; }
-.redaction-crumb strong { flex:none; max-width:70%; overflow:hidden; text-overflow:ellipsis; font-size:14px; font-weight:800; color:var(--text); }
+.redaction-crumb strong { flex:none; max-width:70%; overflow:hidden; text-overflow:ellipsis; font-size:13px; font-weight:800; color:var(--text); }
 
 /* Ouvre la fiche du projet (la modale projet du widget, par-dessus la page) : dans la rangée du haut, aucune rangée en plus.
    Sous 900 px seule l'icône reste, le libellé étant porté par aria-label et title. */
@@ -41,10 +41,10 @@
 
 .redaction-vars-panel { position:absolute; top:44px; right:0; z-index:20; box-sizing:border-box; width:min(420px, 100%); max-height:min(60vh, 420px); overflow:auto; padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); }
 .redaction-vars-panel[hidden] { display:none; }
-.redaction-vars-head { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; font-size:12.5px; color:var(--text); }
+.redaction-vars-head { display:flex; flex-direction:column; gap:2px; margin-bottom:8px; font-size:12px; color:var(--text); }
 .redaction-vars-head span { color:var(--text-muted); font-size:12px; font-weight:600; }
 .redaction-vars-group { margin:0 0 8px; }
-.redaction-vars-group h5 { margin:0 0 4px; font-size:11.5px; font-weight:800; color:var(--warning-ink); }
+.redaction-vars-group h5 { margin:0 0 4px; font-size:12px; font-weight:800; color:var(--warning-ink); }
 .redaction-vars-group.is-muted h5 { color:var(--text-muted); }
 .redaction-vars-group ul { display:flex; flex-wrap:wrap; gap:5px; margin:0; padding:0; list-style:none; }
 .redaction-vars-group li { padding:2px 9px; border:1px solid var(--warning-soft-border); border-radius:999px; background:var(--warning-soft); color:var(--text); font-size:12px; font-weight:700; }
@@ -77,5 +77,5 @@
 
 .redaction-diag { position:absolute; top:44px; right:0; z-index:20; width:min(560px, 100%); padding:10px 12px; border:1px solid var(--border-strong); border-radius:var(--radius-md); background:var(--surface); box-shadow:var(--shadow-float); }
 .redaction-diag[hidden] { display:none; }
-.redaction-diag-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; font-size:12.5px; color:var(--text); }
-.redaction-diag pre { margin:0; max-height:220px; overflow:auto; padding:8px 10px; border-radius:var(--radius-sm); background:var(--surface-sunken); color:var(--text); font:11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }
+.redaction-diag-head { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:6px; font-size:12px; color:var(--text); }
+.redaction-diag pre { margin:0; max-height:220px; overflow:auto; padding:8px 10px; border-radius:var(--radius-sm); background:var(--surface-sunken); color:var(--text); font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; }

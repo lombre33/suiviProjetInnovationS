@@ -207,7 +207,6 @@
   let prefsRowId = null;
   const encodeList = CoreUtils.encodeList; // zones dépliées, lieux, et libellés des filtres (qui peuvent contenir une virgule)
   const decodeList = CoreUtils.decodeList;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   function multiComboValues(id) {
     return decodeList(document.getElementById(id)?.dataset.selectedValues);
@@ -307,7 +306,7 @@
   }
 
   function jalonSelect(project, zone, current) {
-    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(project.Acronyme || project.Projet ? projectName(project) : 'ce projet')}">` +
+    return `<select class="install-status-select" data-install-status="${escape(project.id)}" title="Changer l'étape" aria-label="Étape de ${escape(CoreUtils.projectName(project) ? projectName(project) : 'ce projet')}">` +
       zone.labels.map((label, idx) => `<option value="${idx}"${idx === current ? ' selected' : ''}>${idx + 1} · ${escape(label)}</option>`).join('') + `</select>`;
   }
 
@@ -518,41 +517,20 @@
     if (search && row.Install_filtre_recherche) search.value = row.Install_filtre_recherche;
   }
 
-  // Projets restés sur l'ancienne colonne à 5 étapes : le jalon correspondant est écrit dans la nouvelle colonne
-  // (une seule écriture groupée) et dans les données déjà chargées. Au mieux : sans droit d'écriture, la page lit
-  // quand même l'ancienne colonne (rawJalonIndex), rien n'est perdu.
-  async function migrateLegacyStatus() {
-    const stale = getProjects().filter(p => !text(p[JALON_COLUMN.id]) && hasOwn(LEGACY_JALON_INDEX, text(p[LEGACY_COLUMN])));
-    if (!stale.length) return;
-    const nextOf = project => JALONS[LEGACY_JALON_INDEX[text(project[LEGACY_COLUMN])]];
-    try {
-      // Une reprise faite par le widget tout seul, à l'ouverture, n'est pas un geste de la personne : hors de la pile Ctrl+Z (sinon un premier Ctrl+Z la « défait » sans que personne ne l'ait faite).
-      await CoreGrist.gristInstance.docApi.applyUserActions(stale.map(project => ['UpdateRecord', 'Projets', Number(project.id), { [JALON_COLUMN.id]: nextOf(project) }]), { undo: false });
-      stale.forEach(project => { project[JALON_COLUMN.id] = nextOf(project); });
-    } catch (err) {
-      console.warn("Reprise des anciens statuts d'installation a échoué :", err.message);
-    }
-  }
-
+  // Projets restés sur l'ancienne colonne à 5 étapes (Statut_installation_fonds) : le widget ne les « reprend » plus en écrivant dans le document à
+  // l'ouverture (audit M1, 17/12/2026 : une écriture par projet, au nom de la personne qui ouvre, sans qu'elle ait rien fait). La page lit l'ancienne colonne
+  // telle quelle (rawJalonIndex, aussi pour la page To Do) : rien n'est perdu ; la nouvelle colonne est écrite quand la personne déplace le projet.
   async function loadInstallationUserPreferences() {
     if (!window.CoreGrist || !CoreGrist.gristInstance) return;
     try {
       await CoreGrist.ensureColumns('Projets', [JALON_COLUMN]);
       await CoreGrist.ensureChoices('Projets', JALON_COLUMN.id, JALONS);
-      await migrateLegacyStatus();
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...INSTALL_PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, INSTALL_PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        // Première utilisation dans ce navigateur : nouvelle ligne, partagée
-        // avec les autres pages (normalement déjà créée avant celle-ci, cf. js/app.js).
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // première utilisation : une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       const hasSavedPreferences = !!(text(row.Install_lieux) || text(row.Install_plus) ||
         text(row.Install_filtre_programme) || text(row.Install_filtre_instance) || text(row.Install_filtre_recherche));

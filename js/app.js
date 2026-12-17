@@ -109,17 +109,14 @@ function unlockDataComplete() {
 function applyTables(tables) { Object.entries(tables).forEach(([name, data]) => CoreState.setTable(name, data)); }
 
 // --- Dernière page ouverte (retrouvée au rechargement) -----------------------------------------
-// Chaque changement de page est retenu par utilisateur dans Preferences_Widget.Page_courante (colonne auto-créée), avec une
-// copie dans localStorage écrite aussitôt. La copie sert de filet : un rechargement lancé juste après un clic (Ctrl+Maj+R) peut
-// couper l'écriture dans Grist ; la copie reste alors « en attente » (pending) et fait foi à la place de Grist, qui n'a rien
-// reçu. Au démarrage, la page retenue est affichée tout de suite d'après la copie (pas d'éclair du Kanban pendant la lecture des
-// tables), puis confirmée une fois les préférences lues.
+// Chaque changement de page est retenu DANS LE NAVIGATEUR (localStorage), jamais écrit dans Grist : ouvrir une page ou cliquer sur la barre ne doit pas
+// remplir l'historique du document d'écritures faites au nom de la personne (audit M1, 17/12/2026 : une écriture Preferences_Widget.Page_courante à chaque
+// clic). Au démarrage, la page retenue est affichée tout de suite d'après cette copie (pas d'éclair du Kanban pendant la lecture des tables). Une valeur
+// Page_courante déjà présente dans Grist (versions d'avant) sert seulement de repli quand le navigateur n'a rien retenu : elle n'est plus ni créée ni mise à jour.
 // Retenues : les pages de la barre de navigation (une page ajoutée à la barre l'est donc automatiquement). Les écrans passagers
 // (fiche projet, Rédaction) ne le sont pas : après un rechargement, on retrouve la page d'où l'on y était entré (Administratif).
 const NAV_PREFS_TABLE = 'Preferences_Widget';
-const NAV_PREFS_COLUMNS = [{ id: 'Page_courante', type: 'Text', description: 'Dernière page ouverte dans le widget par cet utilisateur : il la retrouve au rechargement. Renseignée automatiquement par le widget.' }];
 const LAST_VIEW_STORAGE_KEY = 'suiviProjetInnovationS:lastView';
-let navPrefsRowId = null;
 let rememberedView = null;
 function isRestorableView(viewId) {
   return typeof viewId === 'string' && /^view-[\w-]+$/.test(viewId) && !!document.getElementById(viewId) && !!document.querySelector(`.nav-btn[data-view="${viewId}"]`);
@@ -164,13 +161,13 @@ async function openPendingSubPage() {
   return true;
 }
 function readStoredView() {
-  try { const raw = JSON.parse(localStorage.getItem(LAST_VIEW_STORAGE_KEY) || 'null'); if (raw && typeof raw.view === 'string') return { view: raw.view, pending: !!raw.pending }; }
+  try { const raw = JSON.parse(localStorage.getItem(LAST_VIEW_STORAGE_KEY) || 'null'); if (raw && typeof raw.view === 'string') return { view: raw.view }; }
   catch (err) { /* valeur illisible : comme s'il n'y en avait pas */ }
-  return { view: '', pending: false };
+  return { view: '' };
 }
-function writeStoredView(view, pending) {
-  try { localStorage.setItem(LAST_VIEW_STORAGE_KEY, JSON.stringify({ view, pending })); }
-  catch (err) { /* navigation privée / stockage bloqué : la page ne sera retenue que dans Grist */ }
+function writeStoredView(view) {
+  try { localStorage.setItem(LAST_VIEW_STORAGE_KEY, JSON.stringify({ view })); }
+  catch (err) { /* navigation privée / stockage bloqué : la page ne sera pas retenue entre deux ouvertures */ }
 }
 function setActiveNav(viewId) { document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === viewId)); }
 // Affiche la page retenue sans la « retenir » de nouveau : rien à écrire, c'est déjà elle.
@@ -192,33 +189,26 @@ function rememberView(raw) {
   if (!location || location === rememberedView) return;
   if (pendingSubPage && location === 'view-dashboard') return; // le Dashboard n'est là qu'en attendant la sous-page retenue : ce n'est pas un choix de la personne
   rememberedView = location;
-  writeStoredView(location, true);
-  saveViewToGrist(location);
+  writeStoredView(location);
 }
-async function saveViewToGrist(viewId) {
-  if (!navPrefsRowId || !CoreGrist.gristInstance) return; // ligne de préférences inconnue : la copie reste « en attente » et fait foi
-  try {
-    await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', NAV_PREFS_TABLE, navPrefsRowId, { Page_courante: viewId }]]);
-    if (rememberedView === viewId) writeStoredView(viewId, false); // sinon une navigation plus récente a pris le relais
-  } catch (err) { console.warn('Enregistrement de la dernière page ouverte a échoué :', err.message); }
-}
-// Page à afficher d'après Grist (lue dans la lecture partagée des préférences : aucune lecture de plus) et la copie locale.
+// Page à afficher : la copie du navigateur, sinon l'ancienne valeur laissée dans Grist (lue dans la lecture partagée des préférences : aucune lecture de plus,
+// aucune colonne créée). Sans l'une ni l'autre, '' : le Kanban reste affiché.
 async function loadNavigationPreference() {
-  let saved = '';
+  const stored = normalizeLocation(readStoredView().view);
+  if (stored) return stored;
+  let legacy = '';
   try {
     if (CoreGrist.gristInstance) {
-      await CoreGrist.ensureColumns(NAV_PREFS_TABLE, NAV_PREFS_COLUMNS); // aucun appel une fois la colonne connue
       const rows = await CoreGrist.getTable(NAV_PREFS_TABLE, { shared: true });
       const row = CoreUtils.findCachedPrefsRow(rows); // même ligne que les pages (page-projets.js…)
-      if (row) { navPrefsRowId = row.id; saved = String(row.Page_courante || '').trim(); }
+      if (row) legacy = String(row.Page_courante || '').trim();
     }
   } catch (err) { console.warn('Chargement de la dernière page ouverte a échoué :', err.message); }
-  const stored = readStoredView();
-  return (stored.pending ? [stored.view, saved] : [saved, stored.view]).map(normalizeLocation).find(Boolean) || '';
+  return normalizeLocation(legacy);
 }
 // Pour les tests : repart d'un navigateur qui n'a encore rien retenu.
 function resetLastView() {
-  rememberedView = null; navPrefsRowId = null;
+  rememberedView = null;
   try { localStorage.removeItem(LAST_VIEW_STORAGE_KEY); } catch (err) { /* ignore */ }
 }
 
@@ -235,7 +225,7 @@ function openRequestedView(request) {
   if (!location) return '';
   if (attr) delete tabs[attr]; // la vue du contrôle de gestion est déjà dans l'adresse de la page
   restoreView(location); // affiche la page (le Dashboard en attendant une sous-page) sans rien écrire
-  writeStoredView(location, true); // la plus récente : Grist la retient dès que la ligne de préférences est connue
+  writeStoredView(location); // la plus récente : un rechargement de CET onglet la retrouve
   pendingTabs = Object.keys(tabs).length ? { view, tabs } : null;
   return location;
 }
@@ -298,9 +288,7 @@ async function initializeApp() {
     mark('Tables du Kanban et préférences lues');
     applyTables(early);
     if (window.loadKanbanUserPreferences) await window.loadKanbanUserPreferences();
-    const preferredView = await loadNavigationPreference(); // Grist (ou la copie « en attente ») a le dernier mot
-    if (openedFromRequest) saveViewToGrist(requestedLocation); // la ligne de préférences est connue maintenant : Grist retient aussi cette page
-    else restoreView(preferredView);
+    if (!openedFromRequest) restoreView(await loadNavigationPreference()); // la copie du navigateur, sinon l'ancienne valeur de Grist
     const showedEarly = !visibleViewId() || visibleViewId() === 'view-projects';
     if (showedEarly) {
       lockUntilDataComplete();

@@ -1,9 +1,10 @@
 /**
  * Non-regression suite: retrouver la dernière page ouverte au rechargement (demande du 12/11/2026 : après Ctrl+Maj+R le
  * widget revenait toujours sur le Kanban).
- *  - js/app.js : la page affichée est retenue par utilisateur dans Preferences_Widget.Page_courante, avec une copie dans
- *    localStorage (suiviProjetInnovationS:lastView) écrite aussitôt ; au démarrage la page retenue est affichée avant même la
- *    lecture des tables, puis confirmée par Grist (ou par la copie, quand elle est « en attente »).
+ *  - js/app.js : la page affichée est retenue DANS LE NAVIGATEUR (localStorage suiviProjetInnovationS:lastView), écrite aussitôt ;
+ *    au démarrage elle est affichée avant même la lecture des tables. Depuis l'audit M1 (17/12/2026) elle n'est plus écrite dans
+ *    Grist (une écriture Preferences_Widget.Page_courante à chaque clic remplissait l'historique du document) ; une ancienne valeur
+ *    Page_courante déjà dans Grist sert seulement de repli quand le navigateur n'a rien retenu.
  * Un rechargement est simulé en remettant le DOM dans son état de départ (Kanban seul visible) et en vidant la mémoire de
  * l'appli, mais PAS la copie locale, ni Grist, ni l'id de la ligne de préférences — comme un vrai rechargement.
  */
@@ -74,8 +75,13 @@
   }
   const pageWrites = () => window.__TEST_CALLS__.filter(call => call.type === 'UpdateRecord' && call.table === 'Preferences_Widget' && call.fields && 'Page_courante' in call.fields);
 
+  // Toute écriture qui MODIFIE le document (hors lectures) : ce que « ouvrir une page » ne doit jamais produire.
+  const DOCUMENT_WRITES = ['AddRecord', 'UpdateRecord', 'RemoveRecord', 'BulkAddRecord', 'BulkUpdateRecord', 'BulkRemoveRecord', 'AddColumn', 'ModifyColumn', 'AddTable', 'RenameColumn', 'RemoveColumn'];
+  const writesSince = from => window.__TEST_CALLS__.slice(from).filter(call => DOCUMENT_WRITES.includes(call.type));
+  const describeCall = call => `${call.type} ${call.table || ''}${call.fields ? ' {' + Object.keys(call.fields).join(',') + '}' : ''}`;
+
   describe('Dernière page ouverte (js/app.js)', function () {
-    it('premier lancement : rien n\'est retenu, le Kanban reste affiché et aucune page n\'est écrite dans Grist', async function () {
+    it('premier lancement : rien n\'est retenu, le Kanban reste affiché, aucune page écrite dans Grist ni colonne Page_courante créée', async function () {
       const restore = prepare();
       try {
         await app().initializeApp();
@@ -84,24 +90,41 @@
         assertEqual(pageWrites().length, 0, 'aucune écriture de page');
         assertEqual(readMirror(), null, 'rien dans la copie locale');
         const added = window.__TEST_CALLS__.filter(call => call.type === 'AddColumn' && call.table === 'Preferences_Widget').map(call => call.colId);
-        assertTrue(added.includes('Page_courante'), `colonne Page_courante créée : ${added.join(', ')}`);
+        assertFalse(added.includes('Page_courante'), `la colonne Page_courante n'est plus créée : ${added.join(', ')}`);
       } finally { restore(); }
     });
 
-    it('ouvrir une page (clic sur la barre) la retient dans Preferences_Widget et dans la copie locale', async function () {
+    it('ouvrir une page (clic sur la barre) la retient dans le navigateur et n\'écrit RIEN dans Grist', async function () {
       const restore = prepare();
       try {
         await app().initializeApp();
+        const from = window.__TEST_CALLS__.length;
         fire(document.querySelector('.nav-btn[data-view="view-todo"]'), 'click');
         await wait(0); // l'observateur de pages passe dans la foulée du clic, bien avant tout rechargement possible
         assertEqual(readMirror().view, 'view-todo', 'la copie locale est écrite aussitôt');
-        await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
-        assertEqual(await gristPage(), 'view-todo', 'Preferences_Widget.Page_courante');
-        assertDeepEqual(readMirror(), { view: 'view-todo', pending: false }, 'copie locale à jour, plus en attente');
         // Changer encore de page remplace la précédente (une seule page retenue par utilisateur).
         app().showView('view-administratif');
-        await waitFor(() => readMirror().pending === false && readMirror().view === 'view-administratif', 'seconde page confirmée');
-        assertEqual(await gristPage(), 'view-administratif');
+        await wait(30);
+        assertEqual(readMirror().view, 'view-administratif');
+        assertEqual(await gristPage(), null, 'Preferences_Widget.Page_courante n\'est jamais écrite');
+        assertEqual(pageWrites().length, 0);
+        assertDeepEqual(writesSince(from).map(describeCall).filter(text => /Page_courante/.test(text)), []);
+      } finally { restore(); }
+    });
+
+    it('PARCOURS DE TOUTES LES PAGES de la barre : aucun clic de navigation n\'écrit dans Grist (audit M1 : une écriture par clic remplissait l\'historique du document)', async function () {
+      const restore = prepare();
+      try {
+        await app().initializeApp();
+        const from = window.__TEST_CALLS__.length;
+        const buttons = Array.from(document.querySelectorAll('.nav-btn[data-view]')).filter(btn => !!byId(btn.dataset.view));
+        assertTrue(buttons.length >= 6, `les pages de la barre sont là (${buttons.length})`);
+        for (const btn of buttons) { fire(btn, 'click'); await wait(0); }
+        await wait(30);
+        // Les tables et colonnes qu'une page crée à sa première visite (AddTable, AddColumn : « le widget crée lui-même ce dont il a besoin ») ne sont pas des écritures de données et dépendent de ce que la session a déjà vu.
+        const written = writesSince(from).filter(call => ['AddRecord', 'UpdateRecord', 'RemoveRecord', 'BulkAddRecord', 'BulkUpdateRecord', 'BulkRemoveRecord'].includes(call.type)).filter(call => !(call.table === 'Preferences_Widget' && call.fields && Object.keys(call.fields).every(key => /^(Inst_|Todo_|Admin_|Install_|Kanban_|Annu_|Dash_|Ope_)/.test(key))));
+        assertDeepEqual(written.map(describeCall), [], 'naviguer n\'écrit aucune donnée du document (seules les préférences propres à une page, posées par un geste dans cette page, sont permises)');
+        assertEqual(pageWrites().length, 0, 'et jamais la page courante');
       } finally { restore(); }
     });
 
@@ -110,15 +133,17 @@
       try {
         await app().initializeApp();
         app().showView('view-todo');
-        await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
+        await wait(10);
         await reload();
+        const from = window.__TEST_CALLS__.length;
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-todo'], 'To Do réaffichée');
         assertDeepEqual(activeNav(), ['view-todo'], 'le bouton To Do est actif, pas Projets');
         assertTrue(document.querySelectorAll('#todo-panels .admin-panel').length > 0, 'To Do rendue au démarrage');
         assertTrue(app().staleViews.has('view-projects'), 'le Kanban masqué n\'est pas reconstruit pour rien');
         assertFalse(app().staleViews.has('view-todo'));
-        assertEqual(pageWrites().length, 1, 'le démarrage n\'écrit rien de plus : une seule écriture, celle du clic');
+        assertEqual(pageWrites().length, 0, 'aucune page écrite dans Grist, ni au clic ni au démarrage');
+        assertDeepEqual(writesSince(from).filter(call => /Page_courante/.test(describeCall(call))), []);
       } finally { restore(); }
     });
 
@@ -127,8 +152,8 @@
       try {
         await app().initializeApp();
         app().showView('view-annuaire');
-        await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
-        assertEqual(await gristPage(), 'view-annuaire', 'une page ajoutée à la barre est retenue sans rien de plus');
+        await wait(10);
+        assertEqual(readMirror().view, 'view-annuaire', 'une page ajoutée à la barre est retenue sans rien de plus');
         await reload();
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-annuaire'], 'Annuaire réaffichée');
@@ -143,7 +168,7 @@
       try {
         await app().initializeApp();
         app().showView('view-administratif');
-        await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
+        await wait(10);
         await reload();
         const starting = app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-administratif'], 'affichée tout de suite d\'après la copie locale');
@@ -153,33 +178,22 @@
       } finally { restore(); }
     });
 
-    it('sans copie locale (effacée), Grist suffit pour retrouver la page', async function () {
+    it('sans copie locale (navigateur neuf), l\'ancienne valeur laissée dans Grist par les versions d\'avant suffit : elle est lue, jamais réécrite', async function () {
       const restore = prepare();
       try {
         await app().initializeApp();
-        app().showView('view-installation-fonds');
-        await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
+        await setGristPage('view-installation-fonds');
         await reload();
         localStorage.removeItem(MIRROR_KEY);
+        const from = window.__TEST_CALLS__.length;
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-installation-fonds'], 'page lue dans Preferences_Widget');
         assertDeepEqual(activeNav(), ['view-installation-fonds']);
+        assertDeepEqual(writesSince(from).filter(call => /Page_courante/.test(describeCall(call))), [], 'lue seulement');
       } finally { restore(); }
     });
 
-    it('copie locale « en attente » (Grist n\'a pas reçu la dernière navigation) : elle est plus récente et l\'emporte', async function () {
-      const restore = prepare();
-      try {
-        await app().initializeApp();
-        await setGristPage('view-administratif');
-        await reload();
-        writeMirror('view-todo', true);
-        await app().initializeApp();
-        assertDeepEqual(visibleIds(), ['view-todo']);
-      } finally { restore(); }
-    });
-
-    it('copie locale à jour mais différente de Grist : Grist garde le dernier mot', async function () {
+    it('copie locale et ancienne valeur de Grist différentes : la copie du navigateur, plus récente, l\'emporte', async function () {
       const restore = prepare();
       try {
         await app().initializeApp();
@@ -187,40 +201,49 @@
         await reload();
         writeMirror('view-todo', false);
         await app().initializeApp();
-        assertDeepEqual(visibleIds(), ['view-administratif']);
+        assertDeepEqual(visibleIds(), ['view-todo']);
       } finally { restore(); }
     });
 
-    it('écriture Grist coupée (rechargement juste après le clic) : la copie reste en attente et la page est retrouvée', async function () {
+    it('document en lecture seule (toute écriture refusée) : la page est quand même retenue, sans erreur au démarrage', async function () {
       const restore = prepare();
       const api = window.grist.docApi;
       const original = api.applyUserActions;
       try {
         await app().initializeApp();
-        api.applyUserActions = function (actions) {
-          if (actions.some(a => a[0] === 'UpdateRecord' && a[3] && 'Page_courante' in a[3])) return Promise.reject(new Error('connexion coupée'));
-          return original.call(api, actions);
-        };
+        api.applyUserActions = function () { return Promise.reject(new Error('droits insuffisants')); };
         app().showView('view-todo');
         await wait(30);
-        assertDeepEqual(readMirror(), { view: 'view-todo', pending: true }, 'jamais confirmée par Grist : toujours en attente');
-        assertEqual(await gristPage(), null, 'Grist n\'a rien reçu');
-        api.applyUserActions = original;
+        assertEqual(readMirror().view, 'view-todo', 'retenue dans le navigateur malgré le refus');
         await reload();
         await app().initializeApp();
-        assertDeepEqual(visibleIds(), ['view-todo'], 'retrouvée grâce à la copie locale');
+        assertDeepEqual(visibleIds(), ['view-todo'], 'retrouvée au rechargement');
       } finally { api.applyUserActions = original; restore(); }
     });
 
-    it('deux navigations rapprochées : la plus récente reste retenue même si l\'écriture de la première finit après', async function () {
+    it('table de préférences illisible au démarrage : la page retenue dans le navigateur s\'affiche quand même, sans erreur', async function () {
+      const restore = prepare();
+      const api = window.grist.docApi;
+      const original = api.fetchTable;
+      try {
+        await app().initializeApp();
+        app().showView('view-todo');
+        await wait(10);
+        await reload();
+        api.fetchTable = function (name) { return name === 'Preferences_Widget' ? Promise.reject(new Error('lecture refusée')) : original.call(api, name); };
+        await app().initializeApp();
+        assertDeepEqual(visibleIds(), ['view-todo'], 'To Do retrouvée grâce à la copie du navigateur, sans lire Grist');
+      } finally { api.fetchTable = original; restore(); }
+    });
+
+    it('deux navigations rapprochées : la plus récente reste retenue', async function () {
       const restore = prepare();
       try {
         await app().initializeApp();
         app().showView('view-todo');
         app().showView('view-installation-fonds');
-        await waitFor(() => readMirror().pending === false, 'dernière page confirmée');
+        await wait(10);
         assertEqual(readMirror().view, 'view-installation-fonds');
-        assertEqual(await gristPage(), 'view-installation-fonds');
       } finally { restore(); }
     });
 
@@ -248,19 +271,18 @@
       try {
         await app().initializeApp();
         app().showView('view-administratif');
-        await waitFor(() => readMirror().pending === false, 'Administratif confirmé');
-        const writesBefore = pageWrites().length;
+        await wait(10);
         // Ouverture de la Rédaction (js/pages/page-redaction.js, showOnly) : hors showView, un seul écran visible.
         byId('view-administratif').classList.add('hidden');
         byId('view-redaction').classList.remove('hidden');
         await wait(30);
-        assertEqual(pageWrites().length, writesBefore, 'la Rédaction n\'est pas retenue');
+        assertEqual(readMirror().view, 'view-administratif', 'la Rédaction n\'est pas retenue');
         await reload();
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-administratif'], 'rechargement depuis la Rédaction : retour à Administratif');
         // Fermeture de la Rédaction (showOnly vers Administratif) : retenu comme toute page qui s'affiche.
         app().showView('view-todo');
-        await waitFor(() => readMirror().view === 'view-todo' && readMirror().pending === false, 'To Do confirmée');
+        await waitFor(() => readMirror().view === 'view-todo', 'To Do retenue');
         byId('view-todo').classList.add('hidden');
         byId('view-redaction').classList.remove('hidden');
         await wait(10);
@@ -277,7 +299,7 @@
       try {
         await app().initializeApp();
         app().showView('view-instances');
-        await waitFor(() => readMirror().pending === false, 'Instances confirmée');
+        await wait(10);
         await reload();
         window.InstancesPage.open = function () { opened++; return Promise.resolve(); };
         await app().initializeApp();
@@ -288,34 +310,11 @@
         window.InstancesPage.open = original;
         window.InstancesPage.open = function () { opened++; return Promise.resolve(); };
         app().showView('view-todo');
-        await waitFor(() => readMirror().view === 'view-todo' && readMirror().pending === false, 'To Do confirmée');
+        await wait(10);
         await reload();
         await app().initializeApp();
         assertEqual(opened, 1, 'To Do retrouvée : Instances non chargée');
       } finally { window.InstancesPage.open = original; restore(); }
-    });
-
-    it('droits insuffisants pour créer la colonne : la copie locale suffit, aucune erreur au démarrage', async function () {
-      const restore = prepare();
-      const api = window.grist.docApi;
-      const original = api.applyUserActions;
-      try {
-        await app().initializeApp(); // 1er lancement normal : table et ligne de préférences créées
-        const table = await api.fetchTable('Preferences_Widget');
-        const copy = JSON.parse(JSON.stringify(table));
-        delete copy.Page_courante;
-        window.__mockSetTable('Preferences_Widget', copy);
-        api.applyUserActions = function (actions) {
-          if (actions.some(a => a[0] === 'AddColumn' && a[2] === 'Page_courante')) return Promise.reject(new Error('droits insuffisants'));
-          return original.call(api, actions);
-        };
-        await window.CoreGrist.loadColumnDescriptions();
-        writeMirror('view-todo', true);
-        await reload();
-        await app().initializeApp();
-        assertDeepEqual(visibleIds(), ['view-todo'], 'page retrouvée malgré l\'échec de la colonne');
-        assertTrue(document.querySelectorAll('#todo-panels .admin-panel').length > 0, 'et l\'appli démarre normalement');
-      } finally { api.applyUserActions = original; restore(); }
     });
   });
 
@@ -339,7 +338,6 @@
         await waitFor(() => adminTabWrites().length === 1, 'onglet écrit dans Grist');
         assertDeepEqual(Object.keys(adminTabWrites()[0].fields), ['Admin_onglet_actif'], 'seul l\'onglet est écrit : les volets gardent leur état par défaut');
         assertEqual(adminTabWrites()[0].fields.Admin_onglet_actif, 'conv');
-        await waitFor(() => readMirror().pending === false, 'page Administratif confirmée');
         // Retour sur Notifications en mémoire, puis Grist remis comme à la fermeture : le rechargement doit tout lire de Grist.
         fire(adminTab('notif'), 'click');
         await waitFor(() => adminTabWrites().length === 2, 'retour sur Notifications écrit');
@@ -389,7 +387,7 @@
         await app().initializeApp();
         await setPrefs({ Todo_onglet_actif: 'conv', Todo_vue: 'all', Install_lieux: 'diese' });
         app().showView('view-todo');
-        await waitFor(() => readMirror().view === 'view-todo' && readMirror().pending === false, 'To Do confirmée');
+        await waitFor(() => readMirror().view === 'view-todo', 'To Do retenue');
         await reload();
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-todo']);
@@ -398,7 +396,7 @@
         app().showView('view-installation-fonds');
         assertTrue(document.querySelector('[data-install-lieu="diese"]').classList.contains('is-on'), 'lieu DIESE de l\'Installation');
         assertFalse(document.querySelector('[data-install-lieu="autre"]').classList.contains('is-on'), 'et seulement DIESE');
-        await waitFor(() => readMirror().view === 'view-installation-fonds' && readMirror().pending === false, 'Installation confirmée');
+        await waitFor(() => readMirror().view === 'view-installation-fonds', 'Installation retenue');
         await reload();
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-installation-fonds']);
@@ -431,22 +429,19 @@
     };
     const cleanup = restore => () => { window.ControlGestionPage.state.view = 'montants'; SUB_VIEWS.forEach(id => byId(id)?.classList.add('hidden')); restore(); };
 
-    it('ouvrir l\'import ou le contrôle les retient (copie locale aussitôt, puis Grist) ; en repartir pour une autre page retient celle-là', async function () {
+    it('ouvrir l\'import ou le contrôle les retient (copie locale, rien dans Grist) ; en repartir pour une autre page retient celle-là', async function () {
       const restore = prepare(), done = cleanup(restore);
       try {
         await app().initializeApp();
         app().showView('view-import-historique'); await wait(0);
         assertEqual(readMirror().view, 'view-import-historique', 'l\'import est retenu comme une page');
-        await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
-        assertEqual(await gristPage(), 'view-import-historique');
+        assertEqual(readMirror().view, 'view-import-historique');
         app().showView('view-controle-gestion'); await wait(0);
         assertEqual(readMirror().view, 'view-controle-gestion:montants', 'le contrôle est retenu avec sa vue');
-        await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
-        assertEqual(await gristPage(), 'view-controle-gestion:montants');
+        assertEqual(readMirror().view, 'view-controle-gestion:montants');
         app().showView('view-todo'); await wait(0);
         assertEqual(readMirror().view, 'view-todo', 'une page de la barre prend le relais');
-        await waitFor(() => readMirror().pending === false, 'page confirmée');
-        assertEqual(await gristPage(), 'view-todo');
+        assertEqual(readMirror().view, 'view-todo');
       } finally { done(); }
     });
 
@@ -461,8 +456,7 @@
         window.ControlGestionPage.state.view = 'structure'; // ce que fait la page à ce clic
         fire(button, 'click'); await wait(5);
         assertEqual(readMirror().view, 'view-controle-gestion:structure', 'la vue choisie est retenue');
-        await waitFor(() => readMirror().pending === false, 'confirmée dans Grist');
-        assertEqual(await gristPage(), 'view-controle-gestion:structure');
+        assertEqual(readMirror().view, 'view-controle-gestion:structure');
         window.ControlGestionPage.state.view = 'montants';
         fire(button, 'click'); await wait(5);
         assertEqual(readMirror().view, 'view-controle-gestion:montants', 'et le retour à Montants aussi');
@@ -481,7 +475,6 @@
         await withStub(window.ControlGestionPage, 'open', opener(window.ControlGestionPage, 'view-controle-gestion', calls), async () => {
           await app().initializeApp();
           app().showView('view-controle-gestion'); window.ControlGestionPage.state.view = 'structure'; await wait(0);
-          await waitFor(() => readMirror().pending === false, 'page confirmée dans Grist');
           const writes = pageWrites().length;
           window.ControlGestionPage.state.view = 'montants'; calls.length = 0;
           writeMirror('view-controle-gestion:structure', false);
@@ -498,14 +491,13 @@
       } finally { done(); }
     });
 
-    it('même chose pour l\'import UB Invest ; Grist (page retenue ailleurs, sans copie en attente) a le dernier mot', async function () {
+    it('même chose pour l\'import UB Invest, retrouvé d\'après la copie du navigateur', async function () {
       const restore = prepare(), done = cleanup(restore);
       try {
         const calls = [];
         await withStub(window.ImportHistoriquePage, 'open', opener(window.ImportHistoriquePage, 'view-import-historique', calls), async () => {
           await app().initializeApp();
-          app().showView('view-todo'); await waitFor(() => readMirror().pending === false, 'page confirmée');
-          await setGristPage('view-import-historique'); writeMirror('view-todo', false); // Grist a une page plus récente (autre onglet du navigateur)
+          app().showView('view-import-historique'); await wait(0); // retenue dans le navigateur, avant le rechargement
           await reload();
           await app().initializeApp();
           assertEqual(calls.length, 1, 'l\'import est rouvert');
@@ -523,8 +515,7 @@
           await app().initializeApp();
           app().showView('view-ope'); await wait(0);
           assertEqual(readMirror().view, 'view-ope', 'la page OPE est retenue');
-          await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
-          assertEqual(await gristPage(), 'view-ope');
+          assertEqual(readMirror().view, 'view-ope');
           const writes = pageWrites().length;
           calls.length = 0;
           await reload();
@@ -548,8 +539,7 @@
             await app().initializeApp();
             app().showView(view); await wait(0);
             assertEqual(readMirror().view, view, view + ' est retenue');
-            await waitFor(() => readMirror().pending === false, 'écriture Grist confirmée');
-            assertEqual(await gristPage(), view);
+            assertEqual(readMirror().view, view);
             calls.length = 0;
             await reload();
             await app().initializeApp();

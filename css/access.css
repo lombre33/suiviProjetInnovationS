@@ -19,11 +19,11 @@
 /* Onglets du panneau Diagnostic (Chargement / Accès). */
 .perf-panel-tabs { display:inline-flex; gap:2px; padding:2px; border-radius:999px; background:var(--surface-sunken); }
 .perf-tab { border:0; background:transparent; color:var(--text-muted); padding:5px 12px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
-.perf-tab.is-on { background:var(--surface); color:var(--accent-ink); box-shadow:var(--shadow-card); }
+.perf-tab.is-on { background:var(--surface); color:var(--accent-hover-ink); box-shadow:var(--shadow-card); }
 .perf-panel [data-perf-probe][hidden] { display:none; }
 
 /* Explication d'une erreur dans le bandeau d'une modale : titre, puis détail repliable. */
 .access-explain { display:block; }
 .access-explain details { margin-top:4px; font-weight:500; color:var(--text); }
-.access-explain summary { cursor:pointer; color:var(--accent-ink); font-size:12.5px; }
-.access-explain details > div { margin-top:4px; font-size:12.5px; line-height:1.45; }
+.access-explain summary { cursor:pointer; color:var(--accent-hover-ink); font-size:12px; }
+.access-explain details > div { margin-top:4px; font-size:12px; line-height:1.45; }

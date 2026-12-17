@@ -616,11 +616,11 @@
   const signedEur = value => `${value < 0 ? '−' : '+'}${L.eur(Math.abs(value))}`;
   const RECON_CAUSES = {
     cofin: ['Part d\'un autre financeur', 'OPE co-financée : la ligne OPE porte le total de l\'OPE, UB Invest ne compte que la part du financeur choisi.', 'Voir'],
-    ecart: ['Ligne OPE pas à jour', 'Montant de la ligne OPE différent de celui de l\'export UB Invest : « Écrire » dans l\'import le met à jour.', 'Ouvrir l\'import'],
+    ecart: ['Ligne OPE pas à jour', 'Montant de la ligne OPE différent de celui d\'UB Invest : « Écrire » dans l\'import le met à jour.', 'Ouvrir l\'import'],
     saisi: ['Saisi dans Projets', 'Montant tapé dans la fiche projet, sans ligne OPE chiffrée : UB Invest ne le connaît pas.', 'Ouvrir'],
-    'hors-export': ['Ligne absente de l\'export', 'Ligne OPE de Grist dont le N° OPE n\'est pas dans l\'export d\'UB Invest.', 'Ouvrir'],
+    'hors-export': ['Ligne absente d\'UB Invest', 'Ligne OPE de Grist dont le N° OPE n\'est pas dans UB Invest.', 'Ouvrir'],
     annees: ['Années au-dessus du total', 'La somme des « Attribué AAAA » de la ligne dépasse son montant attribué total.', 'Ouvrir'],
-    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE de l\'export qu\'aucun projet du Dashboard ne porte.', 'Ouvrir l\'import'],
+    'export-seul': ['Dans UB Invest, pas dans Grist', 'OPE d\'UB Invest qu\'aucun projet du Dashboard ne porte.', 'Ouvrir l\'import'],
     'sans-ope': ['Attribué sans N° OPE', 'Financement attribué dont l\'OPE n\'est pas encore créée ou rattachée dans UB Invest : compté dans le total d\'UB Invest, listé ligne par ligne ; aucun projet de Grist ne le porte.', 'Ouvrir l\'import']
   };
   const RECON_PERIMETER = { inn: 'InnovationS', idex: 'Idex', both: 'InnovationS + Idex' };
@@ -719,7 +719,7 @@
     }).join('');
     const same = Math.abs(recon.gap) <= 0.5;
     return `<div class="db-rc" id="db-recon" role="region" aria-label="Rapprochement avec UB Invest"><div class="db-rc-top"><h3>Rapprochement avec UB Invest</h3><span class="db-rc-scope">Le périmètre du total affiché : ${esc(RECON_PERIMETER[recon.perimeter])}, mêmes années, mêmes filtres</span>`
-      + `${global.HelpTooltip ? HelpTooltip.markup('Dashboard', 'Rapprochement', 'Le Dashboard additionne la ligne OPE de chaque projet (ou le montant saisi dans Projets quand il n\'y a pas de ligne chiffrée). UB Invest additionne les lignes de l\'export du même financeur. Chaque ligne du tableau est une cause ; leur somme fait exactement l\'écart.') : ''}</div>`
+      + `${global.HelpTooltip ? HelpTooltip.markup('Dashboard', 'Rapprochement', 'Le Dashboard additionne la ligne OPE de chaque projet (ou le montant saisi dans Projets quand il n\'y a pas de ligne chiffrée). UB Invest additionne ses lignes du même financeur. Chaque ligne du tableau est une cause ; leur somme fait exactement l\'écart.') : ''}</div>`
       + `<div class="db-rc-eq"><div><small>Dashboard · total attribué affiché</small><b>${esc(L.eurExact(recon.dashboard))}</b></div><span aria-hidden="true">−</span><div><small>UB Invest · même périmètre</small><b>${esc(L.eurExact(recon.ub))}</b></div><span aria-hidden="true">=</span><div class="${same ? '' : 'is-gap'}"><small>Écart</small><b>${esc(same ? '0 €' : signedEur(recon.gap))}</b></div></div>`
       + reconSourceHtml()
       + (rows ? `<table class="db-rc-t"><thead><tr><th>Cause</th><th class="db-rc-r">Nombre</th><th class="db-rc-r">Montant</th><th></th></tr></thead><tbody>${rows}<tr class="db-rc-sum"><td>Total des causes</td><td></td><td class="db-rc-r">${esc(signedEur(recon.total))}</td><td class="db-rc-r"><span class="db-rc-exact">${recon.exact ? '= l\'écart' : '≠ l\'écart'}</span></td></tr></tbody></table>` : '<p class="db-rc-none">Aucune différence : le total attribué est celui d\'UB Invest.</p>')
@@ -747,7 +747,7 @@
     // avec sa SOURCE et les filtres appliqués (années cochées, financeur du sous-header).
     const filters = `Filtres appliqués : années ${m.selYears.map(year => L.yearLabel(year)).join(', ')} · financeur ${RECON_PERIMETER[bailleurMode()]}.`;
     const tip = (key, text) => (global.HelpTooltip ? HelpTooltip.markup('Dashboard', key, `${text} ${filters}`) : '');
-    const SRC_ATT = 'Source : Grist. Somme des lignes OPE de chaque projet (montant attribué que l\'import écrit d\'après l\'export UB Invest, réparti par « Attribué AAAA ») ; à défaut de ligne chiffrée, le montant saisi dans la fiche projet. Ce n\'est pas le total brut d\'UB Invest : la pastille « UB Invest » de la ligne Total explique l\'écart.';
+    const SRC_ATT = 'Source : Grist. Somme des lignes OPE de chaque projet (montant attribué que l\'import écrit d\'après UB Invest, réparti par « Attribué AAAA ») ; à défaut de ligne chiffrée, le montant saisi dans la fiche projet. Ce n\'est pas le total brut d\'UB Invest : la pastille « UB Invest » de la ligne Total explique l\'écart.';
     const SRC_CONS = 'Source : détail des dépenses par année (import BO, tableur mensuel) ; le cumul de la ligne OPE (export UB Invest, qui ne le date pas) est rangé « Sans année » et compté dès que toutes les années sont cochées. CP ou AE selon la mesure choisie.';
     const SRC_RATE = 'Consommé ÷ attribué du même périmètre (mêmes années, même financeur). Orange au-dessus de 100 %.';
     const head = `<div class="db-row db-colhead">${views}${first}<span aria-hidden="true">Statut du projet${help}</span><span class="db-lim-h" aria-hidden="true" title="Date limite de financement : saisie dans la fiche projet (jamais écrite par l'import). Replié, un dossier montre la plus lointaine de ses prolongations. Ne pas confondre avec la fin de l'OPE (UB Invest), sur les lignes OPE.">Date limite de financement</span><span aria-hidden="true">Consommation${tip('Consommation', SRC_RATE)}</span><span class="db-r" aria-hidden="true">Attribué${tip('Attribué', SRC_ATT)}</span><span class="db-r" aria-hidden="true">Consommé${tip('Consommé', SRC_CONS)}</span></div>`;
@@ -761,7 +761,7 @@
   function renderBand(m) {
     const years = $('db-years');
     const yearHint = year => (year === L.NO_YEAR
-      ? ' title="Montants qu\'UB Invest ne rattache à aucune année : l\'attribué non réparti entre les années et le consommé cumulé de la ligne OPE (l\'export ne le donne pas par année ; le détail de l\'import BO le date). Décochée : ils ne sont plus comptés (une note le dit), sauf le consommé cumulé quand toutes les années sont cochées : il n\'est jamais ramené à 0 par une puce."'
+      ? ' title="Montants qu\'UB Invest ne rattache à aucune année : l\'attribué non réparti entre les années et le consommé cumulé de la ligne OPE (UB Invest ne le donne pas par année ; le détail de l\'import BO le date). Décochée : ils ne sont plus comptés (une note le dit), sauf le consommé cumulé quand toutes les années sont cochées : il n\'est jamais ramené à 0 par une puce."'
       : (L.futureYears().includes(year) ? ` title="Année à venir du programme (jusqu'en ${global.CoreYears.LAST}) : décochée tant qu'on ne la coche pas"` : ''));
     if (years) years.innerHTML = m.years.map(year => `<button type="button" class="db-year${m.selYears.includes(year) ? ' is-on' : ''}" data-db-year="${year}" aria-pressed="${m.selYears.includes(year)}"${yearHint(year)}>${esc(L.yearLabel(year))}</button>`).join('');
     // Le financeur n'est plus une puce du Dashboard : un seul filtre, dans le sous-header (js/core/subnav.js, 08/12/2026). Ici seulement sa bulle d'aide, qui dit ce que « Idex » change pour ce Dashboard.
@@ -990,9 +990,9 @@
     if (!info) return '';
     const label = info.status === 'todo' ? `à régler (${info.anomalies})` : (info.status === 'later' ? 'mis de côté (« Plus tard »)' : 'prêt à écrire');
     const codes = info.opes.length ? ` · ${info.opes.map(ope => `${ope.code || 'N° à venir'} ${ope.how}`).join(', ')}` : '';
-    const title = info.status === 'ready' ? 'Le projet est dans l\'export UB Invest : « Écrire » dans l\'import crée ou relie sa ligne OPE. Cliquer pour ouvrir l\'import (Alt+Maj+I).'
-      : info.status === 'later' ? 'Le projet est dans l\'export UB Invest, mis de côté dans l\'import (« Plus tard »). Cliquer pour ouvrir l\'import (Alt+Maj+I).'
-        : 'Le projet est dans l\'export UB Invest : l\'import attend des corrections avant d\'écrire. Cliquer pour ouvrir l\'import (Alt+Maj+I).';
+    const title = info.status === 'ready' ? 'Le projet est dans UB Invest : « Écrire » dans l\'import crée ou relie sa ligne OPE. Cliquer pour ouvrir l\'import (Alt+Maj+I).'
+      : info.status === 'later' ? 'Le projet est dans UB Invest, mis de côté dans l\'import (« Plus tard »). Cliquer pour ouvrir l\'import (Alt+Maj+I).'
+        : 'Le projet est dans UB Invest : l\'import attend des corrections avant d\'écrire. Cliquer pour ouvrir l\'import (Alt+Maj+I).';
     return `<button type="button" class="db-linkbtn db-aimp is-${esc(info.status)}" data-db-import-open${importKeysAttr(info)} title="${esc(title)}">Dans l'import UB Invest : ${esc(label + codes)}</button>`;
   }
   function alertsOpeTab(a) {
@@ -1005,7 +1005,7 @@
     return `<div class="db-asum is-ope"><div><div class="db-asl">Attribué sans suivi du consommé</div><div class="db-asv">${esc(L.eur(a.ope.amount))}</div></div><div class="db-asr"><span>Projets à compléter</span><b>${a.ope.items.length}</b></div>` +
       `${inImport ? `<div class="db-asr"><span>Dans l'import</span><b>${inImport}</b></div>` : ''}</div>` +
       `<p class="db-aleg">Sans ligne OPE reliée à UB Invest, ni le consommé ni les alertes d'échéance ne se calculent. Projets en cours, en retard ou en attente des fonds ; l'alerte disparaît dès que la fiche est complétée.` +
-      `${inImport ? ' « Dans l\'import UB Invest » : le projet est déjà dans l\'export, l\'import attend ses corrections (à régler), son retour de « Plus tard » ou le clic sur « Écrire » : la fiche se complète alors toute seule.' : ''}</p>` +
+      `${inImport ? ' « Dans l\'import UB Invest » : le projet est déjà dans UB Invest, l\'import attend ses corrections (à régler), son retour de « Plus tard » ou le clic sur « Écrire » : la fiche se complète alors toute seule.' : ''}</p>` +
       (cards || '<div class="db-aempty">Toutes les OPE sont renseignées.</div>');
   }
   function alertsEchTab(a) {
@@ -1014,7 +1014,7 @@
     const cards = shown.map(item => {
       const m = item.metrics, late = item.risk === 'late';
       const line1 = late ? `Échéance dépassée depuis ${plural(-m.days, 'jour')}` : `Échéance le ${frDate(m.deadline)} · dans ${plural(m.days, 'jour')}`;
-      const sub = m.last30 !== null && m.last30 > 0 ? `Engagé ces 30 jours : ${L.eur(m.last30)}` : (m.sinceLast !== null ? `Aucun engagement depuis ${plural(m.sinceLast, 'jour')}` : 'Détail des dépenses non importé : engagé d\'après l\'export UB Invest');
+      const sub = m.last30 !== null && m.last30 > 0 ? `Engagé ces 30 jours : ${L.eur(m.last30)}` : (m.sinceLast !== null ? `Aucun engagement depuis ${plural(m.sinceLast, 'jour')}` : 'Détail des dépenses non importé : engagé d\'après UB Invest');
       return `<div class="db-acard">${cardHead(item, `<span class="db-rk is-${item.risk}">${RISK_LABELS[item.risk]}</span>`)}` +
         `<div class="db-apb"><div class="db-ab"><i class="is-${item.risk}" style="width:${barW(m.aePct)}"></i><i class="db-tick" style="left:${barW(m.elapsed === null ? 0 : m.elapsed)}"></i></div><span class="db-an">${pctOf(m.aePct)}</span><span class="db-apj">${late ? 'échéance passée' : `temps écoulé : ${pctOf(m.elapsed || 0)}`}</span><span class="db-ak">${esc(L.compact(m.reste))}</span></div>` +
         `<div class="db-acr-row"><div class="db-astack"><span class="db-al1">${esc(line1)}</span><span class="db-asub">${esc(sub)}</span></div></div></div>`;
@@ -1174,7 +1174,7 @@
       scheduleStatusRefresh();
     } catch (err) {
       row.Statut_operationnel_projet = before;
-      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du statut', { what: `changement du statut du projet ${row.Acronyme || row.Projet || id}`, columns: ['Statut_operationnel_projet'] });
+      CoreUtils.toastFailure(err, 'Échec de l\'enregistrement du statut', { what: `changement du statut du projet ${CoreUtils.projectName(row, id)}`, columns: ['Statut_operationnel_projet'] });
       datasetCache = null; render();
     }
   }
@@ -1316,7 +1316,6 @@
 
   // --- Préférences (Preferences_Widget) -----------------------------------------------------------------
   let prefsRowId = null;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
   function applyStoredPreferences(row) {
     const years = decodeList(row.Dash_annees).map(Number).filter(year => L.YEARS.includes(year) || year === L.NO_YEAR);
     state.years = years.length ? years : null;
@@ -1340,14 +1339,9 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true });
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE);
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        return;
-      }
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE); // une seule création de la ligne pour toutes les pages (js/core/utils.js)
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
       if (PREFS_COLUMNS.some(column => text(row[column.id]))) applyStoredPreferences(row);
     } catch (err) { console.warn('Chargement des préférences Dashboard a échoué :', err.message); }

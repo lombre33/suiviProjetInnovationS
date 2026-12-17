@@ -456,7 +456,10 @@
       await visibly(async () => {
         await openPlan();
         const blue = getComputedStyle(chip('plan-root'));
-        assertEqual(blue.color, getComputedStyle(root('plan-root').querySelector('.fnp-tab.is-on')).backgroundColor, 'bleu = ajout à venir');
+        const probe = document.createElement('i'); probe.style.color = 'var(--accent-hover-ink)'; document.body.appendChild(probe);
+        const ink = getComputedStyle(probe).color; probe.remove();
+        assertEqual(blue.color, ink, 'bleu = ajout à venir (l\'encre bleue unique des textes)');
+        assertTrue(ink !== 'rgb(180, 83, 9)', 'et jamais l\'orange du souci');
         type('plan-root', 'x');
         await withSwitch(false, async () => { saveButton('plan-root').click(); await waitFor(() => PLAN().state().busy === false && chip('plan-root').classList.contains('is-warn'), 'orange'); });
         assertEqual(getComputedStyle(chip('plan-root')).color, 'rgb(180, 83, 9)', 'orange = souci (--warning)');

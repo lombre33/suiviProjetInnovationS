@@ -92,6 +92,48 @@
     });
   });
 
+  describe('Années du widget — le budget d\'un projet suit l\'année en cours (audit C2, reste du 17/12/2026 : « 2026 » écrit en dur dans js/core/grist-api.js)', function () {
+    // Le budget d'un projet lu au chargement (champ « Budget » de Projets) est celui de l'année civile en cours à Paris : les montants saisis dans la fiche (colonnes cAAAA_…), sinon Total_AAAA.
+    async function budgetOn(iso, patch) {
+      const id = (await window.CoreGrist.getTable('Projets'))[0].id;
+      await window.grist.docApi.applyUserActions([['UpdateRecord', 'Projets', id, patch]]);
+      const before = Y().setToday(iso ? at(iso) : null);
+      try { const tables = await window.CoreGrist.loadAllTables(); return tables.Projets.find(project => project.id === id).Budget; }
+      finally { Y().setToday(before); }
+    }
+    const SAISI = { c2026_M10_Fonctionnement: 1000, c2026_M20_Investissement: 200, c2027_M10_Fonctionnement: 7000, c2028_M10_Fonctionnement: 90000, Total_2026: 111, Total_2027: 222, Total_2028: 333 };
+
+    it('le 17/12/2026 le budget est celui de 2026, le 01/01/2027 celui de 2027, en 2028 celui de 2028 : jamais une année écrite en dur', async function () {
+      assertEqual(await budgetOn('2026-12-17T10:00:00Z', SAISI), 1200, '2026 : montants saisis 2026 (1 000 + 200)');
+      assertEqual(await budgetOn('2026-12-31T22:59:00Z', {}), 1200, '23 h 59 à Paris le 31/12 : encore 2026');
+      assertEqual(await budgetOn('2026-12-31T23:00:00Z', {}), 7000, 'minuit à Paris : 2027');
+      assertEqual(await budgetOn('2027-07-01T10:00:00Z', {}), 7000, '2027 : montants saisis 2027');
+      assertEqual(await budgetOn('2028-03-01T10:00:00Z', {}), 90000, '2028 : montants saisis 2028');
+    });
+
+    it('sans montant saisi pour l\'année en cours, le total Grist de cette année-là est repris (Total_AAAA), jamais celui de 2026', async function () {
+      const none = { c2026_M10_Fonctionnement: 0, c2026_M20_Investissement: 0, c2027_M10_Fonctionnement: 0, c2028_M10_Fonctionnement: 0 };
+      assertEqual(await budgetOn('2027-07-01T10:00:00Z', Object.assign({}, SAISI, none)), 222, 'Total_2027');
+      assertEqual(await budgetOn('2026-12-17T10:00:00Z', {}), 111, 'Total_2026');
+      assertEqual(await budgetOn('2028-03-01T10:00:00Z', {}), 333, 'Total_2028');
+    });
+
+    it('balayage : aucun fichier ne lit un montant par année avec une année écrite en dur (CoreOpes.yearAmount(projet, 2026), Total_2026) hors schéma de Projets', async function () {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      const files = Array.from(new Set((html.match(/src="js\/[^"?]+\.js/g) || []).map(src => src.slice(5))));
+      const SCHEMA = ['js/core/program-years.js', 'js/core/ope-totals.js', 'js/core/project-opes.js', 'js/pages/redaction-variables.js'];
+      const LITERAL = new RegExp(`yearAmount\\([^,()]+,\\s*${YEAR}\\s*[,)]|[.\\[]\\s*['"\`]?Total_${YEAR}\\b`);
+      const copies = [];
+      for (const file of files) {
+        if (SCHEMA.includes(file)) continue;
+        if (LITERAL.test(codeOf(await (await fetch('../' + file, { cache: 'no-store' })).text()))) copies.push(file);
+      }
+      assertDeepEqual(copies, [], 'ces fichiers lisent une année écrite en dur : CoreYears.current() ou une année choisie par l\'utilisateur');
+      ['CoreOpes.yearAmount(project, 2026)', 'const b = project.Total_2027;', "project['Total_2026']"].forEach(line => assertTrue(LITERAL.test(codeOf(line)), 'repéré : ' + line));
+      ['CoreOpes.yearAmount(project, year)', 'project[`Total_${year}`]', 'const years = [2026, 2027];'].forEach(line => assertFalse(LITERAL.test(codeOf(line)), 'laissé : ' + line));
+    });
+  });
+
   // Le balayage : aucun fichier du widget ne réécrit une liste d'années. Les seules exceptions sont dites une par une : le SCHÉMA de Projets (colonnes d'OPE 2 à 4, formules d'origine), pas des années lues.
   // (Les fichiers d'import, migrés par le fil Imports le 17/12/2026, n'y sont plus.)
   const EXCEPTIONS = {

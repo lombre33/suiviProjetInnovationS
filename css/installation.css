@@ -4,24 +4,24 @@
  * (première maquette, 03/11/2026 : https://claude.ai/artifact/V2Y6KUVgYviy8A5umgzuWS).
  * Les ronds de jalons reliés reprennent la frise de la page Instances (css/instances.css). */
 
-.install-zones { --install-diese:#2f6fed; --install-diese-text:#2558c4; --install-autre:#c2570c; --install-autre-text:#a24608; --install-alert:#a62828; --install-alert-ink:#a62828; display:flex; flex-direction:column; gap:28px; }
+.install-zones { --install-diese:#2f6fed; --install-diese-text:#2558c4; --install-autre:#5b6577; --install-autre-text:#46536a; --install-alert:#b45309; --install-alert-ink:#b45309; display:flex; flex-direction:column; gap:28px; }
 
 /* Bascule DIESE / AUTRE */
 .install-lieu-toggle { display:inline-flex; gap:6px; align-items:center; flex:none; padding-right:12px; margin-right:2px; border-right:1px solid var(--border); }
 .install-lieu-btn { appearance:none; display:inline-flex; align-items:center; gap:8px; height:36px; padding:0 14px 0 11px; border-radius:999px; border:1.5px solid var(--border-strong); background:var(--surface); color:var(--text-muted); font:inherit; font-size:13px; font-weight:800; cursor:pointer; white-space:nowrap; }
 .install-lieu-dot { width:11px; height:11px; border-radius:50%; background:transparent; border:2px solid currentColor; }
-.install-lieu-count { font-size:11.5px; font-weight:700; opacity:.85; font-variant-numeric:tabular-nums; }
+.install-lieu-count { font-size:12px; font-weight:700; opacity:.85; font-variant-numeric:tabular-nums; }
 .install-lieu-btn.is-diese.is-on { background:var(--bg-2f6fed,#2f6fed); border-color:var(--bd-2f6fed,#2f6fed); color:#fff; }
-.install-lieu-btn.is-autre.is-on { background:var(--bg-c2570c,#c2570c); border-color:var(--bd-c2570c,#c2570c); color:#fff; }
+.install-lieu-btn.is-autre.is-on { background:var(--install-autre,#5b6577); border-color:var(--install-autre,#5b6577); color:#fff; }
 .install-lieu-btn.is-on .install-lieu-dot { background:var(--surface,#fff); border-color:var(--surface,#fff); }
 .install-lieu-btn.is-diese:not(.is-on):hover { border-color:var(--bd-2f6fed,#2f6fed); color:var(--fg-2558c4,#2558c4); }
-.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--bd-c2570c,#c2570c); color:var(--fg-a24608,#a24608); }
+.install-lieu-btn.is-autre:not(.is-on):hover { border-color:var(--install-autre,#5b6577); color:var(--install-autre-text,#46536a); }
 .install-lieu-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
 /* Zones */
 .install-zone-head { display:flex; align-items:center; gap:12px; margin:0 0 14px; }
-.install-zone-head h3 { margin:0; font-size:17px; font-weight:800; color:var(--text); }
-.install-zone-count { font-size:12.5px; font-weight:700; color:var(--text-muted); }
+.install-zone-head h3 { margin:0; font-size:16px; font-weight:800; color:var(--text); }
+.install-zone-count { font-size:12px; font-weight:700; color:var(--text-muted); }
 .install-zone-head::after { content:""; order:3; flex:1 1 40px; height:1px; background:var(--border); }
 .install-rail-scroll { overflow-x:auto; padding-bottom:4px; }
 .install-rail { display:grid; column-gap:12px; align-items:start; min-width:100%; }
@@ -35,16 +35,16 @@
 .install-ms.has-items .install-ms-dot { border-color:var(--accent); color:var(--accent-hover-ink); box-shadow:0 0 0 4px var(--accent-soft); }
 .install-ms.is-extra .install-ms-dot { border-style:dashed; }
 .install-ms.is-done .install-ms-dot { background:var(--success); border-color:var(--success); border-style:solid; color:#fff; box-shadow:none; }
-.install-ms.has-alert .install-ms-dot { border-color:var(--danger); color:var(--install-alert-ink); box-shadow:0 0 0 4px var(--danger-soft); }
+.install-ms.has-alert .install-ms-dot { border-color:var(--warning); color:var(--install-alert-ink); box-shadow:0 0 0 4px var(--warning-soft); }
 .install-ms-head::after { content:""; position:absolute; top:13px; left:40px; right:-14px; height:2px; border-radius:2px; background:var(--border-strong); }
 .install-ms.is-done .install-ms-head::after { background:var(--success); }
 .install-ms.is-dashed .install-ms-head::after { background:repeating-linear-gradient(90deg,var(--border-strong) 0 6px,transparent 6px 11px); }
 .install-ms.is-done.is-dashed .install-ms-head::after { background:repeating-linear-gradient(90deg,var(--success) 0 6px,transparent 6px 11px); }
 .install-ms-label-row { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
-.install-ms-label { margin:0; font-size:12.5px; font-weight:800; color:var(--text); line-height:1.25; }
-.install-ms-count { flex:none; min-width:22px; height:20px; padding:0 7px; border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:11.5px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; font-variant-numeric:tabular-nums; }
+.install-ms-label { margin:0; font-size:12px; font-weight:800; color:var(--text); line-height:1.25; }
+.install-ms-count { flex:none; min-width:22px; height:20px; padding:0 7px; border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:12px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; font-variant-numeric:tabular-nums; }
 .install-ms.has-items .install-ms-count { background:var(--accent-soft); color:var(--accent-hover-ink); }
-.install-ms.has-alert .install-ms-count { background:var(--danger-soft); color:var(--install-alert-ink); }
+.install-ms.has-alert .install-ms-count { background:var(--warning-soft); color:var(--install-alert-ink); }
 
 .install-ms-body { display:flex; flex-direction:column; gap:9px; min-height:96px; padding:8px; border-radius:var(--radius-md); background:var(--surface-sunken); border:1px solid var(--border); }
 .install-ms-body.is-drop-target { border:1.5px dashed var(--accent); background:var(--accent-soft); }
@@ -53,16 +53,16 @@
 
 /* Le petit « + » : partie cachée (projet en cours, reliquats, clôture) */
 .install-plus-col { display:flex; flex-direction:column; align-items:flex-start; gap:7px; padding:0 2px; }
-.install-plus-btn { appearance:none; position:relative; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border-radius:50%; border:2px dashed var(--border-strong); background:var(--surface); color:var(--text-muted); font:inherit; font-size:18px; font-weight:700; line-height:1; cursor:pointer; }
+.install-plus-btn { appearance:none; position:relative; display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px; padding:0; border-radius:50%; border:2px dashed var(--border-strong); background:var(--surface); color:var(--text-muted); font:inherit; font-size:19px; font-weight:700; line-height:1; cursor:pointer; }
 .install-plus-btn:hover { border-color:var(--accent); color:var(--accent-hover-ink); background:var(--accent-soft); }
 .install-plus-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .install-plus-badge { position:absolute; top:-9px; right:-12px; min-width:19px; height:19px; padding:0 5px; border-radius:999px; background:var(--accent); color:#fff; font-size:11px; font-weight:800; display:inline-flex; align-items:center; justify-content:center; border:2px solid var(--bg); }
-.install-plus-cap { font-size:11.5px; font-weight:700; color:var(--text-muted); line-height:1.3; }
+.install-plus-cap { font-size:12px; font-weight:700; color:var(--text-muted); line-height:1.3; }
 
 /* Cartes compactes : le bord gauche porte la couleur du lieu (bleu DIESE, orange AUTRE) */
 .install-card { position:relative; display:flex; flex-direction:column; gap:8px; padding:10px 11px 11px 26px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); box-shadow:var(--shadow-card); min-width:0; }
 .install-card.is-diese { box-shadow:inset 5px 0 0 var(--install-diese, #2f6fed), var(--shadow-card); }
-.install-card.is-autre { box-shadow:inset 5px 0 0 var(--install-autre, #c2570c), var(--shadow-card); }
+.install-card.is-autre { box-shadow:inset 5px 0 0 var(--install-autre, #5b6577), var(--shadow-card); }
 .install-card.is-alert { border-color:var(--bd-e3a1a1,#e3a1a1); background:var(--bg-fff6f6,#fff6f6); }
 .install-card.is-dragging { opacity:.4; }
 .install-drag-handle { position:absolute; top:10px; left:9px; display:inline-flex; align-items:center; justify-content:center; width:16px; height:18px; color:var(--text-faint); cursor:grab; }
@@ -71,36 +71,35 @@
 .install-card-top { display:flex; flex-wrap:wrap; align-items:center; gap:5px; min-width:0; }
 .install-card-identity { appearance:none; align-self:flex-start; max-width:100%; border:0; background:transparent; padding:0; cursor:pointer; text-align:left; color:inherit; }
 .install-card-identity:hover .install-acronym { color:var(--accent-hover-ink); text-decoration:underline; }
-.install-acronym { display:block; font-size:14px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.install-acronym { display:block; font-size:13px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 .install-badges { display:flex; flex-wrap:wrap; gap:5px; }
-.install-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; min-height:22px; padding:2px 9px; border-radius:999px; font-size:10.5px; font-weight:800; line-height:1.25; border:1px solid transparent; }
+.install-chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; min-height:22px; padding:2px 9px; border-radius:999px; font-size:11px; font-weight:800; line-height:1.25; border:1px solid transparent; }
 .install-chip-action { background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border); }
 .install-chip-programme { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:var(--surface-sunken); color:var(--text); border-color:var(--border-strong); }
-.install-chip-convention { appearance:none; gap:4px; padding:2px 9px 2px 7px; background:var(--bg-f1ecfc,#f1ecfc); color:var(--fg-6d4fc2,#6d4fc2); border-color:var(--bd-d9cdf5,#d9cdf5); font-family:inherit; white-space:nowrap; cursor:pointer; }
-.install-chip-convention:hover { background:var(--bg-e6ddfa,#e6ddfa); text-decoration:underline; }
+.install-chip-convention { appearance:none; gap:4px; padding:2px 9px 2px 7px; background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border-strong); font-family:inherit; white-space:nowrap; cursor:pointer; }
+.install-chip-convention:hover { background:var(--border); color:var(--text); text-decoration:underline; }
 .install-chip-convention:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .install-chip-ope { background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border-strong); text-align:left; }
 .install-card.is-diese .install-chip-ope { background:var(--accent-soft); color:var(--fg-2558c4,#2558c4); border-color:var(--accent-soft-border); }
-.install-card.is-autre .install-chip-ope { background:var(--bg-fff0e3,#fff0e3); color:var(--fg-a24608,#a24608); border-color:var(--bd-f5c9a3,#f5c9a3); }
 .install-chip-ope.is-muted { background:var(--surface-sunken); color:var(--text-muted); border-color:var(--border-strong); border-style:dashed; font-weight:700; }
-.install-chip-ope.is-alert, .install-card.is-diese .install-chip-ope.is-alert, .install-card.is-autre .install-chip-ope.is-alert { background:var(--danger-soft); color:var(--install-alert-ink); border-color:var(--bd-e8b4b4,#e8b4b4); }
+.install-chip-ope.is-alert, .install-card.is-diese .install-chip-ope.is-alert, .install-card.is-autre .install-chip-ope.is-alert { background:var(--warning-soft); color:var(--install-alert-ink); border-color:var(--warning-soft-border); }
 .install-chip-alert { background:var(--install-alert); color:#fff; border-color:var(--install-alert); }
 button.install-chip-ope { appearance:none; font-family:inherit; cursor:pointer; }
 button.install-chip-ope:hover { text-decoration:underline; }
 button.install-chip-ope:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 
-.install-field-label { display:block; margin-bottom:3px; font-size:10px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
-.install-comment textarea { display:block; width:100%; min-height:36px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; resize:vertical; }
+.install-field-label { display:block; margin-bottom:3px; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
+.install-comment textarea { display:block; width:100%; min-height:36px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12px; resize:vertical; }
 .install-comment textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 
 .install-amount-row { display:flex; align-items:baseline; gap:6px; }
-.install-amount-value { font-size:15px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
+.install-amount-value { font-size:16px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
 .install-amount-label { font-size:11px; font-weight:600; color:var(--text-muted); }
 
 .install-budget-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; padding-top:7px; border-top:1px solid var(--border); }
 .install-budget-item { display:flex; flex-direction:column; min-width:0; }
-.install-budget-label { font-size:10.5px; font-weight:700; color:var(--text-muted); }
+.install-budget-label { font-size:11px; font-weight:700; color:var(--text-muted); }
 .install-budget-value { font-size:11px; font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; white-space:nowrap; }
 
 .install-status-select { width:100%; height:30px; padding:0 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background-color:var(--surface); color:var(--text); font:inherit; font-size:12px; font-weight:700; cursor:pointer; }

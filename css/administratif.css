@@ -8,9 +8,12 @@
    hauteur, et la vue lignes profite de toute la largeur. */
 
 .admin-filters #admin-toggle-view { margin-left:auto; }
+/* La recherche rétrécit (170 px, jamais moins de 150) plutôt que de renvoyer le bouton d'alerte à la ligne : à 1100 px la barre tenait sur 2 lignes (audit F5). */
+.admin-filters .filter-search { flex:0 1 170px; min-width:150px; }
+.admin-filters .filter-search input { min-width:0; width:100%; }
 
 .admin-tabs { display:flex; gap:2px; flex:none; height:36px; align-items:center; background:var(--surface-sunken); border-radius:999px; padding:3px; }
-.admin-tab { appearance:none; border:0; background:transparent; height:30px; padding:0 14px; border-radius:999px; font:inherit; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
+.admin-tab { appearance:none; border:0; background:transparent; height:30px; padding:0 14px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }
 .admin-tab.is-active { background:var(--surface); color:var(--text); box-shadow:var(--shadow-card); }
 
 .admin-panels-wrap { min-width:0; }
@@ -19,7 +22,7 @@
 
 .admin-panel { border:1px solid var(--border); border-radius:var(--radius-md); background:var(--surface-sunken); overflow:hidden; }
 .admin-panel-header { display:flex; align-items:center; gap:8px; padding:10px 14px; background:var(--surface); border-bottom:1px solid var(--border); }
-.admin-panel-header h4 { flex:1; margin:0; font-size:12.5px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-panel-header h4 { flex:1; margin:0; font-size:12px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .admin-panel.is-collapsed [data-toggle-panel] svg { transform:rotate(-90deg); }
 .admin-panel.is-collapsed .admin-panel-body { display:none; }
 .admin-panel-body { padding:10px; }
@@ -43,14 +46,16 @@
 .admin-card-identity { appearance:none; border:0; background:transparent; padding:0; cursor:pointer; text-align:left; color:inherit; display:flex; flex-direction:column; gap:2px; min-width:0; }
 .mode-rows .admin-card-identity { flex:0 0 210px; }
 .mode-cards .admin-card-identity { flex:none; }
-.admin-card-identity .project-acronym { display:block; font-size:14px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mode-rows .admin-card-identity .project-acronym { font-size:13.5px; }
+.admin-card-identity .project-acronym { display:block; font-size:13px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mode-rows .admin-card-identity .project-acronym { font-size:13px; }
 .admin-card-caption { display:block; font-size:11px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 .admin-card-badges { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
 .mode-rows .admin-card-badges { flex:0 1 200px; min-width:0; }
-.admin-cto-badge { display:inline-flex; align-items:center; height:21px; padding:0 8px; border-radius:999px; background:var(--surface-sunken); border:1px solid var(--border-strong); color:var(--text-muted); font-size:10.5px; font-weight:800; flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mode-rows .admin-cto-badge, .mode-rows .programme-badge { height:20px; padding:0 8px; font-size:10.5px; margin:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-cto-badge { display:inline-block; vertical-align:top; line-height:19px; height:21px; padding:0 8px; border-radius:999px; background:var(--surface-sunken); border:1px solid var(--border-strong); color:var(--text-muted); font-size:11px; font-weight:800; flex:none; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mode-rows .admin-cto-badge, .mode-rows .programme-badge { height:20px; padding:0 8px; font-size:11px; margin:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Un nom coupé finit par « … » (audit F5) : les points de suspension ne se dessinent que dans un bloc, pas dans une boîte flex (la pastille de programme est « inline-flex » dans kanban.css : le nom était rogné net). */
+.mode-rows .admin-cto-badge, .mode-rows .programme-badge { display:inline-block; line-height:18px; vertical-align:top; }
 
 /* Statut par signataire — variante "Barres" (maquette validée par Antoine le 19/09/2026), puis barre
    découpée en 3 segments étiquetés (retour du 30/11/2026) : Relu / Signature / Signé, cliquables au fur
@@ -64,7 +69,7 @@
 /* Sous-étapes de l'UB (10/11/2026, maquette variante A) : une pastille par sous-étape sous
    le statut de l'UB — pointillée et grise sans date, bleue avec « jj/mm » une fois faite. */
 .admin-steps { display:flex; flex-direction:column; gap:2px; margin-top:1px; }
-.admin-step { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:5px; width:100%; height:18px; padding:0 6px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); color:var(--text-muted); cursor:pointer; font-size:10px; font-weight:700; }
+.admin-step { all:unset; box-sizing:border-box; display:flex; align-items:center; gap:5px; width:100%; height:18px; padding:0 6px; border:1px dashed var(--border-strong); border-radius:var(--radius-sm); color:var(--text-muted); cursor:pointer; font-size:11px; font-weight:700; }
 .admin-step svg { flex:none; }
 .admin-step:hover { background:var(--surface-sunken); color:var(--text); }
 .admin-step.is-set { border:1px solid var(--accent-soft-border); background:var(--accent-soft); color:var(--accent-hover-ink); }
@@ -79,9 +84,9 @@
 .admin-step-mail:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-step-mail.is-busy { opacity:.5; cursor:progress; }
 .admin-partner-top { display:flex; align-items:center; justify-content:space-between; gap:6px; }
-.admin-partner-name { font-size:10.5px; line-height:11px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.admin-partner-name { font-size:11px; line-height:11px; font-weight:800; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .admin-partner-segs { display:flex; width:100%; height:14px; border-radius:999px; overflow:hidden; background:var(--surface-sunken); box-shadow:inset 0 0 0 1px var(--border); }
-.admin-partner-seg { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; height:100%; padding:0 2px; background:transparent; color:var(--text-muted); font-size:9px; font-weight:700; line-height:14px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background .18s ease, color .18s ease; }
+.admin-partner-seg { all:unset; box-sizing:border-box; flex:1 1 auto; min-width:0; height:100%; padding:0 2px; background:transparent; color:var(--text-muted); font-size:11px; font-weight:700; line-height:14px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer; transition:background .18s ease, color .18s ease; }
 .admin-partner-seg:first-child { padding-left:5px; }
 .admin-partner-seg:last-child { padding-right:5px; }
 /* Une seule barre continue : les segments remplis fusionnent en un seul aplat de couleur, un filet très discret ne marque que les limites des segments vides. */
@@ -96,7 +101,7 @@
 .admin-partner-seg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 
 .admin-comment { display:block; flex:1; min-width:0; }
-.admin-comment textarea { display:block; width:100%; min-height:38px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12.5px; resize:vertical; }
+.admin-comment textarea { display:block; width:100%; min-height:38px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12px; resize:vertical; }
 .admin-comment textarea:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px var(--accent-soft); }
 /* Ligne condensée : le commentaire tient sur la hauteur de la ligne au repos et
    s'agrandit uniquement au clic/focus (retour Antoine du 18/09/2026), pour ne
@@ -108,8 +113,8 @@
 .admin-advance-btn { align-self:flex-start; display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 13px; border:1px solid var(--accent); border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:800; cursor:pointer; transition:transform .12s ease, background .12s ease; flex:none; }
 .admin-advance-btn:hover { background:var(--accent); color:#fff; }
 .admin-advance-btn:active { transform:scale(.96); }
-.admin-done-badge { align-self:flex-start; display:inline-flex; align-items:center; height:26px; padding:0 12px; border-radius:999px; background:var(--success-soft); color:var(--success-text); font-size:11.5px; font-weight:800; flex:none; }
-.mode-rows .admin-advance-btn { height:28px; padding:0 12px; font-size:11.5px; }
+.admin-done-badge { align-self:flex-start; display:inline-flex; align-items:center; height:26px; padding:0 12px; border-radius:999px; background:var(--success-soft); color:var(--success-text); font-size:12px; font-weight:800; flex:none; }
+.mode-rows .admin-advance-btn { height:28px; padding:0 12px; font-size:12px; }
 .mode-rows .admin-done-badge { height:24px; padding:0 11px; font-size:11px; }
 
 /* Conventions (29/09/2026) : glisser-déposer entre volets à la place de
@@ -129,7 +134,7 @@
    de déborder (et d'être rognée par le volet) quand le widget est étroit. */
 .mode-rows .admin-card-conv { flex-wrap:wrap; }
 .admin-notes .admin-comment { flex:none; }
-.admin-field-label { display:block; margin-bottom:3px; font-size:10px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
+.admin-field-label { display:block; margin-bottom:3px; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 .mode-rows .admin-nextstep { display:flex; align-items:center; gap:8px; }
 .mode-rows .admin-nextstep .admin-field-label { flex:none; margin:0; white-space:nowrap; }
 .mode-rows .admin-nextstep textarea { width:auto; flex:1 1 0; min-width:0; }
@@ -165,8 +170,8 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
    déjà haute, aucune largeur ni hauteur en plus). */
 .admin-start { display:inline-flex; align-self:flex-start; flex:none; align-items:center; gap:5px; height:22px; padding:0 9px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; cursor:default; }
 .admin-start svg { flex:none; }
-.admin-start.is-red { background:var(--danger-soft); border-color:var(--danger-soft-border); color:var(--fg-a32626,#a32626); }
-.admin-start.is-orange { background:var(--warning-soft); border-color:var(--warning-soft-border); color:var(--warning-ink); }
+.admin-start.is-red { background:var(--warning-soft); border-color:var(--warning); color:var(--warning-ink); font-weight:800; } /* urgent : l'orange plein (fond, trait, gras) ; « à surveiller » = le même orange, plus léger : jamais de rouge (code couleur unique) */
+.admin-start.is-orange { background:var(--surface); border-color:var(--warning-soft-border); color:var(--warning-ink); }
 .admin-start.is-green { background:var(--success-soft); border-color:var(--success-soft-border); color:var(--fg-14724a,#14724a); }
 
 /* Conventions (03/11/2026) : deuxième ligne « Dernière action » à côté du commentaire,
@@ -189,9 +194,9 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 
 .admin-tags { display:flex; flex:none; align-items:center; gap:4px; }
 .admin-tag { position:relative; display:inline-flex; }
-.admin-avatar { display:inline-flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:26px; height:26px; border-radius:999px; border:1px solid hsl(var(--hue, 215) 62% 80%); background:hsl(var(--hue, 215) 80% 93%); color:hsl(var(--hue, 215) 55% 27%); font-size:10px; font-weight:800; letter-spacing:.02em; line-height:1; }
+.admin-avatar { display:inline-flex; align-items:center; justify-content:center; flex:none; box-sizing:border-box; width:26px; height:26px; border-radius:999px; border:1px solid hsl(var(--hue, 215) 62% 80%); background:hsl(var(--hue, 215) 80% 93%); color:hsl(var(--hue, 215) 55% 27%); font-size:11px; font-weight:800; letter-spacing:.02em; line-height:1; }
 .admin-avatar.sm { width:24px; height:24px; }
-.admin-avatar-add, .admin-avatar-more { padding:0; font:inherit; font-size:10.5px; font-weight:800; cursor:pointer; }
+.admin-avatar-add, .admin-avatar-more { padding:0; font:inherit; font-size:11px; font-weight:800; cursor:pointer; }
 .admin-avatar-add { border:1px dashed var(--border-strong); background:transparent; color:var(--text-muted); }
 .admin-avatar-more { border-color:var(--border-strong); background:var(--surface-sunken); color:var(--text-muted); }
 .admin-avatar-add:hover, .admin-avatar-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover-ink); }
@@ -289,7 +294,7 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 #admin-col-conv .mode-rows .admin-file-cell .admin-file { flex:1 1 auto; min-width:0; }
 #admin-col-conv .mode-rows .admin-file-cell .admin-file-name { max-width:none; flex:1 1 auto; min-width:0; }
 #admin-col-conv .mode-rows .admin-file-cell .admin-icon-btn, #admin-col-conv .mode-rows .admin-link-cell .admin-icon-btn { flex:none; width:28px; }
-.admin-more { all:unset; box-sizing:border-box; flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:24px; padding:0 6px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:10.5px; font-weight:800; cursor:pointer; }
+.admin-more { all:unset; box-sizing:border-box; flex:none; display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:24px; padding:0 6px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface-sunken); color:var(--text-muted); font-size:11px; font-weight:800; cursor:pointer; }
 .admin-more:hover { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-hover-ink); }
 .admin-more:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .admin-pop-files { display:flex; flex-direction:column; gap:2px; width:300px; max-width:100%; }
@@ -304,16 +309,16 @@ a.admin-icon-btn { color:var(--accent-hover-ink); }
 
 /* Cellule « Signée » dans la colonne des pièces (2e ligne) : badge + deux icônes de transmission, sans libellé. */
 #admin-col-conv .mode-rows .admin-transmit { gap:0; }
-#admin-col-conv .mode-rows .admin-done-badge { padding:0 8px; height:22px; font-size:10.5px; }
+#admin-col-conv .mode-rows .admin-done-badge { padding:0 8px; height:22px; font-size:11px; }
 #admin-col-conv .mode-rows .admin-transmit-btn { padding:0 5px; gap:4px; }
-#admin-col-conv .mode-rows .admin-transmit-date { font-size:10.5px; }
+#admin-col-conv .mode-rows .admin-transmit-date { font-size:11px; }
 
 /* Bandeau du volet : en-têtes des colonnes de texte, alignés sur la grille des cartes (mêmes colonnes, mêmes écarts ;
    23 px = marge du corps du volet 10 + bordure 1 + marge de la carte 12). Les icônes du volet restent au bord droit. */
 #admin-col-conv .admin-panel-header.has-colheads { display:grid; align-items:center; column-gap:var(--cv-gap); padding:10px 23px;
   grid-template-columns:calc(var(--cv-grip) + var(--cv-id) + var(--cv-st) + 2 * var(--cv-gap)) minmax(0, 1fr) var(--cv-last) var(--cv-doc); }
 #admin-col-conv .has-colheads h4 { grid-column:1; grid-row:1; min-width:0; }
-#admin-col-conv .has-colheads .admin-colhead { grid-row:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:10px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
+#admin-col-conv .has-colheads .admin-colhead { grid-row:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--text-muted); }
 #admin-col-conv .has-colheads .admin-colhead-text { grid-column:2; }
 #admin-col-conv .has-colheads .admin-colhead-last { grid-column:3; }
 #admin-col-conv .has-colheads .admin-panel-tools { grid-column:4; grid-row:1; display:flex; align-items:center; gap:8px; justify-self:end; }

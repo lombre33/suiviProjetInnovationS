@@ -316,8 +316,9 @@
     });
 
     it('une ligne dont le seul souci est ce financeur est « inchangée » (donc hors de « À voir ») : la recherche par son nom la retrouve et on peut la régler', async function () {
-      await setup({ journal: [exportLine({ Financeur: 'MESRI' })], projets: [projet()], lignes: [ligne()] });
-      assertEqual(P().state.table.rows[0].state, 'same'); assertEqual(document.querySelector('.ih-ln .ih-bail'), null, 'la ligne n\'est pas dans le tableau « À voir »');
+      // La ligne porte déjà son montant (1000), ses dates et sa ligne budgétaire : « Écrire » n'a rien à écrire pour ce projet. (Avec un montant à écrire, le projet « inchangé » reste dans « Tous » : audit M8, 17/12/2026.)
+      await setup({ journal: [exportLine({ Financeur: 'MESRI' })], projets: [projet()], lignes: [ligne({ Montant_attribue: 1000, Date_fin_OPE: UTC(2027, 12, 31), Date_ouverture_OPE: UTC(2024, 1, 1), Ligne_Budgetaire_IGEO: 'CRB / SO' })] });
+      assertEqual(P().state.table.rows[0].state, 'same'); assertEqual((P().state.table.rows[0].writes || []).length, 0, 'rien à écrire'); assertEqual(document.querySelector('.ih-ln .ih-bail'), null, 'la ligne n\'est pas dans le tableau « À voir »');
       const search = byId('ih-search'); search.value = 'mesri'; fire(search, 'input');
       const tag = document.querySelector('.ih-ln .ih-bail.is-unknown');
       assertTrue(!!tag && /MESRI \?/.test(tag.textContent), 'la recherche affiche la ligne et sa puce « MESRI ? »');

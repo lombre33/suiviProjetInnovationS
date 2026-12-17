@@ -491,7 +491,6 @@
   const decodeIdxList = value => text(value).split(',').map(s => s.trim()).filter(Boolean).map(Number);
   const encodeColumnList = CoreUtils.encodeList; // libellés des filtres : une virgule dans un nom ne les coupe pas en deux
   const decodeColumnList = CoreUtils.decodeList;
-  const { getCachedPrefsRowId, setCachedPrefsRowId } = CoreUtils; // une seule clé de navigateur pour toutes les pages (js/core/utils.js)
 
   // Filtres Programme ET Instance : multi-sélection (demande du 02/11/2026,
   // étendue aux instances le 03/11/2026 pour harmoniser les deux champs),
@@ -1161,7 +1160,7 @@
     const programme = programmeLabel(programmeValue);
     const tip = tips => tips.length ? ` title="${escape(tips.join('\n'))}"` : '';
     const holderTip = tip(refTips(holderValue, 'Annuaire', 'Personne'));
-    const programmeTip = tip(refTips(programmeValue, 'Programmes', 'Programme'));
+    const programmeTip = tip((programme ? [programme] : []).concat(refTips(programmeValue, 'Programmes', 'Programme'))); // le nom entier au survol : la pastille le coupe quand il est long
     const cto = ctoRef(project);
     return `<div class="admin-card" data-project-id="${escape(project.id)}">` +
       `<button type="button" class="admin-card-identity" data-open-project="${escape(project.id)}">` +
@@ -1616,18 +1615,10 @@
       await CoreGrist.ensureTable(PREFS_TABLE, [EMAIL_TRIGGER_COLUMN, ...ADMIN_PREFS_COLUMNS]);
       await CoreGrist.ensureColumns(PREFS_TABLE, ADMIN_PREFS_COLUMNS);
       const rows = await CoreGrist.getTable(PREFS_TABLE, { shared: true }); // lecture partagée au démarrage (js/app.js)
-      const row = CoreUtils.findCachedPrefsRow(rows);
-      if (!row) {
-        // Première utilisation dans ce navigateur (ou cache perdu) : nouvelle
-        // ligne, partagée avec le Kanban Projets — normalement déjà créée par
-        // loadKanbanUserPreferences(), appelé avant celui-ci dans js/app.js.
-        const result = await CoreGrist.gristInstance.docApi.applyUserActions([['AddRecord', PREFS_TABLE, null, {}]]);
-        CoreGrist.invalidateTable(PREFS_TABLE); // la ligne vient d'être ajoutée : la prochaine lecture partagée doit la contenir
-        prefsRowId = CoreUtils.extractAddedRecordId(result);
-        setCachedPrefsRowId(prefsRowId);
-        visaMailPrefs = { model: '', client: '' };
-        return;
-      }
+      // Première utilisation dans ce navigateur (ou cache perdu) : la ligne est créée une seule fois pour toutes les pages (js/core/utils.js).
+      const found = await CoreUtils.ensurePrefsRow(rows, PREFS_TABLE);
+      const row = found.row;
+      if (!row) { prefsRowId = found.id; visaMailPrefs = { model: '', client: '' }; return; }
       prefsRowId = row.id;
       visaMailPrefs = { model: text(row.Mail_visa_modele).trim(), client: text(row.Mail_visa_client).trim() };
       // L'onglet est appliqué à part, AVANT le garde-fou ci-dessous : il ne compte pas comme « préférence de volets » (sinon un

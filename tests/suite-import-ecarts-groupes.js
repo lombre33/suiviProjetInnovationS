@@ -34,7 +34,7 @@
     Date_debut: UTC(2024, 1, 1), Date_fin: UTC(2027, 12, 31), Structure: 'LAB1', Montant_attribue: 1000
   }));
   const projets = () => SPEC.map(([name], i) => ({ id: 10 + i, Acronyme: 'P' + name, Projet: `Projet ${name}`, Programme: 1, Ligne_OPE: ['L', i + 1], Date_debut_Projet: UTC(2024, 1, 1), Date_de_fin_Projet: UTC(2027, 12, 31), Statut_operationnel_projet: 'en cours' }));
-  const lignes = () => SPEC.map(([name], i) => ({ id: i + 1, N_OPE: `OPE-${name}`, installe_chez: 1 }));
+  const lignes = () => SPEC.map(([name], i) => ({ id: i + 1, N_OPE: `OPE-${name}`, installe_chez: 1, Montant_attribue: 1000, Date_fin_OPE: UTC(2027, 12, 31), Date_ouverture_OPE: UTC(2024, 1, 1), Ligne_Budgetaire_IGEO: 'CRB / SO' })); // le montant, les dates et la ligne budgétaire de l'export sont déjà sur la ligne : « Écrire » n'a rien à écrire pour un projet inchangé (audit M8)
   const key = name => `projet ${name.toLowerCase()} export`;
 
   async function setup(extra = {}) {

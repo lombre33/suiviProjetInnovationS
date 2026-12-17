@@ -32,14 +32,14 @@
       ].forEach(([baseUrl, expected]) => assertEqual(U().documentIdOf(baseUrl), expected, String(baseUrl)));
     });
 
-    it('resolveDocumentKey : lu une fois avec le jeton de Grist ; illisible ou trop lent = clés d\'avant, sans rien casser', async function () {
+    it('resolveDocumentKey : lu une fois avec le jeton de Grist ; illisible ou trop lent = la mémoire « document inconnu », sans rien casser', async function () {
       const before = U().getDocumentKey(), warn = console.warn;
       console.warn = () => {};
       try {
         assertEqual(await U().resolveDocumentKey({ getAccessToken: async () => ({ baseUrl: 'https://docs.getgrist.com/api/docs/docZ', token: 'x' }) }), 'docZ');
         assertEqual(U().getDocumentKey(), 'docZ');
         assertEqual(await U().resolveDocumentKey({ getAccessToken: async () => { throw new Error('refusé'); } }), '', 'jeton refusé');
-        assertEqual(U().scopedKey(BASE), BASE, 'sans document : la clé d\'avant');
+        assertEqual(U().scopedKey(BASE), BASE + ':_sans-document', 'sans document : une mémoire à part, jamais la clé commune');
         assertEqual(await U().resolveDocumentKey({ getAccessToken: () => new Promise(() => {}) }, 30), '', 'Grist ne répond pas : on n\'attend pas indéfiniment');
         assertEqual(await U().resolveDocumentKey({ getAccessToken: async () => ({ baseUrl: 'adresse sans document' }) }), '');
       } finally { console.warn = warn; U().setDocumentKey(before); }
@@ -78,10 +78,30 @@
       } finally { clearKeys(); }
     });
 
-    it('document illisible (clé vide) : les clés d\'avant servent encore, rien ne se perd', function () {
+    it('document illisible (jeton refusé au démarrage) : la session garde SA mémoire, que le document suivant n\'adopte jamais (contre-essai du 17/12/2026)', function () {
       clearKeys();
       try {
-        withDocument('', () => { assertEqual(U().scopedKey(BASE), BASE); U().storageSet(BASE, 'v'); assertEqual(localStorage.getItem(BASE), 'v'); assertEqual(U().storageGet(BASE), 'v'); });
+        withDocument('', () => {
+          assertEqual(U().scopedKey(BASE), BASE + ':_sans-document');
+          assertTrue(U().storageSet(BASE, 'brouillon écrit sans document connu'));
+          assertEqual(U().storageGet(BASE), 'brouillon écrit sans document connu', 'la session le retrouve');
+        });
+        assertEqual(localStorage.getItem(BASE), null, 'jamais de clé commune à tous les documents');
+        withDocument('docA', () => assertEqual(U().storageGet(BASE), null, 'le document suivant ne reprend pas ce que la session sans document a écrit'));
+        assertEqual(localStorage.getItem(BASE + ':docA'), null);
+        // La ligne de préférences : même règle (c'est elle qui faisait écrire dans la ligne d'une autre personne).
+        withDocument('', () => U().setCachedPrefsRowId(77));
+        withDocument('docB', () => assertEqual(U().getCachedPrefsRowId(), null, 'un autre document ne reprend pas le numéro de ligne retenu sans document'));
+      } finally { clearKeys(); }
+    });
+
+    it('document illisible : l\'ancienne clé (d\'avant le changement) n\'est ni lue ni retirée, elle attend un document connu qui l\'adoptera', function () {
+      clearKeys();
+      try {
+        localStorage.setItem(BASE, 'ancienne valeur');
+        withDocument('', () => { assertEqual(U().storageGet(BASE), null, 'pas lue sans document'); U().storageRemove(BASE); });
+        assertEqual(localStorage.getItem(BASE), 'ancienne valeur', 'ni adoptée ni retirée');
+        withDocument('docA', () => assertEqual(U().storageGet(BASE), 'ancienne valeur', 'un document connu la reprend, une fois'));
       } finally { clearKeys(); }
     });
 

@@ -31,11 +31,15 @@
       });
     });
 
-    it('le texte vert des pastilles (« Convention », « Archivée ») atteint 4,5:1 sur leur fond vert clair', async () => {
+    it('le texte vert de la pastille « Archivée » atteint 4,5:1 sur son fond vert clair ; « Convention » (un repère de type, plus un « validé » : audit M7) est grise et lisible aussi', async () => {
       const css = await read('../style.css');
       const r = ratio(token(css, 'success-text'), token(css, 'success-soft'));
       assertTrue(r >= 4.5, `--success-text sur --success-soft : ${r.toFixed(2)}:1`);
-      assertIncludes(ruleOf(await read('../kanban.css'), '.convention-badge'), 'var(--success-text)');
+      const convention = ruleOf(await read('../kanban.css'), '.convention-badge');
+      assertIncludes(convention, 'color:var(--text-muted)');
+      assertIncludes(convention, 'background:var(--surface-sunken)');
+      const rc = ratio(token(css, 'text-muted'), token(css, 'surface-sunken'));
+      assertTrue(rc >= 4.5, `--text-muted sur --surface-sunken : ${rc.toFixed(2)}:1`);
       assertIncludes(await read('../css/administratif.css'), '.admin-done-badge {');
       const admin = ruleOf(await read('../css/administratif.css'), '.admin-done-badge');
       assertIncludes(admin, 'color:var(--success-text)');

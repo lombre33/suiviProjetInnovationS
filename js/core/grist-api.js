@@ -23,11 +23,13 @@
   function mapProjects(rows, annuaire) {
     const people = new Map(annuaire.map(person => [person.id, person.nom_et_Prenom ||
       [person.Prenom, person.NOM].filter(Boolean).join(' ')]));
+    // Budget d'un projet = celui de l'année EN COURS (audit C2, 17/12/2026 : « 2026 » écrit en dur, le 01/01/2027 il aurait montré l'année passée) ; CoreYears.current().
+    const year = global.CoreYears ? global.CoreYears.current() : new Date().getFullYear();
     return rows.map(project => {
-      // Plusieurs OPE par projet (24/11/2026) : le budget 2026 additionne les OPE 1 à 4. Lu dans les colonnes de montants plutôt que dans Total_2026 :
+      // Plusieurs OPE par projet (24/11/2026) : le budget de l'année additionne les OPE 1 à 4. Lu dans les colonnes de montants plutôt que dans Total_AAAA :
       // cette formule Grist ne couvre que l'OPE 1 tant que le widget ne l'a pas adaptée (js/core/ope-totals.js), puis couvre déjà les OPE 2 à 4.
-      const all = global.CoreOpes ? global.CoreOpes.yearAmount(project, 2026) : 0;
-      const budget = all || project.Total_2026 || project.Montant_annuel_charge_attribue || 0;
+      const all = global.CoreOpes ? global.CoreOpes.yearAmount(project, year) : 0;
+      const budget = all || project[`Total_${year}`] || project.Montant_annuel_charge_attribue || 0;
       return {
         ...project,
         // Display aliases keep the existing renderer independent from Grist names.
@@ -158,6 +160,39 @@
   // lisaient chacune la table Preferences_Widget en entier (9 lectures au total).
   const sharedFetches = new Map();
   let sharedWindowOpen = false;
+  // Lectures partagées au démarrage, QUELLE QUE SOIT la façon de lire (audit M3, 17/12/2026 : Preferences_Widget lue 18 fois, _grist_Tables 7 fois, _grist_Tables_column 7
+  // fois pendant l'ouverture, souvent par des appels directs à docApi.fetchTable qui échappent à `getTable(…, { shared: true })`). Pendant la fenêtre de démarrage, ces trois
+  // tables (préférences et schéma : petites, lues par presque toutes les pages) ne sont demandées qu'une fois à Grist ; toute écriture vide aussitôt cette mémoire, avant
+  // comme après sa réponse (une lecture partie entre-temps n'est jamais gardée). La fenêtre fermée, chaque lecture va chez Grist comme avant.
+  const WINDOW_READ_TABLES = new Set(['Preferences_Widget', '_grist_Tables', '_grist_Tables_column']);
+  const windowReads = new Map();
+  let windowCacheInstalledOn = null;
+  function installWindowReadCache(docApi) {
+    if (!docApi || windowCacheInstalledOn === docApi || typeof docApi.fetchTable !== 'function' || typeof docApi.applyUserActions !== 'function') return;
+    windowCacheInstalledOn = docApi;
+    const fetchTable = docApi.fetchTable.bind(docApi);
+    const applyUserActions = docApi.applyUserActions.bind(docApi);
+    const wrappedFetch = function (name, ...rest) {
+      if (!sharedWindowOpen || !WINDOW_READ_TABLES.has(name) || rest.length) return fetchTable(name, ...rest);
+      let pending = windowReads.get(name);
+      if (!pending) {
+        pending = fetchTable(name);
+        windowReads.set(name, pending);
+        pending.catch(() => { if (windowReads.get(name) === pending) windowReads.delete(name); }); // un échec n'est pas mémorisé
+      }
+      return pending;
+    };
+    docApi.fetchTable = Object.assign(wrappedFetch, docApi.fetchTable); // garde les repères des enveloppes d'en dessous (__accessWrapped…) : une seule enveloppe d'accès reste reconnue
+    const wrappedApply = function (...args) {
+      windowReads.clear();
+      const done = () => { windowReads.clear(); };
+      let result;
+      try { result = applyUserActions(...args); } catch (err) { done(); throw err; }
+      Promise.resolve(result).then(done, done);
+      return result;
+    };
+    docApi.applyUserActions = Object.assign(wrappedApply, docApi.applyUserActions);
+  }
   // Toute lecture de table passe par là : durée de chaque lecture notée pour le panneau « Diagnostic de chargement » (js/core/perf-trace.js).
   function fetchRaw(name) {
     const read = () => gristInstance.docApi.fetchTable(name);
@@ -201,6 +236,7 @@
         if (global.CoreUndo) global.CoreUndo.install(gristInstance.docApi);
         // Chaque lecture / écriture ratée est enregistrée avec son contexte (table, ligne, colonnes) pour expliquer le refus en clair.
         if (global.CoreAccess) global.CoreAccess.instrument(gristInstance.docApi);
+        installWindowReadCache(gristInstance.docApi); // au plus près des pages : une lecture déjà faite pendant le démarrage n'est pas redemandée à Grist
         return gristInstance;
       })();
       return readyPromise;
@@ -237,10 +273,10 @@
     // Tables lues au démarrage (le « Tester les accès » du diagnostic les relit).
     tableNames() { return TABLE_NAMES.slice(); },
     openSharedWindow() { sharedWindowOpen = true; },
-    closeSharedWindow() { sharedWindowOpen = false; sharedFetches.clear(); },
+    closeSharedWindow() { sharedWindowOpen = false; sharedFetches.clear(); windowReads.clear(); },
     // À appeler après avoir écrit dans la table (ajout de ligne, de colonne) : la prochaine
     // lecture partagée doit la relire.
-    invalidateTable(name) { sharedFetches.delete(name); },
+    invalidateTable(name) { sharedFetches.delete(name); windowReads.delete(name); },
     // Colonnes connues d'une table (Set) ou null si le schéma n'a pas pu être lu.
     knownColumns(tableId) { return knownSchema.get(tableId) || null; },
     // Identifiants des tables connues (vide si le schéma n'a pas pu être lu : l'appelant retombe sur docApi.listTables()).
