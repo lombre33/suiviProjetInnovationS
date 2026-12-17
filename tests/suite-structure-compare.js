@@ -96,6 +96,15 @@
       assertEqual(model.counts.financements.ub, 9, 'neuf lignes d\'export');
     });
 
+    it('2027 à 2030 (audit C2, contre-essai du 17/12/2026) : chaque financement de l\'arbre porte l\'« Attribué AAAA » de l\'export de 2022 à 2030, 2027 et 2030 compris', function () {
+      const model = S().compute(input({ rows: ROWS().map(row => (row.id === 1 ? Object.assign({}, row, { Attribue_2026: 400, Attribue_2027: 350, Attribue_2030: 250 }) : row)) }));
+      const alpha = nodeOf(model, 'Projet Alpha');
+      const first = opeOf(alpha, 'OPE-ALPHA').lines[0];
+      assertEqual(first.att, 1000);
+      assertDeepEqual([2022, 2026, 2027, 2028, 2029, 2030].map(year => first.years[year]), [0, 400, 350, 0, 0, 250], 'une année d\'après 2026 est lue comme les autres ; le reste vaut 0');
+      assertDeepEqual(Object.keys(first.years).map(Number), [2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030], 'une entrée par année du programme (la liste commune CoreYears)');
+    });
+
     it('un projet de l\'export sans projet correspondant dans Grist est « absent du Dashboard » ; ses financements sont comptés à part, pas comme des financements manquants', function () {
       const model = S().compute(input());
       const epsilon = nodeOf(model, 'Projet Epsilon');

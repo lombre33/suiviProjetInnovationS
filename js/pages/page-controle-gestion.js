@@ -111,7 +111,7 @@
   function instCell(unit) {
     if (unit.inst !== null) return cell(unit.inst);
     // Rien n'est comparé à un déclaré à 0 (ligne jamais importée) : pas de montant à côté d'un « — » (jamais deux montants qui diffèrent sans écart dit). « pas reçu » ne se dit que d'une OPE déclarée.
-    return unit.attO > 0 && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(instWhyText(unit))}">${unit.instState === 'divergent' ? 'divergent' : 'pas reçu'}</span>` : '<span class="cg-none">—</span>';
+    return (unit.attO > 0 || unit.absent) && (unit.instState === 'unread' || unit.instState === 'divergent') ? `<span class="cg-none" title="${esc(instWhyText(unit))}">${unit.instState === 'divergent' ? 'divergent' : 'pas reçu'}</span>` : '<span class="cg-none">—</span>';
   }
   function linkInstall(unit) {
     if (unit.inst === null) return DASH;
@@ -172,6 +172,10 @@
         + (unit.financeurs.length > 1 ? ' · OPE à plusieurs financeurs : l\'écart peut venir de la part d\'un autre financeur' : '')
         + (unit.multi ? ' · plusieurs lignes OPE sur un même rang : comparées ensemble' : '');
     }
+    if (key === 'ligne') { // la ligne OPE de Grist n'est pas à jour : UB Invest dit autre chose dans son dernier envoi (audit C1) ; l'écart se dit en mots, jamais par un signe seul (audit E5)
+      const gap = unit.attO - unit.attG;
+      return `Ligne OPE de Grist ${strong(unit.attG)} · UB Invest ${strong(unit.attO)} · soit ${orange(esc(eur(Math.abs(gap))))} de ${gap > 0 ? 'plus' : 'moins'} dans UB Invest`;
+    }
     if (key === 'install') {
       return unit.inst < unit.attO ? `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.attO - unit.inst)))} restent à installer`
         : `Déclaré ${strong(unit.attO)} · installé ${strong(unit.inst)} · ${orange(esc(eur(unit.inst - unit.attO)))} de plus que le déclaré`;
@@ -198,7 +202,9 @@
     const lines = unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds)'));
     const imp = [actBtn('Dans l\'import', `data-cg-mimport="${esc(unit.id)}"`, 'Ouvrir le dossier dans l\'import UB Invest')];
     // Une prolongation sans parent se règle sur place : les boutons écrivent tout de suite (rattacher, créer le projet initial), aucun lien vers une fiche.
-    const acts = ({ budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
+    // « Prendre UB Invest : X » écrit tout de suite le montant du dernier envoi sur la (les) ligne(s) OPE de Grist : un lot annulable (audit C1). Jamais un lien : le widget peut écrire.
+    const take = [actBtn(CoreLabels.takeUb(eur(unit.attO)), `data-cg-take-ligne="${esc(unit.lineIds.join(','))}"`, 'Met la ligne OPE de Grist à jour avec ce que le dernier envoi d\'UB Invest dit de cette OPE (montants attribués, consommés, disponibles). Écrit tout de suite : lot annulable dans l\'import.')];
+    const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
     // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
@@ -1089,6 +1095,20 @@
     const bar = $('cg-rgbar'); if (bar) bar.outerHTML = rangsBarHtml(); // le bandeau suit tout de suite ; les montants, à la relecture des tables (`tables-refreshed`)
     if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh();
   }
+  // « Prendre UB Invest : X » sur une ligne OPE pas à jour (audit C1, 17/12/2026) : l'import écrit les montants du dernier envoi sur la ligne OPE (un lot annulable), sans fenêtre ni fiche. Même retour que les autres
+  // gestes immédiats : ✓ ce qui est écrit, ou ✕ la raison exacte à côté du bouton, qui devient « Réessayer ».
+  async function takeLigne(button, ids) {
+    const page = IH(), label = button.textContent;
+    if (!page || typeof page.takeLigneAmountsNow !== 'function') { setNotice('✕ Ligne OPE non mise à jour : l\'import n\'est pas disponible ici.'); showResult(button, '✕ Non écrit : l\'import n\'est pas disponible ici.', true); return; }
+    button.disabled = true; button.textContent = 'Mise à jour…';
+    let outcome = { ok: false, message: 'Écriture impossible.' };
+    try { outcome = await page.takeLigneAmountsNow(ids); } catch (err) { console.warn('Contrôle de gestion : mise à jour de la ligne OPE impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
+    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Ligne OPE non mise à jour : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    button.textContent = label;
+    setNotice(outcome.message);
+    state.structure = null;
+    if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh(); // les montants se relisent avec les tables (`tables-refreshed`)
+  }
   async function restoreNames(button, listKey, method, none) {
     const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();
     if (!list.length) { setNotice(none); return; }
@@ -1290,7 +1310,7 @@
     // Le favori « UB Invest : fiches » (js/core/ub-link.js) se glisse dans la barre de favoris : un clic ici ne fait rien (il vaut dans l'onglet UB Invest, jamais dans le widget), la page arrête la navigation « javascript: » et le dit.
     const bookmark = event.target.closest ? event.target.closest('[data-ub-bookmark]') : null;
     if (bookmark) { event.preventDefault(); const pop = bookmark.closest('.cg-shp'), hint = pop && pop.querySelector('[data-ub-hint]'); if (hint) hint.hidden = false; return; }
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-ubhelp],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-ubhelp],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-take-ligne],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared') || target.hasAttribute('data-cg-ubhelp')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1313,6 +1333,7 @@
     else if (target.hasAttribute('data-cg-notice-close')) setNotice('');
     else if (target.hasAttribute('data-cg-cutall')) restoreCutNames(target);
     else if (target.hasAttribute('data-cg-owall')) restoreOverwrittenNames(target);
+    else if (target.hasAttribute('data-cg-take-ligne')) takeLigne(target, target.getAttribute('data-cg-take-ligne').split(',').map(Number).filter(Boolean));
     else if (target.hasAttribute('data-cg-rangs')) fixRangs(target, target.getAttribute('data-cg-rangs').split(',').map(Number).filter(Boolean));
     else if (target.hasAttribute('data-cg-spg')) toggleProgramme(target);
     else if (target.hasAttribute('data-cg-spall')) toggleAllProgrammes();

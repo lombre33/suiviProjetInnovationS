@@ -1861,6 +1861,21 @@
       assertTrue(result.hasDetail && result.breakdown);
     });
 
+    it('2027 à 2030 (audit C2, contre-essai du 17/12/2026) : l\'attribué d\'UB Invest de 2027 ou de 2030 a sa ligne, il n\'est pas rangé dans « Non réparti » et la première année vue ne dépend pas de l\'année en cours', function () {
+      const result = years({}, { ligne: { Montant_attribue: 80333, Attribue_2027: 25111, Attribue_2030: 5222 } });
+      assertDeepEqual(result.rows.map(row => row.year), [2025, 2026, 2027, 2028, 2029, 2030], 'les années vont jusqu\'à la dernière qui porte un montant, sans trou');
+      const byYear = year => result.rows.find(row => row.year === year);
+      assertEqual(byYear(2027).att.value, 25111, '2027 : l\'attribué d\'UB Invest, pas un tiret');
+      assertEqual(byYear(2030).att.value, 5222, '2030 : l\'attribué d\'UB Invest, pas un tiret');
+      assertEqual(byYear(2028).att.value, 0, 'une année du programme sans montant : un vrai 0 €, pas une donnée absente');
+      assertEqual(result.rest, null, 'tout l\'attribué est expliqué par les années : aucune ligne « Non réparti »');
+      assertEqual(result.total.att, 80333);
+      // Une OPE qui ne porte que du 2028 : sans aucune colonne d\'avant, la ligne existe et l\'année est dite.
+      const only = years({}, { ligne: { Montant_attribue: 9000, Attribue_2025: 0, Attribue_2026: 0, Attribue_2028: 9000 } });
+      assertEqual(only.rows.find(row => row.year === 2028).att.value, 9000);
+      assertEqual(only.rest, null);
+    });
+
     it('une année sans donnée est « — » (jamais 0 €) avec sa raison ; une année sans dépense dit laquelle ; un 0 € réel reste 0 €', function () {
       const result = years({ created: '2020-02-01' });
       const first = result.rows[0];
