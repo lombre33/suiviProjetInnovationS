@@ -347,6 +347,26 @@
     });
     return byOpe;
   }
+  // Consommé et disponible d'une OPE tels que le DERNIER envoi les donne (audit C1 « bis », recette du fil expert 17/12/2026 : « engagé et payé lisent eux aussi la copie de Grist : c'est le même défaut »).
+  // UB Invest calcule, le widget LIT (R1) : aucune règle de plus, c'est la fonction de l'import (`ImportHistoriqueLogic.aggregateOpe`, la même qui écrit la ligne OPE) qui lit les lignes de l'OPE ; ce que
+  // l'envoi ne donne pas reste `null` (jamais un 0 inventé). `att` = la somme de TOUTES les lignes de l'OPE, négatifs compris : ce que l'import écrit sur la ligne OPE (le réglage des négatifs ne la change pas ; il
+  // ne joue que sur ce que le Contrôle affiche). lines : lignes du dernier envoi valide ; renvoie Map(code OPE normalisé → { att, AE, CP, dispoAE, dispoCP, conflict }).
+  function consommeSplit(lines) {
+    const out = new Map(), IH = global.ImportHistoriqueLogic;
+    if (!IH || typeof IH.aggregateOpe !== 'function') return out;
+    const byOpe = new Map();
+    (lines || []).forEach(line => {
+      const key = opeKey(line.N_OPE);
+      if (!key) return;
+      if (!byOpe.has(key)) byOpe.set(key, []);
+      byOpe.get(key).push(line);
+    });
+    byOpe.forEach((group, key) => {
+      const found = IH.aggregateOpe(group), pick = id => (found[id] === undefined ? null : found[id]);
+      out.set(key, { att: pick('Montant_attribue'), AE: pick('Consomme_AE'), CP: pick(IH.CP_COLUMN), dispoAE: pick('Disponible_AE'), dispoCP: pick('Disponible_CP'), conflict: !!found.conflict });
+    });
+    return out;
+  }
   // Début et fin d'une OPE d'après le dernier export d'UB Invest (Antoine, 04/12/2026 : « je n'étais pas censé avoir mes dates de début et de fin d'OPE ? ») : les colonnes « Date début » et « Date fin » de l'export
   // sont celles de l'OPE (`dateDebutOpe`, `dateFinOpe` du script d'export), une valeur par ligne de financement. Le début de l'OPE est le plus ancien, la fin la plus tardive. Lues dans l'export déjà dans
   // Grist (rien à écrire) : elles apparaissent dès le chargement de l'export, sans attendre « Écrire » dans l'import.
@@ -1208,7 +1228,7 @@
   global.DashboardLogic = {
     YEARS, futureYears, defaultYearsList, NO_YEAR, NO_YEAR_LABEL, NO_PROGRAMME, MEASURES, MASSES, GAP_TOLERANCE, STATUS_FALLBACK, STATUS_COLORS,
     NO_AXE, NO_ACTION, buildDataset, compute, scopeOf, financeurScope, reconcileAttribue, exportReading, RECON_KINDS, defaultState, drillState, toggleYear, statusColors, yearLabel,
-    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, noOpeLines, noOpeLinesRaw, financeurSplit, financeursOfOpe, installeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
+    eur, eurExact, compact, pctN, pctText, pctLabel, exceeds, isFull, refNameMap, refRowName, endHistory, exportLines, exportLinesRaw, noOpeLines, noOpeLinesRaw, financeurSplit, financeursOfOpe, installeSplit, consommeSplit, bailleurFromExport, decisionSplit, decisionsOfOpe, opeDatesSplit, datesOfOpe, OPE_YEARS, refIds, isoDate, opeKey, fold, bailleurClass, bailleurLabel, bailleurFromLines, lineInfo, withBailleurNames, masseOf, masseOfLine, chosenMasse, MASSE_LABELS, MASSE_CHOICE_COLUMN,
     BI_TABLE, BI_COLUMNS, biRows, OPE_YEARS, BUDGET_YEARS, opeAttribue, choiceList
   };
 })(window);
