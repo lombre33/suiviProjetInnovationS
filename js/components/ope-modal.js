@@ -308,19 +308,26 @@
         // Le type n'est écrit que s'il est choisi ou s'il change (une ligne sans type n'en reçoit pas, et n'oblige pas à créer la colonne).
         const typeColumn = global.CoreOpes.LINE_TYPE_COLUMN, lineType = typeSelect.value;
         const typeChanged = existing ? lineType !== text(existing[typeColumn]) : !!lineType;
-        if (typeChanged) {
-          if (lineType) await global.CoreGrist.ensureColumns('Lignes_OPE', [global.CoreOpes.lineTypeColumn()]);
-          fields[typeColumn] = lineType;
-        }
         if (existing) {
-          await updateRecord(existing.id, fields);
-          const saved = { ...existing, N_OPE: nOpe, installe_chez: installeChez, ...(typeChanged ? { [typeColumn]: lineType } : {}) };
-          if (global.CoreState?.setTable) {
+          // « Écrire seulement ce qui change » (22/12/2026) : le numéro et la structure ne partent que s'ils diffèrent de la ligne enregistrée ; rien de changé =
+          // aucune écriture (CoreWrite, js/core/write-changed.js).
+          const toWrite = global.CoreWrite.changedFields({ N_OPE: text(existing.N_OPE).trim(), installe_chez: existing.installe_chez }, fields, { refs: ['installe_chez'] });
+          if (typeChanged) {
+            if (lineType) await global.CoreGrist.ensureColumns('Lignes_OPE', [global.CoreOpes.lineTypeColumn()]);
+            toWrite[typeColumn] = lineType;
+          }
+          if (Object.keys(toWrite).length) await updateRecord(existing.id, toWrite);
+          const saved = { ...existing, ...toWrite };
+          if (Object.keys(toWrite).length && global.CoreState?.setTable) {
             global.CoreState.setTable('Lignes_OPE', rows('Lignes_OPE').map(row => String(row.id) === String(existing.id) ? saved : row));
           }
           close();
           if (typeof onSaved === 'function') onSaved(saved);
           return;
+        }
+        if (typeChanged) {
+          if (lineType) await global.CoreGrist.ensureColumns('Lignes_OPE', [global.CoreOpes.lineTypeColumn()]);
+          fields[typeColumn] = lineType;
         }
         const result = await addRecord(fields);
         const current = rows('Lignes_OPE');

@@ -232,6 +232,12 @@
     modal.querySelector('#cpp-tel').value = text(fieldValue(person, ['Telephone', 'Tel']));
 
     const posteTab = buildPosteTab(panels.poste, person);
+    // « Écrire seulement ce qui change » (22/12/2026) : ce que la fiche montrait à l'ouverture. À l'enregistrement, seules les colonnes qui en diffèrent partent ;
+    // rien de changé = aucune écriture (CoreWrite, js/core/write-changed.js).
+    const baseline = editing ? {
+      NOM: nomInput.value.trim(), Prenom: prenomInput.value.trim(), Email: modal.querySelector('#cpp-email').value.trim(), Telephone: modal.querySelector('#cpp-tel').value.trim(),
+      Poste2: Number(posteTab.posteInput.dataset.id) || null
+    } : null;
 
     const tabButtons = {};
     modal.querySelectorAll('.cp-tab').forEach(btn => {
@@ -296,10 +302,11 @@
           Telephone: modal.querySelector('#cpp-tel').value.trim(),
           Poste2: posteId
         };
-        let id;
+        let id, toWrite = fields;
         if (editing) {
           if (person?.id == null) throw new Error('Identifiant de la personne indisponible.');
-          await updateRecord(person.id, fields);
+          toWrite = global.CoreWrite.changedFields(baseline, fields, { refs: ['Poste2'] });
+          if (Object.keys(toWrite).length) await updateRecord(person.id, toWrite);
           id = person.id;
         } else {
           const result = await addRecord(fields);
@@ -310,16 +317,21 @@
           }
           if (!id) throw new Error('La personne a été créée mais son identifiant n’a pas pu être retrouvé.');
         }
-        // Relecture de la ligne : le nom affiché partout (nom_et_Prenom) est une formule Grist, absente de ce que la modale vient d'écrire. Sans elle, les listes
-        // des autres pages (Instances, Administratif…) afficheraient la personne sous un autre libellé que celui de Grist jusqu'au prochain rechargement.
-        let fresh = null;
-        try { fresh = recordFromTable(await global.CoreGrist.gristInstance.docApi.fetchTable('Annuaire'), id); } catch (e) { fresh = null; }
-        const annuaire = tableRows('Annuaire');
-        const updated = { ...(person || {}), ...fields, ...(fresh || {}), id: Number(id) };
-        if (global.CoreState?.setTable) {
-          global.CoreState.setTable('Annuaire', editing
-            ? annuaire.map(row => Number(row.id) === Number(id) ? updated : row)
-            : [...annuaire, updated]);
+        // Fiche ouverte puis enregistrée sans rien changer : rien n'a été écrit, donc rien à relire, à redessiner ni à annoncer.
+        const unchanged = editing && !Object.keys(toWrite).length;
+        let updated = person;
+        if (!unchanged) {
+          // Relecture de la ligne : le nom affiché partout (nom_et_Prenom) est une formule Grist, absente de ce que la modale vient d'écrire. Sans elle, les listes
+          // des autres pages (Instances, Administratif…) afficheraient la personne sous un autre libellé que celui de Grist jusqu'au prochain rechargement.
+          let fresh = null;
+          try { fresh = recordFromTable(await global.CoreGrist.gristInstance.docApi.fetchTable('Annuaire'), id); } catch (e) { fresh = null; }
+          const annuaire = tableRows('Annuaire');
+          updated = { ...(person || {}), ...toWrite, ...(fresh || {}), id: Number(id) };
+          if (global.CoreState?.setTable) {
+            global.CoreState.setTable('Annuaire', editing
+              ? annuaire.map(row => Number(row.id) === Number(id) ? updated : row)
+              : [...annuaire, updated]);
+          }
         }
         // Le champ d'origine est rempli APRÈS la mise à jour de l'Annuaire : ce que ce champ affiche ou vérifie en réaction (l'email d'un porteur, par exemple) se lit
         // dans la fiche qui vient d'être enregistrée, jamais dans l'ancienne.
@@ -331,7 +343,7 @@
         saved = true;
         close();
         // La page Annuaire relit la table (nom calculé à jour) et ouvre la fiche d'une personne créée.
-        global.dispatchEvent(new CustomEvent('directory-changed', { detail: { table: 'Annuaire', id: Number(id), created: !editing } }));
+        if (!unchanged) global.dispatchEvent(new CustomEvent('directory-changed', { detail: { table: 'Annuaire', id: Number(id), created: !editing } }));
         if (typeof onSaved === 'function') onSaved(updated);
       } catch (e) {
         button.disabled = false;

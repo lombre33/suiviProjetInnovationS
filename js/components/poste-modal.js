@@ -304,7 +304,17 @@
   // la modale autonome et le flux de création à la volée (fiche Personne) partagent
   // exactement la même logique plutôt que de la dupliquer.
   async function persistPoste(mode, poste, fields) {
-    const result = await save(mode, poste, fields);
+    // « Écrire seulement ce qui change » (22/12/2026) : en modification, seules les colonnes qui diffèrent de ce que le poste porte déjà partent ; rien de changé =
+    // aucune écriture, aucune relecture, aucun signal (CoreWrite, js/core/write-changed.js). Le point de départ est la ligne enregistrée, jamais ce que le formulaire
+    // montre : un employeur que la liste filtrée a remplacé à l'affichage reste un changement à écrire.
+    const stored = mode === 'edit' ? {
+      Structure2: poste && poste.Structure2, Employeur_tutelle: poste && poste.Employeur_tutelle,
+      Titre: text(poste && poste.Titre).trim(), Precisions_Poste: text(poste && poste.Precisions_Poste).trim()
+    } : null;
+    const toWrite = mode === 'edit' ? global.CoreWrite.changedFields(stored, fields, { refs: ['Structure2', 'Employeur_tutelle'] }) : fields;
+    if (mode === 'edit' && !Object.keys(toWrite).length) return { ...(poste || {}), id: Number(poste.id) };
+
+    const result = await save(mode, poste, toWrite);
     let id = mode === 'edit' ? poste.id : extractAddedRecordId(result);
     if (!id && mode !== 'edit') {
       const found = rows('Postes2').filter(row => row.Titre === fields.Titre && row.Precisions_Poste === fields.Precisions_Poste).pop();

@@ -599,7 +599,8 @@
       click('step', { v: 'invites' });
       click('g-hor', { id: 1 });
       click('g-hor', { id: 3 });
-      await waitFor(() => calls('UpdateRecord', 'Instance_Invites').filter(c => 'Passage_envoye_le' in c.fields).length === 2, 'horaires envoyés');
+      // Chloé a déjà « envoyé le » ce jour-là : seule son heure change, la date n'est pas réécrite (22/12/2026, écrire seulement ce qui change).
+      await waitFor(() => calls('UpdateRecord', 'Instance_Invites').filter(c => 'Passage_envoye_le' in c.fields || 'Passage_envoye_heure' in c.fields).length === 2, 'horaires envoyés');
       click('step', { v: 'macro' });
       assertEqual(timing().querySelector('.in-msv').textContent.trim(), '2/2 envoyés');
       assertTrue(timing().classList.contains('in-done'), 'tous les horaires sont envoyés : jalon fait');
@@ -1897,7 +1898,10 @@
       click('menu', { v: 'lien:3' });
       click('pt-link-type', { id: 3, v: 'externe' });
       change('pt-url', { id: 3 }, 'https://exemple.fr/dossier');
-      assertEqual(lastFields('UpdateRecord', 'Instance_Points', 3).Lien_type, 'Lien externe');
+      // Le type « Lien externe » est posé au choix du type ; en saisissant l'adresse, seule l'adresse est écrite (22/12/2026, écrire seulement ce qui change).
+      const typeWrites = calls('UpdateRecord', 'Instance_Points').filter(c => c.id === 3 && 'Lien_type' in c.fields);
+      assertEqual(typeWrites[typeWrites.length - 1].fields.Lien_type, 'Lien externe');
+      assertFalse('Lien_type' in lastFields('UpdateRecord', 'Instance_Points', 3), 'l\'adresse saisie n\'écrit pas de nouveau le type, déjà posé');
       assertEqual(lastFields('UpdateRecord', 'Instance_Points', 3).Lien, 'https://exemple.fr/dossier');
       await waitFor(() => q(bySel('pt-link-clear', { id: 3 })), 'menu rendu avec le lien');
       click('pt-link-clear', { id: 3 });

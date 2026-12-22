@@ -113,7 +113,7 @@
         // dépôt sur le pied de la séance : même résultat
         drag(cardCells(6)[2], 'drop', d);
         await waitFor(() => ptWrites(6).length > 0, 'déplacement écrit');
-        assertDeepEqual(ptWrites(6)[0].fields, { Seance: 6, Ordre: 1 }, 'le point 6 passe en dernier de la séance 6, rien d\'autre n\'est touché');
+        assertDeepEqual(ptWrites(6)[0].fields, { Seance: 6 }, 'le point 6 passe en dernier de la séance 6 (son rang 1 est déjà le bon : non réécrit), rien d\'autre n\'est touché');
         assertEqual(calls('UpdateRecord', 'Instance_Points').length, 1);
         assertEqual(qa('.in-rcdrop, .in-dragging').length, 0, 'les marques sont retirées');
         await waitFor(() => seanceOf(6) === 6, 'la page redessinée : le point est dans la séance n°16');
@@ -222,7 +222,7 @@
       start(6, d);
       drag(headOf(6), 'drop', d);
       await waitFor(() => ptWrites(6).length > 0, 'écrit');
-      assertDeepEqual(ptWrites(6)[0].fields, { Seance: 6, Ordre: 1 }, 'En_option n\'est pas touchée : le point reste en option');
+      assertDeepEqual(ptWrites(6)[0].fields, { Seance: 6 }, 'En_option n\'est pas touchée : le point reste en option');
     });
 
     it('un second glissement pendant l\'écriture est ignoré ; les invités du point sont reportés dans la séance d\'arrivée (comme le bouton « Déplacer »)', async function () {

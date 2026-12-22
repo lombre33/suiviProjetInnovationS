@@ -174,6 +174,8 @@
         const person = window.CoreState.getTable('Annuaire').find(r => r.NOM === 'Martin');
         let saved = null;
         window.openEditPersonModal(person, null, { onSaved: row => { saved = row; } });
+        const phone = modalEl().querySelector('#cpp-tel');
+        phone.value = '04 99 00 00 01'; // une modification : sans elle, rien n'est écrit ni annoncé (22/12/2026, écrire seulement ce qui change)
         await modalEl().querySelector('[data-cp-save]').onclick();
         assertEqual(saved && saved.id, person.id);
         assertEqual(seen[1].created, false);

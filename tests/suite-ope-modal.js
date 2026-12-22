@@ -176,7 +176,7 @@
       setValue(modal.querySelector('#cpo-nope'), '');
       await modal.querySelector('[data-cp-save]').onclick();
       assertEqual(window.__TEST_CALLS__.length, 1, 'structure LAB1 conservée : l\'enregistrement part');
-      assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: '', installe_chez: 1 });
+      assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: '' }, 'seul le numéro a changé : la structure (LAB1, gardée) n\'est pas réécrite (22/12/2026)');
       assertEqual(opeModalEl(), null);
     });
   });
@@ -222,9 +222,10 @@
       assertEqual(modal.querySelector('.cp-ub-meta dt').textContent, 'Libellé de l\'opération');
       await waitFor(() => flat(cell('Bailleur')) === 'InnovationS, IdEx', 'noms des bailleurs (liste de références vers Grands_Programmes)');
       assertEqual(modal.querySelectorAll('.cp-ub input, .cp-ub select, .cp-ub textarea').length, 0, 'lecture seule : aucun champ à saisir');
+      setValue(modal.querySelector('#cpo-nope'), 'OPE-2026-002B');
       await modal.querySelector('[data-cp-save]').onclick();
       assertEqual(window.__TEST_CALLS__.length, 1);
-      assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: 'OPE-2026-002', installe_chez: 2 }, 'jamais les colonnes d\'UB Invest');
+      assertDeepEqual(window.__TEST_CALLS__[0].fields, { N_OPE: 'OPE-2026-002B' }, 'le numéro changé, jamais les colonnes d\'UB Invest ni la structure qui n\'a pas bougé');
     });
 
     it('OPE co-financée (Antoine, 04/12/2026 : « 109 620 € de 2022… c\'est peut-être un autre financeur ? ») : « Attribué par financeur » relu dans l\'export ; rien avec un seul financeur', async function () {
@@ -657,7 +658,9 @@
       assertEqual(window.CoreState.getTable('Lignes_OPE').find(r => r.id === 1).Type_ligne_OPE, 'Projet');
       calls().length = 0;
       const other = window.openEditOpeModal(2);
+      setValue(other.querySelector('#cpo-nope'), 'OPE-B2');
       await other.querySelector('[data-cp-save]').onclick();
+      assertEqual(calls().find(call => call.type === 'UpdateRecord').fields.N_OPE, 'OPE-B2');
       assertFalse('Type_ligne_OPE' in calls().find(call => call.type === 'UpdateRecord').fields, 'type inchangé : pas réécrit');
     });
 

@@ -236,7 +236,7 @@
       assertEqual(added.length, 1, 'un seul invité à créer');
       assertEqual(added[0].fields.Seance, 3); assertEqual(added[0].fields.Personne, 3); assertEqual(added[0].fields.Origine, 'Ajouté sur un point');
       const w = ptWrites(2)[0].fields;
-      assertDeepEqual(w, { Seance: 3, Ordre: 2, Invites: ['L', 5, added[0].id] }, 'après le point 20 du Comité n°22 ; les invités du point suivent');
+      assertDeepEqual(w, { Seance: 3, Invites: ['L', 5, added[0].id] }, 'la séance et les invités du point suivent ; son rang (2, après le point 20 du Comité n°22) est celui qu\'il avait déjà : rien à réécrire (22/12/2026, écrire seulement ce qui change)');
       assertDeepEqual(ptWrites(23)[0].fields, { Seance: 3 }, 'le sous-point suit son point, sans changer de rang');
       assertDeepEqual(ptWrites(3).map(c => c.fields), [{ Ordre: 2 }], 'les points restants se renumérotent (plus de trou)');
       assertEqual(ptWrites(1).length, 0, 'le point 1 était déjà premier');

@@ -43,6 +43,7 @@ async function main() {
   // init would race with per-test setup — tests call window.SuiviApp.initializeApp()
   // (or CoreGrist.ready()/loadAllTables()) explicitly.
   await loadScript('../js/core/utils.js');
+  await loadScript('../js/core/write-changed.js');
   await loadScript('../js/core/labels.js');
   await loadScript('../js/core/ub-link.js');
   await loadScript('../js/core/program-years.js');
@@ -170,6 +171,7 @@ async function main() {
   await loadScript('suite-project-modal-email-porteur.js');
   await loadScript('suite-project-modal-edition-jamais-bloquante.js');
   await loadScript('suite-project-modal-ecrit-le-modifie.js');
+  await loadScript('suite-ecrit-le-modifie-partout.js');
   await loadScript('suite-modale-contraste-champs.js');
   await loadScript('suite-theme-sombre.js');
   await loadScript('suite-modale-projet-suivant.js');

@@ -283,9 +283,24 @@
   function createStore(raw, hooks) {
     const rows = name => raw[name] || (raw[name] = []);
     // `meta.label` : le nom du geste dans la pile Ctrl+Z (js/core/undo.js : « Point déplacé vers… ») ; sans lui, le libellé se déduit des lignes écrites.
-    async function commit(ops, meta) {
+    // « Écrire seulement ce qui change » (22/12/2026) : une mise à jour ne part qu'avec les colonnes dont la valeur diffère de la ligne que la page montre ; une mise à jour
+    // qui ne change plus rien disparaît du lot (et un lot vide n'appelle pas Grist, ni ne remplit la pile Ctrl+Z). Une valeur de forme différente (0 pour vide dans une
+    // référence, par exemple) reste un changement : on n'écarte jamais une écriture dont on n'est pas sûr (CoreWrite, js/core/write-changed.js).
+    function onlyChanged(ops) {
+      if (!global.CoreWrite) return ops;
+      return ops.map(o => {
+        if (o.op !== 'update') return o;
+        const row = rows(o.table).find(r => r.id === o.id);
+        if (!row) return o;
+        const fields = global.CoreWrite.changedFields(row, o.fields);
+        return Object.keys(fields).length ? (Object.keys(fields).length === Object.keys(o.fields).length ? o : { ...o, fields }) : null;
+      }).filter(Boolean);
+    }
+    async function commit(allOps, meta) {
       const api = global.CoreGrist && global.CoreGrist.gristInstance;
       if (!api) throw new Error('Grist non disponible');
+      const ops = onlyChanged(allOps);
+      if (!ops.length) return [];
       const hasAdd = ops.some(o => o.op === 'add');
       const apply = () => ops.forEach(o => {
         if (o.op === 'update') { const row = rows(o.table).find(r => r.id === o.id); if (row) Object.assign(row, o.fields); }
