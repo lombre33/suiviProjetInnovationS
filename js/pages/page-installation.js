@@ -224,14 +224,19 @@
     return !!(filters.programmes.length || filters.instances.length || filters.search) || selectedLieux.size < LIEUX.length;
   }
   // Filtres du bandeau hors bascule DIESE / AUTRE (dont les compteurs tiennent compte des autres filtres).
+  // Projet « invité » (js/core/project-focus.js) : on arrive ici pour voir sa carte, elle se montre malgré les filtres et la partie repliée derrière « + ».
+  let guest = null;
+  const isGuest = project => !!guest && String(project.id) === guest.id;
   function filteredProjects() {
     const filters = currentFilters();
+    guest = window.ProjectFocus ? ProjectFocus.guest('view-installation-fonds', JSON.stringify([filters, [...selectedLieux]])) : null;
     // Les étiquettes Programme/Instance ne sont résolues que si le filtre correspondant est actif.
-    return getProjects().filter(project => {
+    const passes = project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
       return !filters.search || matchesSearch(project, filters.search);
-    });
+    };
+    return getProjects().filter(project => passes(project) || (isGuest(project) && ProjectFocus.admit()));
   }
   function options(fieldNames) {
     const isInstance = fieldNames.some(name => ['Instance_ratachee', 'Instance', 'Instances'].includes(name));
@@ -377,7 +382,7 @@
   }
 
   function zoneHtml(zone, projects) {
-    const expanded = expandedZones.has(zone.key);
+    const expanded = expandedZones.has(zone.key) || projects.some(p => isGuest(p) && jalonIndex(p) >= FIRST_HIDDEN_INDEX);
     const shown = expanded ? JALONS.length : FIRST_HIDDEN_INDEX;
     const hiddenCount = projects.filter(p => jalonIndex(p) >= FIRST_HIDDEN_INDEX).length;
     const columns = [];
@@ -412,7 +417,8 @@
     }));
     root.querySelectorAll('[data-install-plus]').forEach(btn => btn.addEventListener('click', () => {
       const zoneKey = btn.dataset.installPlus;
-      if (expandedZones.has(zoneKey)) expandedZones.delete(zoneKey); else expandedZones.add(zoneKey);
+      if (btn.getAttribute('aria-expanded') === 'true') expandedZones.delete(zoneKey); else expandedZones.add(zoneKey); // ce que la personne voit (la zone peut être ouverte pour un projet invité)
+      window.ProjectFocus?.clear();
       render();
       saveInstallationUserPreferences();
     }));
@@ -450,7 +456,7 @@
     if (resetButton) resetButton.hidden = !hasActiveFilter();
     const base = filteredProjects();
     updateLieuToggle(base);
-    const visible = base.filter(p => selectedLieux.has(lieuForProject(p)));
+    const visible = base.filter(p => selectedLieux.has(lieuForProject(p)) || (isGuest(p) && ProjectFocus.admit()));
     root.innerHTML = ZONES.map(zone => zoneHtml(zone, visible.filter(p => zoneForProject(p) === zone.key))).join('') +
       (visible.length ? '' : '<p class="kanban-empty install-empty">Aucun projet ne correspond aux filtres.</p>');
     wireRootEvents(root);

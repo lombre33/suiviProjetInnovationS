@@ -73,6 +73,7 @@ async function main() {
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
   await loadScript('../js/core/window-guard.js');
+  await loadScript('../js/core/project-focus.js');
   await loadScript('../js/core/copy-value.js');
   await loadScript('../js/core/cut-tip.js');
   await loadScript('../js/core/subnav.js');
@@ -91,6 +92,7 @@ async function main() {
   await loadScript('../js/components/pdf-viewer.js');
   await loadScript('../js/components/pp-reader.js');
   await loadScript('../js/components/project-draft-ui.js');
+  await loadScript('../js/components/project-way.js');
   await loadScript('../js/components/project-modal.js');
   await loadScript('../js/components/poste-modal.js');
   await loadScript('../js/components/person-modal.js');
@@ -354,6 +356,7 @@ async function main() {
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-place-au-contenu.js');
   await loadScript('suite-grise.js');
+  await loadScript('suite-ou-en-est-il.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
   await loadScript('suite-lien-ub-invest.js');

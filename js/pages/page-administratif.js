@@ -510,14 +510,18 @@
     const filters = currentFilters();
     return !!(filters.programmes.length || filters.instances.length || filters.search);
   }
+  // Projet « invité » (js/core/project-focus.js) : on arrive ici pour voir sa ligne, elle se montre malgré les filtres et les volets repliés ou masqués.
+  let guest = null;
   function filteredProjects() {
     const filters = currentFilters();
+    guest = window.ProjectFocus ? ProjectFocus.guest('view-administratif', JSON.stringify(filters)) : null;
     // Les étiquettes Programme/Instance ne sont résolues que si le filtre correspondant est actif.
-    return getProjects().filter(project => {
+    const passes = project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
       return !filters.search || matchesSearch(project, filters.search);
-    });
+    };
+    return getProjects().filter(project => passes(project) || (guest && String(project.id) === guest.id && ProjectFocus.admit()));
   }
   function options(fieldNames) {
     const isInstance = fieldNames.some(name => ['Instance_ratachee', 'Instance', 'Instances'].includes(name));
@@ -1469,14 +1473,17 @@
       const items = projectsByStage[idx] || [];
       const state = ensurePanelState(side, idx, items.length === 0);
       const key = panelKey(side, idx);
-      const collapsedCls = state.collapsed ? ' is-collapsed' : '';
+      // Le volet de la ligne qu'on vient voir est ouvert et visible, sans que ses réglages changent.
+      const held = !!guest && guest.key === side && items.some(project => String(project.id) === guest.id);
+      const collapsed = state.collapsed && !held, hidden = state.hidden && !held;
+      const collapsedCls = collapsed ? ' is-collapsed' : '';
       const label = stripOrdinal(stageLabel);
       const heads = side === 'conv' && viewMode === 'rows' && items.length ? conventionColumnHeads(items[0]) : '';
-      return { key, idx, label, collapsedCls, count: items.length, state,
+      return { key, idx, label, collapsedCls, count: items.length, state, hidden,
         html: `<section class="admin-panel${collapsedCls}"${side === 'conv' ? ` data-drop-panel="${escape(key)}"` : ''} aria-labelledby="admin-panel-${escape(key)}">` +
           `<header class="admin-panel-header${heads ? ' has-colheads' : ''}"><h4 id="admin-panel-${escape(key)}">${escape(label)}${stageHelp}</h4>${heads}` +
           `<div class="admin-panel-tools"><span class="kanban-count">${items.length}</span><div class="kanban-column-actions">` +
-          `<button type="button" class="kanban-icon-btn" data-toggle-panel="${escape(key)}" aria-expanded="${!state.collapsed}" aria-label="${state.collapsed ? 'Déplier' : 'Replier'} le volet ${escape(label)}">${ICON_CHEVRON}</button>` +
+          `<button type="button" class="kanban-icon-btn" data-toggle-panel="${escape(key)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Déplier' : 'Replier'} le volet ${escape(label)}">${ICON_CHEVRON}</button>` +
           `<button type="button" class="kanban-icon-btn" data-hide-panel="${escape(key)}" aria-label="Masquer le volet ${escape(label)}">${ICON_EYE_OFF}</button>` +
           `</div></div></header><div class="admin-panel-body mode-${viewMode}">${items.length ? items.map(cardFn).join('') : '<p class="kanban-empty">Aucun projet</p>'}</div></section>` };
     });
@@ -1508,8 +1515,8 @@
     const convPanels = buildPanels('conv', CONV_PANELS, convByStage, convCard);
 
     // Une ligne et un bouton vers les Conventions, à la place de huit volets vides.
-    notifRoot.innerHTML = notifAbsent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : notifPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
-    convRoot.innerHTML = convPanels.filter(p => !p.state.hidden).map(p => p.html).join('');
+    notifRoot.innerHTML = notifAbsent ? CoreUtils.absentTableNotice('Notifications', { label: 'Voir les conventions', attr: 'data-absent-goto="conv"' }) : notifPanels.filter(p => !p.hidden).map(p => p.html).join('');
+    convRoot.innerHTML = convPanels.filter(p => !p.hidden).map(p => p.html).join('');
 
     updateTabUI();
 
@@ -1521,13 +1528,15 @@
       }));
       root.querySelectorAll('[data-toggle-panel]').forEach(btn => btn.addEventListener('click', () => {
         const state = panelState[btn.dataset.togglePanel];
-        if (state) state.collapsed = !state.collapsed;
+        if (state) state.collapsed = btn.getAttribute('aria-expanded') === 'true'; // ce que la personne voit, pas l'état retenu (un volet peut être ouvert pour un projet invité)
+        window.ProjectFocus?.clear();
         render();
         saveAdministratifUserPreferences();
       }));
       root.querySelectorAll('[data-hide-panel]').forEach(btn => btn.addEventListener('click', () => {
         const state = panelState[btn.dataset.hidePanel];
         if (state) state.hidden = true;
+        window.ProjectFocus?.clear();
         render();
         saveAdministratifUserPreferences();
       }));
@@ -1574,7 +1583,7 @@
   function renderHiddenPanels(panels) {
     const container = document.getElementById('admin-hidden-panels');
     if (!container) return;
-    const hiddenPanels = panels.filter(p => p.state.hidden);
+    const hiddenPanels = panels.filter(p => p.hidden);
     container.hidden = hiddenPanels.length === 0;
     container.classList.toggle('is-single', hiddenPanels.length === 1);
     container.innerHTML = hiddenPanels.length
@@ -1883,6 +1892,8 @@
     setClock(fn) { nowFn = typeof fn === 'function' ? fn : () => new Date(); }
   };
   window.loadAdministratifUserPreferences = loadAdministratifUserPreferences;
+  // Où en est un projet côté administratif (lu par la fiche projet, js/components/project-way.js) : les mêmes fonctions que les volets, jamais une seconde lecture des statuts.
+  window.AdministratifStages = { notif: notifStageIndex, conv: convPanelIndex, needsConvention };
   window.ensureAdministratifColumns = ensureAdministratifColumns;
   // Règles et popover exposés pour les tests.
   window.AdministratifConv = {

@@ -13,7 +13,7 @@
  *  - avec Ctrl, Alt ou Cmd enfoncés.
  * La fenêtre la plus récente (la dernière dans la page) est fermée d'abord : Échap deux fois referme une fiche ouverte depuis une autre.
  *
- * API : topModal(), closeTop(), isTouched(modal), markTouched(modal), MODAL, CLOSERS (testés).
+ * API : topModal(), closeTop(), isTouched(modal), markTouched(modal), MODAL, CLOSERS, NEUTRAL_BUTTON (testés).
  */
 (function (global) {
   'use strict';
@@ -23,7 +23,7 @@
   const CLOSERS = '[data-cp-close], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-cancel]';
   // Ce qui, dans une fenêtre, compte comme « j'ai commencé à la modifier » en dehors des champs : un bouton d'action (retirer une pastille, cocher un interrupteur…),
   // pas les onglets ni la croix.
-  const NEUTRAL_BUTTON = '[role="tab"], [data-cp-close], [data-cp-cancel], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-tab], .cp-tab, [data-cp-prev], [data-cp-next], .help-icon, .cp-ope-head, [data-cp-abandon-keep], [data-cp-abandon-go]';
+  const NEUTRAL_BUTTON = '[role="tab"], [data-cp-close], [data-cp-cancel], [data-cp-convention-close], [data-cp-convention-7030-close], [data-cp-tab], .cp-tab, [data-cp-prev], [data-cp-next], [data-goto], [data-cp-way], [data-cp-sibling], .help-icon, .cp-ope-head, [data-cp-abandon-keep], [data-cp-abandon-go]';
   const OPEN_LIST = '[role="listbox"]:not([hidden]), .combo-list:not([hidden]), .cp-ref-list:not(.cp-hidden)';
 
   const shown = el => !el.hidden && !el.classList.contains('cp-hidden') && el.getAttribute('aria-hidden') !== 'true';
@@ -103,5 +103,5 @@
   // Pose le repère « modifiée » à la main (pour les tests, qui ne peuvent pas produire de geste de confiance).
   function markTouched(modal) { if (modal) setTouched(modal); }
 
-  global.EscapeClose = { MODAL, CLOSERS, topModal, closeTop, isTouched, markTouched };
+  global.EscapeClose = { MODAL, CLOSERS, NEUTRAL_BUTTON, topModal, closeTop, isTouched, markTouched };
 })(window);

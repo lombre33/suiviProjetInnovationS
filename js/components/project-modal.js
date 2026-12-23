@@ -604,7 +604,8 @@
     m.id = 'cp-project-modal';
     m.className = 'cp-modal cp-hidden';
     m.innerHTML = `<div class="cp-box" role="dialog" aria-modal="true">` +
-      `<div class="cp-head"><h2></h2><div class="cp-head-tools" data-cp-head-tools></div><button type="button" data-cp-close aria-label="Fermer">×</button></div>` +
+      `<div class="cp-head"><h2></h2>${global.ProjectWay.ARROWS}<div class="cp-head-tools" data-cp-head-tools></div><button type="button" data-cp-close aria-label="Fermer">×</button></div>` +
+      global.ProjectWay.BAR + // « Où en est-il » (23/12/2026) : js/components/project-way.js
       `<div class="cp-tabbar" role="tablist">${TABS.map(t => `<button type="button" class="cp-tab" data-cp-tab="${t.key}" role="tab">${esc(t.label)}${t.key === 'budget' || t.key === 'suites' ? '<span class="cp-tab-count" hidden></span>' : ''}</button>`).join('')}</div>` +
       `<div id="cp-project-form" class="cp-body"></div>` +
       `<p id="cp-project-error" class="cp-error" role="alert"></p>` +
@@ -1203,6 +1204,7 @@
       }
     }
     m._setActiveTab = setActiveTab;
+    global.ProjectWay.mount(m);
     m._renderStatusDot = renderStatusDot;
 
     m.querySelector('[data-cp-cancel]').onclick = () => m.classList.add('cp-hidden');
@@ -2816,7 +2818,8 @@
       if (resumed && !draftSnap) global.CoreUtils.showToast('Ce brouillon est illisible : la fiche s\'ouvre vide.', true);
       m.dataset.mode = record ? 'edit' : 'create';
       m._projectRecord = record || null;
-      m.querySelector('.cp-head h2').textContent = record ? 'Modifier le projet' : 'Créer un projet';
+      // Le titre dit QUEL projet (23/12/2026) ; son Type l'accompagne, deux lignes de Grist pouvant porter le même acronyme.
+      m.querySelector('.cp-head h2').textContent = record ? global.CoreProjectType.withType(global.CoreUtils.projectName(record, 'Projet sans nom'), record) : 'Créer un projet';
       m.querySelector('[data-cp-save]').textContent = record ? 'Enregistrer les modifications' : 'Créer le projet';
       m.querySelector('#cp-project-error').textContent = '';
       m.querySelector('#cp-project-warning').textContent = '';
@@ -2848,6 +2851,7 @@
       m.classList.remove('cp-hidden');
       const wantedTab = options && TABS.some(t => t.key === options.tab) ? options.tab : (draftSnap && TABS.some(t => t.key === draftSnap.tab) ? draftSnap.tab : 'general');
       m._setActiveTab(wantedTab);
+      global.ProjectWay.show(m, record, options);
       m.querySelector('#cp-project-form').scrollTop = 0;
       m._refs.Periode.oninput = () => {};
       // La fiche est dans son état de départ : tout écart avec lui est une saisie, gardée en brouillon au fil de l'eau (création seulement).
