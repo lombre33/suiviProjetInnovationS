@@ -987,6 +987,7 @@
           assertEqual(masked.totals.heldN, 1); assertEqual(masked.totals.heldP, budget, label + ' : ses fiches se disent à part');
           assertEqual(masked.totals.attPBase, 9000, label + ' : le budget comparé ne la compte pas'); assertEqual(masked.totals.attOBase, 9000);
           assertEqual(masked.totals.declN, 1, label + ' : rien de déclaré par elle');
+          assertEqual(masked.totals.ae, ae, label + ' : son engagé reste dans le total'); assertEqual(masked.totals.aeRate, 0, label + ' : mais pas dans le taux (son déclaré n\'y est pas) : jamais un dépassement inventé');
           const shown = unitOf(negCompute(projets, lignes, rows, 'inclus'), 'OPE-N');
           assertFalse(shown.negHeld, label + ' : affichée, elle se compare'); assertTrue(shown.cases.includes('budget'), label + ' : la fiche se compare à ' + att);
           checked++;
@@ -1000,8 +1001,8 @@
       return {
         Programmes: PROGRAMMES,
         Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }), k.proj(3, 'RECETTE', { Ligne_OPE: ['L', 7], c2026_M10_Fonctionnement: 30000 })],
-        Lignes_OPE: [k.lg(1, 'OPE-2024-0401', { Montant_attribue: 10000 }), k.lg(7, 'OPE-2024-0499', { Montant_attribue: -45000 })],
-        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0401', 'InnovationS', { Montant_attribue: 10000 }), k.exp(7, 'RECETTE', 'OPE-2024-0499', 'InnovationS', { Montant_attribue: -45000, Consomme_AE: 12000 })],
+        Lignes_OPE: [k.lg(1, 'OPE-2024-0401', { Montant_attribue: 10000, Consomme_AE: 3000, totalCPConsomme: 1000 }), k.lg(7, 'OPE-2024-0499', { Montant_attribue: -45000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0401', 'InnovationS', { Montant_attribue: 10000, Consomme_AE: 3000, Consomme_CP: 1000 }), k.exp(7, 'RECETTE', 'OPE-2024-0499', 'InnovationS', { Montant_attribue: -45000, Consomme_AE: 12000 })],
         Import_Journal: []
       };
     };
@@ -1019,16 +1020,20 @@
         assertFalse(!!cells[2].querySelector('.cg-df, .cg-ok, svg'), 'aucune pastille, aucune coche'); assertEqual(rowOf().querySelectorAll('.cg-over, .cg-df:not(.is-mute)').length, 0, 'aucune cellule orange sur la ligne : ' + Array.from(rowOf().querySelectorAll('.cg-over, .cg-df:not(.is-mute)')).map(el => el.outerHTML.slice(0, 160)).join(' | '));
         const unit = CG.state.model.units.find(item => item.codes.includes('OPE-2024-0499'));
         assertDeepEqual(unit.cases, []); assertEqual(CG.state.model.counts.budget + CG.state.model.counts.ae + CG.state.model.counts.ligne, 0);
-        const detail = k.byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${unit.id}"]`);
+        const detailNow = () => k.byId('cg-tbl').querySelector(`tr.cg-det[data-cg-detail="${unit.id}"]`);
         if (rowOf().getAttribute('aria-expanded') !== 'true') k.click(rowOf());
         assertEqual(k.byId('cg-tbl').querySelectorAll(`tr.cg-det[data-cg-detail="${unit.id}"] button[data-cg-take-ligne], tr.cg-det[data-cg-detail="${unit.id}"] .cg-act`).length, 0, 'aucun bouton, donc aucun bouton qui écrit');
-        void detail;
+        const detail = detailNow();
+        assertFalse(/Aucun écart/.test(k.norm(detail.textContent)), 'jamais « Aucun écart » : rien n\'a été comparé'); assertIncludes(k.norm(detail.textContent), 'Rien à comparer'); assertIncludes(k.norm(detail.textContent), '30 000');
+        assertFalse(!!detail.querySelector('.cg-okline'), 'ni coche verte dans le détail');
         // Le programme et le Total : leurs fiches comptent celle-ci, une note grise le dit, le budget comparé ne la compte pas.
         const head = k.byId('cg-tbl').querySelector('tr.cg-prog'), total = cellsOf(k.byId('cg-tbl').querySelector('tr.cg-tot'));
         assertIncludes(k.norm(cellsOf(head)[1].textContent), '40 000'); assertIncludes(k.norm(cellsOf(head)[1].querySelector('.cg-unr').textContent), 'dont 30 000 sans montant UB Invest');
         assertIncludes(k.norm(total[1].querySelector('.cg-unr').textContent), 'sans montant UB Invest');
         assertFalse(/négatif/i.test(k.norm(k.byId('cg-tbl').textContent)), 'un négatif masqué ne se mentionne jamais');
         assertEqual(cellsOf(head)[2].querySelectorAll('.cg-df').length, 0, 'aucun écart orange au programme : 10 000 comparés = 10 000');
+        assertEqual(k.norm(cellsOf(head)[9].textContent).replace(/\s/g, ''), '30%/10%', 'le taux du programme ne compte pas l\'engagé d\'une OPE dont le déclaré n\'est pas affiché : 3 000 sur 10 000, jamais 150 %'); assertEqual(cellsOf(head)[9].querySelectorAll('.is-over').length, 0);
+        assertIncludes(cellsOf(head)[9].querySelector('.cg-rt').title, 'sans les OPE sans montant UB Invest à comparer');
         P.setNegatifs('inclus'); CG.onNegativesChanged();
         await waitFor(() => { const u = CG.state.model.units.find(item => item.codes.includes('OPE-2024-0499')); return u && !u.negHeld && u.cases.includes('budget'); }, 'affichés : l\'écart fiche ↔ UB Invest revient', 6000);
       } finally { NA().setMode(mode); k.unloadPage(); }

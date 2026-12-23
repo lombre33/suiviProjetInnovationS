@@ -135,14 +135,14 @@
     return paidLink(unit.ae, unit.cp, '');
   }
   // Taux de consommation (Antoine, 08/12/2026) : engagé et payé en % du montant déclaré à UB Invest, avec la règle d'arrondi du Dashboard (jamais 0 % ni 100 % arrondis) ; orange au-dessus de 100 %.
-  function rateHtml(ae, cp, att, known) {
+  function rateHtml(ae, cp, att, known, scope) {
     if (!known) return '<span class="cg-none">—</span>';
     const one = (value, word) => {
       // Un attribué NÉGATIF (recette d'un autre programme, affiché seulement quand les négatifs le sont) n'a pas de taux : ni « — » orange ni dépassement (recette du fil expert, 23/12/2026).
       if (att < -C.TOLERANCE) return `<span class="cg-rt" title="${esc(`${word} : ${eur(value)}. Attribué négatif (${eur(att)}) : pas de taux.`)}">—</span>`;
       if (!(att > 0)) return `<span class="cg-rt${value > C.TOLERANCE ? ' is-over' : ''}" title="${esc(`${word} : ${eur(value)}, aucun montant déclaré sur la ligne OPE`)}">—</span>`;
       const cls = L.exceeds(value, att) ? ' is-over' : (L.isFull(value, att) ? ' is-full' : '');
-      return `<span class="cg-rt${cls}" title="${esc(`${word} : ${eur(value)} sur ${eur(att)} déclarés à UB Invest`)}">${esc(L.pctText(value, att))}</span>`;
+      return `<span class="cg-rt${cls}" title="${esc(`${word} : ${eur(value)} sur ${eur(att)} déclarés à UB Invest${scope || ''}`)}">${esc(L.pctText(value, att))}</span>`;
     };
     return `${one(ae, 'Engagé (AE)')}<span class="cg-rs" aria-hidden="true"> / </span>${one(cp, 'Payé (CP)')}`;
   }
@@ -190,7 +190,7 @@
     // Les fiches qui n'ont rien à comparer chez UB Invest (OPE toute négative masquée) se disent à part, sans en dire la raison (un négatif masqué ne se mentionne jamais) : fiches − X + écart = déclaré se soustrait toujours.
     const heldP = t.heldN > 0 && !onlyBare ? `<span class="cg-unr" title="${esc(`Sur les fiches projets de ${eur(t.attP)}, ${eur(t.heldP)} viennent de ${plural(t.heldN, 'OPE', 'OPE')} sans montant UB Invest à comparer : ${t.heldN > 1 ? 'elles ne sont pas comparées' : 'elle n\'est pas comparée'} au budget.`)}">dont <span class="cg-amt">${esc(plain(t.heldP))}</span> <br>sans montant UB Invest</span>` : '';
     return `<td class="is-r">${onlyBare || onlyOff ? none : cell(t.attP)}${absentP}${heldP}</td><td class="cg-lk">${budget}</td><td class="is-r">${declared}${offNote}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
-      + `<td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.ae))}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.cp))}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
+      + `<td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.ae))}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.cp))}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.aeRate, t.cpRate, t.attO, t.withConso, t.heldN > 0 ? ' (sans les OPE sans montant UB Invest à comparer)' : '')}</td>`;
   }
 
   // --- Détail d'une ligne : « Écart | Où corriger », le détail par année seulement en creusant ---
@@ -281,6 +281,8 @@
     });
     // Gris : l'OPE partagée dont le total ne voit pas la part de chaque projet (information, pas une anomalie). L'OPE absente du dernier envoi n'est plus ici : c'est une anomalie orange (`absente`, 23/12/2026).
     if (!unit.absent && unit.projects.length > 1 && unit.attP !== null && unit.attO !== null && same(unit.attO, unit.attP)) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE partagée</b> · même total des deux côtés ; la part de chaque projet se compare dans la vue Structure</p><div class="cg-gf" role="cell"></div></div>`);
+    // Une OPE tenue par une fiche alors qu'UB Invest ne dit aucun montant à afficher : jamais « Aucun écart » (rien n'a été comparé), une ligne grise le dit (23/12/2026, recette du fil expert).
+    if (unit.negHeld) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>Rien à comparer</b> · aucun montant déclaré à UB Invest pour cette OPE ; la fiche du projet (${strong(unit.attP)}) reste telle quelle</p><div class="cg-gf" role="cell"></div></div>`);
     const gaps = rows.length
       ? `<section class="cg-sec"><div class="cg-gaps" role="table" aria-label="Écarts et où corriger"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Où corriger</span></div>${rows.join('')}</div></section>`
       : `<section class="cg-sec"><p class="cg-okline">${glyph('ok', 'Aucun écart')}Aucun écart sur cette OPE.</p></section>`;
