@@ -557,6 +557,48 @@
       await sample('avec un écart et un financement sans N° OPE', t)();
     });
 
+    // Défaut relayé le 23/12/2026 (audit UX) : quand TOUTES les OPE d'un regroupement sont « pas reçu », le Total et le programme affichaient Engagé 0 et Payé 0 : un 0 qui se lit comme une valeur.
+    it('un regroupement dont TOUTES les OPE sont « pas reçu » (ni engagé, ni payé, ni installé dans le dernier envoi, ou OPE absente) dit « — » pour l\'engagé et le payé, jamais 0 ; une seule OPE reçue suffit pour que la somme soit un chiffre (programmes et Total)', async function () {
+      const k = K(), P = { Programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'ORPH' }, { id: 3, Programme: 'SAT' }, { id: 4, Programme: 'REV' }] };
+      const projets = [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }), k.proj(2, 'BETA', { Programme: 2, Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 8000 }),
+        k.proj(3, 'GAMMA', { Programme: 2, Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 6000 }), k.proj(4, 'DELTA', { Programme: 3, Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 4000 }),
+        k.proj(5, 'EPSILON', { Programme: 3, Ligne_OPE: ['L', 5], c2026_M10_Fonctionnement: 3000 }), k.proj(6, 'ZETA', { Programme: 4, Ligne_OPE: ['L', 6], c2026_M10_Fonctionnement: 5000 })];
+      const lignes = [k.lg(1, 'OPE-2024-0301', { Montant_attribue: 10000 }), k.lg(2, 'OPE-2024-0302', { Montant_attribue: 8000 }), k.lg(3, 'OPE-2024-0303', { Montant_attribue: 6000 }),
+        k.lg(4, 'OPE-2024-0304', { Montant_attribue: 4000 }), k.lg(5, 'OPE-2024-0305', { Montant_attribue: 3000 }), k.lg(6, 'OPE-2024-0306', { Montant_attribue: 5000 })];
+      const rows = [k.exp(1, 'ALPHA', 'OPE-2024-0301', 'InnovationS', { Montant_attribue: 10000, Consomme_AE: 5000, Consomme_CP: 2000 }), k.exp(2, 'BETA', 'OPE-2024-0302', 'InnovationS', { Montant_attribue: 8000 }),
+        k.exp(4, 'DELTA', 'OPE-2024-0304', 'InnovationS', { Montant_attribue: 4000, Consomme_AE: 1000, Consomme_CP: 500 }), k.exp(5, 'EPSILON', 'OPE-2024-0305', 'InnovationS', { Montant_attribue: 3000 }),
+        k.exp(6, 'ZETA', 'OPE-2024-0306', 'InnovationS', { Montant_attribue: 5000, Installe: 5000 })];
+      await open(Object.assign({ Projets: projets, Lignes_OPE: lignes, Import_Financements: rows, Import_Journal: [] }, P));
+      const model = window.ControlGestionPage.state.model, groups = window.ControlGestionLogic.groupByProgramme(model.units);
+      const tbl = k.byId('cg-tbl'), progRow = name => Array.from(tbl.querySelectorAll('tr.cg-prog')).find(tr => tr.getAttribute('data-cg-pg') === name);
+      const main = td => { const clone = td.cloneNode(true); clone.querySelectorAll('.cg-unr').forEach(node => node.remove()); return k.norm(clone.textContent); }; // le montant, sans ses notes grises (« dont X sans installé »)
+      const dash = td => main(td) === '—';
+      const orph = cellsOf(progRow('ORPH'));
+      assertTrue(dash(orph[6]) && dash(orph[8]), 'ORPH : une OPE reçue sans rien et une OPE absente : engagé et payé « — » : ' + main(orph[6]) + ' / ' + main(orph[8]));
+      assertIncludes(orph[6].querySelector('.cg-none').title, 'Pas reçu'); assertIncludes(orph[6].querySelector('.cg-none').title, 'ces 2 OPE');
+      const fare = cellsOf(progRow('FARE'));
+      assertEqual(main(fare[6]), '5 000'); assertEqual(main(fare[8]), '2 000');
+      const sat = cellsOf(progRow('SAT'));
+      assertEqual(main(sat[6]), '1 000', 'SAT : une OPE reçue, une qui ne l\'est pas : la somme des reçues, jamais « — »'); assertEqual(main(sat[8]), '500');
+      const rev = cellsOf(progRow('REV'));
+      assertEqual(main(rev[6]), '0', 'REV : l\'installé est LU (5 000) : l\'OPE a reçu ses lignes, son 0 engagé est une valeur, pas un « pas reçu »'); assertEqual(main(rev[8]), '0');
+      const total = cellsOf(tbl.querySelector('tr.cg-tot'));
+      assertEqual(main(total[6]), '6 000'); assertEqual(main(total[8]), '2 500');
+      // Général : pour chaque regroupement affiché, « — » exactement quand toutes ses OPE avec ligne sont « pas reçu ».
+      let judged = 0;
+      Array.from(tbl.querySelectorAll('tr.cg-prog')).concat([tbl.querySelector('tr.cg-tot')]).forEach(tr => {
+        const name = tr.getAttribute('data-cg-pg'), totals = name ? (groups.find(group => group.name === name) || {}).totals : model.totals;
+        if (!totals || !totals.lineN) return;
+        const cells = cellsOf(tr), expected = totals.consoUnreadN === totals.lineN;
+        assertEqual(dash(cells[6]), expected, `${name || 'Total'} : engagé « — » seulement si toutes les OPE sont « pas reçu »`);
+        assertEqual(dash(cells[8]), expected, `${name || 'Total'} : payé « — » seulement si toutes les OPE sont « pas reçu »`);
+        judged += 1;
+      });
+      assertTrue(judged >= 5, 'les quatre programmes et le Total sont jugés : ' + judged);
+      assertTrue(groups.some(group => group.totals.consoUnreadN === group.totals.lineN) && groups.some(group => group.totals.consoUnreadN < group.totals.lineN), 'le jeu couvre les deux cas');
+      k.unloadPage();
+    });
+
     it('une année sans colonne dans la fiche projet (2022, 2030) : la fiche dit « — » avec sa raison et le détail dit « la fiche projet n\'a pas de colonne 2022 », pas une erreur de saisie', async function () {
       await open(tables());
       const single = unitOf2('OPE-2024-0202');
