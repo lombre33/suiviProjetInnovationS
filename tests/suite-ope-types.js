@@ -2001,7 +2001,7 @@
       assertDeepEqual(rows.slice(0, 2), [['2025', '30 000 €', '9 000 €', '12 000 €', '18 000 €'], ['2026', '20 000 €', '5 000 €', '2 000 €', '18 000 €']].slice(0, NOW === 2025 ? 1 : 2), 'les deux premières années');
       for (let year = 2027; year <= NOW; year += 1) assertTrue(rows.some(row => row[0] === String(year) && row[2] === '—'), `${year} : aucune dépense détaillée → tiret`);
       assertDeepEqual(rows[rows.length - 1], ['Total', '50 000 €', '14 000 €', '14 000 €', '36 000 €']);
-      assertEqual(colRow('OPE-2025-0477').querySelector('.opg-pc span').textContent, '31 %', 'le % de la ligne est celui du total du tableau');
+      assertEqual(colRow('OPE-2025-0477').querySelector('.opg-pc span').textContent, '28 %', 'le % de la ligne est celui du total du tableau');
       unloadPage();
     });
 

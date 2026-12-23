@@ -28,6 +28,7 @@
     "suite-copier-valeurs.js": 12,
     "suite-csp.js": 16,
     "suite-da-vert-valide.js": 14,
+    "suite-controle-ope-pas-dans-grist.js": 16,
     "suite-dashboard-alerts-page.js": 15,
     "suite-dashboard-attribue-ope.js": 25,
     "suite-dashboard-axe-reattrib.js": 26,

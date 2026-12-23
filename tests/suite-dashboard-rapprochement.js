@@ -407,7 +407,7 @@
     // côté) ; ce qu'UB Invest a en plus sort sur des lignes numérotées « hors filtres », chacune avec le bouton qui le remet dans le périmètre.
     const COFIN_YEARS = () => {
       const data = COFIN();
-      data.rows = [Object.assign(exp(1, 'OPE-2023-0015', 'InnovationS', 140000), { Attribue_2022: 70000, Attribue_2024: 20000, Attribue_2025: 30000, Attribue_2026: 30000 }),
+      data.rows = [Object.assign(exp(1, 'OPE-2023-0015', 'InnovationS', 140000), { Attribue_2022: 70000, Attribue_2024: 20000, Attribue_2025: 25000, Attribue_2026: 25000 }),
         Object.assign(exp(2, 'OPE-2023-0015', 'IdEx', 160000), { Attribue_2022: 90000, Attribue_2025: 25000, Attribue_2026: 45000 })];
       return data;
     };
@@ -419,14 +419,14 @@
       const shown = norm(byId('db-total-att').textContent);
       assertEqual(shown, '75 000 €', 'garde-fou : 70 000 (ligne OPE 2026) + 5 000 (saisi)');
       click(pill());
-      assertDeepEqual(boxes(), [shown, '30 000 €', '+49 000 €'], 'Dashboard (= total affiché) − UB Invest (2026, InnovationS) = écart');
+      assertDeepEqual(boxes(), [shown, '25 000 €', '+50 000 €'], 'Dashboard (= total affiché) − UB Invest (2026, InnovationS) = écart');
       const lines = outRows();
       assertEqual(lines.length, 2, 'deux lignes hors filtres : ' + lines.join(' | '));
       assertTrue(/^[▸▾]\s*①/.test(lines[0]) && /Autres financeurs/.test(lines[0]) && /160 000/.test(lines[0]) && /hors filtres/.test(lines[0]), lines[0]);
-      assertTrue(/^[▸▾]\s*②/.test(lines[1]) && /Années non cochées/.test(lines[1]) && /128 000/.test(lines[1]) && /hors filtres/.test(lines[1]), lines[1]);
+      assertTrue(/^[▸▾]\s*②/.test(lines[1]) && /Années non cochées/.test(lines[1]) && /115 000/.test(lines[1]) && /hors filtres/.test(lines[1]), lines[1]);
       const sums = Array.from(panel().querySelectorAll('.db-rc-out tr')).map(row => norm(row.textContent));
       assertIncludes(sums[0], '300 000', 'le total d\'UB Invest, celui qu\'UB Invest affiche');
-      assertIncludes(sums[sums.length - 1], '30 000', 'UB Invest dans ce périmètre = le chiffre de l\'équation');
+      assertIncludes(sums[sums.length - 1], '25 000', 'UB Invest dans ce périmètre = le chiffre de l\'équation');
       assertTrue(!panel().querySelector('.db-rc-note'), 'plus de note « ne compte que les années choisies » : les deux côtés comptent pareil');
       assertTrue(!/toutes les années, pas sur celles cochées/.test(pill().getAttribute('title')), 'la pastille ne dit plus « toutes les années »');
       unload();
