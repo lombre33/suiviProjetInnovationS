@@ -146,10 +146,9 @@
     }
     if (row.bares.length) return [{ key: 'bare', step: 'ae', who: 'suivi', grey: true, label: 'Attribué sans N° OPE', to: 'la DR', ask: 'Peux-tu créer l\'OPE, ou la rattacher au projet, dans UB Invest ?', why: `${eur(row.values.att)} attribués dans UB Invest, sans N° d'OPE : l'OPE n'est pas encore créée, ou pas encore rattachée au projet.${unit.bare ? '' : ' Rapproché du projet par son nom exact.'}` }];
     // Antoine, 23/12/2026 : une OPE de Grist que le dernier envoi ne porte pas, « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest » : orange, à vérifier. Rien d'affiché côté UB Invest, donc aucun écart chiffré.
-    if (row.gone) return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: 'la DR', ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?', why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`, asks: [
-      { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} est sur ce projet dans Grist, et pas encore rattachée dans UB Invest.`, ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?' },
-      { to: 'la gestion', short: 'Numéro à vérifier', why: `le N° ${code || 'de cette OPE'} n'existe pas dans le dernier envoi d'UB Invest.`, ask: 'Peux-tu vérifier le numéro de cette OPE ?' },
-      { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `la fiche du projet porte ${code || 'une OPE'}, qui n'est pas dans le dernier envoi d'UB Invest.`, ask: 'Peux-tu vérifier le N° OPE de la fiche projet ?' }] }];
+    if (row.gone) return [{ key: 'gone', step: 'att', who: 'autre', label: 'Pas dans l\'envoi', to: 'la DR', ask: 'Peux-tu rattacher cette OPE à son projet dans UB Invest ?', why: `${code || 'Cette OPE'} n'est pas dans le dernier envoi d'UB Invest : numéro mal saisi, ou OPE pas encore rattachée au projet.`,
+      // Les trois demandes (à la DR, à la gestion, à la personne qui suit le projet) sont celles du Contrôle de gestion : un seul texte, `CoreSignal` (recette du fil expert, 23/12/2026 : mêmes libellés).
+      asks: global.CoreSignal.asks('absente', { codes: row.codes }) }];
     if (has('sans-ope')) {
       const waiting = (ctx.waiting && row.projects.flatMap(project => ctx.waiting.get(project.id) || [])) || [];
       if (unit.elsewhere && unit.elsewhere.length) return [{ key: 'rang', step: 'att', who: 'moi', label: 'OPE mal rangée', why: `${eur(unit.attP)} de budget sur l'OPE n° ${unit.rank} de la fiche, sans ligne OPE ; le projet porte ${unit.elsewhere.map(item => `${item.code} en OPE n° ${item.rank}`).join(', ')}.` }];

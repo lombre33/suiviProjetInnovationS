@@ -77,7 +77,8 @@
     if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
     if (hasProject && !hasLine) found.push('sans-ope');
     if (hasLine && !hasProject) found.push('sans-projet');
-    if (hasLine && unit.ae > unit.attO + TOLERANCE) found.push('ae');
+    // « Engagé > attribué » n'a pas de sens sur un attribué NÉGATIF (recette d'un autre programme, affichée seulement quand les négatifs le sont ; recette du fil expert 23/12/2026) : ce contrôle se tait, la fiche se compare toujours.
+    if (hasLine && unit.attO >= 0 && unit.ae > unit.attO + TOLERANCE) found.push('ae');
     if (hasLine && ctx.withAE && unit.cp > unit.ae + TOLERANCE) found.push('cp');
     // Rien d'engagé alors qu'un montant est déclaré (Antoine, 10/12/2026) : seulement quand l'export a écrit des montants pour cette OPE (`hasConso` : un consommé, un payé ou un disponible > 0), jamais sur une ligne
     // jamais importée dont l'engagé vaut 0 faute de donnée ; et seulement avec la colonne de l'engagé (`withAE`), sinon tout serait à 0.
@@ -114,7 +115,7 @@
     const absent = units.filter(unit => unit.absent); // les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0, le total le dit (le passage d'un total à l'autre se comprend sans chercher)
     return {
       // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
-      units: units.length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent && !unit.offGrist).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, offN: off.length, attOff, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attOff + attBare,
+      units: units.length, declN: units.filter(unit => unit.attO !== null && !unit.absent).length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent && !unit.offGrist).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, offN: off.length, attOff, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attOff + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso),
       // Engagé et payé « pas reçus » : aucune OPE du regroupement n'a reçu quoi que ce soit (`unit.consoUnread`) ; la somme (0) ne se lit pas comme une valeur, le regroupement dit « — » comme chaque ligne dit « pas reçu » (23/12/2026).
@@ -346,6 +347,11 @@
       // `attW` : ce que le bouton écrit sur l'attribué.
       const rawAtt = key => { const item = consommes instanceof Map ? consommes.get(key) : null; return item && item.att !== null && item.att !== undefined ? item.att : sum(exportItems(key).map(entry => entry.att)); };
       unit.attW = !hasLine ? null : (fromEnvoi ? sum(exportKeys.map(key => (financeurs.has(key) ? rawAtt(key) : 0))) : unit.attG);
+      // R4 (recette du fil expert, 23/12/2026) : une OPE dont CHAQUE ligne de l'envoi est négative (recette d'un autre programme) n'est ni affichée ni comptée tant que les négatifs sont écartés : pas de ligne, pas de ✓, pas dans
+      // « N OPE ». Seulement quand rien d'autre ne la tient (aucun budget de fiche projet à comparer) ; quand les négatifs sont affichés, elle se compare comme n'importe quelle OPE.
+      const sentKeys = exportKeys.filter(key => financeurs instanceof Map && financeurs.has(key));
+      unit.negOnly = fromEnvoi && unit.inEnvoi && sentKeys.length > 0 && sentKeys.every(key => rawAtt(key) < 0);
+      unit.hiddenNeg = unit.negOnly && seenNeg(-1) === 0 && !(unit.attP > TOLERANCE);
       const stale = new Set();
       if (fromEnvoi) {
         exportKeys.forEach(key => {
@@ -387,6 +393,7 @@
       unit.cases = casesOf(unit, ctx); unit.aside = asideOf(unit, ctx);
     });
 
+    for (let i = units.length - 1; i >= 0; i--) if (units[i].hiddenNeg) units.splice(i, 1); // R4 : une OPE toute négative, négatifs écartés, n'existe d'aucun côté (ni listée, ni comptée, ni « masquée »)
     // 4. Périmètre, totaux, compteurs, lecture du total.
     const bareAll = bareUnitsOf(noOpe, dataset, finScope), bareShown = bareAll.filter(unit => unit.inScope), bareOut = bareAll.filter(unit => !unit.inScope);
     const offAll = !input.horsGrist ? [] : offGristUnitsOf({ financeurs, known: new Set(infoByKey.keys()), installes, consommes, findHolder: holderFinder(dataset), finScope, seenNeg }), offShown = offAll.filter(unit => unit.inScope);
