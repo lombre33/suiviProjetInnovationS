@@ -10,7 +10,7 @@
  *  - ÉCRITURES : celles qui existent déjà (« Prendre UB Invest » et le rangement des OPE par l'import : un lot annulable ; le projet parent par ParentCheckUI ; le type par CoreWrite, Ctrl+Z).
  *    « Signaler » n'écrit rien : un message à copier.
  *
- * TROIS onglets sur la même rangée que les filtres (23/12/2026, maquette validée) : Dashboard (ce fichier), Import UB Invest (page-finance-v2-import.js : quatre listes, l'envoi, le BO), Notes (le plan
+ * QUATRE onglets sur la même rangée que les filtres (23/12/2026, maquette validée) : Dashboard (ce fichier), Structure (page-finance-v2-structure.js : l'arbre de Grist et celui d'UB Invest côte à côte), Import UB Invest (page-finance-v2-import.js : quatre listes, l'envoi, le BO), Notes (le plan
  * d'engagement et le RH de la page Finance : mêmes tables, même code, finance-notes).
  *
  * L'écran se lit en trois temps (docs/ui-guidelines.md) : l'en-tête du tableau est la chaîne d'un euro, avec ses totaux et un compteur par maillon (où) ; une ligne par OPE sous son programme (lequel) ;
@@ -19,8 +19,8 @@
 (function (global) {
   'use strict';
 
-  const L = global.DashboardLogic, F = global.FinanceV2Logic, IMP = global.FinanceV2Import;
-  const TABS = [['dash', 'Dashboard'], ['import', 'Import UB Invest'], ['notes', 'Notes']];
+  const L = global.DashboardLogic, F = global.FinanceV2Logic, IMP = global.FinanceV2Import, STR = global.FinanceV2Structure;
+  const TABS = [['dash', 'Dashboard'], ['struct', 'Structure'], ['import', 'Import UB Invest'], ['notes', 'Notes']];
   const VIEW_ID = 'view-finance-v2', PREFS_TABLE = 'Preferences_Widget', PREFS_COLUMN = { id: 'Finance_V2', type: 'Text' };
   const FIN = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
   const LONG_LIST = 10; // à partir de dix choix, un champ de recherche (règle du 15/12/2026)
@@ -44,7 +44,7 @@
   }
   // Au démarrage, les tables du Kanban arrivent avant les autres : tant que tout n'est pas lu, la page le dit au lieu d'annoncer « aucun montant ».
   const tablesRead = () => !(global.SuiviApp && global.SuiviApp.isDataComplete) || global.SuiviApp.isDataComplete();
-  const compute = () => { state.model = F.build(raw(), state.settings, { step: state.step }); return state.model; };
+  const compute = () => { const m = state.model = F.build(raw(), state.settings, { step: state.step }); m.sources = sourcesOf(m.ctx, m.years || []); return m; };
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function load(force) {
     const P = global.DashboardPage;
@@ -149,6 +149,23 @@
   // --- Dessin : le tableau, dont l'en-tête est la chaîne ----------------------------------------------------------------------------------
   const STEPS = [['g', 'Projet', 'fiche Grist'], ['att', 'Attribué', 'UB Invest'], ['inst', 'Installé', 'UB Invest, OPE'], ['ae', 'Engagé', 'AE, OPE'], ['cp', 'Payé', 'CP, OPE']];
   const stepsNow = () => { const keys = F.stepsOf(state.settings); return STEPS.filter(([key]) => keys.includes(key)); };
+  // D'où vient chaque chiffre, au survol (Antoine, 23/12/2026 : « la V2 ne précise plus la source de la donnée, peut-être au survol ? ») : la source, sa date, la colonne lue, les exercices.
+  // Une seule fonction pour les en-têtes et les cellules du Dashboard et de Structure : une colonne neuve sans source fait échouer le test général.
+  const dayOf = seconds => { if (!seconds) return ''; const d = new Date(seconds * 1000), two = n => String(n).padStart(2, '0'); return `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} à ${two(d.getHours())}:${two(d.getMinutes())}`; };
+  function sourcesOf(ctx, years) {
+    const P = global.DashboardPage.state, read = L.exportReading(P.importRows, P.importLots), day = read ? dayOf(read.date) : '', part = years.length > 0, only = years.join(', ');
+    const ub = `Source : UB Invest, ${day ? `envoi du ${day}` : 'dernier envoi'}`, bo = `Source : Import BO${ctx.boDate ? `, données au ${F.frDate(ctx.boDate)}` : ''}`, every = 'Tous les exercices', some = `${years.length > 1 ? 'Exercices' : 'Exercice'} ${only}`;
+    return {
+      g: `Source : Grist, fiche de chaque projet\nBudget saisi, toutes masses\n${part ? some : every}`,
+      ligne: 'Source : Grist, ligne OPE\nMontant attribué écrit par le dernier import\nTous les exercices',
+      att: `${ub}\n${part ? 'Part de ces exercices dans chaque financement' : 'Montant de chaque financement'}\n${part ? some : every}`,
+      inst: `${ub}\n« Montant total » de chaque OPE, lu tel quel\n${every}`,
+      ae: part ? `${bo}\nEngagements (AE) de chaque OPE\n${some}` : `${ub}\nEngagé (AE) de chaque OPE\n${every}`,
+      cp: part ? `${bo}\nPaiements (CP) de chaque OPE\n${some}` : `${ub}\nPayé (CP) de chaque OPE\n${every}`,
+      rate: `${ub}\nEngagé et payé divisés par l'attribué total, réattributions comprises\n${every}`,
+      bo: `${bo}\nEngagé et payé de chaque OPE, par exercice`
+    };
+  }
   const DASH = title => `<span class="fv-mu"${title ? ` title="${esc(title)}"` : ''}>—</span>`;
   const rateHtml = (rate, tag) => {
     if (!rate || !(rate.att > 0)) return DASH('Rien d\'attribué, ou rien de reçu');
@@ -172,20 +189,20 @@
   function headHtml(m) {
     const T = m.totals, part = m.years.length > 0, base = Math.max(T.shown.att || 0, part ? Math.max(T.shown.inst || 0, ...(state.settings.bo ? [T.shown.ae || 0, T.shown.cp || 0] : [])) : 0, 1), width = value => Math.min(100, Math.max(0, (value || 0) / base * 100)).toFixed(1);
     const every = m.groups.length > 0 && m.groups.every(group => state.open.has(group.name));
-    const bo = m.ctx.boDate ? `Import BO, données au ${F.frDate(m.ctx.boDate)}` : 'Import BO', source = (key, label) => (!part ? label : ({ g: 'ces exercices', att: 'ces exercices', inst: 'tous exercices', ae: 'AE, Import BO', cp: 'CP, Import BO' }[key] || label));
+    const when = m.years.length === 1 ? String(m.years[0]) : `${m.years.length} ans`, source = (key, label) => (!part ? label : ({ g: `fiche, ${when}`, att: `UB Invest, ${when}`, inst: 'tous exercices', ae: 'AE, Import BO', cp: 'CP, Import BO' }[key] || label));
     // Un installé qui n'est pas arrivé n'est ni un 0 ni un écart : il se dit à la place de la source.
-    const missing = m.unread.length, src = (key, label) => (key === 'inst' && missing && !part ? `<span class="fv-src" title="${esc(`${plural(missing, 'OPE')} dont UB Invest n'a pas envoyé le « Montant total » : ${eur(m.unread.reduce((total, row) => total + (row.values.att || 0), 0))} attribués, ni comptés dans l'installé ni comparés.`)}">${missing} pas reçu${missing > 1 ? 's' : ''}</span>` : `<span class="fv-src"${part && (key === 'ae' || key === 'cp') ? ` title="${esc(bo)}"` : ''}>${esc(source(key, label))}</span>`);
-    const cell = ([key, label, from]) => `<th scope="col"><span class="fv-st">${label}</span>${src(key, from)}<span class="fv-amt">${esc(part && !T.shown[key] && (key === 'g' || key === 'att') ? '—' : plain(T.shown[key]))}</span><span class="fv-bar" aria-hidden="true"><i style="width:${width(T.shown[key])}%"></i></span>${key === 'g' ? '' : flagHtml(m, key)}</th>`;
+    const missing = m.unread.length, src = (key, label) => (key === 'inst' && missing && !part ? `<span class="fv-src" title="${esc(`${plural(missing, 'OPE')} dont UB Invest n'a pas envoyé le « Montant total » : ${eur(m.unread.reduce((total, row) => total + (row.values.att || 0), 0))} attribués, ni comptés dans l'installé ni comparés.`)}">${missing} pas reçu${missing > 1 ? 's' : ''}</span>` : `<span class="fv-src">${esc(source(key, label))}</span>`);
+    const cell = ([key, label, from]) => `<th scope="col" title="${esc(m.sources[key])}"><span class="fv-st">${label}</span>${src(key, from)}<span class="fv-amt">${esc(part && !T.shown[key] && (key === 'g' || key === 'att') ? '—' : plain(T.shown[key]))}</span><span class="fv-bar" aria-hidden="true"><i style="width:${width(T.shown[key])}%"></i></span>${key === 'g' ? '' : flagHtml(m, key)}</th>`;
     const duo = T.rate ? [T.rate.ae, T.rate.cp].map(value => Math.min(100, value / T.rate.att * 100).toFixed(1)) : [0, 0], all = m.todo;
     return `<tr class="fv-chain"><th scope="col"><span class="fv-st">${plural(m.groups.length, state.settings.group === 'axe' ? 'axe' : 'programme')}</span><span class="fv-src">une ligne par OPE</span><button type="button" class="fv-lk fv-fold" data-fv-fold>${every ? 'Tout replier' : 'Tout déplier'}</button></th>${stepsNow().map(cell).join('')}`
-      + `<th scope="col"><span class="fv-st">Engagé · Payé</span><span class="fv-src" title="Engagé (AE) et payé (CP) divisés par l'attribué total d'UB Invest, réattributions comprises">${part ? 'tous exercices' : '÷ attribué total'}</span><span class="fv-amt">${rateHtml(T.rate)}</span><span class="fv-bar is-duo" aria-hidden="true"><i class="is-ae" style="width:${duo[0]}%"></i><i style="width:${duo[1]}%"></i></span></th>`
+      + `<th scope="col" title="${esc(m.sources.rate)}"><span class="fv-st">Engagé · Payé</span><span class="fv-src">${part ? 'tous exercices' : '÷ attribué total'}</span><span class="fv-amt">${rateHtml(T.rate)}</span><span class="fv-bar is-duo" aria-hidden="true"><i class="is-ae" style="width:${duo[0]}%"></i><i style="width:${duo[1]}%"></i></span></th>`
       + `<th scope="col"><span class="fv-st">À faire</span><span class="fv-src">${part ? 'tous exercices' : `sur ${plural(m.scoped.length, 'ligne')}`}</span><span class="fv-amt">${state.step ? m.rows.length : all}</span><span class="fv-bar is-none" aria-hidden="true"></span>`
       + `${all ? `<button type="button" class="fv-flag is-grey" data-fv-step="all" aria-pressed="${state.step === 'all'}" title="Les lignes où quelque chose coince">${state.step === 'all' ? 'Tout réafficher' : 'Montrer'}</button>` : '<span class="fv-mu">✓</span>'}</th></tr>`;
   }
   function groupHtml(group) {
     const T = group.totals, open = isOpen(group.name);
     const words = [T.moi && `<span class="fv-wr">${T.moi} à régler</span>`, T.autre && `<span class="${T.orange ? 'fv-wr' : 'fv-mu'}">${T.autre} à signaler</span>`, T.suivi && `<span class="fv-mu">${plural(T.suivi, 'retard')}</span>`].filter(Boolean).join('<span class="fv-mu"> · </span>') || (T.missing ? `<span class="fv-mu" title="Des montants qu'UB Invest n'a pas envoyés : rien à comparer">${T.missing} pas reçu${T.missing > 1 ? 's' : ''}</span>` : '<span class="fv-ok is-ok">✓</span>');
-    return `<tr class="fv-g"><td><button type="button" class="fv-tg" data-fv-group-name="${esc(group.name)}" aria-expanded="${open}">${CHEV}<span class="fv-gn">${esc(group.name)}</span><span class="fv-mu">${group.rows.length}</span></button></td>${stepsNow().map(([key]) => `<td>${T.shown[key] === null || (T.part && !T.shown[key] && (key === 'g' || key === 'att')) ? DASH() : esc(plain(T.shown[key]))}</td>`).join('')}<td>${rateHtml(T.rate)}</td><td>${words}</td></tr>`;
+    return `<tr class="fv-g"><td><button type="button" class="fv-tg" data-fv-group-name="${esc(group.name)}" aria-expanded="${open}">${CHEV}<span class="fv-gn">${esc(group.name)}</span><span class="fv-mu">${group.rows.length}</span></button></td>${stepsNow().map(([key]) => `<td title="${esc(state.model.sources[key])}">${T.shown[key] === null || (T.part && !T.shown[key] && (key === 'g' || key === 'att')) ? DASH() : esc(plain(T.shown[key]))}</td>`).join('')}<td>${rateHtml(T.rate)}</td><td>${words}</td></tr>`;
   }
   const isOpen = name => !!(state.step || state.settings.q.trim() || state.open.has(name));
   // Une cellule : son montant ; orange si c'est lui qui coince (jamais sur une vue par exercice, qui ne compare rien) ; « pas reçu » si UB Invest ne l'a pas envoyé ; « — » si la ligne n'en attend pas.
@@ -209,7 +226,7 @@
     const sub = [row.codes.length ? row.codes.map(code => `<span>${esc(code)}</span>`).join(' + ') : (row.bares.length ? `<span${unit.bare ? '' : ' title="Financement rapproché du projet par son nom exact"'}>Sans N° OPE</span>` : 'Sans OPE'), row.type && row.type !== 'Projet' ? esc(row.type) : '', row.financeur && L.bailleurClass(row.financeur) !== 'inn' ? esc(row.financeur) : ''].filter(Boolean).join(' · ');
     const project = row.projects[0];
     return `<tr class="fv-r${open ? ' is-open' : ''}" data-fv-row="${esc(row.id)}"><td><button type="button" class="fv-nb" data-fv-toggle-row aria-expanded="${open}" title="${esc(row.titles || row.name)}"><span class="fv-nl"><span class="fv-nm"${project ? ` data-fv-project="${esc(project.id)}"` : ''}>${esc(row.name)}</span>${row.more ? `<span class="fv-more" title="${esc(row.projects.map(item => item.label).join(', '))}">+${row.more}</span>` : ''}</span><span class="fv-op">${sub}</span></button></td>`
-      + `${stepsNow().map(([key]) => `<td>${cellHtml(row, key, part)}</td>`).join('')}<td>${row.known ? rateHtml({ ae: unit.ae, cp: unit.cp, att: unit.attO }) : DASH()}</td><td><div class="fv-do">${doHtml(row)}</div></td></tr>${open ? detailHtml(row) : ''}`;
+      + `${stepsNow().map(([key]) => `<td title="${esc(state.model.sources[key])}">${cellHtml(row, key, part)}</td>`).join('')}<td>${row.known ? rateHtml({ ae: unit.ae, cp: unit.cp, att: unit.attO }) : DASH()}</td><td><div class="fv-do">${doHtml(row)}</div></td></tr>${open ? detailHtml(row) : ''}`;
   }
   const button = (attrs, label, title, cls) => `<button type="button" class="fv-b${cls ? ` ${cls}` : ''}" ${attrs}${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
   // Une seule chose par ligne : un bouton qui écrit, ou un constat et le message à copier, ou un retard.
@@ -235,7 +252,7 @@
     const line = (label, values, cls) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${esc(label)}</th>${values.map(value => `<td>${value === undefined ? '' : (value === null ? '—' : `<span>${esc(plain(value))}</span>`)}</td>`).join('')}</tr>`;
     // « Détail BO » éteint : l'attribué par exercice seul ; allumé : l'engagé et le payé de l'Import BO à côté, et le total de l'OPE chez UB Invest dessous (deux sources, deux lignes).
     const bo = state.settings.bo, own = Y.years.filter(item => bo || item.att), cols = (att, ae, cp) => (bo ? [att, ae, cp] : [att]);
-    const years = own.length || Y.rest ? `<table class="fv-mini"><thead><tr><th scope="col">Exercice</th><th scope="col">Attribué</th>${bo ? '<th scope="col">Engagé, BO</th><th scope="col">Payé, BO</th>' : ''}</tr></thead><tbody>${own.map(item => line(item.year, cols(item.att || null, item.ae, item.cp))).join('')}`
+    const years = own.length || Y.rest ? `<table class="fv-mini"><thead><tr><th scope="col">Exercice</th><th scope="col" title="${esc(sourcesOf(state.model.ctx, []).att)}">Attribué</th>${bo ? ['Engagé, BO', 'Payé, BO'].map(name => `<th scope="col" title="${esc(state.model.sources.bo)}">${name}</th>`).join('') : ''}</tr></thead><tbody>${own.map(item => line(item.year, cols(item.att || null, item.ae, item.cp))).join('')}`
       + `${Y.rest ? line('Non réparti', cols(Y.rest, null, null)) : ''}${line('Total', cols(row.values.att, Y.bo.ae, Y.bo.cp), 'is-tot')}${bo && row.known ? line('OPE, UB Invest', [undefined, unit.ae, unit.cp], 'is-tot') : ''}</tbody></table>` : '<p class="fv-mu">Rien reçu pour cette ligne.</p>';
     const fund = funds.length ? `<table class="fv-mini"><tbody>${funds.map(item => `<tr><th scope="row">${esc(item.label)}<span class="fv-mu">${esc([item.date ? F.frDate(item.date) : '', item.who && L.bailleurClass(item.who) !== 'inn' ? item.who : ''].filter(Boolean).map(text => ` · ${text}`).join(''))}</span></th><td><span>${esc(plain(item.amount))}</span></td></tr>`).join('')}</tbody></table>` : '<p class="fv-mu">Aucun financement dans le dernier envoi.</p>';
     const shares = row.projects.length ? `<h4>${row.projects.length > 1 ? 'Ses projets, fiche Grist' : 'Son projet, fiche Grist'}</h4><table class="fv-mini"><tbody>${row.projects.map(project => `<tr><th scope="row"><button type="button" class="fv-lk" data-fv-open="${esc(project.id)}" title="${esc(`Ouvre la fiche : ${project.titre || project.acronyme}`)}">${esc(project.label)}</button></th><td><span>${esc(plain((unit.projects.find(item => item.id === project.id) || {}).amount))}</span></td></tr>`).join('')}</tbody></table>` : '';
@@ -265,6 +282,7 @@
     countSoon();
     if (state.tab === 'import') return `${activeHtml(m)}${m.available ? IMP.html(m) : emptyHtml('Aucun montant d\'UB Invest', 'Le premier import se prépare sur la page Import UB Invest.', button('data-fv-lots', 'Aller à l\'import'))}`;
     if (!m.available) return emptyHtml('Aucun montant d\'UB Invest', 'Ils arrivent dans Grist avec le premier import.', button('data-fv-goimport', 'Aller à l\'import'));
+    if (state.tab === 'struct') return activeHtml(m) + STR.html(m);
     if (!m.scoped.length) return activeHtml(m) + emptyHtml('Aucune OPE ici', state.settings.q.trim() ? `Rien ne correspond à « ${state.settings.q.trim()} » avec ces filtres.` : 'Aucune ligne ne correspond à ces filtres.', button('data-fv-clear', 'Effacer les filtres'));
     const part = m.years.length > 0;
     return `${activeHtml(m)}<div class="fv-card"><table class="fv-table" aria-label="La chaîne d'un euro, par programme et par OPE"><colgroup><col class="fv-c0"><col span="${stepsNow().length}" class="fv-c1"><col class="fv-c2"><col class="fv-c3"></colgroup><thead>${headHtml(m)}</thead>`
@@ -371,7 +389,7 @@
   }
   function setTab(tab) { closePop(); state.tab = TABS.some(([key]) => key === tab) ? tab : 'dash'; render(); }
   // Ce que seul l'import sait écrire (créer la ligne OPE et la relier) : l'onglet Import de cette page, sur cette ligne.
-  function goImport(row) { IMP.focusRow(row); setTab('import'); IMP.reveal(); }
+  function goImport(row, node) { IMP.focusRow(row, node); setTab('import'); IMP.reveal(); }
   // Une ligne de l'import vue dans le Dashboard : son programme ouvert, sa ligne dépliée.
   function show(row) {
     if (!row) return;
@@ -435,13 +453,16 @@
     'data-fv-again': () => { const run = state.toast && state.toast.act && state.toast.act.run; state.toast = null; drawToast(); if (run) run(); },
     'data-fv-untoast': () => { state.toast = null; clearTimeout(toastTimer); drawToast(); }
   };
-  IMP.install({ state, render, write, say, button, doHtml: row => doHtml(row), rowOf, show, closePop: () => closePop() });
-  Object.assign(ACTIONS, IMP.actions);
+  const shared = { state, render, sourcesOf, write, say, button, doHtml: row => doHtml(row), rowOf, show, closePop: () => closePop(), goImport: (row, node) => goImport(row, node) };
+  IMP.install(shared); STR.install(shared);
+  Object.assign(ACTIONS, IMP.actions, STR.actions);
   const SELECTOR = Object.keys(ACTIONS).map(name => `[${name}]`).join(',');
   function onClick(event) {
     const el = event.target.closest(SELECTOR);
     if (el) { if (!el.disabled) ACTIONS[Object.keys(ACTIONS).find(name => el.hasAttribute(name))](el); return; }
     if (event.target.closest('button, a, input, .pc-acts') || String(global.getSelection())) return; // un texte qu'on vient de sélectionner n'est pas un clic sur la ligne
+    const line = event.target.closest('tr[data-fv-srow]'), more = line && line.querySelector('[data-fv-stoggle]'); // onglet Structure : la ligne montre ses financements
+    if (line) { if (more) STR.actions['data-fv-stoggle'](more); return; }
     const tr = event.target.closest('tr[data-fv-row]');
     if (tr) { const row = rowOf(tr); if (row) toggleRow(row); }
   }
@@ -470,7 +491,7 @@
     document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === VIEW_ID));
     await load(false);
   }
-  function resetState() { saveSoon.cancel(); clearTimeout(toastTimer); IMP.resetState(); if (notesPages) notesPages.forEach(page => page.resetState()); Object.assign(state, fresh()); const root = $('fv-root'); if (root) root.innerHTML = ''; }
+  function resetState() { saveSoon.cancel(); clearTimeout(toastTimer); IMP.resetState(); STR.resetState(); if (notesPages) notesPages.forEach(page => page.resetState()); Object.assign(state, fresh()); const root = $('fv-root'); if (root) root.innerHTML = ''; }
 
   global.renderFinanceV2 = () => { if (visible() && state.status === 'ready') render(); };
   global.FinanceV2Page = { open, load, render, resetState, state, savePreferences, init };

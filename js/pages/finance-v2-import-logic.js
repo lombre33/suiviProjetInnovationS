@@ -50,9 +50,8 @@
     return { name: node.project && node.status === 'found' ? node.project.label : node.name, sub: [codes.length ? codes.join(' + ') : 'Sans N° OPE', programme].filter(Boolean).join(' · ') };
   }
 
-  // compare : ce que rend StructureCompareLogic.compute ; v2 : ce que rend FinanceV2Logic.build ; states : Map(clé de dossier → 'todo' | 'later' | 'ready' | 'skip' | 'same'), l'état du tableau de l'import ;
-  // changesOf(clés) → { map: Map(clé → [{ field, before, after, tone, amount }]) }, le plan de ces dossiers et d'eux seuls ; settings : les réglages de Finance V2.
-  function lists({ compare, v2, states, changesOf, settings }) {
+  // Les dossiers d'UB Invest que les filtres de la page montrent, et les lignes du tableau de V2 qui leur correspondent : la même réponse pour l'import et pour l'onglet Structure.
+  function scopeOf({ compare, v2, settings }) {
     const S = settings || {}, ctx = v2.ctx, every = v2.every || [], scoped = new Set(v2.scoped || []), nodes = (compare && compare.ready ? compare.programmes : []).flatMap(group => group.projects);
     const byKey = new Map(), byProject = new Map(), byName = new Map(), push = (map, key, row) => { if (!map.has(key)) map.set(key, []); map.get(key).push(row); };
     every.forEach(row => { row.unit.keys.forEach(key => push(byKey, key, row)); row.projects.forEach(project => push(byProject, Number(project.id), row)); row.bares.forEach(item => push(byName, sameName(item.name), row)); });
@@ -67,8 +66,14 @@
       return rowsOf(node).some(row => scoped.has(row)) || (free && inProgramme(programme) && says([node.name, who.name, who.sub, programme].join(' ')));
     };
     const keepProject = id => { const rows = byProject.get(Number(id)) || [], project = ctx.projects && ctx.projects.get(id); return rows.length ? rows.some(row => scoped.has(row)) : (free && !!project && inProgramme(project.programme) && says(`${project.label} ${project.titre || ''} ${project.programme || ''}`)); };
+    return { nodes, shown: nodes.filter(keepNode), rowsOf, keepProject, byProject };
+  }
 
-    const shown = nodes.filter(keepNode), stateOf = node => (node.bare ? 'bare' : states.get(node.key) || node.imp.status);
+  // compare : ce que rend StructureCompareLogic.compute ; v2 : ce que rend FinanceV2Logic.build ; states : Map(clé de dossier → 'todo' | 'later' | 'ready' | 'skip' | 'same'), l'état du tableau de l'import ;
+  // changesOf(clés) → { map: Map(clé → [{ field, before, after, tone, amount }]) }, le plan de ces dossiers et d'eux seuls ; settings : les réglages de Finance V2.
+  function lists({ compare, v2, states, changesOf, settings }) {
+    const S = settings || {}, ctx = v2.ctx, every = v2.every || [], { nodes, shown, rowsOf, keepProject, byProject } = scopeOf({ compare, v2, settings });
+    const stateOf = node => (node.bare ? 'bare' : states.get(node.key) || node.imp.status);
     const nodeOfCode = code => { const key = L.opeKey(code); return nodes.find(node => node.opes.some(ope => ope.key && ope.key === key)) || null; };
     const out = new Map(GROUPS.map(([id]) => [id, []])), handled = new Set(), attending = new Set(), busy = new Set();
     const add = (group, item) => { out.get(group).push(Object.assign({ id: `${group}:${item.key || item.node || item.row}`, group, acts: [] }, item)); if (item.node) handled.add(item.node); };
@@ -188,5 +193,5 @@
       .filter(item => Math.abs(item.ope - item.bo) > tolerance).sort((a, b) => Math.abs(b.ope - b.bo) - Math.abs(a.ope - a.bo));
   }
 
-  global.FinanceV2ImportLogic = { GROUPS, lists, envoi, boGaps, whoOf, causeOf };
+  global.FinanceV2ImportLogic = { GROUPS, scopeOf, attOf, lists, envoi, boGaps, whoOf, causeOf };
 })(window);

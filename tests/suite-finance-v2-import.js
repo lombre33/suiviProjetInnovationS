@@ -296,4 +296,92 @@
       });
     });
   });
+
+  // Antoine, 23/12/2026 : « est-ce que la V2 permettra aussi d'accéder à une vue contrôle de gestion côte à côte pour vérifier l'arborescence ? »
+  describe('Finance V2, Structure : l\'arbre de Grist et celui d\'UB Invest, côte à côte', function () {
+    const STR = () => window.FinanceV2Structure, tree = () => STR().shown(), rows = () => tree().groups.flatMap(group => group.rows), byName = name => rows().find(row => [row.grist && row.grist.name, row.ub && row.ub.name].includes(name));
+    const lineOf = name => root().querySelector(`[data-fv-srow="${CSS.escape(byName(name).id)}"]`);
+    // En plus des situations de l'import : ce qui n'est pas un écart sans être « le même » (attribué sans N° OPE, OPE payée par deux financeurs).
+    const structTables = () => {
+      const data = T().tables((add, spent) => { situations(add, spent); add('ATTENTE', { att: 75000, ligne: null, bare: true }); add('COFINANCE', Object.assign({ att: 5000, ligne: 8000 }, spent)); });
+      const line = data.Import_Financements.find(row => row.Projet === 'COFINANCE'); data.Import_Financements.push(Object.assign({}, line, { id: 900, Financeur: 'IdEx', Montant_attribue: 3000, Attribue_2025: 3000 }));
+      return data;
+    };
+    const onStruct = (run, options) => T().on(structTables(), async () => { click(tab('tab', 'struct')); await waitFor(() => tree() && root().querySelector('.fv-struct'), 'les deux arbres', 6000); await run(); }, Object.assign({ schema: true }, options));
+
+    it('rien n\'est oublié, rien n\'est dit deux fois : chaque projet du dernier envoi à droite, chaque ligne du Dashboard à gauche, une fois ; ouvrir n\'écrit rien', async function () {
+      await onStruct(async () => {
+        const left = rows().filter(row => row.grist).map(row => row.grist.name), right = rows().filter(row => row.ub).map(row => row.ub.name);
+        assertEqual(new Set(right).size, right.length); assertEqual(new Set(left).size, left.length, left.join(', '));
+        const sent = await window.grist.docApi.fetchTable('Import_Financements');
+        assertDeepEqual(right.slice().sort(), Array.from(new Set(sent.Projet.filter((name, i) => sent.Financeur[i] === 'InnovationS'))).sort());
+        T().model().scoped.filter(row => row.projects.length).forEach(row => assertTrue(left.includes(row.name), `« ${row.name} » du Dashboard n'est pas à gauche`));
+        assertDeepEqual(T().dataWrites(), []);
+      });
+    });
+
+    it('les totaux : UB Invest = le total de l\'envoi pour ce financeur, à l\'euro ; chaque programme = la somme de ses lignes, à l\'écran comme dans le calcul', async function () {
+      await onStruct(async () => {
+        const sent = await window.grist.docApi.fetchTable('Import_Financements'), total = sent.Montant_attribue.reduce((sum, value, i) => sum + (sent.Financeur[i] === 'InnovationS' ? value : 0), 0);
+        assertEqual(tree().u, total); assertEqual(T().number(root().querySelectorAll('.fv-chain .fv-amt')[1].textContent), total);
+        click(root().querySelector('[data-fv-sfold]')); root().querySelectorAll('.fv-g > td:nth-child(2), .fv-r > td:nth-child(2), .fv-chain th:nth-child(2)').forEach(el => assertTrue(el.title.startsWith('Source : Grist, ligne OPE'), el.title)); root().querySelectorAll('.fv-g > td:nth-child(4), .fv-r > td:nth-child(4), .fv-chain th:nth-child(4)').forEach(el => assertTrue(el.title.startsWith('Source : UB Invest, '), el.title));
+        tree().groups.forEach(group => { ['g', 'u'].forEach(side => { const own = group.rows.map(row => row[side === 'g' ? 'grist' : 'ub']).filter(Boolean).reduce((sum, item) => sum + (item.att || 0), 0); assertEqual(group[side] || 0, own, `${group.name} ${side}`); }); });
+      });
+    });
+
+    it('chaque écart est dit du bon mot, en face de son vis-à-vis ; une ligne sans écart a sa coche ; le compteur, « Montrer » et les lignes sont les mêmes', async function () {
+      await onStruct(async () => {
+        const says = name => byName(name).gaps.map(gap => gap.label);
+        assertDeepEqual(['BETA', 'LIGNE', 'NOUVEAU-A', 'ACRO', 'ABSENTE', LONG].map(says), [[], ['Ligne OPE pas à jour'], ['Absent de Grist'], ['Acronyme différent'], ['Pas dans l\'envoi'], ['Acronyme coupé']]);
+        assertEqual(byName('ACRO').ub.name, 'ACRO-2030', 'les deux noms sont sur la même ligne'); assertTrue(says('ATTEND').length > 0); assertEqual(byName('ATTEND').grist.name, 'ATTEND', 'à confirmer : le projet de Grist est en face');
+        assertEqual(byName('NOUVEAU-A').grist, null); assertEqual(byName('ABSENTE').ub, null);
+        const programme = tree().groups.find(group => group.gap); assertEqual(programme.gap.label, 'Programme différent');
+        click(root().querySelector('[data-fv-sfold]'));
+        rows().forEach(row => { const cell = root().querySelector(`[data-fv-srow="${CSS.escape(row.id)}"] .fv-do`); if (row.gaps.length) assertTrue(!!cell.querySelector('button'), `${row.id} : un écart sans bouton`); else assertTrue(!!cell.querySelector('.is-ok') !== !!row.wait && !cell.querySelector('button'), row.id); });
+        const n = Number(root().querySelectorAll('.fv-chain .fv-amt')[2].textContent); assertEqual(n, rows().filter(row => row.gaps.length).length + tree().groups.filter(group => group.gap).length);
+        click(root().querySelector('[data-fv-sgaps]')); assertEqual(root().querySelectorAll('tr[data-fv-srow]').length + root().querySelectorAll('.fv-g .fv-do button').length, n, '« Montrer » : exactement ces lignes'); assertEqual(root().querySelectorAll('tr[data-fv-srow] .is-ok').length, 0);
+        click(root().querySelector('[data-fv-sgaps]')); assertTrue(root().querySelectorAll('tr[data-fv-srow] .is-ok').length > 0, 'et retour');
+      });
+    });
+
+    it('jamais de coche si les deux montants ne sont pas les mêmes : la raison est dite en gris, sans compter comme un écart ; sans ligne OPE dans Grist, « — » et jamais 0', async function () {
+      await onStruct(async () => {
+        click(root().querySelector('[data-fv-sfold]')); let ticks = 0;
+        root().querySelectorAll('tr[data-fv-srow]').forEach(tr => { if (!tr.querySelector('.is-ok')) return; ticks += 1; assertEqual(T().norm(tr.children[1].textContent), T().norm(tr.children[3].textContent), T().norm(tr.textContent)); });
+        assertTrue(ticks > 0); const cells = name => Array.from(lineOf(name).children).map(td => T().norm(td.textContent));
+        assertDeepEqual([cells('ATTENTE')[1], cells('ATTENTE')[3], cells('ATTENTE')[4]], ['—', '75 000', 'Sans N° OPE']); assertDeepEqual([cells('COFINANCE')[1], cells('COFINANCE')[3], cells('COFINANCE')[4]], ['8 000', '5 000', 'OPE cofinancée']);
+        assertEqual(cells('ATTEND')[1], '—'); assertTrue(byName('ATTEND').gaps[0].label !== 'À confirmer', 'le fait précis d\'abord');
+        rows().filter(row => row.grist && row.grist.att === 0).forEach(row => assertTrue(row.funds.some(fund => fund.grist), `${row.grist.name} : 0 sans ligne OPE`));
+      });
+    });
+
+    it('programme écrit autrement : c\'est le nom d\'UB Invest qui diffère qui s\'affiche, et « Régler » ouvre ce programme-là', async function () {
+      await onStruct(async () => {
+        const at = tree().groups.find(group => group.gap); assertEqual(at.ub, 'FARE Aquitaine'); assertEqual(at.grist, 'FARE');
+        click(root().querySelector('.fv-g .fv-do [data-fv-sfix]')); await waitFor(() => root().querySelector('.fv-li.is-focus'), 'sa ligne', 8000); assertIncludes(T().norm(root().querySelector('.fv-li.is-focus .fv-who').textContent), 'FARE Aquitaine');
+      });
+    });
+
+    it('une ligne s\'ouvre sur ses financements, face à face, et se referme ; un clic sur la ligne suffit', async function () {
+      await onStruct(async () => {
+        click(root().querySelector('[data-fv-sfold]')); click(lineOf('LIGNE').querySelector('td:nth-child(2)'));
+        const next = lineOf('LIGNE').nextElementSibling; assertTrue(next.classList.contains('fv-sf')); assertDeepEqual(Array.from(next.children).slice(0, 4).map(td => T().norm(td.textContent)), ['OPE-2025-0002InnovationS', '60 000', 'OPE-2025-0002InnovationS · CRB / SO', '99 000']);
+        click(lineOf('LIGNE').querySelector('[data-fv-stoggle]')); assertTrue(!lineOf('LIGNE').nextElementSibling.classList.contains('fv-sf'));
+      });
+    });
+
+    it('« Régler » mène à SA ligne dans l\'onglet Import, « Signaler » prépare le message ; les filtres de la page valent ici', async function () {
+      await onStruct(async () => {
+        const set = change => { Object.assign(V().state.settings, change); V().render(); };
+        for (const name of ['NOUVEAU-A', 'ACRO', 'LIGNE', 'ATTEND', LONG]) {
+          click(tab('tab', 'struct')); if (!lineOfSafe(name)) click(root().querySelector('[data-fv-sfold]')); click(lineOf(name).querySelector('[data-fv-sfix]'));
+          await waitFor(() => root().querySelector('.fv-li.is-focus'), `${name} : sa ligne`, 8000); assertIncludes(T().norm(root().querySelector('.fv-li.is-focus .fv-who').textContent), name); assertEqual(tab('tab', 'import').getAttribute('aria-selected'), 'true');
+        }
+        click(tab('tab', 'struct')); click(lineOf('ABSENTE').querySelector('[data-fv-mail]')); assertIncludes(document.getElementById('fv-mail').textContent, 'ABSENTE'); document.getElementById('fv-mail').querySelector('[data-cp-cancel]').click();
+        set({ q: 'nouveau' }); assertDeepEqual(rows().map(row => row.ub.name), ['NOUVEAU-A', 'NOUVEAU-B']); set({ q: '', prog: ['ORPH'] }); assertDeepEqual(rows().map(row => row.ub.name), ['NOUVEAU-B']);
+        set({ prog: [], fin: 'idex' }); assertDeepEqual(rows().map(row => row.ub && row.ub.name), ['COFINANCE', 'IDEXPROJET']); set({ q: 'rien de tel', fin: 'inn' }); assertTrue(!!root().querySelector('.fv-empty [data-fv-clear]'));
+      });
+    });
+    const lineOfSafe = name => root().querySelector(`[data-fv-srow="${CSS.escape(byName(name).id)}"]`);
+  });
 })();

@@ -2489,5 +2489,12 @@ proprement. » L'onglet **Finance ne change pas** (ni page, ni réglage) ; il ne
 - **Un projet sans OPE dont le financement est accepté sans N°** : une seule ligne (le Contrôle en fait deux) ; mêmes unités, mêmes totaux.
 - **Par exercice** : attribué des années choisies, engagé et payé de l'Import BO ; installé, taux et choses à faire restent sur tous les exercices, l'en-tête le dit. Aucune comparaison sur cette vue : ni compteur, ni cellule orange.
 - **Écritures** : `ImportHistoriquePage.takeLigneAmountsNow` (« Prendre UB Invest »), `fixRangsNow` (« Remettre en ordre »), `ParentCheckUI` (projet parent), `CoreWrite.updateRow` sur `Lignes_OPE.Type_ligne_OPE`.
-- **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
+- **D'où vient chaque chiffre, au survol** (Antoine, 23/12/2026) : `sourcesOf` (page-finance-v2.js) donne la bulle de chaque en-tête et de chaque montant, Dashboard et Structure : source, date de l'envoi ou du BO, exercices.
+  Quand un exercice est choisi, l'en-tête garde la source (« UB Invest, 2026 »). Une colonne neuve sans source fait échouer `suite-finance-v2.js`.
+- **« Détail BO »** (menu des exercices, éteint par défaut) : les colonnes Engagé et Payé d'une vue par exercice, et l'engagé et le payé de l'Import BO dans la ligne ouverte.
+- **Structure** (`page-finance-v2-structure.js`) : programme, projet, financements, Grist à gauche (montant de la ligne OPE), UB Invest à droite (dernier envoi). Lecture seule, mêmes rapprochements que la vue Structure du Contrôle ;
+  « Régler » mène à la ligne de l'onglet Import. **✓ seulement si les deux montants sont les mêmes** ; sinon la raison en gris (« Sans N° OPE », « OPE cofinancée », « OPE partagée »), hors du compteur d'écarts. Aucune ligne OPE dans Grist = « — », jamais 0.
+- **Import UB Invest** (`finance-v2-import-logic.js`, `page-finance-v2-import.js`) : À régler (chaque bouton écrit un lot annulable), Prêts à écrire (« J'ai relu »), À signaler (message à copier), Rien à faire ; le BO et « Lire l'envoi » à côté.
+  Tout passe par `ImportHistoriquePage` (`planOf`, `writeReadyNow`, `undoLotNow`) ; une écriture refusée remet le choix du brouillon, la ligne reste « À régler ». **Notes** : les cartes Plan d'engagement et RH de la page Finance.
+- **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`, `bo`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
 - La page vide « Suivi opérationnel » est sortie de l'en-tête le même jour (audit des parcours, étape 1).

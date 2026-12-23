@@ -149,6 +149,7 @@ async function main() {
   await loadScript('../js/pages/finance-v2-logic.js');
   await loadScript('../js/pages/finance-v2-import-logic.js');
   await loadScript('../js/pages/page-finance-v2-import.js');
+  await loadScript('../js/pages/page-finance-v2-structure.js');
   await loadScript('../js/pages/page-finance-v2.js');
   window.__SUIVI_SKIP_AUTOINIT__ = true;
   await loadScript('../js/app.js');

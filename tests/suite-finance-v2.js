@@ -307,6 +307,25 @@
         assertDeepEqual(Array.from(trOf('BETA').children).map(td => norm(td.textContent)).slice(4, 6), ['pas reçu', 'pas reçu']);
       });
     });
+
+    it('d\'où vient chaque chiffre : au survol de tout en-tête et de toute cellule, la source, sa date et les exercices ; l\'en-tête garde « UB Invest » quand un exercice est choisi (Antoine, 23/12/2026)', async function () {
+      await on({}, async () => {
+        const sourceOf = el => (el.closest('td, th').title || '').split('\n'), all = () => Array.from(root().querySelectorAll('.fv-chain th, tbody tr:not(.fv-d) > td')).filter(el => el.cellIndex > 0 && el.cellIndex < el.parentElement.cells.length - 1 && !(el.tagName === 'TD' && el.cellIndex === el.parentElement.cells.length - 2));
+        const read = window.DashboardLogic.exportReading(window.DashboardPage.state.importRows, window.DashboardPage.state.importLots), day = new Date(read.date * 1000);
+        for (const years of [[], [2025], [2025, 2026]]) {
+          for (const bo of [false, true]) {
+            Object.assign(V().state.settings, { years, bo }); V().render(); assertTrue(all().length > 20);
+            all().forEach(el => { const says = sourceOf(el); assertTrue(says.length === 3 && /^Source : (UB Invest, |Grist, |Import BO)/.test(says[0]), `${norm(el.parentElement.textContent)} / colonne ${el.cellIndex} : « ${el.title} »`); });
+            const heads = Array.from(root().querySelectorAll('.fv-chain th')), head = label => heads.find(th => norm(th.querySelector('.fv-st').textContent) === label);
+            assertTrue(head('Attribué').title.includes(`UB Invest, ${read.date ? `envoi du ${String(day.getDate()).padStart(2, '0')}/${String(day.getMonth() + 1).padStart(2, '0')}/${day.getFullYear()}` : 'dernier envoi'}`), head('Attribué').title);
+            assertTrue(head('Attribué').title.endsWith(years.length ? years.join(', ') : 'Tous les exercices')); assertTrue(head('Installé').title.endsWith('Tous les exercices'), 'l\'installé ne suit jamais l\'exercice');
+            assertEqual(norm(head('Attribué').querySelector('.fv-src').textContent), years.length ? `UB Invest, ${years.length > 1 ? '2 ans' : years[0]}` : 'UB Invest');
+            if (years.length && bo) ['Engagé', 'Payé'].forEach(label => assertTrue(head(label).title.startsWith('Source : Import BO, données au 01/12/2026'), head(label).title));
+          }
+        }
+        Object.assign(V().state.settings, { years: [], bo: true }); V().render(); Array.from(detail('BETA').querySelectorAll('.fv-mini thead th')).slice(1).forEach(th => assertIncludes(th.title, 'Source : '));
+      });
+    });
   });
 
   describe('Finance V2 : à côté de Finance, sans y toucher', function () {

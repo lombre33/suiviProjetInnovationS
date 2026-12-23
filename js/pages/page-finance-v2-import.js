@@ -18,7 +18,7 @@
   const LISTS = [['fix', 'À régler'], ['ready', 'Prêts à écrire'], ['signal', 'À signaler'], ['none', 'Rien à faire']];
   const PAGE = 100, FIELDS = 8, FOUND = 6; // lignes d'une liste, valeurs d'un projet et projets proposés montrés d'abord ; le reste se déplie
 
-  const fresh = () => ({ source: 'ub', list: 'fix', read: '', reading: false, row: '', focus: '', more: {}, wide: new Set(), error: '' });
+  const fresh = () => ({ source: 'ub', list: 'fix', read: '', reading: false, row: '', focus: [], more: {}, wide: new Set(), error: '' });
   const state = fresh();
   let api = null, compared = null, planned = null, loading = null, token = 0;
 
@@ -59,7 +59,9 @@
 
   // --- Dessin ------------------------------------------------------------------------------------------------------------------------------
   const button = (attrs, label, title, cls) => api.button(attrs, label, title, cls);
-  const line = (item, middle, right, attrs, cls) => `<div class="fv-li${cls ? ` ${cls}` : ''}${state.focus && (state.focus === item.node || state.focus === item.row) ? ' is-focus' : ''}" data-fv-item="${esc(item.id)}"${attrs || ''}><div class="fv-who"><b title="${esc(item.name)}">${esc(item.name)}</b><span title="${esc(item.sub || '')}">${esc(item.sub || '')}</span></div>${middle}<div class="fv-do">${right}</div></div>`;
+  // La ligne où l'on arrive depuis un autre onglet : son dossier, sa ligne du Dashboard, ou son programme.
+  const isFocus = item => state.focus.length > 0 && [item.node, item.row, String(item.id).replace(/^[^:]*:/, '')].some(key => key && state.focus.includes(key));
+  const line = (item, middle, right, attrs, cls) => `<div class="fv-li${cls ? ` ${cls}` : ''}${isFocus(item) ? ' is-focus' : ''}" data-fv-item="${esc(item.id)}"${attrs || ''}><div class="fv-who"><b title="${esc(item.name)}">${esc(item.name)}</b><span title="${esc(item.sub || '')}">${esc(item.sub || '')}</span></div>${middle}<div class="fv-do">${right}</div></div>`;
   const done = (title, text, go) => `<div class="fv-done"><b>${esc(title)}</b><p>${esc(text)}</p>${go || ''}</div>`;
   const goTo = (list, label) => button(`data-fv-golist="${list}"`, label);
   function cut(kind, list, draw) {
@@ -121,6 +123,7 @@
   }
   function readingOf() { const P = global.DashboardPage.state; return L.exportReading(P.importRows, P.importLots); }
   const when = seconds => { if (!seconds) return 'date inconnue'; const d = new Date(seconds * 1000); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} à ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+  const again = () => button('data-fv-reimport', 'Réessayer');
   function sourcesHtml(v2, gaps) {
     const read = readingOf(), tile = (key, name, sub, right) => `<button type="button" role="tab" class="fv-source" data-fv-source-tab="${key}" aria-selected="${state.source === key}"><b>${name}</b><span>${esc(sub)}</span><span class="fv-mu">${esc(right)}</span></button>`;
     return `<div class="fv-sources" role="tablist" aria-label="Source">${tile('ub', 'UB Invest', read ? `envoi du ${when(read.date)}` : 'aucun envoi', read ? plural(read.read, 'ligne') : '')}${tile('bo', 'BO', v2.ctx.boDate ? `dépenses au ${F.frDate(v2.ctx.boDate)}` : 'aucun fichier daté', gaps.length ? `${plural(gaps.length, 'écart')} avec les OPE` : '')}</div>`;
@@ -136,7 +139,7 @@
     if (state.source === 'bo') return sourcesHtml(v2, gaps) + boHtml(gaps);
     const lists = shown = pageReady() ? model(v2) : null, count = { fix: lists && lists.fix, ready: lists && lists.ready.length, signal: lists && lists.signal.length, none: lists && lists.none.length };
     const tabs = `<div class="fv-lhead"><div class="fv-seg" role="tablist" aria-label="Que faire de cet envoi">${LISTS.map(([key, label]) => `<button type="button" role="tab" data-fv-list-tab="${key}" aria-selected="${state.list === key}">${label}${lists ? `<span class="fv-n${key === 'fix' && count[key] ? '' : ' is-grey'}">${count[key]}</span>` : ''}</button>`).join('')}</div>${lists ? `<button type="button" class="fv-lk" data-fv-read aria-expanded="${state.reading}">${state.reading ? 'Refermer la lecture' : 'Lire l\'envoi'}</button>` : ''}</div>`;
-    const body = state.error ? `<div class="fv-done" role="alert"><b>Import non lu</b><p>${esc(state.error)}</p>${button('data-fv-reimport', 'Réessayer')}</div>` : (!lists ? (pageReady() ? done('Aucun envoi d\'UB Invest', 'Le script n\'a encore rien envoyé dans ce document.', button('data-fv-lots', 'Aller à l\'import')) : '<p class="fv-done" role="status">Lecture de l\'envoi…</p>') : { fix: fixHtml, ready: readyHtml, signal: signalHtml, none: noneHtml }[state.list](lists));
+    const body = state.error ? `<div class="fv-done" role="alert"><b>Import non lu</b><p>${esc(state.error)}</p>${again()}</div>` : (!lists ? (pageReady() ? done('Aucun envoi d\'UB Invest', 'Le script n\'a encore rien envoyé dans ce document.', button('data-fv-lots', 'Aller à l\'import')) : '<p class="fv-done" role="status">Lecture de l\'envoi…</p>') : { fix: fixHtml, ready: readyHtml, signal: signalHtml, none: noneHtml }[state.list](lists));
     return `${sourcesHtml(v2, gaps)}<div class="fv-card fv-lists">${tabs}${lists && state.reading ? envoiHtml(v2) : ''}${body}</div>`;
   }
 
@@ -149,7 +152,7 @@
     Promise.resolve(key === 'bo' ? page.embedBo(host, options) : page.embedRow(host, key, options)).then(ok => {
       if (mine !== token || !host.isConnected) return;
       const wait = host.querySelector(':scope > p'); if (wait) wait.remove();
-      if (!ok) host.innerHTML = `<div class="fv-done" role="alert"><b>${key === 'bo' ? 'BO non lu' : 'Ligne non lue'}</b><p>${esc(page.state.error || 'L\'import ne l\'a pas rendue.')}</p>${button('data-fv-reimport', 'Réessayer')}</div>`;
+      if (!ok) host.innerHTML = `<div class="fv-done" role="alert"><b>${key === 'bo' ? 'BO non lu' : 'Ligne non lue'}</b><p>${esc(page.state.error || 'L\'import ne l\'a pas rendue.')}</p>${again()}</div>`;
     });
   }
 
@@ -266,7 +269,7 @@
   // Un attribut = un geste (lu par page-finance-v2.js, comme les siens).
   const actions = {
     'data-fv-source-tab': el => { state.source = el.dataset.fvSourceTab; state.row = ''; api.render(); },
-    'data-fv-list-tab': el => { state.list = el.dataset.fvListTab; state.row = ''; state.focus = ''; api.render(); },
+    'data-fv-list-tab': el => { state.list = el.dataset.fvListTab; state.row = ''; state.focus = []; api.render(); },
     'data-fv-golist': el => { state.list = el.dataset.fvGolist; api.render(); },
     'data-fv-read': () => { state.reading = !state.reading; api.render(); },
     'data-fv-more': el => { state.more[el.dataset.fvMore] = true; api.render(); },
@@ -282,9 +285,9 @@
   };
   function onChange(event) { if (event.target.id === 'fv-ack') { state.read = event.target.checked && shown ? signature(shown) : ''; api.render(); } }
   // Une ligne du Dashboard mène à son dossier : l'onglet s'ouvre sur « À régler », la ligne est en vue.
-  function focusRow(row) { state.source = 'ub'; state.list = 'fix'; state.focus = row ? row.id : ''; }
-  function reveal() { if (!state.focus) return; const el = document.querySelector('#fv-root .fv-li.is-focus'); if (el) { el.scrollIntoView({ block: 'center' }); const first = el.querySelector('button'); if (first) first.focus({ preventScroll: true }); if (pageReady()) setTimeout(() => { state.focus = ''; const now = document.querySelector('#fv-root .fv-li.is-focus'); if (now) now.classList.remove('is-focus'); }, 2500); } }
+  function focusRow(row, node) { state.source = 'ub'; state.list = 'fix'; state.focus = [node, row && row.id].filter(Boolean); }
+  function reveal() { if (!state.focus.length) return; const el = document.querySelector('#fv-root .fv-li.is-focus'); if (el) { el.scrollIntoView({ block: 'center' }); const first = el.querySelector('button'); if (first) first.focus({ preventScroll: true }); if (pageReady()) setTimeout(() => { state.focus = []; const now = document.querySelector('#fv-root .fv-li.is-focus'); if (now) now.classList.remove('is-focus'); }, 2500); } }
   function resetState() { release(); Object.assign(state, fresh()); compared = null; planned = null; loading = null; shown = null; }
 
-  global.FinanceV2Import = { install: given => { api = given; }, state, html, countOf, release, mount, popHtml, pickList, actions, onChange, focusRow, reveal, resetState, model, shown: () => shown };
+  global.FinanceV2Import = { install: given => { api = given; }, state, html, countOf, release, mount, popHtml, pickList, actions, onChange, focusRow, reveal, resetState, compare, model, shown: () => shown };
 })(window);
