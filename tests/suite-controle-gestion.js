@@ -74,7 +74,7 @@
     });
 
     it('la liste est celle d\'Antoine, dans ses mots : dix anomalies en trois familles (la huitième, « Sans projet parent » (prolongation, réattribution), du 14/12 ; la neuvième, « Ligne OPE pas à jour », du 17/12 : audit C1 ; la dixième, « OPE absente du dernier envoi », du 23/12 : orange, jamais une disparition silencieuse), aucun des mots qu\'il ne comprenait pas', function () {
-      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Ligne OPE pas à jour', 'OPE absente du dernier envoi', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)', 'Sans projet parent']);
+      assertDeepEqual(G().CASES.map(def => def.label), ['Montant projet ≠ UB Invest', 'Ligne OPE pas à jour', 'OPE absente du dernier envoi', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)', 'Sans projet parent']);
       assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso', 'structure']);
       G().CASES.forEach(def => {
         assertTrue(G().FAMILIES.some(family => family.key === def.family), def.key + ' a une famille');
@@ -748,7 +748,7 @@
       const pop = byId('cg-apop');
       assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation', 'Structure des projets']);
       const lines = Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => `${norm(el.querySelector('.cg-al').textContent)}=${norm(el.querySelector('.cg-an').textContent)}`);
-      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Ligne OPE pas à jour=0', 'OPE absente du dernier envoi=0', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0', 'Sans projet parent=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
+      assertDeepEqual(lines, ['Montant projet ≠ UB Invest=2', 'Ligne OPE pas à jour=0', 'OPE absente du dernier envoi=0', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0', 'Sans projet parent=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
       assertEqual(option('cp').classList.contains('is-zero'), true, 'une anomalie à 0 est estompée');
       assertTrue(Array.from(pop.querySelectorAll('[role="checkbox"]')).every(el => el.getAttribute('aria-checked') === 'false'));
       assertIncludes(norm(pop.querySelector('.cg-apf').textContent), 'Voir 7 OPE');
@@ -766,7 +766,7 @@
       assertEqual(anomalyBtn().classList.contains('is-sel'), true);
       assertIncludes(byId('cg-sum').textContent, '2 sur 7 OPE');
       const tag = byId('cg-capl').querySelector('.cg-tag');
-      assertIncludes(norm(tag.textContent), 'Budget du projet ≠ UB Invest');
+      assertIncludes(norm(tag.textContent), 'Montant projet ≠ UB Invest');
       click(option('install'));
       assertEqual(rowsShown().length, 3, 'une OPE reste si elle porte l\'une des anomalies choisies');
       click(option('install'));
@@ -922,7 +922,7 @@
       assertEqual(detail.hidden, false);
       const text = norm(detail.textContent);
       assertIncludes(text, 'Écart'); assertIncludes(text, 'Où corriger');
-      assertIncludes(text, 'Budget du projet ≠ UB Invest · Fiche projet 450 000 € · UB Invest 420 000 € · écart −30 000 €');
+      assertIncludes(text, 'Montant projet ≠ UB Invest · Fiche projet 450 000 € · UB Invest 420 000 € · écart −30 000 €');
       assertTrue(!!detail.querySelector('[data-cg-project]') && !!detail.querySelector('[data-cg-mimport]'), 'où corriger : la fiche projet, ou l\'import');
       assertTrue(!text.includes('Attribué par année') && !text.includes('Consommation de l\'OPE'), 'le détail par année n\'est pas là d\'emblée');
       const more = detail.querySelector('[data-cg-years]');

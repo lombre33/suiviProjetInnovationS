@@ -34,7 +34,7 @@
   // Les mots sont ceux d'Antoine (08/12/2026) : « Projets ≠ OPE », « Hors suivi », « Positionné », « dépasse l'attribué » ne lui parlaient pas.
   const FAMILIES = [{ key: 'budget', label: 'Budget, de la fiche projet à l\'OPE' }, { key: 'conso', label: 'Consommation' }, { key: 'structure', label: 'Structure des projets' }];
   const CASES = [
-    { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant attribué par UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
+    { key: 'budget', family: 'budget', label: 'Montant projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le montant projet saisi dans la fiche n\'est pas le montant attribué par UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
     // Ajoutée le 17/12/2026 (audit C1) : l'attribué lu dans le dernier envoi n'est pas celui que la ligne OPE de Grist porte (l'import n'a pas encore été écrit). Un seul geste : « Prendre UB Invest : X € ».
     { key: 'ligne', family: 'budget', label: 'Ligne OPE pas à jour', glyph: '≠', tone: 'warn', help: 'Le montant de la ligne OPE de Grist n\'est plus celui que le dernier envoi d\'UB Invest donne pour cette OPE : « Prendre UB Invest » met la ligne à jour.' },
     // Ajoutée le 23/12/2026 (Antoine : « une OPE de Grist qui n'est plus dans le dernier envoi d'UB Invest, ça ne devrait pas arriver sauf erreur de saisie ») : plus grise, ORANGE « à vérifier ». Aucun montant ni écart chiffré

@@ -2537,4 +2537,4 @@ proprement. » L'onglet **Finance ne change pas** (ni page, ni réglage) ; il ne
 
 Antoine a choisi « « Attribué » partout » pour le montant donné par UB Invest. La vue Montants dit donc « Attribué UB Invest », « Attribué par année », « Attribué par financeur »
 et « attribué par UB Invest » ; la colonne du côté Grist dit « Montant projet Grist ». Les sections plus haut qui écrivent « Déclaré » racontent l'état d'avant cette date
-(les clés du code, `attO` et `attP`, ne changent pas). L'anomalie « Budget du projet ≠ UB Invest » garde son nom : « budget » y désigne ce qui est saisi dans la fiche projet.
+(les clés du code, `attO` et `attP`, ne changent pas). L'anomalie s'appelle « Montant projet ≠ UB Invest » (mêmes mots que la colonne, recette du fil expert du 23/12).
