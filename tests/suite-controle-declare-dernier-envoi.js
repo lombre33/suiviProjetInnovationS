@@ -1002,7 +1002,7 @@
         Programmes: PROGRAMMES,
         Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }), k.proj(3, 'RECETTE', { Ligne_OPE: ['L', 7], c2026_M10_Fonctionnement: 30000 })],
         Lignes_OPE: [k.lg(1, 'OPE-2024-0401', { Montant_attribue: 10000, Consomme_AE: 3000, totalCPConsomme: 1000 }), k.lg(7, 'OPE-2024-0499', { Montant_attribue: -45000 })],
-        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0401', 'InnovationS', { Montant_attribue: 10000, Consomme_AE: 3000, Consomme_CP: 1000 }), k.exp(7, 'RECETTE', 'OPE-2024-0499', 'InnovationS', { Montant_attribue: -45000, Consomme_AE: 12000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0401', 'InnovationS', { Montant_attribue: 10000, Consomme_AE: 3000, Consomme_CP: 1000 }), k.exp(7, 'RECETTE', 'OPE-2024-0499', 'InnovationS', { Montant_attribue: -45000, Consomme_AE: 12000, Consomme_CP: 2000 })],
         Import_Journal: []
       };
     };
@@ -1024,16 +1024,24 @@
         if (rowOf().getAttribute('aria-expanded') !== 'true') k.click(rowOf());
         assertEqual(k.byId('cg-tbl').querySelectorAll(`tr.cg-det[data-cg-detail="${unit.id}"] button[data-cg-take-ligne], tr.cg-det[data-cg-detail="${unit.id}"] .cg-act`).length, 0, 'aucun bouton, donc aucun bouton qui écrit');
         const detail = detailNow();
-        assertFalse(/Aucun écart/.test(k.norm(detail.textContent)), 'jamais « Aucun écart » : rien n\'a été comparé'); assertIncludes(k.norm(detail.textContent), 'Rien à comparer'); assertIncludes(k.norm(detail.textContent), '30 000');
+        assertFalse(/Aucun écart/.test(k.norm(detail.textContent)), 'jamais « Aucun écart » : rien n\'a été comparé'); assertIncludes(k.norm(detail.textContent), 'Rien à comparer dans cette vue'); assertFalse(/aucun montant déclaré/i.test(k.norm(detail.textContent) + rowOf().innerHTML), 'jamais « aucun montant déclaré » : UB Invest en déclare un, masqué'); assertIncludes(k.norm(detail.textContent), '30 000');
         assertFalse(!!detail.querySelector('.cg-okline'), 'ni coche verte dans le détail');
         // Le programme et le Total : leurs fiches comptent celle-ci, une note grise le dit, le budget comparé ne la compte pas.
         const head = k.byId('cg-tbl').querySelector('tr.cg-prog'), total = cellsOf(k.byId('cg-tbl').querySelector('tr.cg-tot'));
-        assertIncludes(k.norm(cellsOf(head)[1].textContent), '40 000'); assertIncludes(k.norm(cellsOf(head)[1].querySelector('.cg-unr').textContent), 'dont 30 000 sans montant UB Invest');
-        assertIncludes(k.norm(total[1].querySelector('.cg-unr').textContent), 'sans montant UB Invest');
+        assertIncludes(k.norm(cellsOf(head)[1].textContent), '40 000'); assertIncludes(k.norm(cellsOf(head)[1].querySelector('.cg-unr').textContent), 'dont 30 000 hors comparaison');
+        assertIncludes(k.norm(total[1].querySelector('.cg-unr').textContent), 'hors comparaison');
         assertFalse(/négatif/i.test(k.norm(k.byId('cg-tbl').textContent)), 'un négatif masqué ne se mentionne jamais');
+        // « hors taux » : l'engagé et le payé de l'OPE à ne pas comparer restent dits, mais n'entrent dans aucun taux ; la ligne, le programme et le Total le disent comme « dont X sans installé ».
+        const note = td => k.norm((td.querySelector('.cg-unr:last-child') || { textContent: '' }).textContent), noteIn = (td, word) => Array.from(td.querySelectorAll('.cg-unr')).map(el => k.norm(el.textContent)).find(text => text.includes(word)) || '';
+        const mine = cellsOf(rowOf());
+        assertIncludes(noteIn(mine[6], 'hors taux'), 'hors taux'); assertIncludes(noteIn(mine[8], 'hors taux'), 'hors taux');
+        assertEqual(noteIn(cellsOf(head)[6], 'hors taux'), 'dont 12 000 hors taux'); assertEqual(noteIn(cellsOf(head)[8], 'hors taux'), 'dont 2 000 hors taux');
+        assertEqual(noteIn(total[6], 'hors taux'), 'dont 12 000 hors taux'); assertEqual(noteIn(total[8], 'hors taux'), 'dont 2 000 hors taux');
+        const plain = cellsOf(k.byId('cg-tbl').querySelector('tr.cg-main:not([data-cg-row="' + CG.state.model.units.find(item => item.codes.includes('OPE-2024-0499')).id + '"])'));
+        assertEqual(noteIn(plain[6], 'hors taux'), '', 'une OPE comparée n\'a pas de « hors taux »'); void note;
         assertEqual(cellsOf(head)[2].querySelectorAll('.cg-df').length, 0, 'aucun écart orange au programme : 10 000 comparés = 10 000');
         assertEqual(k.norm(cellsOf(head)[9].textContent).replace(/\s/g, ''), '30%/10%', 'le taux du programme ne compte pas l\'engagé d\'une OPE dont le déclaré n\'est pas affiché : 3 000 sur 10 000, jamais 150 %'); assertEqual(cellsOf(head)[9].querySelectorAll('.is-over').length, 0);
-        assertIncludes(cellsOf(head)[9].querySelector('.cg-rt').title, 'sans les OPE sans montant UB Invest à comparer');
+        assertIncludes(cellsOf(head)[9].querySelector('.cg-rt').title, 'sans les OPE à ne pas comparer dans cette vue');
         P.setNegatifs('inclus'); CG.onNegativesChanged();
         await waitFor(() => { const u = CG.state.model.units.find(item => item.codes.includes('OPE-2024-0499')); return u && !u.negHeld && u.cases.includes('budget'); }, 'affichés : l\'écart fiche ↔ UB Invest revient', 6000);
       } finally { NA().setMode(mode); k.unloadPage(); }
