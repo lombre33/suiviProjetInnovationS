@@ -316,6 +316,20 @@
       });
     });
 
+    // Fil expert, 23/12/2026 : « une OPE cofinancée ou partagée, son Montant total vaut pour toute l'OPE » : l'attribué de la page aussi (tous ses financeurs, tous ses projets), la comparaison est donc juste, sans prorata.
+    it('OPE cofinancée (InnovationS + Idex) ou partagée par deux projets : attribué et installé portent tous deux sur l\'OPE entière, ✓ si égaux, l\'écart de l\'OPE sinon', async function () {
+      for (const [inst, off] of [[8000, []], [6500, ['inst']]]) {
+        const data = tables((add, spent) => { add('COFINANCE', Object.assign({ att: 5000, fiche: 8000, ligne: 8000, inst }, spent)); add('PARTAGE-A', Object.assign({ att: 3000, fiche: 3000, ligne: 8000, inst }, spent)); });
+        data.Import_Financements.push(Object.assign({}, data.Import_Financements[0], { id: 900, Financeur: 'IdEx', Montant_attribue: 3000, Attribue_2025: 3000 }), Object.assign({}, data.Import_Financements[1], { id: 901, Projet: 'PARTAGE-B', Montant_attribue: 5000, Attribue_2025: 5000 }));
+        data.Projets.push(Object.assign({}, data.Projets[1], { id: 50, Acronyme: 'PARTAGE-B', Projet: 'PARTAGE-B', c2025_M10_Fonctionnement: 5000 }));
+        await on(data, async () => {
+          assertEqual(V().state.settings.fin, 'inn'); assertEqual(model().rows.length, 2);
+          model().rows.forEach(row => { assertDeepEqual([row.values.g, row.values.att, row.values.inst], [8000, 8000, inst], row.name); assertDeepEqual(row.off, off, row.name); });
+          assertEqual(tick(head(3)), !off.length); assertEqual(window.FinanceV2Logic.bridge(model().rows, 'inst').delta, 2 * (inst - 8000));
+        });
+      }
+    });
+
     it('un projet avec deux montants en cause : les deux cellules sont orange, les deux compteurs le comptent, « +1 » le dit et la ligne ouverte donne les deux raisons', async function () {
       await on(only(['conforme', 'double']), async () => {
         const tr = trOf('DOUBLE'); assertDeepEqual([1, 2, 3].map(at => !!tr.children[at].querySelector('.fv-dif')), [false, true, true]);
