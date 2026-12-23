@@ -14,6 +14,9 @@
  * Si la création est refusée ou échoue, rien n'est perdu (le texte reste dans le champ) et la puce passe à l'orange avec la raison.
  *
  * Les brouillons de chaque année restent en mémoire quand on change d'année (une pastille ● sur l'année dit « pas enregistré »). Ctrl+Entrée enregistre.
+ * Finance V2 (23/12/2026) montre les deux textes côte à côte dans son onglet « Notes » : mêmes tables, même enregistrement (`FinanceNotesPages.create`). Ce qui change se dit dans `cfg` : `id` (préfixe du
+ * champ), `heading` (le titre de la carte), `compact` (les années dans la carte, sans la bande), `isShown`, et `year` ({ read, save } : l'année retenue ailleurs que dans `Plan_engagement_annee`).
+ *
  * Les écritures de lignes passent par la pile Ctrl+Z / Ctrl+Y commune (js/core/undo.js) ; la page se relit après une annulation.
  */
 (function (global) {
@@ -52,7 +55,7 @@
       }).join('')}</div>`;
     }
     function bandHtml() {
-      if (!cfg.byYear) return '';
+      if (!cfg.byYear || cfg.compact) return '';
       return `<div class="project-filters fnp-band" role="search" aria-label="Filtres du plan d'engagement">${yearsHtml()}</div>`;
     }
     function cardHtml() {
@@ -63,12 +66,12 @@
         : `${CoreSafeSchema.describe(spec)}. Elle est créée à votre premier « Enregistrer ».`;
       const chipHtml = chip ? `<span class="fnp-chip${state.createError ? ' is-warn' : ''}" data-fnp-chip>${esc(chip)}</span>${help(spec.table, '__schema', tip)}` : '';
       const fieldHelp = help(spec.table, 'Texte', cfg.fieldHelp);
-      return `<section class="fnp-card" aria-label="${esc(cfg.title)}"><div class="fnp-head"><h3>Texte</h3>${fieldHelp}<span class="fnp-chip" data-fnp-fin-note>InnovationS seulement</span>${help(spec.table, 'Financeur', HELP_FIN)}<span class="fnp-sp"></span>${chipHtml}<span class="fnp-state" data-fnp-state aria-live="polite"></span><button type="button" class="fnp-save" data-fnp-save>Enregistrer</button></div>` +
-        `<textarea id="${cfg.key}-text" class="fnp-text" data-fnp-text aria-label="${esc(cfg.byYear ? `Texte du plan d'engagement ${state.year}` : 'Texte RH')}" placeholder="${esc(cfg.byYear ? `Plan d'engagement ${state.year} : à saisir` : 'Texte RH : à saisir')}"></textarea></section>`;
+      return `<section class="fnp-card" aria-label="${esc(cfg.title)}"><div class="fnp-head"><h3>${esc(cfg.heading || 'Texte')}</h3>${fieldHelp}${cfg.compact ? '' : `<span class="fnp-chip" data-fnp-fin-note>InnovationS seulement</span>${help(spec.table, 'Financeur', HELP_FIN)}`}<span class="fnp-sp"></span>${chipHtml}<span class="fnp-state" data-fnp-state aria-live="polite"></span><button type="button" class="fnp-save" data-fnp-save>Enregistrer</button></div>${cfg.byYear && cfg.compact ? yearsHtml() : ''}` +
+        `<textarea id="${cfg.id || cfg.key}-text" class="fnp-text" data-fnp-text aria-label="${esc(cfg.byYear ? `Texte du plan d'engagement ${state.year}` : 'Texte RH')}" placeholder="${esc(cfg.byYear ? `Plan d'engagement ${state.year} : à saisir` : 'Texte RH : à saisir')}"></textarea></section>`;
     }
     function bodyHtml() {
       if (state.status === 'loading' || state.status === 'idle') return '<p class="fnp-note" role="status">Chargement…</p>';
-      if (state.status === 'error') return `<section class="fnp-card"><div class="fnp-head"><h3>Texte</h3><span class="fnp-sp"></span><button type="button" class="fnp-retry" data-fnp-retry>Réessayer</button></div><p class="fnp-note" role="alert">${esc(state.error)}</p></section>`;
+      if (state.status === 'error') return `<section class="fnp-card"><div class="fnp-head"><h3>${esc(cfg.heading || 'Texte')}</h3><span class="fnp-sp"></span><button type="button" class="fnp-retry" data-fnp-retry>Réessayer</button></div><p class="fnp-note" role="alert">${esc(state.error)}</p></section>`;
       return cardHtml();
     }
     function render() {
@@ -136,7 +139,7 @@
         // Table absente : la page se lit vide ; colonnes absentes : lignes lues telles quelles (le texte manquant est vide).
         state.rows = schema.state === 'missing-table' ? [] : ((await CoreGrist.getTable(spec.table)) || []);
         if (cfg.byYear) {
-          const preferred = await loadYearPreference();
+          const preferred = cfg.year ? cfg.year.read() : await loadYearPreference();
           state.years = L().yearsFor(state.rows);
           if (!state.year || !state.years.includes(state.year)) state.year = L().defaultYear(state.years, preferred, new Date());
         }
@@ -209,7 +212,7 @@
       } catch (err) { console.warn('Année du plan d\'engagement non retenue :', err && err.message); return false; }
     }
     const persistSoon = CoreUtils.debounce(() => persistYear(state.year), 400);
-    if (cfg.byYear) document.addEventListener('visibilitychange', () => { if (document.hidden) persistSoon.flush(); });
+    if (cfg.byYear && !cfg.year) document.addEventListener('visibilitychange', () => { if (document.hidden) persistSoon.flush(); });
 
     function chooseYear(year) {
       if (!state.years.includes(year) || year === state.year) return;
@@ -217,7 +220,7 @@
       if (area) { const key = keyOf(); if (area.value !== savedText(key) || draftOf(key) != null) state.drafts[key] = area.value; }
       state.year = year;
       render();
-      persistSoon();
+      if (cfg.year) cfg.year.save(year); else persistSoon();
     }
 
     // --- Événements -------------------------------------------------------------------------------------------------------------------------
@@ -255,7 +258,9 @@
       await load();
     }
     function resetState() { state = fresh(); prefsRowId = null; }
-    const isShown = () => { const view = $(cfg.view); return !!view && !view.classList.contains('hidden'); };
+    const isShown = cfg.isShown || (() => { const view = $(cfg.view); return !!view && !view.classList.contains('hidden'); });
+    // Dans une autre page : dessine et lit, sans changer de page. Un texte en cours de saisie reste.
+    const show = () => { wire(); return load(); };
 
     // Une annulation (Ctrl+Z) ou un rétablissement de CETTE table : relire. Les brouillons ne sont pas touchés.
     if (global.CoreUndo && typeof global.CoreUndo.onApplied === 'function') {
@@ -266,11 +271,12 @@
     }
 
     return {
-      open, load, render, save, resetState, onFinanceurChanged: () => {} /* ces textes ne sont pas rangés par financeur : rien à redessiner (la carte le dit) */, persistNow: () => { persistSoon.cancel(); return persistYear(state.year); }, state: () => state, financeur: () => 'inn',
+      open, show, load, render, save, resetState, onFinanceurChanged: () => {} /* ces textes ne sont pas rangés par financeur : rien à redessiner (la carte le dit) */, persistNow: () => { persistSoon.cancel(); return persistYear(state.year); }, state: () => state, financeur: () => 'inn',
       chooseYear, config: cfg
     };
   }
 
+  global.FinanceNotesPages = { create: createPage };
   global.PlanEngagementPage = createPage({
     key: 'plan', view: 'view-plan-engagement', root: 'plan-root', title: 'Plan d\'engagement', byYear: true,
     fieldHelp: 'Texte libre, un par année, partagé avec toute l\'équipe.'

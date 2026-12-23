@@ -2484,14 +2484,25 @@ proprement. » L'onglet **Finance ne change pas** (ni page, ni réglage) ; il ne
 - **Code** : `js/pages/finance-v2-logic.js` (règles pures), `js/pages/page-finance-v2.js` (page), `css/finance-v2.css` (préfixe `fv-`), section `#view-finance-v2`.
 - **Données** : aucune lecture ni aucun calcul de montant à elle. Les tables de `CoreState` et l'envoi que `DashboardPage.loadExpenses` a lus, passés aux fonctions du Contrôle de gestion
   (`ControlGestionLogic.compute` et `totalsOf`). À filtre égal, les totaux sont ceux du Contrôle, à l'euro (`tests/suite-finance-v2.js`).
-- **Une ligne = une OPE** sous son programme (ou son axe), une seule chose à faire : la plus en amont de la chaîne. « moi » = un bouton qui écrit, « autre » = un message à copier (« Signaler », aucune écriture),
+- **Une ligne = une OPE** sous son programme (ou son axe), une chose à faire d'abord : la plus en amont de la chaîne. « moi » = un bouton qui écrit, « autre » = un message à copier (« Signaler », aucune écriture),
   « suivi » = un retard en gris, sur l'exercice en cours, d'après l'Import BO (`Depenses_OPE`) ; muet s'il ne couvre pas cet exercice.
-- **Une chose à faire = une cellule orange** : le compteur d'une colonne, la liste qu'il montre et ses cellules orange sont les mêmes lignes ; les retards ont leur compteur gris. **OPE de Grist absente du dernier
+- **✓ = les mêmes montants (Antoine, 23/12/2026 : « là il dit ok deuxième colonne alors que pas les mêmes montants ? »)** : la coche sous « Attribué » ou « Installé » n'existe que si le total ET chaque ligne ont le montant
+  du maillon d'avant (0,50 €). Sinon une pastille grise dit la différence des deux totaux et s'ouvre sur ses causes (`FinanceV2Logic.bridge` : attribué sans N° OPE, installé pas reçu, installé ≠ attribué), dont la somme EST
+  la différence, au centime ; chaque cause montre ses lignes. Jamais de coche sous Engagé ni Payé (un avancement n'est pas une égalité).
+- **Un montant en cause = une cellule orange** (`row.off`), même si la première chose à faire de la ligne est ailleurs ; les autres se disent « +1 » (`row.also`) et dans la ligne ouverte. Le compteur d'une colonne, la liste qu'il montre et ses cellules orange sont les mêmes lignes ; les retards ont leur compteur gris. **OPE de Grist absente du dernier
   envoi = orange, « Pas dans l'envoi »** (Antoine, 23/12/2026 : « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest » ; la ligne « Où en est-il » de la fiche dit pareil), avec un message à copier : rien d'affiché côté UB Invest, aucun écart chiffré.
 - **« pas reçu »** = une OPE du dernier envoi sans son installé, son engagé ou son payé (jamais de ✓) ; **« — »** = rien n'est attendu (pas d'OPE, OPE absente de l'envoi, exercice sans montant). La coche dit au survol
   pourquoi il n'y a pas de retard. **Taux** = engagé et payé ÷ attribué total, réattributions comprises (Antoine, 23/12/2026).
 - **Un projet sans OPE dont le financement est accepté sans N°** : une seule ligne (le Contrôle en fait deux) ; mêmes unités, mêmes totaux.
 - **Par exercice** : attribué des années choisies, engagé et payé de l'Import BO ; installé, taux et choses à faire restent sur tous les exercices, l'en-tête le dit. Aucune comparaison sur cette vue : ni compteur, ni cellule orange.
 - **Écritures** : `ImportHistoriquePage.takeLigneAmountsNow` (« Prendre UB Invest »), `fixRangsNow` (« Remettre en ordre »), `ParentCheckUI` (projet parent), `CoreWrite.updateRow` sur `Lignes_OPE.Type_ligne_OPE`.
-- **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
+- **D'où vient chaque chiffre, au survol** (Antoine, 23/12/2026) : `sourcesOf` (page-finance-v2.js) donne la bulle de chaque en-tête et de chaque montant, Dashboard et Structure : source, date de l'envoi ou du BO, exercices.
+  Quand un exercice est choisi, l'en-tête garde la source (« UB Invest, 2026 »). Une colonne neuve sans source fait échouer `suite-finance-v2.js`.
+- **« Détail BO »** (menu des exercices, éteint par défaut) : les colonnes Engagé et Payé d'une vue par exercice, et l'engagé et le payé de l'Import BO dans la ligne ouverte.
+- **Structure** (`page-finance-v2-structure.js`) : programme, projet, financements, Grist à gauche (montant de la ligne OPE), UB Invest à droite (dernier envoi). Mêmes rapprochements que la vue Structure du Contrôle ;
+  « Régler » ouvre sous la ligne les gestes de l'onglet Import, les mêmes (`FinanceV2Import.inPlaceHtml`), sans changer d'onglet. **✓ seulement si les deux montants sont les mêmes** et que le Dashboard n'a rien sur cette ligne ;
+  sinon la raison en gris (« Sans N° OPE », « OPE cofinancée », « OPE partagée », « Fiche ≠ attribué » avec « Voir la ligne »), hors du compteur d'écarts. Aucune ligne OPE dans Grist = « — », jamais 0.
+- **Import UB Invest** (`finance-v2-import-logic.js`, `page-finance-v2-import.js`) : À régler (chaque bouton écrit un lot annulable), Prêts à écrire (« J'ai relu »), À signaler (message à copier), Rien à faire ; le BO et « Lire l'envoi » à côté.
+  Tout passe par `ImportHistoriquePage` (`planOf`, `writeReadyNow`, `undoLotNow`) ; une écriture refusée remet le choix du brouillon, la ligne reste « À régler ». **Notes** : les cartes Plan d'engagement et RH de la page Finance.
+- **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`, `bo`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
 - La page vide « Suivi opérationnel » est sortie de l'en-tête le même jour (audit des parcours, étape 1).
