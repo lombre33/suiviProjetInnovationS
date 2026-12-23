@@ -16,14 +16,14 @@
   const ASKS = {
     // L'OPE est dans Grist, le dernier envoi d'UB Invest ne la porte pas : trois causes possibles, trois personnes. Le widget ne sait pas laquelle ; la première est la plus probable (OPE pas encore rattachée).
     absente: ctx => {
-      const codes = listOf(ctx.codes), many = codes.length > 1, code = codes.join(' et ');
+      const codes = listOf(ctx.codes), many = codes.length > 1, code = join(codes), manyP = listOf(ctx.projects).length > 1;
       return [
-        { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} ${many ? 'sont sur ce projet dans Grist, et pas encore rattachées' : 'est sur ce projet dans Grist, et pas encore rattachée'} dans UB Invest.`,
-          ask: `Peux-tu rattacher ${many ? 'ces OPE à leur projet' : 'cette OPE à son projet'} dans UB Invest ?` },
+        { to: 'la DR', short: 'OPE à rattacher', why: `${code || 'cette OPE'} ${many ? `sont sur ${manyP ? 'leurs projets' : 'ce projet'} dans Grist, et pas encore rattachées` : 'est sur ce projet dans Grist, et pas encore rattachée'} dans UB Invest.`,
+          ask: `Peux-tu rattacher ${many ? `ces OPE à ${manyP ? 'leurs projets' : 'leur projet'}` : 'cette OPE à son projet'} dans UB Invest ?` },
         { to: 'la gestion', short: 'Numéro à vérifier', why: `${many ? 'les N°' : 'le N°'} ${code || 'de cette OPE'} ${many ? 'n\'existent pas' : 'n\'existe pas'} dans le dernier envoi d'UB Invest.`,
           ask: `Peux-tu vérifier ${many ? 'le numéro de ces OPE' : 'le numéro de cette OPE'} ?` },
-        { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `la fiche du projet porte ${code || 'une OPE'}, ${many ? 'qui ne sont pas' : 'qui n\'est pas'} dans le dernier envoi d'UB Invest.`,
-          ask: 'Peux-tu vérifier le N° OPE de la fiche projet ?' }
+        { to: 'la personne qui suit le projet', short: 'Fiche à relire', why: `${manyP ? 'les fiches des projets portent' : 'la fiche du projet porte'} ${code || 'une OPE'}, ${many ? 'qui ne sont pas' : 'qui n\'est pas'} dans le dernier envoi d'UB Invest.`,
+          ask: `Peux-tu vérifier ${manyP ? 'le N° OPE des fiches projets' : 'le N° OPE de la fiche projet'} ?` }
       ];
     }
   };
@@ -36,7 +36,7 @@
   function message(kind, ctx, which) {
     const list = asks(kind, ctx), one = list[which || 0];
     if (!one) return '';
-    const c = ctx || {}, codes = listOf(c.codes), name = text(c.name) || join(listOf(c.projects));
+    const c = ctx || {}, codes = listOf(c.codes), projects = listOf(c.projects), name = text(c.name) || (projects.length > 4 ? `${projects.length} projets` : join(projects)); // une longue liste de projets ne se récite pas : le nombre suffit, les N° OPE sont dans le message
     const why = /^[A-ZÀ-Ý][a-zà-ÿ' ]/.test(one.why) ? one.why.charAt(0).toLowerCase() + one.why.slice(1) : one.why;
     const lead = name ? `${name}${codes.length && !codes.every(code => one.why.includes(code)) ? ` (${codes.join(', ')})` : ''} : ` : '';
     return `Bonjour,\n\n${lead}${why}\n\n${one.ask}\n\nMerci`;

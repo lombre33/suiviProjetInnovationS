@@ -30,6 +30,17 @@
       assertEqual(new Set([first, second, third]).size, 3);
     });
 
+    it('plusieurs projets : le message parle de LEURS projets et des fiches des projets (jamais « ce projet »), et une longue liste de projets se dit par son nombre', function () {
+      const two = { codes: ['OPE-1', 'OPE-2'], projects: ['A', 'B'] }, six = { codes: ['OPE-1', 'OPE-2'], projects: ['A', 'B', 'C', 'D', 'E', 'F'] };
+      assertIncludes(S().message('absente', two, 0), 'sont sur leurs projets'); assertIncludes(S().message('absente', two, 0), 'à leurs projets');
+      assertIncludes(S().message('absente', two, 2), 'les fiches des projets portent'); assertIncludes(S().message('absente', two, 2), 'le N° OPE des fiches projets');
+      assertIncludes(S().message('absente', two, 0), 'A et B : ');
+      assertIncludes(S().message('absente', { codes: ['OPE-1', 'OPE-2', 'OPE-3'] }, 0), 'OPE-1, OPE-2 et OPE-3 sont'); // des virgules, un seul « et » : onze OPE ne se lisent pas avec dix « et »
+      assertIncludes(S().message('absente', six, 0), '6 projets : '); assertFalse(/A, B, C/.test(S().message('absente', six, 0)), 'la liste des six n\'est pas récitée');
+      // Une OPE, un projet : les mots de Finance V2 d'avant (singulier).
+      assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 0), 'est sur ce projet'); assertIncludes(S().message('absente', { codes: ['OPE-1'], projects: ['A'] }, 2), 'la fiche du projet porte');
+    });
+
     it('général : pour toute situation (rien, une OPE, plusieurs OPE, plusieurs projets), chaque demande se construit, dit chaque OPE, accorde le pluriel et n\'écrit jamais « undefined »', function () {
       const cases = [{}, { codes: [] }, { codes: ['OPE-1'] }, { codes: ['OPE-1', 'OPE-2'], projects: ['A', 'B'] }, { codes: ['OPE-1', 'OPE-2', 'OPE-3'], projects: ['A', 'B', 'C'] }, { codes: ['OPE-1'], projects: [null, ''], name: 'NOM' }];
       let checked = 0;

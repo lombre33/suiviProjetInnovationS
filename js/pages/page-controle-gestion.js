@@ -1181,7 +1181,7 @@
     const units = !state.model ? [] : (all ? filteredUnits().filter(unit => unit.absent) : state.model.units.filter(item => item.id === button.getAttribute('data-cg-signal-unit')));
     const fail = reason => { button.textContent = 'Réessayer'; setNotice(`✕ Message non copié : ${reason}.`); showResult(button, `✕ Non copié : ${reason}.`, true); };
     if (!units.length || !global.CoreSignal || typeof global.CoreSignal.open !== 'function') { fail('la demande n\'est plus disponible ici'); return; }
-    const codes = Array.from(new Set(units.flatMap(unit => unit.codes))), projects = Array.from(new Set(units.flatMap(unit => unit.projects.map(project => project.label))));
+    const codes = Array.from(new Set(units.flatMap(unit => unit.codes))), projects = Array.from(new Set(units.flatMap(unit => unit.projects.map(project => project.acronyme || project.label))));
     global.CoreSignal.open(kind, { codes, projects }, {
       from: button,
       onCopied: (outcome, ask) => {
