@@ -50,7 +50,6 @@
 .cg-ubtbl tfoot th, .cg-ubtbl tfoot td { border-top:1px solid var(--border-strong); font-weight:700; }
 .cg-ubin { box-sizing:border-box; width:100%; min-width:120px; height:28px; padding:0 8px; border:1px solid var(--border-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--text); font:inherit; font-size:12px; text-align:right; font-variant-numeric:tabular-nums; }
 .cg-ubin:focus { outline:2px solid var(--accent); outline-offset:1px; }
-.cg-ubin:disabled { background:var(--surface-sunken); color:var(--text-muted); }
 .cg-ubin.is-bad { border-color:var(--warning); background:var(--warning-soft); }
 
 /* Compteurs par cas */
@@ -216,7 +215,6 @@ small.cg-lstat { white-space:nowrap; } /* le statut de la ligne (« En cours »)
 .cg-how { color:var(--text-muted); font-size:12px; }
 .cg-act { padding:0 12px; border:1px solid var(--accent); border-radius:999px; background:var(--surface); color:var(--accent-hover-ink); font:inherit; font-size:12px; font-weight:700; line-height:22px; cursor:pointer; }
 .cg-act:hover { background:var(--accent-soft); }
-.cg-act:disabled { opacity:.6; cursor:default; }
 a.cg-ublink { display:inline-block; text-decoration:none; white-space:nowrap; } /* « Fiche UB Invest ↗ » : un lien qui a l'allure d'un bouton, la fiche s'ouvre dans l'onglet nommé « ubinvest » (js/core/ub-link.js) */
 a.cg-ublink:visited { color:var(--accent-hover-ink); }
 .cg-ubwrap { position:relative; display:inline-flex; align-items:center; gap:4px; flex:none; } /* le bouton, son « ? » et la fenêtre du favori (celle de « Partagée ×N », ancrée sous le « ? ») */

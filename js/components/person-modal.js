@@ -288,7 +288,7 @@
       }
 
       const button = modal.querySelector('[data-cp-save]');
-      button.disabled = true;
+      window.CoreUtils.greyOut(button, window.CoreUtils.BUSY);
       error.textContent = '';
       try {
         if (posteTab.isCreatingInline()) {
@@ -346,7 +346,7 @@
         if (!unchanged) global.dispatchEvent(new CustomEvent('directory-changed', { detail: { table: 'Annuaire', id: Number(id), created: !editing } }));
         if (typeof onSaved === 'function') onSaved(updated);
       } catch (e) {
-        button.disabled = false;
+        window.CoreUtils.greyOut(button, '');
         global.CoreUtils.showErrorBox(error, e, `${editing ? 'Modification' : 'Création'} impossible`, { what: `${editing ? 'modification' : 'création'} d'une fiche de l'Annuaire`, table: 'Annuaire' });
       }
     };

@@ -43,15 +43,12 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-chip .in-dot{width:8px;height:8px;border-radius:50%;background:var(--bg-e07b12,#e07b12);border:1.5px solid var(--surface,#fff);position:absolute;top:0;right:2px}
 .in-rbtn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border:1px solid var(--border);border-radius:50%;background:var(--surface);cursor:pointer;padding:0;color:var(--text)}
 .in-rbtn:hover{background:var(--sunken)}
-.in-rbtn:disabled{opacity:.4;cursor:not-allowed}
 .in-rbtn.in-primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .in-rbtn.in-primary:hover{background:var(--accent-h)}
-.in-rbtn.in-primary:disabled{background:var(--accent)}
 .in-rbtn.in-ghost{border-color:transparent;background:transparent;color:var(--muted)}
 .in-rbtn.in-ghost:hover{background:var(--sunken);color:var(--text)}
 .in-ibtn{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer;padding:0}
 .in-ibtn:hover{background:var(--sunken);color:var(--text)}
-.in-ibtn:disabled{opacity:.3;cursor:default}
 .in-sp{flex:1 1 0}
 .in-muted{color:var(--muted)}
 .in-dash{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
@@ -95,8 +92,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-seg-i button.in-on.in-mod{color:var(--accent-h-ink)}
 .in-seg-i button.in-on.in-idle{color:var(--muted)}
 .in-ib.in-warn{background:var(--warn-s);color:var(--warn)}
-.in-ib:disabled{opacity:.3;cursor:default}
-.in-ib:disabled:hover{background:transparent;color:var(--muted)}
 .in-viewer{border:1px solid var(--border);border-radius:14px;overflow:hidden;background:var(--surface)}
 .in-vbar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border);font-weight:700;font-size:12px}
 .in-vname{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -351,7 +346,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-pillbtn{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 14px;border:1px solid var(--accent);border-radius:999px;background:var(--accent);color:#fff;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
 .in-pillbtn:hover{background:var(--accent-h)}
 .in-root .in-pillbtn:not(.in-ghost):not(:disabled){color:#fff} /* `.in-root button{color:inherit}` (plus spécifique que .in-pillbtn) rendait le texte des boutons pleins illisible */
-.in-pillbtn:disabled{background:var(--sunken);border-color:var(--border);color:var(--muted);cursor:default}
 .in-pillbtn.in-ghost{background:transparent;border-color:var(--border);color:var(--text)}
 .in-pillbtn.in-ghost:hover{background:var(--sunken)}
 .in-bar{height:6px;border-radius:999px;background:var(--sunken);overflow:hidden;width:140px}
@@ -413,8 +407,6 @@ font-family:'Manrope',system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--
 .in-root{padding:12px 16px 28px}
 
 /* Étapes non suivies par l'instance (ex. Comité innovation : envoi du CR, notifications) : grisées, sans action. */
-.in-chip.in-off{opacity:.42;cursor:default;pointer-events:none}
-.in-chip.in-off:hover{background:transparent}
 .in-chip.in-off .in-chip-n{background:transparent;border:1px dashed var(--border)}
 /* Compte rendu : GFS intégré (iframe reliée par le pont Grist) et PDF exporté. */
 .in-vbar .in-seg{align-self:center}
@@ -516,7 +508,7 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-pillbtn.in-danger{background:var(--bg-b3261e,#b3261e);border-color:var(--bd-b3261e,#b3261e)}
 .in-pillbtn.in-danger:hover{background:var(--bg-8f1d17,#8f1d17)}
 .in-pt.in-sub .in-ptime.in-pend{opacity:.55}
-.in-inp.in-derived:disabled{background:var(--sunken);color:var(--text);font-weight:800;opacity:1;border-color:transparent;cursor:default}
+.in-inp.in-derived:disabled{font-weight:800}
 
 /* Grade du poste (Postes2.grade, 12/11/2026) : les VP et les directeur.trice.s d'établissement ressortent en couleur sur les points
    (étiquette d'invité) et par une pastille dans la liste des invités (pas de bandeau : la ligne suit la présence prévue). VP : magenta
@@ -554,7 +546,6 @@ body.in-plein-body .container{max-width:none;padding:0;min-height:0}
 .in-rhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-bottom:1px solid var(--border);font-size:13px}
 .in-rfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-top:1px solid var(--border);margin-top:auto;background:var(--surface)}
 .in-rcb{width:16px;height:16px;margin:0;accent-color:var(--accent);flex:none;cursor:pointer}
-.in-rcb:disabled{cursor:default}
 .in-rbadge{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;border:1px solid transparent}
 .in-rbadge.in-viol{background:var(--viol-s);border-color:var(--viol-sb);color:var(--viol-ink)}
 .in-rbadge.in-ok{background:var(--ok-s);border-color:var(--ok-sb);color:var(--ok-ink)}

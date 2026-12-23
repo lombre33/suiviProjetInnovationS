@@ -98,17 +98,17 @@
     if (!page || typeof page.fixParentNow !== 'function') { toast('✕ Non écrit : l\'import n\'est pas disponible ici.', true); return; }
     store.busy = true; closePop();
     const label = button ? button.textContent : '';
-    if (button) { button.disabled = true; button.textContent = busy; }
+    if (button) { global.CoreUtils.greyOut(button, 'Écriture en cours'); button.textContent = busy; }
     let outcome = { ok: false, message: 'Écriture impossible.' };
     try { outcome = await page.fixParentNow(spec); } catch (err) { console.warn('Projet parent : écriture impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
     store.busy = false;
     if (store.cache) store.cache.stale = true;
     if (!outcome.ok) {
-      if (button && button.isConnected) { button.disabled = false; button.textContent = 'Réessayer'; }
+      if (button && button.isConnected) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Réessayer'; }
       toast(`✕ Non écrit : ${outcome.message}`, true, outcome.cannotWrite ? (spec.ids || [])[0] : 0);
       return;
     }
-    if (button && button.isConnected) { button.disabled = false; button.textContent = label; }
+    if (button && button.isConnected) { global.CoreUtils.greyOut(button, ''); button.textContent = label; }
     // Deux lignes de même nom et de même Type ne sont des « doublons » que tant que rien ne les relie : une fois rattachées au même parent, le soupçon tombe. La liste des doublons se relit d'elle-même (sinon « Doublon ? » reste affiché jusqu'au prochain rechargement).
     const dup = global.DuplicatesUI;
     if (dup && typeof dup.load === 'function') Promise.resolve().then(() => dup.load()).catch(() => {});

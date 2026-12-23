@@ -249,7 +249,6 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-lastwrite { display:block; margin-top:2px; font-size:12px; color:var(--text-muted); }
 .ih-lastwrite.is-error { color:var(--ih-maybe-ink,#b45309); }
 .ih-ack { display:inline-flex; gap:6px; align-items:center; font-size:13px; font-weight:700; }
-#ih-write[disabled] { opacity:.5; cursor:not-allowed; }
 
 .ih-upload { border:1px solid var(--accent-soft-border); border-radius:12px; background:var(--surface); padding:4px 16px; font-size:13px; }
 .ih-upload p { margin:8px 0; }
@@ -314,7 +313,6 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-cbtn.is-danger:hover:not(:disabled) { background:var(--bg-a82424,#a82424); border-color:var(--bd-a82424,#a82424); }
 .ih-cbtn.is-keep { background:var(--surface); border-color:var(--border-strong, #c9d0db); color:var(--text); }
 .ih-cbtn.is-keep:hover { background:var(--surface-sunken); }
-.ih-cbtn:disabled { opacity:.45; cursor:not-allowed; }
 .ih-cbtn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .ih-remove-confirm .ih-confirm-btns { margin:6px 0 0; }
 
@@ -417,7 +415,6 @@ p.ih-edit-bail { margin:0 0 10px; }
 .ih-hist { display:inline-flex; gap:4px; }
 .ih-hbtn { appearance:none; width:30px; height:30px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font-size:16px; line-height:1; cursor:pointer; }
 .ih-hbtn:hover:not(:disabled) { border-color:var(--accent); background:var(--accent-soft); }
-.ih-hbtn:disabled { opacity:.38; cursor:default; }
 .ih-actions-bar .ih-note.is-flash { color:var(--text); font-weight:700; }
 /* Le message d'un geste (« « Titre du projet » est mis de côté… ») peut citer un titre de 150 caractères : il se tronque (ellipse, le texte entier au survol) au lieu de sortir de la fenêtre et de renvoyer « Écrire » à la ligne. */
 /* Pas de `max-width:min(100%, …)` ici : un pourcentage « circulaire » est ignoré au calcul de la taille naturelle de .ih-right, qui prenait alors la largeur du texte entier (1 608 px) alors que la note, elle, était bien tronquée à 520 px. */
@@ -471,7 +468,6 @@ body:has(#view-import-historique.is-compact:not(.hidden)) #main-container { padd
 .ih-bubble-foot { margin:6px 0 0; font-size:12px; color:var(--text-faint); }
 
 /* Un bouton inactif doit se voir inactif (30/11/2026, Antoine : « je clique sur Écrire 186 projets, ça ne fait rien ? ») : le bleu plein d'« Écrire » restait identique grisé. */
-.ih-root .btn:disabled { opacity:.45; cursor:not-allowed; }
 
 /* Ligne de reversement : « installé chez → reversé à » (30/11/2026). */
 .ih-rev { margin-left:2px; font-weight:700; color:var(--text-muted); white-space:nowrap; }

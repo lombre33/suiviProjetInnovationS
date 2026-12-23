@@ -940,14 +940,14 @@
     const optTip = isOpt ? 'En option : ni horaire ni durée, tout en bas de la liste. Cliquer pour lui redonner un horaire' : 'Mettre en option : ni horaire ni durée, le point descend tout en bas de la liste';
     const optBtn = isSub ? '' : '<button type="button" class="ibtn opttog' + (isOpt ? ' on' : '') + '" title="' + esc(optTip) + '" aria-label="' + esc(isOpt ? 'Point en option (cliquer pour le chronométrer)' : 'Mettre le point en option') + '" aria-pressed="' + (isOpt ? 'true' : 'false') + '" ' + da('pt-opt', { id: p.id }) + '>' + ic('clockOff', 'xs') + '</button>';
     const durCell = isOpt ? '<span class="pdur nodur" title="En option : pas de durée comptée (la durée saisie est conservée)">–</span>'
-      : '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>';
+      : '<label class="pdur"' + (row.subAll ? ' title="Total des sous-points : le point prend leur somme (la durée saisie revient si l\'un d\'eux est vidé)"' : '') + '><input type="number" min="' + (isSub ? 0 : 5) + '" step="5" class="inp' + (row.subAll ? ' derived' : '') + '" aria-label="Durée en minutes" ' + (isSub ? 'placeholder="–" value="' + (p.duree || '') : 'value="' + (row.subAll ? row.end - row.start : p.duree)) + '"' + (row.subAll ? ' disabled title="Total des sous-points"' : '') + ' data-chg="pt-duree" data-id="' + p.id + '">min</label>';
     const timeCell = isOpt ? '<div class="ptime opt' + (isSub ? ' pend' : '') + '" title="En option : pas d\'horaire"><b>' + (isSub ? '–' : 'option') + '</b></div>'
       : '<div class="ptime' + (isSub && row.end === row.start ? ' pend' : '') + '"><b>' + L.hhmm(row.start) + '</b>' + (isSub && row.end === row.start ? '' : '<u>–</u><i>' + L.hhmm(row.end) + '</i>') + (msgs.length ? '<span style="color:var(--warn);display:inline-flex" title="' + esc(msgs.join(' · ')) + '">' + ic('warn', 's') + '</span>' : '') + '</div>';
     return '<div class="pt pc ' + tone + (msgs.length ? ' flag' : '') + (isOpt ? ' opt' : '') + '" data-pt="' + p.id + '"' + (isSub ? ' data-sub="' + par.p.id + '"' : '') + '><div class="grip">'
       + (locked ? '<span class="gripbtn locked" title="' + lockTip + '">' + ic('dots', '', 'dots') + '</span>'
         : '<span class="gripbtn" draggable="true" data-drag="' + p.id + '" title="' + (isSub ? 'Glisser pour changer l\'ordre, ou entre deux points pour en faire un point' : 'Glisser pour changer l\'ordre, ou sur un autre point pour en faire un sous-point') + '">' + ic('dots', '', 'dots') + '</span>')
-      + '<span style="display:inline-flex;flex-direction:column"><button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Monter le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === 0 ? 'disabled ' : '')) + da('pt-up', { id: p.id }) + '>' + ic('up', 'xs') + '</button>'
-      + '<button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Descendre le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === n - 1 ? 'disabled ' : '')) + da('pt-down', { id: p.id }) + '>' + ic('chevron', 'xs') + '</button></span></div>'
+      + '<span style="display:inline-flex;flex-direction:column"><button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Monter le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === 0 ? 'title="Déjà en premier" disabled ' : '')) + da('pt-up', { id: p.id }) + '>' + ic('up', 'xs') + '</button>'
+      + '<button type="button" class="ibtn" style="height:14px;width:16px" aria-label="Descendre le ' + kind + '" ' + (locked ? 'title="' + lockTip + '" disabled ' : (i === n - 1 ? 'title="Déjà en dernier" disabled ' : '')) + da('pt-down', { id: p.id }) + '>' + ic('chevron', 'xs') + '</button></span></div>'
       + timeCell
       // titre : toujours en entier (la zone grandit avec le texte, voir autosizeTitles)
       + '<div class="ttl">' + (isSub ? '<span class="subln" aria-hidden="true"></span>' : '')
@@ -1246,7 +1246,7 @@
     const nWait = projIds.filter(id => vp[id].key === 'wait').length, nSigned = projIds.filter(id => vp[id].key === 'signed').length;
     const incomplete = toSend.filter(id => L.notifNum(projectOf(m, id).notif) < 4).length;
     let h = '<div class="toolbar"><span class="total">' + plural(projIds.length, 'notification', 'notifications') + ' · ' + toSend.length + ' à mettre à dispo · ' + nWait + ' en attente · ' + plural(nSigned, 'signée', 'signées') + '</span><span class="sp"></span>'
-      + '<div class="rel"><button type="button" class="pillbtn" ' + (toSend.length ? '' : 'disabled ') + da('vp-toggle') + '>' + ic('send', 's') + (toSend.length ? 'Mettre à disposition du VP (' + toSend.length + ')' : 'Tout est à disposition du VP') + '</button>';
+      + '<div class="rel"><button type="button" class="pillbtn" ' + (toSend.length ? '' : 'disabled title="Aucun point à envoyer" ') + da('vp-toggle') + '>' + ic('send', 's') + (toSend.length ? 'Mettre à disposition du VP (' + toSend.length + ')' : 'Tout est à disposition du VP') + '</button>';
     if (isOpen('vpconfirm')) {
       h += '<div class="menu right" style="min-width:340px"><div class="mform"><div class="flabel">Mettre à disposition ' + plural(toSend.length, 'notification', 'notifications') + ' du ' + esc(V.inst.nom) + ' n°' + esc(s.num) + ' ?</div><div class="psub">' + esc(toSend.map(id => projectOf(m, id).label || projectOf(m, id).acro).join(', ')) + '</div>'
         + (incomplete ? '<div class="alert-pill" style="height:auto;padding:5px 9px;border-radius:10px;font-weight:700">' + incomplete + (incomplete > 1 ? ' ne sont pas encore au statut « complète ».' : ' n\'est pas encore au statut « complète ».') + '</div>' : '')
@@ -1327,7 +1327,7 @@
   function reviewListPane(V) {
     const R = S.ui.rev, rv = V.rev, cur = rv.cur;
     const nChecked = rv.drafts.filter(i => R.checked[i.id]).length, all = rv.drafts.length > 0 && nChecked === rv.drafts.length;
-    let h = '<div class="rpane rlist"><div class="rhead"><input type="checkbox" class="rcb" ' + (all ? 'checked ' : '') + (rv.drafts.length ? '' : 'disabled ') + 'data-chg="rev-all" aria-label="Cocher toutes les notifications à signer"><strong>Notifications de la séance</strong></div><ul class="rrows">';
+    let h = '<div class="rpane rlist"><div class="rhead"><input type="checkbox" class="rcb" ' + (all ? 'checked ' : '') + (rv.drafts.length ? '' : 'disabled title="Aucune notification à signer" ') + 'data-chg="rev-all" aria-label="Cocher toutes les notifications à signer"><strong>Notifications de la séance</strong></div><ul class="rrows">';
     rv.items.forEach(i => {
       const lab = L.NOTIF_REVIEW_LABEL[i.state], on = i.id === cur.id;
       const lead = i.state === 'draft'
@@ -1337,7 +1337,7 @@
         + '<span class="nst ' + (i.state === 'signed' ? 'ok' : (i.state === 'draft' ? 'cur' : 'grey')) + '" title="' + esc(lab.tip) + '">' + lab.short + '</span></li>';
     });
     return h + '</ul><div class="rfoot"><span class="psub">' + (nChecked ? plural(nChecked, 'cochée', 'cochées') : 'Aucune cochée') + '</span><span class="sp"></span>'
-      + '<button type="button" class="pillbtn ghost" ' + (nChecked && !R.busy ? '' : 'disabled ') + 'title="Ouvre les courriers cochés dans une page à imprimer ou à enregistrer en PDF, pour les faire signer" ' + da('rev-generate') + '>' + ic('fileLines', 's') + (R.busy ? 'Préparation…' : 'Tout générer (' + nChecked + ')') + '</button></div></div>';
+      + '<button type="button" class="pillbtn ghost" ' + (nChecked && !R.busy ? '' : 'disabled ') + 'title="' + (R.busy ? 'Préparation en cours' : nChecked ? 'Ouvre les courriers cochés dans une page à imprimer ou à enregistrer en PDF, pour les faire signer' : 'Cocher d\'abord une notification') + '" ' + da('rev-generate') + '>' + ic('fileLines', 's') + (R.busy ? 'Préparation…' : 'Tout générer (' + nChecked + ')') + '</button></div></div>';
   }
 
   function reviewMailPane(V) {
@@ -1758,8 +1758,8 @@
     const ok = R.status === 'ok' && !!R.draft, who = t.kind === 'usual' ? 'les invités habituels' : (g ? personOf(V.m, g.personneId).name : '');
     const written = t.kind === 'usual' ? c.usualDone : !!(g && g.ecritLe);
     h += '<div class="rdocbody' + (I.editing ? ' tall' : '') + '" data-slot="inv-mail"></div><div class="rfoot">'
-      + '<button type="button" class="pillbtn" ' + (ok ? '' : 'disabled ') + 'title="Ouvre le brouillon dans votre messagerie' + (t.kind === 'usual' ? ' (la liste habituelle en copie cachée)' : '') + '" ' + da('inv-open') + '>' + ic('mail', 's') + 'Ouvrir dans ma messagerie</button>'
-      + '<button type="button" class="pillbtn ghost" ' + (ok ? '' : 'disabled ') + 'title="Copie l\'objet et le corps du mail" ' + da('inv-copy') + '>' + ic('copy', 's') + 'Copier</button><span class="sp"></span>'
+      + '<button type="button" class="pillbtn" ' + (ok ? '' : 'disabled ') + 'title="' + (ok ? 'Ouvre le brouillon dans votre messagerie' + (t.kind === 'usual' ? ' (la liste habituelle en copie cachée)' : '') : 'Le mail n\'est pas prêt : voir la ligne « Mail »') + '" ' + da('inv-open') + '>' + ic('mail', 's') + 'Ouvrir dans ma messagerie</button>'
+      + '<button type="button" class="pillbtn ghost" ' + (ok ? '' : 'disabled ') + 'title="' + (ok ? 'Copie l\'objet et le corps du mail' : 'Le mail n\'est pas prêt : voir la ligne « Mail »') + '" ' + da('inv-copy') + '>' + ic('copy', 's') + 'Copier</button><span class="sp"></span>'
       + '<button type="button" class="pillbtn ghost' + (written ? ' okon' : '') + '" aria-pressed="' + (written ? 'true' : 'false') + '" title="' + (written ? 'Invitation écrite (cliquer pour effacer)' : 'Marquer l\'invitation écrite pour ' + esc(who)) + '" ' + (t.kind === 'usual' ? da('inv-usual-written') : da('g-ecrit', { id: t.sel })) + '>' + ic('check', 's') + (written ? 'Invitation écrite' : 'Marquer écrite') + '</button>';
     if (g) {
       const fs0 = V.firstStart(g), hs = L.horaireState(g, fs0);
@@ -2322,7 +2322,7 @@
       + '<span class="sp"></span>';
     host.querySelector('.in-vbar').innerHTML = withPrefix(
       (crm ? crmBar : crBar)
-      + (!mailStep && !edit ? '<button type="button" class="pillbtn ghost" ' + (viewer.uploading.has(V.s.id) ? 'disabled ' : '') + 'title="' + (hasPdf ? 'Déposer une nouvelle version : la dernière déposée s\'affiche, les précédentes restent dans la cellule' : 'Déposer le PDF du compte rendu') + '" ' + da('cr-upload') + '>' + ic('upload', 's') + (hasPdf ? 'Nouvelle version' : 'Déposer le PDF') + '</button>' : '')
+      + (!mailStep && !edit ? '<button type="button" class="pillbtn ghost" ' + (viewer.uploading.has(V.s.id) ? 'disabled ' : '') + 'title="' + (viewer.uploading.has(V.s.id) ? 'Dépôt en cours' : hasPdf ? 'Déposer une nouvelle version : la dernière déposée s\'affiche, les précédentes restent dans la cellule' : 'Déposer le PDF du compte rendu') + '" ' + da('cr-upload') + '>' + ic('upload', 's') + (hasPdf ? 'Nouvelle version' : 'Déposer le PDF') + '</button>' : '')
       + (!mailStep && !edit && hasPdf ? '<button type="button" class="ibtn" title="Ouvrir le PDF dans un nouvel onglet" aria-label="Ouvrir le PDF dans un nouvel onglet" ' + da('cr-download') + '>' + ic('ext') + '</button>' : '')
       + (!mailStep && plein && hasPdf ? '<button type="button" class="ibtn" title="Télécharger le PDF du compte rendu" aria-label="Télécharger le CR" ' + da('cr-download') + '>' + ic('download', 's') + '</button>' : '')
       + (!plein && edit ? '<button type="button" class="pillbtn ghost" title="Hauteur de GFS : ' + HAUTEUR_LABEL[cadre.hauteur] + '. Cliquer pour l\'agrandir : le défilement de la page déplie alors GFS" aria-label="Hauteur de GFS" ' + da('cr-hauteur') + '>' + ic('vexpand', 's') + 'Hauteur ' + hLabel + '</button>' : '')

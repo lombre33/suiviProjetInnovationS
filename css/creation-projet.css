@@ -386,7 +386,6 @@
 .cp-attachment-x { flex:none; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px; padding:0; border:0; border-radius:999px; background:transparent; color:var(--text-faint,#98a2b3); font:inherit; font-size:16px; line-height:1; cursor:pointer; opacity:.8; transition:opacity .12s ease, background .12s ease, color .12s ease; }
 .cp-attachment:hover .cp-attachment-x, .cp-attachment-x:focus-visible { opacity:1; color:var(--text-muted,#667085); }
 .cp-attachment-x:hover, .cp-attachment-x:focus-visible { background:var(--danger,#d84343); color:#fff; outline:none; }
-.cp-attachment-x:disabled { cursor:default; opacity:.4; }
 /* Fichier retiré : la ligne devient « nom retiré · Annuler », grise ; en cas de refus de Grist, la raison exacte en orange et « Réessayer ». */
 .cp-attachment-name { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
 .cp-attachment-state { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
@@ -399,7 +398,6 @@
 .cp-attachment-undo { flex:none; padding:0 2px; border:0; background:transparent; color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:12px; font-weight:700; line-height:18px; cursor:pointer; }
 .cp-attachment-undo:hover { text-decoration:underline; }
 .cp-attachment-undo:focus-visible, .cp-attachment-x:focus-visible { outline:2px solid var(--accent-soft-border,#c7dbfd); outline-offset:1px; }
-.cp-attachment-undo:disabled { color:var(--text-faint,#98a2b3); cursor:default; text-decoration:none; }
 
 .cp-actions { display:flex; align-items:center; justify-content:flex-end; gap:10px; flex:none; padding:14px 22px; border-top:1px solid var(--border,#dde2ea); }
 /* Pied de la fiche projet : à gauche les points d'étape + « Précédent / Suivant » (un seul bloc, qui prend la place libre), à droite « Annuler » et le bouton d'enregistrement. */

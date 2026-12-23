@@ -8,7 +8,7 @@
  *   entete     : au-dessus de 880 px l'en-tête du widget tient sur UNE ligne : titre sur une ligne, chaque onglet sur une ligne, barre d'onglets entière dans la fenêtre (Antoine, 11/12 : sur un PC portable le titre
  *                passait sur 4 lignes et la barre sortait de l'écran) ; garde-fou à largeurs multiples : tests/suite-entete-responsive.js ;
  *   coupe (libellé réduit à 0 px) : un texte dont le conteneur coupe tout (largeur < 4 px) n'est pas « coupé », il a disparu (« Total » de la liste du Dashboard à 1 000 px) ;
- *   grise      : un bouton grisé dit pourquoi (title / aria-label), règle « jamais de bouton grisé sans explication » ;
+ *   grise      : tout ce qui est grisé dit pourquoi dans SON infobulle (`title` de l'élément ou de son <label>, pas son seul nom), et son texte se lit (≥ 4,5:1) : lot 2 de l'audit d'interface, 23/12/2026 ;
  *   nom        : un bouton, lien ou champ a un nom accessible ;
  *   id         : aucun identifiant en double dans la page ;
  *   impasse    : un message d'alerte ou de refus (role=alert / alertdialog) propose un bouton ou un lien qui règle le problème (règle d'Antoine, 08/12 : « zéro impasse ») ; un correctif du contrôle de gestion
@@ -191,7 +191,15 @@
     }
 
     // --- boutons grisés, noms accessibles ---
-    document.querySelectorAll('button:disabled, input:disabled, select:disabled').forEach(el => { if (visible(el) && !hasTitleAbove(el) && !el.closest('[data-why]')) add('grise', el, 'grisé sans title ni aria-label'); });
+    document.querySelectorAll('button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"]').forEach(el => {
+      if (!visible(el)) return;
+      const why = (el.getAttribute('title') || (el.closest('label') || el).getAttribute('title') || '').trim();
+      if (!why || why === (el.textContent || '').trim()) add('grise', el, 'grisé sans raison dans son infobulle (title)');
+      if (/^(checkbox|radio)$/.test(el.type || '')) return;
+      if (Number(getComputedStyle(el).opacity) < 1) return add('grise', el, `grisé par transparence (opacité ${getComputedStyle(el).opacity}) : un seul rendu, dans style.css`);
+      const painted = paintedColors(el), ratio = painted ? contrastRatio(painted.fore, painted.back) : 99;
+      if (ratio < 4.5) add('grise', el, `texte grisé à ${ratio.toFixed(2)}:1 sur son fond (4,5 au moins)`);
+    });
     document.querySelectorAll('button, [role=button], a[href], input:not([type=hidden]), select, textarea').forEach(el => {
       if (!visible(el) || accessibleName(el)) return;
       add('nom', el, 'aucun nom accessible (ni texte, ni title, ni aria-label, ni label)');

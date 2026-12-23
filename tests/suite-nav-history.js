@@ -333,11 +333,13 @@
         assertEqual(Math.round(a.width), 30); assertEqual(Math.round(a.height), 30);
         assertTrue(pill.height >= 34 && pill.height <= 38, 'capsule : ' + pill.height + ' px de haut');
         assertEqual(Math.round(b.left - a.right), 2, 'deux pastilles à 2 px l\'une de l\'autre');
-        assertEqual(getComputedStyle(backBtn()).opacity, '0.4', 'désactivé : atténué');
-        assertEqual(getComputedStyle(backBtn()).cursor, 'default');
+        // Rendu grisé commun (23/12/2026, tests/suite-grise.js) : c'est le dessin de la flèche qui s'éteint, pas la pastille entière.
+        const drawn = button => getComputedStyle(button.querySelector('svg')).opacity;
+        assertEqual(drawn(backBtn()), '0.45', 'désactivé : atténué');
+        assertEqual(getComputedStyle(backBtn()).cursor, 'not-allowed');
         await goTo('view-dashboard');
-        assertEqual(getComputedStyle(backBtn()).opacity, '1'); assertEqual(getComputedStyle(backBtn()).cursor, 'pointer');
-        assertEqual(getComputedStyle(forwardBtn()).opacity, '0.4');
+        assertEqual(drawn(backBtn()), '1'); assertEqual(getComputedStyle(backBtn()).cursor, 'pointer');
+        assertEqual(drawn(forwardBtn()), '0.45');
       } finally {
         if (before == null) host.removeAttribute('style'); else host.setAttribute('style', before);
         style.remove(); restore();

@@ -301,7 +301,7 @@
         error.textContent = 'Renseignez le numéro de la ligne OPE ou, à défaut, la structure où elle sera ouverte (l\'un des deux est obligatoire).';
         return;
       }
-      button.disabled = true;
+      window.CoreUtils.greyOut(button, window.CoreUtils.BUSY);
       error.textContent = '';
       try {
         const fields = { N_OPE: nOpe, installe_chez: installeChez };
@@ -349,7 +349,7 @@
         }
         close();
       } catch (e) {
-        button.disabled = false;
+        window.CoreUtils.greyOut(button, '');
         global.CoreUtils.showErrorBox(error, e, `${existing ? 'Enregistrement' : 'Création'} impossible`, { what: `${existing ? 'modification' : 'création'} d'une ligne OPE (table Lignes_OPE)`, table: 'Lignes_OPE' });
       }
     };

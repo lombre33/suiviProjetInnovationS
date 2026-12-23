@@ -372,7 +372,7 @@
         error.textContent = validationError;
         return;
       }
-      button.disabled = true;
+      window.CoreUtils.greyOut(button, window.CoreUtils.BUSY);
       error.textContent = '';
       try {
         const updated = await persistPoste(mode, poste, fieldset.getFields());
@@ -382,7 +382,7 @@
         }
         close();
       } catch (e) {
-        button.disabled = false;
+        window.CoreUtils.greyOut(button, '');
         global.CoreUtils.showErrorBox(error, e, `${editing ? 'Modification' : 'Création'} impossible`, { what: `${editing ? 'modification' : 'création'} d'un poste (table Postes2)`, table: 'Postes2' });
       }
     };

@@ -353,6 +353,7 @@ async function main() {
   await loadScript('suite-fenetre-etroite.js');
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-place-au-contenu.js');
+  await loadScript('suite-grise.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
   await loadScript('suite-lien-ub-invest.js');

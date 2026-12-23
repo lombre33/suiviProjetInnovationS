@@ -902,21 +902,21 @@
       : (missing ? `<p class="admin-pop-notice" role="alert">Le modèle « ${escape(missing)} » n'existe plus parmi les modèles e-mail : choisissez-en un autre. <button type="button" class="admin-pop-btn" data-visa-pick>Choisir un modèle</button></p>` : '');
     const html = `<div class="admin-pop-visa"><span class="admin-field-label">Mail de demande de visa</span>${notice}` +
       `<label class="admin-pop-field"><span>Modèle e-mail (Publipostage+)</span>` +
-      `<select class="admin-pop-select" data-visa-model aria-label="Modèle du mail de demande de visa" disabled><option>Chargement des modèles…</option></select></label>` +
+      `<select class="admin-pop-select" data-visa-model aria-label="Modèle du mail de demande de visa" disabled title="Chargement des modèles"><option>Chargement des modèles…</option></select></label>` +
       `<label class="admin-pop-inline"><input type="checkbox" data-visa-zimbra${visaMailPrefs.client === 'zimbra' ? ' checked' : ''}> Ma messagerie est Zimbra</label>` +
-      `<div class="admin-pop-actions"><button type="button" class="admin-pop-btn is-primary" data-visa-open disabled>${draft ? 'Ouvrir quand même' : 'Ouvrir le mail'}</button></div></div>`;
+      `<div class="admin-pop-actions"><button type="button" class="admin-pop-btn is-primary" data-visa-open disabled title="Choisir d'abord un modèle">${draft ? 'Ouvrir quand même' : 'Ouvrir le mail'}</button></div></div>`;
     openPopover(anchor, `visa-mail:${project.id}`, 'Mail de demande de visa', html, el => {
       const select = el.querySelector('[data-visa-model]');
       const open = el.querySelector('[data-visa-open]');
       const zimbra = el.querySelector('[data-visa-zimbra]');
-      const sync = () => { open.disabled = !visaMailPrefs.model; };
+      const sync = () => CoreUtils.greyOut(open, visaMailPrefs.model ? '' : 'Choisir d\'abord un modèle');
       const loadModels = () => VisaMail.listEmailModels().then(models => {
         if (popover.el !== el) return;
         const failed = el.querySelector('[data-visa-error]'); if (failed) failed.remove();
         const chosen = visaMailPrefs.model;
         select.innerHTML = `<option value="">— Choisir un modèle —</option>` +
           models.map(model => `<option value="${escape(model.name)}"${model.name === chosen ? ' selected' : ''}>${escape(model.name)}</option>`).join('');
-        select.disabled = false;
+        CoreUtils.greyOut(select, '');
         if (!models.length) select.options[0].textContent = 'Aucun modèle de type e-mail dans Publipostage+';
         // Beaucoup de modèles : champ de recherche (SearchSelect, variante champ ; 15/12/2026), le <select> reste la source de vérité ; le focus passe au champ.
         const searchField = window.SearchSelect ? window.SearchSelect.field(select, { placeholder: 'Choisir un modèle…' }) : null;
@@ -934,7 +934,7 @@
       el.addEventListener('click', event => {
         // Zéro impasse : « points à compléter » → le projet s'ouvre pour les compléter (le mail s'ouvrira quand même par « Ouvrir quand même »).
         if (event.target.closest('[data-visa-project]')) { closePopover(false); if (window.ProjectModal && window.ProjectModal.open) window.ProjectModal.open(project); return; }
-        if (event.target.closest('[data-visa-retry]')) { if (window.SearchSelect) window.SearchSelect.destroy(select); select.innerHTML = '<option>Chargement des modèles…</option>'; select.disabled = true; loadModels(); }
+        if (event.target.closest('[data-visa-retry]')) { if (window.SearchSelect) window.SearchSelect.destroy(select); select.innerHTML = '<option>Chargement des modèles…</option>'; CoreUtils.greyOut(select, 'Chargement des modèles'); loadModels(); }
         else if (event.target.closest('[data-visa-pick]')) { if (!(window.SearchSelect && window.SearchSelect.focusIn(el))) select.focus({ preventScroll: true }); }
       });
       select.addEventListener('change', () => { saveVisaMailPrefs({ model: select.value }); sync(); });
