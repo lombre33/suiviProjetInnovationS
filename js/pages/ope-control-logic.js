@@ -15,20 +15,28 @@
  *    a du consommé : import des montants incomplet ou attribution à saisir). Rien à comparer quand les deux côtés sont à zéro et qu'il n'y a pas de consommé.
  *  - Une OPE à plusieurs financeurs garde une seule ligne (montants additionnés) : l'écart est alors attendu si le projet ne saisit que la part
  *    d'un financeur ; la fiche le dit (`bailleurs`).
+ *  - Audit R1, 23/12/2026 (même défaut que C1 dans le Contrôle de gestion) : le côté « UB Invest » est ce que le DERNIER envoi valide dit de l'OPE
+ *    (`options.financeurs`, la même lecture que le Contrôle : somme des lignes de financement, négatifs lus selon le réglage), jamais la copie que
+ *    Grist garde depuis le dernier « Écrire » (`Lignes_OPE.Montant_attribue`, `ligne` : le côté Grist, dit « Ligne OPE (Grist) »). Une OPE de Grist qui
+ *    porte un montant mais n'est PAS dans le dernier envoi (`absent`, R2) n'a plus de montant chez UB Invest : une ligne grise « pas dans l'envoi »,
+ *    sans écart chiffré ni alerte (elle ne compte ni dans l'écart cumulé ni dans « à vérifier »). Sans aucun envoi lu, la ligne OPE reste la seule source.
  */
 (function (global) {
   'use strict';
 
   const L = global.DashboardLogic;
   const TOLERANCE = 1; // euro
-  const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, ok: 4 };
-  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué' };
+  const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, ok: 4, absent: 5 };
+  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué', absent: 'Pas dans l\'envoi' };
   const COMPARED_YEARS = global.CoreYears.compared(); // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
 
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
 
-  function compute(dataset) {
-    const result = { available: !!(dataset && dataset.hasOpeAmounts), items: [], counts: { ok: 0, diff: 0, noope: 0, noproj: 0, noattrib: 0, total: 0 }, diffTotal: 0 };
+  function compute(dataset, options) {
+    const financeurs = options && options.financeurs instanceof Map ? options.financeurs : null;
+    const consommes = options && options.consommes instanceof Map ? options.consommes : null;
+    const fromEnvoi = !!(financeurs && financeurs.size); // un envoi est lu : c'est lui, le côté UB Invest
+    const result = { available: !!(dataset && (dataset.hasOpeAmounts || fromEnvoi)), fromEnvoi, items: [], counts: { ok: 0, diff: 0, noope: 0, noproj: 0, noattrib: 0, absent: 0, gaps: 0, total: 0 }, diffTotal: 0 };
     if (!dataset) return result;
     const units = new Map();
     dataset.projects.forEach(project => {
@@ -54,22 +62,40 @@
     });
 
     units.forEach(unit => {
-      const opeAmount = unit.lines.reduce((sum, line) => sum + (line.hasAttAE ? line.attAE : 0), 0);
+      const ligneAmount = unit.lines.reduce((sum, line) => sum + (line.hasAttAE ? line.attAE : 0), 0); // la copie de Grist (Lignes_OPE.Montant_attribue)
+      const keys = Array.from(new Set(unit.lines.map(line => line.key)));
+      const envoiItems = key => (fromEnvoi ? financeurs.get(key) || [] : []);
+      const inEnvoi = fromEnvoi && keys.some(key => financeurs.has(key));
+      const envoiAmount = keys.reduce((sum, key) => sum + envoiItems(key).reduce((total, item) => total + num(item.att), 0), 0); // tous financeurs : ce que l'envoi dit de cette OPE
+      const absent = fromEnvoi && !inEnvoi && ligneAmount > TOLERANCE;
+      const opeAmount = fromEnvoi ? envoiAmount : ligneAmount;
       const projectAmount = Array.from(unit.projects.values()).reduce((sum, share) => sum + share.amount, 0);
-      const consumedCP = unit.lines.reduce((sum, line) => sum + num(line.CP), 0), consumedAE = unit.lines.reduce((sum, line) => sum + num(line.AE), 0);
-      if (opeAmount <= 0 && projectAmount <= 0 && consumedCP <= 0 && consumedAE <= 0) return;
+      // Le consommé se lit comme le Contrôle (lecture de l'import) ; un champ que l'envoi ne donne pas garde la valeur de Grist ; une OPE absente n'a plus rien de tout cela chez UB Invest.
+      const readConso = id => {
+        if (!consommes || !inEnvoi) return null;
+        const got = keys.map(key => { const item = consommes.get(key); return item ? item[id] : null; });
+        return got.length && got.every(value => value !== null && value !== undefined) ? got.reduce((sum, value) => sum + num(value), 0) : null;
+      };
+      const consumedCP = absent ? 0 : (readConso('CP') !== null ? readConso('CP') : unit.lines.reduce((sum, line) => sum + num(line.CP), 0));
+      const consumedAE = absent ? 0 : (readConso('AE') !== null ? readConso('AE') : unit.lines.reduce((sum, line) => sum + num(line.AE), 0));
+      // « Ligne OPE pas à jour » côté attribué : ce que le bouton du Contrôle écrirait (somme de toutes les lignes de l'envoi, négatifs compris) diffère de la ligne OPE de Grist, clé par clé.
+      const rawAtt = key => { const item = consommes ? consommes.get(key) : null; return item && item.att !== null && item.att !== undefined ? num(item.att) : envoiItems(key).reduce((sum, entry) => sum + num(entry.att), 0); };
+      const stale = fromEnvoi && unit.lines.some(line => financeurs.has(line.key) && Math.abs(num(line.attAE) - rawAtt(line.key)) > TOLERANCE);
+      if (!absent && opeAmount <= 0 && projectAmount <= 0 && consumedCP <= 0 && consumedAE <= 0) return;
       const diff = opeAmount - projectAmount;
-      const status = opeAmount <= 0 && projectAmount <= 0 ? 'noattrib' : (opeAmount <= 0 ? 'noope' : (projectAmount <= 0 ? 'noproj' : (Math.abs(diff) <= TOLERANCE ? 'ok' : 'diff')));
+      const status = absent ? 'absent' : (opeAmount <= 0 && projectAmount <= 0 ? 'noattrib' : (opeAmount <= 0 ? 'noope' : (projectAmount <= 0 ? 'noproj' : (Math.abs(diff) <= TOLERANCE ? 'ok' : 'diff'))));
       const bailleurs = Array.from(new Set([].concat(...unit.lines.map(line => line.bailleurs))));
-      const hasYears = unit.lines.some(line => COMPARED_YEARS.some(year => line.attYears[year] > 0));
+      // L'attribué par année suit le même côté que le montant : le dernier envoi quand il est lu (jamais la copie de Grist), sinon la ligne OPE.
+      const yearOpe = year => (fromEnvoi ? keys.reduce((sum, key) => sum + envoiItems(key).reduce((total, item) => total + num(item.years && item.years[year]), 0), 0) : unit.lines.reduce((sum, line) => sum + line.attYears[year], 0));
+      const hasYears = !absent && COMPARED_YEARS.some(year => yearOpe(year) > 0);
       const years = hasYears ? COMPARED_YEARS.map(year => {
-        const ope = unit.lines.reduce((sum, line) => sum + line.attYears[year], 0), proj = unit.years[year] || 0;
+        const ope = yearOpe(year), proj = unit.years[year] || 0;
         return { year, ope, project: proj, diff: ope - proj };
       }).filter(item => item.ope !== 0 || item.project !== 0) : [];
       const shares = Array.from(unit.projects.values()).sort((a, b) => b.amount - a.amount || a.project.acronyme.localeCompare(b.project.acronyme, 'fr') || a.project.typeRank - b.project.typeRank);
       result.items.push({
         key: unit.key, codes: unit.codes, lines: unit.lines.map(line => ({ id: line.id, code: line.code })), libelle: unit.libelle, multi: unit.multi, bailleurs, status, label: STATUS_LABELS[status],
-        ope: opeAmount, project: projectAmount, diff, consumedCP, consumedAE, years,
+        ope: opeAmount, ligne: ligneAmount, absent, stale: stale && !absent, project: projectAmount, diff: absent ? 0 : diff, consumedCP, consumedAE, years,
         yearsDiffer: years.some(item => item.ope !== 0 && Math.abs(item.diff) > TOLERANCE),
         projects: shares.map(share => ({ id: share.project.id, label: share.project.label, acronyme: share.project.acronyme, tag: share.project.type.tag, programme: share.project.programme, amount: share.amount, ranks: share.ranks }))
       });
@@ -77,6 +103,7 @@
 
     result.items.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || Math.abs(b.diff) - Math.abs(a.diff) || a.codes[0].localeCompare(b.codes[0], 'fr'));
     result.items.forEach(item => { result.counts[item.status] += 1; result.counts.total += 1; });
+    result.counts.gaps = result.counts.total - result.counts.ok - result.counts.absent; // à vérifier : ni égales, ni « pas dans l'envoi » (R2 : une disparition ne s'alerte pas)
     result.diffTotal = result.items.filter(item => item.status === 'diff').reduce((sum, item) => sum + Math.abs(item.diff), 0);
     return result;
   }

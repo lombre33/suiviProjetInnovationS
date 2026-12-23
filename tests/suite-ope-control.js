@@ -106,18 +106,98 @@
     });
 
     it('le détail par année (2023-2026) et les financeurs de la ligne accompagnent l\'écart ; une ligne sans N° OPE n\'est jamais comparée', function () {
-      const lignes = [{ id: 1, N_OPE: 'OPE-Y', Montant_attribue: 100000, Attribue_2025: 60000, Attribue_2026: 40000, Bailleur: ['L', 'InnovationS', 'Idex'] }, { id: 2, N_OPE: '', Montant_attribue: 5 }];
-      const projets = [base(1, 'Y', 'en cours', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 50000, c2026_M10_Fonctionnement: 40000 })];
+      const lignes = [{ id: 1, N_OPE: 'OPE-Y', Montant_attribue: 81000, Attribue_2025: 60000, Attribue_2026: 32400, Bailleur: ['L', 'InnovationS', 'Idex'] }, { id: 2, N_OPE: '', Montant_attribue: 5 }];
+      const projets = [base(1, 'Y', 'en cours', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 50000, c2026_M10_Fonctionnement: 32400 })];
       const item = itemOf(control(projets, lignes), 'OPE-Y');
       assertEqual(item.status, 'diff');
       assertEqual(item.yearsDiffer, true);
-      assertEqual(JSON.stringify(item.years.map(year => [year.year, year.ope, year.project])), JSON.stringify([[2025, 60000, 50000], [2026, 40000, 40000]]));
+      assertEqual(JSON.stringify(item.years.map(year => [year.year, year.ope, year.project])), JSON.stringify([[2025, 60000, 50000], [2026, 32400, 32400]]));
       assertEqual(item.bailleurs.join(','), 'InnovationS,Idex');
       assertEqual(item.codes.join(','), 'OPE-Y', 'la ligne sans N° n\'entre pas dans l\'unité');
     });
   });
 
   // ===========================================================================================================
+  // Audit R1 (23/12/2026) : l'onglet « Écarts » des alertes du Dashboard lisait Lignes_OPE.Montant_attribue (la copie de Grist) sous l'étiquette « UB Invest (AE) » : le même défaut que C1 dans le Contrôle de gestion.
+  // Cas réel : OPE-2026-0038 affichait « UB Invest 32 400 € contre 97 200 €, écart −64 800 € » pendant que le Contrôle, qui lit le dernier envoi, disait « pas dans l'envoi ».
+  describe('Contrôle des montants — le côté UB Invest est le dernier envoi, comme dans le Contrôle de gestion (audit R1)', function () {
+    const GRANDS = [{ id: 1, Nom: 'InnovationS' }];
+    const sent = (code, amount, extra) => Object.assign({ N_OPE: code, Financeur: 'InnovationS', Montant_attribue: amount }, extra);
+    const proj = (id, acr, code, budget) => base(id, acr, 'en cours', { Ligne_OPE: ['L', id], c2026_M10_Fonctionnement: budget });
+    const lig = (id, code, amount) => ({ id, N_OPE: code, Bailleur: ['L', 1], Montant_attribue: amount });
+    // `rows` : le dernier envoi (null = aucun envoi lu) ; les deux écrans lisent la même Map.
+    const both = (projets, lignes, rows) => {
+      const financeurs = rows === null ? null : L().financeurSplit(rows);
+      const dataset = L().buildDataset({ projets, programmes: PROGRAMMES, lignes, depenses: [], grandsProgrammes: GRANDS, financeurs });
+      return {
+        ecarts: C().compute(dataset, { financeurs }),
+        controle: window.ControlGestionLogic.compute({ dataset, lignes, grands: GRANDS, depenses: [], financeurs, bailleur: {} })
+      };
+    };
+
+    it('le cas réel : la ligne OPE de Grist dit 32 400, l\'envoi ne porte plus l\'OPE : « Pas dans l\'envoi », sans écart chiffré, ni dans « à vérifier » ni dans l\'écart cumulé', function () {
+      const projets = [proj(1, 'ALPHA', 'OPE-2026-0038', 120000), proj(2, 'BETA', 'OPE-2026-0001', 50000)];
+      const lignes = [lig(1, 'OPE-2026-0038', 32400), lig(2, 'OPE-2026-0001', 50000)];
+      const { ecarts, controle } = both(projets, lignes, [sent('OPE-2026-0001', 50000)]);
+      const item = itemOf(ecarts, 'OPE-2026-0038');
+      assertEqual(item.status, 'absent');
+      assertEqual(item.label, 'Pas dans l\'envoi');
+      assertEqual(item.absent, true);
+      assertEqual(item.diff, 0, 'jamais l\'écart de −64 800 que la copie de Grist faisait lire');
+      assertEqual(item.ligne, 32400, 'la copie de Grist reste dite, sous son nom « Ligne OPE (Grist) »');
+      assertEqual(ecarts.counts.absent, 1); assertEqual(ecarts.counts.gaps, 0); assertEqual(ecarts.diffTotal, 0);
+      assertEqual(ecarts.counts.ok, 1);
+      assertTrue(controle.units.find(unit => unit.codes.includes('OPE-2026-0038')).absent, 'le Contrôle dit la même chose');
+    });
+
+    it('général : pour toute ligne OPE × tout envoi, le côté UB Invest, l\'absence et « pas à jour » sont ceux du Contrôle de gestion (une seule lecture)', function () {
+      const amounts = [0, 60000, 99999, 1234.5];
+      let checked = 0;
+      amounts.forEach(grist => amounts.forEach(ub => {
+        const projets = [proj(1, 'ALPHA', 'OPE-X', 60000), proj(2, 'AUTRE', 'OPE-Y', 1000)], lignes = [lig(1, 'OPE-X', grist), lig(2, 'OPE-Y', 1000)];
+        const variants = {
+          'dans l\'envoi': [sent('OPE-X', ub), sent('OPE-Y', 1000)],
+          'absente d\'un envoi qui existe': [sent('OPE-Y', 1000)],
+          'aucun envoi lu': null,
+          'envoi vide': []
+        };
+        Object.keys(variants).forEach(name => {
+          const { ecarts, controle } = both(projets, lignes, variants[name]);
+          const item = itemOf(ecarts, 'OPE-X'), unit = controle.units.find(entry => entry.codes.includes('OPE-X')), label = `ligne ${grist} × envoi ${ub} (${name})`;
+          assertTrue(!!item && !!unit, `${label} : l'OPE est comparée des deux côtés (le projet porte 60 000)`);
+          assertEqual(!!item.absent, !!unit.absent, `${label} : « pas dans l'envoi » comme le Contrôle`);
+          if (!item.absent) assertEqual(item.ope, unit.attO, `${label} : le côté UB Invest est celui du Contrôle`);
+          assertEqual(item.ligne, unit.attG, `${label} : la copie de Grist est la même`);
+          assertEqual(!!item.stale, !!unit.stale && !unit.absent, `${label} : « pas à jour » comme le Contrôle`);
+          checked += 1;
+        });
+      }));
+      assertEqual(checked, 64, 'les 4 × 4 montants × 4 situations d\'envoi ont été vérifiés');
+    });
+
+    it('changer un montant dans le dernier envoi bouge l\'écart comme dans le Contrôle (la ligne OPE de Grist n\'a pas bougé) ; sans envoi lu, la ligne OPE reste la seule source', function () {
+      const projets = [proj(1, 'ALPHA', 'OPE-A', 100000)], lignes = [lig(1, 'OPE-A', 100000)];
+      const before = both(projets, lignes, [sent('OPE-A', 100000)]);
+      assertEqual(itemOf(before.ecarts, 'OPE-A').status, 'ok');
+      const after = both(projets, lignes, [sent('OPE-A', 120000)]);
+      const item = itemOf(after.ecarts, 'OPE-A');
+      assertEqual(item.status, 'diff'); assertEqual(item.ope, 120000, 'le côté UB Invest suit l\'envoi'); assertEqual(item.diff, 20000);
+      assertEqual(item.stale, true, 'la ligne OPE (Grist) à 100 000 n\'est plus à jour');
+      assertEqual(item.ligne, 100000);
+      assertEqual(after.ecarts.diffTotal, 20000);
+      assertEqual(after.controle.units.find(unit => unit.codes.includes('OPE-A')).attO, 120000, 'le Contrôle dit le même montant');
+      const none = both(projets, lignes, null);
+      assertEqual(itemOf(none.ecarts, 'OPE-A').ope, 100000, 'aucun envoi lu : la ligne OPE'); assertEqual(none.ecarts.fromEnvoi, false);
+    });
+
+    it('un envoi qui porte l\'OPE sur deux lignes de financement (deux financeurs) : le côté UB Invest est leur somme, l\'année aussi', function () {
+      const projets = [proj(1, 'ALPHA', 'OPE-A', 100000)], lignes = [lig(1, 'OPE-A', 70000)];
+      const { ecarts } = both(projets, lignes, [sent('OPE-A', 70000, { Attribue_2026: 70000 }), sent('OPE-A', 30000, { Financeur: 'Idex', Attribue_2026: 30000 })]);
+      const item = itemOf(ecarts, 'OPE-A');
+      assertEqual(item.ope, 100000); assertEqual(item.status, 'ok');
+    });
+  });
+
   describe('Alertes — attribué de l\'OPE par défaut, engagements (AE) et paiements (CP), date de l\'instance', function () {
     // Instance il y a 300 jours (2026-01-28), limite dans 40 jours → ~88 % du temps écoulé.
     const dates = { Instance_ratache_date: UTC(2026, 1, 28), Date_limite_financement: UTC(2027, 1, 3) };

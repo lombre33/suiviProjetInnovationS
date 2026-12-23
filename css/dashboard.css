@@ -317,6 +317,7 @@
 .db-rk.is-high { background:var(--bg-fde8e8,#fde8e8); color:var(--fg-b42323,#b42323); }
 .db-rk.is-mid { background:var(--bg-fdf1dc,#fdf1dc); color:var(--fg-8a5a00,#8a5a00); }
 .db-rk.is-ok { background:var(--bg-e7f6ee,#e7f6ee); color:var(--fg-177245,#177245); }
+.db-rk.is-mute { background:var(--surface-sunken); color:var(--text-muted); } /* « Pas dans l'envoi » : une information grise, jamais une alerte (R2) */
 .db-rk.is-ope { background:var(--bg-efe9fb,#efe9fb); color:var(--fg-4f3f86,#4f3f86); }
 .db-rk.is-rel { background:var(--accent-soft); color:var(--accent-hover-ink); }
 .db-apb { display:flex; align-items:center; gap:10px; }

@@ -33,8 +33,9 @@
     p(4, 'LOIN', 'en cours', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 100000, Date_debut_Projet: inDays(-100), Date_limite_financement: inDays(200) }),
     p(5, 'IDEXLENT', 'en cours', { Ligne_OPE: ['L', 3], Bailleur: 'Idex', c2026_M10_Fonctionnement: 100000, Date_debut_Projet: inDays(-300), Date_limite_financement: inDays(20) })
   ];
-  async function load(projets, lignes) {
+  async function load(projets, lignes, envoi) {
     window.SubNav.wire(); // le financeur du sous-header (comme app.js au démarrage)
+    window.__mockSetTable('Import_Financements', columnar(envoi || [])); // le dernier envoi d'UB Invest (rien par défaut : la ligne OPE reste la seule source)
     window.__mockSetTable('Projets', columnar(projets || PROJETS));
     window.__mockSetTable('Programmes', columnar(PROGRAMMES));
     window.__mockSetTable('Lignes_OPE', columnar(lignes || LIGNES));
@@ -209,7 +210,7 @@
         { id: 3, N_OPE: 'OPE-C', Montant_attribue: 0 }
       ];
       const projets = [
-        p(1, 'ECART', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 100000 }),
+        p(1, 'ECART', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 79000 }),
         p(2, 'EGAL', 'en cours', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 90000 }),
         p(3, 'MANQUE', 'en cours', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 30000 })
       ];
@@ -225,12 +226,53 @@
       assertIncludes(cardsText[0], 'OPE-A');
       assertIncludes(cardsText[0], 'Différente');
       assertIncludes(cardsText[0], '120 000 €');
-      assertIncludes(cardsText[0], '100 000 €');
+      assertIncludes(cardsText[0], '79 000 €');
       assertIncludes(cardsText[0], '+20 000 €');
       assertIncludes(cardsText[0], 'ECART');
       assertIncludes(cardsText[1], 'OPE-C');
       assertIncludes(cardsText[1], 'Montant OPE absent');
       assertIncludes(norm(drawer().textContent), 'OPE égales');
+      unload();
+    });
+
+    // Audit R1 (23/12/2026) : « UB Invest (AE) » de l'onglet Écarts est le DERNIER ENVOI, pas la copie de Grist (Lignes_OPE.Montant_attribue). Cas réel : OPE-2026-0038.
+    const sent = (id, code, amount, extra) => Object.assign({ id, Lot: '2026-12-20T09:00:00Z', Programme: 'FARE', Projet: 'P' + id, Financeur: 'InnovationS', N_OPE: code, Ligne_budgetaire: 'CRB / SO', Montant_attribue: amount }, extra);
+    it('Écarts : une OPE de Grist absente du dernier envoi est une ligne grise « Pas dans l\'envoi », sans écart chiffré ni alerte (le cas OPE-2026-0038 : 31 600 dans Grist, 94 800 dans les projets)', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-2026-0038', Montant_attribue: 31600 }, { id: 2, N_OPE: 'OPE-2026-0001', Montant_attribue: 50000 }];
+      const projets = [p(1, 'ALPHA', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 120000 }), p(2, 'BETA', 'en cours', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 50000 })];
+      await load(projets, lignes, [sent(1, 'OPE-2026-0001', 50000)]);
+      click(btn()); click(tabBtn('ecart'));
+      assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '0', 'une disparition ne s\'alerte pas : rien « à vérifier »');
+      assertEqual(cards().length, 1);
+      const text = norm(cards()[0].textContent);
+      assertIncludes(text, 'OPE-2026-0038'); assertIncludes(text, 'Pas dans l\'envoi'); assertIncludes(text, 'plus comptée');
+      assertEqual((text.match(/pas dans l'envoi/gi) || []).length, 1, 'dit une seule fois (la pastille), pas aussi dans la valeur ni dans la note : ' + text);
+      assertFalse(/63 200/.test(text), 'jamais l\'écart de −63 200 € que la copie de Grist faisait lire : ' + text);
+      assertIncludes(text, 'Ligne OPE (Grist) : 31 600 €'); assertIncludes(text, '120 000 €');
+      assertTrue(!!cards()[0].querySelector('.db-rk.is-mute'), 'une pastille grise, ni orange ni rouge');
+      assertIncludes(norm(drawer().querySelector('.db-asv').textContent), '0 €', 'l\'écart cumulé ne compte pas cette OPE');
+      assertEqual(norm(drawer().querySelector('.db-asr b').textContent), '0', 'OPE à vérifier');
+      unload();
+    });
+
+    it('Écarts : changer un montant dans le dernier envoi bouge l\'onglet comme le Contrôle de gestion (la ligne OPE de Grist n\'a pas bougé), et dit « Ligne OPE (Grist) » pour la copie', async function () {
+      const lignes = [{ id: 1, N_OPE: 'OPE-A', Montant_attribue: 100000 }];
+      const projets = [p(1, 'ALPHA', 'en cours', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 100000 })];
+      const attOf = () => window.ControlGestionLogic.compute({ dataset: P().getDataset(), lignes: window.CoreState.getTable('Lignes_OPE'), grands: P().state.grands, depenses: [], financeurs: P().state.financeurs, bailleur: {} }).units.find(unit => unit.codes.includes('OPE-A')).attO;
+      await load(projets, lignes, [sent(1, 'OPE-A', 100000)]);
+      click(btn()); click(tabBtn('ecart'));
+      assertEqual(cards().length, 0, 'envoi = projets : rien à signaler');
+      assertEqual(attOf(), 100000);
+      unload();
+      await load(projets, lignes, [sent(1, 'OPE-A', 120000)]);
+      click(btn()); click(tabBtn('ecart'));
+      assertEqual(cards().length, 1);
+      const text = norm(cards()[0].textContent);
+      assertIncludes(text, 'Différente'); assertIncludes(text, '120 000 €'); assertIncludes(text, '+20 000 €');
+      assertIncludes(text, 'Ligne OPE (Grist) : 100 000 €');
+      assertEqual(attOf(), 120000, 'le Contrôle de gestion dit le même montant');
+      assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '1');
+      assertIncludes(norm(drawer().querySelector('.db-aleg').textContent), 'dernier envoi d\'UB Invest');
       unload();
     });
 
