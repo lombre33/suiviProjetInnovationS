@@ -35,7 +35,7 @@
   const shortText = (value, max = 70) => { const s = text(value).replace(/\s+/g, ' '); return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s; };
 
   function build(table) {
-    const empty = { overview: { columns: [], rows: [] }, sections: {}, order: [] };
+    const empty = { overview: { columns: [], rows: [] }, sections: {}, order: [], changes: new Map() };
     if (!table || !table.plan || !table.ctx) return empty;
     const ctx = table.ctx, plan = table.plan, rows = table.rows || [];
     const ops = [].concat(plan.phase0 || [], plan.phase1 || [], plan.phaseD || [], plan.phase2 || []);
@@ -372,8 +372,45 @@
       }
     }
 
+    // --- Dossier par dossier, chaque valeur qui change (23/12/2026, Finance V2 : « Prêts à écrire ») ------------------------------------------------------------
+    // Les mêmes opérations et les mêmes mots que les tableaux au-dessus. Map(clé du dossier → [{ field, before, after, tone, amount }]) ; `before` vide = rien dans Grist ; `amount` = N° OPE quand la ligne
+    // est un montant ou une date de cette OPE. Clé '' : ce que le plan écrit sans dossier à lui (OPE retirée d'un autre projet, séance ou décision créée).
+    const changes = new Map();
+    const note = (key, field, before, after, tone, amount) => { const k = key || ''; if (!changes.has(k)) changes.set(k, []); changes.get(k).push({ field, before: before === DASH ? '' : text(before), after: after === DASH ? '' : text(after), tone: tone || 'mod', amount: amount || '' }); };
+    const META = new Set(L().AMOUNT_META || []), AMOUNTS = new Set(L().AMOUNT_COLUMNS.map(col => col.id)), YEAR = /^Attribue_(\d{4})$/;
+    const noteProject = (key, op, added) => {
+      const own = added || !op.entry || targetIdOf(op.entry) === Number(op.id), of = own && op.entry ? '' : ` de ${projectName(op.id)}`;
+      if (added) note(key, 'Nouveau projet', '', op.fields.Projet, 'add');
+      projectChanges(added ? { fields: op.fields } : op).forEach(ch => {
+        if (added && ch.col === 'Projet') return;
+        const field = (ch.ope ? 'OPE ' + (OPE_COLUMN.exec(ch.col)[1] || 1) : fieldLabel('Projets', ch.col)) + of;
+        if (ch.ope) { if (ch.added.length) note(key, field, '', ch.added.map(opeName).join(', '), 'add'); if (ch.removed.length) note(key, field, ch.removed.map(opeName).join(', '), 'retirée de ce projet', 'del'); return; }
+        const was = added ? DASH : show('Projets', ch.col, ch.before), now = show('Projets', ch.col, ch.after);
+        if (!sameShown(was, now)) note(key, field, was, now, added ? 'add' : 'mod');
+      });
+    };
+    projectAdds.forEach(op => noteProject(op.entry, op, true));
+    projectUpdates.forEach(op => noteProject(op.entry, op, false));
+    const severalOpes = key => { const info = byEntry.get(key); return !!info && new Set(info.opeAdds.concat(info.opeUpdates).map(op => op.tmp || op.id)).size > 1; };
+    const noteOpe = (op, added) => {
+      const f = op.fields, b = op.before || {}, key = op.entry, code = added || (text(f.N_OPE) && !text(b.N_OPE)) ? text(f.N_OPE) : opeName(op.id), of = severalOpes(key) ? `, ${code}` : '', tone = added ? 'add' : 'mod';
+      if (added) note(key, 'Nouvelle ligne OPE', '', code, 'add');
+      Object.keys(f).filter(col => !META.has(col) && !YEAR.test(col) && !(added && col === 'N_OPE')).forEach(col => {
+        const was = added || !(col in b) ? DASH : show('Lignes_OPE', col, b[col]), now = show('Lignes_OPE', col, f[col]);
+        if (!sameShown(was, now)) note(key, (col === 'N_OPE' ? 'N° OPE' : col === 'Type_ligne_OPE' ? 'Type d\'OPE' : L().INFO_IDS.has(col) ? L().INFO_COLUMNS.find(item => item.id === col).label : fieldLabel('Lignes_OPE', col)) + of, was, now, tone, AMOUNTS.has(col) ? code : '');
+      });
+      // L'attribué réparti par exercice : une seule ligne, toutes ses années.
+      const years = Object.keys(f).filter(col => YEAR.test(col)).sort(), list = values => years.filter(col => Number(values[col])).map(col => `${YEAR.exec(col)[1]} : ${show('Lignes_OPE', col, values[col])}`).join(', ') || DASH;
+      if (years.length && !sameShown(list(added ? {} : b), list(f))) note(key, 'Attribué par exercice' + of, list(added ? {} : b), list(f), tone, code);
+    };
+    opeAdds.forEach(op => noteOpe(op, true));
+    opeUpdates.forEach(op => noteOpe(op, false));
+    sections.seances.rows.forEach(cells => note('', `${cells[2].t} à créer`, '', [cells[0], cells[1]].filter(cell => cell !== DASH).join(' du '), 'add'));
+    sections.decisionsCreees.rows.forEach(cells => note('', 'Décision à créer', '', cells[0].t, 'add'));
+    sections.grandsCrees.rows.forEach(cells => note('', 'Grand programme à créer', '', cells[1], 'add'));
+
     // Les sections vides ne sont gardées que pour les tuiles qui les ouvrent : on les retire de l'ordre (une tuile à zéro n'existe pas).
-    return { overview, sections, order: order.filter(id => sections[id].total > 0), maxRows: MAX_ROWS };
+    return { overview, sections, order: order.filter(id => sections[id].total > 0), maxRows: MAX_ROWS, changes };
   }
 
   global.ImportRecap = { build, MAX_ROWS };

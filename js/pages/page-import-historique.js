@@ -3070,12 +3070,12 @@
     }
     if (!state.total) {
       const busy = state.upload && state.upload.phase !== 'error';
-      if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
+      if (state.tab === 'bo') { root.innerHTML = (state.embed ? '' : headerHtml()) + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
       root.innerHTML = `${headerHtml()}${preparedHtml()}${resultHtml()}${uploadHtml()}${formHtml()}
         ${busy ? '' : `<div class="ih-empty"><p><strong>Charge le fichier Excel d'UB Invest</strong></p><p class="ih-muted">Choisis le fichier d'UB Invest de tous les projets. Il est lu ici, dans ton navigateur, et ses lignes sont ajoutées à Grist. Tu verras ensuite un tableau, une ligne par projet, pour tout vérifier avant d'écrire.</p><button type="button" class="btn btn-primary" id="ih-pick">Choisir le fichier Excel</button><p class="ih-muted">Les lignes arrivent autrement (formulaire) ? <button type="button" class="ih-link" id="ih-reload">Relire</button></p></div>`}${lotsHtml()}`;
       return;
     }
-    if (state.tab === 'bo') { root.innerHTML = headerHtml() + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
+    if (state.tab === 'bo') { root.innerHTML = (state.embed ? '' : headerHtml()) + resultHtml() + detailHtml() + lotsHtml('bo'); return; }
     const t = state.table;
     const grid = root.querySelector('.ih-grid'), scrollLeft = grid ? grid.scrollLeft : 0, scrollTop = grid ? grid.scrollTop : 0;
     // Ligne d'un dossier dans un autre écran (embedRow) : seulement le tableau (une ligne), la barre d'actions, le panneau d'édition et la bulle.
@@ -3447,7 +3447,7 @@
     // gardé aurait recréé le projet à la relecture (ses N° OPE sont désormais pris : « déjà dans… », anomalie). Le brouillon est réécrit TOUT DE SUITE : sans cela, la relecture
     // (qui reprend le brouillon quand plus rien n'est en mémoire) ressuscitait les anciens choix.
     if (written) {
-      const kept = new Set(t.rows.filter(row => row.state !== 'skip' && (row.state === 'tbd' || row.anomalies)).map(row => row.key));
+      const kept = new Set(t.rows.filter(row => (row.state !== 'skip' && (row.state === 'tbd' || row.anomalies)) || (t.scope && !t.scope.has(row.key))).map(row => row.key)); // un dossier que ce plan n'écrit pas (« Écrire maintenant », Finance V2) garde son choix
       state.decisions = new Map(Array.from(state.decisions).filter(([key, d]) => !CREATING_MODES.includes(d.mode) || kept.has(key)));
       state.hist = histEmpty();
       scheduleDraft(); await flushDraft();
@@ -4499,6 +4499,57 @@
     render();
     return true;
   }
+  // --- Finance V2 (23/12/2026) : les mêmes écritures, demandées par un autre écran -----------------------------------------------------------------------
+  // Le plan d'écriture de ces dossiers, et d'eux seuls, sans rien changer à l'import : ce que Finance V2 montre dans « Prêts à écrire » est exactement ce que writeReadyNow écrira.
+  const planOf = keys => (state.table && state.ctx ? L.planFromTable(Object.assign({}, state.table, { scope: new Set(keys) }), state.ctx) : null);
+  const signatureOf = keys => { const plan = planOf(keys); return plan ? planSignature(plan) : ''; };
+  // Écrit ces dossiers, et eux seuls : même journal, même lot annulable, même relecture que « Écrire ». `read` = la signature du plan au moment où la personne l'a relu : s'il a changé depuis, rien n'est écrit.
+  // Rend { ok, message, lot }.
+  async function writeReadyNow(keys, read) {
+    if (!state.writing && state.phase !== 'ready') await load();
+    if (state.writing || state.phase !== 'ready' || !state.table) return { ok: false, message: 'L\'import est occupé : réessayez dans un instant.' };
+    const wanted = Array.from(new Set(keys || [])), rows = state.table.rows.filter(row => wanted.includes(row.key));
+    if (!rows.length || rows.length < wanted.length) return { ok: false, message: 'Ce projet n\'est plus dans le dernier envoi d\'UB Invest : la liste vient d\'être relue.' };
+    const blocked = rows.find(row => row.state === 'skip' || row.anomalies || row.state === 'tbd');
+    if (blocked) return { ok: false, message: `« ${blocked.entry.name} » a encore une case à choisir.` };
+    if (read && signatureOf(wanted) !== read) return { ok: false, message: 'Ce qui sera écrit a changé depuis votre lecture : relisez la liste, puis écrivez.', changed: true };
+    state.writeScope = wanted; recompute();
+    const count = state.table.plan.actionCount, before = state.result, lost = Array.from(new Set(state.table.rows.filter(row => wanted.includes(row.key)).flatMap(row => row.lostCols || [])));
+    if (!count) { state.writeScope = null; recompute(); return { ok: false, message: 'Rien à écrire : tout est déjà à jour dans Grist.' }; }
+    await write();
+    if (state.writeScope) { state.writeScope = null; recompute(); }
+    const result = state.result;
+    if (!result || result === before) return { ok: false, message: state.error || 'Grist n\'a pas répondu : réessayez dans un instant.' };
+    if (result.kind !== 'written') return { ok: false, message: result.message || 'Écriture impossible.' };
+    const value = result.value || {};
+    if (value.error) return { ok: false, message: CoreUtils.failureReason(value.error, { what: 'écriture dans Grist', table: 'Projets' }), lot: value.lot };
+    return { ok: true, message: `✓ ${rows.length > 1 ? `${rows.length} projets écrits` : `${rows[0].entry.name} écrit`} dans Grist${lost.length ? `, sauf ${lost.length > 1 ? 'les colonnes' : 'la colonne'} ${lost.join(', ')} : Grist ne ${lost.length > 1 ? 'les' : 'la'} connaît pas ou la calcule lui-même` : ''}.`, lot: value.lot };
+  }
+  // Annule un lot écrit à l'instant (« Annuler » à côté du message, Finance V2) : la même annulation que dans la liste des lots. Rend { ok, message }.
+  async function undoLotNow(lot) {
+    if (state.writing || state.phase !== 'ready' || !lot) return { ok: false, message: 'L\'import est occupé : réessayez dans un instant.' };
+    try { await startUndo(lot); await confirmUndo(lot); }
+    catch (err) { state.undo = null; return { ok: false, message: CoreUtils.failureReason(err, { what: 'annulation d\'un lot', table: L.JOURNAL_TABLE }) }; }
+    const result = state.result;
+    if (!state.undo && result && result.kind === 'undone') return { ok: true, message: `Annulé : ${plural(result.done, 'écriture défaite', 'écritures défaites')}${result.skipped ? `, ${plural(result.skipped, 'gardée', 'gardées')} (valeur changée depuis)` : ''}.` };
+    state.undo = null; render();
+    return { ok: false, message: result && result.kind === 'error' ? result.message : 'plus rien à défaire dans ce lot (déjà annulé, ou valeurs changées depuis).' };
+  }
+  // L'écran « BO » (fichier à déposer, relecture, écriture, lots) dans un autre écran : le vrai, déplacé comme la ligne d'un dossier (embedRow), rendu par releaseEmbed().
+  async function embedBo(host, options) {
+    const root = rootEl || $('ih-root'), opts = options || {};
+    if (!host || !root) return false;
+    rootEl = root; wire(); ensureDetailInput();
+    if (state.phase === 'loading' && loadingNow) await loadingNow;
+    if (state.phase !== 'ready') await load();
+    if (state.phase !== 'ready' || !host.isConnected || (opts.stillWanted && !opts.stillWanted())) return false;
+    if (!state.embed) { state.embed = { saved: { filter: state.filter, search: state.search, tab: state.tab, dossier: state.dossier } }; if (!state.boShown) { state.boShown = true; state.openBoxes.add('detail'); } } // la première fois, le volet est ouvert : c'est pour lui qu'on vient
+    state.embed.host = host; state.embed.onChange = typeof opts.onChange === 'function' ? opts.onChange : null;
+    state.tab = 'bo'; state.editing = null; state.colMenu = null; state.info = null;
+    host.classList.add('ih-embed'); host.appendChild(root); root.classList.add('is-embedded');
+    render();
+    return true;
+  }
   // Ouvre l'import sur un dossier précis (Contrôle de gestion, 07/12/2026 : « afficher sa ligne dans l'UI du tableau d'import, que je puisse faire les modifs puis tout traiter ») : le vrai tableau, filtré sur ce
   // dossier, avec toutes ses actions ; « Tout afficher » rend le tableau entier, « ← Contrôle de gestion » revient là d'où l'on vient. Le pied de page et « Écrire » restent ceux de tout l'import.
   async function openOnDossier(keys, options) {
@@ -4513,5 +4564,5 @@
     render();
     return true;
   }
-  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, takeLigneAmountsNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, fixParentNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, releaseEmbed, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
+  global.ImportHistoriquePage = { open, load, render, state, resetState, onFinanceurChanged: () => { state.editing = null; render(); }, write, renameProgrammeNow, keepProgrammeNow, keepProjectNow, linkProjectNow, unlinkProjectNow, createProgrammeNow, createProjectNow, setProjectFieldsNow, removeBailleurNow, removeOpeNow, takeAmountNow, takeLigneAmountsNow, linkAndKeepNow, linkAndTakeNow, fixRangsNow, fixParentNow, restoreCutNamesNow, restoreOverwrittenNamesNow, flushDraft, stepHistory, reconcileAmounts, applyChoices, openWriteConfirm, openOnDossier, refreshFromGrist, embedRow, embedBo, releaseEmbed, planOf, signatureOf, writeReadyNow, undoLotNow, SOURCE_TABLE: L.SOURCE_TABLE, DRAFT_TABLE };
 })(window);

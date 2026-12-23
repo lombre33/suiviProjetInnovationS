@@ -22,7 +22,8 @@
   const PROGRAMMES = [{ id: 1, Programme: 'FARE', Axe_InnovationS: 'Axe 1' }, { id: 2, Programme: 'ORPH', Axe_InnovationS: 'Axe 2' }];
 
   // Un document où chaque situation existe une fois : fiche (Grist), ligne OPE (Grist), dernier envoi (UB Invest), Import BO.
-  function tables() {
+  // `fill(add)` : d'autres situations (tests/suite-finance-v2-import.js), avec le même outil.
+  function tables(fill) {
     const k = K(), projets = [], lignes = [], lines = [], bo = [];
     let id = 0;
     const add = (name, o) => {
@@ -30,11 +31,12 @@
       const code = o.code || `OPE-2025-${String(id).padStart(4, '0')}`, hasLine = o.ligne !== null;
       if (o.projet !== false) projets.push(k.proj(id, name, Object.assign({ Programme: o.prog || 1, Ligne_OPE: hasLine ? ['L', id] : null, c2025_M10_Fonctionnement: o.fiche === undefined ? o.att : o.fiche }, o.p)));
       if (hasLine) lignes.push(k.lg(id, code, Object.assign({ Montant_attribue: o.ligne === undefined ? o.att : o.ligne, Consomme_AE: o.ae || 0, totalCPConsomme: o.cp || 0, Date_ouverture_OPE: UTC(2025, 1, 1) }, o.l)));
-      if (o.sent !== false && !o.bare) lines.push(k.exp(id, o.nom || name, code, o.fin || 'InnovationS', Object.assign({ Programme: o.prog === 2 ? 'ORPH' : 'FARE', Montant_attribue: o.att, Attribue_2025: o.att, Installe: o.inst === undefined ? o.att : o.inst, Consomme_AE: o.ae || 0, Consomme_CP: o.cp || 0, Date_debut: UTC(2025, 1, 1) }, o.e)));
+      if (o.sent !== false && !o.bare) lines.push(k.exp(id, o.nom || name, code, o.fin || 'InnovationS', Object.assign({ Programme: o.progUb || (o.prog === 2 ? 'ORPH' : 'FARE'), Montant_attribue: o.att, Attribue_2025: o.att, Installe: o.inst === undefined ? o.att : o.inst, Consomme_AE: o.ae || 0, Consomme_CP: o.cp || 0, Date_debut: UTC(2025, 1, 1) }, o.e)));
       if (o.bare) lines.push(k.exp(id, o.nom || name, '', 'InnovationS', { Programme: 'FARE', Montant_attribue: o.att, Attribue_2025: o.att }));
       Object.entries(o.bo || {}).forEach(([year, [ae, cp]]) => bo.push({ id: bo.length + 1, Code_operation: code, Exercice: Number(year), AE_consomme: ae, CP_consomme: cp, Donnees_au: UTC(2026, 12, 1) }));
     };
     const spent = { ae: 500, cp: 200, bo: { 2025: [300, 100], 2026: [200, 100] } };
+    if (fill) fill(add, spent); else {
     add('BETA', Object.assign({ att: 1000 }, spent));                                                    // rien à dire
     add('LIGNE', Object.assign({ att: 99999, fiche: 99999, ligne: 60000 }, spent));                      // la copie de Grist n'est plus celle du dernier envoi
     add('SANSOPE', { att: 0, fiche: 5000, ligne: null, sent: false });                                    // un budget, aucune OPE nulle part
@@ -53,6 +55,7 @@
     add('RETARDCP', { att: 8000, ae: 2000, cp: 500, bo: { 2025: [500, 500], 2026: [1500, 0] } });        // engagé, rien de payé cette année
     add('CLOTURE', { att: 8000, ae: 1000, cp: 1000, bo: { 2025: [1000, 1000] }, p: { Statut_operationnel_projet: 'Clôturé' } }); // projet fermé : aucun retard
     add('PASRECU', { att: 1100, inst: null, e: { Consomme_AE: null, Consomme_CP: null } });               // installé et consommés pas reçus
+    }
     return { Projets: projets, Programmes: PROGRAMMES, Lignes_OPE: lignes, Import_Financements: lines, Depenses_OPE: bo, Import_Journal: [], Grands_Programmes: [{ id: 1, Nom: 'InnovationS', Grand_Programme: 'InnovationS' }, { id: 2, Nom: 'Idex', Grand_Programme: 'Idex' }] };
   }
   const columnar = rows => K().columnar(rows);
@@ -64,6 +67,7 @@
     if (!data.Import_Journal.length) window.__mockSetTable('Import_Journal', { id: [], Lot: [] });
     window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
     window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
+    if (options && options.schema) K().setSchema(data); // comme dans le vrai Grist : ses colonnes sont connues (sans cela, l'import n'écrit aucune colonne de Projets)
     if (!(options && options.keepPrefs)) window.__mockSetTable('Preferences_Widget', { id: [], Utilisateur: [] });
     window.CoreGrist.invalidateTable('Preferences_Widget'); await window.CoreGrist.loadColumnDescriptions();
     Object.entries(await window.CoreGrist.loadAllTables()).forEach(([name, rows]) => window.CoreState.setTable(name, rows));
@@ -99,6 +103,7 @@
     const L0 = L(), rows = data.Import_Financements, lots = data.Import_Lots || [], latest = L0.latestExport ? L0.latestExport(rows, lots) : null;
     return { projets: data.Projets, programmes: data.Programmes, lignes: data.Lignes_OPE, depenses: data.Depenses_OPE, grands: data.Grands_Programmes, refNames: {}, exportRaw: latest ? latest.lines : rows.filter(row => row.N_OPE), noOpeRaw: L0.noOpeLinesRaw(rows, lots) };
   };
+  window.__fvKit = { tables, load, open, leave, on, show, model, rowOf, toast, writes, dataWrites, gristRow, withRefresh, refused, click, norm, root, byId, UTC, number };
   const build = (settings, options) => F().build(rawOf(tables()), F().clean(settings || {}), Object.assign({ now: NOW, today: TODAY }, options || {}));
   const issues = built => Object.fromEntries(built.every.map(row => [row.name.split(' ·')[0], row.issue ? row.issue.key : '']).sort());
   const sorted = object => Object.fromEntries(Object.entries(object).sort());
@@ -182,7 +187,8 @@
     it('les réglages relus sont toujours complets : une valeur inconnue, un texte cassé ou une version future reprennent la valeur de départ', function () {
       const start = F().defaults();
       ['', 'null', '[]', '{cassé', '{"fin":"autre","years":"2025","group":3,"neg":"oui","prog":[null,""]}', null, 12].forEach(raw => assertDeepEqual(F().clean(raw), start, String(raw)));
-      assertDeepEqual(F().clean('{"fin":"both","neg":true,"years":[2026,"2025",1999],"q":"a","prog":["FARE"],"statut":["en cours"],"type":["RH"],"group":"axe"}'), { fin: 'both', neg: true, years: [2025, 2026], q: 'a', prog: ['FARE'], statut: ['en cours'], type: ['RH'], group: 'axe' });
+      assertDeepEqual(F().clean('{"fin":"both","neg":true,"years":[2026,"2025",1999],"q":"a","prog":["FARE"],"statut":["en cours"],"type":["RH"],"group":"axe"}'), { fin: 'both', neg: true, years: [2025, 2026], q: 'a', prog: ['FARE'], statut: ['en cours'], type: ['RH'], group: 'axe', bo: false, planYear: 0 });
+      assertDeepEqual([undefined, true, 'oui', 1].map(bo => F().clean({ bo }).bo), [false, true, false, false], '« Détail BO » : éteint tant qu\'on ne l\'a pas allumé');
       assertDeepEqual(F().clean({ years: S.CoreYears.list() }).years, [], 'toutes les années = tous les exercices');
     });
   });
@@ -289,7 +295,7 @@
         assertIncludes(norm(doing('LIGNE').textContent), 'Ligne OPE pas à jour');
         const under = () => norm(Array.from(root().querySelectorAll('thead th')).pop().querySelector('.fv-src').textContent);
         assertTrue(/^sur \d+ lignes$/.test(under()), under());
-        V().state.settings.years = [2026]; V().render();
+        V().state.settings.years = [2026]; V().state.settings.bo = true; V().render();
         assertEqual(root().querySelectorAll('.fv-dif, [data-fv-step="att"], [data-fv-step="late-ae"]').length, 0);
         const cells = Array.from(trOf('BETA').children).map(td => norm(td.textContent));
         assertDeepEqual(cells.slice(1, 6), ['—', '—', '1 000', '200', '100']);
@@ -413,6 +419,7 @@
 
     it('la ligne s\'ouvre sur place et se referme : ses exercices, ses financements, son projet, son OPE ; l\'engagé d\'UB Invest et celui de l\'Import BO ne sont jamais mêlés', async function () {
       await on({}, async () => {
+        V().state.settings.bo = true; V().render(); // « Détail BO » allumé : les deux sources sont là, chacune à son nom
         const text = norm(detail('LIGNE').textContent);
         ['Par exercice', 'Financements d\'UB Invest', 'Son projet, fiche Grist', 'L\'OPE', '2025', '2026', '99 999', 'OPE, UB Invest'].forEach(part => assertIncludes(text, part));
         assertIncludes(text, 'Ligne OPE dans Grist : attribué 60 000 €. Dernier envoi d\'UB Invest : 99 999 €.');
@@ -531,15 +538,45 @@
       });
     });
 
-    it('« Dans l\'import » ouvre CE dossier dans Import UB Invest, avec le retour vers Finance V2', async function () {
+    it('« Dans l\'import » mène à l\'onglet Import de la page, sur CETTE ligne ; « Dashboard » ramène au tableau', async function () {
       await on({}, async () => {
         click(doing('ATTEND').querySelector('[data-fv-import]'));
-        const page = S.ImportHistoriquePage;
-        await waitFor(() => page.state.dossier && !byId('view-import-historique').classList.contains('hidden'), 'l\'import ouvert sur le dossier', 8000);
-        assertEqual(page.state.dossier.backLabel, 'Finance V2'); assertDeepEqual(page.state.table.rows.filter(row => page.state.dossier.keys.includes(row.key)).map(row => row.entry.name), ['ATTEND']);
-        page.state.dossier.back();
-        await waitFor(() => !byId('view-finance-v2').classList.contains('hidden'), 'le retour');
-        page.resetState();
+        await waitFor(() => root().querySelector('.fv-li.is-focus'), 'sa ligne, marquée', 8000);
+        assertEqual(root().querySelector('[data-fv-tab="import"]').getAttribute('aria-selected'), 'true'); assertEqual(norm(root().querySelector('.fv-li.is-focus .fv-who b').textContent), 'ATTEND');
+        assertTrue(!byId('view-finance-v2').classList.contains('hidden'), 'sans quitter la page');
+        click(root().querySelector('[data-fv-tab="dash"]')); assertTrue(!!root().querySelector('.fv-table'));
+      });
+    });
+
+    // Antoine, 23/12/2026 : « dans l'un des 3 filtres déjà présents en haut, avoir une option pour activer ou pas le détail BO, et par défaut on ne l'a pas, ni les deux colonnes, ni le détail sur les projets ».
+    it('« Détail BO » : éteint au départ, ni colonne ni détail de l\'Import BO ; allumé, les deux y sont ; il se retient, et rien d\'autre ne change', async function () {
+      await on({}, async () => {
+        const seen = () => ({ cols: Array.from(root().querySelectorAll('.fv-chain .fv-st')).slice(1, -2).map(el => norm(el.textContent)), detail: Array.from(detail('BETA').querySelectorAll('.fv-mini thead th')).map(el => norm(el.textContent)), bo: /\bBO\b/.test(norm(root().querySelector('#fv-body').textContent)) });
+        const pick = attr => { if (byId('fv-pop').hidden) click(root().querySelector('[data-fv-pop="years"]')); click(byId('fv-pop').querySelector(attr)); };
+        const chain = ['Projet', 'Attribué', 'Installé', 'Engagé', 'Payé'], all = JSON.stringify(heads());
+        assertDeepEqual(seen(), { cols: chain, detail: ['Exercice', 'Attribué'], bo: false }, 'tous les exercices : l\'engagé et le payé d\'UB Invest restent');
+        pick('[data-fv-year="2026"]');
+        assertDeepEqual(seen(), { cols: chain.slice(0, 3), detail: ['Exercice', 'Attribué'], bo: false }, 'un exercice : ni les deux colonnes, ni le détail');
+        assertEqual(new Set(Array.from(root().querySelectorAll('.fv-table tr:not(.fv-d)')).filter(tr => tr.closest('.fv-table') === root().querySelector('.fv-table') && !tr.closest('.fv-mini')).map(tr => tr.children.length)).size, 1, 'chaque rangée a le même nombre de cellules');
+        const totals = T => JSON.stringify([T.att, T.inst, T.g]), off = totals(model().totals.shown);
+        pick('[data-fv-bo]');
+        assertDeepEqual(seen(), { cols: chain, detail: ['Exercice', 'Attribué', 'Engagé, BO', 'Payé, BO'], bo: true }); assertEqual(totals(model().totals.shown), off, 'les autres montants ne bougent pas');
+        assertIncludes(norm(root().querySelector('[data-fv-pop="years"]').textContent), 'BO', 'allumé, il se voit sans ouvrir le menu');
+        await V().savePreferences(); assertEqual(JSON.parse((await window.grist.docApi.fetchTable('Preferences_Widget')).Finance_V2[0]).bo, true, 'retenu');
+        pick('[data-fv-year="all"]'); assertEqual(JSON.stringify(heads()), all, 'tous les exercices : les mêmes totaux, Détail BO allumé ou non');
+        pick('[data-fv-bo]'); assertEqual(JSON.stringify(heads()), all);
+      });
+    });
+
+    it('les menus de réglages sont des listes à cocher : un choix par ligne, son nom entier, jamais une pastille', async function () {
+      await on({}, async () => {
+        ['fin', 'years', 'filters'].forEach(kind => {
+          click(root().querySelector(`[data-fv-pop="${kind}"]`));
+          const pop = byId('fv-pop'), all = Array.from(pop.querySelectorAll('button'));
+          assertTrue(all.length > 1, kind); assertEqual(pop.querySelectorAll('.fv-chip').length, 0, `${kind} : pas de pastille`);
+          all.forEach(el => { assertTrue(el.classList.contains('fv-ck') && ['true', 'false'].includes(el.getAttribute('aria-pressed')), `${kind} : ${norm(el.textContent)}`); });
+          click(root().querySelector(`[data-fv-pop="${kind}"]`));
+        });
       });
     });
   });

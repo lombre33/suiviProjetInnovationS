@@ -12,6 +12,7 @@
  *
  * Exercices (règle du fil expert, 23/12/2026) : tous = le cumul de l'OPE chez UB Invest. Des exercices choisis = l'attribué de ces années et, pour l'engagé et le payé, l'Import BO (`Depenses_OPE`),
  * seule source par exercice : jamais les deux dans un même total, et l'en-tête dit laquelle. Installé, taux et anomalies portent toujours sur tous les exercices.
+ * « Détail BO » (menu des exercices, éteint par défaut, Antoine 23/12/2026) : éteint, ni ces deux colonnes sur une vue par exercice, ni l'engagé et le payé par exercice dans la ligne ouverte.
  *
  * Les retards (R8, en gris : à surveiller, jamais une anomalie) se lisent sur l'exercice EN COURS dans l'Import BO ; muets s'il ne couvre pas cet exercice.
  */
@@ -26,7 +27,7 @@
   const eur = value => L.eur(value);
   const uniq = list => Array.from(new Set(list.filter(Boolean)));
 
-  const defaults = () => ({ fin: 'inn', neg: false, years: [], q: '', prog: [], statut: [], type: [], group: 'prog' });
+  const defaults = () => ({ fin: 'inn', neg: false, years: [], q: '', prog: [], statut: [], type: [], group: 'prog', bo: false, planYear: 0 });
   // Une valeur relue de Grist (texte JSON) ou d'ailleurs → des réglages complets ; tout ce qui n'est pas compris reprend sa valeur de départ.
   function clean(raw) {
     let source = raw;
@@ -36,8 +37,10 @@
     if (['inn', 'idex', 'both'].includes(source.fin)) out.fin = source.fin;
     out.neg = source.neg === true;
     if (source.group === 'axe') out.group = 'axe';
+    out.bo = source.bo === true;   // « Détail BO » (Antoine, 23/12/2026 : « par défaut on ne l'a pas »)
     out.q = typeof source.q === 'string' ? source.q : '';
     const known = global.CoreYears.list();
+    if (Number(source.planYear) > 2000) out.planYear = Number(source.planYear);   // l'exercice du plan d'engagement (onglet Notes)
     if (Array.isArray(source.years)) out.years = uniq(source.years.map(Number)).filter(year => known.includes(year)).sort((a, b) => a - b);
     if (out.years.length === known.length) out.years = [];   // toutes les années = tous les exercices, le reste non réparti compris
     ['prog', 'statut', 'type'].forEach(key => { if (Array.isArray(source[key])) out[key] = uniq(source[key].map(text)); });
@@ -267,5 +270,8 @@
     return `Bonjour,\n\n${row.name}${code && !one.why.includes(code) ? ` (${code})` : ''} : ${why}\n\n${one.ask}\n\nMerci`;
   }
 
-  global.FinanceV2Logic = { TYPES, NO_TYPE, NO_STATUS, NO_AXE, defaults, clean, read, build, inStep, yearsOf, fundsOf, messageOf, boByYear, boDate, frDate, isClosed };
+  // Les maillons à l'écran : sur une vue par exercice, l'engagé et le payé viennent de l'Import BO ; « Détail BO » éteint, ils n'y sont pas.
+  const stepsOf = settings => (settings.years.length && !settings.bo ? ['g', 'att', 'inst'] : ['g', 'att', 'inst', 'ae', 'cp']);
+
+  global.FinanceV2Logic = { stepsOf, TYPES, NO_TYPE, NO_STATUS, NO_AXE, defaults, clean, read, build, inStep, yearsOf, fundsOf, messageOf, boByYear, boDate, frDate, isClosed };
 })(window);

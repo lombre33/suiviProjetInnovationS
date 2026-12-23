@@ -27,7 +27,11 @@
     { view: 'view-annuaire', attr: 'data-annu-view' },
     { view: 'view-import-historique', attr: 'data-ih-tab' },
     { view: 'view-controle-gestion', attr: 'data-cg-view' },
-    { view: 'view-plan-engagement', attr: 'data-fnp-year' }
+    { view: 'view-plan-engagement', attr: 'data-fnp-year' },
+    { view: 'view-finance-v2', attr: 'data-fv-tab' },          // Finance V2 : Dashboard / Import UB Invest / Notes
+    { view: 'view-finance-v2', attr: 'data-fv-source-tab' },   // son import : UB Invest / BO
+    { view: 'view-finance-v2', attr: 'data-fv-list-tab' },     // À régler / Prêts à écrire / À signaler / Rien à faire
+    { view: 'view-finance-v2', attr: 'data-fnp-year' }         // ses notes : l'exercice du plan d'engagement
   ];
   // Lignes qui se déplient pour montrer un dossier (aria-expanded).
   const OPEN_ROWS = [

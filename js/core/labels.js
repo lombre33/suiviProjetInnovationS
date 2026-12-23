@@ -29,6 +29,7 @@
   // Même geste, appliqué à plusieurs projets (confirmation d'un choix en masse).
   const keepGristFor = n => `Garder ${GRIST} pour ${n} ${n > 1 ? 'projets' : 'projet'}`;
   const takeUbFor = n => `Prendre ${UB} pour ${n} ${n > 1 ? 'projets' : 'projet'}`;
+  const takeUbAll = n => `Prendre ${UB} pour les ${n}`; // Finance V2 : toutes les lignes d'un groupe
   // Le côté d'un libellé de bouton : 'grist', 'ub' ou '' (le bouton ne choisit pas un côté, ou le dit mal).
   const sideOf = label => { const t = text(label); return /^Garder Grist\b/.test(t) ? 'grist' : /^Prendre UB Invest\b/.test(t) ? 'ub' : ''; };
 
@@ -70,5 +71,5 @@
     return AMBIGUOUS.filter(rule => (rule.where === 'any' || kind === 'button') && rule.re.test(t)).map(rule => rule.why);
   }
 
-  global.CoreLabels = { GRIST, UB, clip, text, keepGrist, takeUb, keepGristFor, takeUbFor, sideOf, differs, inUbOnly, inGristOnly, quoted, verbs, AMBIGUOUS, lint };
+  global.CoreLabels = { GRIST, UB, clip, text, keepGrist, takeUb, keepGristFor, takeUbFor, takeUbAll, sideOf, differs, inUbOnly, inGristOnly, quoted, verbs, AMBIGUOUS, lint };
 })(window);

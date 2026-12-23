@@ -946,6 +946,17 @@
     return out;
   };
   const withAmounts = () => LIGNES().map(line => Object.assign({ Montant_attribue: 1000, Attribue_2025: 100000, totalCPConsomme: 1000, Consomme_AE: 2000 }, line));
+  const schemaType = (table, col) => {
+    if (table === 'Lignes_OPE') return col === 'Bailleur' ? 'RefList:Grands_Programmes' : (col === 'installe_chez' ? 'Ref:Structures' : 'Any');
+    if (table === 'Projets') return col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Any'));
+    return 'Any';
+  };
+  function setSchema(tables) {
+    const names = Object.keys(tables), cols = { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] };
+    names.forEach((name, index) => Object.keys(columnar(tables[name])).filter(col => col !== 'id').forEach(col => { cols.id.push(cols.id.length + 1); cols.parentId.push(index + 1); cols.colId.push(col); cols.type.push(schemaType(name, col)); cols.widgetOptions.push(''); cols.description.push(''); }));
+    window.__mockSetTable('_grist_Tables', { id: names.map((name, index) => index + 1), tableId: names });
+    window.__mockSetTable('_grist_Tables_column', cols);
+  }
   // `options.embed` : le détail d'un dossier à régler s'ouvre avec sa ligne d'import (le vrai tableau, lu en tâche de fond) ; les autres tests ne chargent pas la page d'import à chaque dépliage.
   async function loadPage(extra, options) {
     const tables = Object.assign({
@@ -956,17 +967,7 @@
     window.__mockSetTable('_grist_Tables', { id: [1], tableId: ['Projets'] });
     window.__mockSetTable('_grist_Tables_column', { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] });
     // `options.schema` : le schéma de Grist est connu (les colonnes des tables du jeu d'essai), comme dans le vrai Grist ; sans lui, aucune colonne n'est « connue » et l'import n'écrit aucun champ.
-    const schemaType = (table, col) => {
-      if (table === 'Lignes_OPE') return col === 'Bailleur' ? 'RefList:Grands_Programmes' : (col === 'installe_chez' ? 'Ref:Structures' : 'Any');
-      if (table === 'Projets') return col === 'Programme' ? 'Ref:Programmes' : (/^Ligne_OPE(_\d+)?$/.test(col) ? 'RefList:Lignes_OPE' : (col === 'Projet_Parent_le_cas_echeant_' ? 'Ref:Projets' : 'Any'));
-      return 'Any';
-    };
-    if (options && options.schema) {
-      const names = Object.keys(tables), cols = { id: [], parentId: [], colId: [], type: [], widgetOptions: [], description: [] };
-      names.forEach((name, index) => Object.keys(columnar(tables[name])).filter(col => col !== 'id').forEach(col => { cols.id.push(cols.id.length + 1); cols.parentId.push(index + 1); cols.colId.push(col); cols.type.push(schemaType(name, col)); cols.widgetOptions.push(''); cols.description.push(''); }));
-      window.__mockSetTable('_grist_Tables', { id: names.map((name, index) => index + 1), tableId: names });
-      window.__mockSetTable('_grist_Tables_column', cols);
-    }
+    if (options && options.schema) setSchema(tables);
     await window.CoreGrist.loadColumnDescriptions();
     const loaded = await window.CoreGrist.loadAllTables();
     Object.entries(loaded).forEach(([name, data]) => window.CoreState.setTable(name, data));
@@ -3248,5 +3249,5 @@
     });
   });
   // Les aides de cette suite, prêtées aux suites de bout en bout du contrôle (tests/suite-controle-ecrire-bout-en-bout.js) : mêmes données fictives, même page.
-  window.__cgKit = { stressTables, loadPage, unloadPage, toStructure, toStructureOpen, click, norm, byId, columnar, proj, lg, exp, PROJETS, LIGNES, ROWS, withAmounts, pgOf, srows };
+  window.__cgKit = { setSchema, stressTables, loadPage, unloadPage, toStructure, toStructureOpen, click, norm, byId, columnar, proj, lg, exp, PROJETS, LIGNES, ROWS, withAmounts, pgOf, srows };
 })();
