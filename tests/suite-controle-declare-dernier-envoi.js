@@ -924,9 +924,12 @@
       };
       // Une OPE présente par programme (FARE, SAT) ou absente (ORPH : ses deux OPE) : seul ORPH dit « — », le Total garde un montant.
       await judge('mêlé', base(), false, ['ORPH']);
-      // Aucune OPE de Grist dans le dernier envoi (qui porte une autre OPE, sans ligne dans Grist) : tout dit « — », Total compris.
-      const none = base(); none.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 1000 })];
+      // Aucune OPE de Grist dans le dernier envoi (qui n'attribue rien à personne d'autre) : tout dit « — », Total compris.
+      const none = base(); none.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 0 })];
       await judge('tout absent', none, true, ['FARE', 'ORPH', 'SAT']);
+      // Une OPE du dernier envoi pas encore dans Grist est déclarée (23/12) : le Total est un montant, les programmes dont tout est absent disent toujours « — ».
+      const off = base(); off.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 1000 })];
+      await judge('une OPE pas encore dans Grist', off, false, ['FARE', 'ORPH', 'SAT']);
       // Un financement sans N° OPE : il est déclaré, donc le Total est un montant ; les programmes sans OPE présente disent toujours « — ».
       const bare = base(); bare.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 1000 }), k.exp(10, 'ETA', '', 'InnovationS', { Montant_attribue: 7000 })];
       await judge('un financement sans N° OPE', bare, false, ['FARE', 'ORPH', 'SAT']);
