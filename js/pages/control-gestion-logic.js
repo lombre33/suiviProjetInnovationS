@@ -37,6 +37,9 @@
     { key: 'budget', family: 'budget', label: 'Budget du projet ≠ UB Invest', glyph: '≠', tone: 'warn', help: 'Le budget saisi dans la fiche du projet n\'est pas le montant déclaré à UB Invest pour l\'OPE (somme des lignes d\'UB Invest).' },
     // Ajoutée le 17/12/2026 (audit C1) : le déclaré lu dans le dernier envoi n'est pas celui que la ligne OPE de Grist porte (l'import n'a pas encore été écrit). Un seul geste : « Prendre UB Invest : X € ».
     { key: 'ligne', family: 'budget', label: 'Ligne OPE pas à jour', glyph: '≠', tone: 'warn', help: 'Le montant de la ligne OPE de Grist n\'est plus celui que le dernier envoi d\'UB Invest donne pour cette OPE : « Prendre UB Invest » met la ligne à jour.' },
+    // Ajoutée le 23/12/2026 (Antoine : « une OPE de Grist qui n'est plus dans le dernier envoi d'UB Invest, ça ne devrait pas arriver sauf erreur de saisie ») : plus grise, ORANGE « à vérifier ». Aucun montant ni écart chiffré
+    // (UB Invest ne la porte pas : rien à prendre) ; le bouton « Signaler » copie un message pour le gestionnaire (numéro mal saisi) ou la DR (OPE pas rattachée).
+    { key: 'absente', family: 'budget', label: 'OPE absente du dernier envoi', glyph: '✕', tone: 'bad', help: 'Une OPE de Grist n\'est plus dans le dernier envoi d\'UB Invest : cela ne devrait pas arriver, sauf numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR). Elle n\'est comptée dans aucun total UB Invest.' },
     { key: 'install', family: 'budget', label: 'Attribué non installé', glyph: '≠', tone: 'warn', help: 'Le montant installé sur l\'OPE (le « Montant total » d\'UB Invest, lu tel quel) n\'est pas celui qui a été déclaré.' },
     { key: 'sans-ope', family: 'budget', label: 'Projet sans OPE', glyph: '✕', tone: 'bad', help: 'Un projet a un budget saisi mais aucune ligne OPE n\'y est reliée : le montant n\'est comparable à rien.' },
     { key: 'sans-projet', family: 'budget', label: 'OPE sans projet', glyph: '✕', tone: 'bad', help: 'Une ligne OPE (UB Invest) n\'est reliée à aucun projet de Grist.' },
@@ -68,7 +71,8 @@
     const found = [];
     const hasProject = unit.attP !== null, hasLine = unit.attO !== null;
     if (unit.stale) found.push('ligne');
-    // Une OPE de Grist absente du dernier envoi (`absent`, R2) ne s'alerte pas : son déclaré lit 0, mais « budget ≠ UB Invest » redirait en chiffres ce que la ligne grise « pas dans le dernier envoi » dit déjà (recette du fil expert, 17/12).
+    if (unit.absent) found.push('absente'); // 23/12/2026 : à vérifier (orange), jamais une disparition silencieuse ; son déclaré reste 0 et hors de tout total UB Invest (R2)
+    // Une OPE de Grist absente du dernier envoi (`absent`, R2) : son déclaré lit 0 et n'entre dans aucun total UB Invest ; « budget ≠ UB Invest » redirait en chiffres ce que son anomalie `absente` dit déjà (recette du fil expert, 17/12 ; orange depuis le 23/12).
     if (hasProject && hasLine && !unit.absent && !near(unit.attO, unit.attP)) found.push('budget');
     if (hasLine && unit.inst !== null && !near(unit.inst, unit.attO)) found.push('install');
     if (hasProject && !hasLine) found.push('sans-ope');
@@ -186,6 +190,9 @@
   // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), noOpe (DashboardLogic.noOpeLines : les financements sans N° OPE, R3), bailleur: { innovations, idex } }
   function compute(input) {
     const { dataset, lignes = [], grands = [], depenses = [], financeurs = null, installes = null, consommes = null, noOpe = [], bailleur = {} } = input || {};
+    // R4 (Antoine 10/12 ; rappel du fil expert 23/12 : « un négatif n'est ni compté ni affiché d'AUCUN côté tant que le bouton est éteint ») : la valeur d'envoi qui se COMPARE à la copie de Grist se lit comme elle, un négatif vaut 0
+    // tant que les négatifs ne sont pas affichés (`NegativeAmounts.read`, la même règle que celle qui a mis la copie de Grist à 0). `negatives` : 'ecartes' | 'inclus' ; à défaut, le réglage courant.
+    const seenNeg = value => (global.NegativeAmounts ? global.NegativeAmounts.read(value, (input && input.negatives) || undefined) : value);
     const blank = { available: false, units: [], counts: {}, totals: null, bar: null, outOfScope: { count: 0, amount: 0 }, hasDetail: false, scope: { innovations: true, idex: false } };
     if (!dataset || !dataset.hasOpeAmounts || !L) return blank;
     const finScope = L.financeurScope(bailleur), { includeIdx, includeInn } = finScope; // la même lecture du filtre Financeur que la liste du Dashboard
@@ -295,8 +302,9 @@
         exportKeys.forEach(key => {
           const info = infoByKey.get(key), item = consommes instanceof Map ? consommes.get(key) : null;
           if (!info || !financeurs.has(key)) return;
-          if (!near(info.attAE, rawAtt(key))) stale.add('att');
-          if (item) [['ae', 'AE', info.AE], ['cp', 'CP', info.CP], ['dispoAE', 'dispoAE', info.dispoAE], ['dispoCP', 'dispoCP', info.dispoCP]].forEach(([id, field, was]) => { if (item[field] !== null && item[field] !== undefined && !near(item[field], was)) stale.add(id); });
+          if (!near(info.attAE, seenNeg(rawAtt(key)))) stale.add('att');
+          // Le disponible négatif n'est pas un « montant négatif » (un dépassement, il se lit tel quel) : seuls l'attribué, l'engagé et le payé se lisent selon le réglage.
+          if (item) [['ae', 'AE', info.AE, true], ['cp', 'CP', info.CP, true], ['dispoAE', 'dispoAE', info.dispoAE, false], ['dispoCP', 'dispoCP', info.dispoCP, false]].forEach(([id, field, was, amount]) => { if (item[field] !== null && item[field] !== undefined && !near(amount ? seenNeg(item[field]) : item[field], was)) stale.add(id); });
         });
       }
       unit.staleFields = ['att', 'ae', 'cp', 'dispoAE', 'dispoCP'].filter(id => stale.has(id));

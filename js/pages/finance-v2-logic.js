@@ -61,7 +61,7 @@
     const lignes = kept('lignes', raw.lignes), depenses = kept('depenses', raw.depenses), lines = kept('export', raw.exportRaw), noOpe = kept('export', raw.noOpeRaw);
     const financeurs = L.financeurSplit(lines), decisions = L.decisionSplit(lines), opeDates = L.opeDatesSplit(lines);
     const dataset = L.buildDataset({ projets: raw.projets || [], programmes: raw.programmes || [], lignes, depenses, grandsProgrammes: raw.grands || [], refNames: raw.refNames || {}, financeurs, decisions, opeDates });
-    const model = C.compute({ dataset, lignes, grands: raw.grands || [], depenses, financeurs, installes: L.installeSplit(raw.exportRaw || []), consommes: L.consommeSplit(raw.exportRaw || []), noOpe, bailleur: { innovations: settings.fin !== 'idex', idex: settings.fin !== 'inn' } });
+    const model = C.compute({ dataset, lignes, grands: raw.grands || [], depenses, financeurs, installes: L.installeSplit(raw.exportRaw || []), consommes: L.consommeSplit(raw.exportRaw || []), noOpe, negatives: at, bailleur: { innovations: settings.fin !== 'idex', idex: settings.fin !== 'inn' } }); // `negatives` : le réglage de CET écran (R4 : la valeur d'envoi comparée à la copie de Grist se lit comme elle)
     return { model, dataset, lignes, depenses, lines, decisions, opeDates, bo: boByYear(depenses), boDate: boDate(raw.depenses), projects: new Map(dataset.projects.map(project => [project.id, project])), ligneById: new Map(lignes.map(row => [Number(row.id), row])) };
   }
   // L'Import BO par OPE et par exercice : des sommes de lignes, rien d'autre. Map(N° OPE → { année: { ae, cp } }).

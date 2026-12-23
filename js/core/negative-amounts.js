@@ -105,6 +105,13 @@
     return result;
   }
 
+  // Une VALEUR seule lue selon le réglage (un total d'OPE, un consommé), la même règle que `apply` : un montant négatif vaut 0 tant que le mode n'est pas « inclus ». Sert à comparer une valeur d'envoi lue brute
+  // (la somme de toutes les lignes d'une OPE, ce que l'import écrit) à une copie de Grist déjà lue par `apply` : les deux côtés se lisent pareil, sinon une OPE toute négative « diffère » d'un 0 qu'on ne voit pas.
+  function read(value, at) {
+    const wanted = at === undefined ? current : at;
+    return typeof value === 'number' && value < 0 && isMode(wanted) && wanted !== 'inclus' ? 0 : value;
+  }
+
   // Ce que dit la puce : nombre et somme (négative) de tout ce qui a été repéré, et le détail par source. `tables` : { depenses, lignes, export } (une table absente compte pour rien).
   function report(tables) {
     const list = [];
@@ -118,5 +125,5 @@
   }
   const round2 = value => Math.round(value * 100) / 100;
 
-  global.NegativeAmounts = { MODES, DEFAULT_MODE, MODE_LABELS, MODE_SENTENCES, SOURCES, SOURCE_IDS, mode, setMode, onChange, fromPref, toPref, isMode, scan, apply, report };
+  global.NegativeAmounts = { MODES, DEFAULT_MODE, MODE_LABELS, MODE_SENTENCES, SOURCES, SOURCE_IDS, mode, setMode, onChange, fromPref, toPref, isMode, scan, apply, read, report };
 })(typeof window !== 'undefined' ? window : globalThis);

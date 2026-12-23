@@ -103,6 +103,7 @@
 .cg-none { color:var(--text-faint); }
 .cg-instwhy { margin:0 0 10px; font-size:12px; line-height:1.45; color:var(--text-muted); } .cg-instwhy:empty, #cg-instwhy:empty { display:none; } .cg-instwhy b { color:var(--text); } .cg-instwhy { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; } .cg-instwhy-t { min-width:0; } .cg-instwhy .cg-act { flex:none; } /* le geste a son bouton, à droite (une action par ligne) */ /* pourquoi l'installé n'est pas reçu, par cause et geste (Antoine, 14/12/2026) */
 .cg-unr { display:block; font-size:11px; font-weight:600; line-height:1.2; color:var(--text-muted); white-space:nowrap; } /* « N non lues » sous l'installé d'un total : les OPE dont l'installé n'est pas lu, dites à part, jamais un écart (recette R5, 14/12/2026) */
+.cg-unr.is-warn { color:var(--warning-ink); } /* 23/12/2026 : une OPE de Grist absente du dernier envoi est « à vérifier » (orange), plus une note grise */
 .cg-ecart { font-weight:800; }
 .cg-ecart.is-diff { color:var(--warning-ink); } .cg-ecart.is-ok { color:var(--text-muted); font-weight:700; }
 .cg-cases { display:flex; flex-wrap:wrap; gap:4px; }

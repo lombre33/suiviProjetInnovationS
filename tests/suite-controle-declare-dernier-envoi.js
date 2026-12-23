@@ -230,6 +230,75 @@
       } finally { NA.setMode(before); }
     });
 
+    // ---- R4 : un négatif n'est ni compté ni affiché d'AUCUN côté tant que le bouton est éteint (fil expert, 23/12 : « une OPE toute négative sortait « Ligne OPE pas à jour » ») ------------------------------
+    it('R4 général : négatifs MASQUÉS, une OPE dont l\'attribué, l\'engagé ou le payé est négatif n\'a ni « Ligne OPE pas à jour », ni compteur, ni bouton « Prendre UB Invest » qui écrit : les deux côtés se lisent pareil ; négatifs AFFICHÉS : elle se compare comme toute autre', function () {
+      const NA = window.NegativeAmounts, before = NA.mode();
+      // Les trois familles qu'un négatif masqué concerne ; `grist` = la copie de la ligne OPE, `env` = ce que le dernier envoi dit (somme de toutes ses lignes pour cette OPE).
+      const families = [
+        { id: 'att', build: (env, grist) => ({ rows: [sent('OPE-N', env, { id: 1, Projet: 'ALPHA' })], ligne: ligne(1, 'OPE-N', grist) }) },
+        { id: 'ae', build: (env, grist) => ({ rows: [sent('OPE-N', 10000, { id: 1, Projet: 'ALPHA', Consomme_AE: env })], ligne: ligne(1, 'OPE-N', 10000, { Consomme_AE: grist }) }) },
+        { id: 'cp', build: (env, grist) => ({ rows: [sent('OPE-N', 10000, { id: 1, Projet: 'ALPHA', Consomme_CP: env })], ligne: ligne(1, 'OPE-N', 10000, { totalCPConsomme: grist }) }) }
+      ];
+      // [envoi, copie de Grist, « pas à jour » négatifs masqués, « pas à jour » négatifs affichés]
+      const situations = [
+        ['tout négatif, copie de Grist négative aussi (le cas signalé)', -10000, -10000, false, false],
+        ['tout négatif, copie de Grist à 0', -10000, 0, false, true],
+        ['tout négatif, copie de Grist d\'un autre négatif', -10000, -8000, false, true],
+        ['positif, même copie', 6000, 6000, false, false],
+        ['positif, copie différente (une vraie différence reste dite)', 6000, 5000, true, true]
+      ];
+      let checked = 0;
+      try {
+        ['ecartes', 'inclus'].forEach(mode => {
+          NA.setMode(mode);
+          families.forEach(family => situations.forEach(([name, env, grist, whenMasked, whenShown]) => {
+            const built = family.build(env, grist);
+            // Comme la page : le split du Contrôle et la copie de Grist se lisent SELON LE RÉGLAGE ; le consommé et le montant « à écrire » lisent l'envoi tel qu'il est.
+            const lignes = NA.apply('lignes', [built.ligne]), projets = [projet(1, 'ALPHA', 75000)];
+            const financeurs = L().financeurSplit(L().exportLines(built.rows, []));
+            const dataset = L().buildDataset({ projets, programmes: PROGRAMMES, lignes, depenses: [], grandsProgrammes: GRANDS, financeurs });
+            const result = G().compute({ dataset, lignes, grands: GRANDS, depenses: [], financeurs, consommes: L().consommeSplit(L().exportLinesRaw(built.rows, [])), bailleur: {} });
+            const unit = unitOf(result, 'OPE-N'), label = `${mode} · ${family.id} · ${name}`, want = mode === 'ecartes' ? whenMasked : whenShown;
+            assertEqual(unit.staleFields.includes(family.id), want, `${label} : « pas à jour » sur ${family.id}`);
+            assertEqual(unit.cases.includes('ligne'), want, `${label} : l'anomalie « Ligne OPE pas à jour »`);
+            assertEqual(result.counts.ligne, want ? 1 : 0, `${label} : le compteur de l'anomalie`);
+            assertEqual(result.units.filter(item => item.cases.includes('ligne')).length, want ? 1 : 0, `${label} : aucune ligne signalée de plus`);
+            if (family.id === 'att') assertEqual(unit.attW, env, `${label} : ce que le bouton écrit ne dépend pas du réglage`);
+            checked += 1;
+          }));
+        });
+      } finally { NA.setMode(before); }
+      assertEqual(checked, 30, 'les 2 réglages × 3 familles × 5 situations ont été vérifiés');
+    });
+
+    it('R4 : le disponible négatif n\'est PAS un montant négatif (un dépassement, il se lit tel quel) : masqué comme affiché, un disponible qui diffère de la copie de Grist reste « pas à jour »', function () {
+      const NA = window.NegativeAmounts, before = NA.mode();
+      try {
+        ['ecartes', 'inclus'].forEach(mode => {
+          NA.setMode(mode);
+          const projets = [projet(1, 'ALPHA', 10000)], lignes = [ligne(1, 'OPE-N', 10000, { Disponible_AE: 0 })];
+          const rows = [sent('OPE-N', 10000, { Disponible_AE: -300 })];
+          const unit = unitOf(compute(projets, lignes, rows, { consommes: L().consommeSplit(rows) }), 'OPE-N');
+          assertTrue(unit.staleFields.includes('dispoAE'), `${mode} : −300 d'un côté, 0 de l'autre : une vraie différence`);
+        });
+      } finally { NA.setMode(before); }
+    });
+
+    it('R4 balayage : tout écran qui appelle ControlGestionLogic.compute dit le réglage des négatifs qu\'il a lu (`negatives:`) : sans lui, `compute` lirait le réglage global et deux écrans qui lisent les négatifs différemment ne diraient plus la même chose (Contrôle, Finance V2)', async function () {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      const names = (html.match(/src="js\/[^"]+"/g) || []).map(src => src.slice(5, -1));
+      assertTrue(names.length > 40, 'les scripts de index.html sont trouvés : ' + names.length);
+      const callers = [];
+      await Promise.all(names.map(async name => {
+        const code = await (await fetch('../' + name, { cache: 'no-store' })).text();
+        const re = /\b(?:C|ControlGestionLogic|G)\.compute\(\{([^\n]*)/g;
+        let match;
+        while ((match = re.exec(code))) { if (/dataset/.test(match[1])) callers.push({ name, explicit: /negatives\s*:/.test(match[1]) }); }
+      }));
+      assertTrue(callers.length >= 2, 'le Contrôle et Finance V2 sont trouvés : ' + JSON.stringify(callers));
+      callers.forEach(item => assertTrue(item.explicit, item.name + ' appelle compute sans `negatives:` : ' + JSON.stringify(callers)));
+    });
+
     it('deux lignes OPE sur le même rang de la fiche : « pas à jour » se juge ligne par ligne (deux écarts opposés ne se compensent pas)', function () {
       const projets = [Object.assign(projet(1, 'ALPHA', 3000), { Ligne_OPE: ['L', 1, 2] })];
       const lignes = [ligne(1, 'OPE-L1', 1000), ligne(2, 'OPE-L2', 2000)];
@@ -286,6 +355,28 @@
       assertDeepEqual(window.CoreLabels.lint(button.textContent, 'button'), [], 'le libellé respecte le dictionnaire (deux côtés, d\'où vient la valeur)');
       assertFalse(/Ouvrir/.test(K().norm(detailOf(item).querySelector('.cg-gap:nth-of-type(2), .cg-gap') ? Array.from(detailOf(item).querySelectorAll('.cg-gap')).filter(gap => /Ligne OPE pas à jour/.test(gap.textContent)).map(gap => gap.textContent).join(' ') : '')), 'ce correctif écrit : aucun « Ouvrir »');
       K().unloadPage();
+    });
+
+    it('R4 : négatifs MASQUÉS, une OPE toute négative n\'a ni « Ligne OPE pas à jour », ni compteur, ni bouton « Prendre UB Invest » (même quand la copie de Grist est à 0) ; négatifs AFFICHÉS, elle se compare comme toute autre et le bouton revient ; masqués de nouveau, il repart', async function () {
+      const NA = window.NegativeAmounts, mode = NA.mode(), P = window.DashboardPage, CG = window.ControlGestionPage;
+      try {
+        await open({ sent: -10000, ligne: 0 });
+        NA.setMode('ecartes'); P.setNegatifs('ecartes'); CG.onNegativesChanged();
+        const hidden = unit();
+        assertFalse(hidden.stale, 'masqué : −10 000 chez UB Invest et 0 sur la ligne OPE se lisent tous deux 0 : aucun écart');
+        assertFalse(hidden.cases.includes('ligne'));
+        assertEqual(CG.state.model.counts.ligne, 0, 'aucun compteur');
+        assertFalse(!!takeButton(), 'aucun bouton qui écrit');
+        assertFalse(/Prendre UB Invest/.test(K().norm(detailOf(hidden).textContent)), 'aucune ligne « Prendre UB Invest » dans le détail');
+        P.setNegatifs('inclus'); CG.onNegativesChanged();
+        await waitFor(() => unit() && unit().stale, 'affichés : la ligne se compare comme toute autre', 6000);
+        assertTrue(unit().cases.includes('ligne')); assertEqual(CG.state.model.counts.ligne, 1);
+        const button = takeButton();
+        assertTrue(!!button && /^Prendre UB Invest : /.test(K().norm(button.textContent)), 'le bouton revient : ' + (button ? button.textContent : 'absent'));
+        P.setNegatifs('ecartes'); CG.onNegativesChanged();
+        await waitFor(() => unit() && !unit().stale, 'masqués de nouveau : plus d\'écart', 6000);
+        assertFalse(!!takeButton(), 'et plus de bouton');
+      } finally { NA.setMode(mode); K().unloadPage(); }
     });
 
     it('UN clic écrit la ligne OPE (par son id), un message ✓ le dit, la ligne n\'est plus « pas à jour », le lot est au journal et son annulation remet 60 000', async function () {
@@ -422,7 +513,7 @@
   });
 
   // ---- Recette du fil expert (17/12) : OPE partagée sans ✓, OPE absente en gris, années sans colonne -----------------------------------------
-  describe('Contrôle de gestion — recette du fil expert : OPE partagée sans ✓, OPE absente du dernier envoi en gris, année sans colonne de fiche', function () {
+  describe('Contrôle de gestion — recette du fil expert : OPE partagée sans ✓, OPE absente du dernier envoi en orange, année sans colonne de fiche', function () {
     const root = () => K().byId('cg-root');
     const cellsOf = tr => Array.from(tr.children);
     const rowOf = id => Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-main')).find(tr => tr.getAttribute('data-cg-row') === id);
@@ -443,6 +534,16 @@
       return { Projets: projets, Programmes: PROGRAMMES, Lignes_OPE: lignes, Import_Financements: rows, Import_Journal: [] };
     };
 
+    // Ajoute un second programme (EPIQ) avec une OPE sans le moindre écart : le programme qui n'a « rien à vérifier ».
+    const PROGRAMMES_2 = t => {
+      const k = K();
+      t.Programmes = PROGRAMMES.concat([{ id: 2, Programme: 'EPIQ' }]);
+      t.Projets.push(k.proj(20, 'CLEAN', { Programme: 2, Ligne_OPE: ['L', 20], c2026_M10_Fonctionnement: 9000 }));
+      t.Lignes_OPE.push(k.lg(20, 'OPE-2024-0220', { Montant_attribue: 9000 }));
+      t.Import_Financements.push(k.exp(20, 'CLEAN', 'OPE-2024-0220', 'InnovationS', { Montant_attribue: 9000 }));
+      return t;
+    };
+
     it('une OPE PARTAGÉE n\'a jamais de ✓ (deux projets qui se compensent font le même total) : une pastille grise « par projet » et une ligne grise renvoient à la vue Structure ; une OPE d\'un seul projet garde son ✓', async function () {
       await open(tables());
       const shared = unitOf2('OPE-2024-0201'), single = unitOf2('OPE-2024-0202');
@@ -459,53 +560,133 @@
       K().unloadPage();
     });
 
-    it('une OPE de Grist ABSENTE du dernier envoi (R2) : le déclaré dit « pas dans l\'envoi » (jamais un 0 d\'UB Invest), UNE ligne grise sans orange ni « Budget ≠ UB Invest », et le total dit combien d\'OPE et combien de fiches', async function () {
+    it('une OPE de Grist ABSENTE du dernier envoi : ORANGE « à vérifier » (23/12, Antoine : « ça ne devrait jamais arriver, sauf erreur de saisie ») ; le côté UB Invest reste « pas dans l\'envoi » (R1/R2 : jamais un 0, ni un écart chiffré, ni « Prendre UB Invest ») ; UNE ligne dit de quel côté, avec « Signaler » ; le total dit combien d\'OPE et combien de fiches', async function () {
       await open(tables());
       const gone = unitOf2('OPE-2024-0203');
-      assertTrue(gone.absent); assertEqual(gone.attO, 0); assertFalse(gone.cases.includes('budget'), 'plus de « Budget ≠ UB Invest » : la ligne grise dit la cause');
-      assertEqual(gone.cases.length, 0, 'aucune anomalie : une disparition ne s\'alerte pas');
+      assertTrue(gone.absent); assertEqual(gone.attO, 0); assertFalse(gone.cases.includes('budget'), 'plus de « Budget ≠ UB Invest » : la ligne dit la cause');
+      assertDeepEqual(gone.cases, ['absente'], 'une anomalie à vérifier, plus une disparition silencieuse');
+      assertEqual(window.ControlGestionPage.state.model.counts.absente, 1, 'comptée dans « Anomalies »');
       const cells = cellsOf(rowOf(gone.id));
-      assertEqual(K().norm(cells[3].textContent), 'pas dans l\'envoi', 'le déclaré : pas de 0 € qu\'UB Invest n\'a pas envoyé');
-      assertEqual(K().norm(cells[2].textContent), 'absente');
-      assertFalse(!!cells[2].querySelector('.is-bad'), 'jamais orange ni rouge');
-      assertTrue(!!cells[2].querySelector('.is-mute'), 'gris');
+      assertEqual(K().norm(cells[3].textContent), 'pas dans l\'envoi', 'le déclaré : pas de 0 € qu\'UB Invest n\'a pas envoyé, aucun montant');
+      assertEqual(K().norm(cells[2].textContent), 'absente', 'la pastille : un mot, aucun écart chiffré');
+      assertTrue(!!cells[2].querySelector('.cg-df.is-bad'), 'orange');
+      assertFalse(!!cells[2].querySelector('.is-mute'), 'plus grise');
       const detailRow = detailOf(gone.id), detail = K().norm(detailRow.textContent);
-      assertIncludes(detail, 'OPE pas dans le dernier envoi'); assertIncludes(detail, 'vérifier son N° OPE');
       assertEqual(detailRow.querySelectorAll('.cg-gap').length, 1, 'UNE seule ligne');
-      assertFalse(!!detailRow.querySelector('.cg-cb.is-warn, .cg-cb.is-bad'), 'sans orange');
-      assertFalse(/Ouvrir/.test(K().norm(detailRow.querySelector('.cg-gf').textContent)), 'un bouton de plus, pas un « Ouvrir… »');
+      assertTrue(!!detailRow.querySelector('.cg-gap .cg-cb.is-bad'), 'le signe de la ligne est orange');
+      assertFalse(!!detailRow.querySelector('.cg-cb.is-info'), 'plus de « i » gris');
+      assertIncludes(detail, 'OPE absente du dernier envoi · Grist : OPE-2024-0203', 'le constat dit ce qui manque et de quel côté est l\'OPE : « Grist : OPE-xxxx, absente du dernier envoi »');
+      assertEqual((detail.match(/absente/g) || []).length, 1, 'chaque information n\'est dite qu\'une fois dans la ligne');
+      assertIncludes(detail, 'numéro mal saisi, ou OPE pas encore rattachée', 'les deux causes possibles');
+      assertFalse(/Prendre UB Invest/.test(detail), 'rien à prendre côté UB Invest');
+      const buttons = Array.from(detailRow.querySelectorAll('.cg-gf button')).map(button => K().norm(button.textContent));
+      assertDeepEqual(buttons, ['Signaler', 'Ligne OPE'], 'zéro impasse : « Signaler » (message à envoyer) et la ligne OPE (si le numéro est faux côté Grist)');
+      assertFalse(buttons.some(label => /Ouvrir/.test(label)), 'aucun « Ouvrir… »');
       assertTrue(!!detailRow.querySelector('.cg-gf button[data-cg-ope-open]'), 'un bouton qui mène à la ligne OPE à vérifier');
-      const total = cellsOf(K().byId('cg-tbl').querySelector('tr.cg-tot'))[3].querySelector('.cg-unr');
+      assertTrue(!!detailRow.querySelector('.cg-gt a, .cg-gt button, .cg-gt [data-cg-ope-open]'), 'le N° OPE du constat est cliquable');
+      const totalRow = K().byId('cg-tbl').querySelector('tr.cg-tot');
+      const total = cellsOf(totalRow)[3].querySelector('.cg-unr');
       assertTrue(!!total && /^1 pas dans l'envoi$/.test(K().norm(total.textContent)), 'le total le dit : ' + (total ? total.textContent : 'rien'));
+      assertTrue(total.classList.contains('is-warn'), 'orange : à vérifier, plus une note grise');
       assertIncludes(total.title, '1 OPE de Grist absente du dernier envoi'); assertIncludes(total.title, '80 000 € de fiches projet');
       assertEqual(window.ControlGestionPage.state.model.totals.absentN, 1);
-      const totalBudget = cellsOf(K().byId('cg-tbl').querySelector('tr.cg-tot'))[2];
+      assertEqual(window.ControlGestionLogic.groupByProgramme(window.ControlGestionPage.state.model.units).every(group => group.flagged >= group.totals.absentN), true, 'un programme qui porte une OPE absente a quelque chose à vérifier');
+      const absentP = cellsOf(totalRow)[1].querySelector('.cg-unr');
+      assertTrue(!!absentP && absentP.classList.contains('is-warn') && /^dont 80 000 pas dans l'envoi$/.test(K().norm(absentP.textContent)), 'sous les fiches : dont X pas dans l\'envoi, orange : ' + (absentP ? absentP.textContent : 'rien'));
+      const totalBudget = cellsOf(totalRow)[2];
       assertFalse(!!totalBudget.querySelector('.cg-df'), 'le total ne fait pas un écart orange des 80 000 € de fiche d\'une OPE absente : comme pour comme, sans elle : ' + totalBudget.innerHTML);
       assertFalse(!!totalBudget.querySelector('.is-ok'), 'et pas de ✓ tant qu\'une OPE est absente : ' + totalBudget.innerHTML);
       assertIncludes(total.title, '80 000'); // le passage d'un total à l'autre se comprend au survol
+      const abtn = root().querySelector('[data-cg-abtn]');
+      assertEqual(K().norm(abtn.textContent), 'Anomalies 1', 'le bouton « Anomalies » la compte');
       K().unloadPage();
     });
 
-    it('l\'en-tête d\'un programme ne dit « rien à vérifier » que si aucune OPE n\'est absente du dernier envoi (sinon il se tait : le nombre est dit une seule fois, sous « Déclaré UB Invest ») ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
+    it('général : NEUF OPE de Grist absentes du dernier envoi (le cas du document réel) : chacune est orange et comptée une fois, aucune n\'a de montant ni d\'écart côté UB Invest, aucune n\'a « Prendre UB Invest », le programme et le bouton « Anomalies » disent 9, le total UB Invest ne bouge pas', async function () {
+      const k = K(), t = tables(), N = 9;
+      const before = (() => { const rows = t.Import_Financements.slice(); return rows.reduce((sum, row) => sum + (row.Montant_attribue || 0), 0); })();
+      for (let index = 0; index < N; index++) {
+        const id = 10 + index, code = `OPE-2024-09${String(index).padStart(2, '0')}`;
+        t.Projets.push(k.proj(id, `ABS${index}`, { Ligne_OPE: ['L', id], c2026_M10_Fonctionnement: 1000 * (index + 1) }));
+        t.Lignes_OPE.push(k.lg(id, code, { Montant_attribue: 1000 * (index + 1) }));
+      }
+      await open(t);
+      const model = window.ControlGestionPage.state.model, absent = model.units.filter(unit => unit.absent);
+      assertEqual(absent.length, N + 1, 'les neuf OPE + celle du jeu de base');
+      assertEqual(model.counts.absente, N + 1);
+      assertEqual(model.totals.attO, before, 'le total UB Invest = la somme des lignes de l\'envoi, aucune OPE absente n\'y entre (aucun nouveau calcul)');
+      absent.forEach(unit => {
+        const cells = cellsOf(rowOf(unit.id));
+        assertEqual(K().norm(cells[3].textContent), 'pas dans l\'envoi', unit.codes[0] + ' : aucun montant côté UB Invest');
+        assertTrue(!!cells[2].querySelector('.cg-df.is-bad') && K().norm(cells[2].textContent) === 'absente', unit.codes[0] + ' : pastille orange « absente », aucun écart chiffré');
+        assertDeepEqual(unit.cases, ['absente'], unit.codes[0] + ' : une anomalie, pas de budget ≠ UB Invest');
+        const detailRow = detailOf(unit.id);
+        assertEqual(detailRow.querySelectorAll('.cg-gap').length, 1);
+        assertFalse(/Prendre UB Invest/.test(K().norm(detailRow.textContent)), unit.codes[0] + ' : rien à prendre');
+        assertTrue(!!detailRow.querySelector('button[data-cg-signal="absente"]'), unit.codes[0] + ' : un bouton « Signaler »');
+      });
+      assertEqual(K().norm(root().querySelector('[data-cg-abtn]').textContent), `Anomalies ${N + 1}`);
+      const head = K().byId('cg-tbl').querySelector('tr.cg-prog');
+      assertIncludes(K().norm(head.querySelector('.cg-wm small').textContent), `${N + 1} à vérifier`);
+      assertFalse(/rien à vérifier/.test(K().norm(head.textContent)), 'jamais « rien à vérifier » avec des OPE absentes');
+      assertTrue(new RegExp(`^${N + 1} pas dans l'envoi$`).test(K().norm(cellsOf(head)[3].querySelector('.cg-unr').textContent)));
+      k.unloadPage();
+    });
+
+    it('« Signaler » copie un message pour le gestionnaire (numéro mal saisi) ou la DR (OPE pas rattachée) et dit « copié » ; il n\'écrit RIEN dans Grist ; si la copie échoue, la raison est dite à côté du bouton, qui devient « Réessayer » et réussit au clic suivant', async function () {
       await open(tables());
+      const gone = unitOf2('OPE-2024-0203'), from = window.__TEST_CALLS__.length, copied = [], real = window.CoreCopy.copyText;
+      let allow = false;
+      window.CoreCopy.copyText = value => { copied.push(value); return Promise.resolve(allow); };
+      try {
+        const button = () => detailOf(gone.id).querySelector('button[data-cg-signal="absente"]');
+        K().click(button());
+        await waitFor(() => !!detailOf(gone.id).querySelector('.cg-res.cg-bwhy'), 'la raison de l\'échec est dite à côté du bouton', 4000);
+        const failed = K().norm(detailOf(gone.id).querySelector('.cg-res.cg-bwhy').textContent);
+        assertIncludes(failed, '✕ Non copié'); assertIncludes(failed, 'presse-papiers');
+        assertEqual(K().norm(button().textContent), 'Réessayer', 'zéro impasse : le bouton propose de réessayer');
+        assertIncludes(K().norm(root().querySelector('#cg-notice').textContent), '✕ Message non copié');
+        allow = true;
+        K().click(button());
+        await waitFor(() => !!detailOf(gone.id).querySelector('.cg-res.cg-fdone'), 'le retour « copié » est dit à côté du bouton', 4000);
+        assertIncludes(K().norm(detailOf(gone.id).querySelector('.cg-res.cg-fdone').textContent), '✓ Message copié');
+        assertEqual(K().norm(button().textContent), 'Signaler');
+        assertIncludes(K().norm(root().querySelector('#cg-notice').textContent), '✓ Message copié pour OPE-2024-0203');
+        const text = copied[copied.length - 1];
+        assertIncludes(text, 'OPE-2024-0203'); assertIncludes(text, 'GONE'); assertIncludes(text, '80 000'); assertIncludes(text, 'dernier envoi d\'UB Invest');
+        assertIncludes(text, 'gestionnaire'); assertIncludes(text, 'DR'); assertIncludes(text, 'mal saisi'); assertIncludes(text, 'rattachée');
+        const writes = window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord|BulkUpdateRecord|RemoveRecord|AddTable|AddColumn)"/.test(JSON.stringify(call)));
+        assertEqual(writes.length, 0, 'aucune écriture dans Grist : ' + JSON.stringify(writes).slice(0, 200));
+      } finally { window.CoreCopy.copyText = real; K().unloadPage(); }
+    });
+
+    it('l\'en-tête d\'un programme qui porte une OPE absente du dernier envoi dit « N à vérifier » (jamais « rien à vérifier » : 23/12), un programme sans anomalie dit « rien à vérifier » ; le nombre d\'OPE absentes reste dit sous « Déclaré UB Invest », en orange ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
+      const k0 = K(), base = tables();
+      PROGRAMMES_2(base); // un second programme, sans aucune anomalie
+      await open(base);
       const heads = Array.from(K().byId('cg-tbl').querySelectorAll('tr.cg-prog'));
-      assertTrue(heads.length > 0, 'au moins un programme');
+      assertEqual(heads.length, 2, 'deux programmes');
       const model = window.ControlGestionPage.state.model, groups = window.ControlGestionLogic.groupByProgramme(model.units);
-      let checked = 0;
+      let withAbsent = 0, clean = 0;
       heads.forEach(tr => {
         const name = tr.getAttribute('data-cg-pg'), group = groups.find(item => item.name === name), text = K().norm(tr.querySelector('.cg-wm small').textContent);
-        if (!group || group.flagged) return;
-        checked++;
         if (group.totals.absentN > 0) {
-          assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE manque : ' + text);
+          withAbsent++;
+          assertTrue(group.flagged >= group.totals.absentN, 'une OPE absente est « à vérifier »');
+          assertIncludes(text, group.flagged + ' à vérifier');
+          assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE est absente : ' + text);
           assertFalse(/pas dans l'envoi/.test(text), 'le nombre n\'est dit qu\'une fois (sous « Déclaré UB Invest »), pas aussi dans l\'en-tête : ' + text);
-          assertIncludes(K().norm(cellsOf(tr)[3].textContent), group.totals.absentN + ' pas dans l\'envoi');
+          const note = cellsOf(tr)[3].querySelector('.cg-unr');
+          assertTrue(!!note && note.classList.contains('is-warn') && K().norm(note.textContent) === group.totals.absentN + ' pas dans l\'envoi', 'la note est orange : ' + (note ? note.outerHTML : 'rien'));
+        } else {
+          clean++;
+          assertEqual(group.flagged, 0);
+          assertIncludes(text, 'rien à vérifier');
+          assertFalse(!!cellsOf(tr)[3].querySelector('.cg-unr.is-warn'), 'aucune note orange sans OPE absente');
         }
-        else assertIncludes(text, 'rien à vérifier');
       });
-      assertTrue(checked > 0, 'au moins un programme sans anomalie était à juger');
-      assertTrue(groups.some(group => !group.flagged && group.totals.absentN > 0), 'le jeu contient bien un programme sans anomalie avec une OPE absente');
-      K().unloadPage();
+      assertEqual(withAbsent, 1); assertEqual(clean, 1);
+      k0.unloadPage();
       // Un vrai écart sur une OPE comparée + l\'OPE absente : le survol de la pastille du total donne de quoi soustraire à la main.
       const t = tables(), k = K();
       t.Projets.push(k.proj(5, 'DELTA', { Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 20000 }));
@@ -539,7 +720,17 @@
           const pill = cells[2].querySelector('.cg-df');
           const gap = pill ? num(pill.textContent) : 0, absent = noteOf(cells[1], /pas dans l'envoi/), bare = noteOf(cells[3], /sans N° OPE/);
           const nombre = (k.norm(cells[3].textContent).match(/(\d+) pas dans l'envoi/) || [])[1];
-          if (absent) { withAbsent++; assertTrue(!!nombre, label + ' : « pas dans l\'envoi » dit des deux côtés (nombre côté UB Invest, montant côté Grist) : ' + k.norm(tr.textContent)); }
+          if (absent) {
+            withAbsent++; assertTrue(!!nombre, label + ' : « pas dans l\'envoi » dit des deux côtés (nombre côté UB Invest, montant côté Grist) : ' + k.norm(tr.textContent));
+            // 23/12 : une OPE absente est « à vérifier » (orange), plus une note grise : les deux notes sont orange et le nombre est celui des anomalies (le Total : « Anomalies » ; un programme : « N à vérifier »).
+            assertTrue(!!cells[1].querySelector('.cg-unr.is-warn') && !!cells[3].querySelector('.cg-unr.is-warn'), label + ' : les deux notes sont orange : ' + k.norm(tr.textContent));
+            const model = window.ControlGestionPage.state.model;
+            if (tr.classList.contains('cg-tot')) assertEqual(Number(nombre), model.counts.absente, label + ' : le nombre du Total est le compteur de l\'anomalie « OPE absente de l\'envoi »');
+            else {
+              const flagged = Number((k.norm(tr.querySelector('.cg-wm small').textContent).match(/(\d+) à vérifier/) || [])[1] || 0);
+              assertTrue(flagged >= Number(nombre), label + ' : l\'en-tête du programme compte au moins ces OPE à vérifier : ' + k.norm(tr.querySelector('.cg-wm small').textContent) + ' / ' + nombre);
+            }
+          }
           else assertFalse(!!nombre, label + ' : pas de nombre sans montant : ' + k.norm(tr.textContent));
           judged++;
           assertEqual(mainOf(cells[1]) - absent + gap, mainOf(cells[3]) - bare, label + ' : la ligne se soustrait à l\'euro près : ' + k.norm(tr.textContent));
