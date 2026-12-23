@@ -1,0 +1,418 @@
+/**
+ * Page « Finance V2 » (23/12/2026) : la nouvelle page Finance, à côté de l'actuelle, qui ne change pas.
+ *
+ * Antoine, 23/12/2026, sur la maquette interactive : « ok pour la maquette, pour être non destructif, peux-tu me créer un onglet en haut financeV2 sans toucher à l'autre ? comme ça j'ai le temps de bien
+ * tester en profondeur cette nouvelle interface sans perdre l'autre. Les données sont connectées des deux côtés proprement. »
+ *
+ *  - MÊMES données : les tables et l'envoi que la page Finance a lus (`DashboardPage.state`, relus après chaque écriture), les fonctions du Contrôle de gestion (finance-v2-logic.js). Aucun calcul de montant ici.
+ *  - RÉGLAGES à part : financeur, exercices, négatifs, filtres sont ceux de cette page (`Preferences_Widget.Finance_V2`, un texte JSON par personne) ; ils ne touchent jamais à ceux de l'autre, et
+ *    inversement. La colonne n'est créée qu'au premier réglage changé : ouvrir la page n'écrit rien.
+ *  - ÉCRITURES : celles qui existent déjà (« Prendre UB Invest » et le rangement des OPE par l'import : un lot annulable ; le projet parent par ParentCheckUI ; le type par CoreWrite, Ctrl+Z).
+ *    « Signaler » n'écrit rien : un message à copier.
+ *
+ * L'écran se lit en trois temps (docs/ui-guidelines.md) : l'en-tête du tableau est la chaîne d'un euro, avec ses totaux et un compteur par maillon (où) ; une ligne par OPE sous son programme (lequel) ;
+ * « À faire » à droite, une chose par ligne (quoi). La ligne s'ouvre sur place : exercices, financements, l'OPE.
+ */
+(function (global) {
+  'use strict';
+
+  const L = global.DashboardLogic, F = global.FinanceV2Logic;
+  const VIEW_ID = 'view-finance-v2', PREFS_TABLE = 'Preferences_Widget', PREFS_COLUMN = { id: 'Finance_V2', type: 'Text' };
+  const FIN = { inn: 'InnovationS', idex: 'Idex', both: 'Les deux' };
+  const LONG_LIST = 10; // à partir de dix choix, un champ de recherche (règle du 15/12/2026)
+
+  const $ = id => document.getElementById(id);
+  const esc = value => CoreUtils.escapeHtml(value === null || value === undefined ? '' : String(value));
+  const table = name => (global.CoreState && CoreState.getTable(name)) || [];
+  const eur = value => L.eur(value);
+  const plain = value => (value === null || value === undefined ? '—' : L.eur(value).replace(/\s€$/, ''));
+  const plural = (n, one, many) => `${n} ${n > 1 ? many || `${one}s` : one}`;
+
+  const fresh = () => ({ status: 'idle', error: '', settings: F.defaults(), prefsRead: false, open: new Set(), step: '', row: '', pop: '', popQ: '', toast: null, model: null });
+  const state = fresh();
+  const visible = () => { const view = $(VIEW_ID); return !!view && !view.classList.contains('hidden'); };
+
+  // --- Données ----------------------------------------------------------------------------------------------------------------------
+  // Les tables et l'envoi, tels que la page Finance les a lus : jamais une deuxième lecture, jamais une copie.
+  function raw() {
+    const P = global.DashboardPage.state;
+    return { projets: table('Projets'), programmes: table('Programmes'), lignes: table('Lignes_OPE'), depenses: P.expenses, grands: P.grands, refNames: P.refNames, exportRaw: P.exportRaw, noOpeRaw: P.noOpeRaw };
+  }
+  // Au démarrage, les tables du Kanban arrivent avant les autres : tant que tout n'est pas lu, la page le dit au lieu d'annoncer « aucun montant ».
+  const tablesRead = () => !(global.SuiviApp && global.SuiviApp.isDataComplete) || global.SuiviApp.isDataComplete();
+  const compute = () => { state.model = F.build(raw(), state.settings, { step: state.step }); return state.model; };
+  const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function load(force) {
+    const P = global.DashboardPage;
+    if (state.status !== 'ready') { state.status = 'loading'; render(); }
+    try {
+      if (!P) throw new Error('la page Finance n\'est pas chargée');
+      await readPreferences();
+      await P.loadExpenses(!!force);
+      for (let i = 0; i < 100 && P.state.expensesState === 'loading'; i += 1) await pause(100); // Finance lit déjà : on attend la fin de sa lecture
+      if (P.state.expensesState === 'error') throw new Error(P.state.expensesError || 'dépenses illisibles');
+      state.status = 'ready'; state.error = '';
+    } catch (err) { state.status = 'error'; state.error = err.message || String(err); }
+    render();
+  }
+
+  // --- Réglages retenus par personne --------------------------------------------------------------------------------------------------
+  async function readPreferences() {
+    if (state.prefsRead || !global.CoreGrist || !CoreGrist.gristInstance) return;
+    state.prefsRead = true;
+    try {
+      const row = CoreUtils.findCachedPrefsRow(await CoreGrist.getTable(PREFS_TABLE, { shared: true }));
+      if (row && row[PREFS_COLUMN.id]) state.settings = F.clean(row[PREFS_COLUMN.id]);
+    } catch (err) { console.warn('Réglages de Finance V2 non lus :', err.message); }
+  }
+  async function savePreferences() {
+    saveSoon.cancel();
+    if (!global.CoreGrist || !CoreGrist.gristInstance) return;
+    try {
+      await CoreGrist.ensureColumns(PREFS_TABLE, [PREFS_COLUMN]);
+      const found = await CoreUtils.ensurePrefsRow(await CoreGrist.getTable(PREFS_TABLE, { shared: true }), PREFS_TABLE);
+      if (found.id != null) await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, found.id, { [PREFS_COLUMN.id]: JSON.stringify(state.settings) }]]);
+    } catch (err) { console.warn('Réglages de Finance V2 non enregistrés :', err.message); }
+  }
+  const saveSoon = CoreUtils.debounce(() => savePreferences(), 600);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSoon.flush(); });
+  function set(change) { Object.assign(state.settings, change); saveSoon(); render(); }
+
+  // --- Dessin : la rangée de réglages ---------------------------------------------------------------------------------------------------
+  const DOWN = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const CHEV = '<svg class="fv-cv" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const yearsLabel = () => {
+    const years = state.settings.years;
+    if (!years.length) return 'Tous les exercices';
+    const run = years.every((year, i) => !i || year === years[i - 1] + 1);
+    return years.length === 1 ? String(years[0]) : (run ? `${years[0]} à ${years[years.length - 1]}` : (years.length > 3 ? plural(years.length, 'exercice') : years.join(', ')));
+  };
+  const filterCount = () => { const S = state.settings; return S.prog.length + S.statut.length + S.type.length + (S.neg ? 1 : 0) + (S.group === 'axe' ? 1 : 0); };
+  const popButton = (kind, label, on) => `<button type="button" class="fv-ctl${on ? ' is-on' : ''}" data-fv-pop="${kind}" aria-haspopup="true" aria-expanded="${state.pop === kind}">${esc(label)}${DOWN}</button>`;
+  function barHtml() {
+    const n = filterCount();
+    return `<label class="visually-hidden" for="fv-q">Chercher un projet ou une OPE</label><input id="fv-q" class="fv-search" type="search" placeholder="Projet, N° OPE, programme…" autocomplete="off" value="${esc(state.settings.q)}">`
+      + `<span class="fv-ctls" id="fv-ctls">${popButton('fin', FIN[state.settings.fin] === FIN.both ? 'InnovationS et Idex' : FIN[state.settings.fin], state.settings.fin !== 'inn')}${popButton('years', yearsLabel(), state.settings.years.length > 0)}${popButton('filters', `Filtres${n ? ` · ${n}` : ''}`, n > 0)}</span>`;
+  }
+  const chip = (attrs, label, on, title) => `<button type="button" class="fv-chip" ${attrs}${on === undefined ? '' : ` aria-pressed="${!!on}"`}${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+  const list = (key, values) => `<div class="fv-chips">${values.map(value => chip(`data-fv-toggle="${key}" data-value="${esc(value)}"`, value, state.settings[key].includes(value))).join('')}</div>`;
+  function popHtml(kind) {
+    const S = state.settings, choices = (state.model && state.model.choices) || { prog: [], statut: [], type: [] };
+    if (kind === 'fin') return `<div class="fv-chips">${Object.keys(FIN).map(key => chip(`data-fv-fin="${key}"`, FIN[key], S.fin === key)).join('')}</div>`;
+    if (kind === 'years') return `<div class="fv-chips fv-years">${chip('data-fv-year="all"', 'Tous les exercices', !S.years.length)}${global.CoreYears.list().map(year => chip(`data-fv-year="${year}"`, String(year), S.years.includes(year))).join('')}</div>`;
+    const long = choices.prog.length >= LONG_LIST;
+    return `<h3>Programme</h3>${long ? `<input id="fv-popq" class="fv-search" type="search" placeholder="Chercher un programme…" aria-label="Chercher un programme" autocomplete="off" value="${esc(state.popQ)}">` : ''}<div id="fv-popl">${popProgrammes()}</div>`
+      + `<h3>Statut du projet</h3>${list('statut', choices.statut)}<h3>Type d'OPE</h3>${list('type', choices.type)}`
+      + `<h3>Affichage</h3><div class="fv-chips">${chip('data-fv-group', 'Grouper par axe', S.group === 'axe')}${chip('data-fv-neg', 'Afficher les négatifs', S.neg, 'Attributions négatives : recettes d\'autres programmes, hors reporting InnovationS')}</div>`;
+  }
+  function popProgrammes() {
+    const every = (state.model && state.model.choices.prog) || [], q = L.fold(state.popQ), found = every.filter(name => !q || state.settings.prog.includes(name) || L.fold(name).includes(q));
+    return found.length ? list('prog', found) : '<p class="fv-mu">Aucun programme ne correspond.</p>';
+  }
+  // Ce qui est filtré se lit au-dessus du tableau, et se retire d'un clic.
+  const STEP_NAME = { att: 'Attribué : à voir', inst: 'Installé : à voir', ae: 'Engagé : à voir', cp: 'Payé : à voir', 'late-ae': 'Engagé : retards', 'late-cp': 'Payé : retards', all: 'Tout ce qui coince' };
+  function activeHtml(m) {
+    const S = state.settings, out = [], off = (key, value, label) => out.push(chip(`data-fv-off="${key}" data-value="${esc(value)}"`, `${label} ✕`, undefined, 'Retirer ce filtre'));
+    if (state.step) off('step', '', `${STEP_NAME[state.step]}, ${plural(m.rows.length, 'ligne')} sur ${m.scoped.length}`);
+    S.prog.forEach(value => off('prog', value, value)); S.statut.forEach(value => off('statut', value, value)); S.type.forEach(value => off('type', value, `Type ${value}`));
+    if (S.neg) off('neg', '', 'Négatifs affichés');
+    if (S.group === 'axe') off('group', '', 'Groupé par axe');
+    return out.length ? `<div class="fv-act">${out.join('')}<button type="button" class="fv-lk" data-fv-clear>Tout effacer</button></div>` : '';
+  }
+
+  // --- Dessin : le tableau, dont l'en-tête est la chaîne ----------------------------------------------------------------------------------
+  const STEPS = [['g', 'Projet', 'fiche Grist'], ['att', 'Attribué', 'UB Invest'], ['inst', 'Installé', 'UB Invest, OPE'], ['ae', 'Engagé', 'AE, OPE'], ['cp', 'Payé', 'CP, OPE']];
+  const DASH = title => `<span class="fv-mu"${title ? ` title="${esc(title)}"` : ''}>—</span>`;
+  const rateHtml = (rate, tag) => {
+    if (!rate || !(rate.att > 0)) return DASH('Rien d\'attribué, ou rien de reçu');
+    const one = (value, word) => `<span class="${L.exceeds(value, rate.att) ? 'fv-wr' : ''}" title="${esc(`${word} : ${eur(value)} sur ${eur(rate.att)} attribués, tous exercices`)}">${esc(L.pctText(value, rate.att))}</span>`;
+    return `<span class="fv-rate${tag ? ` ${tag}` : ''}">${one(rate.ae, 'Engagé')}${one(rate.cp, 'Payé')}</span>`;
+  };
+  // Sous chaque maillon : combien de cellules orange dans sa colonne, et combien de retards (gris). Une vue par exercice ne compare rien : pas de compteur, « À faire » reste.
+  function flagHtml(m, step) {
+    if (m.years.length) return '';
+    const one = (key, grey) => {
+      const n = m.counts[key];
+      if (!n) return '';
+      const names = Array.from(new Set(m.rows.filter(row => F.inStep(row, key)).map(row => row.issue.label)));
+      return `<button type="button" class="fv-flag${grey ? ' is-grey' : ''}" data-fv-step="${key}" aria-pressed="${state.step === key}" title="${esc(`Montrer ces lignes : ${names.join(', ')}`)}">${plural(n, grey ? 'retard' : 'écart')}</button>`;
+    };
+    const flags = one(step, false) + one(`late-${step}`, true);
+    if (flags || state.step) return flags; // un compteur est cliqué : la ligne ne parle que des lignes montrées, le bouton « Montrer » et la croix du filtre ramènent aux autres
+    if ((step === 'ae' || step === 'cp') && !m.ctx.boCovers) return '';
+    return m.totals.shown[step] === null ? '' : '<span class="fv-mu" title="Aucun écart sur ce maillon">✓</span>';
+  }
+  function headHtml(m) {
+    const T = m.totals, part = m.years.length > 0, base = Math.max(T.shown.att || 0, part ? Math.max(T.shown.inst || 0, T.shown.ae || 0, T.shown.cp || 0) : 0, 1), width = value => Math.min(100, Math.max(0, (value || 0) / base * 100)).toFixed(1);
+    const every = m.groups.length > 0 && m.groups.every(group => state.open.has(group.name));
+    const bo = m.ctx.boDate ? `Import BO, données au ${F.frDate(m.ctx.boDate)}` : 'Import BO', source = (key, label) => (!part ? label : ({ g: 'ces exercices', att: 'ces exercices', inst: 'tous exercices', ae: 'AE, Import BO', cp: 'CP, Import BO' }[key] || label));
+    // Un installé qui n'est pas arrivé n'est ni un 0 ni un écart : il se dit à la place de la source.
+    const missing = m.unread.length, src = (key, label) => (key === 'inst' && missing && !part ? `<span class="fv-src" title="${esc(`${plural(missing, 'OPE')} dont UB Invest n'a pas envoyé le « Montant total » : ${eur(m.unread.reduce((total, row) => total + (row.values.att || 0), 0))} attribués, ni comptés dans l'installé ni comparés.`)}">${missing} pas reçu${missing > 1 ? 's' : ''}</span>` : `<span class="fv-src"${part && (key === 'ae' || key === 'cp') ? ` title="${esc(bo)}"` : ''}>${esc(source(key, label))}</span>`);
+    const cell = ([key, label, from]) => `<th scope="col"><span class="fv-st">${label}</span>${src(key, from)}<span class="fv-amt">${esc(part && !T.shown[key] && (key === 'g' || key === 'att') ? '—' : plain(T.shown[key]))}</span><span class="fv-bar" aria-hidden="true"><i style="width:${width(T.shown[key])}%"></i></span>${key === 'g' ? '' : flagHtml(m, key)}</th>`;
+    const duo = T.rate ? [T.rate.ae, T.rate.cp].map(value => Math.min(100, value / T.rate.att * 100).toFixed(1)) : [0, 0], all = m.todo;
+    return `<tr class="fv-chain"><th scope="col"><span class="fv-st">${plural(m.groups.length, state.settings.group === 'axe' ? 'axe' : 'programme')}</span><span class="fv-src">une ligne par OPE</span><button type="button" class="fv-lk fv-fold" data-fv-fold>${every ? 'Tout replier' : 'Tout déplier'}</button></th>${STEPS.map(cell).join('')}`
+      + `<th scope="col"><span class="fv-st">Engagé · Payé</span><span class="fv-src" title="Engagé (AE) et payé (CP) divisés par l'attribué total d'UB Invest, réattributions comprises">${part ? 'tous exercices' : '÷ attribué total'}</span><span class="fv-amt">${rateHtml(T.rate)}</span><span class="fv-bar is-duo" aria-hidden="true"><i class="is-ae" style="width:${duo[0]}%"></i><i style="width:${duo[1]}%"></i></span></th>`
+      + `<th scope="col"><span class="fv-st">À faire</span><span class="fv-src">${part ? 'tous exercices' : `sur ${plural(m.scoped.length, 'ligne')}`}</span><span class="fv-amt">${state.step ? m.rows.length : all}</span><span class="fv-bar is-none" aria-hidden="true"></span>`
+      + `${all ? `<button type="button" class="fv-flag is-grey" data-fv-step="all" aria-pressed="${state.step === 'all'}" title="Les lignes où quelque chose coince">${state.step === 'all' ? 'Tout réafficher' : 'Montrer'}</button>` : '<span class="fv-mu">✓</span>'}</th></tr>`;
+  }
+  function groupHtml(group) {
+    const T = group.totals, open = isOpen(group.name);
+    const words = [T.moi && `<span class="fv-wr">${T.moi} à régler</span>`, T.autre && `<span class="${T.orange ? 'fv-wr' : 'fv-mu'}">${T.autre} à signaler</span>`, T.suivi && `<span class="fv-mu">${plural(T.suivi, 'retard')}</span>`].filter(Boolean).join('<span class="fv-mu"> · </span>') || (T.missing ? `<span class="fv-mu" title="Des montants qu'UB Invest n'a pas envoyés : rien à comparer">${T.missing} pas reçu${T.missing > 1 ? 's' : ''}</span>` : '<span class="fv-ok is-ok">✓</span>');
+    return `<tr class="fv-g"><td><button type="button" class="fv-tg" data-fv-group-name="${esc(group.name)}" aria-expanded="${open}">${CHEV}<span class="fv-gn">${esc(group.name)}</span><span class="fv-mu">${group.rows.length}</span></button></td>${STEPS.map(([key]) => `<td>${T.shown[key] === null || (T.part && !T.shown[key] && (key === 'g' || key === 'att')) ? DASH() : esc(plain(T.shown[key]))}</td>`).join('')}<td>${rateHtml(T.rate)}</td><td>${words}</td></tr>`;
+  }
+  const isOpen = name => !!(state.step || state.settings.q.trim() || state.open.has(name));
+  // Une cellule : son montant ; orange si c'est lui qui coince (jamais sur une vue par exercice, qui ne compare rien) ; « pas reçu » si UB Invest ne l'a pas envoyé ; « — » si la ligne n'en attend pas.
+  const NONE = { g: 'Aucun projet de Grist sur cette OPE', att: 'Rien d\'attribué dans le dernier envoi', inst: 'Pas d\'OPE, donc pas d\'installé', ae: 'Pas d\'OPE, donc rien d\'engagé', cp: 'Pas d\'OPE, donc rien de payé' };
+  function cellHtml(row, key, part) {
+    const value = row.shown[key], issue = row.issue, bad = !!issue && !part && !issue.grey && issue.step === key;
+    if (bad) return `<span class="fv-dif">${esc(plain(value))}</span>`;
+    if (part && (key === 'ae' || key === 'cp') && value === null && !row.unit.bare && !row.unit.noLine) return '<span class="fv-mu" title="L\'Import BO n\'a rien pour ces exercices">pas reçu</span>';
+    if (part && !value && (key === 'g' || key === 'att')) return DASH('Rien d\'attribué sur ces exercices');
+    if (value === null && row.missing.includes(key)) return missingHtml(row, key);
+    if (value === null) return DASH(row.gone ? row.issue.label : NONE[key]);
+    return `<span${value ? '' : ' class="fv-mu"'}>${esc(plain(value))}</span>`;
+  }
+  function missingHtml(row, key) {
+    const unit = row.unit;
+    if (key === 'inst' && unit.instState === 'divergent') return `<span class="fv-mu" title="${esc(`UB Invest donne plusieurs montants pour cette OPE${unit.instValues && unit.instValues.length ? ` : ${unit.instValues.map(eur).join(', ')}` : ''}. Aucun n'est choisi.`)}">plusieurs</span>`;
+    return `<span class="fv-mu" title="${esc(`${{ inst: 'Le montant total de l\'OPE', ae: 'L\'engagé', cp: 'Le payé' }[key]} n'est pas dans le dernier envoi d'UB Invest`)}">pas reçu</span>`;
+  }
+  function rowHtml(row, part) {
+    const open = state.row === row.id, unit = row.unit;
+    const sub = [row.codes.length ? row.codes.map(code => `<span>${esc(code)}</span>`).join(' + ') : (row.bares.length ? `<span${unit.bare ? '' : ' title="Financement rapproché du projet par son nom exact"'}>Sans N° OPE</span>` : 'Sans OPE'), row.type && row.type !== 'Projet' ? esc(row.type) : '', row.financeur && L.bailleurClass(row.financeur) !== 'inn' ? esc(row.financeur) : ''].filter(Boolean).join(' · ');
+    const project = row.projects[0];
+    return `<tr class="fv-r${open ? ' is-open' : ''}" data-fv-row="${esc(row.id)}"><td><button type="button" class="fv-nb" data-fv-toggle-row aria-expanded="${open}" title="${esc(row.titles || row.name)}"><span class="fv-nl"><span class="fv-nm"${project ? ` data-fv-project="${esc(project.id)}"` : ''}>${esc(row.name)}</span>${row.more ? `<span class="fv-more" title="${esc(row.projects.map(item => item.label).join(', '))}">+${row.more}</span>` : ''}</span><span class="fv-op">${sub}</span></button></td>`
+      + `${STEPS.map(([key]) => `<td>${cellHtml(row, key, part)}</td>`).join('')}<td>${row.known ? rateHtml({ ae: unit.ae, cp: unit.cp, att: unit.attO }) : DASH()}</td><td><div class="fv-do">${doHtml(row)}</div></td></tr>${open ? detailHtml(row) : ''}`;
+  }
+  const button = (attrs, label, title, cls) => `<button type="button" class="fv-b${cls ? ` ${cls}` : ''}" ${attrs}${title ? ` title="${esc(title)}"` : ''}>${esc(label)}</button>`;
+  // Une seule chose par ligne : un bouton qui écrit, ou un constat et le message à copier, ou un retard.
+  function doHtml(row) {
+    const issue = row.issue;
+    if (!issue) return row.missing.length ? DASH(row.quiet) : `<span class="fv-ok is-ok" title="${esc(row.quiet)}">✓</span>`;
+    if (issue.who === 'suivi') return `<span class="fv-mu" title="${esc(issue.why)}">${esc(issue.label)}</span>`;
+    if (issue.key === 'ligne') return `<span class="fv-two"><span class="fv-wr" title="${esc(issue.why)}">${esc(issue.label)}</span>${takeButton(row)}</span>`;
+    const said = `<span class="${issue.grey ? 'fv-mu' : 'fv-wr'}" title="${esc(issue.why)}">${esc(issue.label)}</span>`;
+    if (issue.who === 'autre') return said + mailButton(row);
+    if (issue.key === 'rang') return said + button('data-fv-rangs', 'Remettre en ordre', 'Range les OPE du projet sans trou, l\'OPE 1 d\'abord ; le budget saisi reste où il est. Un lot annulable.');
+    if (issue.key === 'sans-parent') return said + (state.row === row.id ? '' : button('data-fv-toggle-row', 'Régler', 'Choisir ou créer le projet parent'));
+    return said + button('data-fv-import', 'Dans l\'import', 'Ouvre ce dossier dans Import UB Invest, avec le retour vers Finance V2', 'is-quiet');
+  }
+  const takeButton = row => button('data-fv-take', CoreLabels.takeUb(eur(row.issue.value)), 'Met la ligne OPE de Grist à jour avec le dernier envoi d\'UB Invest (attribué, engagé, payé, disponible). Le budget de la fiche ne bouge pas. Un lot annulable.');
+  const mailButton = row => button('data-fv-mail', 'Signaler', 'Prépare un message à copier. Rien n\'est envoyé.', 'is-quiet');
+
+  // --- Dessin : la ligne qui s'ouvre -----------------------------------------------------------------------------------------------------------
+  function detailHtml(row) {
+    const issue = row.issue, unit = row.unit, Y = F.yearsOf(row), funds = F.fundsOf(row, state.model.ctx);
+    const acts = !issue ? '' : (issue.key === 'sans-parent' && global.ParentCheckUI ? global.ParentCheckUI.actionsHtml(global.ParentCheckUI.firstOf(row.projects.map(project => project.id)), 'fv-b') : (issue.key === 'bare' ? mailButton(row) : ''));
+    const why = issue ? `<div class="fv-why"><span>${esc(issue.why)}</span>${acts}</div>` : '';
+    const line = (label, values, cls) => `<tr${cls ? ` class="${cls}"` : ''}><th scope="row">${esc(label)}</th>${values.map(value => `<td>${value === undefined ? '' : (value === null ? '—' : `<span>${esc(plain(value))}</span>`)}</td>`).join('')}</tr>`;
+    const years = Y.years.length || Y.rest ? `<table class="fv-mini"><thead><tr><th scope="col">Exercice</th><th scope="col">Attribué</th><th scope="col">Engagé, BO</th><th scope="col">Payé, BO</th></tr></thead><tbody>${Y.years.map(item => line(item.year, [item.att || null, item.ae, item.cp])).join('')}`
+      + `${Y.rest ? line('Non réparti', [Y.rest, null, null]) : ''}${line('Total', [row.values.att, Y.bo.ae, Y.bo.cp], 'is-tot')}${row.known ? line('OPE, UB Invest', [undefined, unit.ae, unit.cp], 'is-tot') : ''}</tbody></table>` : '<p class="fv-mu">Rien reçu pour cette ligne.</p>';
+    const fund = funds.length ? `<table class="fv-mini"><tbody>${funds.map(item => `<tr><th scope="row">${esc(item.label)}<span class="fv-mu">${esc([item.date ? F.frDate(item.date) : '', item.who && L.bailleurClass(item.who) !== 'inn' ? item.who : ''].filter(Boolean).map(text => ` · ${text}`).join(''))}</span></th><td><span>${esc(plain(item.amount))}</span></td></tr>`).join('')}</tbody></table>` : '<p class="fv-mu">Aucun financement dans le dernier envoi.</p>';
+    const shares = row.projects.length ? `<h4>${row.projects.length > 1 ? 'Ses projets, fiche Grist' : 'Son projet, fiche Grist'}</h4><table class="fv-mini"><tbody>${row.projects.map(project => `<tr><th scope="row"><button type="button" class="fv-lk" data-fv-open="${esc(project.id)}" title="${esc(`Ouvre la fiche : ${project.titre || project.acronyme}`)}">${esc(project.label)}</button></th><td><span>${esc(plain((unit.projects.find(item => item.id === project.id) || {}).amount))}</span></td></tr>`).join('')}</tbody></table>` : '';
+    return `<tr class="fv-d"><td colspan="8">${why}<div class="fv-cols"><section><h4>Par exercice</h4>${years}</section><section><h4>Financements d'UB Invest</h4>${fund}${shares}</section><section><h4>L'OPE</h4>${opeHtml(row)}</section></div></td></tr>`;
+  }
+  function opeHtml(row) {
+    const unit = row.unit, ctx = state.model.ctx;
+    const ub = global.CoreUbLink ? global.CoreUbLink.projectLinkHtml(global.CoreUbLink.fromLines(ctx.lines.concat(row.bares.length ? global.DashboardPage.state.noOpeRaw || [] : []).filter(line => (row.bares.length ? row.bares.some(item => Number(line.id) === Number(item.exportId)) : unit.keys.includes(L.opeKey(line.N_OPE))))), 'fv-lk') : '';
+    const lines = unit.lineIds.map(id => ctx.ligneById.get(Number(id))).filter(Boolean);
+    if (!lines.length) return `<p class="fv-mu">${row.bares.length ? 'Pas encore d\'OPE pour ce financement.' : 'Aucune ligne OPE reliée.'}</p>${ub}`;
+    return lines.map(line => {
+      const type = global.OpeType ? global.OpeType.typeOf(line) : '', code = CoreUtils.opeLabel ? CoreUtils.opeLabel(line) : line.N_OPE;
+      const to = type === 'Reversement' && global.OpeReversement ? global.OpeReversement.targetsOf(line.id).map(item => item.name).filter(Boolean) : [];
+      return `<div class="fv-ope" data-fv-line="${esc(line.id)}"><div class="fv-seg" role="group" aria-label="${esc(`Type de ${code}`)}">${F.TYPES.map(name => `<button type="button" data-fv-type="${name}" aria-pressed="${type === name}">${name}</button>`).join('')}</div>`
+        + `<dl class="fv-kv">${row.start || row.end ? `<dt>Dates</dt><dd>${esc([row.start, row.end].map(day => (day ? F.frDate(day) : '…')).join(' → '))}</dd>` : ''}${type === 'Reversement' ? `<dt>Reversé à</dt><dd>${to.length ? esc(to.join(', ')) : '<span class="fv-wr">à choisir</span>'}</dd>` : ''}</dl>`
+        + `<div class="fv-links"><button type="button" class="fv-lk" data-fv-ope title="${esc(`Ouvre la ligne ${code} : partenaire du reversement, installation, dates`)}">Ligne OPE</button>${ub}</div></div>`;
+    }).join('');
+  }
+
+  // --- Dessin : la page --------------------------------------------------------------------------------------------------------------------------
+  const emptyHtml = (title, text, action) => `<div class="fv-empty"><b>${esc(title)}</b><p>${esc(text)}</p>${action}</div>`;
+  function bodyHtml() {
+    if (state.status === 'error') return `<div class="fv-empty" role="alert"><b>Lecture impossible</b><p>${esc(state.error)}</p><button type="button" class="fv-b" data-fv-reload>Réessayer</button></div>`;
+    if (state.status !== 'ready' || !tablesRead()) return '<p class="fv-empty" role="status">Lecture des données…</p>';
+    const m = compute();
+    if (!m.available) return emptyHtml('Aucun montant d\'UB Invest', 'Ils arrivent dans Grist avec le premier import.', button('data-fv-goimport', 'Aller à l\'import'));
+    if (!m.scoped.length) return activeHtml(m) + emptyHtml('Aucune OPE ici', state.settings.q.trim() ? `Rien ne correspond à « ${state.settings.q.trim()} » avec ces filtres.` : 'Aucune ligne ne correspond à ces filtres.', button('data-fv-clear', 'Effacer les filtres'));
+    const part = m.years.length > 0;
+    return `${activeHtml(m)}<div class="fv-card"><table class="fv-table" aria-label="La chaîne d'un euro, par programme et par OPE"><colgroup><col class="fv-c0"><col span="5" class="fv-c1"><col class="fv-c2"><col class="fv-c3"></colgroup><thead>${headHtml(m)}</thead>`
+      + `<tbody>${m.groups.map(group => groupHtml(group) + (isOpen(group.name) ? group.rows.map(row => rowHtml(row, part)).join('') : '')).join('')}</tbody></table></div>`
+      + (part ? `<p class="fv-note">L'attribué est celui des exercices choisis, pas celui du financement dépensé. Engagé et payé : ${esc(m.ctx.boDate ? `Import BO, données au ${F.frDate(m.ctx.boDate)}` : 'Import BO')}. Installé, taux et « À faire » : tous exercices.</p>` : '');
+  }
+  function render() {
+    const root = $('fv-root');
+    if (!root || (!visible() && state.status !== 'ready')) return;
+    if (!$('fv-bar')) root.innerHTML = '<div class="fv-bar-row" id="fv-bar" role="search" aria-label="Filtres de Finance V2"></div><div id="fv-pop" class="fv-pop" role="dialog" aria-label="Réglages" hidden></div><div id="fv-body"></div><div id="fv-toast"></div>';
+    const focus = keepFocus();
+    $('fv-body').innerHTML = bodyHtml();
+    // Le champ de recherche reste en place pendant la frappe : seuls les boutons à sa droite se redessinent.
+    if (!$('fv-q')) $('fv-bar').innerHTML = barHtml();
+    else { const next = document.createElement('div'); next.innerHTML = barHtml(); $('fv-ctls').replaceWith(next.querySelector('#fv-ctls')); if (document.activeElement !== $('fv-q')) $('fv-q').value = state.settings.q; }
+    drawPop(); drawToast(); focus();
+  }
+  // Après un redessin, le focus revient sur le même bouton : la page se parcourt au clavier sans repartir du début.
+  function keepFocus() {
+    const el = document.activeElement, root = $('fv-root');
+    if (!el || !root.contains(el) || el.id === 'fv-q') return () => {};
+    const attrs = Array.from(el.attributes).filter(attr => /^data-(fv-|value)/.test(attr.name)), holder = el.closest('[data-fv-row]'), inPop = !!el.closest('#fv-pop');
+    if (el.id === 'fv-popq') { const at = el.selectionStart; return () => { const again = $('fv-popq'); if (again && again !== document.activeElement) { again.focus(); again.setSelectionRange(at, at); } }; }
+    if (!attrs.length) return () => {};
+    const inner = attrs.map(attr => `[${attr.name}="${CSS.escape(attr.value)}"]`).join('');
+    return () => { const scope = inPop ? $('fv-pop') : root, again = scope.querySelector(`${holder ? `[data-fv-row="${CSS.escape(holder.dataset.fvRow)}"] ` : ''}${inner}`); if (again && again !== document.activeElement) again.focus({ preventScroll: true }); };
+  }
+  function drawPop() {
+    const pop = $('fv-pop'), opener = state.pop && document.querySelector(`#fv-bar [data-fv-pop="${state.pop}"]`);
+    pop.hidden = !opener;
+    if (!opener) return;
+    pop.innerHTML = popHtml(state.pop); pop.classList.toggle('is-wide', state.pop === 'filters');
+    const at = opener.getBoundingClientRect(), root = $('fv-root').getBoundingClientRect();
+    pop.style.top = `${at.bottom - root.top + 6}px`;
+    pop.style.left = `${Math.max(0, Math.min(at.left - root.left, root.width - pop.offsetWidth))}px`;
+  }
+  function closePop(focus) {
+    if (!state.pop) return false;
+    const opener = document.querySelector(`#fv-bar [data-fv-pop="${state.pop}"]`);
+    state.pop = ''; state.popQ = ''; $('fv-pop').hidden = true;
+    if (opener) { opener.setAttribute('aria-expanded', 'false'); if (focus) opener.focus(); }
+    return true;
+  }
+  // Le retour d'un geste : ce qui est écrit, ou la raison exacte du refus (elle reste jusqu'à ce qu'on la ferme).
+  let toastTimer = 0;
+  function drawToast() {
+    const host = $('fv-toast'), toast = state.toast;
+    if (host) host.innerHTML = toast ? `<div class="pc-toast${toast.failed ? ' is-bad' : ''}" role="${toast.failed ? 'alert' : 'status'}"><span>${esc(toast.text)}</span>${toast.retry ? button('data-fv-again', 'Réessayer') : ''}${button('data-fv-untoast', 'Fermer', '', 'is-quiet')}</div>` : '';
+  }
+  function say(text, failed, retry) {
+    state.toast = { text, failed: !!failed, retry: retry || null };
+    clearTimeout(toastTimer);
+    if (!failed) toastTimer = setTimeout(() => { state.toast = null; drawToast(); }, 14000);
+    drawToast();
+  }
+
+  // --- Écritures : un clic, une écriture, un message ------------------------------------------------------------------------------------------------
+  let writing = false;
+  // `run` rend { ok, message }. Le bouton dit qu'il écrit ; un échec donne la raison exacte et « Réessayer ».
+  async function write(run, target, busy) {
+    if (writing) return;
+    writing = true;
+    const label = target && target.textContent;
+    if (target) { CoreUtils.greyOut(target, 'Écriture en cours'); target.textContent = busy || 'Écriture…'; }
+    let outcome;
+    try { outcome = await run(); } catch (err) { outcome = { ok: false, message: CoreUtils.failureReason(err, { what: 'écriture dans Grist' }) }; }
+    writing = false;
+    if (target && target.isConnected) { CoreUtils.greyOut(target, ''); target.textContent = label; }
+    if (outcome.ok) say(outcome.message); else say(`✕ Non écrit : ${outcome.message}`, true, () => write(run));
+    render();
+  }
+  const importPage = method => { const page = global.ImportHistoriquePage; if (!page || typeof page[method] !== 'function') throw new Error('l\'import n\'est pas disponible ici'); return page; };
+  async function setType(ligneId, type) {
+    const line = table('Lignes_OPE').find(row => Number(row.id) === ligneId);
+    if (!line) return { ok: false, message: 'cette ligne OPE n\'existe plus dans Grist.' };
+    await CoreGrist.ensureColumns('Lignes_OPE', [global.CoreOpes.lineTypeColumn()]);
+    const column = global.CoreOpes.lineTypeColumn().id;
+    await global.CoreWrite.updateRow('Lignes_OPE', ligneId, { [column]: type }, { before: line });
+    CoreState.setTable('Lignes_OPE', table('Lignes_OPE').map(row => (Number(row.id) === ligneId ? Object.assign({}, row, { [column]: type }) : row)));
+    return { ok: true, message: `✓ ${CoreUtils.opeLabel ? CoreUtils.opeLabel(line) : line.N_OPE} : type ${type} (Ctrl+Z pour annuler).` };
+  }
+  // Le dossier dans Import UB Invest, avec le retour ici : pour ce que seul l'import sait écrire (créer la ligne OPE et la relier, après relecture).
+  async function goImport(row) {
+    const page = importPage('openOnDossier'), codes = new Set((row && row.issue && row.issue.codes ? row.issue.codes : (row ? row.codes : [])).map(code => L.opeKey(code)));
+    await page.load();
+    const rows = (page.state.table && page.state.table.rows) || [], found = rows.filter(item => (item.entry.opes || []).some(ope => codes.has(ope.key)));
+    if (found.length) return page.openOnDossier(found.map(item => item.key), { back: () => open(), backLabel: 'Finance V2' });
+    return page.open();
+  }
+
+  // « Signaler » : le message, prêt à copier. Rien n'est envoyé, rien n'est écrit.
+  // Quand plusieurs personnes peuvent répondre (OPE absente de l'envoi : à rattacher, numéro à vérifier, fiche à relire), un choix au-dessus du message : le titre et la demande suivent.
+  function openMessage(row, from) {
+    const asks = row.issue.asks || [], modal = document.createElement('div');
+    modal.className = 'cp-modal cp-person-modal fv-mail'; modal.id = 'fv-mail';
+    modal.innerHTML = `<div class="cp-box" role="dialog" aria-modal="true" aria-labelledby="fv-mail-t"><div class="cp-head"><h2 id="fv-mail-t">Signaler à ${esc(row.issue.to)}</h2><button type="button" data-cp-close aria-label="Fermer">×</button></div>`
+      + `<div class="cp-body">${asks.length ? `<div class="fv-chips fv-asks" role="group" aria-label="Ce qu'on demande">${asks.map((item, i) => chip(`data-fv-ask="${i}"`, item.short, i === 0)).join('')}</div>` : ''}<p class="fv-msg" id="fv-mail-m">${esc(F.messageOf(row))}</p></div><div class="cp-actions"><button type="button" class="fv-b is-quiet" data-cp-cancel>Fermer</button><button type="button" class="fv-b is-full" data-fv-copy>Copier le message</button></div></div>`;
+    const close = () => { modal.remove(); const again = from && document.querySelector(`#fv-root [data-fv-row="${CSS.escape(row.id)}"] [data-fv-mail]`); if (again) again.focus({ preventScroll: true }); };
+    modal.addEventListener('click', event => {
+      const pick = event.target.closest('[data-fv-ask]');
+      if (pick) {
+        const item = asks[Number(pick.dataset.fvAsk)];
+        modal.querySelectorAll('[data-fv-ask]').forEach(el => el.setAttribute('aria-pressed', String(el === pick)));
+        $('fv-mail-t').textContent = `Signaler à ${item.to}`; $('fv-mail-m').textContent = F.messageOf(row, item);
+        return;
+      }
+      if (event.target === modal || event.target.closest('[data-cp-close], [data-cp-cancel]')) { close(); return; }
+      if (event.target.closest('[data-fv-copy]')) Promise.resolve(global.CoreCopy.copyText($('fv-mail-m').textContent)).then(ok => { if (ok) { close(); say('Message copié.'); } else { global.getSelection().selectAllChildren($('fv-mail-m')); say('Copie bloquée par le navigateur : le message est sélectionné, Ctrl+C le copie.', true); } });
+    });
+    document.body.appendChild(modal);
+    modal.querySelector('[data-fv-copy]').focus();
+  }
+
+  // --- Événements ------------------------------------------------------------------------------------------------------------------------------------
+  const flip = (values, value) => (values.includes(value) ? values.filter(item => item !== value) : values.concat(value));
+  const clearAll = () => { state.step = ''; state.popQ = ''; const q = $('fv-q'); if (q) q.value = ''; set({ q: '', prog: [], statut: [], type: [], neg: false, group: 'prog', years: [] }); };
+  const rowOf = el => { const holder = el.closest('[data-fv-row]') || (el.closest('.fv-d') || {}).previousElementSibling; return holder && state.model ? state.model.rows.find(row => row.id === holder.dataset.fvRow) || null : null; };
+  const toggleRow = row => { state.row = state.row === row.id ? '' : row.id; render(); };
+  // Un attribut = un geste. Rien ici ne connaît la forme du tableau.
+  const ACTIONS = {
+    'data-fv-pop': el => { const kind = el.dataset.fvPop, was = state.pop; closePop(); if (was !== kind) { state.pop = kind; el.setAttribute('aria-expanded', 'true'); drawPop(); } },
+    'data-fv-fin': el => { const fin = el.dataset.fvFin; closePop(true); set({ fin }); },
+    'data-fv-year': el => { const year = el.dataset.fvYear; set({ years: year === 'all' ? [] : F.clean({ years: flip(state.settings.years, Number(year)) }).years }); },
+    'data-fv-toggle': el => { const key = el.dataset.fvToggle; set({ [key]: flip(state.settings[key], el.dataset.value) }); },
+    'data-fv-group': () => set({ group: state.settings.group === 'axe' ? 'prog' : 'axe' }),
+    'data-fv-neg': () => set({ neg: !state.settings.neg }),
+    'data-fv-off': el => { const key = el.dataset.fvOff; if (key === 'step') { state.step = ''; render(); } else if (key === 'neg') set({ neg: false }); else if (key === 'group') set({ group: 'prog' }); else set({ [key]: state.settings[key].filter(item => item !== el.dataset.value) }); },
+    'data-fv-clear': clearAll,
+    'data-fv-step': el => { const step = el.dataset.fvStep; state.step = state.step === step ? '' : step; state.row = ''; render(); },
+    'data-fv-fold': () => { const names = state.model.groups.map(group => group.name), every = names.every(name => state.open.has(name)); state.open = new Set(every ? [] : names); if (every) { state.row = ''; if (state.step) state.step = ''; } render(); },
+    'data-fv-group-name': el => { const name = el.dataset.fvGroupName; if (state.open.has(name)) state.open.delete(name); else state.open.add(name); render(); },
+    'data-fv-toggle-row': el => { const row = rowOf(el); if (row) toggleRow(row); },
+    'data-fv-take': el => { const ids = rowOf(el).unit.lineIds; write(() => importPage('takeLigneAmountsNow').takeLigneAmountsNow(ids), el, 'Mise à jour…'); },
+    'data-fv-rangs': el => { const ids = rowOf(el).projects.map(project => Number(project.id)); write(() => importPage('fixRangsNow').fixRangsNow(ids), el, 'Rangement…'); },
+    'data-fv-type': el => { const id = Number(el.closest('[data-fv-line]').dataset.fvLine), type = el.dataset.fvType; if (el.getAttribute('aria-pressed') !== 'true') write(() => setType(id, type)); },
+    'data-fv-import': el => { goImport(rowOf(el)).catch(err => say(`✕ Import non ouvert : ${err.message}`, true)); },
+    'data-fv-goimport': () => { goImport(null).catch(err => say(`✕ Import non ouvert : ${err.message}`, true)); },
+    'data-fv-mail': el => openMessage(rowOf(el), el),
+    'data-fv-open': el => { const row = table('Projets').find(item => String(item.id) === el.dataset.fvOpen); if (row && global.ProjectModal) global.ProjectModal.open(row, { tab: 'budget' }); },
+    'data-fv-ope': el => { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(el.closest('[data-fv-line]').dataset.fvLine), () => render()); },
+    'data-fv-reload': () => load(true),
+    'data-fv-again': () => { const retry = state.toast && state.toast.retry; state.toast = null; drawToast(); if (retry) retry(); },
+    'data-fv-untoast': () => { state.toast = null; clearTimeout(toastTimer); drawToast(); }
+  };
+  const SELECTOR = Object.keys(ACTIONS).map(name => `[${name}]`).join(',');
+  function onClick(event) {
+    const el = event.target.closest(SELECTOR);
+    if (el) { if (!el.disabled) ACTIONS[Object.keys(ACTIONS).find(name => el.hasAttribute(name))](el); return; }
+    if (event.target.closest('button, a, input, .pc-acts') || String(global.getSelection())) return; // un texte qu'on vient de sélectionner n'est pas un clic sur la ligne
+    const tr = event.target.closest('tr[data-fv-row]');
+    if (tr) { const row = rowOf(tr); if (row) toggleRow(row); }
+  }
+  function onInput(event) {
+    if (event.target.id === 'fv-q') { state.settings.q = event.target.value; state.step = ''; saveSoon(); render(); }
+    if (event.target.id === 'fv-popq') { state.popQ = event.target.value; $('fv-popl').innerHTML = popProgrammes(); }
+  }
+  function init() {
+    const view = $(VIEW_ID);
+    if (!view || view.dataset.fvWired) return;
+    view.dataset.fvWired = '1';
+    view.addEventListener('click', onClick); view.addEventListener('input', onInput);
+    // Un clic ailleurs et Échap ferment le menu ouvert, où que soit le clic (règle du 10/12/2026).
+    document.addEventListener('click', event => { if (state.pop && !event.target.closest('#fv-pop, #fv-bar [data-fv-pop]')) closePop(); }, true);
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented && closePop(true)) event.preventDefault(); });
+    global.addEventListener('resize', () => { if (state.pop) drawPop(); });
+    // La page lit à l'instant où elle apparaît, quel que soit le chemin (barre, nouvel onglet, flèches ‹ ›) ; cachée, elle ne lit rien.
+    new MutationObserver(() => { if (visible()) load(false); else closePop(); }).observe(view, { attributes: true, attributeFilter: ['class'] });
+    if (visible()) load(false);
+  }
+  // Une écriture ou un enregistrement, ici ou ailleurs : l'application a relu les tables et l'envoi, le tableau se refait dessus.
+  global.addEventListener('tables-refreshed', () => { if (visible() && state.status === 'ready') render(); });
+
+  async function open() {
+    if (global.SuiviApp && typeof global.SuiviApp.showView === 'function') global.SuiviApp.showView(VIEW_ID);
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === VIEW_ID));
+    await load(false);
+  }
+  function resetState() { saveSoon.cancel(); clearTimeout(toastTimer); Object.assign(state, fresh()); const root = $('fv-root'); if (root) root.innerHTML = ''; }
+
+  global.renderFinanceV2 = () => { if (visible() && state.status === 'ready') render(); };
+  global.FinanceV2Page = { open, load, render, resetState, state, savePreferences, init };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
+})(window);
