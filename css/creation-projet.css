@@ -36,7 +36,7 @@
 .cp-siblings button:focus-visible { outline:2px solid var(--accent-soft-border); outline-offset:2px; }
 .cp-sib-count { padding:0 4px; color:var(--text-muted); font-size:12px; font-weight:600; white-space:nowrap; }
 
-/* « Où en est-il » (js/components/project-way.js) : cinq étapes sur une ligne, sous le titre. Vert = validé ; tout le reste est gris. Le rond plein, creux ou coché dit l'état sans la couleur. */
+/* « Où en est-il » (js/components/project-way.js) : cinq étapes sur une ligne, sous le titre. Vert = validé, orange = une OPE à vérifier ; tout le reste est gris. Le rond plein, creux ou coché dit l'état sans la couleur. */
 .cp-way { flex:none; display:grid; grid-template-columns:repeat(var(--n,5), minmax(0,1fr)); gap:2px; padding:4px 14px 2px; }
 .cp-way[hidden] { display:none; }
 .cp-way-step { display:grid; grid-template-columns:14px minmax(0,1fr); column-gap:8px; align-items:center; min-width:0; padding:5px 8px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text); font:inherit; text-align:left; }
@@ -49,6 +49,8 @@ button.cp-way-step:focus-visible { outline:2px solid var(--accent-soft-border); 
 .cp-way-name { overflow:hidden; color:var(--text-muted); font-size:11px; font-weight:600; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
 .cp-way-text { overflow:hidden; font-size:12px; font-weight:700; line-height:1.35; text-overflow:ellipsis; white-space:nowrap; }
 .cp-way-step.is-none .cp-way-text { color:var(--text-muted); font-weight:600; }
+.cp-way-step.is-warn .cp-way-dot { border-color:var(--warning-ink); }
+.cp-way-step.is-warn .cp-way-text { color:var(--warning-ink); }
 
 /* La ligne qu'on vient voir dans une autre page (js/core/project-focus.js) : entourée deux secondes. */
 .is-here { outline:2px solid var(--accent); outline-offset:2px; animation:is-here-out 2.4s ease-out 1 forwards; }

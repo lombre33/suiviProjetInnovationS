@@ -67,7 +67,8 @@ const PAGES = [
   { name: 'Finance · Contrôle de gestion (structure)', open: async page => { await finance('cg')(page); await sleep(300); await page.click('[data-cg-view="structure"]'); }, root: '#view-controle-gestion' },
   { name: 'Finance · OPE', open: finance('ope'), root: '#view-ope' },
   { name: 'Finance · Plan d\'engagement', open: finance('plan'), root: '#view-plan-engagement' },
-  { name: 'Finance · RH', open: finance('rh'), root: '#view-rh' }
+  { name: 'Finance · RH', open: finance('rh'), root: '#view-rh' },
+  { name: 'Finance V2', open: async page => { await page.click('#btn-finance-v2'); await page.waitForSelector('#fv-root [data-fv-fold], #fv-root .fv-empty b', { timeout: 8000 }).catch(() => {}); await page.click('#fv-root [data-fv-fold]').catch(() => {}); }, root: '#view-finance-v2' }
 ].filter(p => !ONLY || p.name.toLowerCase().includes(ONLY.toLowerCase()));
 
 async function main() {

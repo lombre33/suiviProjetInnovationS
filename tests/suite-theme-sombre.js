@@ -98,7 +98,7 @@
 
   // --- feuilles de style et code des pages ---
   const CSS_FILES = ['style.css', 'kanban.css', 'css/access.css', 'css/administratif.css', 'css/annuaire.css', 'css/controle-gestion.css', 'css/copy-value.css', 'css/creation-projet.css', 'css/dashboard.css',
-    'css/date-input.css', 'css/duplicates.css', 'css/finance-notes.css', 'css/import-correspondances.css', 'css/import-historique.css', 'css/import-rattachements.css', 'css/import-recap.css',
+    'css/date-input.css', 'css/duplicates.css', 'css/finance-notes.css', 'css/finance-v2.css', 'css/import-correspondances.css', 'css/import-historique.css', 'css/import-rattachements.css', 'css/import-recap.css',
     'css/import-sens-inverse.css', 'css/installation.css', 'css/instances.css', 'css/ope.css', 'css/parent-check.css', 'css/pdf-viewer.css', 'css/redaction.css', 'css/todo.css'];
 
   // Les seules couleurs qui peuvent rester « en dur » : (propriété, valeur) → sélecteurs autorisés ; null = partout.

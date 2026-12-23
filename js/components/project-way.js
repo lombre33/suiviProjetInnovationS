@@ -6,7 +6,8 @@
  *
  * Règles (avis du fil expert métier, 23/12/2026) :
  *  - VERT = validé, rien d'autre : une séance passée, une notification signée, une convention signée, une ligne disponible, une OPE présente dans le DERNIER envoi d'UB Invest ;
- *  - tout le reste est gris (« en cours », « pas commencé ») : ni orange (ce n'est pas un écart), ni bleu (ce n'est pas une modification) ;
+ *  - ORANGE = un N° d'OPE saisi dans Grist et absent du dernier envoi, rien d'autre (Antoine, 23/12/2026 : « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest ») ; la page Finance V2 dit pareil ;
+ *  - tout le reste est gris (« en cours », « pas commencé », une ligne sans numéro) : ni un écart, ni une modification ;
  *  - deux étapes parlent d'argent installé et ne se contredisent pas parce qu'elles disent d'où elles viennent : « Installation » est suivie à la main dans Grist, « OPE » est lue dans l'envoi ;
  *  - aucun montant ici, jamais un engagé ou un payé « du projet ».
  * Les étapes se lisent par les fonctions des pages (AdministratifStages, InstallationLogic, DashboardLogic) : jamais une seconde règle.
@@ -94,8 +95,8 @@
     const found = known.filter(code => lastSend.keys.has(opeKey(code)));
     if (found.length === ids.length) return Object.assign(step, { text: short, state: 'done', title: `${known.join(', ')} : dans le dernier envoi d'UB Invest` });
     const absent = known.filter(code => !found.includes(code));
-    return Object.assign(step, { text: many ? `${found.length} sur ${ids.length} dans l'envoi` : 'Pas dans l\'envoi', state: 'none',
-      title: absent.length ? `${absent.join(', ')} : N° saisi dans Grist, pas dans le dernier envoi d'UB Invest` : `${known.join(', ')} dans l'envoi, ${ids.length - known.length} ligne sans numéro` });
+    return Object.assign(step, { text: many ? `${found.length} sur ${ids.length} dans l'envoi` : 'Pas dans l\'envoi', state: absent.length ? 'warn' : 'none',
+      title: absent.length ? `${absent.join(', ')} : N° saisi dans Grist, pas dans le dernier envoi d'UB Invest : à vérifier` : `${known.join(', ')} dans l'envoi, ${ids.length - known.length} ligne sans numéro` });
   }
   const READERS = { instance: instanceStep, notif: notifStep, conv: convStep, install: installStep, ope: opeStep };
   const steps = project => ORDER.map(key => READERS[key](project)).filter(Boolean);
@@ -117,7 +118,7 @@
 
   // --- Dans la fiche --------------------------------------------------------------------------------------------------------------------------
   const TICK = '<svg viewBox="0 0 12 12" width="8" height="8" aria-hidden="true"><path d="M2 6.4 4.8 9 10 3.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  const STATE_WORD = { done: 'fait', now: 'en cours', none: 'pas commencé' };
+  const STATE_WORD = { done: 'fait', now: 'en cours', none: 'pas commencé', warn: 'à vérifier' };
   const stepHtml = step => {
     const inner = `<i class="cp-way-dot" aria-hidden="true">${step.state === 'done' ? TICK : ''}</i><span class="cp-way-name">${esc(step.name)}</span><span class="cp-way-text">${esc(step.text)}</span>`;
     const said = `class="cp-way-step is-${step.state}" data-way-step="${step.key}" title="${esc(`${step.name} : ${step.title}`)}" aria-label="${esc(`${step.name}, ${STATE_WORD[step.state]} : ${step.title}`)}"`;

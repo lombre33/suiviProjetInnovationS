@@ -146,6 +146,8 @@ async function main() {
   await loadScript('../js/pages/import-correspondances.js');
   await loadScript('../js/pages/import-recap.js');
   await loadScript('../js/pages/page-import-historique.js');
+  await loadScript('../js/pages/finance-v2-logic.js');
+  await loadScript('../js/pages/page-finance-v2.js');
   window.__SUIVI_SKIP_AUTOINIT__ = true;
   await loadScript('../js/app.js');
 
@@ -357,6 +359,7 @@ async function main() {
   await loadScript('suite-place-au-contenu.js');
   await loadScript('suite-grise.js');
   await loadScript('suite-ou-en-est-il.js');
+  await loadScript('suite-finance-v2.js');
   await loadScript('suite-traces-debug.js');
   await loadScript('suite-demarrage-reel.js');
   await loadScript('suite-lien-ub-invest.js');

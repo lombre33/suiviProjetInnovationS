@@ -1766,7 +1766,7 @@ renvoie TOUTES les lignes à chaque fois par un formulaire public, avec le même
 
 ## Dernière page ouverte (12/11/2026)
 
-Le widget revient sur la dernière page ouverte (Dashboard, Projets, Administratif, Installation des fonds, Suivi opérationnel, To Do,
+Le widget revient sur la dernière page ouverte (Dashboard, Finance V2, Projets, Administratif, Installation des fonds, To Do,
 Instances, Annuaire) après un rechargement (Ctrl+Maj+R), une fermeture/réouverture ou un changement de page dans Grist. Avant, il
 repartait toujours sur le Kanban. Code : `js/app.js` (section « Dernière page ouverte »).
 
@@ -2470,3 +2470,23 @@ entre dans l'historique du document au nom de la personne qui OUVRE.
 - Maintenant : `OpeControlLogic.compute(dataset, { financeurs, consommes })` lit le dernier envoi par la même Map que le Contrôle (`state.financeurs`, négatifs selon le réglage) : somme des lignes de financement de l'OPE, par année aussi, consommé de l'import. La copie de Grist n'est plus que `item.ligne`, dite « Ligne OPE (Grist) » dans une note.
 - OPE de Grist qui porte un montant mais n'est PAS dans le dernier envoi (R2) : statut `absent`, pastille grise « Pas dans l'envoi », « Écart » « — », jamais une alerte : ni dans « OPE à vérifier », ni dans l'écart cumulé, ni dans le badge de l'onglet (`counts.gaps`). Ligne OPE de Grist différente de l'envoi (`item.stale`) : note « pas à jour, « Écrire » dans l'import la met à jour » (le bouton qui écrit est dans le Contrôle).
 - Sans aucun envoi lu, la ligne OPE reste la seule source (comportement d'avant). Garde-fous : `tests/suite-ope-control.js` (describe « le côté UB Invest est le dernier envoi », dont un test général contre le Contrôle sur 64 situations) et `tests/suite-dashboard-alerts-page.js`.
+
+## Finance V2 : la nouvelle page Finance, à côté de l'actuelle (23/12/2026)
+
+Antoine, sur la maquette interactive : « ok pour la maquette, pour être non destructif, peux-tu me créer un onglet en haut financeV2 sans toucher à l'autre ? […] Les données sont connectées des deux côtés
+proprement. » L'onglet **Finance ne change pas** (ni page, ni réglage) ; il ne disparaîtra que quand Antoine le dira.
+
+- **Code** : `js/pages/finance-v2-logic.js` (règles pures), `js/pages/page-finance-v2.js` (page), `css/finance-v2.css` (préfixe `fv-`), section `#view-finance-v2`.
+- **Données** : aucune lecture ni aucun calcul de montant à elle. Les tables de `CoreState` et l'envoi que `DashboardPage.loadExpenses` a lus, passés aux fonctions du Contrôle de gestion
+  (`ControlGestionLogic.compute` et `totalsOf`). À filtre égal, les totaux sont ceux du Contrôle, à l'euro (`tests/suite-finance-v2.js`).
+- **Une ligne = une OPE** sous son programme (ou son axe), une seule chose à faire : la plus en amont de la chaîne. « moi » = un bouton qui écrit, « autre » = un message à copier (« Signaler », aucune écriture),
+  « suivi » = un retard en gris, sur l'exercice en cours, d'après l'Import BO (`Depenses_OPE`) ; muet s'il ne couvre pas cet exercice.
+- **Une chose à faire = une cellule orange** : le compteur d'une colonne, la liste qu'il montre et ses cellules orange sont les mêmes lignes ; les retards ont leur compteur gris. **OPE de Grist absente du dernier
+  envoi = orange, « Pas dans l'envoi »** (Antoine, 23/12/2026 : « ce n'est pas du tout censé arriver, sauf erreur de saisie sur UB Invest » ; la ligne « Où en est-il » de la fiche dit pareil), avec un message à copier : rien d'affiché côté UB Invest, aucun écart chiffré.
+- **« pas reçu »** = une OPE du dernier envoi sans son installé, son engagé ou son payé (jamais de ✓) ; **« — »** = rien n'est attendu (pas d'OPE, OPE absente de l'envoi, exercice sans montant). La coche dit au survol
+  pourquoi il n'y a pas de retard. **Taux** = engagé et payé ÷ attribué total, réattributions comprises (Antoine, 23/12/2026).
+- **Un projet sans OPE dont le financement est accepté sans N°** : une seule ligne (le Contrôle en fait deux) ; mêmes unités, mêmes totaux.
+- **Par exercice** : attribué des années choisies, engagé et payé de l'Import BO ; installé, taux et choses à faire restent sur tous les exercices, l'en-tête le dit. Aucune comparaison sur cette vue : ni compteur, ni cellule orange.
+- **Écritures** : `ImportHistoriquePage.takeLigneAmountsNow` (« Prendre UB Invest »), `fixRangsNow` (« Remettre en ordre »), `ParentCheckUI` (projet parent), `CoreWrite.updateRow` sur `Lignes_OPE.Type_ligne_OPE`.
+- **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
+- La page vide « Suivi opérationnel » est sortie de l'en-tête le même jour (audit des parcours, étape 1).
