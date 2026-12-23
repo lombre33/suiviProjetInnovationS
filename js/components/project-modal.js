@@ -1798,7 +1798,7 @@
 
   function attachmentRow(item, canRemove, busy) {
     const id = item.id, name = esc(item.name);
-    const lock = busy ? ' disabled' : '';
+    const lock = busy ? ` disabled title="${global.CoreUtils.BUSY}"` : '';
     if (item.state === 'removing') {
       return `<span class="cp-attachment is-gone" data-cp-attachment="${id}" role="status"><span class="cp-attachment-name" title="${name}">${name}</span><span class="cp-attachment-state">retrait en cours…</span></span>`;
     }
@@ -2688,7 +2688,7 @@
     if (m._saving) return;
     m._saving = true;
     const saveButton = m.querySelector('[data-cp-save]');
-    saveButton.disabled = true;
+    global.CoreUtils.greyOut(saveButton, global.CoreUtils.BUSY);
     try {
       // Les colonnes des OPE 2 à 4 sont créées par le widget au premier enregistrement qui en a besoin (jamais pour un projet à une OPE).
       const opeCount = refs._opeCountToSave();
@@ -2723,7 +2723,7 @@
       if (m._draft) m._draft.failureActions(box, e, () => saveProject(m, refs));
     } finally {
       m._saving = false;
-      saveButton.disabled = false;
+      global.CoreUtils.greyOut(saveButton, '');
     }
   }
 

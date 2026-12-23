@@ -347,5 +347,18 @@
   // L'adresse à ouvrir, ou '' quand elle n'est pas un lien http(s) sûr : à utiliser partout où une valeur de Grist devient un href ou un window.open.
   const safeLink = raw => normalizeLink(raw).value || '';
 
-  global.CoreUtils = { tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink, setDocumentKey, getDocumentKey, documentIdOf, resolveDocumentKey, scopedKey, storageGet, storageSet, storageRemove, findCachedPrefsRow };
+  // Griser un bouton (ou un champ) en disant POURQUOI au survol, et le rendre quand la raison tombe (lot 2 de l'audit d'interface, 23/12/2026 : « Écrire 37 actions dans Grist » était grisé sans un mot). L'infobulle
+  // d'origine revient avec le bouton. Un seul rendu, dans style.css ; garde-fou : tests/suite-grise.js et la règle `grise` du parcours.
+  const BUSY = 'Enregistrement en cours';
+  function greyOut(control, reason) {
+    if (!control) return;
+    // Un bouton déjà grisé dans le HTML de la page : son infobulle est une raison, pas son infobulle d'origine.
+    const own = control.dataset.greyTitle !== undefined ? control.dataset.greyTitle : (control.disabled ? '' : control.getAttribute('title') || '');
+    control.disabled = !!reason;
+    if (reason) { control.dataset.greyTitle = own; control.title = reason; return; }
+    delete control.dataset.greyTitle;
+    if (own) control.title = own; else control.removeAttribute('title');
+  }
+
+  global.CoreUtils = { greyOut, BUSY, tableAbsent, absentTableNotice, trimmed, projectName, debugEnabled, indexBy, findById, debounce, encodeList, decodeList, debugLog, debugError, showToast, toastFailure, showErrorBox, failureReason, getCachedPrefsRowId, setCachedPrefsRowId, ensurePrefsRow, resetPrefsRowSession, gristDateToInput, opeLabel, escapeHtml, formatCurrency, extractAddedRecordId, wireRefListKeyNav, normalizeLink, safeLink, setDocumentKey, getDocumentKey, documentIdOf, resolveDocumentKey, scopedKey, storageGet, storageSet, storageRemove, findCachedPrefsRow };
 })(window);

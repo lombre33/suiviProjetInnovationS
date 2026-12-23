@@ -65,7 +65,7 @@
       <span id="admin-filter-instance-list" class="combo-list" role="listbox" hidden></span>
     </label>
     <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="admin-filter-search" type="search" placeholder="Acronyme…" autocomplete="off"></label>
-    <button id="admin-clear-filters" class="btn btn-secondary" type="button">Réinitialiser</button>
+    <button id="admin-clear-filters" class="filter-reset" type="button" aria-label="Réinitialiser les filtres" title="Réinitialiser les filtres" hidden><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"></svg></button>
     <div id="admin-hidden-panels" class="kanban-hidden-columns" hidden></div>
     <button id="admin-toggle-view" type="button" class="kanban-icon-btn admin-view-toggle" aria-label="Afficher en cartes"></button>
   </div>
@@ -90,7 +90,7 @@
         <span id="install-filter-instance-list" class="combo-list" role="listbox" hidden></span>
       </label>
       <label class="filter-search"><span class="visually-hidden">Recherche</span><input id="install-filter-search" type="search" placeholder="Acronyme…" autocomplete="off"></label>
-      <button id="install-clear-filters" class="btn btn-secondary" type="button">Réinitialiser</button>
+      <button id="install-clear-filters" class="filter-reset" type="button" aria-label="Réinitialiser les filtres" title="Réinitialiser les filtres" hidden><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"></svg></button>
     </div>
     <div id="install-zones" class="install-zones"></div>
   </section>
@@ -117,7 +117,7 @@
         <button type="button" class="admin-tab" data-todo-tab="install" role="tab" aria-selected="false">Installation</button>
       </div>
       <select id="todo-view-select" class="todo-view-select" aria-label="Afficher les tâches de"></select>
-      <button id="todo-reset" type="button" class="btn btn-secondary">Réinitialiser</button>
+      <button id="todo-reset" class="filter-reset" type="button" aria-label="Revenir à mes tâches" title="Revenir à mes tâches" hidden><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"></svg></button>
       <span id="todo-count" class="todo-count"></span>
     </div>
     <p id="todo-identify-notice" class="todo-identify-notice" hidden><span id="todo-identify-text"></span> <select id="todo-me-select" class="todo-view-select" aria-label="Qui êtes-vous ?"></select></p>

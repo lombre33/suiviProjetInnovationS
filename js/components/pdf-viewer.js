@@ -158,6 +158,12 @@
     if (entry.rendered) { entry.box.replaceChildren(); delete entry.box.dataset.rendered; entry.rendered = false; }
   }
   // (Ré)observe toutes les pages : l'observateur renvoie alors l'état de chacune, donc les pages visibles se dessinent.
+  // Les deux boutons du zoom : grisés au bout de l'échelle, avec la raison.
+  function syncZoom(session) {
+    window.CoreUtils.greyOut(session.zoomOut, session.scale <= MIN_SCALE + 1e-6 ? 'Déjà au plus petit' : '');
+    window.CoreUtils.greyOut(session.zoomIn, session.scale >= MAX_SCALE - 1e-6 ? 'Déjà au plus grand' : '');
+  }
+
   function watchPages(session) {
     session.observer?.disconnect();
     session.observer = new IntersectionObserver(changes => {
@@ -176,8 +182,7 @@
     session.scale = scale;
     session.pages.forEach(entry => { releasePage(entry); layoutPage(entry, scale); });
     session.zoomLabel.textContent = `${Math.round(scale * 100)} %`;
-    session.zoomOut.disabled = scale <= MIN_SCALE + 1e-6;
-    session.zoomIn.disabled = scale >= MAX_SCALE - 1e-6;
+    syncZoom(session);
     session.body.scrollTop = ratio * session.body.scrollHeight;
     watchPages(session);
   }
@@ -225,8 +230,7 @@
       showMessage(session, holder);
       session.count.textContent = pdf.numPages > 1 ? `${pdf.numPages} pages` : '1 page';
       session.zoomLabel.textContent = `${Math.round(session.scale * 100)} %`;
-      session.zoomOut.disabled = session.scale <= MIN_SCALE + 1e-6;
-      session.zoomIn.disabled = session.scale >= MAX_SCALE - 1e-6;
+      syncZoom(session);
       watchPages(session);
     } catch (err) {
       if (!session.closed) failure(session, 'Ce PDF ne peut pas être affiché.', err);
@@ -247,7 +251,7 @@
     const zoomLabel = el('span', 'pdfv-zoom-label', { 'aria-live': 'polite' });
     const zoomIn = el('button', 'pdfv-btn', { type: 'button', 'data-pdfv-zoom-in': '', 'aria-label': 'Agrandir', title: 'Agrandir' });
     zoomIn.textContent = '+';
-    zoomOut.disabled = zoomIn.disabled = true;
+    [zoomOut, zoomIn].forEach(button => window.CoreUtils.greyOut(button, 'Le PDF se charge'));
     zoom.append(zoomOut, zoomLabel, zoomIn);
     const download = el('button', 'pdfv-btn pdfv-download', { type: 'button', 'data-pdfv-download': '', title: 'Télécharger le fichier' });
     download.innerHTML = `${ICON_DOWNLOAD}<span>Télécharger</span>`;

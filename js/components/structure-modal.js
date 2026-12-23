@@ -307,7 +307,7 @@
         if (type) toWrite.Type = type;
         REF_COLUMNS.forEach(col => { if (refs[col]) toWrite[col] = refs[col]; });
       }
-      button.disabled = true;
+      window.CoreUtils.greyOut(button, window.CoreUtils.BUSY);
       error.textContent = '';
       try {
         const updated = await persistStructure(editing ? 'edit' : 'create', existing, toWrite);
@@ -320,7 +320,7 @@
         modal.remove();
         if (typeof onSaved === 'function') onSaved(updated);
       } catch (e) {
-        button.disabled = false;
+        window.CoreUtils.greyOut(button, '');
         global.CoreUtils.showErrorBox(error, e, `${editing ? 'Modification' : 'Création'} impossible`, { what: `${editing ? 'modification' : 'création'} d'une structure (table ${TABLE})`, table: TABLE });
       }
     };

@@ -110,6 +110,9 @@
   const FR_NUMBER = new Intl.NumberFormat('fr-FR'); // un seul formateur (toLocaleString('fr-FR') en recrée un à chaque appel : coûteux sur des milliers de cellules)
   const money = n => FR_NUMBER.format(Math.round((Number(n) || 0) * 100) / 100);
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  // Un bouton grisé dit toujours pourquoi : la raison vide = le bouton répond.
+  const offAttrs = reason => (reason ? ` disabled title="${esc(reason)}"` : '');
+  const ACK_FIRST = 'Cocher d\'abord « J\'ai relu le tableau »', FD_FIRST = 'Cocher d\'abord « J\'ai relu les changements »', FORM_FIRST = 'Cocher d\'abord la case au-dessus';
   const dateFr = iso => String(iso).split('-').reverse().join('/');
   const shownValue = (kind, value) => ((kind === 'start' || kind === 'end') && value ? dateFr(value) : value);
 
@@ -240,7 +243,7 @@
   function draftNoteHtml() {
     const n = draftCount(), d = state.draft;
     const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur) <button type="button" class="ih-linkbtn" id="ih-draft-retry">Réessayer</button></span>` : '';
-    return (n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span>` : '') + warn;
+    return (n ? ` · <span class="ih-muted ih-choices" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix', 'choix')}<span class="ih-wide-only"> ${n > 1 ? 'enregistrés' : 'enregistré'}</span></span>` : '') + warn;
   }
 
   // Le tableau se déduit de ce qui est lu, des décisions de rapprochement et des valeurs corrigées : recalculé à chaque correction.
@@ -304,11 +307,11 @@
     clearTimeout(state.flashTimer);
     const note = document.querySelector('#ih-root .ih-actions-bar .ih-note');
     if (!note) { state.result = { kind: 'info', message: text }; render(); return; }
-    state.flash = text; note.textContent = text; note.title = text; note.classList.add('is-flash');
+    state.flash = text; note.textContent = text; note.title = text; note.classList.add('is-flash'); note.classList.remove('visually-hidden');
     state.flashTimer = setTimeout(() => {
       state.flash = '';
       const el = document.querySelector('#ih-root .ih-actions-bar .ih-note');
-      if (el) { el.textContent = footNote(); el.removeAttribute('title'); el.classList.remove('is-flash'); }
+      if (el) { el.innerHTML = restNote(); el.removeAttribute('title'); el.classList.remove('is-flash'); el.classList.toggle('visually-hidden', !state.embed); }
     }, FLASH_MS);
   }
   function stepHistory(direction) {
@@ -1820,7 +1823,7 @@
       if (first.getAttribute('data-ih-type') === 'status' && first.value === 'child') { const parent = panel.querySelector('[data-ih-type="parent"]'), type = panel.querySelector('[data-ih-type="rowtype"]'); ready = !!(parent && parent.value && type && type.value); }
     }
     if (!ready && first.tagName === 'SELECT' && first.getAttribute('data-ih-type') === 'cell') ready = Array.from(panel.querySelectorAll('[data-ih-type="comment"]')).some(c => trimEnd(c.value) !== trimEnd(c.getAttribute('data-ih-orig')) || state.edits.has(c.getAttribute('data-ih-in'))); // commentaire seul
-    ok.disabled = !ready;
+    global.CoreUtils.greyOut(ok, ready ? '' : 'Choisir d\'abord une valeur');
   }
   // Les raccourcis de suggestion reflètent la valeur de la liste fermée : celui dont la valeur est choisie est « enfoncé ».
   function syncQuick(panel) {
@@ -2142,6 +2145,8 @@
     const what = row.writes && row.writes.length ? ` (${row.writes.slice(0, 3).join(', ')}${row.writes.length > 3 ? '…' : ''})` : '';
     return `Prêt : « Écrire » l'écrit${what}${with$}.`;
   }
+  // La note au repos (HTML) : dans la ligne prêtée, elle porte les boutons « À trancher », que le message d'un geste ne doit pas faire disparaître.
+  const restNote = () => (state.embed ? embedNote() : esc(footNote()));
   // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
   function historyButtonsHtml() {
     const past = state.hist.past, future = state.hist.future;
@@ -2184,18 +2189,18 @@
       statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
     ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
-    const note = state.flash || (state.embed ? embedNote() : footNote());
+    const note = state.flash ? esc(state.flash) : restNote();
     const toWrite = t.toWrite != null ? t.toWrite : t.ready;
     const label = toWrite ? `Écrire ${plural(toWrite, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
-    return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
-      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span>${lastWriteHtml()}<button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
+    return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? ' title="Aller au prochain projet à régler"' : ' disabled title="Plus aucun projet à régler"'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : state.embed ? '' : ' visually-hidden'}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span>${lastWriteHtml()}<button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal ih-wm" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3>
         <p class="ih-wm-head"><b>${plural(toWrite, 'projet prêt', 'projets prêts')}</b> · ${plural(plan.actionCount, 'action', 'actions')} dans Grist</p>
         ${tiles ? `<div class="ih-kpis ih-wm-kpis">${tiles}</div>` : ''}${lines ? `<ul class="ih-wm-lines">${lines}</ul>` : ''}
         <details class="ih-wm-detail" data-ih-box="write-detail"${state.openBoxes.has('write-detail') ? ' open' : ''}><summary>Voir le détail${RECAP_UI() ? ' : ce qui est ajouté / modifié, projet par projet' : ''}</summary>${RECAP_UI() ? RECAP_UI().detailHtml() : ''}${RECAP_UI() ? `<details class="ih-rc-text" data-ih-box="write-text"${state.openBoxes.has('write-text') ? ' open' : ''}><summary>Version texte</summary><p class="ih-note">${recap}</p></details>` : `<p class="ih-note">${recap}</p>`}</details>
         <p class="ih-muted">Rien n'est écrit avant ton clic. Le journal permet d'annuler le lot.</p>
-        <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${blocked ? ' disabled' : ''}> J'ai relu le tableau</label>
-        <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${blocked || !state.ack || state.writing ? ' disabled' : ''}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
+        <label class="ih-ack"><input type="checkbox" id="ih-ack"${state.ack ? ' checked' : ''}${offAttrs(blocked ? 'Rien à écrire' : '')}> J'ai relu le tableau</label>
+        <div class="ih-modal-acts"><button type="button" class="btn btn-secondary" data-ih-write-cancel>Retour</button><button type="button" class="btn btn-primary" id="ih-write"${offAttrs(state.writing ? 'Écriture en cours' : blocked ? 'Rien à écrire' : state.ack ? '' : ACK_FIRST)}>Écrire ${plural(plan.actionCount, 'action', 'actions')} dans Grist</button></div></div></div>`;
   }
 
   // ----------------------------------------------------------------------------------------------------------
@@ -2277,19 +2282,19 @@
     } else if (!f.exists) {
       summary = 'à créer';
       body = `<p>Le script UB Invest envoie ses lignes par un formulaire Grist, qui ne sait qu'<strong>ajouter</strong> des lignes à ${table}. L'outil le crée <strong>sans le publier</strong> : tu décides ensuite.</p>
-        <p><button type="button" class="btn btn-primary" id="ih-form-create"${state.formBusy ? ' disabled' : ''}>Créer le formulaire</button></p>`;
+        <p><button type="button" class="btn btn-primary" id="ih-form-create"${offAttrs(state.formBusy ? 'Écriture en cours' : '')}>Créer le formulaire</button></p>`;
     } else if (!f.published) {
       summary = 'créé, pas publié';
       body = `<p>Formulaire créé sur la page « ${esc(f.pageName)} » de Grist : <strong>pas publié</strong>, le script ne peut pas encore envoyer.</p>
         <label class="ih-ack"><input type="checkbox" id="ih-form-accept"${state.formAccept ? ' checked' : ''}> Je comprends que le lien du formulaire permet à quiconque l'a d'ajouter des lignes à ${table} (rien d'autre : ni lire, ni modifier), et qu'aucun envoi ne compte avant ma validation.</label>
-        <p><button type="button" class="btn btn-primary" id="ih-form-publish"${state.formAccept && !state.formBusy ? '' : ' disabled'}>Publier le formulaire</button></p>`;
+        <p><button type="button" class="btn btn-primary" id="ih-form-publish"${offAttrs(state.formBusy ? 'Écriture en cours' : state.formAccept ? '' : FORM_FIRST)}>Publier le formulaire</button></p>`;
     } else {
       summary = 'publié';
       body = `<p><span class="ih-tag is-ok">Publié</span> Le script peut envoyer. Il reste une seule chose à faire à la main, car seul Grist connaît le lien :</p>
         <ol class="ih-steps"><li>Dans Grist, ouvre la page « ${esc(f.pageName)} », puis <strong>Partager</strong> → <strong>Copier le lien</strong> du formulaire.</li>
         <li>Colle-le seul sur une ligne dans <span class="ih-mono">C:\\Users\\&lt;toi&gt;\\.secrets\\innovations\\grist.txt</span> (jamais dans un message ni dans le code).</li>
         <li>Teste : <span class="ih-mono">py src\\envoyer_grist.py --essai</span>, puis <span class="ih-mono">--envoyer</span>.</li></ol>
-        <p><button type="button" class="btn btn-secondary" id="ih-form-unpublish"${state.formBusy ? ' disabled' : ''}>Dépublier le formulaire</button></p><p class="ih-muted">Dépublié, le lien cesse de fonctionner ; rien ne se perd.</p>`;
+        <p><button type="button" class="btn btn-secondary" id="ih-form-unpublish"${offAttrs(state.formBusy ? 'Écriture en cours' : '')}>Dépublier le formulaire</button></p><p class="ih-muted">Dépublié, le lien cesse de fonctionner ; rien ne se perd.</p>`;
     }
     const sync = f && f.exists && state.formSync;
     if (sync && (sync.skipped.length || sync.error)) {
@@ -2545,8 +2550,8 @@
       body = `<p><strong>${esc(f.name)}</strong> <span class="ih-muted">· feuille ${esc(f.sheet || '')}${notes.length ? ' · ' + notes.join(' · ') : ''}</span></p>
         <p class="ih-fd-counts">${plural(c.lignes, 'ligne', 'lignes')} : <b class="ih-plus">+${c.ajoutees}</b> ${c.ajoutees > 1 ? 'nouvelles' : 'nouvelle'} · <b>${c.modifiees}</b> ${c.modifiees > 1 ? 'modifiées' : 'modifiée'} · ${c.inchangees} ${c.inchangees > 1 ? 'inchangées' : 'inchangée'}${left ? ` · <b class="ih-warn-inline">${left} à régler</b>` : ''}</p>
         ${fdControlHtml(f)}${fdPendingHtml(f)}${warnings.map(w => `<p class="ih-warn"><strong>⚠</strong> ${w}</p>`).join('')}${fdMasseGapsHtml(f.plan.masseGaps)}${table}
-        <div class="ih-actions-bar"><label class="ih-ack"><input type="checkbox" id="ih-fd-ack"${state.fdAck ? ' checked' : ''}${toWrite ? '' : ' disabled'}> J'ai relu les changements</label>
-        <button type="button" class="btn btn-primary" id="ih-fd-write"${toWrite && state.fdAck ? '' : ' disabled'}>Écrire ${plural(toWrite, 'ligne', 'lignes')} dans ${L.DETAIL_TABLE}</button>
+        <div class="ih-actions-bar"><label class="ih-ack"><input type="checkbox" id="ih-fd-ack"${state.fdAck ? ' checked' : ''}${offAttrs(toWrite ? '' : 'Rien à écrire')}> J'ai relu les changements</label>
+        <button type="button" class="btn btn-primary" id="ih-fd-write"${offAttrs(!toWrite ? 'Rien à écrire' : state.fdAck ? '' : FD_FIRST)}>Écrire ${plural(toWrite, 'ligne', 'lignes')} dans ${L.DETAIL_TABLE}</button>
         ${pick('Choisir un autre fichier')} <button type="button" class="btn btn-secondary" id="ih-fd-cancel">Annuler</button></div>`;
     }
     return boxHtml('detail', 'Import BO : détail des dépenses (export FD02)', summary, body, !!f && f.phase !== 'reading');
@@ -2917,7 +2922,7 @@
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'UB Invest' : 'ligne d\'UB Invest'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes' : 'ligne'}<span class="ih-wide-only"> d'UB Invest</span> · <strong>${opes}</strong> <span class="ih-wide-only">N° </span>OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
   // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois, dont l'OPE 1 est vide
@@ -2945,9 +2950,9 @@
     const nameOf = item => CoreUtils.projectName(state.ctx.projectById.get(item.id)) || item.label;
     const rows = found.projects.map(item => `<tr><td>${refProject(esc(nameOf(item)), item.id, item.name)}</td>
       <td><ul class="ih-rg-list">${item.notes.map(note => `<li>${opes(note)} <span class="ih-faint">·</span> <span>${esc(note.text)}</span> <span class="ih-faint">· ${esc(note.action)}</span>${note.change ? `<span class="ih-chg"><b>${esc(note.change.label)}</b> <s class="ih-fd-was">${esc(note.change.before)}</s> <span class="ih-fd-new">${esc(note.change.after)}</span></span>` : ''}</li>`).join('')}</ul></td>
-      <td>${Object.keys(item.fields).length ? `<button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${state.writing ? ' disabled' : ''}>${label(item)}</button>`
+      <td>${Object.keys(item.fields).length ? `<button type="button" class="btn btn-secondary" data-ih-rangs="${item.id}"${offAttrs(state.writing ? 'Écriture en cours' : '')}>${label(item)}</button>`
         : `<button type="button" class="btn btn-secondary ih-ref" data-ih-open-project="${item.id}" title="Le widget ne peut pas choisir quel budget garder : ouvre la fiche pour en retirer un.">Ouvrir la fiche</button>`}</td></tr>`).join('');
-    const bar = `<p class="ih-rg-bar"><span class="ih-muted">Un projet range ses OPE sans trou ni doublon, l'OPE 1 d'abord.</span> <button type="button" class="btn btn-primary" data-ih-rangs-all${state.writing ? ' disabled' : ''}>Tout ranger</button></p>`;
+    const bar = `<p class="ih-rg-bar"><span class="ih-muted">Un projet range ses OPE sans trou ni doublon, l'OPE 1 d'abord.</span> <button type="button" class="btn btn-primary" data-ih-rangs-all${offAttrs(state.writing ? 'Écriture en cours' : '')}>Tout ranger</button></p>`;
     return boxHtml('rangs', 'Projets dont les OPE sont mal rangées', plural(found.count, 'projet', 'projets'),
       `${controls}${bar}<div class="ih-money"><table class="ih-table"><thead><tr><th>${L.ACRONYM_LABEL}</th><th>Ce qui est mal rangé</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`, false);
   }
@@ -3407,7 +3412,7 @@
     state.writing = true;
     const plan = t.plan;
     noteWrite('start', `${plural(plan.actionCount, 'action', 'actions')} envoyée${plan.actionCount > 1 ? 's' : ''} à Grist (${plural(t.toWrite != null ? t.toWrite : t.ready, 'projet', 'projets')}).`);
-    const writeBtn = $('ih-write'); if (writeBtn) { writeBtn.disabled = true; writeBtn.textContent = 'Écriture en cours…'; }
+    const writeBtn = $('ih-write'); if (writeBtn) { global.CoreUtils.greyOut(writeBtn, 'Écriture en cours'); writeBtn.textContent = 'Écriture en cours…'; }
     let written = false;
     try {
       await ensureJournal();
@@ -4066,14 +4071,14 @@
       state.scope = { id: state.editing, value: target.getAttribute('data-ih-scope') }; state.bulk = null;
     } else if (target.id === 'ih-fd-ack') {
       state.fdAck = target.checked;
-      const write = $('ih-fd-write'); if (write) write.disabled = !target.checked || !state.fd || !state.fd.plan.actionCount;
+      const write = $('ih-fd-write'); global.CoreUtils.greyOut(write, !state.fd || !state.fd.plan.actionCount ? 'Rien à écrire' : target.checked ? '' : FD_FIRST);
     } else if (target.id === 'ih-form-accept') {
       state.formAccept = target.checked;
-      const publish = $('ih-form-publish'); if (publish) publish.disabled = !target.checked || state.formBusy;
+      const publish = $('ih-form-publish'); global.CoreUtils.greyOut(publish, state.formBusy ? 'Écriture en cours' : target.checked ? '' : FORM_FIRST);
     } else if (target.id === 'ih-ack') {
       state.ack = target.checked;
       const btn = $('ih-write');
-      if (btn) btn.disabled = !target.checked || !state.table.plan.actionCount;
+      global.CoreUtils.greyOut(btn, !state.table.plan.actionCount ? 'Rien à écrire' : target.checked ? '' : ACK_FIRST);
     }
   }
 

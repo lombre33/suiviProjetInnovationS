@@ -379,7 +379,7 @@
     const mode = ubMode(), both = mode === 'both', cmp = ubCompare(), who = mode === 'idex' ? 'idex' : 'inn';
     const rows = cmp.rows.map(row => {
       const input = `<input type="text" inputmode="decimal" class="cg-ubin" data-cg-ub-input="${row.year}" autocomplete="off" aria-label="Total attribué ${row.year} dans UB Invest, en euros" placeholder="${both ? '—' : 'ex. 900 000'}"`
-        + `${both ? ' disabled' : ''} value="${row.ub === null ? '' : esc(plain(row.ub))}">`;
+        + `${both ? ' disabled title="Choisir un seul financeur pour taper son total"' : ''} value="${row.ub === null ? '' : esc(plain(row.ub))}">`;
       return `<tr data-cg-ub-year="${row.year}"><th scope="row">${row.year}</th><td>${input}</td>${ubCalcCells(row)}</tr>`;
     }).join('');
     const total = cmp.total
@@ -952,13 +952,13 @@
     if (!act || !page || !page.applyChoices || !SC()) return;
     // Les gestes qui n'écrivent rien : ouvrir la fiche budget du projet, la ligne OPE, ou la fenêtre « Écrire » (un bouton qui ouvre ce qu'il faut pour régler, jamais une consigne).
     if (act.local) { await applyLocal(act, node); return; }
-    button.disabled = true;
+    global.CoreUtils.greyOut(button, 'Écriture en cours');
     // « Renommer » s'applique tout de suite dans Grist (lot annulable) ; les autres choix se posent au brouillon de l'import, « Écrire » les applique.
     if (act.immediate && typeof page.renameProgrammeNow === 'function' && typeof page.keepProgrammeNow === 'function' && typeof page.createProgrammeNow === 'function' && typeof page.createProjectNow === 'function' && typeof page.setProjectFieldsNow === 'function' && typeof page.removeBailleurNow === 'function' && typeof page.removeOpeNow === 'function' && typeof page.linkProjectNow === 'function' && typeof page.unlinkProjectNow === 'function' && typeof page.linkAndKeepNow === 'function' && typeof page.linkAndTakeNow === 'function' && typeof page.takeAmountNow === 'function') { await applyNow(button, act, node, page); return; }
     let placed = false;
     try { placed = await page.applyChoices(`${act.label} (${node.name}, depuis le contrôle de gestion)`, stores => SC().applyAct(act, stores)); }
     catch (err) { console.warn('Structure UB Invest : correctif non posé :', err); }
-    if (!placed) { button.disabled = false; button.textContent = 'Non posé : à faire dans l\'import'; button.title = 'Le choix n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.'; return; }
+    if (!placed) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Non posé : à faire dans l\'import'; button.title = 'Le choix n\'a pas pu se poser au brouillon : ouvre le dossier dans l\'import.'; return; }
     state.structure = null;
     // Un dossier sans N° OPE n'est jamais écrit par « Écrire » : un choix qui garde la valeur de Grist ne demande aucune écriture, il règle l'écart et le dit (jamais la ligne d'import, qui n'existe pas pour lui).
     if (node.bare) { setNotice(`✓ ${act.label} : l'écart est réglé, rien à écrire dans Grist.`); renderStructureTable(); return; }
@@ -1009,7 +1009,7 @@
       return;
     }
     if (kind === 'todo' || !page || !page.applyChoices || !IHL) { await showEmbed(node); return; }
-    button.disabled = true;
+    global.CoreUtils.greyOut(button, 'Écriture en cours');
     let placed = false;
     try {
       if (kind === 'later') placed = await page.applyChoices(`Reprendre le dossier (${node.name}, depuis le contrôle de gestion)`, stores => { stores.edits.delete(IHL.laterKey(key)); return true; });
@@ -1018,7 +1018,7 @@
       else if (kind === 'same') placed = !!(page.stepHistory && page.stepHistory('undo'));
     } catch (err) { console.warn('Structure UB Invest : le bouton du correctif bloqué n\'a pas pu agir :', err); }
     state.structure = null;
-    if (!placed) { button.disabled = false; button.textContent = 'Non appliqué : ouvre le dossier'; button.title = 'Le choix n\'a pas pu changer : ouvre le dossier dans l\'import.'; await showEmbed(node); return; }
+    if (!placed) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Non appliqué : ouvre le dossier'; button.title = 'Le choix n\'a pas pu changer : ouvre le dossier dans l\'import.'; await showEmbed(node); return; }
     const fresh = findNode(structureModel(), key);
     if (!fresh) { renderStructureTable(); return; }
     if (kind !== 'same' && writableNode(fresh)) { await askWrite(fresh, true); return; }
@@ -1027,11 +1027,11 @@
   }
   async function writeNow(button) {
     const key = button.getAttribute('data-cg-write'), node = findNode(structureModel(), key);
-    button.disabled = true;
+    global.CoreUtils.greyOut(button, 'Écriture en cours');
     const outcome = await askWrite(node);
     const again = Array.from($('cg-root') ? $('cg-root').querySelectorAll('[data-cg-write]') : []).find(el => el.getAttribute('data-cg-write') === key);
     if (!again) return;
-    again.disabled = false;
+    global.CoreUtils.greyOut(again, '');
     if (!outcome.ok) { again.textContent = 'À régler d\'abord'; again.title = outcome.reason; }
   }
   async function applyLocal(act, node) {
@@ -1111,11 +1111,11 @@
   async function fixRangs(button, ids) {
     const page = IH();
     if (!page || typeof page.fixRangsNow !== 'function') { setNotice('✕ OPE non remises en ordre : l\'import n\'est pas disponible ici.'); return; }
-    button.disabled = true; button.textContent = 'Rangement…';
+    global.CoreUtils.greyOut(button, 'Écriture en cours'); button.textContent = 'Rangement…';
     let outcome = { ok: false, message: 'Écriture impossible.' };
     try { outcome = await page.fixRangsNow(ids); } catch (err) { console.warn('Contrôle de gestion : remise en ordre des OPE impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
     state.rangs = null; state.structure = null;
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ OPE non remises en ordre : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    if (!outcome.ok) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Réessayer'; setNotice(`✕ OPE non remises en ordre : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
     setNotice(outcome.message);
     const bar = $('cg-rgbar'); if (bar) bar.outerHTML = rangsBarHtml(); // le bandeau suit tout de suite ; les montants, à la relecture des tables (`tables-refreshed`)
     if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh();
@@ -1125,10 +1125,10 @@
   async function takeLigne(button, ids) {
     const page = IH(), label = button.textContent;
     if (!page || typeof page.takeLigneAmountsNow !== 'function') { setNotice('✕ Ligne OPE non mise à jour : l\'import n\'est pas disponible ici.'); showResult(button, '✕ Non écrit : l\'import n\'est pas disponible ici.', true); return; }
-    button.disabled = true; button.textContent = 'Mise à jour…';
+    global.CoreUtils.greyOut(button, 'Écriture en cours'); button.textContent = 'Mise à jour…';
     let outcome = { ok: false, message: 'Écriture impossible.' };
     try { outcome = await page.takeLigneAmountsNow(ids); } catch (err) { console.warn('Contrôle de gestion : mise à jour de la ligne OPE impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Ligne OPE non mise à jour : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    if (!outcome.ok) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Réessayer'; setNotice(`✕ Ligne OPE non mise à jour : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
     button.textContent = label;
     setNotice(outcome.message);
     state.structure = null;
@@ -1138,11 +1138,11 @@
     const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();
     if (!list.length) { setNotice(none); return; }
     if (!page || typeof page[method] !== 'function') { setNotice('✕ Non rétabli : l\'import n\'est pas disponible ici.'); return; }
-    button.disabled = true; const label = button.textContent; button.textContent = 'Rétablissement…';
+    global.CoreUtils.greyOut(button, 'Écriture en cours'); const label = button.textContent; button.textContent = 'Rétablissement…';
     let outcome = { ok: false, message: 'Écriture impossible.' };
     try { outcome = await page[method](list); } catch (err) { console.warn('Structure UB Invest : rétablissement des acronymes impossible :', err); outcome = { ok: false, message: (err && err.message) || 'Écriture impossible.' }; }
     state.structure = null;
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; setNotice(`✕ Acronymes non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
+    if (!outcome.ok) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Réessayer'; setNotice(`✕ Acronymes non rétablis : ${outcome.message}`); showResult(button, `✕ Non écrit : ${outcome.message}`, true); return; }
     setNotice(outcome.message);
     renderStructureTable(); // le bandeau suit à la relecture des tables (`tables-refreshed` → refreshAfterImport)
   }
@@ -1189,7 +1189,7 @@
         if (!outcome.ok) { clearTimeout(awaitingTables); awaitingTables = null; }
       }
     } catch (err) { console.warn('Structure UB Invest : correctif immédiat impossible :', err); outcome = { ok: false, message: 'Écriture impossible : voir l\'import.' }; }
-    if (!outcome.ok) { button.disabled = false; button.textContent = 'Réessayer'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; showResult(button, `✕ Non écrit : ${outcome.message || 'le correctif n\'a pas pu s\'appliquer ; ouvre le dossier dans l\'import'}`, true); return; }
+    if (!outcome.ok) { global.CoreUtils.greyOut(button, ''); button.textContent = 'Réessayer'; button.title = outcome.message || 'Le correctif n\'a pas pu s\'appliquer : ouvre le dossier dans l\'import.'; showResult(button, `✕ Non écrit : ${outcome.message || 'le correctif n\'a pas pu s\'appliquer ; ouvre le dossier dans l\'import'}`, true); return; }
     button.textContent = kind.done; button.title = outcome.message; showResult(button, outcome.message); setNotice(outcome.message);
   }
   // Un clic sur la ligne du projet déplie (ou replie) d'un seul geste les deux côtés : les lignes de détail s'insèrent dans le même <tbody>, sous les mêmes colonnes.

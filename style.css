@@ -54,6 +54,13 @@ button,input,select,textarea { font:inherit; }
 .btn-secondary { background:transparent; color:var(--text-muted); border-color:transparent; }
 .btn-secondary:hover { background:var(--surface-sunken); border-color:var(--border-strong); color:var(--text); }
 
+/* Grisé : UN seul rendu dans tout le widget (lot 2 de l'audit d'interface, 23/12/2026 : dix rendus, onze sur quatorze sous 3:1). Fond gris, texte gris qui se lit (≥ 4,5:1 dans les deux thèmes), curseur barré ;
+   la raison est TOUJOURS dans l'infobulle (`title`). `!important` : un état vaut sur toutes les variantes d'un bouton (plein, bordé, rond…), sans qu'une page ait à le redire. Aucune autre règle ne donne de couleur
+   ni d'opacité à un élément grisé (tests/suite-grise.js) ; règle `grise` du parcours. */
+:is(button, select, textarea, input:not([type="checkbox"], [type="radio"]), [role="button"], [role="tab"]):is(:disabled, [aria-disabled="true"]) { opacity:1 !important; background:var(--surface-sunken) !important; border-color:var(--border) !important; box-shadow:none !important; color:var(--text-muted) !important; cursor:not-allowed !important; text-decoration:none !important; }
+:is(button, [role="button"], [role="tab"]):is(:disabled, [aria-disabled="true"]) svg { opacity:.45; } /* le mot se lit, le dessin s'éteint : sans lui, une flèche grisée de l'en-tête a l'encre d'un onglet qui répond */
+:is(input[type="checkbox"], input[type="radio"]):disabled { cursor:not-allowed; }
+
 /* En-tête : UNE seule ligne à toute largeur utile (Antoine, 11/12/2026, PC portable : « le titre passe sur 4 lignes, les onglets sur deux, Annuaire sort de l'écran »).
    Rien ne passe à la ligne (nowrap) : quand la place manque, l'en-tête se compacte par paliers, dans cet ordre (en comptant toujours la pastille ⚠ d'accès, la plus large) —
    1) sous 1340 px le nom du widget ne garde que sa pastille « S » (déjà le cas sur l'import) ; 2) sous 1110 px marges et onglets resserrés ; 3) sous 1010 px les deux onglets longs
@@ -65,7 +72,6 @@ button,input,select,textarea { font:inherit; }
 .hist-btn { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; padding:0; border:0; border-radius:999px; background:transparent; color:var(--text-muted); cursor:pointer; }
 .hist-btn:hover:not(:disabled) { color:var(--accent-hover-ink); background:var(--surface); box-shadow:var(--shadow-card); }
 .hist-btn:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-.hist-btn:disabled { opacity:.4; cursor:default; }
 .hist #btn-undo, .hist #btn-redo { width:26px; height:26px; } /* ↶ ↷ : plus étroits que ‹ › pour que l'en-tête garde ses lignes (titre sur 1 ligne à 1280 px, comme avant) */
 .hist-sep { flex:none; width:1px; margin:6px 1px; background:var(--border-strong); } /* sépare « précédent / suivant » (pages) de « annuler / rétablir » (données) : js/core/undo.js */
 .nav { display:flex; gap:2px; flex:none; background:var(--surface-sunken); border-radius:999px; padding:3px; }

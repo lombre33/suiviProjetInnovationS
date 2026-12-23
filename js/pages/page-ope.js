@@ -293,7 +293,7 @@
     else projects = `<button type="button" class="opg-lk" data-opg-toggle="${row.id}" aria-expanded="${open}">${esc(label)}${icon(PATH.down, 14, open ? 'transform:rotate(180deg)' : '')}</button>`;
     const programme = `<span class="opg-pg">${row.programmes.length ? row.programmes.map(name => `<span class="opg-nm" title="${esc(name)}">${esc(name)}</span>`).join('') : '<span class="opg-dim">—</span>'}</span>`;
     const detail = open && n > 1 ? `<div class="opg-det">${row.projects.map(p => `<div><button type="button" class="opg-lk" data-opg-project="${p.id}">${esc(p.name)}</button><span class="opg-dim">${esc(p.kind || 'Projet')}</span></div>`).join('')}</div>` : '';
-    const check = `<input type="checkbox" data-opg-check="${row.id}"${isChecked(row) ? ' checked' : ''}${state.emptyMode || want ? '' : ' disabled'} aria-label="Cocher ${esc(row.code || 'la ligne')}">`;
+    const check = `<input type="checkbox" data-opg-check="${row.id}"${isChecked(row) ? ' checked' : ''}${state.emptyMode || want ? '' : ' disabled title="Rien à valider sur cette ligne : aucun type proposé"'} aria-label="Cocher ${esc(row.code || 'la ligne')}">`;
     const trash = `<button type="button" class="opg-tr${row.empty ? ' is-show' : ''}" data-opg-del="${row.id}" aria-label="Supprimer ${esc(row.code || 'la ligne')}" title="Supprimer cette ligne OPE">${icon(PATH.trash, 14)}</button>`;
     const act = `<span class="opg-act">${want ? `<button type="button" class="opg-ok" data-opg-ok="${row.id}">Valider</button>` : ''}${trash}</span>`;
     return `<div class="opg-rw" data-opg-row="${row.id}"><div class="opg-rg">${check}${code}<span class="opg-pj">${projects}</span>${programme}`
@@ -306,7 +306,7 @@
     const checkable = state.emptyMode ? rows : rows.filter(row => proposed(row) && row.sure);
     const all = checkable.length > 0 && checkable.every(row => isChecked(row));
     const sorted = state.progSort;
-    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${checkable.length ? '' : ' disabled'} aria-label="${state.emptyMode ? 'Cocher les lignes vides' : 'Cocher les types sûrs'}"><span>N° OPE</span><span>Projets</span>`
+    const head = `<div class="opg-rg opg-hd"><input type="checkbox" data-opg-head${all ? ' checked' : ''}${checkable.length ? '' : ' disabled title="Aucune ligne à cocher"'} aria-label="${state.emptyMode ? 'Cocher les lignes vides' : 'Cocher les types sûrs'}"><span>N° OPE</span><span>Projets</span>`
       + `<span class="opg-hc"><button type="button" class="opg-hb" data-opg-sort aria-label="Trier par programme" title="Trier par programme">Programme${icon(PATH.up, 10, `opacity:${sorted ? 1 : .35}${sorted === 'desc' ? ';transform:rotate(180deg)' : ''}`)}</button>`
       + `<button type="button" class="opg-hb${state.progOff.length ? ' is-on' : ''}" data-opg-prog-pop aria-label="Filtrer par programme" aria-expanded="${state.progPop}" title="Filtrer par programme">${icon(PATH.funnel, 12)}</button></span>`
       + `<span>Début<br>(instance)</span><span>Fin<br>OPE</span><span>%<br>consommé</span><span>Type</span>`

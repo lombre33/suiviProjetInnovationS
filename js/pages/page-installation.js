@@ -218,6 +218,11 @@
       search: normalized(document.getElementById('install-filter-search')?.value)
     };
   }
+  // DIESE ou AUTRE décoché compte comme un filtre : « Réinitialiser » les rallume tous les deux.
+  function hasActiveFilter() {
+    const filters = currentFilters();
+    return !!(filters.programmes.length || filters.instances.length || filters.search) || selectedLieux.size < LIEUX.length;
+  }
   // Filtres du bandeau hors bascule DIESE / AUTRE (dont les compteurs tiennent compte des autres filtres).
   function filteredProjects() {
     const filters = currentFilters();
@@ -440,6 +445,9 @@
     if (!window.CoreState || !CoreState.getTable('Projets')) return;
     const root = document.getElementById('install-zones');
     if (!root) return;
+    // « Réinitialiser » : le même bouton que sur Projets (icône, absente quand aucun filtre n'est actif).
+    const resetButton = document.getElementById('install-clear-filters');
+    if (resetButton) resetButton.hidden = !hasActiveFilter();
     const base = filteredProjects();
     updateLieuToggle(base);
     const visible = base.filter(p => selectedLieux.has(lieuForProject(p)));

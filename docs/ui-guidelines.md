@@ -177,6 +177,7 @@ Au 07/12, le même triangle orange désigne **deux choses différentes** sur le 
 ## 8. Interactions (rappels de l'audit du 10/11)
 
 - Actions destructives annulables (Ctrl+Z) ; confirmations en boutons colorés ; **jamais de bouton grisé sans explication** (la raison au survol ou dessous).
+- **Grisé : un seul rendu, partout (23/12/2026, lot 2 de l'audit d'interface)** : fond gris, texte gris qui se lit (≥ 4,5:1 dans les deux thèmes), icône éteinte (une icône seule ne doit jamais avoir l'air de répondre), curseur barré. La règle est dans `style.css`, aucune page n'en écrit une autre (ni opacité, ni couleur). La raison est l'infobulle de l'élément lui-même : `CoreUtils.greyOut(bouton, 'raison')` pour griser, `greyOut(bouton, '')` pour rendre le bouton et son infobulle ; dans un gabarit, `disabled` et `title` vont ensemble. Garde-fous : `tests/suite-grise.js`, règle `grise` du parcours.
 - Tout se fait aussi au clavier : Tab, Entrée, Échap ; focus visible ; cibles ≥ 24 px.
 - **Tout onglet, sous-onglet ou entrée de navigation s'ouvre dans un nouvel onglet du navigateur au clic molette / Ctrl+clic** (Antoine, 30/11 puis 08/12/2026 : « on n'oublie ENCORE des consignes, c'est maladif »), et le nouvel onglet retrouve la même page, sous-page et onglet. Un onglet neuf = un bouton `data-…-tab` qui marque l'onglet en cours (`aria-selected` / `aria-pressed`) **et une ligne dans le registre** (`NavHistory.TAB_GROUPS` ou `NewTab.EXTRA_TABS`) ; l'infobulle et le reste sont génériques. Exempt : les onglets d'une fenêtre (fiche projet, diagnostic). Garde-fous : `tests/suite-new-tab-balayage.js` et le kind `nouvel-onglet` du parcours.
 - Un seul bouton principal (bleu plein) par zone.
@@ -223,7 +224,7 @@ Joindre à la livraison une capture **à 1100 px de large** (largeur d'un widget
 - [ ] États **vide**, **chargement** et **erreur** vus ; un champ neuf fixe sa couleur de texte et son fond ; aucune couleur en dur (jeton, alias ou `css/theme.css`), texte coloré = jeton « encre » ; vu **dans les deux thèmes** (`run-parcours.js --theme=sombre`, §5).
 
 **Usage**
-- [ ] Un bouton principal par zone ; actions destructives annulables ; pas de bouton grisé sans raison.
+- [ ] Un bouton principal par zone ; actions destructives annulables ; tout élément grisé dit sa raison dans son infobulle, avec le rendu commun.
 - [ ] Clavier : Tab, Entrée, Échap ; focus visible.
 - [ ] **Chaque onglet, sous-onglet ou entrée de navigation neuf est inscrit au registre du clic molette / Ctrl+clic** (§8), et je l'ai essayé : un Ctrl+clic ouvre un nouvel onglet qui arrive sur le même onglet.
 - [ ] Bulles « ? » pour toute explication ; filtres retenus par utilisateur si la vue est nouvelle.
