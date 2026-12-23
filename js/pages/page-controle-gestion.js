@@ -137,6 +137,8 @@
   function rateHtml(ae, cp, att, known) {
     if (!known) return '<span class="cg-none">—</span>';
     const one = (value, word) => {
+      // Un attribué NÉGATIF (recette d'un autre programme, affiché seulement quand les négatifs le sont) n'a pas de taux : ni « — » orange ni dépassement (recette du fil expert, 23/12/2026).
+      if (att < -C.TOLERANCE) return `<span class="cg-rt" title="${esc(`${word} : ${eur(value)}. Attribué négatif (${eur(att)}) : pas de taux.`)}">—</span>`;
       if (!(att > 0)) return `<span class="cg-rt${value > C.TOLERANCE ? ' is-over' : ''}" title="${esc(`${word} : ${eur(value)}, aucun montant déclaré sur la ligne OPE`)}">—</span>`;
       const cls = L.exceeds(value, att) ? ' is-over' : (L.isFull(value, att) ? ' is-full' : '');
       return `<span class="cg-rt${cls}" title="${esc(`${word} : ${eur(value)} sur ${eur(att)} déclarés à UB Invest`)}">${esc(L.pctText(value, att))}</span>`;
@@ -176,7 +178,10 @@
     const noneConso = `<span class="cg-none" title="${esc(`Pas reçu : le dernier envoi d'UB Invest ne porte ni engagé ni payé pour ${t.lineN > 1 ? `ces ${t.lineN} OPE` : 'cette OPE'}.`)}">—</span>`;
     // Même geste que « dont X sans installé » : le montant des fiches des OPE absentes se dit sous « Déclaré projet Grist », avec les mêmes mots que le nombre côté UB Invest (« pas dans l'envoi »), pour que la ligne se soustraie sans survol : fiches − X + écart = déclaré (recette du fil expert, 17/12).
     const absentP = t.absentN > 0 && !onlyBare ? `<span class="cg-unr is-warn" title="${esc(`Sur les fiches projets de ${eur(t.attP)}, ${eur(t.absentP)} viennent de ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comparée${t.absentN > 1 ? 's' : ''} au budget.`)}">dont <span class="cg-amt">${esc(plain(t.absentP))}</span> <br>pas dans l'envoi</span>` : '';
-    return `<td class="is-r">${onlyBare ? none : cell(t.attP)}${absentP}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
+    // Rien de déclaré à UB Invest pour AUCUNE OPE du regroupement (elles sont toutes absentes du dernier envoi, et aucun financement sans N° OPE) : « — », jamais un 0 qui se lirait comme une valeur (R1 ; recette du fil expert, 23/12/2026).
+    const noneDeclared = t.absentN > 0 && t.declN === 0 && t.bareN === 0;
+    const declared = noneDeclared ? `<span class="cg-none" title="${esc(`Rien de déclaré : ${t.absentN > 1 ? `les ${t.absentN} OPE ne sont pas dans` : 'l\'OPE n\'est pas dans'} le dernier envoi d'UB Invest, qui n'en dit donc aucun montant.`)}">—</span>` : cell(t.attO);
+    return `<td class="is-r">${onlyBare ? none : cell(t.attP)}${absentP}</td><td class="cg-lk">${budget}</td><td class="is-r">${declared}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
       + `<td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.ae))}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.cp))}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
 
@@ -227,7 +232,7 @@
     // « Prendre UB Invest : X » écrit tout de suite le montant du dernier envoi sur la (les) ligne(s) OPE de Grist : un lot annulable (audit C1). Jamais un lien : le widget peut écrire.
     const takeValue = unit.staleFields && unit.staleFields.length ? { att: unit.attW, ae: unit.ae, cp: unit.cp, dispoAE: unit.dispoAE, dispoCP: unit.dispoCP }[unit.staleFields[0]] : unit.attO; // la valeur d'UB Invest du premier maillon qui diffère
     const take = [actBtn(CoreLabels.takeUb(eur(takeValue)), `data-cg-take-ligne="${esc(unit.lineIds.join(','))}"`, 'Met la ligne OPE de Grist à jour avec ce que le dernier envoi d\'UB Invest dit de cette OPE (montants attribués, consommés, disponibles). Écrit tout de suite : lot annulable dans l\'import.')];
-    const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), absente: [actBtn('Signaler', `data-cg-signal="absente" data-cg-signal-unit="${esc(unit.id)}"`, global.CoreSignal ? global.CoreSignal.KINDS.absente.title : 'Copie un message à envoyer')].concat(lines), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
+    const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), absente: [actBtn('Signaler', `data-cg-signal="absente" data-cg-signal-unit="${esc(unit.id)}"`, global.CoreSignal ? global.CoreSignal.title('absente') : 'Prépare un message à copier')].concat(lines), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
     // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
@@ -350,9 +355,14 @@
   }
   // Une ligne au-dessus du tableau : POURQUOI l'installé n'est pas reçu, par cause avec son nombre d'OPE et le geste qui la règle (Antoine, 14/12 : remonter à la source facilement). Rien quand tout est reçu.
   function instWhyHtml(units) {
-    const lines = reasonsList(C.totalsOf(units).instUnreadWhy, true);
-    // Le geste est dit en toutes lettres (« lancer synchroniser.bat… ») ET a son bouton (audit 15/12/2026, M13 : zéro impasse) : l'import est l'endroit où l'on voit les envois reçus et leur état.
-    return lines.length ? `<p class="cg-instwhy" role="status"><span class="cg-instwhy-t"><b>Installé pas reçu</b> · ${esc(lines.join(' · '))}</span><button type="button" class="cg-act" data-cg-hidimp>Ouvrir l'import</button></p>` : '';
+    const counts = C.totalsOf(units).instUnreadWhy, lines = reasonsList(counts, true);
+    if (!lines.length) return '';
+    // Le geste est dit en toutes lettres (« lancer synchroniser.bat… ») ET a son bouton (audit 15/12/2026, M13 : zéro impasse). Deux sortes de causes, deux boutons (recette du fil expert, 23/12/2026) : celles qui se règlent
+    // dans l'import (envoi, colonne, case vide, totaux) gardent « Ouvrir l'import » ; une OPE absente du dernier envoi est une affaire de numéro : « Signaler » (message à copier), jamais l'import.
+    const toImport = Object.keys(counts).some(key => counts[key] && key !== 'absent'), absent = counts.absent > 0;
+    const importBtn = toImport || !absent ? '<button type="button" class="cg-act" data-cg-hidimp>Ouvrir l\'import</button>' : '';
+    const signalBtn = absent ? actBtn('Signaler', 'data-cg-signal="absente" data-cg-signal-scope="absentes"', global.CoreSignal ? global.CoreSignal.title('absente') : 'Prépare un message à copier') : '';
+    return `<p class="cg-instwhy" role="status"><span class="cg-instwhy-t"><b>Installé pas reçu</b> · ${esc(lines.join(' · '))}</span>${signalBtn}${importBtn}</p>`;
   }
   function renderTable() {
     const m = state.model, host = $('cg-tbl');
@@ -1138,17 +1148,24 @@
     state.structure = null;
     if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh(); // les montants se relisent avec les tables (`tables-refreshed`)
   }
-  // « Signaler » (23/12/2026) : copie un message pour la personne qui règle ce que le widget ne peut pas écrire (une OPE de Grist absente du dernier envoi : numéro mal saisi = gestionnaire, OPE pas rattachée = DR).
-  // Rien n'est écrit dans Grist. Même retour que les gestes immédiats : ✓ ce qui est fait, ou ✕ la raison exacte à côté du bouton, qui devient « Réessayer ».
-  async function signal(button) {
-    const unit = state.model ? state.model.units.find(item => item.id === button.getAttribute('data-cg-signal-unit')) : null, kind = button.getAttribute('data-cg-signal');
-    if (!unit || !global.CoreSignal) { button.textContent = 'Réessayer'; setNotice('✕ Message non copié : la demande n\'est plus disponible ici.'); showResult(button, '✕ Non copié : la demande n\'est plus disponible ici.', true); return; }
-    let outcome;
-    try { outcome = await global.CoreSignal.copy(kind, { codes: unit.codes, projects: unit.projects.map(project => project.label), amount: unit.attG > C.TOLERANCE ? eur(unit.attG) : '' }); } catch (err) { outcome = { ok: false, reason: (err && err.message) || 'la copie a échoué' }; }
-    if (!outcome.ok) { button.textContent = 'Réessayer'; setNotice(`✕ Message non copié : ${outcome.reason}.`); showResult(button, `✕ Non copié : ${outcome.reason}.`, true); return; }
-    button.textContent = 'Signaler';
-    setNotice(`✓ Message copié pour ${unit.codes.join(', ')} : à coller dans votre messagerie (gestionnaire ou DR). Rien n'est écrit dans Grist.`);
-    showResult(button, '✓ Message copié', false);
+  // « Signaler » (23/12/2026) : prépare un message pour la personne qui règle ce que le widget ne peut pas écrire (une OPE de Grist absente du dernier envoi). La fenêtre est celle de Finance V2 (`CoreSignal.open` :
+  // « Signaler à la DR / à la gestion / à la personne qui suit le projet », cas OPE à rattacher / Numéro à vérifier / Fiche à relire). Rien n'est écrit dans Grist. Même retour que les gestes immédiats :
+  // ✓ ce qui est fait, ou ✕ la raison exacte à côté du bouton, qui devient « Réessayer ». Le bouton d'une ligne signale son OPE ; celui du bandeau « Installé pas reçu » toutes les OPE absentes affichées.
+  function signal(button) {
+    const kind = button.getAttribute('data-cg-signal'), all = button.getAttribute('data-cg-signal-scope') === 'absentes';
+    const units = !state.model ? [] : (all ? filteredUnits().filter(unit => unit.absent) : state.model.units.filter(item => item.id === button.getAttribute('data-cg-signal-unit')));
+    const fail = reason => { button.textContent = 'Réessayer'; setNotice(`✕ Message non copié : ${reason}.`); showResult(button, `✕ Non copié : ${reason}.`, true); };
+    if (!units.length || !global.CoreSignal || typeof global.CoreSignal.open !== 'function') { fail('la demande n\'est plus disponible ici'); return; }
+    const codes = Array.from(new Set(units.flatMap(unit => unit.codes))), projects = Array.from(new Set(units.flatMap(unit => unit.projects.map(project => project.label))));
+    global.CoreSignal.open(kind, { codes, projects }, {
+      from: button,
+      onCopied: (outcome, ask) => {
+        button.textContent = 'Signaler';
+        setNotice(`✓ Message copié pour ${codes.join(', ')} (à ${ask.to}) : à coller dans votre messagerie. Rien n'est écrit dans Grist.`);
+        showResult(button, '✓ Message copié', false);
+      },
+      onFailed: outcome => fail(outcome.reason)
+    });
   }
   async function restoreNames(button, listKey, method, none) {
     const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();

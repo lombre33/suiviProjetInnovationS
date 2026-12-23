@@ -45,7 +45,7 @@
     add('PAYE', { att: 9000, ae: 300, cp: 800, bo: { 2026: [300, 800] } });                              // payé > engagé
     add('ABSENTE', { att: 4000, sent: false });                                                           // N° OPE que le dernier envoi ne porte pas
     add('IDEXPROJET', Object.assign({ att: 2500, fin: 'IdEx', l: { Bailleur: ['L', 2] }, prog: 2 }, spent)); // l'autre financeur
-    add('NEGATIF', Object.assign({ att: -800, fiche: 0, ligne: -800, prog: 2 }, {}));                     // une recette d'un autre programme
+    add('NEGATIF', Object.assign({ att: -800, fiche: 500, ligne: -800, prog: 2 }, {}));                   // une recette d'un autre programme, tenue par un petit budget de fiche (sans lui, masquée, l'OPE n'est pas listée du tout : R4, 23/12)
     add('SUITE', Object.assign({ att: 1200, p: { Type_projet: 'Prolongation' } }, spent));               // prolongation sans projet parent
     add('SANSNUMERO', { att: 6000, ligne: null, bare: true });                                            // attribué sans N° OPE
     add('ORPHELINE', Object.assign({ att: 1300, projet: false }, spent));                                 // une OPE sans projet
@@ -572,6 +572,24 @@
           assertTrue(doc.documentElement.scrollWidth <= width, `${width} : la page défile de côté`);
         }
       } finally { frame.remove(); leave(); }
+    });
+  });
+  describe('Finance V2 et Contrôle de gestion : les mêmes mots pour « Signaler » (recette du fil expert, 23/12/2026)', function () {
+    it('R4 : une OPE toute négative que rien ne tient (aucun budget de fiche) n\'a pas de ligne tant que les négatifs sont écartés ; affichés, elle est listée comme un projet ordinaire', function () {
+      const data = tables(); data.Projets.find(row => row.Acronyme === 'NEGATIF').c2025_M10_Fonctionnement = 0;
+      const rowOf = settings => F().build(rawOf(data), F().clean(settings), { now: NOW, today: TODAY }).every.find(item => item.name === 'NEGATIF');
+      assertEqual(rowOf({ fin: 'both' }), undefined, 'masquée : ni ligne, ni montant');
+      assertEqual(rowOf({ fin: 'both', neg: true }).values.att, -800, 'affichée : un projet comme les autres');
+    });
+
+    it('une OPE absente du dernier envoi propose, ici et au Contrôle, les trois mêmes demandes et le même message (une seule source : CoreSignal)', function () {
+      const row = build({ fin: 'both' }).every.find(item => item.name === 'ABSENTE');
+      assertEqual(row.issue.key, 'gone');
+      const wanted = window.CoreSignal.asks('absente', { codes: row.codes });
+      assertDeepEqual(row.issue.asks, wanted);
+      assertDeepEqual(row.issue.asks.map(item => item.to), ['la DR', 'la gestion', 'la personne qui suit le projet']);
+      // Le message copié ici est celui que le Contrôle copie pour la même demande (à la ligne près).
+      wanted.forEach((item, which) => assertEqual(F().messageOf(row, row.issue.asks[which]), window.CoreSignal.message('absente', { codes: row.codes, name: row.name }, which)));
     });
   });
 })();

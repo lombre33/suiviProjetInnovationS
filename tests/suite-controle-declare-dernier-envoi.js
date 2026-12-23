@@ -633,31 +633,40 @@
       k.unloadPage();
     });
 
-    it('« Signaler » copie un message pour le gestionnaire (numéro mal saisi) ou la DR (OPE pas rattachée) et dit « copié » ; il n\'écrit RIEN dans Grist ; si la copie échoue, la raison est dite à côté du bouton, qui devient « Réessayer » et réussit au clic suivant', async function () {
+    it('« Signaler » ouvre la fenêtre de Finance V2 (à la DR, à la gestion, à la personne qui suit le projet) ; « Copier le message » copie le message de la puce choisie et dit « copié » ; il n\'écrit RIEN dans Grist ; si la copie échoue, la raison est dite dans la fenêtre ET à côté du bouton, qui devient « Réessayer » et réussit au clic suivant', async function () {
       await open(tables());
       const gone = unitOf2('OPE-2024-0203'), from = window.__TEST_CALLS__.length, copied = [], real = window.CoreCopy.copyText;
       let allow = false;
       window.CoreCopy.copyText = value => { copied.push(value); return Promise.resolve(allow); };
+      const box = () => document.getElementById('sg-mail');
       try {
         const button = () => detailOf(gone.id).querySelector('button[data-cg-signal="absente"]');
         K().click(button());
+        await waitFor(() => !!box(), 'la fenêtre « Signaler à … » s\'ouvre', 4000);
+        assertEqual(box().querySelector('h2').textContent, 'Signaler à la DR');
+        assertDeepEqual(Array.from(box().querySelectorAll('[data-sg-ask]')).map(el => el.textContent), ['OPE à rattacher', 'Numéro à vérifier', 'Fiche à relire']);
+        assertEqual(copied.length, 0, 'rien n\'est copié tant qu\'on ne le demande pas');
+        K().click(box().querySelector('[data-sg-ask="1"]'));
+        assertEqual(box().querySelector('h2').textContent, 'Signaler à la gestion');
+        K().click(box().querySelector('[data-sg-copy]'));
         await waitFor(() => !!detailOf(gone.id).querySelector('.cg-res.cg-bwhy'), 'la raison de l\'échec est dite à côté du bouton', 4000);
         const failed = K().norm(detailOf(gone.id).querySelector('.cg-res.cg-bwhy').textContent);
         assertIncludes(failed, '✕ Non copié'); assertIncludes(failed, 'presse-papiers');
+        assertTrue(!!box(), 'la fenêtre reste ouverte : le message est sélectionné, rien n\'est perdu'); assertIncludes(K().norm(box().querySelector('#sg-mail-r').textContent), '✕ Non copié');
         assertEqual(K().norm(button().textContent), 'Réessayer', 'zéro impasse : le bouton propose de réessayer');
+        assertEqual(K().norm(box().querySelector('[data-sg-copy]').textContent), 'Réessayer');
         assertIncludes(K().norm(root().querySelector('#cg-notice').textContent), '✕ Message non copié');
         allow = true;
-        K().click(button());
-        await waitFor(() => !!detailOf(gone.id).querySelector('.cg-res.cg-fdone'), 'le retour « copié » est dit à côté du bouton', 4000);
+        K().click(box().querySelector('[data-sg-copy]'));
+        await waitFor(() => !box() && !!detailOf(gone.id).querySelector('.cg-res.cg-fdone'), 'le retour « copié » est dit à côté du bouton et la fenêtre se ferme', 4000);
         assertIncludes(K().norm(detailOf(gone.id).querySelector('.cg-res.cg-fdone').textContent), '✓ Message copié');
         assertEqual(K().norm(button().textContent), 'Signaler');
-        assertIncludes(K().norm(root().querySelector('#cg-notice').textContent), '✓ Message copié pour OPE-2024-0203');
+        assertIncludes(K().norm(root().querySelector('#cg-notice').textContent), '✓ Message copié pour OPE-2024-0203 (à la gestion)');
         const text = copied[copied.length - 1];
-        assertIncludes(text, 'OPE-2024-0203'); assertIncludes(text, 'GONE'); assertIncludes(text, '80 000'); assertIncludes(text, 'dernier envoi d\'UB Invest');
-        assertIncludes(text, 'gestionnaire'); assertIncludes(text, 'DR'); assertIncludes(text, 'mal saisi'); assertIncludes(text, 'rattachée');
+        assertIncludes(text, 'OPE-2024-0203'); assertIncludes(text, 'GONE'); assertIncludes(text, 'n\'existe pas dans le dernier envoi d\'UB Invest'); assertIncludes(text, 'Peux-tu vérifier le numéro de cette OPE ?');
         const writes = window.__TEST_CALLS__.slice(from).filter(call => /"(UpdateRecord|AddRecord|BulkUpdateRecord|RemoveRecord|AddTable|AddColumn)"/.test(JSON.stringify(call)));
         assertEqual(writes.length, 0, 'aucune écriture dans Grist : ' + JSON.stringify(writes).slice(0, 200));
-      } finally { window.CoreCopy.copyText = real; K().unloadPage(); }
+      } finally { window.CoreCopy.copyText = real; const left = box(); if (left) left.remove(); K().unloadPage(); }
     });
 
     it('l\'en-tête d\'un programme qui porte une OPE absente du dernier envoi dit « N à vérifier » (jamais « rien à vérifier » : 23/12), un programme sans anomalie dit « rien à vérifier » ; le nombre d\'OPE absentes reste dit sous « Déclaré UB Invest », en orange ; le survol du budget d\'un total donne l\'arithmétique (fiches = comparées + absentes)', async function () {
@@ -806,4 +815,193 @@
     });
   });
 
+  // ---- Recette du fil expert, 2e tour (23/12/2026) : trois écarts + « Signaler » comme Finance V2 (données INVENTÉES, règle d'Antoine du 23/12) ----------------------------------
+  describe('Contrôle de gestion — recette du fil expert, 2e tour : tout absent = « — », OPE toute négative masquée, attribué négatif sans contrôle ni taux', function () {
+    const NA = () => window.NegativeAmounts;
+    const root = () => K().byId('cg-root');
+    const cellsOf = tr => Array.from(tr.children);
+    const open = async data => {
+      const k = K(); k.unloadPage(); await k.loadPage(data, { schema: true });
+      await waitFor(() => !!window.ControlGestionPage.state.model && !!k.byId('cg-tbl') && !!k.byId('cg-tbl').querySelector('tr.cg-prog'), 'la page Contrôle est affichée', 6000);
+    };
+    // Comme la page : la copie de Grist et le split lisent le réglage ; le consommé et le « raw » lisent l'envoi tel qu'il est.
+    const negCompute = (projets, lignes, rows, mode) => {
+      NA().setMode(mode);
+      const kept = NA().apply('lignes', lignes), financeurs = L().financeurSplit(L().exportLines(rows, []));
+      const dataset = L().buildDataset({ projets, programmes: PROGRAMMES, lignes: kept, depenses: [], grandsProgrammes: GRANDS, financeurs });
+      return G().compute({ dataset, lignes: kept, grands: GRANDS, depenses: [], financeurs, consommes: L().consommeSplit(L().exportLinesRaw(rows, [])), bailleur: {}, negatives: mode });
+    };
+
+    it('R4 général : négatifs MASQUÉS, une OPE dont TOUTES les lignes d\'envoi sont négatives et que rien ne tient (aucun budget de fiche) n\'est ni listée ni comptée, d\'aucun côté ; négatifs AFFICHÉS, elle est listée comme toute autre ; une OPE positive, mêlée ou tenue par un budget de fiche reste toujours', function () {
+      const before = NA().mode();
+      // [nom, lignes d'envoi de OPE-N, budget de fiche (ou null = aucun projet), listée masquée ?, déclaré affiché quand elle l'est (masqué, affiché)]
+      const situations = [
+        ['une ligne négative, aucun projet (le cas signalé)', [-45000], null, false, [0, -45000]],
+        ['deux lignes négatives (deux financeurs)', [-10000, -5000], null, false, [0, -15000]],
+        ['trois lignes négatives', [-1, -2, -3], null, false, [0, -6]],
+        ['une ligne positive, une négative (mêlée)', [20000, -5000], null, true, [20000, 15000]],
+        ['une ligne positive', [12000], null, true, [12000, 12000]],
+        ['négative mais tenue par le budget d\'une fiche projet', [-45000], 30000, true, [0, -45000]],
+        ['négative, fiche projet à 0', [-45000], 0, false, [0, -45000]]
+      ];
+      let checked = 0;
+      try {
+        situations.forEach(([name, amounts, budget, listedMasked, declared]) => {
+          ['ecartes', 'inclus'].forEach(mode => {
+            const projets = [projet(2, 'OTHER', 9000)].concat(budget === null ? [] : [projet(1, 'ALPHA', budget)]);
+            const lignes = [ligne(2, 'OPE-P', 9000), ligne(1, 'OPE-N', amounts.reduce((a, b) => a + b, 0))];
+            const rows = [sent('OPE-P', 9000, { id: 90, Projet: 'OTHER' })].concat(amounts.map((amount, i) => sent('OPE-N', amount, { id: 1 + i, Projet: 'ALPHA', Financeur: ['InnovationS', 'MESRI', 'ANR'][i] })));
+            const result = negCompute(projets, lignes, rows, mode), unit = unitOf(result, 'OPE-N'), label = `${name} · ${mode}`;
+            const shown = mode === 'inclus' || listedMasked;
+            assertEqual(!!unit, shown, `${label} : listée ?`);
+            // L'OPE positive de contrôle ne bouge jamais : listée, déclaré, un seul total.
+            assertEqual(unitOf(result, 'OPE-P').attO, 9000, label);
+            if (!shown) {
+              assertEqual(result.totals.units, 1, `${label} : « N OPE » ne la compte pas`);
+              assertEqual(result.totals.attO, 9000, `${label} : le total ne la compte pas`);
+              assertTrue(result.units.every(item => !item.codes.includes('OPE-N')), label);
+              assertEqual(Object.values(result.counts).reduce((a, b) => a + b, 0), result.units.reduce((n, item) => n + item.cases.length, 0), `${label} : aucun compteur ne la garde`);
+              assertEqual(result.outOfScope.count, 0, `${label} : pas même « masquée par le filtre »`);
+            } else {
+              assertEqual(unit.attO, mode === 'inclus' ? declared[1] : declared[0], `${label} : déclaré lu selon le réglage`);
+              assertEqual(result.totals.units, 2, label);
+            }
+            checked++;
+          });
+        });
+      } finally { NA().setMode(before); }
+      assertEqual(checked, situations.length * 2);
+    });
+
+    it('un attribué NÉGATIF (négatifs affichés) ne se compare pas à l\'engagé : jamais « Engagé > attribué » ; un attribué à 0 ou positif que l\'engagé dépasse reste signalé ; la fiche se compare toujours', function () {
+      const before = NA().mode();
+      // [attribué de l'envoi, engagé de l'envoi, « ae » attendu]
+      const situations = [[-45000, 0, false], [-45000, 12000, false], [-1, 5, false], [0, 5000, true], [10000, 12000, true], [10000, 10000, false], [10000, 4000, false]];
+      let checked = 0;
+      try {
+        situations.forEach(([att, ae, expected]) => {
+          const rows = [sent('OPE-N', att, { id: 1, Projet: 'ALPHA', Consomme_AE: ae })];
+          const result = negCompute([projet(1, 'ALPHA', 30000)], [ligne(1, 'OPE-N', att)], rows, 'inclus'), unit = unitOf(result, 'OPE-N');
+          assertEqual(unit.attO, att); assertEqual(unit.ae, ae);
+          assertEqual(unit.cases.includes('ae'), expected, `attribué ${att} / engagé ${ae}`);
+          assertEqual(result.counts.ae, expected ? 1 : 0, `compteur ${att} / ${ae}`);
+          assertTrue(unit.cases.includes('budget') === (att !== 30000), 'la comparaison fiche ↔ UB Invest reste : ' + att);
+          checked++;
+        });
+      } finally { NA().setMode(before); }
+      assertEqual(checked, situations.length);
+    });
+
+    it('le « Déclaré UB Invest » d\'un regroupement dont TOUTES les OPE sont absentes du dernier envoi dit « — » (jamais un 0 inventé) : programmes et Total ; une seule OPE présente, ou un financement sans N° OPE, suffit pour que ce soit un montant', async function () {
+      const k = K();
+      const main = td => { const clone = td.cloneNode(true); clone.querySelectorAll('.cg-unr').forEach(node => node.remove()); return k.norm(clone.textContent); };
+      const dash = td => main(td) === '—';
+      const base = () => ({
+        Programmes: [{ id: 1, Programme: 'FARE' }, { id: 2, Programme: 'ORPH' }, { id: 3, Programme: 'SAT' }],
+        Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 }), k.proj(2, 'ALPHAB', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 7000 }), k.proj(3, 'BETA', { Programme: 2, Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 8000 }),
+          k.proj(4, 'GAMMA', { Programme: 2, Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 6000 }), k.proj(5, 'DELTA', { Programme: 3, Ligne_OPE: ['L', 5], c2026_M10_Fonctionnement: 4000 })],
+        Lignes_OPE: [k.lg(1, 'OPE-2024-0301', { Montant_attribue: 10000 }), k.lg(2, 'OPE-2024-0307', { Montant_attribue: 7000 }), k.lg(3, 'OPE-2024-0302', { Montant_attribue: 8000 }), k.lg(4, 'OPE-2024-0303', { Montant_attribue: 6000 }), k.lg(5, 'OPE-2024-0304', { Montant_attribue: 4000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0301', 'InnovationS', { Montant_attribue: 10000 }), k.exp(5, 'DELTA', 'OPE-2024-0304', 'InnovationS', { Montant_attribue: 4000 })],
+        Import_Journal: []
+      });
+      const judge = async (label, data, expectTotalDash, expectDash) => {
+        await open(data);
+        const model = window.ControlGestionPage.state.model, groups = G().groupByProgramme(model.units), tbl = k.byId('cg-tbl');
+        const rows = Array.from(tbl.querySelectorAll('tr.cg-prog')).concat([tbl.querySelector('tr.cg-tot')]);
+        let judged = 0;
+        rows.forEach(tr => {
+          const name = tr.getAttribute('data-cg-pg'), totals = name ? (groups.find(group => group.name === name) || {}).totals : model.totals;
+          if (!totals) return;
+          const cells = cellsOf(tr), want = totals.absentN > 0 && totals.declN === 0 && totals.bareN === 0;
+          assertEqual(dash(cells[3]), want, `${label} · ${name || 'Total'} : « — » exactement quand rien n'est déclaré (${main(cells[3])})`);
+          if (want) { assertIncludes(cells[3].querySelector('.cg-none').title, 'dernier envoi d\'UB Invest'); assertTrue(!!cells[3].querySelector('.cg-unr.is-warn'), label + ' : le nombre « pas dans l\'envoi » reste dit, en orange'); }
+          judged++;
+        });
+        assertEqual(dash(cellsOf(tbl.querySelector('tr.cg-tot'))[3]), expectTotalDash, `${label} : le Total`);
+        expectDash.forEach(name => assertTrue(dash(cellsOf(Array.from(tbl.querySelectorAll('tr.cg-prog')).find(tr => tr.getAttribute('data-cg-pg') === name))[3]), `${label} : ${name} dit « — »`));
+        assertTrue(judged >= 3, label + ' : programmes et Total jugés : ' + judged);
+        k.unloadPage();
+      };
+      // Une OPE présente par programme (FARE, SAT) ou absente (ORPH : ses deux OPE) : seul ORPH dit « — », le Total garde un montant.
+      await judge('mêlé', base(), false, ['ORPH']);
+      // Aucune OPE de Grist dans le dernier envoi (qui porte une autre OPE, sans ligne dans Grist) : tout dit « — », Total compris.
+      const none = base(); none.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 1000 })];
+      await judge('tout absent', none, true, ['FARE', 'ORPH', 'SAT']);
+      // Un financement sans N° OPE : il est déclaré, donc le Total est un montant ; les programmes sans OPE présente disent toujours « — ».
+      const bare = base(); bare.Import_Financements = [k.exp(9, 'ZETA', 'OPE-2024-0399', 'InnovationS', { Montant_attribue: 1000 }), k.exp(10, 'ETA', '', 'InnovationS', { Montant_attribue: 7000 })];
+      await judge('un financement sans N° OPE', bare, false, ['FARE', 'ORPH', 'SAT']);
+    });
+
+    const negTables = () => {
+      const k = K();
+      return {
+        Programmes: PROGRAMMES, Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 10000 })],
+        Lignes_OPE: [k.lg(1, 'OPE-2024-0401', { Montant_attribue: 10000 }), k.lg(7, 'OPE-2024-0499', { Montant_attribue: -45000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0401', 'InnovationS', { Montant_attribue: 10000 }), k.exp(7, 'RECETTE', 'OPE-2024-0499', 'InnovationS', { Montant_attribue: -45000, Consomme_AE: 12000 })],
+        Import_Journal: []
+      };
+    };
+    it('la page : négatifs MASQUÉS, l\'OPE toute négative n\'a ni ligne, ni ✓, ni « N OPE », ni compteur ; AFFICHÉS, elle est listée, sans « Engagé > attribué » et avec un taux « — » qui dit « attribué négatif » ; masqués de nouveau, elle repart', async function () {
+      const mode = NA().mode(), P = window.DashboardPage, CG = window.ControlGestionPage, k = K();
+      const has = () => CG.state.model.units.some(unit => unit.codes.includes('OPE-2024-0499'));
+      try {
+        await open(negTables());
+        NA().setMode('ecartes'); P.setNegatifs('ecartes'); CG.onNegativesChanged();
+        await waitFor(() => !has(), 'masqués : l\'OPE toute négative n\'est pas dans le modèle', 6000);
+        assertFalse(/OPE-2024-0499/.test(k.byId('cg-tbl').textContent), 'aucune ligne, aucune coche pour elle');
+        assertEqual(CG.state.model.totals.units, 1, '« N OPE » ne la compte pas'); assertEqual(Object.values(CG.state.model.counts).reduce((a, b) => a + b, 0), 0, 'aucun compteur : elle ne fait aucune anomalie');
+        P.setNegatifs('inclus'); CG.onNegativesChanged();
+        await waitFor(() => has(), 'affichés : elle est listée comme toute autre', 6000);
+        const unit = CG.state.model.units.find(item => item.codes.includes('OPE-2024-0499'));
+        assertEqual(unit.attO, -45000); assertEqual(unit.ae, 12000);
+        assertFalse(unit.cases.includes('ae'), 'jamais « Engagé > attribué » sur un attribué négatif'); assertEqual(CG.state.model.counts.ae, 0);
+        const all = root().querySelector('[data-cg-pgall]'); if (all && /déplier/.test(all.textContent)) k.click(all);
+        const rowOf = () => Array.from(k.byId('cg-tbl').querySelectorAll('tr.cg-main')).find(row => row.getAttribute('data-cg-row') === unit.id);
+        await waitFor(() => !!rowOf(), 'la ligne de l\'OPE négative est dépliée', 4000);
+        const rate = rowOf().querySelector('td.cg-rate');
+        assertEqual(k.norm(rate.textContent).replace(/\s/g, ''), '—/—', 'pas de taux : ' + k.norm(rate.textContent));
+        assertTrue(!rate.querySelector('.is-over'), 'jamais en dépassement');
+        assertIncludes(rate.querySelector('.cg-rt').title, 'Attribué négatif');
+        P.setNegatifs('ecartes'); CG.onNegativesChanged();
+        await waitFor(() => !has(), 'masqués de nouveau : elle repart', 6000);
+      } finally { NA().setMode(mode); k.unloadPage(); }
+    });
+
+    const instTables = (onlyAbsent) => {
+      const k = K(), read = onlyAbsent ? { Installe: 40000 } : {}, read2 = onlyAbsent ? { Installe: 5000 } : {};
+      return {
+        Programmes: PROGRAMMES,
+        Projets: [k.proj(1, 'ALPHA', { Ligne_OPE: ['L', 1], c2026_M10_Fonctionnement: 40000 }), k.proj(2, 'GAMMA', { Ligne_OPE: ['L', 2], c2026_M10_Fonctionnement: 5000 }), k.proj(3, 'GONE', { Ligne_OPE: ['L', 3], c2026_M10_Fonctionnement: 80000 }), k.proj(4, 'GONE2', { Ligne_OPE: ['L', 4], c2026_M10_Fonctionnement: 20000 })],
+        Lignes_OPE: [k.lg(1, 'OPE-2024-0201', { Montant_attribue: 40000 }), k.lg(2, 'OPE-2024-0202', { Montant_attribue: 5000 }), k.lg(3, 'OPE-2024-0203', { Montant_attribue: 80000 }), k.lg(4, 'OPE-2024-0204', { Montant_attribue: 20000 })],
+        Import_Financements: [k.exp(1, 'ALPHA', 'OPE-2024-0201', 'InnovationS', Object.assign({ Montant_attribue: 40000 }, read)), k.exp(3, 'GAMMA', 'OPE-2024-0202', 'InnovationS', Object.assign({ Montant_attribue: 5000 }, read2))],
+        Import_Journal: []
+      };
+    };
+    it('le bandeau « Installé pas reçu » : quand la SEULE cause est un numéro (OPE absentes du dernier envoi), il propose « Signaler » (jamais « Ouvrir l\'import ») et le message cite toutes les OPE absentes ; quand d\'autres causes s\'y mêlent, les deux boutons y sont', async function () {
+      const k = K(), real = window.CoreCopy.copyText, copied = [], box = () => document.getElementById('sg-mail');
+      window.CoreCopy.copyText = value => { copied.push(value); return Promise.resolve(true); };
+      try {
+        await open(instTables(true));
+        const bar = () => k.byId('cg-instwhy');
+        assertIncludes(k.norm(bar().textContent), 'pas dans le dernier envoi d\'UB Invest');
+        assertFalse(!!bar().querySelector('[data-cg-hidimp]'), 'aucun « Ouvrir l\'import » : l\'import ne règle pas un numéro');
+        const button = bar().querySelector('button[data-cg-signal="absente"]');
+        assertTrue(!!button && k.norm(button.textContent) === 'Signaler', 'un bouton « Signaler »');
+        assertTrue(k.norm(button.textContent).split(' ').length <= 3, 'bouton ≤ 3 mots');
+        k.click(button);
+        await waitFor(() => !!box(), 'la fenêtre s\'ouvre', 4000);
+        assertIncludes(k.norm(box().querySelector('#sg-mail-m').textContent), 'OPE-2024-0203 et OPE-2024-0204'); assertIncludes(k.norm(box().querySelector('#sg-mail-m').textContent), 'ces OPE');
+        k.click(box().querySelector('[data-sg-copy]'));
+        await waitFor(() => !box() && /✓ Message copié pour OPE-2024-0203, OPE-2024-0204 \(à la DR\)/.test(k.norm(root().querySelector('#cg-notice').textContent)), 'copié, dit en une phrase', 4000);
+        assertEqual(copied.length, 1); assertIncludes(copied[0], 'OPE-2024-0204');
+        // Les causes se mêlent : l'envoi ne porte pas encore le « Montant total » pour l'autre OPE.
+        await open(instTables(false));
+        assertTrue(!!bar().querySelector('[data-cg-hidimp]') && !!bar().querySelector('button[data-cg-signal="absente"]'), 'deux causes, deux boutons');
+        // Aucune OPE absente : seulement l'import.
+        const noneAbsent = instTables(false); noneAbsent.Lignes_OPE = noneAbsent.Lignes_OPE.slice(0, 2); noneAbsent.Projets = noneAbsent.Projets.slice(0, 2);
+        await open(noneAbsent);
+        assertTrue(!!bar().querySelector('[data-cg-hidimp]') && !bar().querySelector('[data-cg-signal]'), 'rien à signaler : l\'import seul');
+      } finally { window.CoreCopy.copyText = real; const left = box(); if (left) left.remove(); k.unloadPage(); }
+    });
+  });
 })();
