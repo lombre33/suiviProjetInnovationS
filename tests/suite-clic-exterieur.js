@@ -116,12 +116,19 @@
       window.OpePage.resetState(); await window.OpePage.open();
       await waitFor(() => window.OpePage.state().status === 'ready', 'page OPE prête');
       await show('view-ope');
+    } },
+    { name: 'Finance V2', min: 3, run: async () => {
+      await K().loadPage(K().stressTables(), { schema: true });
+      window.FinanceV2Page.resetState(); await show('view-finance-v2');
+      await waitFor(() => !!document.querySelector('#fv-root [data-fv-fold]'), 'Finance V2 affichée');
+      document.querySelector('#fv-root [data-fv-fold]').click();
+      document.querySelector('#fv-root [data-fv-toggle-row]').click(); // une ligne ouverte : son détail donne un texte de la page où cliquer
     } }
   ];
   const cleanUp = () => {
     document.querySelectorAll('.view').forEach(view => view.classList.add('hidden'));
     K().unloadPage();
-    ['OpePage'].forEach(name => { try { window[name].resetState(); } catch (err) { /* sans état */ } });
+    ['OpePage', 'FinanceV2Page'].forEach(name => { try { window[name].resetState(); } catch (err) { /* sans état */ } });
     if (fakeHeader) { fakeHeader.remove(); fakeHeader = null; }
     window.SubNav.sync();
   };

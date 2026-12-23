@@ -31,7 +31,7 @@
   const OPE_NUMBER = /^OPE-\d{4}-[0-9A-Za-z_-]{1,16}$/;
 
   // Les boutons et liens qui ouvrent la fiche d'un projet : leur texte est son acronyme (jamais le titre : règle du 07/12).
-  const PROJECT_REFS = '[data-open-project], [data-db-open-project], [data-cg-project], [data-ih-open-project], [data-opg-project], [data-ih-sv-proj]';
+  const PROJECT_REFS = '[data-open-project], [data-db-open-project], [data-cg-project], [data-ih-open-project], [data-opg-project], [data-ih-sv-proj], [data-fv-project]';
   // Ce qui n'a jamais de puce : champs de saisie, la puce elle-même, ce qu'une page exclut (`data-no-copy`), les dessins.
   const EXCLUDE = 'input, textarea, select, [contenteditable="true"], [contenteditable=""], [data-no-copy], .copy-chip, svg, script, style';
   // On cherche la valeur sur l'élément survolé et ses trois parents, sans traverser une cellule ou une ligne : la valeur d'une autre colonne n'est pas la sienne.

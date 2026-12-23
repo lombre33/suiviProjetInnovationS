@@ -16,6 +16,7 @@ function waitForDependencies(timeout = 5000) { if (checkDependencies()) return P
 // enregistrement de projet, alors qu'une seule est visible.
 const VIEW_RENDERERS = {
   'view-dashboard': () => window.renderDashboard?.(),
+  'view-finance-v2': () => window.renderFinanceV2?.(),
   'view-projects': () => renderProjectsKanban(CoreState.getTable('Projets') || []),
   'view-administratif': () => window.renderAdministratif?.(),
   'view-installation-fonds': () => window.renderInstallation?.(),

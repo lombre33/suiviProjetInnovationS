@@ -128,9 +128,15 @@
       assertEqual(read('NOTIFY', 'ope').state, 'none', 'avant la lecture de l\'envoi : jamais vert d\'avance');
       await readSend('NOTIFY');
       assertEqual(read('NOTIFY', 'ope').state, 'done'); assertEqual(read('NOTIFY', 'ope').text, 'OPE-2026-003');
-      assertEqual(read('INNOVX', 'ope').state, 'none', 'présente dans l\'envoi d\'avant seulement'); assertEqual(read('INNOVX', 'ope').text, 'Pas dans l\'envoi');
+      assertEqual(read('INNOVX', 'ope').state, 'warn', 'un N° saisi que le dernier envoi ne porte pas : orange, à vérifier (Antoine, 23/12) ; l\'envoi d\'avant ne compte pas'); assertEqual(read('INNOVX', 'ope').text, 'Pas dans l\'envoi');
       assertEqual(read('FINANCX', 'ope').text, 'Sans numéro'); assertEqual(read('FINANCX', 'ope').state, 'none');
       assertEqual(read('CONVENTIX', 'ope').text, '1 sur 2 dans l\'envoi', 'deux lignes, une seule dans l\'envoi'); assertEqual(read('CONVENTIX', 'ope').state, 'none');
+      await load((tables, by) => { by('CONVENTIX').Ligne_OPE = ['L', 1, 3]; });
+      await readSend('NOTIFY');
+      assertEqual(read('CONVENTIX', 'ope').text, '1 sur 2 dans l\'envoi'); assertEqual(read('CONVENTIX', 'ope').state, 'warn', 'deux N° saisis, un seul dans l\'envoi');
+      window.ProjectModal.open(project('INNOVX')); await waitFor(() => modal().querySelector('[data-way-step="ope"].is-warn'), 'étape orange dans la fiche');
+      const step = modal().querySelector('[data-way-step="ope"]'), ink = document.createElement('i'); ink.style.color = 'var(--warning-ink)'; modal().appendChild(ink);
+      assertEqual(getComputedStyle(step.querySelector('.cp-way-text')).color, getComputedStyle(ink).color); assertIncludes(step.getAttribute('aria-label'), 'à vérifier'); ink.remove(); modal().classList.add('cp-hidden');
       window.CoreState.getTable('Projets').forEach(item => W().steps(item).forEach(s => assertFalse(/€|\d[\s  ]\d{3}/.test(s.text + s.title), `aucun montant : ${s.title}`)));
     });
 

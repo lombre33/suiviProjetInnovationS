@@ -63,8 +63,8 @@ button,input,select,textarea { font:inherit; }
 
 /* En-tête : UNE seule ligne à toute largeur utile (Antoine, 11/12/2026, PC portable : « le titre passe sur 4 lignes, les onglets sur deux, Annuaire sort de l'écran »).
    Rien ne passe à la ligne (nowrap) : quand la place manque, l'en-tête se compacte par paliers, dans cet ordre (en comptant toujours la pastille ⚠ d'accès, la plus large) —
-   1) sous 1340 px le nom du widget ne garde que sa pastille « S » (déjà le cas sur l'import) ; 2) sous 1110 px marges et onglets resserrés ; 3) sous 1010 px les deux onglets longs
-   prennent leur nom court (« Installation », « Suivi ») ; 4) sous 880 px l'en-tête passe sur deux rangées (marque + flèches, puis onglets). Chaque palier garde ≥ 25 px de réserve : une barre de défilement verticale mange 15 px. Garde-fou : tests/suite-entete-responsive.js. */
+   1) sous 1340 px le nom du widget ne garde que sa pastille « S » (déjà le cas sur l'import) ; 2) sous 1110 px marges et onglets resserrés ; 3) sous 1010 px l'onglet long
+   prend son nom court (« Installation ») ; 4) sous 880 px l'en-tête passe sur deux rangées (marque + flèches, puis onglets). Chaque palier garde ≥ 25 px de réserve : une barre de défilement verticale mange 15 px. Garde-fou : tests/suite-entete-responsive.js. */
 .header { display:flex; justify-content:space-between; align-items:center; gap:24px; background:var(--surface); color:var(--text); padding:0 24px; height:62px; margin:-24px -24px 24px; border-bottom:1px solid var(--border); }
 .header h1 { display:flex; align-items:center; gap:10px; flex:none; margin:0; font-size:16px; font-weight:800; color:var(--text); white-space:nowrap; }
 .brand-mark { display:inline-flex; align-items:center; justify-content:center; width:30px; height:30px; border-radius:9px; background:var(--accent); color:#fff; font-size:13px; font-weight:800; flex:none; }

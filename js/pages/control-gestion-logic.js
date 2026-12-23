@@ -114,7 +114,9 @@
       // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
       units: units.length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
-      ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso)
+      ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso),
+      // Engagé et payé « pas reçus » : aucune OPE du regroupement n'a reçu quoi que ce soit (`unit.consoUnread`) ; la somme (0) ne se lit pas comme une valeur, le regroupement dit « — » comme chaque ligne dit « pas reçu » (23/12/2026).
+      lineN: withLine.length, consoUnreadN: withLine.filter(unit => unit.consoUnread).length
     };
   }
   // Le tableau, programme par programme : un groupe par programme du premier projet de l'OPE (alphabétique), puis « Sans programme » (projet sans programme), puis « Sans projet » (OPE sans projet), puis « Sans N° OPE » (R3 : les financements acceptés par UB Invest sans N° OPE).

@@ -1088,8 +1088,8 @@
     if (item.status === 'noattrib') notes.push(`Consommé (CP ${L.eur(item.consumedCP)}, AE ${L.eur(item.consumedAE)}) sans aucun attribué, ni sur l'OPE ni dans les projets : montants UB Invest pas encore écrits sur cette ligne, ou attribution à saisir.`);
     if (item.status === 'noope') notes.push('Montant à importer : « Écrire » dans l\'import UB Invest.');
     // Le côté Grist garde son nom : la copie de la ligne OPE ne se dit qu'à côté de ce qu'UB Invest dit (jamais sous l'étiquette « UB Invest »).
-    if (item.absent) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)} · plus comptée (une disparition ne s'alerte pas). Vérifier son N° OPE.`);
-    else if (item.stale) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)}, pas à jour avec le dernier envoi d'UB Invest : « Écrire » dans l'import la met à jour.`);
+    if (item.absent) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)} · cette OPE n'est pas dans le dernier envoi d'UB Invest : vérifier son N° OPE.`);
+    else if (item.stale) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)}, pas à jour avec le dernier envoi d'UB Invest : « Prendre UB Invest » dans le Contrôle de gestion (bouton ci-dessus) la met à jour.`);
     if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
     return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
       `<div class="db-acr-row db-agap"><div class="db-astack"><span class="db-asub">UB Invest (AE)</span><span class="db-al1">${item.absent ? '—' : esc(L.eur(item.ope))}</span></div><div class="db-astack"><span class="db-asub">Projets</span><span class="db-al1">${esc(L.eur(item.project))}</span></div>` +

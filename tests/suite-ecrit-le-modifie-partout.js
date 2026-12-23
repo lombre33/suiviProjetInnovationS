@@ -315,6 +315,7 @@
       'js/pages/page-dashboard.js': [2, 'statut du projet (changeStatus sort si identique) ; préférences d\'affichage'],
       'js/pages/page-finance-notes.js': [2, 'texte de la note (save sort si le brouillon n\'est pas modifié) ; année choisie'],
       'js/pages/dashboard-bi.js': [2, 'configuration JSON d\'un graphique : un document, une écriture'],
+      'js/pages/page-finance-v2.js': [1, 'réglages de la page (une colonne, écrite quand un réglage change) ; le type d\'une OPE passe par CoreWrite'],
       'js/pages/page-ope.js': [2, 'type des lignes OPE choisies (seulement celles qui changent) ; préférences d\'affichage'],
       // — import et contrôle de gestion : chaque opération porte les seules colonnes à corriger et leur « avant » —
       'js/pages/import-historique-logic.js': [7, 'opérations d\'import : fields = correctifs, before = ancien état ; lots'],
