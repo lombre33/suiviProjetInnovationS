@@ -245,8 +245,8 @@
       assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '0', 'une disparition ne s\'alerte pas : rien « à vérifier »');
       assertEqual(cards().length, 1);
       const text = norm(cards()[0].textContent);
-      assertIncludes(text, 'OPE-2026-0038'); assertIncludes(text, 'Pas dans l\'envoi'); assertIncludes(text, 'plus comptée');
-      assertEqual((text.match(/pas dans l'envoi/gi) || []).length, 1, 'dit une seule fois (la pastille), pas aussi dans la valeur ni dans la note : ' + text);
+      assertIncludes(text, 'OPE-2026-0038'); assertIncludes(text, 'Pas dans l\'envoi'); assertIncludes(text, 'cette OPE n\'est pas dans le dernier envoi d\'UB Invest');
+      assertEqual((text.match(/pas dans l'envoi/gi) || []).length, 1, 'la pastille le dit ; ni la valeur UB Invest (« — ») ni la note ne le répètent avec les mêmes mots : ' + text);
       assertFalse(/63 200/.test(text), 'jamais l\'écart de −63 200 € que la copie de Grist faisait lire : ' + text);
       assertIncludes(text, 'Ligne OPE (Grist) : 31 600 €'); assertIncludes(text, '120 000 €');
       assertTrue(!!cards()[0].querySelector('.db-rk.is-mute'), 'une pastille grise, ni orange ni rouge');
@@ -269,7 +269,7 @@
       assertEqual(cards().length, 1);
       const text = norm(cards()[0].textContent);
       assertIncludes(text, 'Différente'); assertIncludes(text, '120 000 €'); assertIncludes(text, '+20 000 €');
-      assertIncludes(text, 'Ligne OPE (Grist) : 100 000 €');
+      assertIncludes(text, 'Ligne OPE (Grist) : 100 000 €'); assertIncludes(text, 'Prendre UB Invest', 'le geste qui règle est nommé, au Contrôle de gestion (le bouton « Ouvrir le contrôle de gestion » est au-dessus de la liste)'); assertTrue(!!drawer().querySelector('[data-db-control-open]'), 'et le renvoi vers le Contrôle est là');
       assertEqual(attOf(), 120000, 'le Contrôle de gestion dit le même montant');
       assertEqual(norm(tabBtn('ecart').querySelector('.db-ptn').textContent), '1');
       assertIncludes(norm(drawer().querySelector('.db-aleg').textContent), 'dernier envoi d\'UB Invest');

@@ -21,7 +21,7 @@
     "suite-colonnes-reference.js": 17,
     "suite-column-audit.js": 17,
     "suite-controle-aucune-fenetre.js": 9,
-    "suite-controle-declare-dernier-envoi.js": 26,
+    "suite-controle-declare-dernier-envoi.js": 27,
     "suite-controle-ecrire-bout-en-bout.js": 50,
     "suite-controle-gestion.js": 95,
     "suite-controle-jamais-a-la-main.js": 6,
