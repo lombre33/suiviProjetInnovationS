@@ -506,6 +506,10 @@
       search: normalized(document.getElementById('admin-filter-search')?.value)
     };
   }
+  function hasActiveFilter() {
+    const filters = currentFilters();
+    return !!(filters.programmes.length || filters.instances.length || filters.search);
+  }
   function filteredProjects() {
     const filters = currentFilters();
     // Les étiquettes Programme/Instance ne sont résolues que si le filtre correspondant est actif.
@@ -1489,6 +1493,9 @@
     // window.renderAdministratif() une fois les données chargées.
     if (!window.CoreState || !CoreState.getTable('Projets')) return;
     const projects = filteredProjects();
+    // « Réinitialiser » : le même bouton que sur Projets (icône, absente quand aucun filtre n'est actif).
+    const resetButton = document.getElementById('admin-clear-filters');
+    if (resetButton) resetButton.hidden = !hasActiveFilter();
 
     // Une seule passe : l'étape de chaque projet est calculée une fois (avant : une fois par étape).
     const notifByStage = NOTIF_STAGES.map(() => []);
@@ -1569,6 +1576,7 @@
     if (!container) return;
     const hiddenPanels = panels.filter(p => p.state.hidden);
     container.hidden = hiddenPanels.length === 0;
+    container.classList.toggle('is-single', hiddenPanels.length === 1);
     container.innerHTML = hiddenPanels.length
       ? `<span class="kanban-hidden-label">Masqués :</span>${hiddenPanels.map(p => `<button type="button" class="kanban-restore-chip" data-restore-panel="${escape(p.key)}" aria-label="Afficher le volet ${escape(p.label)}">${ICON_EYE}<span>${escape(p.label)}</span></button>`).join('')}`
       : '';

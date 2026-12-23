@@ -3,7 +3,7 @@
    volets, cartes et compteurs, afin de garder la même UI que la page
    Administratif (demande d'Antoine). Ce fichier ne couvre que ce qui
    n'existe pas déjà. */
-.todo-filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:6px; }
+.todo-filters { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
 .todo-view-select { height:36px; padding:0 12px; border:1px solid var(--border-strong); border-radius:999px; background:var(--surface); color:var(--text); font-size:12px; font-weight:700; cursor:pointer; }
 /* « Afficher les tâches de » et « Qui êtes-vous ? » sont des listes de personnes : champ de recherche (SearchSelect, variante champ), même forme de pastille que le reste de la barre. */
 .todo-filters .ih-ss.is-field { flex:0 1 230px; }
@@ -13,9 +13,9 @@
 .todo-identify-notice .ih-ss.is-field .ih-ss-count { height:30px; }
 .todo-filters .ih-ss.is-field .ih-ss-count { height:36px; }
 .todo-count { display:inline-flex; align-items:center; height:26px; padding:0 11px; border-radius:999px; background:var(--accent-soft); color:var(--accent-hover-ink); font-size:12px; font-weight:800; margin-left:auto; white-space:nowrap; }
+.todo-filters .access-flag { margin-left:0; } /* le compteur pousse déjà à droite : le compteur, « ? » et l'alerte restent groupés */
 .todo-identify-notice { margin:0 0 12px; font-size:12px; color:var(--text-muted); }
 
-.todo-legend { display:flex; gap:16px; flex-wrap:wrap; margin:0 0 14px; font-size:12px; color:var(--text-muted); }
 .legend-dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; vertical-align:middle; flex:none; }
 .legend-dot-role { background:var(--bg-2f6fed,#2f6fed); }
 .legend-dot-tag { background:var(--bg-b45309,#b45309); }

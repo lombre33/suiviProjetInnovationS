@@ -240,7 +240,7 @@
   function draftNoteHtml() {
     const n = draftCount(), d = state.draft;
     const warn = d.error ? ` <span class="ih-warn-inline" role="alert">⚠ non enregistré dans Grist : ${esc(d.error)} (copie gardée dans ce navigateur) <button type="button" class="ih-linkbtn" id="ih-draft-retry">Réessayer</button></span>` : '';
-    return (n ? ` · <span class="ih-muted" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix enregistré', 'choix enregistrés')} automatiquement</span>` : '') + warn;
+    return (n ? ` · <span class="ih-muted ih-choices" title="Enregistrés automatiquement dans Grist (table ${DRAFT_TABLE}) jusqu'à « Écrire »">${plural(n, 'choix', 'choix')}<span class="ih-wide-only"> ${n > 1 ? 'enregistrés' : 'enregistré'}</span></span>` : '') + warn;
   }
 
   // Le tableau se déduit de ce qui est lu, des décisions de rapprochement et des valeurs corrigées : recalculé à chaque correction.
@@ -304,11 +304,11 @@
     clearTimeout(state.flashTimer);
     const note = document.querySelector('#ih-root .ih-actions-bar .ih-note');
     if (!note) { state.result = { kind: 'info', message: text }; render(); return; }
-    state.flash = text; note.textContent = text; note.title = text; note.classList.add('is-flash');
+    state.flash = text; note.textContent = text; note.title = text; note.classList.add('is-flash'); note.classList.remove('visually-hidden');
     state.flashTimer = setTimeout(() => {
       state.flash = '';
       const el = document.querySelector('#ih-root .ih-actions-bar .ih-note');
-      if (el) { el.textContent = footNote(); el.removeAttribute('title'); el.classList.remove('is-flash'); }
+      if (el) { el.innerHTML = restNote(); el.removeAttribute('title'); el.classList.remove('is-flash'); el.classList.toggle('visually-hidden', !state.embed); }
     }, FLASH_MS);
   }
   function stepHistory(direction) {
@@ -2142,6 +2142,8 @@
     const what = row.writes && row.writes.length ? ` (${row.writes.slice(0, 3).join(', ')}${row.writes.length > 3 ? '…' : ''})` : '';
     return `Prêt : « Écrire » l'écrit${what}${with$}.`;
   }
+  // La note au repos (HTML) : dans la ligne prêtée, elle porte les boutons « À trancher », que le message d'un geste ne doit pas faire disparaître.
+  const restNote = () => (state.embed ? embedNote() : esc(footNote()));
   // Annuler / rétablir à la souris, à côté de « Prochaine » (même ligne) ; Ctrl+Z et Ctrl+Y font la même chose au clavier.
   function historyButtonsHtml() {
     const past = state.hist.past, future = state.hist.future;
@@ -2184,11 +2186,11 @@
       statuts ? `<li>+ ${statuts > 1 ? `${statuts} statuts ajoutés` : '1 statut ajouté'} à la liste de choix du statut du projet</li>` : ''
     ].filter(Boolean).join('');
     const blocked = !plan.actionCount; // les projets à régler ne bloquent plus : ils ne sont simplement pas écrits (écriture partielle)
-    const note = state.flash || (state.embed ? embedNote() : footNote());
+    const note = state.flash ? esc(state.flash) : restNote();
     const toWrite = t.toWrite != null ? t.toWrite : t.ready;
     const label = toWrite ? `Écrire ${plural(toWrite, 'projet', 'projets')}…` : plan.actionCount ? 'Écrire…' : 'Rien à écrire';
     return `<div class="ih-actions-bar"><div class="ih-left">${tallyHtml()}<button type="button" class="btn btn-secondary" id="ih-next"${t.left ? '' : ' disabled'}>Prochaine ↓</button>${historyButtonsHtml()}</div>
-      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : ''}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span>${lastWriteHtml()}<button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
+      <div class="ih-right"><span class="ih-note${state.flash ? ' is-flash' : state.embed ? '' : ' visually-hidden'}"${state.flash ? ` title="${esc(state.flash)}"` : ''}>${note}</span>${lastWriteHtml()}<button type="button" class="btn btn-primary" id="ih-write-open"${blocked || state.writing ? ' disabled' : ''} title="${esc(blocked ? (t.todo ? `Rien n'est prêt à être écrit : ${plural(t.todo, 'projet reste', 'projets restent')} à régler.` : 'Tout est déjà à jour dans Grist.') : (t.todo ? `Écrit les ${toWrite} projets prêts ; ${plural(t.todo, 'projet à régler n\'est', 'projets à régler ne sont')} pas écrit${t.todo > 1 ? 's' : ''}.` : 'Ouvre le récapitulatif avant d\'écrire.'))}">${label}</button></div></div>
       <div class="ih-modal-back" id="ih-write-modal"${state.confirmWrite && !blocked ? '' : ' hidden'}><div class="ih-modal ih-wm" role="dialog" aria-modal="true" aria-label="Écrire dans Grist"><h3>Écrire dans Grist</h3>
         <p class="ih-wm-head"><b>${plural(toWrite, 'projet prêt', 'projets prêts')}</b> · ${plural(plan.actionCount, 'action', 'actions')} dans Grist</p>
         ${tiles ? `<div class="ih-kpis ih-wm-kpis">${tiles}</div>` : ''}${lines ? `<ul class="ih-wm-lines">${lines}</ul>` : ''}
@@ -2917,7 +2919,7 @@
     const long = `${state.lines.length} lignes de financement (dernière version, sur ${state.total} reçues${state.setAside ? `, ${state.setAside} d'envois mis de côté` : ''}${state.ignored ? `, ${state.ignored} sans N° OPE ignorées` : ''})`;
     // Le nombre de projets n'est qu'à un endroit (puce « Tous » et pied de page) : ici, seulement ce qui vient de l'export.
     const opes = state.entries.reduce((sum, e) => sum + e.opes.length, 0);
-    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes d\'UB Invest' : 'ligne d\'UB Invest'} · <strong>${opes}</strong> N° OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
+    return `<p class="ih-summary${state.draft.error ? ' has-warn' : ''}" title="${esc(long)}"><strong>${state.lines.length}</strong> ${state.lines.length > 1 ? 'lignes' : 'ligne'}<span class="ih-wide-only"> d'UB Invest</span> · <strong>${opes}</strong> <span class="ih-wide-only">N° </span>OPE${amountSummary()}${colViewNote()}${draftNoteHtml()}</p>`;
   }
 
   // Rangs OPE (08/12/2026, Antoine : « il a créé des OPE 2 sur des projets au lieu de prendre leur OPE 1, ça met le bazar partout ») : les projets dont une OPE est rangée deux fois, dont l'OPE 1 est vide

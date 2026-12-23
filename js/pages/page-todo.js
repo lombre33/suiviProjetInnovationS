@@ -301,6 +301,9 @@
     if (!el) return;
     const total = panels.reduce((sum, p) => sum + p.count, 0);
     el.textContent = `${total} tâche${total === 1 ? '' : 's'} visible${total === 1 ? '' : 's'}`;
+    // Même bouton que les autres barres (icône, absente au repos) : il ramène à « mes tâches » quand on regarde celles d'un autre.
+    const reset = document.getElementById('todo-reset');
+    if (reset) reset.hidden = viewMode === 'me';
   }
 
   // Listes de personnes (« Afficher les tâches de », « Qui êtes-vous ? ») : l'Annuaire compte des dizaines de fiches, une liste native ne se parcourt pas (15/12/2026, Antoine : « vérifier s'il reste des

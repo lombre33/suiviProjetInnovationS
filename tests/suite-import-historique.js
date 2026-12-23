@@ -856,6 +856,7 @@
       assertEqual(document.querySelectorAll('.ih-legend .ih-sw').length, 4, 'légende : ajouté, modifié, écart, anomalie');
       const summary = byId('ih-root').querySelector('.ih-summary');
       assertIncludes(summary.textContent, '5 lignes d\'UB Invest'); assertIncludes(summary.textContent, '5 N° OPE'); assertFalse(/projet/.test(summary.textContent), 'le nombre de projets n\'est plus répété ici (puce Tous et pied de page)');
+      assertDeepEqual(Array.from(summary.querySelectorAll('.ih-wide-only')).map(el => el.textContent.trim()).slice(0, 2), ['d\'UB Invest', 'N°'], '23/12/2026 : sous 1 263 px, le résumé perd les mots que les puces disent déjà et tient sur leur rangée');
       assertTrue(summary.title.includes('5 lignes de financement') && summary.title.includes('sur 6 reçues'), 'la phrase complète est dans l\'infobulle');
       assertTrue(!!byId('ih-root').querySelector('.ih-strip [data-ih-box="legende"] .ih-legend'), 'la légende est dans le volet « Couleurs »');
       assertEqual(byId('ih-root').querySelector('[data-ih-box="checks"] summary').textContent.includes('7 sur 7'), true);
@@ -1192,8 +1193,9 @@
     it('un message de quelques secondes dit ce qui a été annulé (ou qu\'il n\'y a rien) ; les champs de texte gardent leur propre Ctrl+Z', async function () {
       await setup();
       const note = () => document.querySelector('.ih-actions-bar .ih-note');
+      assertTrue(note().classList.contains('visually-hidden'), '23/12/2026 : au repos, la note ne répète pas le compteur à l\'écran (elle reste lue par un lecteur d\'écran)');
       press('z');
-      assertEqual(note().textContent, 'Rien à annuler.'); assertTrue(note().classList.contains('is-flash'));
+      assertEqual(note().textContent, 'Rien à annuler.'); assertTrue(note().classList.contains('is-flash')); assertFalse(note().classList.contains('visually-hidden'), 'le message se voit');
       fixCell(KEY.fictif + '|prog', 'FARE');
       press('z');
       assertIncludes(note().textContent, 'Annulé : programme de « PROJET FICTIF - exemple de format »');
@@ -2182,7 +2184,7 @@
       assertEqual(P().state.decisions.get(KEY.gamma).projectId, 12);
       assertFalse(!!document.querySelector('.ih-banner'), 'plus de bandeau vert qui pousse le tableau');
       assertIncludes(document.querySelector('.ih-info-toast').textContent, 'Brouillon retrouvé');
-      assertIncludes(byId('ih-root').textContent, '2 choix enregistrés automatiquement');
+      assertIncludes(byId('ih-root').textContent, '2 choix enregistrés'); assertIncludes(byId('ih-root').querySelector('.ih-choices').title, 'Enregistrés automatiquement', 'la bulle dit que c\'est automatique');
       assertEqual(draftWrites().length, 0, 'le brouillon retrouvé n\'est pas réécrit à l\'identique');
     });
 

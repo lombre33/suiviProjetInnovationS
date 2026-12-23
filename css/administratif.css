@@ -11,6 +11,14 @@
 /* La recherche rétrécit (170 px, jamais moins de 150) plutôt que de renvoyer le bouton d'alerte à la ligne : à 1100 px la barre tenait sur 2 lignes (audit F5). */
 .admin-filters .filter-search { flex:0 1 170px; min-width:150px; }
 .admin-filters .filter-search input { min-width:0; width:100%; }
+/* UN volet masqué (le cas courant) : sa pastille occupe la place qui RESTE sur la barre (nom raccourci par « … », nom entier dans la bulle), elle ne la fait plus passer à deux lignes (de 58 à 100 px avant).
+   À partir de deux, les pastilles gardent leur nom entier (« Convention… » trois fois ne dirait plus lequel est lequel), quitte à passer dessous. */
+.admin-filters .kanban-hidden-columns.is-single { flex:1 1 0; min-width:120px; flex-wrap:nowrap; }
+.admin-filters .is-single .kanban-hidden-label { flex:none; }
+.admin-filters .is-single .kanban-restore-chip { flex:0 1 auto; min-width:0; overflow:hidden; }
+.admin-filters .is-single .kanban-restore-chip span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width:1262px) { .admin-filters .is-single .kanban-hidden-label { display:none; } }
+@media (max-width:1099px) { .admin-filters:has(.is-single:not([hidden])) .filter-combo input { min-width:0; width:150px; } } /* « Tous les programmes » reste entier */
 
 .admin-tabs { display:flex; gap:2px; flex:none; height:36px; align-items:center; background:var(--surface-sunken); border-radius:999px; padding:3px; }
 .admin-tab { appearance:none; border:0; background:transparent; height:30px; padding:0 14px; border-radius:999px; font:inherit; font-size:12px; font-weight:700; color:var(--text-muted); cursor:pointer; white-space:nowrap; }

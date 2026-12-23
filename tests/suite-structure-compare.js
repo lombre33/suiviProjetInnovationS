@@ -2401,6 +2401,29 @@
         unloadPage();
       });
 
+      // 23/12/2026 : le message d'un geste (4,5 s) remplaçait pour de bon la note de la ligne prêtée par celle de tout l'import : les boutons « À trancher » disparaissaient.
+      it('après le message d\'un geste, la note de la ligne prêtée retrouve ses boutons « À trancher » ; un message cite un titre tel quel, sans jamais l\'interpréter', async function () {
+        await loadPage(undefined, { embed: true });
+        toStructureOpen();
+        click(srow('projet beta'));
+        await embedded('projet beta');
+        const note = () => slotOf('projet beta').querySelector('.ih-actions-bar .ih-note'), realTimeout = window.setTimeout;
+        let end = null;
+        window.setTimeout = (fn, delay, ...rest) => { if (delay === 4500) { end = fn; return 0; } return realTimeout(fn, delay, ...rest); };
+        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); } finally { window.setTimeout = realTimeout; }
+        assertEqual(note().textContent, 'Rien à annuler.', 'le message du geste');
+        assertTrue(!!end, 'le message ne reste que quelques secondes');
+        end();
+        assertIncludes(norm(note().textContent), 'À trancher : Programme');
+        assertFalse(note().classList.contains('visually-hidden'), 'dans la ligne prêtée, la note reste visible');
+        assertEqual(note().querySelector('[data-ih-todo]').getAttribute('data-ih-todo'), 'projet beta|prog', 'le bouton est revenu');
+        const state = window.ImportHistoriquePage.state;
+        state.flash = 'Annulé : « Santé <b>numérique</b> & IA »'; window.ImportHistoriquePage.render();
+        try { assertEqual(note().textContent, 'Annulé : « Santé <b>numérique</b> & IA »'); assertEqual(note().querySelector('b'), null, 'aucune balise créée'); }
+        finally { state.flash = ''; window.ImportHistoriquePage.render(); }
+        click(srow('projet beta'));
+      });
+
       it('« Modifier la ligne ici » / « Masquer la ligne » prête et rend la ligne ; un redessin du tableau (filtre, pli d\'un programme) ne la perd pas', async function () {
         await loadPage();
         toStructureOpen();
