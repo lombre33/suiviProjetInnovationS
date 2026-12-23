@@ -44,7 +44,7 @@
     if (!sources) return null;
     state.modelSig = sources;
     const [dataset, lignes, grands, depenses, financeurs, innovations, idex, installes, noOpe, consommes] = sources;
-    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, consommes, noOpe: noOpe || [], bailleur: { innovations, idex } });
+    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, consommes, noOpe: noOpe || [], negatives: global.NegativeAmounts ? global.NegativeAmounts.mode() : undefined, bailleur: { innovations, idex } });
   }
   // « Dans Structure le projet a bien son OPE, dans Montants il apparaît sans » (Antoine, 10/12/2026) : la vue Structure se recalcule à chaque relecture de Grist, le modèle des montants gardait celui du moment où la page
   // s'était ouverte. Une écriture faite depuis la vue Structure (ou l'import) ne changeait donc rien dans Montants, qui continuait à dire « Projet sans OPE ». Chaque affichage compare maintenant ses sources à celles du modèle

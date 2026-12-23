@@ -284,6 +284,21 @@
       } finally { NA.setMode(before); }
     });
 
+    it('R4 balayage : tout écran qui appelle ControlGestionLogic.compute dit le réglage des négatifs qu\'il a lu (`negatives:`) : sans lui, `compute` lirait le réglage global et deux écrans qui lisent les négatifs différemment ne diraient plus la même chose (Contrôle, Finance V2)', async function () {
+      const html = await (await fetch('../index.html', { cache: 'no-store' })).text();
+      const names = (html.match(/src="js\/[^"]+"/g) || []).map(src => src.slice(5, -1));
+      assertTrue(names.length > 40, 'les scripts de index.html sont trouvés : ' + names.length);
+      const callers = [];
+      await Promise.all(names.map(async name => {
+        const code = await (await fetch('../' + name, { cache: 'no-store' })).text();
+        const re = /\b(?:C|ControlGestionLogic|G)\.compute\(\{([^\n]*)/g;
+        let match;
+        while ((match = re.exec(code))) { if (/dataset/.test(match[1])) callers.push({ name, explicit: /negatives\s*:/.test(match[1]) }); }
+      }));
+      assertTrue(callers.length >= 2, 'le Contrôle et Finance V2 sont trouvés : ' + JSON.stringify(callers));
+      callers.forEach(item => assertTrue(item.explicit, item.name + ' appelle compute sans `negatives:` : ' + JSON.stringify(callers)));
+    });
+
     it('deux lignes OPE sur le même rang de la fiche : « pas à jour » se juge ligne par ligne (deux écarts opposés ne se compensent pas)', function () {
       const projets = [Object.assign(projet(1, 'ALPHA', 3000), { Ligne_OPE: ['L', 1, 2] })];
       const lignes = [ligne(1, 'OPE-L1', 1000), ligne(2, 'OPE-L2', 2000)];
