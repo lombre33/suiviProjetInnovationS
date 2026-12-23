@@ -73,6 +73,8 @@ async function main() {
   await loadScript('../js/core/new-tab.js');
   await loadScript('../js/core/escape-close.js');
   await loadScript('../js/core/window-guard.js');
+  await loadScript('../js/core/shared-filters.js');
+  await loadScript('../js/core/admin-group.js');
   await loadScript('../js/core/project-focus.js');
   await loadScript('../js/core/copy-value.js');
   await loadScript('../js/core/signal.js');
@@ -350,6 +352,8 @@ async function main() {
   await loadScript('suite-nav-history.js');
   await loadScript('suite-utils.js');
   await loadScript('suite-filtres-complements.js');
+  await loadScript('suite-filtres-partages.js');
+  await loadScript('suite-admin-group.js');
   await loadScript('suite-accessibilite.js');
   await loadScript('suite-echap-ferme.js');
   await loadScript('suite-fenetre-base-commune.js');
@@ -364,6 +368,7 @@ async function main() {
   await loadScript('suite-entete-responsive.js');
   await loadScript('suite-place-au-contenu.js');
   await loadScript('suite-grise.js');
+  await loadScript('suite-zones-clic.js');
   await loadScript('suite-ou-en-est-il.js');
   await loadScript('suite-finance-v2.js');
   await loadScript('suite-finance-v2-import.js');

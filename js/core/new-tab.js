@@ -120,7 +120,7 @@
   const groupSelector = group => `${group.within || ''}[${group.attr}]`;
   // Tout ce qui est une entrée de navigation (à jour des groupes ajoutés après coup).
   function controlSelector() {
-    return ['.nav-btn[data-view]', '[data-subnav]', '[data-goto]'].concat(tabGroups().map(groupSelector)).join(',');
+    return ['.nav-btn[data-view]', '[data-subnav]', '[data-goto]', '[data-group-go]'].concat(tabGroups().map(groupSelector)).join(',');
   }
   // La destination d'un élément { view, tabs } : « view » = page, « tabs » = onglets à y choisir ; null si ce n'est pas une entrée de navigation.
   function targetOf(element) {
@@ -132,6 +132,7 @@
     if (start.closest(WINDOW_SELECTOR)) return null;
     const bar = start.closest('.nav-btn[data-view]');
     if (bar) return { view: bar.getAttribute('data-view'), tabs: {} };
+    if (start.closest('[data-group-go]')) return global.AdminGroup ? global.AdminGroup.targetOf(start) : null; // Installation, Équipe / Moi (js/core/admin-group.js)
     const entry = start.closest('[data-subnav]');
     if (entry) {
       const map = global.SubNav && global.SubNav.VIEW_OF_KEY;

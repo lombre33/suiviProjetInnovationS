@@ -199,6 +199,7 @@ button.cp-way-step:focus-visible { outline:2px solid var(--accent-soft-border); 
 .cp-ref-has-value .cp-ref-control input { background:var(--accent-soft,#e8f0fe); border-color:var(--accent-soft-border,#c7dbfd); color:var(--accent-hover-ink,#2558c4); font-weight:700; border-radius:999px; cursor:pointer; }
 .cp-ref-has-value .cp-ref-control input:hover { border-color:var(--accent-soft-border,#c7dbfd); }
 .cp-ref-clear { position:absolute; top:-8px; right:-8px; z-index:2; display:none; align-items:center; justify-content:center; width:18px; height:18px; padding:0; border:1px solid var(--border,#dde2ea); border-radius:999px; background:var(--surface,#fff); color:var(--text-muted,#667085); font-size:12px; line-height:1; cursor:pointer; box-shadow:0 1px 3px rgba(9,16,35,.18); opacity:0; transition:opacity .12s ease, background .12s ease, color .12s ease, border-color .12s ease; }
+.cp-ref-clear::before { content:""; position:absolute; inset:-4px; border-radius:999px; } /* une croix de 18 px, une zone de clic de 24 */
 .cp-ref-has-value .cp-ref-clear { display:flex; }
 /* Ligne OPE typée (RH / Projet / Reversement) : l'icône du type se pose dans la bulle, à gauche du numéro (js/core/ope-type.js). */
 .cp-ref-ty { position:absolute; left:10px; top:50%; transform:translateY(-50%); z-index:1; display:flex; pointer-events:none; }
@@ -551,7 +552,7 @@ button.cp-way-step:focus-visible { outline:2px solid var(--accent-soft-border); 
 .cp-parent-sum.cp-hidden { display:none!important; }
 .cp-ps-label { color:var(--text-muted,#626c7f); font-size:12px; font-weight:700; }
 .cp-ps-todo { color:var(--warning-ink,#b45309); font-size:13px; font-weight:700; }
-.cp-parent-sum button { border:0; background:none; padding:0 2px; color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.cp-parent-sum button { min-height:24px; border:0; background:none; padding:0 2px; color:var(--accent-hover-ink,#2558c4); font:inherit; font-size:12px; font-weight:700; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
 .cp-fam-todo { margin-left:8px; padding:1px 8px; border-radius:999px; background:var(--warning-soft,#fff4e5); color:var(--warning-ink,#b45309); font-size:11px; font-weight:800; }
 .cp-fam { margin-top:14px; }
 .cp-panel > .cp-parent + .cp-fam { margin-top:16px; }

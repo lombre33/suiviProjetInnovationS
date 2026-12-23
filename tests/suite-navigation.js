@@ -99,7 +99,7 @@
       try {
         await app().initializeApp();
         const from = window.__TEST_CALLS__.length;
-        fire(document.querySelector('.nav-btn[data-view="view-todo"]'), 'click');
+        fire(document.querySelector('#view-administratif [data-group-go="mine"]'), 'click');
         await wait(0); // l'observateur de pages passe dans la foulée du clic, bien avant tout rechargement possible
         assertEqual(readMirror().view, 'view-todo', 'la copie locale est écrite aussitôt');
         // Changer encore de page remplace la précédente (une seule page retenue par utilisateur).
@@ -138,7 +138,7 @@
         const from = window.__TEST_CALLS__.length;
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-todo'], 'To Do réaffichée');
-        assertDeepEqual(activeNav(), ['view-todo'], 'le bouton To Do est actif, pas Projets');
+        assertDeepEqual(activeNav(), ['view-administratif'], 'Administratif (dont To Do est « Moi ») est actif, pas Projets');
         assertTrue(document.querySelectorAll('#todo-panels .admin-panel').length > 0, 'To Do rendue au démarrage');
         assertTrue(app().staleViews.has('view-projects'), 'le Kanban masqué n\'est pas reconstruit pour rien');
         assertFalse(app().staleViews.has('view-todo'));
@@ -188,7 +188,7 @@
         const from = window.__TEST_CALLS__.length;
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-installation-fonds'], 'page lue dans Preferences_Widget');
-        assertDeepEqual(activeNav(), ['view-installation-fonds']);
+        assertDeepEqual(activeNav(), ['view-administratif'], 'Installation est un onglet d\'Administratif');
         assertDeepEqual(writesSince(from).filter(call => /Page_courante/.test(describeCall(call))), [], 'lue seulement');
       } finally { restore(); }
     });

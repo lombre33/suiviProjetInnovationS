@@ -37,8 +37,11 @@
   // de la page Administratif dans la suite, celui qui fixe le repli initial de
   // chaque volet (l'état persiste ensuite entre les tests, cf. page-administratif.js).
   describe('Administratif — un volet vide démarre replié', function () {
-    it('un volet sans aucun projet est replié dès le premier rendu ; un volet non vide reste déplié', async function () {
-      await loadFixtureState();
+    it('un volet sans aucun projet est replié dès le premier rendu ; un volet non vide reste déplié — même si un filtre posé sur une autre page cachait tout à ce premier rendu', async function () {
+      const search = document.getElementById('admin-filter-search');
+      search.value = 'zzz-introuvable'; await loadFixtureState(); // premier rendu, filtre déjà là (filtres partagés, 23/12/2026)
+      assertTrue(!!document.querySelector('#admin-col-notif [data-filters-empty]'));
+      search.value = ''; window.renderAdministratif();
       const emptyPanel = panelIn('admin-col-notif', 'Prette pour CTO'); // aucune fiche Notifications ne pointe ici
       assertTrue(!!emptyPanel, 'le volet "Prette pour CTO" doit exister');
       assertTrue(emptyPanel.classList.contains('is-collapsed'), 'un volet vide doit démarrer replié');
@@ -1920,7 +1923,8 @@
       const after = await window.CoreGrist.getTable('Preferences_Widget');
       assertTrue('Admin_notif_repliees' in after[0], 'la colonne Admin_notif_repliees doit avoir été ajoutée');
       const addColumnCalls = window.__TEST_CALLS__.filter(c => c.type === 'AddColumn' && c.table === 'Preferences_Widget' && c.colId !== 'Filtre_bailleur'); // Filtre_bailleur : ajoutée par le Kanban lui-même, pas par cette page
-      assertEqual(addColumnCalls.length, 10, 'les 4 colonnes Admin_notif/conv_repliees/masquees, les 3 colonnes de filtres, l\'onglet actif et les 2 réglages du mail de visa doivent être ajoutés');
+      assertEqual(addColumnCalls.length, 7, 'les 4 colonnes Admin_notif/conv_repliees/masquees, l\'onglet actif et les 2 réglages du mail de visa doivent être ajoutés');
+      assertFalse(addColumnCalls.some(c => /filtre/i.test(c.colId)), 'les filtres communs viennent du Kanban : aucune colonne de filtre en plus');
       assertTrue(addColumnCalls.some(c => c.colId === 'Admin_onglet_actif'), 'colonne Admin_onglet_actif créée');
       assertTrue(addColumnCalls.some(c => c.colId === 'Mail_visa_modele') && addColumnCalls.some(c => c.colId === 'Mail_visa_client'), 'colonnes du mail de demande de visa créées');
       const addTableCalls = window.__TEST_CALLS__.filter(c => c.type === 'AddTable' && c.table === 'Preferences_Widget');
@@ -2019,9 +2023,9 @@
       await wait(750); // la frappe dans la recherche est enregistrée en différé (une écriture après la dernière lettre)
 
       const rows = await window.CoreGrist.getTable('Preferences_Widget');
-      assertDeepEqual(rows[0].Admin_filtre_programme.split(',').sort(), ['Programme A', 'Programme B'].sort(),
+      assertDeepEqual(rows[0].Filtre_programme.split(',').sort(), ['Programme A', 'Programme B'].sort(),
         'les deux programmes cochés doivent être enregistrés en liste séparée par des virgules');
-      assertEqual(rows[0].Admin_filtre_recherche, 'INNOVX', 'la recherche doit être enregistrée');
+      assertEqual(rows[0].Filtre_recherche, 'INNOVX', 'la recherche doit être enregistrée');
 
       // Simule un rechargement de page : un second chargement doit retrouver et
       // réappliquer le filtre Programme multi-sélectionné et la recherche, sans
@@ -2060,7 +2064,7 @@
 
       assertEqual(document.getElementById('admin-filter-instance').value, '2 instances sélectionnées', 'le résumé doit être accordé au féminin ("instances sélectionnées")');
       const rows = await window.CoreGrist.getTable('Preferences_Widget');
-      assertDeepEqual(rows[0].Admin_filtre_instance.split(',').sort(),
+      assertDeepEqual(rows[0].Filtre_instance.split(',').sort(),
         ['Comité innovation#3 - 2026-03-15', 'Comité innovation#4 - 2026-06-01'].sort(),
         'les deux instances cochées doivent être enregistrées en liste séparée par des virgules');
 

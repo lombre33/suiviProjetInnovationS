@@ -59,8 +59,7 @@
     current = null;
     try {
       if (visibleView() !== goal.view) {
-        const tab = doc().querySelector(`.nav-btn[data-view="${goal.view}"]`);
-        if (tab) tab.click(); else if (global.SuiviApp) global.SuiviApp.showView(goal.view);
+        global.SuiviApp.goToView(goal.view);
       }
       Object.entries(goal.tabs).forEach(([attr, value]) => { const tab = doc().querySelector(`#${goal.view} [${attr}="${value}"]`); if (tab && !isCurrentTab(tab)) tab.click(); });
       current = { key, view: goal.view, id: String(id) };
@@ -92,7 +91,7 @@
   }
   // Changer de page soi-même : l'invitation est finie, la page quittée reprend ses propres réglages.
   function onLeave(event) {
-    if (moving || !current || !event.target || !event.target.closest || !event.target.closest('.nav-btn, .hist-btn, [data-subnav]')) return;
+    if (moving || !current || !event.target || !event.target.closest || !event.target.closest('.nav-btn, .hist-btn, [data-subnav], [data-group-go]')) return;
     const goal = DESTINATIONS[current.key];
     current = null;
     global.setTimeout(() => goal.render(), 0);

@@ -14,8 +14,8 @@ C'est du HTML, du CSS et du JavaScript sans framework ni étape de compilation :
 | **Finance V2** | Nouvelle page Finance, en test à côté de l'actuelle (mêmes données, réglages à part) : un seul tableau, une ligne par OPE, la chaîne budget, attribué, installé, engagé, payé en en-tête, une chose à faire par ligne ; l'arborescence Grist et UB Invest côte à côte ; l'import, le BO et les notes. |
 | **Projets** | Tableau Kanban des projets par statut, fiche projet en 5 onglets (général, porteurs, dates et OPE, budget, conventions). |
 | **Administratif** | Notifications et conventions de chaque projet, démarches, rédaction de la notification (Publipostage+ imbriqué). |
-| **Installation des fonds** | Lignes OPE par projet, installation des fonds par lieu (DIESE / autre). |
-| **To Do** | Les tâches à faire, par personne ou par rôle. |
+| ↳ **Installation** (onglet d'Administratif) | Lignes OPE par projet, installation des fonds par lieu (DIESE / autre). |
+| ↳ **Moi** (dans la barre d'Administratif) | Les tâches à faire, par personne ou par rôle, avec « Suivant » et « Rédiger » sur la carte. |
 | **Instances** | Une page par séance d'instance : ordre du jour, notifications, compte rendu PDF, invitations. |
 | **Annuaire** | Personnes, postes et structures. |
 | **Imports financiers** | Import UB Invest (totaux par OPE) et import BO (détail des dépenses), avec historique. |

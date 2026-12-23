@@ -50,12 +50,14 @@ function resolvePlaywright() {
 // Ce que chaque page ouvre : une suite d'étapes (clics sur la navigation, raccourcis) puis un sélecteur qui prouve qu'elle est affichée.
 const nav = view => async page => { await page.click(`.nav-btn[data-view="${view}"]`); };
 const finance = sub => async page => { await page.click('#btn-dashboard'); await sleep(150); await page.click(`[data-subnav="${sub}"]`).catch(async () => { await page.keyboard.press(sub === 'cg' ? 'Alt+Shift+G' : 'Alt+Shift+I'); }); };
+// Administratif regroupé : l'en-tête ramène à la dernière page du groupe ; « Équipe » ou « Moi », puis l'onglet, comme la personne.
+const group = (who, tab) => async page => { await nav('view-administratif')(page); for (const sel of [`[data-group-go="${who}"]`, `[role="tab"]:text-is("${tab}")`]) await page.click(`.view:not(.hidden) ${sel}`); };
 const PAGES = [
   { name: 'Projets (Kanban)', open: nav('view-projects'), root: '#view-projects' },
-  { name: 'Administratif · Notifications', open: nav('view-administratif'), root: '#view-administratif' },
-  { name: 'Administratif · Conventions', open: async page => { await page.click('.nav-btn[data-view="view-administratif"]'); await page.click('[data-admin-tab="conv"]'); }, root: '#view-administratif' },
-  { name: 'Installation des fonds', open: nav('view-installation-fonds'), root: '#view-installation-fonds' },
-  { name: 'To Do', open: nav('view-todo'), root: '#view-todo' },
+  { name: 'Administratif · Notifications', open: group('team', 'Notifications'), root: '#view-administratif' },
+  { name: 'Administratif · Conventions', open: group('team', 'Conventions'), root: '#view-administratif' },
+  { name: 'Installation des fonds', open: group('team', 'Installation'), root: '#view-installation-fonds' },
+  { name: 'To Do', open: group('mine', 'Notifications'), root: '#view-todo' },
   { name: 'Instances', open: async page => { await page.click('#btn-instances'); }, root: '#view-instances' },
   { name: 'Annuaire', open: nav('view-annuaire'), root: '#view-annuaire' },
   // `chains` : des clics ENCHAÎNÉS sans fermer ce qu'ils ouvrent (la boucle générale ferme tout après chaque clic, donc n'atteint jamais le deuxième niveau d'un panneau) ; l'écran est audité après chaque clic.

@@ -33,6 +33,8 @@ function renderView(viewId) {
   if (!dataComplete && viewId !== 'view-projects') { staleViews.add(viewId); return; }
   staleViews.delete(viewId); VIEW_RENDERERS[viewId]?.();
 }
+// Pages dont le contenu a changé sans qu'on les regarde (filtre partagé posé ailleurs) : refaites à leur ouverture.
+window.markViewsStale = ids => ids.forEach(id => { if (id !== visibleViewId()) staleViews.add(id); });
 function ensureViewRendered(viewId) { if (staleViews.has(viewId)) renderView(viewId); }
 function visibleViewId() { const el = document.querySelector('.view:not(.hidden)'); return el ? el.id : null; }
 // `idle: false` : pas de pré-rendu pendant les temps morts, les pages « à refaire » le sont à leur ouverture.
@@ -85,7 +87,7 @@ function showLoadingIndicator(text) { const el = document.getElementById('app-lo
 // est mis de côté — ces écrans ont besoin de tables encore absentes — puis rejoué dès que tout est lu. Filtres et repli des
 // colonnes restent utilisables.
 const EARLY_TABLES = ['Projets', 'Annuaire', 'Programmes', 'Suivi_Instance'];
-const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], .hist-btn, #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion) ; .hist-btn : flèches précédent / suivant (elles rouvrent ces pages)
+const LOCKED_CLICK_SELECTOR = '.nav-btn, [data-subnav], [data-group-go], .hist-btn, #btn-new-project, .project-card, [data-open-project]'; // [data-subnav] : sous-header du Dashboard (import, contrôle de gestion) ; .hist-btn : flèches précédent / suivant (elles rouvrent ces pages)
 let pendingClick = null;
 function loadingGuard(event) {
   if (dataComplete) return;
@@ -119,8 +121,9 @@ function applyTables(tables) { Object.entries(tables).forEach(([name, data]) => 
 const NAV_PREFS_TABLE = 'Preferences_Widget';
 const LAST_VIEW_STORAGE_KEY = 'suiviProjetInnovationS:lastView';
 let rememberedView = null;
+const headerOf = viewId => (window.AdminGroup ? window.AdminGroup.headerOf(viewId) : viewId); // Installation et To Do vivent sous « Administratif » (js/core/admin-group.js)
 function isRestorableView(viewId) {
-  return typeof viewId === 'string' && /^view-[\w-]+$/.test(viewId) && !!document.getElementById(viewId) && !!document.querySelector(`.nav-btn[data-view="${viewId}"]`);
+  return typeof viewId === 'string' && /^view-[\w-]+$/.test(viewId) && !!document.getElementById(viewId) && !!document.querySelector(`.nav-btn[data-view="${headerOf(viewId)}"]`);
 }
 // Sous-pages du Dashboard (sous-header : import UB Invest, contrôle de gestion, OPE) : retenues comme les pages de la barre, à la même place
 // (Page_courante). Le contrôle porte aussi sa vue (« view-controle-gestion:structure »). Elles ne sont pas des onglets de la barre : au
@@ -148,7 +151,7 @@ let pendingSubPage = null;
 let pendingTabs = null; // onglets demandés par un nouvel onglet (js/core/new-tab.js) : choisis une fois la page dessinée
 // Un clic sur la barre, le sous-header ou les flèches pendant la lecture est un choix de la personne : la sous-page retenue n'est plus rouverte.
 function cancelPendingSubPage(event) {
-  if (event.target && event.target.closest && event.target.closest('.nav-btn, [data-subnav], .hist-btn')) { pendingSubPage = null; pendingTabs = null; }
+  if (event.target && event.target.closest && event.target.closest('.nav-btn, [data-subnav], [data-group-go], .hist-btn')) { pendingSubPage = null; pendingTabs = null; }
 }
 // Ouvre la sous-page retenue une fois toutes les tables lues ; si la personne est déjà partie ailleurs entre-temps, on ne la ramène pas.
 async function openPendingSubPage() {
@@ -170,7 +173,9 @@ function writeStoredView(view) {
   try { localStorage.setItem(LAST_VIEW_STORAGE_KEY, JSON.stringify({ view })); }
   catch (err) { /* navigation privée / stockage bloqué : la page ne sera pas retenue entre deux ouvertures */ }
 }
-function setActiveNav(viewId) { document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === viewId)); }
+function setActiveNav(viewId) { document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.view === headerOf(viewId))); }
+// Une page, depuis n'importe où : affichée, et son entrée de l'en-tête allumée.
+function goToView(viewId) { showView(viewId); setActiveNav(viewId); }
 // Affiche la page retenue sans la « retenir » de nouveau : rien à écrire, c'est déjà elle.
 function restoreView(raw) {
   const location = normalizeLocation(raw);
@@ -187,6 +192,7 @@ function restoreView(raw) {
 }
 function rememberView(raw) {
   const location = normalizeLocation(raw);
+  if (location) window.AdminGroup?.remember(location);
   if (!location || location === rememberedView) return;
   if (pendingSubPage && location === 'view-dashboard') return; // le Dashboard n'est là qu'en attendant la sous-page retenue : ce n'est pas un choix de la personne
   rememberedView = location;
@@ -381,7 +387,7 @@ function wireUndo() {
 }
 function setupEventListeners() {
   if (eventsWired) return; eventsWired = true;
-  document.querySelectorAll('.nav-btn[data-view]').forEach(button => button.addEventListener('click', () => { showView(button.dataset.view); document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active')); button.classList.add('active'); }));
+  document.querySelectorAll('.nav-btn[data-view]').forEach(button => button.addEventListener('click', () => { const group = window.AdminGroup, here = visibleViewId(); goToView(!group || button.dataset.view !== group.PARENT ? button.dataset.view : group.has(here) ? here : group.landing()); }));
   document.getElementById('btn-new-project')?.addEventListener('click', () => window.ProjectModal?.open());
   document.getElementById('btn-back')?.addEventListener('click', () => { showView('view-projects'); document.getElementById('btn-projects')?.classList.add('active'); });
   // La vue Montants / Structure du contrôle de gestion fait partie de ce qui est retenu (aucune page n'est touchée : on regarde le clic).
@@ -393,5 +399,5 @@ function setupEventListeners() {
 }
 // Points d'entrée exposés pour les tests (tests/suite-app.js) ; tests/index.html pose
 // __SUIVI_SKIP_AUTOINIT__ pour que le chargement de ce fichier ne lance pas l'application.
-window.SuiviApp = { wireUndo, isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView, wireNewTabNav, openRequestedView, applyPendingTabs };
+window.SuiviApp = { wireUndo, isDataComplete: () => dataComplete, EARLY_TABLES, initializeApp, renderAllViews, renderView, ensureViewRendered, showView, goToView, staleViews, cancelIdleRenders, VIEW_RENDERERS, refreshAfterProjectSaved, resetLastView, wireNewTabNav, openRequestedView, applyPendingTabs };
 if (!window.__SUIVI_SKIP_AUTOINIT__) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initializeApp); else initializeApp(); }

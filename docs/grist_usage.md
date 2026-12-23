@@ -473,10 +473,16 @@ Le code essaie aussi une clé `name` en minuscules, absente du schéma.
 (Dashboard) et Employeur / Structure / Type (Annuaire) sont un seul composant, `js/components/filter-combo.js` (`FilterCombo.attach`) : ce sont de vrais champs
 de recherche. Taper réduit la liste aux libellés qui contiennent le texte (sans casse ni accents, « Aucun résultat » sinon), ↑/↓ choisissent une proposition,
 Entrée la coche (pendant la frappe la première est déjà surlignée), Échap efface la recherche puis ferme la liste, un clic dans le champ la rouvre ; au blur le
-champ retrouve le résumé de la sélection. Seule la sélection cochée est retenue par utilisateur (`Filtre_programme`, `Admin_filtre_instance`, `Install_filtre_*`,
+champ retrouve le résumé de la sélection. Seule la sélection cochée est retenue par utilisateur (`Filtre_programme`, `Filtre_instance`,
 `Annu_filtre_*`…), jamais le texte tapé. Un filtre coché surligne son champ (classe `is-active`) et sa liste complète se lit au survol (`title`). Une valeur
 retenue qui a disparu des données reste proposée, donc décochable. Chaque page garde ses données et sa persistance : le composant ne reçoit que
 `options()`, `getSelected()`, `setSelected()` et, au besoin, `pinned()`.
+
+**Filtres partagés entre Projets, Administratif et Installation des fonds (23 décembre 2026).** Le programme, l'instance et la recherche choisis sur une de ces trois pages
+sont déjà posés sur les deux autres (`js/core/shared-filters.js`, `CoreSharedFilters`) : un seul exemplaire dans `Preferences_Widget` (`Filtre_programme`, `Filtre_instance`,
+`Filtre_recherche`), et la même recherche trouve la même chose partout (acronyme, titre, type). Les anciennes colonnes `Admin_filtre_*` et `Install_filtre_*` ne sont plus lues
+ni écrites ; elles restent dans le document. Chaque page garde ses réglages à elle (Bailleur, DIESE / AUTRE, volets). La Finance n'est pas concernée : ses filtres changent des montants.
+Une page cachée n'est pas redessinée à chaque lettre : elle est marquée à refaire (`markViewsStale`, `js/app.js`) et l'est à son ouverture.
 
 **Kanban Projets, en plus.** Le filtre Instance place toujours en tête le **prochain CTO** (aujourd'hui compris) et le **dernier CTO**, avec une pastille,
 **même si aucun projet ne leur est rattaché** : sont des CTO les séances de `Suivi_Instance` dont le préfixe du `Nom` (avant le « # ») est « CTO Innovation » ou
@@ -1082,6 +1088,14 @@ La modale s'ouvre aussi d'un clic sur le N° OPE dans le Dashboard.
 `DashboardLogic.exportLines` puis `financeurSplit` : par N° OPE et par financeur) et la modale montre, **quand plusieurs financeurs apportent de l'argent**, un tableau « Attribué par financeur » (InnovationS d'abord, une colonne par année portant
 un montant) sous les deux autres. Le consommé et le disponible valent pour toute l'OPE et ne se répartissent pas par financeur : les pourcentages restent ceux de l'OPE entière. Table illisible ou un seul financeur : rien n'est ajouté.
 
+## Administratif regroupé (23/12/2026)
+
+Une seule entrée « Administratif » dans l'en-tête (maquette « Étapes 1 et 2 » validée par Antoine). La barre des trois pages commence par la même rangée : **Notifications | Conventions | Installation**,
+puis **Équipe | Moi**. Rien n'a été réécrit dans les pages elles-mêmes : `view-administratif` (équipe), `view-installation-fonds` (équipe) et `view-todo` (moi, l'ancienne page To Do) restent trois pages,
+réunies par `js/core/admin-group.js` (`AdminGroup`). L'étape reste la même quand on passe d'Équipe à Moi, et l'inverse. Les boutons qui changent de page portent `data-group-go` (résolus à part pour le
+clic molette, comme `data-subnav`). L'en-tête ramène à la dernière des trois pages regardée (retenue dans le navigateur, rien n'est écrit dans Grist). Pour ouvrir une page précise du groupe depuis le code :
+`SuiviApp.goToView(vue)`, jamais un clic simulé sur l'entrée de l'en-tête. Tests : `tests/suite-admin-group.js`.
+
 ## Installation des fonds (12/11/2026)
 
 Page en **frise de jalons**, deux zones empilées : **Création** puis **Prolongation/réabondement**, et une bascule
@@ -1104,8 +1118,8 @@ Page en **frise de jalons**, deux zones empilées : **Création** puis **Prolong
   (`CoreGrist.ensureChoices`, couleurs conservées). La page To Do (onglet Installation) lit la même colonne.
 - **Rouge** : un projet au jalon 3 (« OPE disponible UB Invest ») dont la ligne OPE n'est pas complète (numéro **et**
   structure) est affiché en rouge (carte, pastille OPE, rond du jalon), avec « OPE à compléter ».
-- **Préférences** (`Preferences_Widget`, 5 colonnes `Install_*` auto-créées) : `Install_lieux` (lieux actifs),
-  `Install_plus` (zones dépliées), `Install_filtre_programme`, `Install_filtre_instance`, `Install_filtre_recherche`.
+- **Préférences** (`Preferences_Widget`, 2 colonnes `Install_*` auto-créées) : `Install_lieux` (lieux actifs),
+  `Install_plus` (zones dépliées). Programme, instance et recherche sont communs avec Projets et Administratif (`Filtre_*`).
   Les anciennes colonnes des volets (`Install_vue`, `Install_repliees`, `Install_masquees`) ne sont plus lues.
 - Un clic sur « Convention » ouvre la modale projet sur l'onglet Convention (`ProjectModal.open(record, {tab:'conventions'})`).
 

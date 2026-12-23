@@ -757,7 +757,7 @@
     it('en attendant, la navigation et l\'ouverture d\'une fiche sont mises de côté puis rejouées ; les filtres restent utilisables', async function () {
       await prepared(async () => {
         const undelay = delayRest(120);
-        const todoButton = document.querySelector('.nav-btn[data-view="view-todo"]');
+        const todoButton = document.querySelector('#view-administratif [data-group-go="mine"]');
         try {
           const started = window.SuiviApp.initializeApp();
           await waitUntil(() => cardCount('#projects-kanban .project-card') > 0, 'cartes du Kanban');

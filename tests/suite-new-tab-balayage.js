@@ -371,7 +371,7 @@
     const problems = [];
     Object.keys(files).forEach(file => {
       tabLikeTags(files[file]).forEach(tag => {
-        if (tag.attrs.includes('data-subnav')) return;
+        if (tag.attrs.includes('data-subnav') || tag.attrs.includes('data-group-go')) return; // résolus à part (SubNav, AdminGroup) : tests/suite-admin-group.js les essaie un par un
         if (tag.attrs.some(attr => WINDOW_TABS[attr])) return;
         const registered = groups.some(group => tag.attrs.includes(group.attr) && (!group.within || group.within === `[data-act="${tag.act}"]`));
         if (registered) return;

@@ -4,7 +4,7 @@
  * Antoine (capture d'un PC portable, widget d'environ 1 000 px) : « le titre passe sur 4 lignes et déborde, les onglets sur deux lignes (« Installation des fonds », « To Do »)
  * et la barre sort de l'écran (Annuaire coupé) ». Cause : titre, flèches et huit onglets sommaient 1 268 px et rien n'était prévu en dessous (seule la page d'import compactait
  * son en-tête). Remède (style.css) : paliers qui se remplacent dans l'ordre, sans jamais passer à la ligne : nom du widget réduit à « S » (≤ 1 340 px), marges et onglets resserrés
- * (≤ 1 110 px), nom court de l'onglet long (≤ 1 010 px), deux rangées (≤ 880 px).
+ * (≤ 1 110 px), deux rangées (≤ 880 px). Le 23/12/2026, « Installation des fonds » et « To Do » sont entrés dans la barre d'Administratif : plus d'onglet à raccourcir.
  *
  * Ces tests mesurent le VRAI balisage de index.html avec les VRAIES feuilles de style et la vraie police (Manrope), dans une iframe dont on change la largeur : les media queries
  * y réagissent comme dans le widget (une mesure dans la page de test, large de 1 280 px, ne les verrait pas). Rien ici ne dépend de la police de la machine.
@@ -103,15 +103,12 @@
       });
     });
 
-    it('paliers : le nom du widget se réduit à « S » sous 1 340 px, les onglets longs prennent leur nom court sous 1 010 px — jamais sans que le nom entier reste lu (lecteurs d\'écran, survol)', async function () {
+    it('paliers : le nom du widget se réduit à « S » sous 1 340 px, sans que le nom entier cesse d\'être lu (lecteurs d\'écran, survol) ; les onglets gardent leur nom entier à 1 000 px', async function () {
       await withFrame({ badge: true }, async (at, frame) => {
         const wide = at(1400), laptop = at(1100), narrow = at(1000);
         assertTrue(wide.brandName.width > 100, 'à 1 400 px le nom du widget est affiché');
         assertTrue(laptop.brandName.width <= 2, 'à 1 100 px le nom du widget est réduit à « S »');
-        const long = result => result.buttons.filter(button => button.more);
-        assertDeepEqual(long(wide).map(button => button.text), ['Installation des fonds'], 'un onglet a un nom court, et le texte entier reste dans le bouton à toute largeur');
-        assertTrue(long(laptop).every(button => button.moreWidth > 30), 'à 1 100 px, noms entiers');
-        assertTrue(long(narrow).every(button => button.moreWidth <= 2), 'à 1 000 px, noms courts');
+        assertDeepEqual(narrow.buttons.map(button => button.text), wide.buttons.map(button => button.text), 'mêmes noms à 1 000 px'); assertTrue(narrow.buttons.every(button => !button.more), 'aucun nom rogné : Installation et To Do sont dans la barre d\'Administratif');
         const h1 = frame.contentDocument.querySelector('#header h1');
         assertEqual(h1.getAttribute('title'), 'Suivi Projet InnovationS', 'le nom du widget reste au survol');
         assertIncludes(h1.textContent, 'Suivi Projet Innovation S', 'le texte du titre est toujours dans la page (lecteurs d\'écran), même réduit à « S »');

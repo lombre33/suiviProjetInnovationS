@@ -14,7 +14,8 @@
   const app = () => window.SuiviApp;
   const byId = id => document.getElementById(id);
   const VIEWS = ['view-projects', 'view-administratif', 'view-installation-fonds', 'view-todo', 'view-instances', 'view-annuaire', 'view-dashboard'];
-  const navButton = view => document.querySelector(`.nav-btn[data-view="${view}"]`);
+  // To Do n'est plus une entrée de l'en-tête : « Moi », dans la barre d'Administratif (js/core/admin-group.js).
+  const navButton = view => document.querySelector(view === 'view-todo' ? '#view-administratif [data-group-go="mine"]' : `.nav-btn[data-view="${view}"]`);
   const visibleIds = () => VIEWS.concat(['view-redaction']).filter(id => byId(id) && !byId(id).classList.contains('hidden'));
   const activeNav = () => Array.from(document.querySelectorAll('.nav-btn.active')).map(btn => btn.dataset.view);
   const readMirror = () => { try { return JSON.parse(localStorage.getItem('suiviProjetInnovationS:lastView')); } catch (err) { return null; } };
@@ -217,7 +218,7 @@
       try {
         fire(navButton('view-todo'), 'click');
         assertDeepEqual(visibleIds(), ['view-todo']);
-        assertDeepEqual(activeNav(), ['view-todo']);
+        assertDeepEqual(activeNav(), ['view-administratif'], 'To Do vit sous Administratif');
         navButton('view-annuaire').dispatchEvent(mouse('auxclick', { button: 2 }));
         await wait(30);
         assertEqual(spy.calls.length, 0, 'aucun onglet ouvert');
@@ -241,7 +242,7 @@
         postFromOtherTab('view-todo', 'req-start');
         await app().initializeApp();
         assertDeepEqual(visibleIds(), ['view-todo'], 'To Do ouverte, pas Administratif');
-        assertDeepEqual(activeNav(), ['view-todo'], 'son bouton est actif');
+        assertDeepEqual(activeNav(), ['view-administratif'], 'son entrée de l\'en-tête est active');
         assertTrue(document.querySelectorAll('#todo-panels .admin-panel').length > 0, 'page rendue');
         assertEqual(localStorage.getItem(NT()._internals.ACK_KEY), 'req-start', 'accusé pour l\'onglet d\'origine');
         assertEqual(NT()._internals.loadRequests(Date.now()).length, 0, 'demande consommée');

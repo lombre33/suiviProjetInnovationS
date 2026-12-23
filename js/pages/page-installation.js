@@ -126,7 +126,6 @@
   // « INNOVX · Prolongation » ; étiquette du type à côté du nom des cartes ; la recherche trouve aussi par le type (js/core/project-type.js).
   function projectName(project) { const name = CoreUtils.projectName(project, project.id); return window.CoreProjectType ? CoreProjectType.withType(name, project) : text(name); }
   function typeTag(project) { return window.CoreProjectType ? CoreProjectType.tagHtml(project) : ''; }
-  function matchesSearch(project, search) { return normalized(text(project.Acronyme)).includes(search) || (!!window.CoreProjectType && CoreProjectType.matches(project, search, undefined, { title: false })); } // recherche sur l'acronyme (et le type), pas sur le titre du projet
 
   // Une seule ligne OPE par projet en pratique, malgré le schéma ReferenceList
   // (même lecture que refreshInstalleChez() dans project-modal.js).
@@ -200,9 +199,7 @@
   const INSTALL_PREFS_COLUMNS = [
     { id: 'Install_lieux', type: 'Text' },
     { id: 'Install_plus', type: 'Text' },
-    { id: 'Install_filtre_programme', type: 'Text' },
-    { id: 'Install_filtre_instance', type: 'Text' },
-    { id: 'Install_filtre_recherche', type: 'Text' }
+    ...CoreSharedFilters.COLUMNS // programme, instance, recherche : un seul réglage avec Projets et Administratif (js/core/shared-filters.js)
   ];
   let prefsRowId = null;
   const encodeList = CoreUtils.encodeList; // zones dépliées, lieux, et libellés des filtres (qui peuvent contenir une virgule)
@@ -234,7 +231,7 @@
     const passes = project => {
       if (filters.programmes.length && !filters.programmes.includes(programmeLabel(field(project, ['Programme', 'Programme_Axe_InnovationS'])))) return false;
       if (filters.instances.length && !filters.instances.includes(instanceLabel(field(project, ['Instance_ratachee', 'Instance', 'Instances'])))) return false;
-      return !filters.search || matchesSearch(project, filters.search);
+      return !filters.search || CoreSharedFilters.matches(project, filters.search);
     };
     return getProjects().filter(project => passes(project) || (isGuest(project) && ProjectFocus.admit()));
   }
@@ -263,6 +260,7 @@
       setSelected: next => {
         document.getElementById(id).dataset.selectedValues = encodeList(next);
         render();
+        CoreSharedFilters.share('install');
         saveInstallationUserPreferences();
       }
     });
@@ -293,7 +291,7 @@
 
   // Glisser-déposer ou menu de la carte : seulement entre jalons d'une MÊME zone (la zone vient de
   // l'action OPE, jamais d'un glisser). Un jalon caché (« + ») atteint par ce biais déplie la zone.
-  async function moveJalon(projectId, zoneKey, targetIdx) {
+  async function moveJalon(projectId, zoneKey, targetIdx, reveal = true) {
     const project = projectById(projectId);
     if (!project || !(targetIdx >= 0 && targetIdx < JALONS.length)) return;
     if (zoneForProject(project) !== zoneKey) return;
@@ -304,7 +302,7 @@
       await writeFields('Projets', project.id, { [JALON_COLUMN.id]: nextValue });
       project[JALON_COLUMN.id] = nextValue;
       CoreUtils.showToast(`${projectName(project)} → ${zone.labels[targetIdx]}`);
-      if (targetIdx >= FIRST_HIDDEN_INDEX && !expandedZones.has(zoneKey)) {
+      if (reveal && targetIdx >= FIRST_HIDDEN_INDEX && !expandedZones.has(zoneKey)) {
         expandedZones.add(zoneKey);
         saveInstallationUserPreferences();
       }
@@ -457,8 +455,7 @@
     const base = filteredProjects();
     updateLieuToggle(base);
     const visible = base.filter(p => selectedLieux.has(lieuForProject(p)) || (isGuest(p) && ProjectFocus.admit()));
-    root.innerHTML = ZONES.map(zone => zoneHtml(zone, visible.filter(p => zoneForProject(p) === zone.key))).join('') +
-      (visible.length ? '' : '<p class="kanban-empty install-empty">Aucun projet ne correspond aux filtres.</p>');
+    root.innerHTML = !visible.length && hasActiveFilter() ? CoreSharedFilters.emptyNotice('install') : ZONES.map(zone => zoneHtml(zone, visible.filter(p => zoneForProject(p) === zone.key))).join('');
     wireRootEvents(root);
   }
 
@@ -522,15 +519,6 @@
     root.addEventListener('dragend', clearDragFeedback);
   }
 
-  function applyStoredInstallFilters(row) {
-    const programmeInput = document.getElementById('install-filter-programme');
-    if (programmeInput && row.Install_filtre_programme) programmeInput.dataset.selectedValues = row.Install_filtre_programme;
-    const instanceInput = document.getElementById('install-filter-instance');
-    if (instanceInput && row.Install_filtre_instance) instanceInput.dataset.selectedValues = row.Install_filtre_instance;
-    const search = document.getElementById('install-filter-search');
-    if (search && row.Install_filtre_recherche) search.value = row.Install_filtre_recherche;
-  }
-
   // Projets restés sur l'ancienne colonne à 5 étapes (Statut_installation_fonds) : le widget ne les « reprend » plus en écrivant dans le document à
   // l'ouverture (audit M1, 17/12/2026 : une écriture par projet, au nom de la personne qui ouvre, sans qu'elle ait rien fait). La page lit l'ancienne colonne
   // telle quelle (rawJalonIndex, aussi pour la page To Do) : rien n'est perdu ; la nouvelle colonne est écrite quand la personne déplace le projet.
@@ -546,14 +534,13 @@
       const row = found.row;
       if (!row) { prefsRowId = found.id; return; }
       prefsRowId = row.id;
-      const hasSavedPreferences = !!(text(row.Install_lieux) || text(row.Install_plus) ||
-        text(row.Install_filtre_programme) || text(row.Install_filtre_instance) || text(row.Install_filtre_recherche));
+      CoreSharedFilters.apply('install', row);
+      const hasSavedPreferences = !!(text(row.Install_lieux) || text(row.Install_plus));
       if (!hasSavedPreferences) return;
       const lieux = decodeList(row.Install_lieux).filter(key => LIEUX.some(l => l.key === key));
       if (lieux.length) { selectedLieux.clear(); lieux.forEach(key => selectedLieux.add(key)); }
       expandedZones.clear();
       decodeList(row.Install_plus).filter(key => ZONES.some(z => z.key === key)).forEach(key => expandedZones.add(key));
-      applyStoredInstallFilters(row);
     } catch (err) {
       console.warn("Chargement des préférences Installation a échoué :", err.message);
     }
@@ -565,9 +552,7 @@
     const fields = {
       Install_lieux: encodeList(LIEUX.map(l => l.key).filter(key => selectedLieux.has(key))), // ordre fixe, quel que soit l'ordre des clics
       Install_plus: encodeList([...expandedZones]),
-      Install_filtre_programme: encodeList(multiComboValues('install-filter-programme')),
-      Install_filtre_instance: encodeList(multiComboValues('install-filter-instance')),
-      Install_filtre_recherche: document.getElementById('install-filter-search')?.value || ''
+      ...CoreSharedFilters.fields('install')
     };
     try {
       await CoreGrist.gristInstance.docApi.applyUserActions([['UpdateRecord', PREFS_TABLE, prefsRowId, fields]]);
@@ -583,7 +568,7 @@
     initInstallDelegation();
     renderFilters();
     render();
-    document.getElementById('install-filter-search')?.addEventListener('input', () => { render(); saveInstallationUserPreferencesSoon(); });
+    document.getElementById('install-filter-search')?.addEventListener('input', () => { render(); CoreSharedFilters.share('install'); saveInstallationUserPreferencesSoon(); });
     document.getElementById('install-clear-filters')?.addEventListener('click', () => {
       ['install-filter-programme', 'install-filter-instance'].forEach(id => {
         const input = document.getElementById(id);
@@ -595,6 +580,7 @@
       LIEUX.forEach(lieu => selectedLieux.add(lieu.key));
       renderFilters();
       render();
+      CoreSharedFilters.share('install');
       saveInstallationUserPreferences();
     });
     document.querySelectorAll('[data-install-lieu]').forEach(btn => btn.addEventListener('click', () => {
@@ -616,5 +602,7 @@
   window.loadInstallationUserPreferences = loadInstallationUserPreferences;
   // Exposé pour les tests et pour la page To Do (même colonne de jalons).
   window.InstallationLogic = { lieuForProject, zoneForProject, jalonIndex, rawJalonIndex, JALONS, ZONES };
+  // Jalon suivant, depuis la page To Do (23/12/2026) : la même écriture ; la zone n'est pas dépliée ici pour autant, personne ne la regarde.
+  window.InstallationSteps = { next: projectId => { const project = projectById(projectId); return project ? moveJalon(projectId, zoneForProject(project), jalonIndex(project) + 1, false) : undefined; } };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 }());
