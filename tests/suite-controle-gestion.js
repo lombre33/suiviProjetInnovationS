@@ -74,7 +74,7 @@
     });
 
     it('la liste est celle d\'Antoine, dans ses mots : dix anomalies en trois familles (la huitième, « Sans projet parent » (prolongation, réattribution), du 14/12 ; la neuvième, « Ligne OPE pas à jour », du 17/12 : audit C1 ; la dixième, « OPE absente du dernier envoi », du 23/12 : orange, jamais une disparition silencieuse), aucun des mots qu\'il ne comprenait pas', function () {
-      assertDeepEqual(G().CASES.map(def => def.label), ['Budget du projet ≠ UB Invest', 'Ligne OPE pas à jour', 'OPE absente du dernier envoi', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)', 'Sans projet parent']);
+      assertDeepEqual(G().CASES.map(def => def.label), ['Montant projet ≠ UB Invest', 'Ligne OPE pas à jour', 'OPE absente du dernier envoi', 'Attribué non installé', 'Projet sans OPE', 'OPE sans projet', 'AE > attribué', 'CP > AE', 'OPE sans engagement (AE = 0)', 'Sans projet parent']);
       assertDeepEqual(G().FAMILIES.map(family => family.key), ['budget', 'conso', 'structure']);
       G().CASES.forEach(def => {
         assertTrue(G().FAMILIES.some(family => family.key === def.family), def.key + ' a une famille');
@@ -358,7 +358,7 @@
       });
       assertTrue(seen.has('ae0'), 'OPE-H montre son écart « OPE sans engagement » : ' + Array.from(seen).join(','));
       const h = Array.from(byId('cg-root').querySelectorAll('.cg-gap')).find(gap => /OPE sans engagement/.test(gap.textContent));
-      assertIncludes(norm(h.querySelector('.cg-gt').textContent), 'Déclaré 70 000 € · engagé 0 € · rien n\'est engagé sur cette OPE (70 000 € disponibles)');
+      assertIncludes(norm(h.querySelector('.cg-gt').textContent), 'Attribué 70 000 € · engagé 0 € · rien n\'est engagé sur cette OPE (70 000 € disponibles)');
       unloadPage();
     });
 
@@ -521,7 +521,7 @@
       assertEqual(byId('view-controle-gestion').classList.contains('hidden'), false);
       assertEqual(byId('cg-root').querySelectorAll('.cg-tile, .cg-fam, .cg-chain, .cg-card, .cg-bar, .cg-legend, [data-cg-case]').length, 0, 'ni cartes du haut, ni compteurs par cas, ni barre du total');
       const heads = Array.from(byId('cg-tbl').querySelectorAll('thead tr:last-child th')).map(th => norm(th.textContent));
-      assertDeepEqual(heads, ['Acronyme · N° OPE', 'Déclaré projet Grist', 'Déclaré UB Invest', 'Installé sur l\'OPE', 'Engagé (AE)', 'Payé (CP)', 'Taux AE / CP'], 'l\'ordre demandé par Antoine, le taux en dernière colonne');
+      assertDeepEqual(heads, ['Acronyme · N° OPE', 'Montant projet Grist', 'Attribué UB Invest', 'Installé sur l\'OPE', 'Engagé (AE)', 'Payé (CP)', 'Taux AE / CP'], 'l\'ordre demandé par Antoine, le taux en dernière colonne');
       const writes = window.__TEST_CALLS__.filter(call => /^(Add|Update|Remove|BulkAdd|BulkUpdate)/.test(call.action || call.type || ''));
       assertEqual(writes.filter(call => call.table !== 'Preferences_Widget').length, 0, 'lecture seule');
       unloadPage();
@@ -553,7 +553,7 @@
       await loadPage({ Projets: projets, Lignes_OPE: lignes });
       const regroupements = () => Array.from(byId('cg-root').querySelectorAll('tr.cg-tot, tr.cg-prog'));
       const arithmetic = title => {
-        const found = norm(title).match(/Déclaré ([\d  ]+) € = ([\d  ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d  ]+) € sur (\d+) OPE \(installé pas reçu\)/);
+        const found = norm(title).match(/Attribué ([\d  ]+) € = ([\d  ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d  ]+) € sur (\d+) OPE \(installé pas reçu\)/);
         const n = text => Number(text.replace(/[^\d]/g, ''));
         return found ? { declared: n(found[1]), read: n(found[2]), nRead: Number(found[3]), unread: n(found[4]), nUnread: Number(found[5]) } : null;
       };
@@ -568,7 +568,7 @@
         const money = cellsOf(row).filter(cell => cell.classList.contains('is-r')).map(cell => signed(cell)); // fiche projet, déclaré, installé, engagé, payé
         if (pill) {
           assertFalse(pill.classList.contains('is-mute'), label + ' : une pastille d\'installé sur un regroupement est orange (un vrai écart sur les OPE lues), jamais grise');
-          assertTrue(/écart sur les \d+ OPE dont l'installé est reçu : .* installés pour .* déclarés/.test(pill.getAttribute('title')), label + ' : le survol dit « écart sur les N OPE lues » et donne les deux montants comparés : ' + pill.getAttribute('title'));
+          assertTrue(/écart sur les \d+ OPE dont l'installé est reçu : .* installés pour .* attribués/.test(pill.getAttribute('title')), label + ' : le survol dit « écart sur les N OPE lues » et donne les deux montants comparés : ' + pill.getAttribute('title'));
         }
         if (unread) {
           assertTrue(!linkOf(row).querySelector('.cg-gl'), label + ' : jamais de ✓ tant que des OPE ne sont pas lues');
@@ -579,14 +579,14 @@
           assertEqual(sum.declared, money[1], label + ' : le déclaré du survol est celui de la colonne voisine');
           assertEqual(sum.read + sum.unread, sum.declared, label + ' : déclaré = lu + non lu, pour qui soustrait à la main');
           assertEqual(sum.nUnread, Number(norm(unread.textContent).match(/^\d+/)[0]), label + ' : le nombre d\'OPE non lues du survol est celui du « N pas reçus » affiché');
-          if (pill) assertIncludes(pill.getAttribute('title'), 'Déclaré ' + norm(L().eur(sum.declared)), label + ' : la pastille orange donne la même arithmétique');
+          if (pill) assertIncludes(pill.getAttribute('title'), 'Attribué ' + norm(L().eur(sum.declared)), label + ' : la pastille orange donne la même arithmétique');
           assertTrue(!/<(?:span|b)[^>]*cg-df/.test(unread.outerHTML) && !unread.classList.contains('cg-df'), label + ' : « pas reçus » n\'est pas une pastille d\'écart');
         }
       });
       // Le cas du fil expert : OPE-N (39 000 déclarés, installé non lu) ne fait aucun écart ; sans elle, ses voisines sont toutes lues.
       const total = rows.find(row => row.classList.contains('cg-tot'));
       assertEqual(norm(unreadOf(total).textContent), '1 pas reçu', 'singulier : une seule OPE non lue');
-      assertIncludes(norm(unreadOf(total).getAttribute('title')), 'Déclaré 1 290 000 € = 1 240 000 € sur 6 OPE (installé reçu) + 50 000 € sur 1 OPE (installé pas reçu)', 'l\'arithmétique du fil expert : déclaré = lu + non lu');
+      assertIncludes(norm(unreadOf(total).getAttribute('title')), 'Attribué 1 290 000 € = 1 240 000 € sur 6 OPE (installé reçu) + 50 000 € sur 1 OPE (installé pas reçu)', 'l\'arithmétique du fil expert : déclaré = lu + non lu');
       const gap = linkOf(total).querySelector('.cg-df');
       assertEqual(gap ? signed(gap) : 0, 1246400 - 1240000, 'l\'écart du total est celui des OPE lues (OPE-D : 67 392 installés pour 80 000 déclarés), pas −' + 50000 + ' à cause d\'OPE-N');
       unloadPage();
@@ -608,7 +608,7 @@
         assertTrue(!!unread && /^\d+ pas reçus?$/.test(norm(unread.textContent)), label + ' : « N pas reçus » à la place de l\'installé');
         assertEqual(signed(cellsOf(row)[5]), null, label + ' : aucun installé affiché : « — »');
         const title = norm(unread.getAttribute('title')), declared = signed(cellsOf(row)[3]);
-        assertIncludes(title, 'Déclaré ' + norm(L().eur(declared)) + ' = 0 € sur 0 OPE (installé reçu) + ' + norm(L().eur(declared)), label + ' : rien n\'est lu, tout le déclaré est « pas reçu » : ' + title);
+        assertIncludes(title, 'Attribué ' + norm(L().eur(declared)) + ' = 0 € sur 0 OPE (installé reçu) + ' + norm(L().eur(declared)), label + ' : rien n\'est lu, tout le déclaré est « pas reçu » : ' + title);
       });
       unloadPage();
     });
@@ -748,7 +748,7 @@
       const pop = byId('cg-apop');
       assertDeepEqual(Array.from(pop.querySelectorAll('.cg-ap-h')).map(h => norm(h.textContent)), ['Budget, de la fiche projet à l\'OPE', 'Consommation', 'Structure des projets']);
       const lines = Array.from(pop.querySelectorAll('[data-cg-afilter]')).map(el => `${norm(el.querySelector('.cg-al').textContent)}=${norm(el.querySelector('.cg-an').textContent)}`);
-      assertDeepEqual(lines, ['Budget du projet ≠ UB Invest=2', 'Ligne OPE pas à jour=0', 'OPE absente du dernier envoi=0', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0', 'Sans projet parent=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
+      assertDeepEqual(lines, ['Montant projet ≠ UB Invest=2', 'Ligne OPE pas à jour=0', 'OPE absente du dernier envoi=0', 'Attribué non installé=1', 'Projet sans OPE=1', 'OPE sans projet=1', 'AE > attribué=1', 'CP > AE=0', 'OPE sans engagement (AE = 0)=0', 'Sans projet parent=0'], 'les compteurs suivent le financeur choisi : OPE-G (Idex) n\'est pas comptée');
       assertEqual(option('cp').classList.contains('is-zero'), true, 'une anomalie à 0 est estompée');
       assertTrue(Array.from(pop.querySelectorAll('[role="checkbox"]')).every(el => el.getAttribute('aria-checked') === 'false'));
       assertIncludes(norm(pop.querySelector('.cg-apf').textContent), 'Voir 7 OPE');
@@ -766,7 +766,7 @@
       assertEqual(anomalyBtn().classList.contains('is-sel'), true);
       assertIncludes(byId('cg-sum').textContent, '2 sur 7 OPE');
       const tag = byId('cg-capl').querySelector('.cg-tag');
-      assertIncludes(norm(tag.textContent), 'Budget du projet ≠ UB Invest');
+      assertIncludes(norm(tag.textContent), 'Montant projet ≠ UB Invest');
       click(option('install'));
       assertEqual(rowsShown().length, 3, 'une OPE reste si elle porte l\'une des anomalies choisies');
       click(option('install'));
@@ -875,13 +875,13 @@
       assertTrue(link(a, 7).querySelector('.cg-df').classList.contains('is-mute') && !link(a, 7).querySelector('.cg-gl'), 'payé < engagé : écart normal, en gris, sans coche');
       const b = rowOfCode('OPE-B');
       assertEqual(norm(link(b, 2).textContent), '−30 000', 'fiche projet 450 000, UB Invest 420 000 : −30 000');
-      assertIncludes(link(b, 2).querySelector('.cg-df').title, 'Déclaré UB Invest − budget de la fiche projet');
+      assertIncludes(link(b, 2).querySelector('.cg-df').title, 'Attribué UB Invest − montant projet Grist');
       assertTrue(ok(link(b, 4)) && !ok(link(b, 7)), 'OPE-B : installé = déclaré (✓) ; engagé 300 000 ≠ payé 250 000 (écart chiffré, pas de ✓)');
       const equalPaid = rowOfCode('OPE-D');
       assertTrue(ok(link(equalPaid, 7)), 'OPE-D : engagé 80 000 = payé 80 000 : le seul cas du jeu où engagé → payé porte un ✓');
       const d = rowOfCode('OPE-D');
       assertEqual(norm(link(d, 4).textContent), '+6 400', 'installé 67 392 pour 80 000 déclarés');
-      assertIncludes(link(d, 4).querySelector('.cg-df').title, 'Installé au-dessus de ce qui est déclaré');
+      assertIncludes(link(d, 4).querySelector('.cg-df').title, 'Installé au-dessus de l\'attribué');
       const e = rowOfCode('OPE-E');
       assertEqual(norm(link(e, 2).textContent), 'sans projet'); assertEqual(norm(cellsOf(e)[0].textContent).includes('Aucun projet'), true);
       assertEqual(norm(cellsOf(e)[1].textContent), '—', 'pas de budget de fiche projet');
@@ -902,7 +902,7 @@
       await loadPage();
       const a = cellsOf(rowOfCode('OPE-A'));
       assertEqual(norm(a[9].textContent), '70 % / 60 %', 'engagé 210 000 et payé 180 000 sur 300 000 déclarés');
-      assertIncludes(norm(a[9].querySelector('.cg-rt').title), 'Engagé (AE) : 210 000 € sur 300 000 € déclarés à UB Invest');
+      assertIncludes(norm(a[9].querySelector('.cg-rt').title), 'Engagé (AE) : 210 000 € sur 300 000 € attribués par UB Invest');
       assertEqual(a[6].classList.contains('cg-over'), false);
       const f = cellsOf(rowOfCode('OPE-F'));
       assertEqual(f[6].classList.contains('cg-over'), true, 'engagé 35 000 pour 0 déclaré : en orange');
@@ -922,17 +922,17 @@
       assertEqual(detail.hidden, false);
       const text = norm(detail.textContent);
       assertIncludes(text, 'Écart'); assertIncludes(text, 'Où corriger');
-      assertIncludes(text, 'Budget du projet ≠ UB Invest · Fiche projet 450 000 € · UB Invest 420 000 € · écart −30 000 €');
+      assertIncludes(text, 'Montant projet ≠ UB Invest · Fiche projet 450 000 € · UB Invest 420 000 € · écart −30 000 €');
       assertTrue(!!detail.querySelector('[data-cg-project]') && !!detail.querySelector('[data-cg-mimport]'), 'où corriger : la fiche projet, ou l\'import');
-      assertTrue(!text.includes('Déclaré par année') && !text.includes('Consommation de l\'OPE'), 'le détail par année n\'est pas là d\'emblée');
+      assertTrue(!text.includes('Attribué par année') && !text.includes('Consommation de l\'OPE'), 'le détail par année n\'est pas là d\'emblée');
       const more = detail.querySelector('[data-cg-years]');
       assertEqual(norm(more.textContent), 'Voir le détail par année');
       click(more);
       const open = norm(row.nextElementSibling.textContent);
-      assertIncludes(open, 'Déclaré par année'); assertIncludes(open, 'Consommation de l\'OPE'); assertIncludes(open, 'Fiche projet'); assertIncludes(open, 'UB Invest');
+      assertIncludes(open, 'Attribué par année'); assertIncludes(open, 'Consommation de l\'OPE'); assertIncludes(open, 'Fiche projet'); assertIncludes(open, 'UB Invest');
       assertEqual(norm(row.nextElementSibling.querySelector('[data-cg-years]').textContent), 'Masquer le détail par année');
       click(row.nextElementSibling.querySelector('[data-cg-years]'));
-      assertTrue(!norm(row.nextElementSibling.textContent).includes('Déclaré par année'));
+      assertTrue(!norm(row.nextElementSibling.textContent).includes('Attribué par année'));
       click(row);
       assertEqual(detail.hidden, true);
       unloadPage();
@@ -943,14 +943,14 @@
       await loadPage({ Lignes_OPE: short });
       const detailOf = row => { if (row.getAttribute('aria-expanded') !== 'true') click(row); return norm(row.nextElementSibling.textContent); };
       const install = detailOf(rowOfCode('OPE-A'));
-      assertIncludes(install, 'Attribué non installé · Déclaré 300 000 € · installé 260 000 € · 40 000 € restent à installer');
+      assertIncludes(install, 'Attribué non installé · Attribué 300 000 € · installé 260 000 € · 40 000 € restent à installer');
       assertTrue(!!rowOfCode('OPE-A').nextElementSibling.querySelector('[data-cg-ope-open]'), 'installation des fonds : la ligne OPE');
       assertIncludes(detailOf(rowOfCode('OPE-E')), 'OPE sans projet · La ligne OPE (150 000 €) n\'est reliée à aucun projet.');
       assertIncludes(detailOf(rowOfProject('SANSLIGNE')), 'Projet sans OPE · Le projet a 60 000 € de budget et aucune ligne OPE reliée.');
-      assertIncludes(detailOf(rowOfCode('OPE-F')), 'AE > attribué · Engagé 35 000 € · déclaré 0 € · dépasse de 35 000 € (rien n\'est déclaré à UB Invest pour cette OPE)');
+      assertIncludes(detailOf(rowOfCode('OPE-F')), 'AE > attribué · Engagé 35 000 € · attribué 0 € · dépasse de 35 000 € (rien n\'est attribué par UB Invest pour cette OPE)');
       click(byId('cg-root').querySelector('[data-subnav-fin="both"]'));
       assertIncludes(detailOf(rowOfCode('OPE-G')), 'CP > AE · Payé 55 000 € · engagé 40 000 € · +15 000 €');
-      assertIncludes(detailOf(rowOfCode('OPE-D')), '6 400 € de plus que le déclaré');
+      assertIncludes(detailOf(rowOfCode('OPE-D')), '6 400 € de plus que l\'attribué');
       assertTrue(!/Positionné − engagé|positionné − engagé/.test(byId('cg-root').textContent), 'positionné − engagé = disponible, par construction : jamais affiché comme un écart');
       unloadPage();
     });
@@ -1862,7 +1862,7 @@
         assertTrue(!/pas reçu|divergent|non lu/i.test(row.textContent), label + ' : pas d\'OPE, donc jamais un « pas reçu »');
         assertIncludes(pill.getAttribute('title'), 'Cause : UB Invest ne lui a pas encore donné de N° OPE', label + ' : le survol dit la cause');
         assertIncludes(pill.getAttribute('title'), 'pas encore créée par le gestionnaire, ou pas encore rattachée par la DR', label + ' : et les deux cas du process (fil expert, recette R3)');
-        assertIncludes(pill.getAttribute('title'), 'compté dans le total déclaré', label + ' : et qu\'il est compté');
+        assertIncludes(pill.getAttribute('title'), 'compté dans le total attribué', label + ' : et qu\'il est compté');
         assertTrue(!row.querySelector('.cg-df:not(.is-mute), .cg-pill.is-w'), label + ' : rien d\'orange');
         cellsOf(row).filter((cell, i) => [1, 5, 6, 8].includes(i)).forEach(cell => assertEqual(norm(cell.textContent), '—', label + ' : fiche, installé, engagé, payé : « — »'));
       });
@@ -1901,14 +1901,14 @@
       assertIncludes(budget.getAttribute('title'), 'sans les financements sans N° OPE');
       const unread = cellsOf(total)[5].querySelector('.cg-unr');
       assertTrue(!!unread, 'OPE-N : installé pas reçu, dit à part');
-      const arithmetic = norm(unread.getAttribute('title')).match(/Déclaré ([\d ]+) € = ([\d ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d ]+) € sur (\d+) OPE \(installé pas reçu\) \+ ([\d ]+) € sur (\d+) financements sans N° OPE/);
+      const arithmetic = norm(unread.getAttribute('title')).match(/Attribué ([\d ]+) € = ([\d ]+) € sur (\d+) OPE \(installé reçu\) \+ ([\d ]+) € sur (\d+) OPE \(installé pas reçu\) \+ ([\d ]+) € sur (\d+) financements sans N° OPE/);
       assertTrue(!!arithmetic, 'l\'arithmétique donne les trois termes : ' + unread.getAttribute('title'));
       const n = value => Number(value.replace(/[^\d]/g, ''));
       assertEqual(n(arithmetic[2]) + n(arithmetic[4]) + n(arithmetic[6]), n(arithmetic[1]), 'déclaré = installé reçu + installé pas reçu + sans N° OPE, pour qui soustrait à la main');
       assertEqual(n(arithmetic[1]), declared(total)); assertEqual(n(arithmetic[6]), BARE_INN); assertEqual(arithmetic[7], '3');
       assertTrue(!/1 pas reçu.*sans N° OPE/.test(norm(cellsOf(total)[5].textContent)) && norm(unread.textContent) === '1 pas reçu', 'seule OPE-N est « pas reçu » : les financements sans N° OPE n\'en sont pas');
       const rate = cellsOf(total)[9].querySelector('.cg-rt');
-      assertIncludes(rate.getAttribute('title'), 'sur ' + eurText(declared(total)) + ' € déclarés à UB Invest'.replace(' € €', ' €'), 'le taux se lit sur tout le déclaré, financements sans N° OPE compris');
+      assertIncludes(rate.getAttribute('title'), 'sur ' + eurText(declared(total)) + ' € attribués par UB Invest'.replace(' € €', ' €'), 'le taux se lit sur tout le déclaré, financements sans N° OPE compris');
       unloadPage();
     });
 

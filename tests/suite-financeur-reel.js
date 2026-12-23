@@ -223,7 +223,7 @@
         const main = Array.from(byId('cg-root').querySelectorAll('tr.cg-main')).find(row => row.textContent.includes('OPE-2021-0730'));
         click(main);
         const detail = norm(byId('cg-root').textContent);
-        assertTrue(!/rien n'est déclaré à UB Invest/.test(detail), 'UB Invest déclare bien un montant pour cette OPE : la phrase serait fausse');
+        assertTrue(!/rien n'est attribué par UB Invest/.test(detail), 'UB Invest déclare bien un montant pour cette OPE : la phrase serait fausse');
         assertTrue(/100 000/.test(detail), 'le montant d\'UB Invest (export) est donné');
       } finally { cleanUp(); }
     });

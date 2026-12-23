@@ -3773,7 +3773,7 @@
     return { ok: true, message, lot: result.lot };
   }
 
-  // « Prendre UB Invest : X € » sur une LIGNE OPE pas à jour (Contrôle de gestion, vue Montants, audit C1 du 17/12/2026 : « Déclaré UB Invest » lit désormais le dernier envoi, la ligne OPE de Grist en est la copie) : écrit
+  // « Prendre UB Invest : X € » sur une LIGNE OPE pas à jour (Contrôle de gestion, vue Montants, audit C1 du 17/12/2026 : « Attribué UB Invest » lit désormais le dernier envoi, la ligne OPE de Grist en est la copie) : écrit
   // TOUT DE SUITE, sur les lignes OPE désignées (par id de ligne Grist, jamais par le nom), les montants que le dernier envoi dit de leur N° OPE : les mêmes colonnes et la même agrégation que « Écrire » (`amountFields`,
   // `aggregateOpe` : attribué, années, consommé, disponible, dates), seulement ce qui diffère. Un lot annulable (la valeur d'avant de chaque case est au journal). Une OPE absente du dernier envoi n'est jamais écrite
   // (R2 : une ligne disparue n'est plus comptée, rien à prendre). Rend { ok, message, lot, written } ou { ok: false, message } avec la raison exacte.

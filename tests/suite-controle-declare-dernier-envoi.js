@@ -684,7 +684,7 @@
           assertTrue(group.flagged >= group.totals.absentN, 'une OPE absente est « à vérifier »');
           assertIncludes(text, group.flagged + ' à vérifier');
           assertFalse(/rien à vérifier/.test(text), 'pas « rien à vérifier » quand une OPE est absente : ' + text);
-          assertFalse(/pas dans l'envoi/.test(text), 'le nombre n\'est dit qu\'une fois (sous « Déclaré UB Invest »), pas aussi dans l\'en-tête : ' + text);
+          assertFalse(/pas dans l'envoi/.test(text), 'le nombre n\'est dit qu\'une fois (sous « Attribué UB Invest »), pas aussi dans l\'en-tête : ' + text);
           const note = cellsOf(tr)[3].querySelector('.cg-unr');
           assertTrue(!!note && note.classList.contains('is-warn') && K().norm(note.textContent) === group.totals.absentN + ' pas dans l\'envoi', 'la note est orange : ' + (note ? note.outerHTML : 'rien'));
         } else {

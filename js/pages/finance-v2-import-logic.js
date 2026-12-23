@@ -108,6 +108,8 @@
     const programmes = new Set(), goneCodes = new Set(every.filter(row => row.gone).flatMap(row => row.unit.keys));
     const actsOf = fix => fix.acts.filter(act => act.act !== 'attach' && act.act !== 'open-import').map(act => ({ kind: 'fix', act, label: act.label, title: act.full && act.full !== act.label ? act.full : fix.how, quiet: act.side === 'grist' })).sort((a, b) => b.quiet - a.quiet); // le geste qui prend UB Invest à droite, au même endroit sur chaque ligne
     const pick = (label, candidates) => ({ kind: 'pick', label, quiet: true, candidates: candidates || [] });
+    // Avant de rattacher : ce projet porte peut-être déjà le même financement sous un N° mal saisi (recette du fil expert, 23/12).
+    const goneWhy = id => { const codes = uniq((byProject.get(Number(id)) || []).filter(row => row.gone).flatMap(row => row.codes)); return codes.length ? ` ${codes.length > 1 ? `Ses ${codes.join(', ')} ne sont pas` : `Son ${codes[0]} n'est pas`} dans le dernier envoi.` : ''; };
     shown.forEach(node => {
       const state = stateOf(node);
       if (state === 'later' || state === 'skip') { if (state === 'later') add('later', Object.assign({ key: node.key, node: node.key, say: (node.imp.causes || []).map(cause => cause.text || cause.label || cause).filter(value => typeof value === 'string').join(', ') || 'Mis de côté dans l\'import', acts: [{ kind: 'resume', label: 'Reprendre', quiet: true, title: 'Le remet dans « À régler »' }] }, whoOf(node, ctx))); return; }
@@ -125,7 +127,7 @@
           const lines = node.bare ? fixes.filter(fix => fix.gap === 'candidat' && fix.who) : [];
           const candidates = node.candidates.map(item => Number(item.id)).concat(node.project ? [Number(node.project.id)] : []);
           if (lines.length) lines.forEach(fix => add('projet', Object.assign({ key: `${node.key}|${fix.who.id}`, say: `Le même que ${fix.who.label}${fix.who.meta ? ` (${fix.who.meta})` : ''} ?`, acts: [pick('Autre…', candidates)].concat(actsOf(fix)) }, base, who)));
-          else if (node.status === 'probable' && !node.claimedBy) add('projet', Object.assign({ key: node.key, say: `${amount}. Le même que ${node.project.label} ?`, acts: [pick('Autre…', candidates)].concat(fixes.filter(fix => fix.gap === 'projet').flatMap(actsOf)) }, base, who));
+          else if (node.status === 'probable' && !node.claimedBy) add('projet', Object.assign({ key: node.key, say: `${amount}. Le même que ${node.project.label} ?${goneWhy(node.project.id)}`, acts: [pick('Autre…', candidates)].concat(fixes.filter(fix => fix.gap === 'projet').flatMap(actsOf)) }, base, who));
           else add('projet', Object.assign({ key: node.key, say: node.claimedBy ? `${node.project ? node.project.label : 'Le projet proche'} est déjà pris par « ${node.claimedBy} ».` : `${amount}. ${plural(node.candidates.length, 'projet')} de Grist lui ${node.candidates.length > 1 ? 'ressemblent' : 'ressemble'}.`, acts: [Object.assign(pick('Choisir…', candidates), { quiet: false })] }, base, who));
         }
       }

@@ -2532,3 +2532,9 @@ proprement. » L'onglet **Finance ne change pas** (ni page, ni réglage) ; il ne
   Tout passe par `ImportHistoriquePage` (`planOf`, `writeReadyNow`, `undoLotNow`) ; une écriture refusée remet le choix du brouillon, la ligne reste « À régler ». **Notes** : les cartes Plan d'engagement et RH de la page Finance.
 - **Réglages** : `Preferences_Widget.Finance_V2` (Texte, JSON : `fin`, `neg`, `years`, `q`, `prog`, `statut`, `type`, `group`, `bo`), colonne créée au premier réglage changé, jamais à l'ouverture. Aucun `Dash_*` n'est lu ni écrit.
 - La page vide « Suivi opérationnel » est sortie de l'en-tête le même jour (audit des parcours, étape 1).
+
+## Vocabulaire du Contrôle de gestion : « Attribué » partout (E5, 23/12/2026)
+
+Antoine a choisi « « Attribué » partout » pour le montant donné par UB Invest. La vue Montants dit donc « Attribué UB Invest », « Attribué par année », « Attribué par financeur »
+et « attribué par UB Invest » ; la colonne du côté Grist dit « Montant projet Grist ». Les sections plus haut qui écrivent « Déclaré » racontent l'état d'avant cette date
+(les clés du code, `attO` et `attP`, ne changent pas). L'anomalie s'appelle « Montant projet ≠ UB Invest » (mêmes mots que la colonne, recette du fil expert du 23/12).

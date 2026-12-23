@@ -246,4 +246,44 @@
       });
     });
   });
+
+  describe('Numéro d\'OPE peut-être mal saisi : une ligne « pas dans l\'envoi » et une « à importer » pour le même projet le disent (Antoine, 23/12, recette du fil expert)', function () {
+    const wrong = () => window.__fvKit.tables((add, spent) => { add('BETA', Object.assign({ att: 1000 }, spent)); add('ALPHA', { att: 100000, code: 'OPE-2026-0001', sent: false }); });
+    const withReal = () => {
+      const data = wrong(), model = data.Import_Financements[0];
+      data.Import_Financements.push(Object.assign({}, model, { id: data.Import_Financements.length + 1, N_OPE: 'OPE-2026-0010', Projet: 'ALPHA', Montant_attribue: 100000, Installe: 100000 }));
+      return data;
+    };
+    const say = () => Array.from(window.__fvKit.root().querySelectorAll('.fv-li .fv-say')).map(el => window.__fvKit.norm(el.textContent)).join(' | ');
+
+    it('Finance V2 : la ligne « Pas dans l\'envoi » dit l\'autre numéro, et l\'import dit que l\'OPE déjà saisie n\'est pas dans l\'envoi avant de rattacher', async function () {
+      const K = window.__fvKit;
+      await K.on(withReal(), async () => {
+        const rows = K.model().every, gone = rows.find(row => row.codes.includes('OPE-2026-0001')), off = rows.find(row => row.codes.includes('OPE-2026-0010'));
+        assertEqual(gone.issue.key, 'gone');
+        assertIncludes(gone.issue.why, 'Un autre N° de ce projet est à importer : OPE-2026-0010.');
+        K.click(K.root().querySelector(`[data-fv-row="${CSS.escape(off.id)}"] [data-fv-import]`));
+        await waitFor(() => K.root().querySelector('.fv-li.is-focus'), 'son dossier', 8000);
+        assertIncludes(say(), 'Le même que ALPHA ? Son OPE-2026-0001 n\'est pas dans le dernier envoi.');
+        assertEqual(K.dataWrites().length, 0, 'aucune écriture');
+      });
+    });
+
+    it('rien à dire quand aucune OPE du projet n\'attend d\'import', async function () {
+      const K = window.__fvKit;
+      await K.on(wrong(), async () => {
+        const gone = K.model().every.find(row => row.codes.includes('OPE-2026-0001'));
+        assertEqual(gone.issue.key, 'gone');
+        assertFalse(gone.issue.why.includes('Un autre N°'));
+      });
+    });
+
+    it('Contrôle de gestion : la ligne absente dit aussi l\'autre numéro', function () {
+      const rows = [sent('OPE-2026-0002', 50000, { Projet: 'BETA' }), sent('OPE-2026-0010', 100000, { Projet: 'ALPHA' })];
+      const result = compute(rows), gone = result.units.find(unit => unit.codes[0] === 'OPE-2026-0001'), ok = result.units.find(unit => unit.codes[0] === 'OPE-2026-0002');
+      assertTrue(gone.absent);
+      assertDeepEqual(gone.otherCodes, ['OPE-2026-0010']);
+      assertDeepEqual(ok.otherCodes, []);
+    });
+  });
 })();
