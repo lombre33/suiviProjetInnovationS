@@ -97,4 +97,42 @@
       });
     });
   });
+  // Le Dashboard (Finance) suit le même code : la recette du fil expert (23/12/2026) a vu une pastille « Différente » rouge dans l'onglet Écarts.
+  describe('Code couleur unique, Dashboard : rien de rouge ni de violet, un souci est orange', function () {
+    const CASES = [
+      '<span class="db-rk is-high">Différente</span>', '<span class="db-rk is-mid">Absente</span>', '<span class="db-rk is-ope">Sans suivi</span>',
+      '<button type="button" class="db-chip is-high">Dépassé</button>', '<button type="button" class="db-chip is-mid">À voir</button>', '<button type="button" class="db-chip is-ope">OPE</button>',
+      '<div class="db-asum is-ope">Attribué sans suivi</div>', '<div class="db-cons is-over">Consommé</div>',
+      '<div class="db-ab"><i class="is-late" style="width:50%"></i></div>', '<div class="db-ab"><i class="is-high" style="width:50%"></i></div>'
+    ];
+
+    it('chaque pastille, puce, encadré et barre de souci du Dashboard est orange (ni rouge ni violet)', async function () {
+      const links = [];
+      const box = document.createElement('div');
+      try {
+        for (const href of ['../style.css', '../css/theme.css', '../css/dashboard.css']) await new Promise(resolve => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href + '?db=' + Date.now(); l.onload = l.onerror = resolve; document.head.appendChild(l); links.push(l); });
+        box.style.cssText = 'position:absolute;left:0;top:0;width:900px;background:#fff;z-index:9999'; document.body.appendChild(box);
+        const offenders = [];
+        CASES.forEach(html => {
+          box.innerHTML = html;
+          const el = box.querySelector('i') || box.firstElementChild, tones = Object.values(paint(el)).filter(Boolean);
+          if (tones.some(isRed) || tones.some(isViolet)) offenders.push(`${html} : rouge ou violet (${describe_(paint(el))})`);
+          if (!tones.some(isOrange)) offenders.push(`${html} : pas orange (${describe_(paint(el))})`);
+        });
+        assertDeepEqual(offenders, []);
+      } finally { box.remove(); links.forEach(l => l.remove()); }
+    });
+
+    it('général : aucune couleur rouge ou violette écrite dans la feuille du Dashboard, y compris pour une classe ajoutée demain', async function () {
+      const css = (await (await fetch('../css/dashboard.css?scan=' + Date.now())).text()).replace(/\/\*[\s\S]*?\*\//g, '');
+      const hexHue = hex => {
+        const h = hex.length === 4 ? hex.slice(1).split('').map(c => c + c).join('') : hex.slice(1, 7);
+        return hueOf(`rgb(${parseInt(h.slice(0, 2), 16)}, ${parseInt(h.slice(2, 4), 16)}, ${parseInt(h.slice(4, 6), 16)})`);
+      };
+      const found = (css.match(/#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?\b/g) || []);
+      assertTrue(found.length > 20, 'la feuille est bien lue');
+      assertDeepEqual(found.filter(hex => isRed(hexHue(hex)) || isViolet(hexHue(hex))), []);
+      assertFalse(/var\(--danger/.test(css), 'ni le jeton « danger » (rouge)');
+    });
+  });
 })();
