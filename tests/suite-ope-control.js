@@ -106,12 +106,12 @@
     });
 
     it('le détail par année (2023-2026) et les financeurs de la ligne accompagnent l\'écart ; une ligne sans N° OPE n\'est jamais comparée', function () {
-      const lignes = [{ id: 1, N_OPE: 'OPE-Y', Montant_attribue: 81000, Attribue_2025: 60000, Attribue_2026: 32400, Bailleur: ['L', 'InnovationS', 'Idex'] }, { id: 2, N_OPE: '', Montant_attribue: 5 }];
-      const projets = [base(1, 'Y', 'en cours', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 50000, c2026_M10_Fonctionnement: 32400 })];
+      const lignes = [{ id: 1, N_OPE: 'OPE-Y', Montant_attribue: 100000, Attribue_2025: 60000, Attribue_2026: 40000, Bailleur: ['L', 'InnovationS', 'Idex'] }, { id: 2, N_OPE: '', Montant_attribue: 5 }];
+      const projets = [base(1, 'Y', 'en cours', { Ligne_OPE: ['L', 1, 2], c2025_M10_Fonctionnement: 50000, c2026_M10_Fonctionnement: 40000 })];
       const item = itemOf(control(projets, lignes), 'OPE-Y');
       assertEqual(item.status, 'diff');
       assertEqual(item.yearsDiffer, true);
-      assertEqual(JSON.stringify(item.years.map(year => [year.year, year.ope, year.project])), JSON.stringify([[2025, 60000, 50000], [2026, 32400, 32400]]));
+      assertEqual(JSON.stringify(item.years.map(year => [year.year, year.ope, year.project])), JSON.stringify([[2025, 60000, 50000], [2026, 40000, 40000]]));
       assertEqual(item.bailleurs.join(','), 'InnovationS,Idex');
       assertEqual(item.codes.join(','), 'OPE-Y', 'la ligne sans N° n\'entre pas dans l\'unité');
     });
@@ -119,7 +119,7 @@
 
   // ===========================================================================================================
   // Audit R1 (23/12/2026) : l'onglet « Écarts » des alertes du Dashboard lisait Lignes_OPE.Montant_attribue (la copie de Grist) sous l'étiquette « UB Invest (AE) » : le même défaut que C1 dans le Contrôle de gestion.
-  // Cas réel : OPE-2026-0038 affichait « UB Invest 32 400 € contre 97 200 €, écart −64 800 € » pendant que le Contrôle, qui lit le dernier envoi, disait « pas dans l'envoi ».
+  // Exemple (données inventées) : OPE-2099-0038 affichait « UB Invest 25 110 € contre 59 940 €, écart −34 830 € » pendant que le Contrôle, qui lit le dernier envoi, disait « pas dans l'envoi ».
   describe('Contrôle des montants — le côté UB Invest est le dernier envoi, comme dans le Contrôle de gestion (audit R1)', function () {
     const GRANDS = [{ id: 1, Nom: 'InnovationS' }];
     const sent = (code, amount, extra) => Object.assign({ N_OPE: code, Financeur: 'InnovationS', Montant_attribue: amount }, extra);
@@ -135,19 +135,19 @@
       };
     };
 
-    it('le cas réel : la ligne OPE de Grist dit 32 400, l\'envoi ne porte plus l\'OPE : « Pas dans l\'envoi », sans écart chiffré, ni dans « à vérifier » ni dans l\'écart cumulé', function () {
-      const projets = [proj(1, 'ALPHA', 'OPE-2026-0038', 120000), proj(2, 'BETA', 'OPE-2026-0001', 50000)];
-      const lignes = [lig(1, 'OPE-2026-0038', 32400), lig(2, 'OPE-2026-0001', 50000)];
+    it('exemple inventé : la ligne OPE de Grist dit 25 110, l\'envoi ne porte plus l\'OPE : « Absente », sans écart chiffré ni dans l\'écart cumulé, mais « à vérifier » (orange, Antoine 23/12/2026)', function () {
+      const projets = [proj(1, 'ALPHA', 'OPE-2099-0038', 74000), proj(2, 'BETA', 'OPE-2026-0001', 50000)];
+      const lignes = [lig(1, 'OPE-2099-0038', 31000), lig(2, 'OPE-2026-0001', 50000)];
       const { ecarts, controle } = both(projets, lignes, [sent('OPE-2026-0001', 50000)]);
-      const item = itemOf(ecarts, 'OPE-2026-0038');
+      const item = itemOf(ecarts, 'OPE-2099-0038');
       assertEqual(item.status, 'absent');
-      assertEqual(item.label, 'Pas dans l\'envoi');
+      assertEqual(item.label, 'Absente', 'le mot de la pastille du Contrôle');
       assertEqual(item.absent, true);
-      assertEqual(item.diff, 0, 'jamais l\'écart de −64 800 que la copie de Grist faisait lire');
-      assertEqual(item.ligne, 32400, 'la copie de Grist reste dite, sous son nom « Ligne OPE (Grist) »');
-      assertEqual(ecarts.counts.absent, 1); assertEqual(ecarts.counts.gaps, 0); assertEqual(ecarts.diffTotal, 0);
+      assertEqual(item.diff, 0, 'jamais l\'écart de −43 000 que la copie de Grist faisait lire');
+      assertEqual(item.ligne, 31000, 'la copie de Grist reste dite, sous son nom « Ligne OPE (Grist) »');
+      assertEqual(ecarts.counts.absent, 1); assertEqual(ecarts.counts.gaps, 1, '« à vérifier » : ce n\'est pas censé arriver'); assertEqual(ecarts.diffTotal, 0);
       assertEqual(ecarts.counts.ok, 1);
-      assertTrue(controle.units.find(unit => unit.codes.includes('OPE-2026-0038')).absent, 'le Contrôle dit la même chose');
+      assertTrue(controle.units.find(unit => unit.codes.includes('OPE-2099-0038')).absent, 'le Contrôle dit la même chose');
     });
 
     it('général : pour toute ligne OPE × tout envoi, le côté UB Invest, l\'absence et « pas à jour » sont ceux du Contrôle de gestion (une seule lecture)', function () {

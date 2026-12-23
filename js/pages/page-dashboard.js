@@ -1075,7 +1075,7 @@
   }
 
   // Écarts (30/11/2026, Antoine : « vérifier que les montants attribués (AE) de l'export UB Invest sur la table OPE correspondent au montant attribué au total dans Projet »).
-  const ECART_TONES = { diff: 'is-high', noattrib: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok', absent: 'is-mute' };
+  const ECART_TONES = { diff: 'is-high', noattrib: 'is-high', noope: 'is-mid', noproj: 'is-mid', ok: 'is-ok', absent: 'is-mid' };
   function ecartCard(item) {
     const codes = item.lines.map(line => `<button type="button" class="db-ocode db-ocode-btn" data-db-ope-open="${esc(line.id)}" title="Ouvrir la ligne OPE">${OpeType.iconFor(line)}${esc(line.code || 'N° à venir')}</button>`).join(' + ');
     const bailleurs = item.bailleurs.length ? `<span class="db-acs"> · ${esc(item.bailleurs.join(', '))}</span>` : '';
@@ -1091,19 +1091,36 @@
     if (item.absent) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)} · cette OPE n'est pas dans le dernier envoi d'UB Invest : vérifier son N° OPE.`);
     else if (item.stale) notes.push(`Ligne OPE (Grist) : ${L.eur(item.ligne)}, pas à jour avec le dernier envoi d'UB Invest : « Prendre UB Invest » dans le Contrôle de gestion (bouton ci-dessus) la met à jour.`);
     if (item.status === 'noproj') notes.push('Aucun montant saisi dans Budget et OPE du projet.');
+    const signal = item.absent ? signalRow(item) : '';
     return `<div class="db-acard"><div class="db-acr-row"><span class="db-acn">${codes}${item.libelle ? `<span class="db-acs"> · ${esc(item.libelle)}</span>` : ''}${bailleurs}</span><span class="db-rk ${ECART_TONES[item.status]}">${esc(item.label)}</span></div>` +
       `<div class="db-acr-row db-agap"><div class="db-astack"><span class="db-asub">UB Invest (AE)</span><span class="db-al1">${item.absent ? '—' : esc(L.eur(item.ope))}</span></div><div class="db-astack"><span class="db-asub">Projets</span><span class="db-al1">${esc(L.eur(item.project))}</span></div>` +
       `<div class="db-astack"><span class="db-asub">Écart</span><span class="db-al1">${item.absent ? '—' : `${esc(item.diff > 0 ? '+' : '')}${esc(L.eur(item.diff))}`}</span></div></div>` +
-      `<div class="db-astack"><span class="db-asub">${projects}</span>${years}${notes.map(note => `<span class="db-asub">${esc(note)}</span>`).join('')}</div></div>`;
+      `<div class="db-astack"><span class="db-asub">${projects}</span>${years}${notes.map(note => `<span class="db-asub">${esc(note)}</span>`).join('')}</div>${signal}</div>`;
+  }
+  // « Signaler » (Antoine, 23/12/2026) : une OPE absente du dernier envoi « ne devrait pas arriver ». Même fenêtre que le Contrôle et Finance V2 (`CoreSignal.open` : à qui, message à copier).
+  // Rien n'est écrit dans Grist ; la carte dit ensuite ✓ copié, ou ✕ la raison avec « Réessayer » (zéro impasse).
+  function signalRow(item) {
+    const title = global.CoreSignal ? global.CoreSignal.title('absente') : 'Prépare un message à copier';
+    return `<div class="db-acr-row db-asignal"><span class="db-asub" role="status"></span><button type="button" class="db-linkbtn" data-db-signal="${esc(item.lines[0].id)}" title="${esc(title)}">Signaler</button></div>`;
+  }
+  function signalAbsent(button) {
+    const item = control && control.items.find(entry => entry.absent && String(entry.lines[0].id) === button.dataset.dbSignal);
+    const say = (label, message) => { button.textContent = label; button.previousElementSibling.textContent = message; };
+    const fail = reason => say('Réessayer', `✕ Non copié : ${reason}.`);
+    if (!item || !global.CoreSignal || typeof global.CoreSignal.open !== 'function') { fail('la demande n\'est plus disponible ici'); return; }
+    global.CoreSignal.open('absente', { codes: item.lines.map(line => line.code), projects: item.projects.map(project => project.label) }, {
+      from: button,
+      onCopied: (outcome, ask) => say('Signaler', `✓ Message copié (à ${ask.to}) : à coller dans votre messagerie.`),
+      onFailed: outcome => fail(outcome.reason)
+    });
   }
   function alertsEcartTab(c) {
     if (!c) return '<div class="db-aempty">Contrôle indisponible.</div>';
     if (!c.available) return `<p class="db-aleg">Aucun montant UB Invest dans <b>Lignes_OPE</b> pour l'instant : l'import les écrit (colonne <code>Montant_attribue</code>) au premier « Écrire » avec les montants.</p><div class="db-aempty">Rien à comparer.</div>`;
-    const gaps = c.items.filter(item => item.status !== 'ok' && item.status !== 'absent'), greys = c.items.filter(item => item.status === 'absent');
-    const listed = gaps.concat(greys), shown = state.alertsMore ? listed : listed.slice(0, 8);
-    const more = listed.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${listed.length - 8} autres`}</button>` : '';
+    const gaps = c.items.filter(item => item.status !== 'ok'), shown = state.alertsMore ? gaps : gaps.slice(0, 8); // les « pas dans l'envoi » (orange) après les écarts chiffrés (ordre de la logique)
+    const more = gaps.length > 8 ? `<button type="button" class="db-linkbtn" data-db-alert-more>${state.alertsMore ? 'Voir moins' : `Voir les ${gaps.length - 8} autres`}</button>` : '';
     return `<div class="db-asum is-gap"><div><div class="db-asl">Écart cumulé (OPE différentes)</div><div class="db-asv">${esc(L.eur(c.diffTotal))}</div></div><div class="db-asr"><span>OPE à vérifier</span><b>${gaps.length}</b></div><div class="db-asr"><span>OPE égales</span><b>${c.counts.ok}</b></div></div>` +
-      `<p class="db-aleg">Attribué AE ${c.fromEnvoi ? 'du dernier envoi d\'UB Invest' : 'de l\'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>)'} comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets, ${c.counts.noattrib} avec du consommé et aucun attribué${c.counts.absent ? `, ${c.counts.absent} pas dans l'envoi (en gris, sans écart)` : ''}.</p>` +
+      `<p class="db-aleg">Attribué AE ${c.fromEnvoi ? 'du dernier envoi d\'UB Invest' : 'de l\'import UB Invest (<code>Lignes_OPE.Montant_attribue</code>)'} comparé, par OPE, au total saisi dans les projets qui la portent (toutes années 2023-2029, OPE 1 à 4, réattributions comprises). Tolérance : 1 €. ${c.counts.diff} différente${c.counts.diff > 1 ? 's' : ''}, ${c.counts.noope} sans montant importé, ${c.counts.noproj} sans montant saisi dans les projets, ${c.counts.noattrib} avec du consommé et aucun attribué${c.counts.absent ? `, ${c.counts.absent} pas dans l'envoi (sans écart chiffré)` : ''}.</p>` +
       '<button type="button" class="db-linkbtn db-ctrl-open" data-db-control-open title="Page dédiée : chaîne de l\'attribué au payé, huit cas à repérer, tableau par N° OPE">Ouvrir le contrôle de gestion (Alt+Maj+G)</button>' +
       (shown.map(ecartCard).join('') || '<div class="db-aempty">Les montants de toutes les OPE concordent.</div>') + more;
   }
@@ -1126,7 +1143,7 @@
     }
     drawer.hidden = scrim.hidden = !state.alertsOpen;
     if (!state.alertsOpen) return;
-    const gapCount = control && control.available ? control.counts.gaps : 0; // une OPE « pas dans l'envoi » ne s'alerte pas (R2)
+    const gapCount = control && control.available ? control.counts.gaps : 0; // « pas dans l'envoi » compris : orange « à vérifier » (Antoine, 23/12/2026)
     const tab = ['ope', 'ech', 'conso', 'ecart', 'clo'].includes(state.alertsTab) ? state.alertsTab : (alerts.counts.ech || !alerts.counts.ope ? 'ech' : 'ope');
     const tabs = [['ope', 'À compléter', alerts.counts.ope], ['ech', 'Échéances', alerts.counts.ech], ['conso', 'Consommation', alerts.counts.conso], ['ecart', 'Écarts', gapCount], ['clo', 'Clôtures', alerts.counts.clo]]
       .map(([key, label, n]) => `<button type="button" class="db-ptab${tab === key ? ' is-on' : ''}" role="tab" aria-selected="${tab === key}" data-db-alert-tab="${key}">${label}<span class="db-ptn">${n}</span></button>`).join('');
@@ -1189,7 +1206,7 @@
   }
 
   function onClick(event) {
-    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-recon-out],[data-db-recon-more],[data-db-fin-both],[data-db-years-all],[data-db-list-reset],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix]') : null;
+    const target = event.target.closest ? event.target.closest('[data-db-recon],[data-db-recon-cause],[data-db-recon-out],[data-db-recon-more],[data-db-fin-both],[data-db-years-all],[data-db-list-reset],[data-db-year],[data-db-measure],[data-db-bar],[data-db-crumb],[data-db-vol],[data-db-exp],[data-db-open-project],[data-db-orphans],[data-db-reset],[data-db-bi-retry],[data-db-engine],[data-db-bailleur],[data-db-ope],[data-db-ope-open],[data-db-opesort],[data-db-opeclear],[data-db-groupby],[data-db-reattrib],[data-db-kids],#db-alerts-btn,[data-db-import-open],[data-db-control-open],[data-db-alert-close],[data-db-alert-tab],[data-db-alert-horizon],[data-db-alert-more],[data-db-alert-fix],[data-db-signal]') : null;
     if (!target) return;
     if (target.id === 'db-alerts-btn') {
       setAlertsOpen(!state.alertsOpen);
@@ -1204,6 +1221,8 @@
       state.alertsMore = !state.alertsMore; renderAlerts();
     } else if (target.dataset.dbOpeOpen !== undefined) {
       if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.dataset.dbOpeOpen), () => render());
+    } else if (target.dataset.dbSignal !== undefined) {
+      signalAbsent(target);
     } else if (target.dataset.dbControlOpen !== undefined) {
       setAlertsOpen(false);
       if (global.ControlGestionPage && ControlGestionPage.open) ControlGestionPage.open();

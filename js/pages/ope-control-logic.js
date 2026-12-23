@@ -18,16 +18,17 @@
  *  - Audit R1, 23/12/2026 (même défaut que C1 dans le Contrôle de gestion) : le côté « UB Invest » est ce que le DERNIER envoi valide dit de l'OPE
  *    (`options.financeurs`, la même lecture que le Contrôle : somme des lignes de financement, négatifs lus selon le réglage), jamais la copie que
  *    Grist garde depuis le dernier « Écrire » (`Lignes_OPE.Montant_attribue`, `ligne` : le côté Grist, dit « Ligne OPE (Grist) »). Une OPE de Grist qui
- *    porte un montant mais n'est PAS dans le dernier envoi (`absent`, R2) n'a plus de montant chez UB Invest : une ligne grise « pas dans l'envoi »,
- *    sans écart chiffré ni alerte (elle ne compte ni dans l'écart cumulé ni dans « à vérifier »). Sans aucun envoi lu, la ligne OPE reste la seule source.
+ *    porte un montant mais n'est PAS dans le dernier envoi (`absent`, R2) n'a plus de montant chez UB Invest : pastille « Absente » comme le Contrôle, ORANGE « à vérifier »
+ *    (règle d'Antoine du 23/12/2026 : ce n'est pas censé arriver, sauf erreur de saisie sur UB Invest), sans montant UB Invest ni écart chiffré : elle
+ *    compte dans « à vérifier » (`counts.gaps`), jamais dans l'écart cumulé. Sans aucun envoi lu, la ligne OPE reste la seule source.
  */
 (function (global) {
   'use strict';
 
   const L = global.DashboardLogic;
   const TOLERANCE = 1; // euro
-  const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, ok: 4, absent: 5 };
-  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué', absent: 'Pas dans l\'envoi' };
+  const STATUS_ORDER = { diff: 0, noattrib: 1, noope: 2, noproj: 3, absent: 4, ok: 5 };
+  const STATUS_LABELS = { ok: 'Égale', diff: 'Différente', noope: 'Montant OPE absent', noproj: 'Montant projet absent', noattrib: 'Consommé sans attribué', absent: 'Absente' };
   const COMPARED_YEARS = global.CoreYears.compared(); // années présentes des deux côtés (Attribue_2022 n'a pas d'équivalent dans Projets)
 
   const num = value => { const n = Number(value); return Number.isFinite(n) ? n : 0; };
@@ -103,7 +104,7 @@
 
     result.items.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || Math.abs(b.diff) - Math.abs(a.diff) || a.codes[0].localeCompare(b.codes[0], 'fr'));
     result.items.forEach(item => { result.counts[item.status] += 1; result.counts.total += 1; });
-    result.counts.gaps = result.counts.total - result.counts.ok - result.counts.absent; // à vérifier : ni égales, ni « pas dans l'envoi » (R2 : une disparition ne s'alerte pas)
+    result.counts.gaps = result.counts.total - result.counts.ok; // à vérifier : tout ce qui n'est pas égal, « pas dans l'envoi » compris (Antoine, 23/12/2026)
     result.diffTotal = result.items.filter(item => item.status === 'diff').reduce((sum, item) => sum + Math.abs(item.diff), 0);
     return result;
   }
