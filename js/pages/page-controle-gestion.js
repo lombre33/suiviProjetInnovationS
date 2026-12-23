@@ -80,12 +80,13 @@
   const DASH = '<span class="cg-dash" aria-hidden="true"></span>';
   // Une pastille d'écart : orange (à vérifier), ou grise quand l'écart est normal (`tone` = 'mute') ; jamais de ✓ entre deux montants qui diffèrent (Antoine, 08/12/2026).
   const diffPill = (text, title, tone) => `<span class="cg-df${tone === 'bad' ? ' is-bad' : ''}${tone === 'mute' ? ' is-mute' : ''}" title="${esc(title)}">${text}</span>`;
-  const ABSENT_WHY = 'OPE de Grist pas dans le dernier envoi d\'UB Invest : son déclaré n\'est plus compté (une disparition ne s\'alerte pas). Vérifier son N° OPE.';
+  // Une OPE de Grist que le dernier envoi ne porte plus (23/12/2026, Antoine : « ça ne devrait jamais arriver, sauf erreur de saisie ») : ORANGE, « à vérifier ». Le constat dit de quel côté elle est : « Grist : OPE-xxxx, absente du dernier envoi ».
+  const absentWhy = unit => `Grist : ${unit.codes.join(', ')}, absente du dernier envoi d'UB Invest. Son montant n'est compté dans aucun total UB Invest. Numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR) : à vérifier.`;
   const T_BUDGET = 'Déclaré UB Invest − budget de la fiche projet', T_INST = 'Installé sur l\'OPE − déclaré UB Invest', T_PAID = 'Payé (CP) − engagé (AE)';
   function linkBudget(unit) {
     if (unit.attP === null) return diffPill('sans projet', 'Cette ligne OPE n\'est reliée à aucun projet', 'bad');
     if (unit.attO === null) return diffPill('sans OPE', 'Ce projet a un budget mais aucune ligne OPE n\'y est reliée', 'bad');
-    if (unit.absent) return diffPill('absente', ABSENT_WHY, 'mute'); // R2 : une disparition ne s'alerte pas ; la cause est dite, en gris, une seule fois
+    if (unit.absent) return diffPill('absente', absentWhy(unit), 'bad'); // orange : à vérifier (aucun montant ni écart chiffré : UB Invest ne la porte pas)
     // Une OPE partagée n'a pas de ✓ : deux projets qui se compensent (+X chez l'un, −X chez l'autre) font le même total (recette du fil expert, 17/12 : « un parent n'est jamais vert si un enfant a un écart ») ;
     // la part de chaque projet se compare dans la vue Structure.
     if (same(unit.attO, unit.attP) && unit.projects.length > 1) return diffPill('par projet', `Le total est le même, mais cette OPE est portée par ${unit.projects.length} projets : la part de chaque projet se compare dans la vue Structure (le total ne voit pas qu'un projet a de trop ce qu'un autre a de moins).`, 'mute');
@@ -168,10 +169,10 @@
     const aeNoInst = t.aeNoInst > C.TOLERANCE ? `<span class="cg-unr" title="${esc(`Sur l'engagé total de ${eur(t.ae)}, ${eur(t.aeNoInst)} viennent de ${t.aeNoInstN} OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : cet engagé ne se compare pas à l'installé affiché.`)}">dont <span class="cg-amt">${esc(plain(t.aeNoInst))}</span> <br>sans installé</span>` : '';
     const paid = onlyBare || !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     // Les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0 et leur fiche reste ; le total le dit pour que le passage d'un total à l'autre se comprenne sans chercher (recette du fil expert, 17/12).
-    const absentNote = t.absentN > 0 ? `<span class="cg-unr" title="${esc(`${plural(t.absentN, 'OPE de Grist absente', 'OPE de Grist absentes')} du dernier envoi, ${eur(t.absentP)} de fiches projet : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comptée${t.absentN > 1 ? 's' : ''} dans le déclaré (R2).`)}">${t.absentN} pas dans l'envoi</span>` : '';
+    const absentNote = t.absentN > 0 ? `<span class="cg-unr is-warn" title="${esc(`${plural(t.absentN, 'OPE de Grist absente', 'OPE de Grist absentes')} du dernier envoi, ${eur(t.absentP)} de fiches projet : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comptée${t.absentN > 1 ? 's' : ''} dans le déclaré. À vérifier : numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR).`)}">${t.absentN} pas dans l'envoi</span>` : '';
     const none = '<span class="cg-none">—</span>';
     // Même geste que « dont X sans installé » : le montant des fiches des OPE absentes se dit sous « Déclaré projet Grist », avec les mêmes mots que le nombre côté UB Invest (« pas dans l'envoi »), pour que la ligne se soustraie sans survol : fiches − X + écart = déclaré (recette du fil expert, 17/12).
-    const absentP = t.absentN > 0 && !onlyBare ? `<span class="cg-unr" title="${esc(`Sur les fiches projets de ${eur(t.attP)}, ${eur(t.absentP)} viennent de ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comparée${t.absentN > 1 ? 's' : ''} au budget.`)}">dont <span class="cg-amt">${esc(plain(t.absentP))}</span> <br>pas dans l'envoi</span>` : '';
+    const absentP = t.absentN > 0 && !onlyBare ? `<span class="cg-unr is-warn" title="${esc(`Sur les fiches projets de ${eur(t.attP)}, ${eur(t.absentP)} viennent de ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comparée${t.absentN > 1 ? 's' : ''} au budget.`)}">dont <span class="cg-amt">${esc(plain(t.absentP))}</span> <br>pas dans l'envoi</span>` : '';
     return `<td class="is-r">${onlyBare ? none : cell(t.attP)}${absentP}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
       + `<td class="is-r">${onlyBare ? none : cell(t.ae)}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : cell(t.cp)}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
@@ -203,6 +204,7 @@
     }
     if (key === 'sans-ope') return `Le projet a ${strong(unit.attP)} de budget et ${orange('aucune ligne OPE')} reliée.`;
     if (key === 'sans-projet') return `La ligne OPE (${strong(unit.attO)}) ${orange('n\'est reliée à aucun projet')}.`;
+    if (key === 'absente') return `${orange('Grist')} : ${unit.codes.map((code, index) => opeRef(code, unit.lineIds[index])).join(', ')}${unit.attP !== null ? ` · fiche projet ${strong(unit.attP)}` : ''} · numéro mal saisi, ou OPE pas encore rattachée`; // le libellé du cas dit « absente du dernier envoi » : « Grist » dit de quel côté elle est
     if (key === 'sans-parent') return PCUI() ? PCUI().noteHtml(pcFirst(unit.projects.map(project => project.id)), true) : ''; // le libellé du cas est déjà devant
     if (key === 'ae') {
       // Déclaré à 0 : soit UB Invest ne déclare rien, soit il déclare un montant (l'export) que la ligne OPE de Grist n'a pas reçu : ce n'est pas la même chose à corriger.
@@ -222,7 +224,7 @@
     // « Prendre UB Invest : X » écrit tout de suite le montant du dernier envoi sur la (les) ligne(s) OPE de Grist : un lot annulable (audit C1). Jamais un lien : le widget peut écrire.
     const takeValue = unit.staleFields && unit.staleFields.length ? { att: unit.attW, ae: unit.ae, cp: unit.cp, dispoAE: unit.dispoAE, dispoCP: unit.dispoCP }[unit.staleFields[0]] : unit.attO; // la valeur d'UB Invest du premier maillon qui diffère
     const take = [actBtn(CoreLabels.takeUb(eur(takeValue)), `data-cg-take-ligne="${esc(unit.lineIds.join(','))}"`, 'Met la ligne OPE de Grist à jour avec ce que le dernier envoi d\'UB Invest dit de cette OPE (montants attribués, consommés, disponibles). Écrit tout de suite : lot annulable dans l\'import.')];
-    const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
+    const acts = ({ ligne: take, budget: projects.concat(imp), install: lines, 'sans-ope': projects.concat(imp), 'sans-projet': lines.concat(imp), ae: lines.concat(imp), cp: lines.concat(imp), ae0: lines.concat(imp), absente: [actBtn('Signaler', `data-cg-signal="absente" data-cg-signal-unit="${esc(unit.id)}"`, global.CoreSignal ? global.CoreSignal.KINDS.absente.title : 'Copie un message à envoyer')].concat(lines), 'sans-parent': [PCUI() ? PCUI().actionsHtml(pcFirst(unit.projects.map(project => project.id)), 'cg-act') : ''] })[key];
     // Le projet range sa ligne OPE sous un rang vide (budget en OPE 1, ligne en OPE 2) : la cause de l'écart est là, le geste qui la règle aussi (écrit seul, un lot annulable).
     return (key === 'budget' || key === 'sans-ope' ? [rangsActOf(unit)].concat(acts) : acts).join('');
   }
@@ -261,9 +263,8 @@
       const def = C.CASE_BY_KEY.get(key);
       rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-${def.tone}" aria-hidden="true">${esc(def.glyph)}</span><p class="cg-gt" role="cell"><b>${esc(def.label)}</b> · ${whyHtml(unit, key)}</p><div class="cg-gf" role="cell">${actsHtml(unit, key)}</div></div>`);
     });
-    // Gris, jamais orange (R2, recette du fil expert 17/12) : l'OPE de Grist que le dernier envoi ne porte plus, et l'OPE partagée dont le total ne voit pas la part de chaque projet.
-    if (unit.absent) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE pas dans le dernier envoi</b> · OPE de Grist absente du dernier envoi d'UB Invest · vérifier son N° OPE</p><div class="cg-gf" role="cell">${unit.lineIds.slice(0, 2).map((id, index) => actBtn(unit.lineIds.length > 1 ? unit.codes[index] : 'Ligne OPE', `data-cg-ope-open="${esc(id)}"`, 'Ouvrir la ligne OPE (installation des fonds) pour vérifier son N° OPE')).join('')}</div></div>`);
-    else if (unit.projects.length > 1 && unit.attP !== null && unit.attO !== null && same(unit.attO, unit.attP)) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE partagée</b> · même total des deux côtés ; la part de chaque projet se compare dans la vue Structure</p><div class="cg-gf" role="cell"></div></div>`);
+    // Gris : l'OPE partagée dont le total ne voit pas la part de chaque projet (information, pas une anomalie). L'OPE absente du dernier envoi n'est plus ici : c'est une anomalie orange (`absente`, 23/12/2026).
+    if (!unit.absent && unit.projects.length > 1 && unit.attP !== null && unit.attO !== null && same(unit.attO, unit.attP)) rows.push(`<div class="cg-gap" role="row"><span class="cg-cb is-info" aria-hidden="true">i</span><p class="cg-gt" role="cell"><b>OPE partagée</b> · même total des deux côtés ; la part de chaque projet se compare dans la vue Structure</p><div class="cg-gf" role="cell"></div></div>`);
     const gaps = rows.length
       ? `<section class="cg-sec"><div class="cg-gaps" role="table" aria-label="Écarts et où corriger"><div class="cg-gh" role="row"><span role="columnheader">Écart</span><span role="columnheader">Où corriger</span></div>${rows.join('')}</div></section>`
       : `<section class="cg-sec"><p class="cg-okline">${glyph('ok', 'Aucun écart')}Aucun écart sur cette OPE.</p></section>`;
@@ -305,7 +306,7 @@
     const kid = level > 0 ? ` cg-kid cg-kid-${Math.min(level, 2)}` : '';
     const money = (value, over, why) => (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r${over ? ' cg-over' : ''}"${over ? ` title="${esc(why)}"` : ''}>${cell(value)}</td>`);
     return `<tr class="cg-main${kid}" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm">${name}${code}${dupFlagHtml}${mother}</div></div></td>`
-      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${unit.absent ? `<span class="cg-none" title="${esc(ABSENT_WHY)}">pas dans l'envoi</span>` : cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
+      + `<td class="is-r">${cell(unit.attP)}</td><td class="cg-lk">${linkBudget(unit)}</td><td class="is-r">${unit.absent ? `<span class="cg-none" title="${esc(absentWhy(unit))}">pas dans l'envoi</span>` : cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${instCell(unit)}</td>`
       + `${money(hasLine ? unit.ae : null, unit.cases.includes('ae'), 'Dépasse le montant déclaré à UB Invest')}<td class="cg-lk">${linkPaid(unit)}</td>${money(hasLine ? unit.cp : null, hasLine && unit.cp > unit.attO + C.TOLERANCE, 'Dépasse le montant déclaré à UB Invest')}`
       + `<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, hasLine && unit.hasConso)}</td></tr>`
       + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? detailHtml(unit) : ''}</td></tr>`;
@@ -314,7 +315,7 @@
   const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
   function groupRowHtml(group, open) {
     return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><b>${esc(group.name)}</b>`
-      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : [plural(group.units.length, 'OPE', 'OPE'), group.flagged ? `${group.flagged} à vérifier` : (group.totals.absentN > 0 ? '' : 'rien à vérifier')].filter(Boolean).join(' · ')}</small></div></div></td>${totalCells(group.totals)}</tr>`;
+      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : [plural(group.units.length, 'OPE', 'OPE'), group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'].filter(Boolean).join(' · ')}</small></div></div></td>${totalCells(group.totals)}</tr>`;
   }
   // « 120 OPE · 3 financements sans N° OPE » : une OPE a un N° OPE, un financement sans N° OPE n'est jamais compté comme une OPE.
   const countText = units => { const bare = units.filter(unit => unit.bare).length; return [plural(units.length - bare, 'OPE', 'OPE'), bare ? `${plural(bare, 'financement', 'financements')} sans N° OPE` : ''].filter(Boolean).join(' · '); };
@@ -1134,6 +1135,18 @@
     state.structure = null;
     if (state.view === 'structure') renderStructureTable(); else if (state.model) refresh(); // les montants se relisent avec les tables (`tables-refreshed`)
   }
+  // « Signaler » (23/12/2026) : copie un message pour la personne qui règle ce que le widget ne peut pas écrire (une OPE de Grist absente du dernier envoi : numéro mal saisi = gestionnaire, OPE pas rattachée = DR).
+  // Rien n'est écrit dans Grist. Même retour que les gestes immédiats : ✓ ce qui est fait, ou ✕ la raison exacte à côté du bouton, qui devient « Réessayer ».
+  async function signal(button) {
+    const unit = state.model ? state.model.units.find(item => item.id === button.getAttribute('data-cg-signal-unit')) : null, kind = button.getAttribute('data-cg-signal');
+    if (!unit || !global.CoreSignal) { button.textContent = 'Réessayer'; setNotice('✕ Message non copié : la demande n\'est plus disponible ici.'); showResult(button, '✕ Non copié : la demande n\'est plus disponible ici.', true); return; }
+    let outcome;
+    try { outcome = await global.CoreSignal.copy(kind, { codes: unit.codes, projects: unit.projects.map(project => project.label), amount: unit.attG > C.TOLERANCE ? eur(unit.attG) : '' }); } catch (err) { outcome = { ok: false, reason: (err && err.message) || 'la copie a échoué' }; }
+    if (!outcome.ok) { button.textContent = 'Réessayer'; setNotice(`✕ Message non copié : ${outcome.reason}.`); showResult(button, `✕ Non copié : ${outcome.reason}.`, true); return; }
+    button.textContent = 'Signaler';
+    setNotice(`✓ Message copié pour ${unit.codes.join(', ')} : à coller dans votre messagerie (gestionnaire ou DR). Rien n'est écrit dans Grist.`);
+    showResult(button, '✓ Message copié', false);
+  }
   async function restoreNames(button, listKey, method, none) {
     const model = structureModel(), list = model && model[listKey] ? model[listKey] : [], page = IH();
     if (!list.length) { setNotice(none); return; }
@@ -1335,7 +1348,7 @@
     // Le favori « UB Invest : fiches » (js/core/ub-link.js) se glisse dans la barre de favoris : un clic ici ne fait rien (il vaut dans l'onglet UB Invest, jamais dans le widget), la page arrête la navigation « javascript: » et le dit.
     const bookmark = event.target.closest ? event.target.closest('[data-ub-bookmark]') : null;
     if (bookmark) { event.preventDefault(); const pop = bookmark.closest('.cg-shp'), hint = pop && pop.querySelector('[data-ub-hint]'); if (hint) hint.hidden = false; return; }
-    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-ubhelp],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-take-ligne],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
+    const target = event.target.closest ? event.target.closest('[data-cg-shared],[data-cg-ubhelp],[data-cg-sp-close],[data-cg-back],[data-cg-view],[data-cg-abtn],[data-cg-afilter],[data-cg-aun],[data-cg-aclear],[data-cg-aclose],[data-cg-pg],[data-cg-pgall],[data-cg-years],[data-cg-mimport],[data-cg-reset],[data-cg-retry],[data-cg-sfilter],[data-cg-sreset],[data-cg-simport],[data-cg-sembed],[data-cg-ope-open],[data-cg-project],[data-cg-row],[data-cg-srow],[data-cg-ub-toggle],[data-cg-ub-close],[data-cg-fix],[data-cg-write],[data-cg-blocked],[data-cg-notice-close],[data-cg-cutall],[data-cg-owall],[data-cg-rangs],[data-cg-take-ligne],[data-cg-signal],[data-cg-spg],[data-cg-spall],[data-cg-hidimp],[data-cg-hidgo]') : null;
     if (!target) return;
     if (target.hasAttribute('data-cg-shared') || target.hasAttribute('data-cg-ubhelp')) { toggleShared(target); return; }
     if (target.hasAttribute('data-cg-sp-close')) { closeSharedPops(null); return; }
@@ -1370,6 +1383,7 @@
     else if (target.hasAttribute('data-cg-back')) back();
     else if (target.hasAttribute('data-cg-retry')) load(); // « Lecture impossible » : relire (zéro impasse)
     else if (target.hasAttribute('data-cg-reset')) { state.filter.clear(); state.search = ''; state.pgShut.clear(); render(); }
+    else if (target.hasAttribute('data-cg-signal')) signal(target);
     else if (target.hasAttribute('data-cg-ope-open')) { if (typeof global.openEditOpeModal === 'function') global.openEditOpeModal(Number(target.getAttribute('data-cg-ope-open')), () => refresh()); }
     else if (target.hasAttribute('data-cg-project')) {
       const row = table('Projets').find(item => String(item.id) === target.getAttribute('data-cg-project'));

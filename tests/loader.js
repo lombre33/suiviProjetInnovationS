@@ -75,6 +75,7 @@ async function main() {
   await loadScript('../js/core/window-guard.js');
   await loadScript('../js/core/project-focus.js');
   await loadScript('../js/core/copy-value.js');
+  await loadScript('../js/core/signal.js');
   await loadScript('../js/core/cut-tip.js');
   await loadScript('../js/core/subnav.js');
   await loadScript('../js/core/nav-history.js');
@@ -246,6 +247,7 @@ async function main() {
   await loadScript('suite-structure-compare.js');
   await loadScript('suite-controle-ecrire-bout-en-bout.js');
   await loadScript('suite-controle-declare-dernier-envoi.js');
+  await loadScript('suite-signaler.js');
   await loadScript('suite-controle-jamais-a-la-main.js');
   await loadScript('suite-clic-exterieur.js');
   await loadScript('suite-copier-valeurs.js');
