@@ -104,15 +104,17 @@
     const bareUnits = units.filter(unit => unit.bare);
     units = units.filter(unit => !unit.bare);
     const withInst = units.filter(unit => unit.inst !== null), withLine = units.filter(unit => unit.attO !== null);
-    const unread = units.filter(unit => (unit.attO > 0 || unit.absent) && unit.inst === null);
+    const unread = units.filter(unit => (unit.attO > 0 || unit.absent) && unit.inst === null && unit.instState !== 'shared');
+    const shared = units.filter(unit => unit.instState === 'shared'), off = units.filter(unit => unit.offGrist);
     // Les OPE dont l'installé n'est pas affiché (pas reçu, ou déclaré à 0) : leur engagé est dans le total « Engagé » mais pas dans l'installé : sans cette précision, « engagé > installé » se lirait comme une anomalie (recette R5, 14/12).
     const noInst = units.filter(unit => unit.attO !== null && unit.inst === null);
     const unreadWhy = {}; unread.forEach(unit => { unreadWhy[unit.instWhy || 'empty'] = (unreadWhy[unit.instWhy || 'empty'] || 0) + 1; });
-    const attLines = sum(units.map(unit => unit.attO || 0)), attBare = sum(bareUnits.map(unit => unit.attO || 0));
+    // `attOff` (`offN` OPE) : les OPE du dernier envoi pas encore dans Grist ; elles sont dans `attO` et, comme les financements sans N° OPE, hors de la comparaison au budget des fiches (`attLines`, `attOBase`).
+    const attLines = sum(units.filter(unit => !unit.offGrist).map(unit => unit.attO || 0)), attOff = sum(off.map(unit => unit.attO || 0)), attBare = sum(bareUnits.map(unit => unit.attO || 0));
     const absent = units.filter(unit => unit.absent); // les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0, le total le dit (le passage d'un total à l'autre se comprend sans chercher)
     return {
       // `attO` = le déclaré d'UB Invest, TOUT : les OPE (`attLines`) + les financements sans N° OPE (`attBare`, `bareN` lignes) ; `units` ne compte que les OPE. Seules des sommes de lignes.
-      units: units.length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attBare,
+      units: units.length, absentN: absent.length, absentP: sum(absent.map(unit => unit.attP || 0)), attPBase: sum(units.filter(unit => !unit.absent).map(unit => unit.attP || 0)), attOBase: sum(units.filter(unit => !unit.absent && !unit.offGrist).map(unit => unit.attO || 0)), bareN: bareUnits.length, attBare, attLines, offN: off.length, attOff, sharedN: shared.length, attShared: sum(shared.map(unit => unit.attO)), attP: sum(units.map(unit => unit.attP || 0)), attO: attLines + attOff + attBare,
       inst: sum(withInst.map(unit => unit.inst)), instBase: sum(withInst.map(unit => unit.attO)), instN: withInst.length, instUnread: unread.length, attUnread: sum(unread.map(unit => unit.attO)), instUnreadWhy: unreadWhy, aeNoInst: sum(noInst.map(unit => unit.ae)), aeNoInstN: noInst.length,
       ae: sum(withLine.map(unit => unit.ae)), cp: sum(withLine.map(unit => unit.cp)), withConso: units.some(unit => unit.attO !== null && unit.hasConso),
       // Engagé et payé « pas reçus » : aucune OPE du regroupement n'a reçu quoi que ce soit (`unit.consoUnread`) ; la somme (0) ne se lit pas comme une valeur, le regroupement dit « — » comme chaque ligne dit « pas reçu » (23/12/2026).
@@ -120,15 +122,15 @@
     };
   }
   // Le tableau, programme par programme : un groupe par programme du premier projet de l'OPE (alphabétique), puis « Sans programme » (projet sans programme), puis « Sans projet » (OPE sans projet), puis « Sans N° OPE » (R3 : les financements acceptés par UB Invest sans N° OPE).
-  const NO_PROGRAMME = 'Sans programme', NO_PROJECT = 'Sans projet', NO_OPE = 'Sans N° OPE';
+  const NO_PROGRAMME = 'Sans programme', NO_PROJECT = 'Sans projet', NOT_IN_GRIST = 'Pas encore dans Grist', NO_OPE = 'Sans N° OPE';
   function groupByProgramme(units) {
     const groups = new Map();
     units.forEach(unit => {
-      const name = unit.bare ? NO_OPE : (unit.projects.length ? (unit.programme || NO_PROGRAMME) : NO_PROJECT);
+      const name = unit.bare ? NO_OPE : (unit.offGrist ? NOT_IN_GRIST : (unit.projects.length ? (unit.programme || NO_PROGRAMME) : NO_PROJECT));
       if (!groups.has(name)) groups.set(name, { name, units: [] });
       groups.get(name).units.push(unit);
     });
-    const rank = name => (name === NO_OPE ? 3 : (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0)));
+    const rank = name => (name === NO_OPE ? 4 : (name === NOT_IN_GRIST ? 3 : (name === NO_PROJECT ? 2 : (name === NO_PROGRAMME ? 1 : 0))));
     return Array.from(groups.values()).sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name, 'fr'))
       .map(group => { const nested = nestKids(group.units); return Object.assign(group, { units: nested.units, depth: nested.depth, totals: totalsOf(group.units), flagged: group.units.filter(unit => unit.cases.length).length }); });
   }
@@ -160,7 +162,8 @@
   // de fiche, donc aucune anomalie ; la pastille grise « sans OPE » (R8, « attribué sans OPE ») la dit. Rien n'est calculé : le montant et les montants par année sont ceux de la ligne de l'envoi. Le filtre Financeur
   // s'applique à la ligne (son `Financeur`, InnovationS à défaut : comme le Dashboard). Le projet de Grist qui porte ce nom (`holder`) n'est qu'une référence à cliquer : le nom de la ligne est le même que l'acronyme du projet,
   // ou un nom d'UB Invest que Grist a retenu (`Noms_UB_Invest`, `Dossiers_UB_Invest`) ; deux projets au même nom (prolongation, réattribution) = aucun n'est désigné. Jamais de ressemblance « proche » : seule la correspondance exacte.
-  function bareUnitsOf(lines, dataset, finScope) {
+  // Le projet de Grist désigné par des noms d'UB Invest (acronyme, `Noms_UB_Invest`, `Dossiers_UB_Invest`, correspondance exacte) : un seul projet, sinon aucun.
+  function holderFinder(dataset) {
     const IH = global.ImportHistoriqueLogic, norm = value => (IH && IH.normalize ? IH.normalize(value) : L.fold(value));
     const split = value => String(value === null || value === undefined ? '' : value).split(/[;\n]+/).map(item => item.trim()).filter(Boolean);
     const holders = new Map();
@@ -168,13 +171,21 @@
       const names = [project.acronyme].concat(split(project.row && project.row[IH ? IH.ALIAS_COLUMN : 'Noms_UB_Invest']), split(project.row && project.row[IH ? IH.LINK_COLUMN : 'Dossiers_UB_Invest']));
       new Set(names.map(norm).filter(Boolean)).forEach(name => { if (!holders.has(name)) holders.set(name, new Map()); holders.get(name).set(project.id, project); });
     });
+    return (...wanted) => {
+      const mine = new Map();
+      wanted.filter(Boolean).forEach(name => (holders.get(norm(name)) || new Map()).forEach((project, id) => mine.set(id, project)));
+      const only = mine.size === 1 ? Array.from(mine.values())[0] : null;
+      return only ? { id: only.id, label: only.acronyme } : null;
+    };
+  }
+  function bareUnitsOf(lines, dataset, finScope) {
+    const findHolder = holderFinder(dataset);
     const text = value => String(value === null || value === undefined ? '' : value).trim();
     return (Array.isArray(lines) ? lines : []).map(line => {
       const amount = num(line.Montant_attribue);
       if (Math.abs(amount) < 0.005) return null; // rien à compter (un négatif masqué se lit 0 : jamais mentionné)
       const name = text(line.Projet), financeur = text(line.Financeur), programme = text(line.Programme);
-      const mine = name ? Array.from((holders.get(norm(name)) || new Map()).values()) : [];
-      const holder = mine.length === 1 ? { id: mine[0].id, label: mine[0].acronyme } : null;
+      const holder = findHolder(name);
       const yearsO = {};
       L.OPE_YEARS.forEach(year => { yearsO[year] = num(line[`Attribue_${year}`]); });
       return {
@@ -185,6 +196,46 @@
         inScope: finScope.counted({ bailleur: financeur }), search: [name, financeur, programme].join(' ')
       };
     }).filter(Boolean).sort((a, b) => Number(a.exportId) - Number(b.exportId));
+  }
+
+  // --- Les OPE du dernier envoi qu'AUCUNE ligne OPE de Grist ne porte encore (Antoine, 23/12/2026 : « c'est vraiment en lecture seule […] donc les totaux devraient être les bons ») ----------------------------------
+  // Elles n'étaient ni comptées ni listées (le tableau ne partait que des lignes OPE et des fiches) : le total « Déclaré UB Invest » restait sous celui d'UB Invest jusqu'à leur import. Elles sont dans le déclaré,
+  // listées dans « Pas encore dans Grist », sans aucune écriture : des sommes de lignes de l'envoi, pour les seuls financeurs retenus par le filtre ; installé, engagé et payé lus par N° OPE comme pour les autres. Ils
+  // valent pour toute l'OPE : quand le filtre écarte un de ses financeurs, ils ne se comparent pas (`instState` 'shared'). Aucune anomalie : le geste est l'import.
+  // `input.horsGrist` : l'écran qui sait les afficher les demande (Montants ; Finance V2 quand elle les branche).
+  function offGristUnitsOf({ financeurs, known, installes, consommes, findHolder, finScope, seenNeg }) {
+    if (!(financeurs instanceof Map)) return [];
+    const names = financeurs.names instanceof Map ? financeurs.names : new Map();
+    const units = [];
+    financeurs.forEach((items, key) => {
+      if (known.has(key)) return;
+      const counted = items.filter(item => finScope.counted({ bailleur: item.unknown ? '' : item.name }));
+      const inScope = Math.abs(sum(counted.map(item => item.att))) >= 0.005;
+      const taken = inScope ? counted : items;
+      const amount = sum(taken.map(item => item.att));
+      if (Math.abs(amount) < 0.005) return; // rien à compter (un négatif masqué se lit 0)
+      const info = names.get(key) || { projets: [], programmes: [] };
+      const code = items[0].code, name = info.projets.length > 1 ? `${info.projets.length} projets` : info.projets[0] || '', programme = info.programmes[0] || '';
+      const funder = (taken.find(item => !item.unknown) || {}).name || '';
+      const yearsO = {};
+      L.OPE_YEARS.forEach(year => { yearsO[year] = sum(taken.map(item => (item.years && item.years[year]) || 0)); });
+      const whole = taken.length === items.length;
+      const read = installes instanceof Map ? installes.get(key) : null, got = whole && consommes instanceof Map ? consommes.get(key) : null;
+      const value = field => (got && got[field] !== null && got[field] !== undefined ? got[field] : 0);
+      const ae = seenNeg(value('AE')), cp = seenNeg(value('CP')), dispoAE = value('dispoAE'), dispoCP = value('dispoCP');
+      const instState = !whole ? 'shared' : (read ? read.state : 'unread');
+      const instRead = instState === 'read' ? read.value : null, hasConso = ae > 0 || cp > 0 || dispoAE > 0 || dispoCP > 0;
+      units.push({
+        id: `hors-grist|${key}`, offGrist: true, bare: false, name, programme, financeur: funder, holder: findHolder(...info.projets), keys: [key], codes: [code], lineIds: [], libelle: '', multi: false, projects: [], shares: new Map(), noLine: false, elsewhere: null,
+        attP: null, attO: amount, attG: null, attW: null, ubFrom: 'envoi', inEnvoi: true, stale: false, staleFields: [], absent: false, ecart: null, yearsP: {}, yearsO, hasYears: L.OPE_YEARS.some(year => yearsO[year] !== 0),
+        ae, cp, dispoAE, dispoCP, hasConso, hasDispo: !!(got && got.dispoAE !== null && got.dispoAE !== undefined),
+        instState, instRead, instWhy: instState === 'read' || instState === 'shared' ? null : ((read && read.why) || 'empty'), instValues: read && read.values ? read.values : null, inst: instRead !== null && amount > 0 ? instRead : null,
+        consoUnread: instState === 'unread' && !hasConso, detail: { any: false, ae: 0, cp: 0 },
+        bailleur: funder || 'InnovationS', bailleurFrom: 'export', financeurs: L.financeursOfOpe(financeurs, [key]), exportAtt: sum(items.map(item => item.att)), cases: [], aside: [], mother: null, motherUnitId: '',
+        inScope, search: [code, ...info.projets, programme, funder].join(' ')
+      });
+    });
+    return units.sort((a, b) => a.codes[0].localeCompare(b.codes[0], 'fr'));
   }
 
   // input : { dataset (DashboardLogic.buildDataset), lignes (Lignes_OPE), grands (Grands_Programmes), depenses (Depenses_OPE), financeurs (DashboardLogic.financeurSplit), installes (DashboardLogic.installeSplit), noOpe (DashboardLogic.noOpeLines : les financements sans N° OPE, R3), bailleur: { innovations, idex } }
@@ -340,12 +391,13 @@
 
     // 4. Périmètre, totaux, compteurs, lecture du total.
     const bareAll = bareUnitsOf(noOpe, dataset, finScope), bareShown = bareAll.filter(unit => unit.inScope), bareOut = bareAll.filter(unit => !unit.inScope);
+    const offAll = !input.horsGrist ? [] : offGristUnitsOf({ financeurs, known: new Set(infoByKey.keys()), installes, consommes, findHolder: holderFinder(dataset), finScope, seenNeg }), offShown = offAll.filter(unit => unit.inScope);
     const opeShown = units.filter(unit => unit.inScope);
-    const out = units.filter(unit => !unit.inScope);
+    const out = units.filter(unit => !unit.inScope).concat(offAll.filter(unit => !unit.inScope));
     const severity = unit => (unit.cases.some(key => CASE_BY_KEY.get(key).tone === 'bad') ? 0 : (unit.cases.length ? 1 : 2));
     const sortKey = unit => unit.codes[0] || `~${unit.projects[0] ? unit.projects[0].acronyme : ''}`;
     opeShown.sort((a, b) => severity(a) - severity(b) || sortKey(a).localeCompare(sortKey(b), 'fr'));
-    const shown = opeShown.concat(bareShown); // les financements sans N° OPE : à la suite, leur groupe est le dernier du tableau
+    const shown = opeShown.concat(offShown, bareShown); // les OPE pas encore dans Grist et les financements sans N° OPE : à la suite, leurs groupes sont les derniers du tableau
     // « rattaché à … » (Antoine, 10/12/2026) : le projet affiché d'une unité qui a un `Projet parent` hors de l'unité. `mother` = le parent (toujours dit, même sans unité à lui) ; `motherUnitId` = l'unité qui porte ce parent
     // (celle qui a une ligne OPE d'abord), dans le périmètre affiché : c'est sous elle que le tableau range le fils. Rien d'autre n'en dépend : aucun montant, aucune anomalie.
     const projectById = new Map(dataset.projects.map(project => [project.id, project]));
@@ -447,5 +499,5 @@
     });
   }
 
-  global.ControlGestionLogic = { CASES, CASE_BY_KEY, FAMILIES, ASIDE, NO_PROGRAMME, NO_PROJECT, NO_OPE, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, asideOf, totalsOf, groupByProgramme, lastImportDate, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
+  global.ControlGestionLogic = { CASES, CASE_BY_KEY, FAMILIES, ASIDE, NO_PROGRAMME, NO_PROJECT, NOT_IN_GRIST, NO_OPE, TOLERANCE, PROJECT_YEARS, FIN_KEYS, compute, filterUnits, casesOf, asideOf, totalsOf, groupByProgramme, lastImportDate, detailByKey, parseAmount, cleanUbTotals, hasUbTotals, ubOfYear, compareUb };
 })(window);

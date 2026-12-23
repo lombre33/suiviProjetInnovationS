@@ -44,7 +44,7 @@
     if (!sources) return null;
     state.modelSig = sources;
     const [dataset, lignes, grands, depenses, financeurs, innovations, idex, installes, noOpe, consommes] = sources;
-    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, consommes, noOpe: noOpe || [], negatives: global.NegativeAmounts ? global.NegativeAmounts.mode() : undefined, bailleur: { innovations, idex } });
+    return C.compute({ dataset, lignes, grands, depenses, financeurs, installes, consommes, noOpe: noOpe || [], horsGrist: true, negatives: global.NegativeAmounts ? global.NegativeAmounts.mode() : undefined, bailleur: { innovations, idex } });
   }
   // « Dans Structure le projet a bien son OPE, dans Montants il apparaît sans » (Antoine, 10/12/2026) : la vue Structure se recalcule à chaque relecture de Grist, le modèle des montants gardait celui du moment où la page
   // s'était ouverte. Une écriture faite depuis la vue Structure (ou l'import) ne changeait donc rien dans Montants, qui continuait à dire « Projet sans OPE ». Chaque affichage compare maintenant ses sources à celles du modèle
@@ -146,14 +146,15 @@
   // Les cellules qui suivent le nom, pour un total (première ligne, programme) : mêmes colonnes qu'une OPE.
   // R3 (Antoine, 14/12/2026 : « oui ils ont bien été attribués ») : les financements d'UB Invest sans N° OPE sont dans le déclaré. Le total le dit sous le montant (« dont X sans N° OPE ») : l'écart au budget des fiches
   // et l'arithmétique de l'installé ne les comptent pas (sans OPE : ni budget de fiche, ni installé, ni engagé), et chacun se retrouve dans le groupe « Sans N° OPE » du tableau.
-  const bareTerm = t => (t.bareN ? ` + ${eur(t.attBare)} sur ${plural(t.bareN, 'financement', 'financements')} sans N° OPE (pas d'OPE : ni installé, ni engagé)` : '');
+  const bareTerm = t => `${t.sharedN ? ` + ${eur(t.attShared)} sur ${t.sharedN} OPE à plusieurs financeurs (installé non comparé)` : ''}${t.bareN ? ` + ${eur(t.attBare)} sur ${plural(t.bareN, 'financement', 'financements')} sans N° OPE (pas d'OPE : ni installé, ni engagé)` : ''}`;
   function totalCells(t) {
     const onlyBare = t.units === 0 && t.bareN > 0; // le groupe « Sans N° OPE » : des montants déclarés, rien d'autre à comparer
+    const onlyOff = t.offN > 0 && t.offN === t.units && !t.bareN; // le groupe « Pas encore dans Grist » : aucune fiche projet à comparer
     // « Comme pour comme » aussi pour le budget : les OPE de Grist que le dernier envoi ne porte plus (leur déclaré lit 0) ne font pas un écart orange au total (R2 : une disparition ne s'alerte pas) ; elles se disent à part,
     // sous le déclaré, et le ✓ ne se pose que si aucune n'est absente.
     // L'arithmétique pour qui soustrait à la main (recette du fil expert, 17/12) : fiches = fiches des OPE comparées + fiches des absentes ; l'écart n'est que sur les comparées.
-    const absentWhy = t.absentN > 0 ? `. Fiches projets ${eur(t.attP)} = ${eur(t.attPBase)} sur ${plural(t.units - t.absentN, 'OPE comparée', 'OPE comparées')} + ${eur(t.absentP)} sur ${t.absentN} pas dans l'envoi (UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus) ; l'écart se lit sur les ${plural(t.units - t.absentN, 'OPE comparée', 'OPE comparées')} : ${eur(t.attOBase)} déclarés` : '';
-    const budget = onlyBare ? DASH : (same(t.attLines, t.attP) ? glyph('ok', 'Identiques') : (t.absentN > 0 ? (same(t.attOBase, t.attPBase) ? DASH : diffPill(dpl(t.attOBase - t.attPBase), `${T_BUDGET} (total), sans les financements sans N° OPE${absentWhy}`)) : diffPill(dpl(t.attLines - t.attP), `${T_BUDGET} (total), sans les financements sans N° OPE`)));
+    const absentWhy = t.absentN > 0 ? `. Fiches projets ${eur(t.attP)} = ${eur(t.attPBase)} sur ${plural(t.units - t.absentN - t.offN, 'OPE comparée', 'OPE comparées')} + ${eur(t.absentP)} sur ${t.absentN} pas dans l'envoi (UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus) ; l'écart se lit sur les ${plural(t.units - t.absentN - t.offN, 'OPE comparée', 'OPE comparées')} : ${eur(t.attOBase)} déclarés` : '';
+    const budget = onlyBare || onlyOff ? DASH : (same(t.attLines, t.attP) ? glyph('ok', 'Identiques') : (t.absentN > 0 ? (same(t.attOBase, t.attPBase) ? DASH : diffPill(dpl(t.attOBase - t.attPBase), `${T_BUDGET} (total), sans les financements sans N° OPE${absentWhy}`)) : diffPill(dpl(t.attLines - t.attP), `${T_BUDGET} (total), sans les financements sans N° OPE`)));
     // Installé (total), « comme pour comme » (recette métier R5, 14/12/2026) : la pastille compare l'installé des OPE où il est LU au déclaré de ces mêmes OPE ; orange seulement s'il y a un vrai écart sur elles.
     // Les OPE dont l'installé n'est pas reçu ne sont jamais un écart : elles se disent en gris sous le montant installé (« N pas reçus », le survol donne leur déclaré). Le ✓ ne se pose que si tout le déclaré est lu et identique.
     // L'arithmétique complète, pour qui soustrait à la main (recette R5 du 14/12) : déclaré = déclaré des OPE dont l'installé est reçu + déclaré des OPE dont il n'est pas reçu (+ les financements sans N° OPE, R3).
@@ -170,13 +171,15 @@
     const paid = onlyBare || !t.withConso ? DASH : paidLink(t.ae, t.cp, ' (total)');
     // Les OPE de Grist que le dernier envoi ne porte plus : leur déclaré lit 0 et leur fiche reste ; le total le dit pour que le passage d'un total à l'autre se comprenne sans chercher (recette du fil expert, 17/12).
     const absentNote = t.absentN > 0 ? `<span class="cg-unr is-warn" title="${esc(`${plural(t.absentN, 'OPE de Grist absente', 'OPE de Grist absentes')} du dernier envoi, ${eur(t.absentP)} de fiches projet : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comptée${t.absentN > 1 ? 's' : ''} dans le déclaré. À vérifier : numéro mal saisi (gestionnaire) ou OPE pas encore rattachée (DR).`)}">${t.absentN} pas dans l'envoi</span>` : '';
+    // Les OPE du dernier envoi pas encore dans Grist sont dans le déclaré : le total le dit, comme pour les financements sans N° OPE.
+    const offNote = t.offN > 0 && !onlyOff ? `<span class="cg-unr" title="${esc(`Sur le déclaré total de ${eur(t.attO)}, ${eur(t.attOff)} viennent de ${t.offN} OPE du dernier envoi pas encore dans Grist : comptées ici, sans fiche projet à comparer. Détail : groupe « Pas encore dans Grist » du tableau.`)}">dont <span class="cg-amt">${esc(plain(t.attOff))}</span> <br>pas dans Grist</span>` : '';
     const none = '<span class="cg-none">—</span>';
     // Rien reçu pour aucune OPE du regroupement : « — » (jamais un 0 qui se lirait comme une valeur), avec sa raison au survol ; une seule OPE qui a reçu son engagé suffit pour que la somme soit un chiffre.
     const noConsoAll = !onlyBare && t.lineN > 0 && t.consoUnreadN === t.lineN;
     const noneConso = `<span class="cg-none" title="${esc(`Pas reçu : le dernier envoi d'UB Invest ne porte ni engagé ni payé pour ${t.lineN > 1 ? `ces ${t.lineN} OPE` : 'cette OPE'}.`)}">—</span>`;
     // Même geste que « dont X sans installé » : le montant des fiches des OPE absentes se dit sous « Déclaré projet Grist », avec les mêmes mots que le nombre côté UB Invest (« pas dans l'envoi »), pour que la ligne se soustraie sans survol : fiches − X + écart = déclaré (recette du fil expert, 17/12).
     const absentP = t.absentN > 0 && !onlyBare ? `<span class="cg-unr is-warn" title="${esc(`Sur les fiches projets de ${eur(t.attP)}, ${eur(t.absentP)} viennent de ${plural(t.absentN, 'OPE absente', 'OPE absentes')} du dernier envoi : UB Invest ne ${t.absentN > 1 ? 'les porte' : 'la porte'} plus, ${t.absentN > 1 ? 'elles ne sont' : 'elle n\'est'} pas comparée${t.absentN > 1 ? 's' : ''} au budget.`)}">dont <span class="cg-amt">${esc(plain(t.absentP))}</span> <br>pas dans l'envoi</span>` : '';
-    return `<td class="is-r">${onlyBare ? none : cell(t.attP)}${absentP}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
+    return `<td class="is-r">${onlyBare || onlyOff ? none : cell(t.attP)}${absentP}</td><td class="cg-lk">${budget}</td><td class="is-r">${cell(t.attO)}${offNote}${bareNote}${absentNote}</td><td class="cg-lk">${install}</td><td class="is-r">${!onlyBare && (t.instBase || t.inst) ? cell(t.inst) : none}${unread}</td>`
       + `<td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.ae))}${aeNoInst}</td><td class="cg-lk">${paid}</td><td class="is-r">${onlyBare ? none : (noConsoAll ? noneConso : cell(t.cp))}</td><td class="cg-rate">${onlyBare ? none : rateHtml(t.ae, t.cp, t.attO, t.withConso)}</td>`;
   }
 
@@ -297,9 +300,32 @@
     const yr = years.length ? `<p class="cg-note">Attribué par année : ${esc(years.map(year => `${year} ${plain(unit.yearsO[year])}`).join(' · '))}.</p>` : '';
     return `<div class="cg-dm"><section class="cg-sec"><div class="cg-gaps" role="table" aria-label="Financement sans N° OPE"><div class="cg-gh" role="row"><span role="columnheader">Constat</span><span role="columnheader">À faire</span></div>${rows.join('')}</div></section>${yr}</div>`;
   }
+  // --- Les OPE du dernier envoi pas encore dans Grist (Antoine, 23/12/2026 : le total doit être celui d'UB Invest) : comptées, listées, sans fiche projet à comparer. Le geste est l'import. ---
+  const offWhy = unit => `${unit.codes[0]} : ${eur(unit.attO)} attribués par UB Invest (dernier envoi), et aucune ligne OPE à ce numéro dans Grist. Compté dans le total déclaré.`;
+  const SHARED_WHY = 'OPE à plusieurs financeurs : installé, engagé et payé valent pour toute l\'OPE, ils se lisent après l\'import';
+  const importAttrs = unit => `data-cg-mimport="${esc(unit.id)}"`;
+  function offRowHtml(unit) {
+    const open = state.open.has(unit.id), shared = unit.instState === 'shared', toImport = 'Pas encore dans Grist : ouvre ce dossier dans l\'import';
+    const who = unit.holder ? projectRef(unit.holder) : (unit.name ? refBtn(unit.name, importAttrs(unit), toImport) : '<span class="cg-none">Projet non précisé</span>');
+    const meta = [unit.programme, unit.financeur].filter(Boolean).join(' · ');
+    const money = value => (shared ? `<td class="is-r"><span class="cg-none" title="${esc(SHARED_WHY)}">—</span></td>` : (unit.consoUnread ? `<td class="is-r"><span class="cg-none" title="${esc(consoWhyText(unit))}">pas reçu</span></td>` : `<td class="is-r">${cell(value)}</td>`));
+    return `<tr class="cg-main cg-off" data-cg-row="${esc(unit.id)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><span class="cg-pn">${who}</span><span class="cg-code">${refBtn(unit.codes[0], importAttrs(unit), toImport)}</span>`
+      + `${meta ? `<span class="cg-att" title="Programme et financeur, tels qu'UB Invest les donne">${esc(meta)}</span>` : ''}</div></div></td>`
+      + `<td class="is-r">${cell(null)}</td><td class="cg-lk">${diffPill('à importer', offWhy(unit))}</td><td class="is-r">${cell(unit.attO)}</td><td class="cg-lk">${linkInstall(unit)}</td><td class="is-r">${shared ? `<span class="cg-none" title="${esc(SHARED_WHY)}">—</span>` : instCell(unit)}</td>`
+      + `${money(unit.ae)}<td class="cg-lk">${shared ? DASH : linkPaid(unit)}</td>${money(unit.cp)}<td class="cg-rate">${rateHtml(unit.ae, unit.cp, unit.attO, unit.hasConso)}</td></tr>`
+      + `<tr class="cg-det" data-cg-detail="${esc(unit.id)}"${open ? '' : ' hidden'}><td colspan="10">${open ? offDetailHtml(unit) : ''}</td></tr>`;
+  }
+  function offDetailHtml(unit) {
+    const years = L.OPE_YEARS.filter(year => unit.yearsO[year] !== 0);
+    const row = `<div class="cg-gap" role="row"><span class="cg-cb is-bad" aria-hidden="true">+</span><p class="cg-gt" role="cell"><b>Pas encore dans Grist</b> · ${esc(offWhy(unit))}</p><div class="cg-gf" role="cell">${actBtn('Dans l\'import', importAttrs(unit), 'Ouvrir le dossier dans l\'import UB Invest')}</div></div>`;
+    const yr = years.length ? `<p class="cg-note">Attribué par année : ${esc(years.map(year => `${year} ${plain(unit.yearsO[year])}`).join(' · '))}.</p>` : '';
+    return `<div class="cg-dm"><section class="cg-sec"><div class="cg-gaps" role="table" aria-label="OPE pas encore dans Grist"><div class="cg-gh" role="row"><span role="columnheader">Constat</span><span role="columnheader">À faire</span></div>${row}</div></section>${yr}${financeursTable(unit)}</div>`;
+  }
+
   // --- Tableau ---------------------------------------------------------------------------------------------
   function rowHtml(unit, level) {
     if (unit.bare) return bareRowHtml(unit);
+    if (unit.offGrist) return offRowHtml(unit);
     const open = state.open.has(unit.id), first = unit.projects[0], hasLine = unit.attO !== null;
     const name = first ? `<span class="cg-pn">${refBtn(first.label, `data-cg-project="${esc(first.id)}"`, `${first.label} : ouvrir la fiche du projet`)}</span>${unit.projects.length > 1 ? `<span class="cg-none cg-more">+${unit.projects.length - 1}</span>` : ''}` : '<span class="cg-none cg-pn">Aucun projet</span>';
     const code = unit.codes.length ? `<span class="cg-code">${unit.codes.map((one, i) => OpeType.iconFor({ id: unit.lineIds[i], code: one }) + opeRef(one, unit.lineIds[i])).join(' + ')}</span>` : '<span class="cg-none cg-code">sans OPE</span>';
@@ -318,7 +344,7 @@
   const groupOpen = name => state.pgOpen.has(name) || (filtering() && !state.pgShut.has(name));
   function groupRowHtml(group, open) {
     return `<tr class="cg-prog" data-cg-pg="${esc(group.name)}" tabindex="0" aria-expanded="${open}"><td class="cg-who"><div class="cg-wh"><span class="cg-chev" aria-hidden="true">›</span><div class="cg-wm"><b>${esc(group.name)}</b>`
-      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : [plural(group.units.length, 'OPE', 'OPE'), group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'].filter(Boolean).join(' · ')}</small></div></div></td>${totalCells(group.totals)}</tr>`;
+      + `<small>${group.name === C.NO_OPE ? `${plural(group.units.length, 'financement', 'financements')} · attribués sans OPE` : group.name === C.NOT_IN_GRIST ? `${group.units.length} OPE · à importer` : [plural(group.units.length, 'OPE', 'OPE'), group.flagged ? `${group.flagged} à vérifier` : 'rien à vérifier'].filter(Boolean).join(' · ')}</small></div></div></td>${totalCells(group.totals)}</tr>`;
   }
   // « 120 OPE · 3 financements sans N° OPE » : une OPE a un N° OPE, un financement sans N° OPE n'est jamais compté comme une OPE.
   const countText = units => { const bare = units.filter(unit => unit.bare).length; return [plural(units.length - bare, 'OPE', 'OPE'), bare ? `${plural(bare, 'financement', 'financements')} sans N° OPE` : ''].filter(Boolean).join(' · '); };
@@ -1280,7 +1306,7 @@
     const detail = row.nextElementSibling, unit = state.model && state.model.units.find(item => item.id === id);
     if (!detail || !unit) return;
     detail.hidden = !open;
-    detail.firstElementChild.innerHTML = open ? (unit.bare ? bareDetailHtml(unit) : detailHtml(unit)) : '';
+    detail.firstElementChild.innerHTML = open ? (unit.bare ? bareDetailHtml(unit) : (unit.offGrist ? offDetailHtml(unit) : detailHtml(unit))) : '';
   }
   // Fenêtres « Partagée ×N » : une seule ouverte à la fois ; un clic ailleurs ou Échap les ferme.
   function closeSharedPops(except) {

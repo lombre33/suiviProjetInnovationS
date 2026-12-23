@@ -2396,6 +2396,17 @@ Avant : ces lignes (736 658 € le 10/12, la plus grosse part de l'écart de 562
   suivant, puis l'import, la ligne rejoint son projet). Le projet de Grist qui porte le même nom (acronyme, `Noms_UB_Invest`, `Dossiers_UB_Invest`, casse et accents sans importance, jamais une ressemblance, jamais deux projets au même nom) n'est qu'une
   référence cliquable : aucun montant n'y est déplacé. Tests : `tests/suite-controle-gestion.js` (« R3 : … » règles pures et page).
 
+## OPE du dernier envoi pas encore dans Grist : comptées et listées (Contrôle de gestion, 23/12/2026)
+
+Antoine (23/12) : « normalement c'est vraiment en lecture seule sans calcul poussé ou recoupement d'info donc les totaux devraient être les bons ». Le tableau Montants partait des lignes OPE de Grist et des fiches projet : une OPE présente dans le
+dernier envoi mais pas encore importée n'était ni comptée ni listée, sans un mot.
+- **Calcul** : `ControlGestionLogic.compute({ horsGrist: true })` ajoute une unité `offGrist` par N° OPE de `financeurs` (le dernier envoi) qu'aucune ligne OPE ne porte : des sommes de lignes, pour les seuls financeurs retenus par le filtre,
+  installé, engagé et payé lus par N° OPE. Ils valent pour toute l'OPE : quand le filtre écarte un de ses financeurs ils ne se comparent pas (`instState: 'shared'`). Aucune anomalie, aucune écriture. `totalsOf` rend `offN` / `attOff`, compris dans
+  `attO` et hors de la comparaison au budget des fiches. Les noms d'UB Invest viennent de `financeurSplit(...).names`.
+- **Écran** : groupe « Pas encore dans Grist » (avant « Sans N° OPE »), pastille « à importer », bouton « Dans l'import » au détail ; la ligne Total dit « dont X pas dans Grist ».
+- **Finance V2** : n'envoie pas encore `horsGrist`, à brancher.
+- Tests : `tests/suite-controle-ope-pas-dans-grist.js` (règle générale « déclaré = somme des lignes du dernier envoi du financeur », page, geste).
+
 ## Menus et panneaux déroulants : un clic ailleurs et Échap les ferment (10/12/2026)
 
 Antoine (10/12, « un détail non urgent ») : le panneau du bouton « Anomalies » s'ouvrait mais ne se fermait pas au clic ailleurs ; il fallait retourner sur le bouton. **Cause** : la page n'écoutait les clics que dans sa propre zone

@@ -211,8 +211,9 @@
   // restent ceux de l'OPE entière.
   // lines : lignes d'export (N_OPE, Financeur, Montant_attribue, Attribue_2022…2026) ; renvoie Map(code OPE normalisé → [{ name, inn, att, years }]), InnovationS d'abord puis par montant.
   const NO_FINANCEUR = 'Financeur non précisé'; // nom donné à une ligne d'export sans financeur : ce n'est PAS un autre financeur, juste un financeur inconnu
+  // `names` (sur la Map rendue) : Map(code → { projets, programmes }), les noms qu'UB Invest donne à l'OPE, pour la nommer quand Grist ne l'a pas encore (Contrôle de gestion, « Pas encore dans Grist »).
   function financeurSplit(lines) {
-    const byOpe = new Map();
+    const byOpe = new Map(), names = new Map();
     (lines || []).forEach(line => {
       const key = opeKey(line.N_OPE);
       if (!key) return;
@@ -224,9 +225,12 @@
       OPE_YEARS.forEach(year => { item.years[year] = (item.years[year] || 0) + num(line[`Attribue_${year}`]); });
       group.set(fold(name), item);
       byOpe.set(key, group);
+      const known = names.get(key) || { projets: [], programmes: [] };
+      [['projets', line.Projet], ['programmes', line.Programme]].forEach(([list, value]) => { if (text(value) && !known[list].includes(text(value))) known[list].push(text(value)); });
+      names.set(key, known);
     });
     const order = (a, b) => (a.inn === b.inn ? b.att - a.att || a.name.localeCompare(b.name, 'fr') : (a.inn ? -1 : 1));
-    return new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(order)]));
+    return Object.assign(new Map(Array.from(byOpe, ([key, group]) => [key, Array.from(group.values()).sort(order)])), { names });
   }
   // Lignes de l'export UB Invest qui comptent : les envois valides (ni refusés, ni annulés, ni essais), dernière version de chaque ligne — mêmes règles que la page d'import.
   function exportLinesRaw(rows, lots) {

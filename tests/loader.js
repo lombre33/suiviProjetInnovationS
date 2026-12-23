@@ -252,6 +252,7 @@ async function main() {
   await loadScript('suite-structure-compare.js');
   await loadScript('suite-controle-ecrire-bout-en-bout.js');
   await loadScript('suite-controle-declare-dernier-envoi.js');
+  await loadScript('suite-controle-ope-pas-dans-grist.js');
   await loadScript('suite-signaler.js');
   await loadScript('suite-controle-jamais-a-la-main.js');
   await loadScript('suite-clic-exterieur.js');
